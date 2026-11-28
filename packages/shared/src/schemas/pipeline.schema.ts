@@ -35,3 +35,10 @@ export const ReorderPipelineStagesSchema = z.object({
     .array(z.string().uuid())
     .min(1, 'At least one stage ID is required'),
 });
+
+// ─── Remove stage ───────────────────────────────────────
+
+/** Etapa a la que pasan los interesados de la etapa que se borra. */
+export const RemovePipelineStageSchema = z.object({
+  moveLeadsTo: z.string().uuid().optional(),
+});

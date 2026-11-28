@@ -13,10 +13,34 @@ import {
   CreatePipelineStageSchema,
   UpdatePipelineStageSchema,
   ReorderPipelineStagesSchema,
+  RemovePipelineStageSchema,
   PipelineType,
   DEFAULT_PIPELINE_STAGES,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { AuditService } from '../../common/audit/audit.service';
+
+/** Cuántos interesados hay por etapa, para que la pantalla avise antes de borrar. */
+const STAGES_WITH_LEAD_COUNT = {
+  orderBy: { sortOrder: 'asc' },
+  include: { _count: { select: { leads: true } } },
+} as const;
+
+function stageHasLeads(count: number) {
+  return new ConflictException({
+    error: 'STAGE_HAS_LEADS',
+    message: `La etapa tiene ${count} interesados: indicá a qué etapa moverlos.`,
+    count,
+  });
+}
+
+function pipelineHasLeads(count: number) {
+  return new ConflictException({
+    error: 'PIPELINE_HAS_LEADS',
+    message: `El embudo tiene ${count} interesados: primero hay que moverlos o eliminarlos.`,
+    count,
+  });
+}
 
 @Injectable()
 export class PipelinesService {
@@ -25,6 +49,7 @@ export class PipelinesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── Seed Defaults ────────────────────────────────────
@@ -71,9 +96,7 @@ export class PipelinesService {
 
   async findAll() {
     const pipelines = await this.prisma.client.pipeline.findMany({
-      include: {
-        stages: { orderBy: { sortOrder: 'asc' } },
-      },
+      include: { stages: STAGES_WITH_LEAD_COUNT },
       orderBy: { createdAt: 'asc' },
     });
 
@@ -85,9 +108,7 @@ export class PipelinesService {
   async findOne(id: string) {
     const pipeline = await this.prisma.client.pipeline.findFirst({
       where: { id },
-      include: {
-        stages: { orderBy: { sortOrder: 'asc' } },
-      },
+      include: { stages: STAGES_WITH_LEAD_COUNT },
     });
 
     if (!pipeline) {
@@ -171,6 +192,11 @@ export class PipelinesService {
 
   // ─── Delete Pipeline ─────────────────────────────────
 
+  /**
+   * Un embudo con interesados no se borra: los interesados no se pueden pasar a
+   * otro embudo (cada tipo tiene sus propias etapas), así que primero hay que
+   * eliminarlos o resolverlos. Sin interesados, se borra con sus etapas.
+   */
   async remove(id: string) {
     const existing = await this.prisma.client.pipeline.findFirst({
       where: { id },
@@ -183,9 +209,23 @@ export class PipelinesService {
       });
     }
 
-    await this.prisma.client.pipeline.delete({
-      where: { id },
-    });
+    const leadCount = await this.prisma.client.lead.count({ where: { pipelineId: id } });
+    if (leadCount > 0) throw pipelineHasLeads(leadCount);
+
+    try {
+      await this.prisma.client.$transaction(async (tx: any) => {
+        await tx.pipelineStage.deleteMany({ where: { pipelineId: id } });
+        await tx.pipeline.delete({ where: { id } });
+      });
+    } catch (err: any) {
+      // Un interesado que entró después del conteo: la clave foránea lo frena.
+      if (err?.code === 'P2003') {
+        throw pipelineHasLeads(
+          await this.prisma.client.lead.count({ where: { pipelineId: id } }),
+        );
+      }
+      throw err;
+    }
 
     this.logger.log(`Deleted pipeline`, {
       pipelineId: id,
@@ -279,7 +319,18 @@ export class PipelinesService {
 
   // ─── Remove Stage ────────────────────────────────────
 
-  async removeStage(pipelineId: string, stageId: string) {
+  /**
+   * Borra una etapa. Si tiene interesados hay que indicar a qué otra etapa del
+   * mismo embudo pasan: se mueven todos, con sus interacciones y visitas, en la
+   * misma transacción que borra la etapa y renumera las que quedan.
+   */
+  async removeStage(pipelineId: string, stageId: string, data?: unknown) {
+    const { moveLeadsTo }: { moveLeadsTo?: string } = parseOrThrow(
+      RemovePipelineStageSchema,
+      data ?? {},
+      'Invalid stage deletion data',
+    );
+
     const stage = await this.prisma.client.pipelineStage.findFirst({
       where: { id: stageId, pipelineId },
     });
@@ -291,31 +342,95 @@ export class PipelinesService {
       });
     }
 
-    await this.prisma.client.pipelineStage.delete({
-      where: { id: stageId },
-    });
+    const leadCount = await this.prisma.client.lead.count({ where: { currentStageId: stageId } });
 
-    // Re-compact sort orders after deletion
-    const remaining = await this.prisma.client.pipelineStage.findMany({
-      where: { pipelineId },
-      orderBy: { sortOrder: 'asc' },
-    });
+    if (moveLeadsTo && moveLeadsTo === stageId) {
+      throw new BadRequestException({
+        error: 'INVALID_TARGET_STAGE',
+        message: 'La etapa de destino tiene que ser distinta de la que se borra.',
+      });
+    }
 
-    for (let i = 0; i < remaining.length; i++) {
-      if (remaining[i].sortOrder !== i) {
-        await this.prisma.client.pipelineStage.update({
-          where: { id: remaining[i].id },
-          data: { sortOrder: i },
+    if (leadCount > 0 && !moveLeadsTo) throw stageHasLeads(leadCount);
+
+    if (moveLeadsTo) {
+      const target = await this.prisma.client.pipelineStage.findFirst({
+        where: { id: moveLeadsTo, pipelineId },
+      });
+      if (!target) {
+        throw new NotFoundException({
+          error: 'TARGET_STAGE_NOT_FOUND',
+          message: 'La etapa de destino no existe en este embudo.',
         });
       }
+    }
+
+    let moved = 0;
+    try {
+      moved = await this.prisma.client.$transaction(async (tx: any) => {
+        let count = 0;
+        if (moveLeadsTo) {
+          const result = await tx.lead.updateMany({
+            where: { currentStageId: stageId },
+            data: { currentStageId: moveLeadsTo },
+          });
+          count = result.count;
+        }
+
+        await tx.pipelineStage.delete({ where: { id: stageId } });
+
+        // Re-compact sort orders after deletion
+        const remaining = await tx.pipelineStage.findMany({
+          where: { pipelineId },
+          orderBy: { sortOrder: 'asc' },
+        });
+        for (let i = 0; i < remaining.length; i++) {
+          if (remaining[i].sortOrder !== i) {
+            await tx.pipelineStage.update({
+              where: { id: remaining[i].id },
+              data: { sortOrder: i },
+            });
+          }
+        }
+
+        // Si era la etapa por defecto y no queda otra, pasa a la de destino.
+        if (stage.isDefault && moveLeadsTo && !remaining.some((s: any) => s.isDefault)) {
+          await tx.pipelineStage.update({ where: { id: moveLeadsTo }, data: { isDefault: true } });
+        }
+
+        await this.audit.record(tx, {
+          action: 'DELETE',
+          entity: 'PipelineStage',
+          entityId: stageId,
+          before: stage,
+          metadata: {
+            operation: 'pipeline-stage-delete',
+            pipelineId,
+            fromStageId: stageId,
+            toStageId: moveLeadsTo ?? null,
+            movedLeads: count,
+          },
+        });
+        return count;
+      });
+    } catch (err: any) {
+      // Un interesado que entró después del conteo: la clave foránea lo frena.
+      if (err?.code === 'P2003') {
+        throw stageHasLeads(
+          await this.prisma.client.lead.count({ where: { currentStageId: stageId } }),
+        );
+      }
+      throw err;
     }
 
     this.logger.log(`Removed pipeline stage`, {
       stageId,
       pipelineId,
+      movedLeads: moved,
+      toStageId: moveLeadsTo ?? null,
     });
 
-    return { deleted: true };
+    return { deleted: true, movedLeads: moved };
   }
 
   // ─── Reorder Stages ──────────────────────────────────

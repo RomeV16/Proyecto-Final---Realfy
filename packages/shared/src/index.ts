@@ -318,6 +318,7 @@ export {
   CreatePipelineStageSchema,
   UpdatePipelineStageSchema,
   ReorderPipelineStagesSchema,
+  RemovePipelineStageSchema,
 } from './schemas/pipeline.schema';
 
 // Schemas — leads
