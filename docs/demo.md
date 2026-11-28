@@ -77,7 +77,7 @@ que llegar a la defensa con:
 - Una operación de venta con una reserva, y un juego de llaves fuera de la oficina.
 - Dos personas cargadas dos veces a propósito (mismo documento), para el panel de
   calidad de datos.
-- Un par de leads en distintas etapas del embudo.
+- Un par de interesados en distintas etapas del embudo.
 - La configuración fiscal cargada, con `ARCA_MOCK` activo, salvo que se demuestre
   contra el ambiente de homologación del organismo, y un emisor delegado para uno
   de los locadores.
@@ -101,7 +101,7 @@ catálogo público con sus colores y su logo, filtrar por operación y ciudad, e
 a la ficha de una propiedad y enviar una consulta desde el formulario.
 
 Es un buen arranque porque no requiere explicar nada todavía y porque abre un
-círculo que se cierra en el paso siguiente: esa consulta va a aparecer como lead
+círculo que se cierra en el paso siguiente: esa consulta va a aparecer como interesado
 dentro del sistema.
 
 ### 2. Ingreso y panel
@@ -117,7 +117,7 @@ directo al registro. De paso, mostrar el menú lateral, agrupado por tarea (Cart
 Comercial, Alquileres, Cobros y caja, Locadores, Atención y Administración). La idea a transmitir es que el panel sirve como
 lista de tareas del día.
 
-Mostrar de paso que el lead de la consulta del paso 1 ya está en el embudo.
+Mostrar de paso que el interesado de la consulta del paso 1 ya está en el embudo.
 
 ### 3. Propiedades, personas y titulares
 
@@ -133,7 +133,7 @@ aplicación.
 En Personas, entrar a la persona que tiene dos roles, y después a un locador:
 datos de identidad, forma de cobro, varias cuentas bancarias y poderes. Es el
 lugar para explicar la decisión que más cambió el modelo con el piloto: el
-locador no es necesariamente el propietario. La titularidad es de la propiedad;
+locador no es necesariamente el titular. La titularidad es de la propiedad;
 el locador y su porcentaje de cobro son del contrato (ADR-0007).
 
 ### 4. Contrato: partes y reglas
@@ -243,7 +243,7 @@ facturación por cuenta del locador están pendientes de confirmación del conta
 
 Entrar con el acceso de Ventas a *Vencimientos*: el contrato que termina en los
 próximos 60 días aparece con su semáforo y su seguimiento. Abrirlo, asignárselo y
-marcar un paso del checklist.
+marcar un paso de la lista de pasos.
 
 Volver como Admin al contrato y mostrar, en la tarjeta *Vencimiento*, las dos
 salidas que deciden Admin y Gerente: la prórroga de palabra, que carga un fin
@@ -301,9 +301,9 @@ envíos (ADR-0013).
 
 En la ficha de la propiedad publicada, la tarjeta Publicación: el estado del
 aviso en cada portal y *Copiar aviso*, que arma el texto sin datos de personas.
-Mostrar el mismo inmueble en el micrositio.
+Mostrar la misma propiedad en el micrositio.
 
-En *Ventas*, la operación con su reserva: las partes, la documentación del inmueble
+En *Ventas*, la operación con su reserva: las partes, la documentación de la propiedad
 y el paso a boleto. En *Llaves fuera*, el juego que salió, con quién lo tiene y
 desde cuándo.
 

@@ -14,7 +14,7 @@ aplicación lo agrega siempre, de modo que `/dashboard` se ve en el navegador co
 ## Los dos ámbitos de acceso
 
 Realfy tiene dos sistemas de credenciales que no se cruzan. Los usuarios de la
-inmobiliaria (el personal) entran por `/auth/login` y trabajan sobre toda la
+inmobiliaria (el equipo) entran por `/auth/login` y trabajan sobre toda la
 cartera. Los inquilinos entran por `/portal/auth/login` y solo ven lo suyo. Un
 token emitido para un ámbito es rechazado en el otro, así que no hay forma de
 usar la sesión del portal para entrar a la aplicación interna ni al revés.
@@ -35,10 +35,10 @@ queda en Lectura, que es el más restringido.
 |---|---|
 | Admin | Dueño o socio de la inmobiliaria. Único rol que configura facturación, índices y roles de otros usuarios. |
 | Gerente | Responsable operativo. Alcance casi idéntico al de Admin sobre el trabajo diario. |
-| Ventas | Agente comercial. Cartera, personas, contratos y embudo de leads. |
+| Ventas | Agente comercial. Cartera, personas, contratos y embudo de interesados. |
 | Liquidaciones | Administración y cobranzas. Liquidaciones, pagos, rendiciones, comprobantes y reportes. |
 | Soporte | Mesa de reclamos. Tickets y proveedores. |
-| Marketing | Plantillas de correo y envíos a leads. |
+| Marketing | Plantillas de correo y envíos a interesados. |
 | Lectura | Consulta. No modifica nada. |
 
 Hay dos cosas que conviene entender antes de leer el detalle por rol.
@@ -50,7 +50,7 @@ dirección, ve el aviso de que no tiene permiso.
 
 El menú lateral agrupa las pantallas en ocho secciones: Inicio (Panel,
 Vencimientos, Notificaciones), Cartera (Propiedades, Personas, Contratos, Llaves
-fuera), Comercial (Bandeja de consultas, Publicaciones, Leads, Pipeline, Ventas),
+fuera), Comercial (Bandeja de consultas, Publicaciones, Interesados, Embudo, Ventas),
 Alquileres (Ajustes del mes, Boletas del mes, Boletas recibidas, Centro de carga,
 Liquidaciones), Cobros y caja (Pagos, Caja, Morosidad, Cobranza, Honorarios,
 Facturación), Locadores (Locadores, Estados de cuenta, Rendiciones), Atención
@@ -78,7 +78,7 @@ disparar a mano las corridas de notificaciones y de punitorios.
 
 Trabaja como el Admin sobre todo el circuito operativo: propiedades, personas,
 contratos, plantillas, liquidaciones, pagos, rendiciones, comprobantes, tickets,
-proveedores, leads, embudos, reportes, importación y auditoría. Condona
+proveedores, interesados, embudos, reportes, importación y auditoría. Condona
 punitorios igual que el Admin. Ve el equipo en solo lectura: no invita usuarios,
 no les cambia el rol ni los desactiva. Tampoco carga índices, ni cambia la regla
 de punitorios de la inmobiliaria, ni toca el certificado fiscal.
@@ -97,10 +97,10 @@ contrato a partir de una plantilla, pero no aplica el ajuste ni rescinde el
 contrato: esas dos operaciones quedan en Admin y Gerente.
 
 Es uno de los tres roles que entran al tablero del embudo (`/pipeline`), junto
-con Admin y Gerente. **Leads** (`/leads`) lista a los interesados con su etapa, la
+con Admin y Gerente. **Interesados** (`/leads`) lista a los interesados con su etapa, la
 próxima acción («Hacer el primer contacto», «Retomar el contacto», «Asignar un
 responsable») y a quién están asignados, con pestañas *Todos*, *Activos*,
-*Convertidos* y *Perdidos* y filtros por pipeline, etapa, origen y usuario. Sobre leads carga, edita, mueve de etapa, asigna, registra
+*Convertidos* y *Perdidos* y filtros por embudo, etapa, origen y usuario. Sobre interesados carga, edita, mueve de etapa, asigna, registra
 interacciones y visitas, convierte y descarta. Sobre facturación tiene acceso de
 lectura y puede exportar propiedades y personas a CSV y a Excel.
 
@@ -125,7 +125,7 @@ pantallas de liquidaciones aparece en modo consulta.
 ### Marketing
 
 Administra las plantillas de correo: las crea, las edita, las borra, las
-previsualiza y envía un correo a un lead a partir de una plantilla. Fuera de eso
+previsualiza y envía un correo a un interesado a partir de una plantilla. Fuera de eso
 tiene el acceso de lectura general.
 
 ### Lectura
@@ -168,9 +168,9 @@ Desde **Propiedades** (`/properties`), el botón *Nueva propiedad* lleva al
 formulario de alta (`/properties/new`). Se cargan el título y la descripción, el
 tipo de propiedad, la dirección completa con provincia y código postal, y las
 características: superficie total y cubierta, ambientes y el resto de los
-atributos del inmueble.
+atributos de la propiedad.
 
-Guardado el inmueble, el detalle (`/properties/[id]`) es donde se completa el
+Guardada la propiedad, el detalle (`/properties/[id]`) es donde se completa el
 resto. Ahí se suben las fotos, que el servidor redimensiona a un original de
 1920 píxeles de ancho y una miniatura de 400, y se reordenan arrastrándolas. En
 el mismo detalle se agregan las operaciones (alquiler, alquiler temporario o
@@ -201,7 +201,7 @@ el texto listo y lleva el registro de qué está publicado y dónde.
    límites de caracteres y de fotos del portal. Cada parte tiene su botón
    *Copiar*, y hay uno para el título y la descripción juntos. El texto sale
    siempre igual para la misma ficha y no lleva datos de personas: no usa el
-   título interno de la ficha, quita teléfonos, mails y links que alguien haya
+   título interno de la ficha, quita teléfonos, correos y links que alguien haya
    escrito en la descripción y, mientras la inmobiliaria no cambie la
    configuración, muestra solo la zona y nunca la calle ni la altura. Si algo se
    acortó o falta (fotos, precio), el diálogo lo avisa arriba.
@@ -235,8 +235,8 @@ cuántos días de anticipación se avisa de un vencimiento.
 
 ### Cargar una persona
 
-**Personas** (`/persons`) es el directorio único: propietarios, inquilinos,
-garantes, proveedores, compradores y leads convertidos son todos registros de
+**Personas** (`/persons`) es el directorio único: titulares, inquilinos,
+garantes, proveedores, compradores e interesados convertidos son todos registros de
 persona. El listado muestra a cada persona con sus roles y sus datos de contacto,
 con accesos para llamarla o escribirle un correo; se busca por nombre, apellido o
 CUIT y se filtra por rol. **Proveedores** (`/providers`) tiene un listado del mismo
@@ -245,7 +245,7 @@ los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
 apuntar a una propiedad o a un contrato concreto: el mismo registro puede ser
-propietario de un inmueble e inquilino de otro. En el detalle se cargan también
+titular de una propiedad e inquilino de otra. En el detalle se cargan también
 los datos fiscales y bancarios, que después alimentan el pago al locador, y los
 documentos adjuntos. Admin y Gerente ven además la sección de puntaje del
 inquilino.
@@ -372,13 +372,13 @@ documento: es la señal de que falta cargar ese dato.
 **Qué datos hay.** Del contrato: alquiler vigente y alquiler inicial (el del
 período original), depósito, fechas de inicio y fin y fecha de firma. Cada importe y
 cada fecha tiene también su versión en letras (`contrato.montoEnLetras`,
-`contrato.fechaInicioEnLetras`: «primero de julio de dos mil veintiséis»). Del
-inmueble: dirección, descripción, nomenclatura catastral, la cuenta de Rentas y la
+`contrato.fechaInicioEnLetras`: «primero de julio de dos mil veintiséis»). De la
+propiedad: dirección, descripción, nomenclatura catastral, la cuenta de Rentas y la
 unidad de Aguas (salen de los servicios e impuestos cargados en la propiedad, con
 el número de cuenta). De la inmobiliaria: nombre, CUIT, provincia, matrícula y
 domicilio (se cargan en *Configuración*, datos de la inmobiliaria). De cada
 persona: nombre, documento (`documento` tal cual y `dniConPuntos`: 6.678.901),
-CUIT, teléfono, mail, domicilio, estado civil y nacionalidad.
+CUIT, teléfono, correo, domicilio, estado civil y nacionalidad.
 
 **Varias personas.** `inquilino.*` es siempre el primer locatario. Para todos están
 las listas `inquilinos`, `locadores` (con su porcentaje y capacidad), `garantes` y
@@ -465,12 +465,12 @@ La pantalla es una agenda. Un resumen arriba cuenta los seguimientos por plazo
 ese orden: *Ya vencieron*, *Vencen hoy*, *En los próximos 7 días*, *En los próximos
 30 días* y *Más adelante*. Cada renglón muestra la fecha de fin, la propiedad y el
 inquilino, cuánto falta o hace cuánto venció, el tipo con su semáforo, el avance
-del checklist y el responsable.
+de la lista de pasos y el responsable.
 
 **Trabajar un seguimiento.** *Abrir* muestra el seguimiento: el responsable (Admin,
 Gerente y Ventas lo asignan; quien no ve la lista de usuarios puede asignárselo a
-sí mismo), el tipo y el *checklist*. Un seguimiento nace como *Renovación*; si el
-inquilino se va, se pasa a *Devolución* y el checklist cambia (lo ya marcado en los
+sí mismo), el tipo y la *lista de pasos*. Un seguimiento nace como *Renovación*; si el
+inquilino se va, se pasa a *Devolución* y la lista de pasos cambia (lo ya marcado en los
 pasos que se repiten se conserva).
 
 | Renovación | Devolución |
@@ -551,7 +551,7 @@ cargan antes en la ficha de la propiedad:
 - **Inmobiliaria**: el inquilino le paga el importe a la inmobiliaria y esta paga
   al ente. Sale como un renglón *Servicio* o *Impuesto* de la liquidación del
   inquilino, a nombre del ente, y no cuenta para la comisión.
-- **Propietario**: el inquilino lo paga junto con el alquiler y todo pasa al
+- **Locador**: el inquilino lo paga junto con el alquiler y todo pasa al
   locador (por cuenta y orden). Sale como renglón a nombre del locador, con la
   leyenda «por cuenta y orden del locador», y tampoco cuenta para la comisión.
 
@@ -647,11 +647,11 @@ vencimientos son coherentes, da de alta la boleta como pendiente, con el mismo r
 al inquilino que una cargada a mano.
 
 Los PDF entran por la pantalla **Boletas recibidas** (o por la API,
-`POST /bills-intake/documents`) y por mail: la casilla `boletas+<inmobiliaria>@...`
-recibe la factura digital que el proveedor manda por mail y procesa el PDF adjunto.
+`POST /bills-intake/documents`) y por correo: la casilla `boletas+<inmobiliaria>@...`
+recibe la factura digital que el proveedor manda por correo y procesa el PDF adjunto.
 Mandar dos veces el mismo PDF no duplica nada. Lo que el sistema no puede resolver
 queda en revisión con el motivo (no encontró el servicio, la lectura es dudosa, ya
-hay una boleta con otro importe, el mail no traía PDF). Una boleta ya cargada con otro
+hay una boleta con otro importe, el correo no traía PDF). Una boleta ya cargada con otro
 importe nunca se pisa: se corrige en la planilla del mes.
 
 #### Boletas recibidas: subir, revisar, aceptar o rechazar
@@ -670,7 +670,7 @@ planilla, con un enlace para revisarlas.
 2. **Lista.** A la izquierda de la zona de subida se ven los documentos; al entrar, el
    filtro de estado viene en *Requiere revisión*. Se filtra
    por estado (Recibida, Procesada, Requiere revisión, Rechazada, Duplicada) y por
-   canal (archivo subido, mail, consulta al proveedor). Cada fila muestra el
+   canal (archivo subido, correo, consulta al proveedor). Cada fila muestra el
    proveedor y la cuenta que se leyeron, la confianza de la lectura, el motivo por el
    que quedó en revisión, escrito en palabras (por ejemplo «Ningún servicio cargado tiene
    esa cuenta», «La lectura no es lo bastante confiable para cargarla sola») y las
@@ -700,7 +700,7 @@ sección **Obtención automática de boletas**: un interruptor («Consultar a lo
 proveedores todos los días») y la lista de proveedores del catálogo (Aguas Cordobesas,
 Ecogas, EPEC, Municipalidad de Córdoba, Rentas de Córdoba) de los que se consulta; se
 guarda con su propio botón y no cambia el resto de los valores. Lo que llega por archivo
-o por mail se procesa siempre, con esto prendido o no.
+o por correo se procesa siempre, con esto prendido o no.
 
 ### Cargar los gastos del mes (centro de carga)
 
@@ -765,7 +765,7 @@ guardar como borrador, pero no activar: *Guardar y activar* queda deshabilitado
 hasta que sumen 100 %.
 
 En el detalle del contrato, la sección **Locadores** muestra, para cada uno, la
-persona, el carácter (propietario, usufructuario, sublocador, acreedor u otro),
+persona, el carácter (titular, usufructuario, sublocador, acreedor u otro),
 el porcentaje de cobro, quién cobra, la cuenta y la vigencia. Admin, Gerente y
 Ventas ven *Editar locadores*, que abre el conjunto completo y lo guarda de una
 vez. Mientras se edita, el indicador muestra la suma de los locadores vigentes:
@@ -782,12 +782,12 @@ del contrato, y si falta o sobra, el aviso dice cuánto. Para cada locador se el
 Si el sistema rechaza el reparto, el aviso lo explica y, cuando las fechas no
 cierran, lista los días en que la suma no da 100 %.
 
-**Contratos migrados.** Los contratos que tenían varios propietarios se pasaron a
+**Contratos migrados.** Los contratos que tenían varios titulares se pasaron a
 locadores con partes iguales y quedaron marcados *A revisar*: ese reparto es
 una suposición. Hay que confirmar los porcentajes reales en *Editar locadores* y
 guardar; al cambiar el porcentaje de un locador la marca se baja. Un contrato
-que todavía muestra propietarios sueltos con la etiqueta *A migrar* se carga
-desde *Cargar locadores*, que parte de esos propietarios con reparto igual.
+que todavía muestra titulares sueltos con la etiqueta *A migrar* se carga
+desde *Cargar locadores*, que parte de esos titulares con reparto igual.
 
 La sección **Apoderados** del contrato lista los poderes vigentes que aplican: los
 propios del contrato y los generales de cada locador, con sus alcances, el modo
@@ -797,7 +797,7 @@ de firma y un enlace a la ficha del poderdante. Se cargan desde la pestaña
 ### Titulares de una propiedad
 
 En el detalle de la propiedad, la sección **Titulares** registra quién figura
-como dueño del inmueble: persona, porcentaje (opcional), título y fechas. Es
+como titular de la propiedad: persona, porcentaje (opcional), título y fechas. Es
 informativo: no decide pagos (el reparto del cobro se define en cada contrato) y
 no se exige que los porcentajes sumen 100. Si los porcentajes cargados no suman
 100 %, aparece un aviso que no impide guardar. Agregar y quitar titulares es de
@@ -813,7 +813,7 @@ y fecha.
 1. **Abrir la operación.** *Nueva operación de venta* (o *Iniciar venta* en la ficha de la
    propiedad) pide la propiedad, el precio de publicación y si es exclusiva (por ahora la
    inmobiliaria no trabaja con exclusividad: se puede marcar a futuro). Una propiedad tiene una
-   sola operación abierta. Se crea sola la lista de documentación del inmueble.
+   sola operación abierta. Se crea sola la lista de documentación de la propiedad.
 2. **Partes.** En el detalle, *Editar partes* suma compradores y vendedores. Si hay más de uno de
    un lado, cada uno lleva su parte y el lado suma 100 %.
 3. **Reserva.** *Agregar reserva o seña* carga la reserva con su importe, su moneda, quién guarda
@@ -851,7 +851,7 @@ de vencimiento (vencida, vence hoy, vence pronto).
 
 **Llaves.** La ficha de cada propiedad tiene la sección **Llaves**: cada juego (principal, cochera,
 baulera) con sus copias, el lugar donde se guarda en la oficina y quién lo tiene hoy. *Registrar
-salida* anota a quién se entrega (un empleado, el propietario, el inquilino o un tercero como un
+salida* anota a quién se entrega (un integrante del equipo, el titular, el inquilino o un tercero como un
 escribano o un plomero), para qué y cuándo debería volver; *Registrar devolución* lo deja de nuevo en
 la oficina. **Llaves fuera** (`/llaves`) es un tablero con las salidas abiertas, en cuatro columnas
 según quién tiene el juego: *Propietarios*, *Inquilinos*, *Personal* y *Terceros*. Cada tarjeta
@@ -906,7 +906,7 @@ descripción. Un contrato activo sigue liquidando aunque haya pasado su fin pact
 hasta que se cargue el fin real. Las bonificaciones del contrato aparecen como un
 descuento.
 
-Cuatro detalles de ese cálculo se pactan con cada inquilino y propietario, y por eso
+Cuatro detalles de ese cálculo se pactan con cada inquilino y locador, y por eso
 son una regla del contrato (con un valor por defecto de la inmobiliaria):
 
 - **Prorrateo de un mes parcial.** *Días reales del mes* (el día de inicio cuenta),
@@ -949,7 +949,7 @@ atender* lleva directo a las vencidas y a las que están sin aprobar.
 
 Cada liquidación nace en Borrador y recorre En Revisión, Aprobada, Enviada y
 Pagada; puede quedar Vencida o Anulada. En el detalle (`/liquidaciones/[id]`) se
-ven los conceptos (alquiler, ajuste, extras, descuentos, multas) con el subtotal y
+ven los conceptos (alquiler, ajuste, extras, descuentos, punitorios) con el subtotal y
 el total, los pagos con el saldo pendiente y el seguimiento (generada, enviada al
 inquilino, pagada); antes de aprobar se agregan, editan o quitan los conceptos que
 hagan falta. Aprobar y enviar en lote desde el listado, marcando las liquidaciones
@@ -1038,7 +1038,7 @@ de caja*, *Cuentas*, *Custodia* y *Recibos*.
   *Arqueo*: se escribe lo contado y la pantalla lo compara con el saldo del sistema
   (*Coincide*, *Sobran* o *Faltan*); la comparación no se guarda. Los cobros, la
   custodia, las compensaciones y las conversiones se escriben solos. A mano (Admin, Gerente y Liquidaciones) se cargan los pagos a
-  entes y proveedores, los honorarios, los gastos, las comisiones del personal y las
+  entes y proveedores, los honorarios, los gastos, las comisiones del equipo y las
   señas, siempre en una caja o un banco. Los pagos a locadores se registran desde su
   cuenta corriente (*Registrar pago al locador*), que escribe el egreso y descuenta
   su saldo a la vez.
@@ -1092,7 +1092,7 @@ de 90), con el importe y la cantidad de deudores de cada uno; cada deuda cuenta 
 el tramo de su vencimiento impago más viejo. Debajo, *Deudores* lista a los
 inquilinos del más atrasado al menos atrasado, con los días de mora, la propiedad,
 los punitorios y la deuda. *Ir a cobranza* lleva a la gestión de cada caso. La
-pantalla es de Admin y Gerente; la condonación de una multa, que también es de
+pantalla es de Admin y Gerente; la condonación de un punitorio, que también es de
 Admin y Gerente, se hace desde la liquidación o el contrato (ver «Punitorios»).
 
 #### Punitorios
@@ -1112,7 +1112,7 @@ un acuerdo, o vuelve a la de la inmobiliaria.
 **Opciones de la regla.** Además del cálculo, la regla (de la inmobiliaria o de un
 contrato) fija cómo se aplican estas convenciones; el valor por defecto es el primero:
 - *Pago parcial con punitorios*: primero el alquiler (el pago que cobra punitorios tiene
-  que cubrir el total) o primero el punitorio (un pago parcial cobra la Multa y deja el
+  que cubrir el total) o primero el punitorio (un pago parcial cobra el punitorio y deja el
   resto a cuenta; el punitorio cobrado no devenga punitorio).
 - *Redondeo*: una vez sobre el total, o cada día antes de sumar.
 - *Base del tope*: el saldo al empezar la mora, o el total original.
@@ -1126,13 +1126,13 @@ condonar no frena el devengo futuro sobre el alquiler que sigue impago.
 
 **Cobro en la liquidación siguiente.** Al generar el período siguiente, los
 punitorios devengados que no se cobraron ni se condonaron entran como un renglón
-*Multa* (comisionable, para el locador). Cada punitorio se cobra una sola vez; si
+*Punitorio* (comisionable, para el locador). Cada punitorio se cobra una sola vez; si
 se borra el borrador o se anula la liquidación, vuelven a quedar pendientes.
 
 **Calcular el monto a pagar hoy.** En el detalle de una liquidación enviada o
 vencida, *Calcular para pagar hoy* da el saldo más los punitorios devengados a la
 fecha elegida, sin guardar nada: es el monto exacto para pasarle al inquilino.
-*Registrar el pago con punitorios* agrega la Multa a la liquidación y registra el
+*Registrar el pago con punitorios* agrega el punitorio a la liquidación y registra el
 pago; tiene que cubrir el total. El recibo en PDF ya trae el renglón de punitorios.
 Un pago común que salda una liquidación vencida deja fijado el devengo hasta esa
 fecha, que pasa a la liquidación siguiente.
@@ -1234,7 +1234,7 @@ anterior.
   siguiente arranca de su saldo al cierre. Un estado emitido no se vuelve a generar.
 - *Descargar PDF* baja el estado para imprimirlo o compartirlo a mano.
 - *Enviar* (Admin, Gerente y Liquidaciones), en un estado emitido, se lo manda al
-  locador por mail o por WhatsApp con el PDF adjunto (ver «Enviar recibos y
+  locador por correo o por WhatsApp con el PDF adjunto (ver «Enviar recibos y
   estados de cuenta»). Pasa a *Enviado* recién cuando el mensaje sale.
 - *Anular* (Admin y Gerente) pide un motivo y libera los movimientos, que vuelven a
   entrar en el próximo estado que se genere. Solo se anula el último emitido de cada
@@ -1286,7 +1286,7 @@ honorarios y comisiones de la inmobiliaria se siguen facturando con su emisor pr
 ### Enviar recibos y estados de cuenta
 
 Un recibo de cobro (en *Caja → Recibos*) y un estado de cuenta emitido (en su
-detalle) tienen el botón **Enviar**, que abre una ventana con *Enviar por mail* y
+detalle) tienen el botón **Enviar**, que abre una ventana con *Enviar por correo* y
 *Enviar por WhatsApp*. El recibo va al inquilino del contrato (o a quien pagó, si
 es una cuota de honorarios) y el estado de cuenta, al locador. El PDF va adjunto.
 
@@ -1297,19 +1297,19 @@ salida*):
 
 | Estado | Qué significa |
 |---|---|
-| Pendiente | Todavía no salió. El motivo dice por qué: el envío de mensajes está apagado en este ambiente, falta configurar el servicio de mail o de WhatsApp, o es fuera del horario permitido (sale a la mañana siguiente). |
-| Enviado | El servicio de mail o de WhatsApp lo aceptó. |
+| Pendiente | Todavía no salió. El motivo dice por qué: el envío de mensajes está apagado en este ambiente, falta configurar el servicio de correo o de WhatsApp, o es fuera del horario permitido (sale a la mañana siguiente). |
+| Enviado | El servicio de correo o de WhatsApp lo aceptó. |
 | Entregado / Leído | Llegó (y, en WhatsApp, se leyó). |
 | Bloqueado | No se manda: la persona pidió la baja, no dio el alta de WhatsApp o, en un ambiente de prueba, su dirección no está en la lista permitida. |
 | Fallido | El servicio lo rechazó o se agotaron los reintentos. La gerencia recibe un aviso. |
 | Cancelado | Alguien lo canceló antes de que saliera. |
 
 Pedir el envío dos veces por el mismo canal no lo manda dos veces: muestra el
-mismo mensaje. Si la persona no tiene mail o celular cargado, el sistema avisa y no encola
+mismo mensaje. Si la persona no tiene correo o celular cargado, el sistema avisa y no encola
 nada: corregí la ficha y volvé a intentar. Por WhatsApp solo sale si la persona dio
 el alta (ver «Consentimiento de mensajes»).
 
-La liquidación del mes le llega al inquilino por mail cuando pasa a *Enviada*,
+La liquidación del mes le llega al inquilino por correo cuando pasa a *Enviada*,
 también por la bandeja de salida.
 
 ### Mensajería: bandeja de salida
@@ -1325,17 +1325,17 @@ y cancelar uno pendiente o bloqueado. Un mensaje con un enlace de un solo uso
 ### Consentimiento de mensajes
 
 La ficha de cada persona tiene la tarjeta **Consentimiento de mensajes**, con el
-estado de cada canal (mail y WhatsApp): *Alta*, *Baja* o *Sin registrar*, de dónde
+estado de cada canal (correo y WhatsApp): *Alta*, *Baja* o *Sin registrar*, de dónde
 salió, la fecha, la nota y la dirección a la que aplica.
 
 - **WhatsApp necesita un alta.** Antes del primer mensaje registrá el alta con
   *Registrar alta*, con una nota de dónde quedó (por ejemplo, «firmó la cláusula del
   contrato» o «lo pidió por escrito el 3/11»). Sin alta, los mensajes por WhatsApp
   quedan bloqueados.
-- **El mail con documentos del contrato** sale mientras la persona no pida la baja.
+- **El correo con documentos del contrato** sale mientras la persona no pida la baja.
 - **La baja se respeta siempre.** Si la persona lo pide, tocá *Registrar baja*.
   También queda registrada sola cuando responde BAJA o STOP a un WhatsApp, o cuando
-  marca un mail como spam; en ese caso la gerencia recibe un aviso.
+  marca un correo como spam; en ese caso la gerencia recibe un aviso.
 - Cada cambio queda en el historial con quién lo cargó: es la prueba de cuándo la
   persona dio o retiró su consentimiento.
 
@@ -1355,7 +1355,7 @@ contrato con alquileres vencidos con saldo y sigue este camino:
 
 1. **Recordatorio.** A los 5 días del vencimiento sale un aviso amable; cada 5 días
    uno más firme (hasta tres); después se repite el tercero cada 5 días hasta que el caso pasa a prejudicial (se puede apagar en *Valores por defecto*). Salen por WhatsApp si el inquilino dio el alta y por
-   mail si no pidió la baja, con el importe exacto de ese día (saldo más
+   correo si no pidió la baja, con el importe exacto de ese día (saldo más
    punitorios) y el período adeudado. Se ven en *Mensajería* y en la línea de
    tiempo del caso, con su estado (entregado, bloqueado, etc.). Con el envío apagado
    en el ambiente quedan encolados y no sale ninguno.
@@ -1392,7 +1392,7 @@ En el detalle de un caso (Admin, Gerente y Liquidaciones):
   del sistema).
 
 Un pago total cierra el caso solo en la pasada siguiente; un pago parcial lo
-deja abierto y queda anotado. Si nadie tiene un mail o un WhatsApp con alta, el aviso
+deja abierto y queda anotado. Si nadie tiene un correo o un WhatsApp con alta, el aviso
 queda registrado «sin medio de contacto» y la gerencia recibe una notificación: hay
 que avisar por otra vía y, si hace falta, registrar el alta del canal en la ficha de la
 persona. Un caso cerrado no admite más acciones; una mora nueva abre otro.
@@ -1400,7 +1400,7 @@ persona. Un caso cerrado no admite más acciones; una mora nueva abre otro.
 ### Bandeja de consultas
 
 **Bandeja de consultas** (`/bandeja`, Admin, Gerente, Ventas, Marketing y Soporte) junta
-lo que escriben los clientes: WhatsApp, mails a la casilla de consultas, el
+lo que escriben los clientes: WhatsApp, correos a la casilla de consultas, el
 formulario del micrositio y las llamadas que alguien anota. El número del menú son los
 mensajes sin leer propios o sin responsable; se pone rojo si hay consultas con el plazo
 vencido.
@@ -1412,7 +1412,7 @@ vencido.
   nombre, dirección o asunto.
 - **El hilo** (a la derecha, o en pantalla completa en el celular) muestra los mensajes
   del cliente y las respuestas con su estado de entrega; la autorrespuesta lleva su
-  etiqueta. Debajo, el cuadro para responder dice por dónde sale (WhatsApp o mail) y
+  etiqueta. Debajo, el cuadro para responder dice por dónde sale (WhatsApp o correo) y
   ofrece las respuestas rápidas, que completan el nombre de pila.
 - **Responsable y estado.** Admin y Gerente eligen a quién asignar; el resto puede
   *Tomar* la consulta. Quien contesta una consulta sin responsable se la queda. El
@@ -1425,28 +1425,28 @@ vencido.
 - **Registrar llamada** anota quién llamó y qué se habló. Si ya se atendió, queda en
   curso; si quedó para devolver, se asigna a quien la anota y corre el plazo.
 
-**La autorrespuesta** sale sola a las consultas nuevas por WhatsApp, mail y micrositio
+**La autorrespuesta** sale sola a las consultas nuevas por WhatsApp, correo y micrositio
 (una vez por consulta) por la bandeja de salida: respeta la baja de la persona, el modo
 de envío del ambiente y, por WhatsApp, solo sale dentro de las 24 horas del mensaje del
 cliente. No detiene el plazo: ese es para una persona. Si la mensajería está apagada
 en el ambiente, queda pendiente con el motivo en el hilo.
 
 **WhatsApp y las 24 horas.** Meta solo permite texto libre dentro de las 24 horas del
-último mensaje del cliente. Pasado ese tiempo, la respuesta sale por mail si la persona
+último mensaje del cliente. Pasado ese tiempo, la respuesta sale por correo si la persona
 tiene uno vinculado; si no, la pantalla avisa y hay que llamar o esperar a que escriba.
 Si la persona pidió la baja, no se le puede responder desde la bandeja.
 
 **Configuración → Bandeja de consultas** (Admin y Gerente): minutos del plazo, horario de
 atención (días y horas; fuera de él el plazo corre desde que abre), ventana del hilo,
 responsable por defecto, texto de la autorrespuesta por canal y las respuestas rápidas.
-Los mails entrantes necesitan que el despliegue arme el reenvío de la casilla de
+Los correos entrantes necesitan que el despliegue arme el reenvío de la casilla de
 consultas (ver [despliegue.md](./despliegue.md)); sin eso la bandeja funciona con WhatsApp, el micrositio y
 las llamadas.
 
 ### Honorarios
 
 **Honorarios** (`/honorarios`) reúne los honorarios de cada operación (alta de un
-alquiler, renovación, venta y tasación), sus cuotas y las comisiones del personal. La
+alquiler, renovación, venta y tasación), sus cuotas y las comisiones del equipo. La
 ven Admin, Gerente, Liquidaciones, Lectura, Ventas y Soporte; cargar y anular es de
 Admin y Gerente, y cobrar cuotas también de Liquidaciones.
 
@@ -1507,13 +1507,13 @@ indicar la cuota que factura.
 como porcentaje del honorario sin IVA; queda registrado en el honorario (el cobro o el
 pago a la otra inmobiliaria se registra en la caja).
 
-**Comisiones del personal.** En cada honorario se agrega la comisión de quien
+**Comisiones del equipo.** En cada honorario se agrega la comisión de quien
 intervino (un usuario o una persona), como porcentaje de lo que le queda a la
 inmobiliaria después del coorretaje (o del honorario completo, si así se configura).
 Agregar o quitar un coorretaje recalcula las comisiones que faltan pagar. La pestaña
-**Comisiones del personal** (solo Admin y Gerente) lista las pendientes y las pagadas;
+**Comisiones del equipo** (solo Admin y Gerente) lista las pendientes y las pagadas;
 *Registrar pago* registra la salida desde una cuenta de la misma moneda como
-*Comisión de empleado*.
+*Comisión del equipo*.
 
 **Anular.** Un honorario sin cuotas cobradas ni comisiones pagadas se anula con un
 motivo; sus cuotas pendientes quedan anuladas.
@@ -1599,7 +1599,7 @@ estado es siempre la que ofrece el botón del detalle.
    es decir que siempre se consulta)
    el ticket pasa a *Pendiente de autorización*. Entonces se registra la autorización
    del locador: hasta qué importe, quién la dio (el locador o quien lo representa) y
-   por qué canal (WhatsApp, teléfono, mail o presencial); queda la fecha. Con ese tope
+   por qué canal (WhatsApp, teléfono, correo o presencial); queda la fecha. Con ese tope
    autorizado, un estimado menor ya no vuelve a pedir consulta. Un arreglo por debajo
    del límite sigue sin consultar.
 2. **Presupuestar.** Se cargan los presupuestos de los proveedores (proveedor,
@@ -1653,11 +1653,11 @@ conviene corregir el archivo y volver a subirlo antes de confirmar. Es una
 operación de Admin y Gerente. La exportación de propiedades y personas a CSV y
 Excel está además disponible para Ventas.
 
-**Reportes** (`/reports`) ofrece seis reportes: estado de cuenta del propietario
+**Reportes** (`/reports`) ofrece seis reportes: estado de cuenta del locador
 (desde la cuenta corriente, con las rendiciones históricas marcadas como tales),
-rentabilidad por propiedad, flujo de caja mensual, resumen de comisiones, leads por
+rentabilidad por propiedad, flujo de caja mensual, resumen de comisiones, interesados por
 etapa y morosidad. Al elegir uno se genera solo, salvo el estado de cuenta, que
-espera a que se elija el propietario. El propietario, la propiedad, el contrato o
+espera a que se elija el locador. El locador, la propiedad, el contrato o
 el embudo se eligen por nombre de una lista y vuelven a generar el reporte; después
 de cambiar el período se usa *Generar reporte*, y *Restablecer filtros* vuelve a
 los valores iniciales. El resultado muestra los totales del período, un gráfico y la tabla, y se
@@ -1713,13 +1713,13 @@ galería, el precio, las características, las amenidades y la ficha técnica.
 que nadie marcó no se ve. Al alquilarse o venderse la operación, pausar el aviso
 o pasar su vencimiento, sale del sitio.
 
-**Qué no aparece nunca:** propietarios, inquilinos, notas internas, datos
+**Qué no aparece nunca:** titulares, inquilinos, notas internas, datos
 personales ni la altura. La calle solo se muestra si la inmobiliaria desactivó
 *Ocultar la dirección exacta*, y el mapa solo si activó *Mostrar un mapa*, con la
 ubicación redondeada a unos 100 metros.
 
 Tanto la portada como la ficha tienen un formulario de consulta. Una consulta
-enviada desde ahí entra como interesado (lead, origen *Consulta web*) al embudo
+enviada desde ahí entra como interesado (origen *Consulta web*) al embudo
 comercial de la inmobiliaria, ligada a la propiedad cuando viene de una ficha.
 El formulario tiene un campo señuelo
 invisible contra programas automáticos y un límite de 10 consultas por minuto por
@@ -1800,7 +1800,7 @@ el suyo.
 
 La sección *Mensajería* fija el horario permitido para los mensajes a la cartera
 (de fábrica, de 9 a 20, hora de Buenos Aires): fuera de ese horario quedan
-pendientes y salen cuando abre. Los avisos al personal y las invitaciones salen a
+pendientes y salen cuando abre. Los avisos al equipo y las invitaciones salen a
 cualquier hora.
 
 ### Mensajería
@@ -1814,7 +1814,7 @@ el sistema.
   equipo; se ve cuántas son) o *Activo* (salen a quien corresponda, respetando el
   consentimiento). El ambiente de la inmobiliaria piloto queda apagado o en lista
   permitida hasta que el dueño apruebe el envío a sus clientes.
-- **Proveedores.** Si el mail (Resend, con el remitente) y WhatsApp (Cloud API) están
+- **Proveedores.** Si el correo (Resend, con el remitente) y WhatsApp (Cloud API) están
   configurados, y si reciben los avisos de entrega (webhook).
 - **Horario de envío**, con el enlace a *Valores por defecto* para cambiarlo.
 - **Plantillas.** Qué mensajes existen, por qué canal salen, a quién van y, para
@@ -1862,7 +1862,7 @@ Se llega desde *Usuarios* en el menú o desde la tarjeta en `/configuracion`.
 
 **Invitar a alguien.** *Invitar usuario*, correo y rol. Al crear la invitación se
 abre una ventana con el enlace para compartir. Si el servicio de correo está
-configurado, la invitación además queda en la bandeja de salida y sale por mail
+configurado, la invitación además queda en la bandeja de salida y sale por correo
 según el modo de envío del ambiente (se ve en *Mensajería*). Si no, es el Admin
 quien lo manda a mano, por WhatsApp o el medio que prefiera, con *Copiar enlace*.
 El enlace sirve una sola vez, vence a los 7 días y se muestra en esa ventana una única vez: no queda guardado en claro, así
