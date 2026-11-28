@@ -281,36 +281,63 @@ describe('CP-1575: política de borrado', () => {
       ]);
     });
 
-    it('2. detecta un soft fuera de la lista y un modelo de la lista con endpoint pendiente', () => {
-      const soft = { 'DELETE /x': { model: 'Lead', treatment: 'soft' } } as Endpoints;
-      expect(treatmentViolations(soft, new Set())).toEqual(['DELETE /x: es soft y Lead no está en SOFT_DELETE_MODELS']);
-      expect(treatmentViolations(soft, new Set(['Lead']))).toEqual([]);
-      expect(treatmentViolations(DELETE_ENDPOINTS, new Set(['Lead']))).toEqual([
-        'DELETE /leads/:id: Lead tiene eliminación lógica y el endpoint es pending',
+    // Las entradas de estos casos son sintéticas: no dependen del avance de la
+    // migración, que va cambiando endpoints, borrados, cascadas y SQL reales.
+    it('2. detecta un soft fuera de la lista y un modelo de la lista con endpoint pendiente o interno', () => {
+      const endpoints = {
+        'DELETE /a': { model: 'Lead', treatment: 'soft' },
+        'DELETE /b': { model: 'Person', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 3 },
+        'DELETE /c': { model: 'TicketQuote', treatment: 'internal-audited' },
+      } as Endpoints;
+      expect(treatmentViolations(endpoints, new Set())).toEqual(['DELETE /a: es soft y Lead no está en SOFT_DELETE_MODELS']);
+      expect(treatmentViolations(endpoints, new Set(['Lead', 'Person', 'TicketQuote']))).toEqual([
+        'DELETE /b: Person tiene eliminación lógica y el endpoint es pending',
+        'DELETE /c: TicketQuote tiene eliminación lógica y el endpoint es internal-audited',
       ]);
+      expect(treatmentViolations(endpoints, new Set(['Lead']))).toEqual([]);
     });
 
     it('3. detecta borrados de un modelo de la lista, sin política, dinámicos sin declarar y excepciones que sobran', () => {
-      expect(hardDeleteViolations(calls, new Set(['PropertyMedia']), DELETE_ENDPOINTS, HARD_DELETE_EXCEPTIONS)).toEqual([
-        expect.stringMatching(/^modules\/properties\/properties\.service\.ts:\d+: borra en duro PropertyMedia, que tiene eliminación lógica$/),
-      ]);
-      // La unión de personas descarta roles duplicados con un delegado dinámico.
-      expect(hardDeleteViolations(calls, new Set(['PersonRoleAssignment']), DELETE_ENDPOINTS, HARD_DELETE_EXCEPTIONS)).toEqual(
-        expect.arrayContaining([expect.stringMatching(/^modules\/data-quality\/person-merge\.service\.ts:\d+: borra en duro PersonRoleAssignment/)]),
+      const endpoints = { 'DELETE /media/:id': { model: 'PropertyMedia', treatment: 'pending', target: 'soft', today: 'borrado físico', pr: 6 } } as Endpoints;
+      const exceptions = { FollowUpTask: { kind: 'derived', reason: 'se regeneran' } } as Exceptions;
+      const { calls: found, unknownDynamic: dyn } = deleteCalls(
+        [
+          { path: 'm/media.service.ts', text: 'await this.prisma.client.propertyMedia.delete({ where })' },
+          { path: 'm/follow.service.ts', text: 'await tx.followUpTask.deleteMany({ where })' },
+          { path: 'm/merge.service.ts', text: 'await tx[rule.delegate].deleteMany({ where })' },
+          { path: 'm/other.service.ts', text: 'await tx[name].deleteMany({})' },
+        ],
+        { 'm/merge.service.ts': ['PersonRoleAssignment'] },
       );
-      const withoutOne = Object.fromEntries(Object.entries(HARD_DELETE_EXCEPTIONS).filter(([m]) => m !== 'FollowUpTask'));
-      expect(hardDeleteViolations(calls, SOFT_DELETE_MODELS, DELETE_ENDPOINTS, withoutOne)).toEqual([
-        expect.stringMatching(/follow-ups\.service\.ts:\d+: borra en duro FollowUpTask sin endpoint/),
+      expect(found).toEqual([
+        { model: 'PropertyMedia', at: 'm/media.service.ts:1' },
+        { model: 'FollowUpTask', at: 'm/follow.service.ts:1' },
+        { model: 'PersonRoleAssignment', at: 'm/merge.service.ts:1' },
       ]);
-      const stale = { ...HARD_DELETE_EXCEPTIONS, Tenant: { kind: 'derived', reason: 'x' }, Lead: { kind: 'derived', reason: ' ' } } as Exceptions;
-      expect(hardDeleteViolations(calls, SOFT_DELETE_MODELS, DELETE_ENDPOINTS, stale)).toEqual([
+      expect(dyn).toEqual(['m/other.service.ts:1: borrado sobre un delegado dinámico sin declarar en DYNAMIC_DELETES']);
+
+      expect(hardDeleteViolations(found, new Set(['PropertyMedia']), endpoints, exceptions)).toEqual([
+        'm/media.service.ts:1: borra en duro PropertyMedia, que tiene eliminación lógica',
+        'm/merge.service.ts:1: borra en duro PersonRoleAssignment sin endpoint en DELETE_ENDPOINTS ni excepción en HARD_DELETE_EXCEPTIONS',
+      ]);
+      const stale = {
+        ...exceptions,
+        PersonRoleAssignment: { kind: 'internal', reason: 'duplicados de la unión' },
+        Tenant: { kind: 'derived', reason: 'x' },
+        PropertyMedia: { kind: 'derived', reason: ' ' },
+      } as Exceptions;
+      expect(hardDeleteViolations(found, new Set(['PropertyMedia']), endpoints, stale)).toEqual([
+        'm/media.service.ts:1: borra en duro PropertyMedia, que tiene eliminación lógica',
         'Tenant: excepción sin borrados en el código; quitarla',
-        'Lead: excepción sin justificación',
-        'Lead: excepción sin borrados en el código; quitarla',
-        'Lead: excepción para un modelo que ya figura en DELETE_ENDPOINTS',
+        'PropertyMedia: excepción sin justificación',
+        'PropertyMedia: excepción para un modelo con eliminación lógica',
+        'PropertyMedia: excepción para un modelo que ya figura en DELETE_ENDPOINTS',
       ]);
-      const dynamic = deleteCalls([{ path: 'modules/x/y.service.ts', text: 'await tx[name].deleteMany({})' }]);
-      expect(dynamic.unknownDynamic).toEqual(['modules/x/y.service.ts:1: borrado sobre un delegado dinámico sin declarar en DYNAMIC_DELETES']);
+      expect(hardDeleteViolations(found, new Set(), endpoints, { ...exceptions, PersonRoleAssignment: { kind: 'internal', reason: 'x' } })).toEqual([]);
+    });
+
+    it('3. la unión de personas declara como dinámicos los modelos que descarta por duplicado', () => {
+      expect(DYNAMIC_DELETES['modules/data-quality/person-merge.service.ts'].length).toBeGreaterThan(0);
     });
 
     it('3. reconoce las formas de llamada y no confunde otros delete', () => {
@@ -328,20 +355,27 @@ describe('CP-1575: política de borrado', () => {
     });
 
     it('4. detecta una cascada desde un modelo de la lista', () => {
-      const violations = cascadeViolations(new Set(['Person']), datamodel);
-      expect(violations).toEqual(expect.arrayContaining(['PersonDocument.person: onDelete Cascade desde Person, que tiene eliminación lógica']));
-      expect(violations).toEqual(expect.arrayContaining(['Lead.person: onDelete Cascade desde Person, que tiene eliminación lógica']));
+      const relation = (onDelete: string): RelationFieldLike => ({
+        name: 'parent',
+        kind: 'object',
+        type: 'Parent',
+        relationFromFields: ['parentId'],
+        relationOnDelete: onDelete,
+      });
+      const schema = (onDelete: string): CascadeDatamodel => ({
+        models: [
+          { name: 'Child', fields: [relation(onDelete)] },
+          { name: 'Parent', fields: [{ name: 'children', kind: 'object', type: 'Child', relationFromFields: [] }] },
+        ],
+      });
+      expect(cascadeViolations(new Set(['Parent']), schema('Cascade'))).toEqual([
+        'Child.parent: onDelete Cascade desde Parent, que tiene eliminación lógica',
+      ]);
+      expect(cascadeViolations(new Set(['Parent']), schema('Restrict'))).toEqual([]);
+      expect(cascadeViolations(new Set(['Child']), schema('Cascade'))).toEqual([]);
     });
 
     it('5. detecta SQL directo sobre una tabla de la lista sin deletedAt, y acepta el comentario acordado', () => {
-      const found = rawSqlViolations(rawSql(sources), new Set(['Person', 'Property']), datamodel);
-      expect(found).toEqual(
-        expect.arrayContaining([
-          expect.stringMatching(/^modules\/messaging\/webhooks\.service\.ts:\d+: nombra persons/),
-          expect.stringMatching(/^modules\/inbox\/inbox-ingest\.service\.ts:\d+: nombra persons/),
-          expect.stringMatching(/^modules\/sales\/sales\.service\.ts:\d+: nombra properties/),
-        ]),
-      );
       const queries = [
         { at: 'a', sql: 'SELECT id FROM "persons" WHERE "deletedAt" IS NULL' },
         { at: 'b', sql: '-- incluye eliminados: la baja de comunicaciones vale igual\nSELECT id FROM persons' },

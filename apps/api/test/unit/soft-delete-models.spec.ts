@@ -57,16 +57,18 @@ describe('CP-1574: modelos con eliminación lógica', () => {
     expect(listViolations(SOFT_DELETE_MODELS, datamodel)).toEqual([]);
   });
 
+  // Esquemas sintéticos: los casos no dependen de qué modelos ya tienen columnas.
   describe('la comprobación detecta cada falta', () => {
+    const synthetic = (fields: FieldLike[]): DatamodelLike => ({ models: [{ name: 'Thing', fields }] });
+
     it('un modelo de la lista sin columnas', () => {
-      expect(listViolations(new Set(['Person']), datamodel)).toEqual(['Person: falta deletedAt', 'Person: falta deletedById']);
+      expect(listViolations(new Set(['Thing']), synthetic([]))).toEqual(['Thing: falta deletedAt', 'Thing: falta deletedById']);
     });
 
     it('un nombre que no existe', () => {
       expect(listViolations(new Set(['Persona']), datamodel)).toEqual(['Persona: no existe en el esquema']);
     });
 
-    const synthetic = (fields: FieldLike[]): DatamodelLike => ({ models: [{ name: 'Thing', fields }] });
     const deletedAt: FieldLike = { name: 'deletedAt', kind: 'scalar', type: 'DateTime', isRequired: false };
     const deletedById: FieldLike = { name: 'deletedById', kind: 'scalar', type: 'String', isRequired: false };
 

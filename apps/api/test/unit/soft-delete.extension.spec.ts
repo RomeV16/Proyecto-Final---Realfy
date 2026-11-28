@@ -11,6 +11,7 @@ import { join } from 'path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
   PhysicalDeleteForbiddenError,
+  SOFT_DELETE_MODELS,
   SoftDeleteUpsertError,
   includeDeleted,
   onlyDeleted,
@@ -475,11 +476,16 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
     await expect(client.lead.findMany({})).rejects.toThrow(TenantIsolationError);
   });
 
-  it('PrismaService monta la extensión con la lista real: hoy no cambia ninguna consulta', async () => {
+  it('PrismaService monta la extensión con la lista real en los dos clientes', async () => {
     const service = new PrismaService(context());
     const viaBase = await run(service.baseClient);
     const viaClient = await run(service.client);
-    const plain = await run(new PrismaClient());
+    const realPlan = planSoftDelete(SOFT_DELETE_MODELS);
+    const plain = (await run(new PrismaClient())).map((c) => ({
+      ...c,
+      args: applySoftDelete(realPlan, c.model, c.operation, c.args) as any,
+    }));
+    // Con la lista vacía de hoy, `plain` queda igual que sin extensión (CP-1570).
     expect(viaBase).toEqual(plain);
     // El cliente de la aplicación solo agrega la inmobiliaria.
     expect(viaClient.map((c) => ({ ...c, args: { ...c.args, where: { ...c.args.where, tenantId: undefined } } }))).toEqual(
