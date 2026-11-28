@@ -339,16 +339,11 @@ export class PropertiesService {
       });
     }
 
-    // Una propiedad dada de baja no sigue descargando boletas de sus servicios.
-    return this.prisma.client.$transaction(async (tx: any) => {
-      await tx.service.updateMany({
-        where: { propertyId: id, isActive: true },
-        data: { isActive: false },
-      });
-      return tx.property.update({
-        where: { id },
-        data: { isActive: false },
-      });
+    // Los servicios conservan su estado: los procesos que los toman ignoran los de una
+    // propiedad dada de baja, y así se distingue un servicio pausado a mano de uno de una baja.
+    return this.prisma.client.property.update({
+      where: { id },
+      data: { isActive: false },
     });
   }
 

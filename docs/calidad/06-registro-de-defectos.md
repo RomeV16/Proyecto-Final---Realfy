@@ -79,7 +79,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-177 | El portal del inquilino lista y abre los reclamos de toda la propiedad, no los suyos, devuelve campos internos del ticket y los que abre no llevan contrato vigente ni plazo de atención | Alta | — | CP-1460 a CP-1462, CP-1467, CP-1468 | — | Corregido (28 nov) |
 | DEF-178 | Los comentarios del personal se muestran al inquilino: no existe la nota interna | Alta | — | CP-1463 a CP-1466, CP-1469 | — | Corregido (28 nov) |
 | DEF-180 | Eliminar una persona, propiedad, lead o proveedor no lo saca de los listados: el registro eliminado sigue apareciendo | Alta | — | CP-1470 a CP-1473 | sin issue | Corregido (28 nov) |
-| DEF-181 | Se pueden usar registros eliminados (contratos, ventas, tickets, leads, cargos, titularidades), se puede eliminar una persona con contrato vigente, la baja de una propiedad deja sus servicios activos y el panel y el embudo cuentan lo eliminado | Alta | RF-12 | CP-1474 a CP-1478, CP-1480 | sin issue | Corregido (28 nov) |
+| DEF-181 | Se pueden usar registros eliminados (contratos, ventas, tickets, leads, cargos, titularidades), se puede eliminar una persona con contrato vigente, los procesos que toman servicios siguen tomando los de una propiedad eliminada y el panel y el embudo cuentan lo eliminado | Alta | RF-12 | CP-1474 a CP-1478, CP-1480 | sin issue | Corregido (28 nov) |
 | DEF-182 | La ficha de persona descarta el error al eliminar, ofrece acciones que la API rechaza y quita roles, documentos, imágenes, tasaciones y repartos sin confirmar | Media | — | CP-1481 a CP-1483 | sin issue | Corregido (28 nov) |
 | DEF-183 | Una violación de clave foránea responde un 500 genérico | Media | — | CP-1479 | sin issue | Corregido (28 nov) |
 | DEF-184 | Contratos Vencidos, ventas abiertas y reactivaciones no se consideraban al eliminar, y varios caminos de alta (importaciones, titularidad al asignar un rol, servicios, leads y consulta pública, baja de proveedor) aceptaban lo eliminado | Alta | RF-12 | CP-1484, CP-1486 a CP-1489 | sin issue | Corregido (28 nov) |
@@ -1086,10 +1086,10 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Requisito afectado:** RF-12 (contratos) y la gestión de personas y propiedades.
 - **Origen:** auditoría posterior a DEF-180.
 - **Caso que lo detecta:** CP-1474 a CP-1478.
-- **Severidad:** alta. Un contrato podía crearse con una persona o propiedad eliminada, una persona parte de un contrato Activo o en Borrador podía eliminarse, la baja de una propiedad dejaba sus servicios descargando boletas y el panel y el embudo contaban lo eliminado.
-- **Resultado esperado:** 409 con código propio al usar lo eliminado (`PERSON_INACTIVE`, `PROPERTY_INACTIVE`); 409 `PERSON_HAS_OPEN_CONTRACTS` con el contrato nombrado al eliminar una persona con contrato Activo o en Borrador; lo mismo para una propiedad (ahora también con Borrador); la baja de una propiedad apaga sus servicios; el panel y el embudo no cuentan lo eliminado.
+- **Severidad:** alta. Un contrato podía crearse con una persona o propiedad eliminada, una persona parte de un contrato Activo o en Borrador podía eliminarse, los procesos de servicios (descarga y recepción de boletas, recordatorios, panel y planilla) seguían tomando los de una propiedad eliminada y el panel y el embudo contaban lo eliminado.
+- **Resultado esperado:** 409 con código propio al usar lo eliminado (`PERSON_INACTIVE`, `PROPERTY_INACTIVE`); 409 `PERSON_HAS_OPEN_CONTRACTS` con el contrato nombrado al eliminar una persona con contrato Activo o en Borrador; lo mismo para una propiedad (ahora también con Borrador); al eliminar una propiedad sus servicios conservan su estado y dejan de procesarse; el panel y el embudo no cuentan lo eliminado.
 - **Resultado obtenido:** nada de eso.
-- **Corrección:** verificación de actividad en contratos, locadores, ventas, tickets, leads, cargos y titularidades; bloqueo de baja en persona y propiedad; baja de la propiedad con sus servicios en una transacción; filtros de activos en el panel y la analítica del embudo.
+- **Corrección:** verificación de actividad en contratos, locadores, ventas, tickets, leads, cargos y titularidades; bloqueo de baja en persona y propiedad; los procesos que toman servicios (descarga y recepción de boletas, recordatorios, panel y planilla del mes) excluyen los de una propiedad eliminada sin apagarlos, para poder distinguir un servicio pausado a mano de uno afectado por la baja; filtros de activos en el panel y la analítica del embudo.
 - **Prueba de regresión:** CP-1474 a CP-1478 en `eliminados.e2e-spec.ts` y CP-1480 en `assert-active.spec.ts`.
 - **Evidencia rojo/verde:** sin la corrección la API acepta los usos, permite las bajas y el panel cuenta lo eliminado; con ella las pruebas pasan.
 
@@ -1137,7 +1137,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** media.
 - **Resultado esperado:** los selectores de reportes siguen ofreciendo al propietario y a la propiedad eliminados (marcados "(eliminado)"); la ficha de persona resuelve el nombre del garante o la propiedad eliminados; la planilla de un mes con boleta conserva el servicio; la descarga de boletas, los recordatorios y el panel no toman servicios ni tickets de propiedades eliminadas.
 - **Resultado obtenido:** desaparecían de los selectores y se mostraba `#id`; los procesos seguían corriendo sobre propiedades eliminadas.
-- **Corrección:** filtro `isActive=all` en los esquemas de personas, propiedades y leads, usado por los dos selectores y la ficha; filtros de propiedad activa en los procesos y el panel; la planilla incluye servicios inactivos con boleta del período.
+- **Corrección:** filtro `isActive=all` en los esquemas de personas, propiedades y leads, usado por los dos selectores y la ficha; filtros de propiedad activa en los procesos y el panel; la planilla omite los servicios pausados o de una propiedad eliminada, salvo en los meses en que ya tienen boleta.
 - **Prueba de regresión:** CP-1489 en `eliminados.e2e-spec.ts` y `reports-page.screen.test.tsx`.
 - **Evidencia rojo/verde:** sin la corrección las pruebas no encuentran lo eliminado o lo cuentan; con ella pasan.
 

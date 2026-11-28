@@ -260,7 +260,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     await http().delete(`/api/persons/${libre.id}`).set(auth(token)).expect(200);
   });
 
-  it('CP-1477 — una propiedad con contrato en Borrador no se elimina; sin contrato se elimina y apaga sus servicios', async () => {
+  it('CP-1477 — una propiedad con contrato en Borrador no se elimina; sin contrato se elimina y sus servicios conservan su estado', async () => {
     const user = await admin('admin@eliminados-propiedad-contrato.test');
     const token = user.accessToken;
     const owner = await persona(token, 'Duenio', PersonRole.Propietario);
@@ -278,8 +278,9 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
       .send({ propertyId: libre.id, serviceType: 'Electricidad', providerName: 'EPEC', amount: 15000, currency: 'ARS', dueDay: 15 })
       .expect(201);
     await http().delete(`/api/properties/${libre.id}`).set(auth(token)).expect(200);
+    // El servicio no se apaga: los procesos lo ignoran por su propiedad, y uno pausado a mano se distingue.
     const raw = await prisma.baseClient.service.findUnique({ where: { id: servicio.body.id } });
-    expect(raw!.isActive).toBe(false);
+    expect(raw!.isActive).toBe(true);
   });
 
   it('CP-1478 — el panel y la analítica del embudo no cuentan lo eliminado', async () => {
@@ -481,6 +482,8 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
         .expect(201)
     ).body;
     const titular = await persona(token, 'Titular');
+    // Un servicio pausado a mano antes de la baja: reactivarlo después sería procesarlo sobre lo eliminado.
+    await http().patch(`/api/services/${servicio.id}`).set(auth(token)).send({ isActive: false }).expect(200);
     await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(200);
 
     const alta = await http()

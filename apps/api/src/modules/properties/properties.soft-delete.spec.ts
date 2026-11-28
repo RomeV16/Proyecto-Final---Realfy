@@ -8,7 +8,7 @@ describe('PropertiesService.softDelete', () => {
       property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', isActive: false }) },
     };
     const client = {
-      property: { findFirst: jest.fn().mockResolvedValue(property) },
+      property: { findFirst: jest.fn().mockResolvedValue(property), update: tx.property.update },
       contract: { findMany: jest.fn().mockResolvedValue(contracts) },
       salesOperation: { count: jest.fn().mockResolvedValue(sales) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
@@ -24,14 +24,11 @@ describe('PropertiesService.softDelete', () => {
     endDate: new Date('2028-01-01T00:00:00Z'),
   });
 
-  it('da de baja la propiedad y apaga sus servicios activos en la misma transacción', async () => {
+  it('da de baja la propiedad sin tocar el estado de sus servicios', async () => {
     const { service, tx } = build([]);
     await expect(service.softDelete('pr-1')).resolves.toMatchObject({ isActive: false });
-    expect(tx.service.updateMany).toHaveBeenCalledWith({
-      where: { propertyId: 'pr-1', isActive: true },
-      data: { isActive: false },
-    });
     expect(tx.property.update).toHaveBeenCalledWith({ where: { id: 'pr-1' }, data: { isActive: false } });
+    expect(tx.service.updateMany).not.toHaveBeenCalled();
   });
 
   it('bloquea la baja con contratos Activo o en Borrador', async () => {

@@ -113,9 +113,10 @@ export class ServiceBillsService {
     if (Number.isNaN(month.getTime())) throw badRequest('VALIDATION_ERROR', 'period must be YYYY-MM');
 
     const services = await this.prisma.client.service.findMany({
-      // Un servicio dado de baja (p. ej. con su propiedad) sigue en la planilla de los meses en que tiene boleta.
+      // Se omiten los servicios pausados y los de una propiedad dada de baja, salvo en los meses en que
+      // ya tienen boleta: el historial no desaparece.
       where: {
-        OR: [{ isActive: true }, { bills: { some: { period: month } } }],
+        OR: [{ isActive: true, property: { isActive: true } }, { bills: { some: { period: month } } }],
         ...(propertyId && { propertyId }),
       },
       include: {

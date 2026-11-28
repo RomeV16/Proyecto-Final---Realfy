@@ -1216,7 +1216,7 @@ Banda CP-1470 a CP-1489 (usados todos; CP-1484 a CP-1489 agrupan varios casos ca
 | CP-1474 | Contrato con persona o propiedad eliminada | 409 `PERSON_INACTIVE` / `PROPERTY_INACTIVE` | `e2e/eliminados.e2e-spec.ts::CP-1474` | verde (28 nov) |
 | CP-1475 | Ticket, venta, lead y titularidad con lo eliminado | 409 con el código de la persona o la propiedad | `e2e/eliminados.e2e-spec.ts::CP-1475` | verde (28 nov) |
 | CP-1476 | Baja de una persona con contrato en Borrador | 409 `PERSON_HAS_OPEN_CONTRACTS` y el mensaje nombra la propiedad del contrato | `e2e/eliminados.e2e-spec.ts::CP-1476` | verde (28 nov) |
-| CP-1477 | Baja de una propiedad | con contrato en Borrador, 409; sin contrato, se elimina y sus servicios quedan inactivos | `e2e/eliminados.e2e-spec.ts::CP-1477` | verde (28 nov) |
+| CP-1477 | Baja de una propiedad | con contrato en Borrador, 409; sin contrato, se elimina y sus servicios conservan su estado (los procesos los ignoran por su propiedad) | `e2e/eliminados.e2e-spec.ts::CP-1477` | verde (28 nov) |
 | CP-1478 | Panel y embudo | no cuentan propiedades, servicios ni leads eliminados | `e2e/eliminados.e2e-spec.ts::CP-1478` | verde (28 nov) |
 | CP-1479 | Clave foránea | `P2003` responde 409 `FOREIGN_KEY_CONFLICT` | `common/filters/all-exceptions.filter.spec.ts::CP-1479` | verde (28 nov) |
 | CP-1480 | Verificación de actividad | rechaza personas y propiedades inactivas y no consulta sin ids | `common/errors/assert-active.spec.ts::CP-1480` | verde (28 nov) |
