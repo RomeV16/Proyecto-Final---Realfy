@@ -93,6 +93,17 @@ describe('AllExceptionsFilter', () => {
     expect(body.errorCode).toBe('CONFLICT');
   });
 
+  it('maps Prisma P2003 (foreign key) → 409 FOREIGN_KEY_CONFLICT instead of a generic 500', () => {
+    const { host, status, json } = buildHost('DELETE', '/api/persons/1');
+    const prismaErr = Object.assign(new Error('Foreign key constraint failed'), { code: 'P2003' });
+    filter.catch(prismaErr, host);
+
+    expect(status).toHaveBeenCalledWith(409);
+    const body: ErrorResponseBody = json.mock.calls[0][0];
+    expect(body.errorCode).toBe('FOREIGN_KEY_CONFLICT');
+    expect(body.message).not.toContain('Foreign key');
+  });
+
   it('maps Prisma P2025 → 404 NOT_FOUND', () => {
     const { host, status, json } = buildHost('DELETE', '/api/users/gone');
     const prismaErr = Object.assign(new Error('not found'), { code: 'P2025' });
