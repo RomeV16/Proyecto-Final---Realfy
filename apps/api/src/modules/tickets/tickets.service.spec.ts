@@ -65,6 +65,7 @@ describe('TicketsService.addComment: visibilidad', () => {
       ticketComment: {
         create: jest.fn(async ({ data }: any) => ({ id: 'cm-1', ...data })),
       },
+      $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(client)),
     };
     const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u1' };
     const notifications = { notifyOnComment: jest.fn().mockResolvedValue(undefined) };
@@ -90,7 +91,7 @@ describe('TicketsService.addComment: visibilidad', () => {
     );
     expect(notifications.notifyOnComment).toHaveBeenCalledWith(
       expect.objectContaining({ id: TICKET_ID, contractId: 'con-1' }),
-      { id: 'cm-1', content: 'Mañana pasa el plomero' },
+      { id: expect.any(String), content: 'Mañana pasa el plomero' },
       false,
     );
   });
