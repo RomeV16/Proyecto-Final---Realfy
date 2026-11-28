@@ -294,7 +294,7 @@ describe('Centro de carga (e2e)', () => {
   });
 
   it('CP-385 — borrar una liquidación en borrador devuelve sus cargos a Pendiente y quitar el renglón también', async () => {
-    const { tokens } = await agency('cargo-6');
+    const { tenantId, tokens } = await agency('cargo-6');
     const token = tokens[UserRole.Admin];
     const contract = await createContract(token);
     const [a] = await created(token, contract, { description: 'A', amount: '1000' });
@@ -312,6 +312,12 @@ describe('Centro de carga (e2e)', () => {
       status: 'Pendiente',
       imputedLiquidacionId: null,
     });
+    // CP-1618 — el borrador borrado queda completo en la auditoría, con los renglones que cayeron con él.
+    const deletion = (await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Liquidacion', entityId: nov.id, action: 'DELETE' } }));
+    expect(deletion).toHaveLength(1);
+    expect((deletion[0].changes as any).operation).toBe('liquidacion.draft.remove');
+    expect((deletion[0].changes as any).before).toMatchObject({ id: nov.id, status: 'Borrador' });
+    expect((deletion[0].changes as any).before.lineItems.map((l: any) => l.sourceId)).toContain(a.id);
 
     // Vuelven a entrar al generar de nuevo.
     await generate(token, 11, 2026);

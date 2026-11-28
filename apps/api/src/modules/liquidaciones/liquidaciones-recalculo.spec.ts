@@ -136,7 +136,8 @@ describe('LiquidacionesService: recálculo de borradores tras un ajuste (DEF-133
       expect.objectContaining({
         entity: 'Liquidacion',
         entityId: 'liq-dec',
-        before: { total: '95000.00' },
+        before: expect.objectContaining({ total: '95000.00' }),
+        after: expect.objectContaining({ lineItems: expect.any(Array) }),
         metadata: expect.objectContaining({ operation: 'refresh-after-adjustment', adjustmentDate: '2026-12-01' }),
       }),
     );
