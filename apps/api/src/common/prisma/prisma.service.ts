@@ -2,32 +2,47 @@ import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { createTenantExtension } from '../tenant/prisma-tenant.extension';
+import { SOFT_DELETE_MODELS } from './soft-delete';
+import { createSoftDeleteExtension } from './soft-delete.extension';
 
-// bankName/cbu/bankAlias de Person están deprecadas: la fuente única es
-// PersonBankAccount, así que ninguna lectura devuelve las columnas viejas.
-function createBaseClient() {
+/**
+ * Cliente base: ya lleva la eliminación lógica (ADR-0020), así que el portal
+ * público, los procesos programados y el cálculo de índices, que leen con
+ * `baseClient`, tampoco ven lo eliminado.
+ *
+ * bankName/cbu/bankAlias de Person están deprecadas: la fuente única es
+ * PersonBankAccount, así que ninguna lectura devuelve las columnas viejas.
+ */
+function createPlainClient() {
   return new PrismaClient({
     omit: { person: { bankName: true, cbu: true, bankAlias: true } },
   });
 }
-type BaseClient = ReturnType<typeof createBaseClient>;
+type BaseClient = ReturnType<typeof createPlainClient>;
+
+/**
+ * La extensión solo define ganchos `query`, que no cambian los tipos de los
+ * modelos ni de los resultados. Por eso el cliente se expone con el tipo del
+ * cliente sin extender: los servicios que tipan `baseClient` (o reciben
+ * `Pick<PrismaService, 'baseClient'>`) siguen compilando igual.
+ */
+export function createBaseClient(softDeleteModels: ReadonlySet<string> = SOFT_DELETE_MODELS): BaseClient {
+  return createPlainClient().$extends(createSoftDeleteExtension({ models: softDeleteModels })) as unknown as BaseClient;
+}
+
+/** Cliente de la aplicación: el filtro de inmobiliaria montado sobre el cliente base. */
+export function createTenantClient(baseClient: BaseClient, tenantContext: TenantContextService) {
+  return baseClient.$extends(createTenantExtension(tenantContext));
+}
 
 @Injectable()
 export class PrismaService implements OnModuleInit, OnModuleDestroy {
   private readonly _baseClient: BaseClient;
-  private readonly _extendedClient: ReturnType<
-    typeof PrismaService.prototype._createExtendedClient
-  >;
+  private readonly _extendedClient: ReturnType<typeof createTenantClient>;
 
   constructor(private readonly tenantContext: TenantContextService) {
     this._baseClient = createBaseClient();
-    this._extendedClient = this._createExtendedClient();
-  }
-
-  private _createExtendedClient() {
-    return this._baseClient.$extends(
-      createTenantExtension(this.tenantContext),
-    );
+    this._extendedClient = createTenantClient(this._baseClient, this.tenantContext);
   }
 
   /** Tenant-filtered client — use for all application queries. */
@@ -36,8 +51,9 @@ export class PrismaService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Unfiltered base client — use ONLY for system-level operations
-   * that must bypass tenant isolation (e.g. migrations, seeding).
+   * Cliente sin filtro de inmobiliaria — solo para operaciones de sistema que
+   * tienen que saltear el aislamiento (procesos programados, resolución de
+   * slug). Sigue filtrando lo eliminado.
    * Prefer tenantContext.setBypassTenantFilter(true) + client when possible.
    */
   get baseClient(): BaseClient {
