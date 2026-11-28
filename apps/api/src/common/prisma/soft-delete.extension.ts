@@ -1,19 +1,33 @@
 import { Prisma } from '@prisma/client';
-import { PhysicalDeleteForbiddenError, SOFT_DELETE_MODELS, SoftDeleteUpsertError } from './soft-delete';
+import {
+  INCLUDE_DELETED,
+  PhysicalDeleteForbiddenError,
+  SOFT_DELETE_MODELS,
+  SoftDeleteQueryError,
+  SoftDeleteUpsertError,
+} from './soft-delete';
 
 /**
  * Extensión de Prisma de la eliminación lógica (ADR-0020).
  *
  * Para los modelos de la lista:
- * - lecturas y actualizaciones reciben `deletedAt: null` si su `where` no nombra
- *   `deletedAt` (`includeDeleted()` y `onlyDeleted()` lo nombran);
+ * - lecturas y actualizaciones reciben `deletedAt: null` salvo que su `where`
+ *   decida sobre `deletedAt` (ver «Cuándo un where decide» más abajo);
  * - `delete` y `deleteMany`, y los borrados anidados en `data`, lanzan error;
- * - `upsert` exige que `update` nombre `deletedAt`.
+ * - `upsert`, también anidado, exige un valor definido para `deletedAt` en `update`;
+ * - en `data`, `update`, `updateMany` y `connect` anidados se filtran, y
+ *   `connectOrCreate`, `set` y `disconnect` anidados se rechazan.
  *
  * Desde cualquier modelo, a cualquier profundidad, las relaciones a-muchos
  * hacia un modelo de la lista se filtran en `include`, `select`, `_count` y en
  * los filtros `some`/`every`/`none` del `where`. Las relaciones a-uno no se
  * filtran: la ficha histórica sigue mostrando a la parte eliminada.
+ *
+ * Cuándo un `where` decide sobre `deletedAt`: si lo nombra con un valor
+ * definido en la raíz o dentro de un `AND` de la raíz (a cualquier profundidad
+ * de `AND`). Si lo nombra solo dentro de un `OR` o un `NOT`, la intención no se
+ * puede deducir y la consulta se rechaza. El centinela de `includeDeleted()`
+ * cuenta como decisión y se quita antes de llegar al motor.
  *
  * Solo agrega condiciones y no toca `tenantId`, así que el resultado no depende
  * del orden respecto de la extensión de inmobiliaria. No modifica los
@@ -75,8 +89,9 @@ const WRITE_OPERATIONS = new Set([
   'upsert',
 ]);
 
-const NESTED_WRITE_KEYS = ['create', 'createMany', 'update', 'updateMany', 'upsert', 'connectOrCreate'];
-const NESTED_DATA_KEYS = ['data', 'create', 'update'];
+/** Escrituras anidadas que podrían enlazar o soltar filas eliminadas sin un filtro posible. */
+const UNSAFE_NESTED = ['connectOrCreate', 'set', 'disconnect'] as const;
+const LOGICAL = ['AND', 'OR', 'NOT'] as const;
 
 const relationCache = new WeakMap<object, ReadonlyMap<string, ReadonlyMap<string, RelationField>>>();
 
@@ -134,14 +149,66 @@ function isObject(value: unknown): value is Args {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
 }
 
-function names(value: unknown, key: string): boolean {
+function has(value: unknown, key: string): boolean {
   return isObject(value) && Object.prototype.hasOwnProperty.call(value, key);
 }
 
-/** `deletedAt: null` agregado a una condición que no nombra `deletedAt`. */
-function live(where: unknown): unknown {
+/** La clave existe y su valor no es `undefined`. */
+function hasValue(value: unknown, key: string): boolean {
+  return has(value, key) && (value as Args)[key] !== undefined;
+}
+
+const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : value === undefined ? [] : [value]);
+
+/** El `where` decide sobre `deletedAt`: en la raíz o por una cadena de `AND`. */
+function decides(where: unknown): boolean {
+  if (!isObject(where)) return false;
+  return hasValue(where, 'deletedAt') || asList(where.AND).some(decides);
+}
+
+/** El `where` nombra `deletedAt` en algún lugar de sus operadores lógicos. */
+function mentions(where: unknown): boolean {
+  if (!isObject(where)) return false;
+  return hasValue(where, 'deletedAt') || LOGICAL.some((k) => asList(where[k]).some(mentions));
+}
+
+/** Quita el centinela de `includeDeleted()` de la raíz y de la cadena de `AND`. */
+function stripSentinel(where: Args): Args {
+  let out = where;
+  if (where.deletedAt === INCLUDE_DELETED) {
+    const { deletedAt: _sentinel, ...rest } = where;
+    void _sentinel;
+    out = rest;
+  }
+  if (out.AND !== undefined) {
+    const and = out.AND;
+    const next = Array.isArray(and)
+      ? and.map((w) => (isObject(w) ? stripSentinel(w) : w))
+      : isObject(and)
+        ? stripSentinel(and)
+        : and;
+    const changed = Array.isArray(and) ? (next as unknown[]).some((w, i) => w !== and[i]) : next !== and;
+    if (changed) out = { ...out, AND: next };
+  }
+  return out;
+}
+
+/** Lanza si `deletedAt` aparece solo dentro de un `OR` o un `NOT`. */
+function assertUnambiguous(model: string, where: unknown, place: string): void {
+  if (!decides(where) && mentions(where)) {
+    throw new SoftDeleteQueryError(
+      model,
+      `deletedAt aparece solo dentro de OR o NOT en ${place}; nombralo en la raíz del where o dentro de un AND`,
+    );
+  }
+}
+
+/** Condición sobre filas vivas: `deletedAt: null`, salvo que el `where` ya decida. */
+function live(model: string, where: unknown, place: string): unknown {
   if (where === undefined || where === null) return { deletedAt: null };
-  if (!isObject(where) || names(where, 'deletedAt')) return where;
+  if (!isObject(where)) return where;
+  if (decides(where)) return stripSentinel(where);
+  assertUnambiguous(model, where, place);
   return { ...where, deletedAt: null };
 }
 
@@ -149,8 +216,10 @@ function live(where: unknown): unknown {
  * `every` sobre filas vivas: toda fila está eliminada o cumple la condición. Agregar
  * `deletedAt: null` dentro de `every` exigiría lo contrario (que ninguna esté eliminada).
  */
-function liveEvery(where: unknown): unknown {
-  if (!isObject(where) || names(where, 'deletedAt') || Object.keys(where).length === 0) return where;
+function liveEvery(model: string, where: unknown, place: string): unknown {
+  if (!isObject(where) || Object.keys(where).length === 0) return where;
+  if (decides(where)) return stripSentinel(where);
+  assertUnambiguous(model, where, place);
   return { OR: [{ deletedAt: { not: null } }, where] };
 }
 
@@ -176,28 +245,33 @@ class Walker {
       if (operation === 'delete' || operation === 'deleteMany') {
         throw new PhysicalDeleteForbiddenError(model, operation);
       }
-      if (operation === 'upsert' && !names(args?.update, 'deletedAt')) {
-        throw new SoftDeleteUpsertError(model);
-      }
+      if (operation === 'upsert') this.assertUpsert(model, args?.update);
+    } else if (isObject(args?.where) && args.where.deletedAt === INCLUDE_DELETED) {
+      throw new SoftDeleteQueryError(model, 'includeDeleted() en un modelo sin eliminación lógica');
     }
     if (!own && !this.plan.reaches.has(model)) return args;
-
-    if (WRITE_OPERATIONS.has(operation)) {
-      this.checkWrites(model, args?.data);
-      this.checkWrites(model, args?.create);
-      this.checkWrites(model, args?.update);
-    }
 
     const base = args ?? {};
     let next = base;
     const set = (key: string, value: unknown) => {
       if (value !== next[key]) next = { ...next, [key]: value };
     };
+    if (WRITE_OPERATIONS.has(operation)) {
+      for (const key of ['data', 'create', 'update'] as const) {
+        if (next[key] !== undefined) set(key, this.writes(model, next[key]));
+      }
+    }
     if (next.where !== undefined) set('where', this.where(model, next.where));
-    if (own && FILTERED_OPERATIONS.has(operation)) set('where', live(next.where));
+    if (own && FILTERED_OPERATIONS.has(operation)) set('where', live(model, next.where, `${model}.${operation}`));
     if (next.include !== undefined) set('include', this.selection(model, next.include));
     if (next.select !== undefined) set('select', this.selection(model, next.select));
     return next === base ? args : next;
+  }
+
+  private assertUpsert(model: string, update: unknown): void {
+    if (!hasValue(update, 'deletedAt') || (update as Args).deletedAt === INCLUDE_DELETED) {
+      throw new SoftDeleteUpsertError(model);
+    }
   }
 
   /** Recorre un `where`: AND/OR/NOT y filtros de relación, a cualquier profundidad. */
@@ -209,7 +283,7 @@ class Walker {
     };
     for (const key of Object.keys(where)) {
       const value = where[key];
-      if (key === 'AND' || key === 'OR' || key === 'NOT') {
+      if ((LOGICAL as readonly string[]).includes(key)) {
         if (Array.isArray(value)) {
           const mapped = value.map((w) => this.where(model, w));
           if (mapped.some((w, i) => w !== value[i])) set(key, mapped);
@@ -220,18 +294,21 @@ class Walker {
       }
       const rel = this.relation(model, key);
       if (!rel || !this.matters(rel.target) || !isObject(value)) continue;
-      set(key, rel.isList ? this.listFilter(rel.target, value) : this.oneFilter(rel.target, value));
+      set(key, rel.isList ? this.listFilter(model, key, rel.target, value) : this.oneFilter(rel.target, value));
     }
     return out;
   }
 
-  /** `some`/`every`/`none` de una relación a-muchos. */
-  private listFilter(target: string, filter: Args): Args {
+  /** `some`/`every`/`none` de una relación a-muchos. Un operador `undefined` no se toca. */
+  private listFilter(model: string, field: string, target: string, filter: Args): Args {
     let out = filter;
     for (const op of ['some', 'every', 'none'] as const) {
-      if (!names(filter, op)) continue;
+      if (filter[op] === undefined) continue;
       let inner = this.where(target, filter[op]);
-      if (this.isSoft(target)) inner = op === 'every' ? liveEvery(inner) : live(inner);
+      if (this.isSoft(target)) {
+        const place = `${model}.${field}.${op}`;
+        inner = op === 'every' ? liveEvery(target, inner, place) : live(target, inner, place);
+      }
       if (inner !== filter[op]) out = { ...out, [op]: inner };
     }
     return out;
@@ -239,10 +316,10 @@ class Walker {
 
   /** Filtro de una relación a-uno: no se filtra, pero se recorre por si anida relaciones a-muchos. */
   private oneFilter(target: string, filter: Args): Args {
-    if (!names(filter, 'is') && !names(filter, 'isNot')) return this.where(target, filter) as Args;
+    if (!has(filter, 'is') && !has(filter, 'isNot')) return this.where(target, filter) as Args;
     let out = filter;
     for (const op of ['is', 'isNot'] as const) {
-      if (!names(filter, op)) continue;
+      if (filter[op] === undefined) continue;
       const inner = this.where(target, filter[op]);
       if (inner !== filter[op]) out = { ...out, [op]: inner };
     }
@@ -261,7 +338,7 @@ class Walker {
       } else {
         const rel = this.relation(model, key);
         if (rel && this.matters(rel.target) && value !== false && value != null) {
-          next = rel.isList ? this.listSelection(rel.target, value) : this.oneSelection(rel.target, value);
+          next = rel.isList ? this.listSelection(model, key, rel.target, value) : this.oneSelection(rel.target, value);
         }
       }
       if (next !== value) out = out === selection ? { ...selection, [key]: next } : Object.assign(out, { [key]: next });
@@ -270,11 +347,11 @@ class Walker {
   }
 
   /** Argumentos de una relación a-muchos incluida: filtra si el destino está en la lista y sigue bajando. */
-  private listSelection(target: string, value: unknown): unknown {
+  private listSelection(model: string, field: string, target: string, value: unknown): unknown {
     const nested: Args = isObject(value) ? value : {};
     let out = this.nestedArgs(target, nested);
     if (this.isSoft(target)) {
-      const where = live(out.where);
+      const where = live(target, out.where, `${model}.${field}`);
       if (where !== out.where) out = { ...out, where };
     }
     return out === nested ? value : out;
@@ -315,7 +392,7 @@ class Walker {
       if (!rel || !rel.isList || !this.matters(rel.target) || current === false || current == null) continue;
       const nested: Args = isObject(current) ? current : {};
       let where = nested.where === undefined ? undefined : this.where(rel.target, nested.where);
-      if (this.isSoft(rel.target)) where = live(where);
+      if (this.isSoft(rel.target)) where = live(rel.target, where, `${model}._count.${key}`);
       if (where !== nested.where) {
         out = out === select ? { ...select } : out;
         out[key] = { ...nested, where };
@@ -324,31 +401,96 @@ class Walker {
     return out === select ? value : { ...value, select: out };
   }
 
-  /** Rechaza los borrados anidados en `data` hacia modelos de la lista, a cualquier profundidad. */
-  private checkWrites(model: string, data: unknown): void {
+  /**
+   * Escrituras anidadas en `data` (o en `create`/`update` de un upsert), a
+   * cualquier profundidad. Hacia un modelo de la lista: los borrados se rechazan,
+   * `update`/`updateMany`/`connect` se filtran, `upsert` exige decidir
+   * `deletedAt` y `connectOrCreate`/`set`/`disconnect` se rechazan.
+   */
+  private writes(model: string, data: unknown): unknown {
     if (Array.isArray(data)) {
-      for (const item of data) this.checkWrites(model, item);
-      return;
+      const mapped = data.map((item) => this.writes(model, item));
+      return mapped.some((item, i) => item !== data[i]) ? mapped : data;
     }
-    if (!isObject(data)) return;
+    if (!isObject(data)) return data;
+    let out: Args = data;
     for (const key of Object.keys(data)) {
       const rel = this.relation(model, key);
       const ops = data[key];
       if (!rel || !this.matters(rel.target) || !isObject(ops)) continue;
-      if (this.isSoft(rel.target)) {
-        if (names(ops, 'deleteMany') || (names(ops, 'delete') && ops.delete !== false)) {
-          throw new PhysicalDeleteForbiddenError(rel.target, `nested delete from ${model}.${key}`);
-        }
+      const next = this.nestedWrite(model, key, rel, ops);
+      if (next !== ops) out = out === data ? { ...data, [key]: next } : Object.assign(out, { [key]: next });
+    }
+    return out;
+  }
+
+  private nestedWrite(model: string, field: string, rel: RelationField, ops: Args): Args {
+    const { target, isList } = rel;
+    const soft = this.isSoft(target);
+    const place = `${model}.${field}`;
+    if (soft) {
+      if (has(ops, 'deleteMany') || (has(ops, 'delete') && ops.delete !== false && ops.delete !== undefined)) {
+        throw new PhysicalDeleteForbiddenError(target, `nested delete from ${place}`);
       }
-      for (const op of NESTED_WRITE_KEYS) {
-        const items = ops[op];
-        for (const item of Array.isArray(items) ? items : [items]) {
-          if (!isObject(item)) continue;
-          this.checkWrites(rel.target, item);
-          for (const sub of NESTED_DATA_KEYS) this.checkWrites(rel.target, item[sub]);
+      for (const op of UNSAFE_NESTED) {
+        if (ops[op] !== undefined && ops[op] !== false) {
+          throw new SoftDeleteQueryError(target, `${op} anidado desde ${place} puede enlazar o soltar filas eliminadas`);
         }
       }
     }
+    let out = ops;
+    const set = (key: string, value: unknown) => {
+      if (value !== out[key]) out = { ...out, [key]: value };
+    };
+    const each = (value: unknown, fn: (item: Args) => Args) => {
+      if (Array.isArray(value)) {
+        const mapped = value.map((item) => (isObject(item) ? fn(item) : item));
+        return mapped.some((item, i) => item !== value[i]) ? mapped : value;
+      }
+      return isObject(value) ? fn(value) : value;
+    };
+
+    if (ops.create !== undefined) set('create', this.writes(target, ops.create));
+    if (ops.connectOrCreate !== undefined) {
+      set('connectOrCreate', each(ops.connectOrCreate, (item) => this.withKey(item, 'create', this.writes(target, item.create))));
+    }
+    if (ops.upsert !== undefined) {
+      set(
+        'upsert',
+        each(ops.upsert, (item) => {
+          if (soft) this.assertUpsert(target, item.update);
+          const created = this.withKey(item, 'create', this.writes(target, item.create));
+          return this.withKey(created, 'update', this.writes(target, item.update));
+        }),
+      );
+    }
+    if (ops.update !== undefined) {
+      set(
+        'update',
+        each(ops.update, (item) => {
+          // A-muchos: { where, data }. A-uno: los datos directos o { where?, data }.
+          const wrapped = isList || (isObject(item.data) && Object.keys(item).every((k) => k === 'where' || k === 'data'));
+          if (!wrapped) {
+            const data = this.writes(target, item);
+            return soft ? { where: { deletedAt: null }, data } : (data as Args);
+          }
+          let next = this.withKey(item, 'data', this.writes(target, item.data));
+          if (soft) next = this.withKey(next, 'where', live(target, this.where(target, item.where), `${place}.update`));
+          return next;
+        }),
+      );
+    }
+    if (soft && ops.updateMany !== undefined) {
+      set('updateMany', each(ops.updateMany, (item) => this.withKey(item, 'where', live(target, this.where(target, item.where), `${place}.updateMany`))));
+    }
+    if (soft && ops.connect !== undefined) {
+      set('connect', each(ops.connect, (item) => live(target, item, `${place}.connect`) as Args));
+    }
+    return out;
+  }
+
+  private withKey(item: Args, key: string, value: unknown): Args {
+    return value === item[key] || (value === undefined && !has(item, key)) ? item : { ...item, [key]: value };
   }
 }
 
@@ -374,10 +516,15 @@ interface QueryParams {
   query: (args: Args | undefined) => Promise<unknown>;
 }
 
-export function createSoftDeleteExtension(options: SoftDeleteExtensionOptions = {}) {
-  const plan = planSoftDelete(options.models, options.datamodel);
-  const walker = new Walker(plan);
-  return Prisma.defineExtension({
+/**
+ * Definición de la extensión, antes de pasarla por `Prisma.defineExtension`. Solo
+ * tiene `name` y `query`: los ganchos `query` no cambian los tipos del cliente, y
+ * eso es lo que permite exponer `baseClient` con el tipo del cliente sin extender
+ * (una prueba falla si la definición gana `result`, `model` o `client`).
+ */
+export function softDeleteExtensionDefinition(options: SoftDeleteExtensionOptions = {}) {
+  const walker = new Walker(planSoftDelete(options.models, options.datamodel));
+  return {
     name: 'soft-delete',
     query: {
       $allModels: {
@@ -388,5 +535,9 @@ export function createSoftDeleteExtension(options: SoftDeleteExtensionOptions = 
         },
       },
     },
-  });
+  };
+}
+
+export function createSoftDeleteExtension(options: SoftDeleteExtensionOptions = {}) {
+  return Prisma.defineExtension(softDeleteExtensionDefinition(options));
 }

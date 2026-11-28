@@ -17,14 +17,30 @@ import { Prisma } from '@prisma/client';
 export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.ModelName>([]);
 
 /**
- * Condición que deja ver también las filas eliminadas. La clave `deletedAt`
- * existe, así que la extensión no agrega su filtro, y como vale `undefined`
- * Prisma la ignora (el generador no activa `strictUndefinedChecks`).
+ * Valor centinela de `includeDeleted()`. La extensión lo reconoce, no agrega su
+ * filtro y lo quita antes de que la consulta llegue al motor.
  *
- * Se esparce dentro del `where`: `{ where: { id, ...includeDeleted() } }`.
+ * Es un valor y no una clave `Symbol` porque Prisma descarta las claves `Symbol`
+ * al clonar los argumentos entre extensiones, y conserva los valores. Si el
+ * centinela se pierde (por ejemplo, con `JSON.stringify`), la clave desaparece y
+ * la consulta vuelve a filtrar; si llegara al motor sin quitar, Prisma la
+ * rechaza por no poder serializarla. En los dos casos falla cerrada.
  */
-export function includeDeleted(): { deletedAt: undefined } {
-  return { deletedAt: undefined };
+export const INCLUDE_DELETED: unique symbol = Symbol('includeDeleted');
+
+/**
+ * Condición que deja ver también las filas eliminadas. Va en la raíz del `where`
+ * o dentro de un `AND` de la raíz: `{ where: { id, ...includeDeleted() } }`.
+ *
+ * Un `deletedAt: undefined` no cuenta como decisión y la consulta se filtra:
+ * `deletedAt: cond ? { not: null } : undefined` oculta lo eliminado en el caso
+ * por defecto en lugar de mostrarlo.
+ *
+ * El tipo declara `deletedAt?: never` para que se pueda esparcir en el `where` de
+ * cualquier modelo; el valor real es `INCLUDE_DELETED`.
+ */
+export function includeDeleted(): { deletedAt?: never } {
+  return { deletedAt: INCLUDE_DELETED } as unknown as { deletedAt?: never };
 }
 
 /** Condición que deja solo las filas eliminadas (vista de eliminados). */
@@ -79,9 +95,30 @@ export class PhysicalDeleteForbiddenError extends Error {
 }
 
 /**
- * Se lanza cuando un `upsert` sobre un modelo con eliminación lógica no nombra
- * `deletedAt` en `update`: cada `upsert` tiene que decidir explícitamente si
- * reactiva una fila eliminada (`deletedAt: null`) o la deja como está.
+ * Se lanza ante una consulta cuya intención sobre las filas eliminadas no se puede
+ * deducir sin adivinar, o que no se puede filtrar con seguridad:
+ * - `deletedAt` que aparece solo dentro de un `OR` o un `NOT`;
+ * - `connectOrCreate`, `set` o `disconnect` anidados hacia un modelo de la lista,
+ *   que podrían enlazar o soltar filas eliminadas;
+ * - `includeDeleted()` en un modelo sin eliminación lógica.
+ */
+export class SoftDeleteQueryError extends Error {
+  readonly model: string;
+  readonly reason: string;
+
+  constructor(model: string, reason: string) {
+    super(`Soft delete: ${model}: ${reason}`);
+    this.name = 'SoftDeleteQueryError';
+    this.model = model;
+    this.reason = reason;
+  }
+}
+
+/**
+ * Se lanza cuando un `upsert` sobre un modelo con eliminación lógica, también
+ * anidado en `data`, no da un valor a `deletedAt` en `update`: cada `upsert`
+ * tiene que decidir explícitamente si reactiva una fila eliminada
+ * (`deletedAt: null`) o la deja como está. `undefined` no cuenta.
  */
 export class SoftDeleteUpsertError extends Error {
   readonly model: string;

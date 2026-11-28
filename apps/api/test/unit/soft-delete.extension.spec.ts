@@ -6,12 +6,12 @@
  * esquema real: la extensión solo transforma argumentos, y los argumentos se
  * capturan antes de llegar al motor de Prisma (no hace falta base de datos).
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
+  INCLUDE_DELETED,
   PhysicalDeleteForbiddenError,
   SOFT_DELETE_MODELS,
+  SoftDeleteQueryError,
   SoftDeleteUpsertError,
   includeDeleted,
   onlyDeleted,
@@ -22,6 +22,7 @@ import {
   applySoftDelete,
   createSoftDeleteExtension,
   planSoftDelete,
+  softDeleteExtensionDefinition,
   type DatamodelLike,
 } from '../../src/common/prisma/soft-delete.extension';
 import { PrismaService, createBaseClient, createTenantClient } from '../../src/common/prisma/prisma.service';
@@ -102,9 +103,10 @@ describe('extensión de eliminación lógica', () => {
 
     it('respeta un deletedAt explícito: includeDeleted, onlyDeleted o una condición propia', () => {
       const since = new Date('2026-11-01T00:00:00Z');
-      expect(apply('Lead', 'findMany', { where: { id: 'l1', ...includeDeleted() } })).toEqual({
-        where: { id: 'l1', deletedAt: undefined },
-      });
+      const out = apply('Lead', 'findMany', { where: { id: 'l1', ...includeDeleted() } });
+      // El centinela se quita antes del motor y no se agrega filtro.
+      expect(out).toEqual({ where: { id: 'l1' } });
+      expect(Object.keys(out.where)).toEqual(['id']);
       expect(apply('Lead', 'findMany', { where: { ...onlyDeleted() } })).toEqual({ where: { deletedAt: { not: null } } });
       expect(apply('Lead', 'updateMany', { where: { deletedAt: { gte: since } }, data: {} })).toEqual({
         where: { deletedAt: { gte: since } },
@@ -234,8 +236,10 @@ describe('extensión de eliminación lógica', () => {
         include: { _count: { select: { leads: { where: { score: { gte: 3 } } } } } },
       });
       expect(out.include._count).toEqual({ select: { leads: { where: { score: { gte: 3 }, deletedAt: null } } } });
-      const untouched = { include: { _count: { select: { leads: { where: { ...includeDeleted() } } } } } };
-      expect(apply('Pipeline', 'findMany', untouched).include).toBe(untouched.include);
+      const all = { include: { _count: { select: { leads: { where: { ...includeDeleted() } } } } } };
+      expect(apply('Pipeline', 'findMany', all).include).toEqual({ _count: { select: { leads: { where: {} } } } });
+      const only = { include: { _count: { select: { leads: { where: { ...onlyDeleted() } } } } } };
+      expect(apply('Pipeline', 'findMany', only).include).toBe(only.include);
     });
   });
 
@@ -286,6 +290,171 @@ describe('extensión de eliminación lógica', () => {
     it('no toca los filtros de relaciones que no van a la lista', () => {
       const args = { where: { persons: { some: { role: 'Locatario' } }, property: { title: 'x' } } };
       expect(apply('Contract', 'findMany', args)).toBe(args);
+    });
+
+    it.each(['some', 'every', 'none'])('un %s undefined queda como está: no cambia el significado del filtro', (op) => {
+      const args = { where: { media: { [op]: undefined } } };
+      expect(apply('Property', 'findMany', args)).toBe(args);
+      const is = { where: { property: { is: undefined } } };
+      expect(apply('Contract', 'findMany', is)).toBe(is);
+    });
+  });
+
+  describe('CP-1577: vía de escape explícita', () => {
+    it('includeDeleted() vale el centinela, no undefined', () => {
+      expect(includeDeleted()).toEqual({ deletedAt: INCLUDE_DELETED });
+      expect(typeof (includeDeleted() as any).deletedAt).toBe('symbol');
+    });
+
+    it('un deletedAt undefined no cuenta como decisión: la consulta se filtra (falla cerrada)', () => {
+      const filter = 'exclude' as string;
+      const where = { id: 'l1', deletedAt: filter === 'only' ? { not: null } : undefined };
+      expect(apply('Lead', 'findMany', { where }).where).toEqual({ id: 'l1', deletedAt: null });
+      expect(apply('Person', 'findMany', { include: { documents: { where: { deletedAt: undefined } } } }).include.documents).toEqual({
+        where: { deletedAt: null },
+      });
+    });
+
+    it('si el centinela se pierde al serializar, la clave desaparece y la consulta vuelve a filtrar', () => {
+      const serialized = JSON.parse(JSON.stringify({ where: { id: 'l1', ...includeDeleted() } }));
+      expect(serialized).toEqual({ where: { id: 'l1' } });
+      expect(apply('Lead', 'findMany', serialized).where).toEqual({ id: 'l1', deletedAt: null });
+    });
+
+    it('se quita en la raíz, en la cadena de AND y en las relaciones anidadas', () => {
+      expect(apply('Lead', 'findMany', { where: { AND: [{ id: 'l1' }, { ...includeDeleted() }] } }).where).toEqual({ AND: [{ id: 'l1' }, {}] });
+      expect(apply('Lead', 'findMany', { where: { AND: { AND: { ...includeDeleted(), score: 3 } } } }).where).toEqual({ AND: { AND: { score: 3 } } });
+      expect(apply('Person', 'findMany', { where: { documents: { some: { ...includeDeleted() } } } }).where).toEqual({
+        documents: { some: {} },
+        deletedAt: null,
+      });
+      expect(apply('Person', 'findMany', { include: { documents: { where: { ...includeDeleted() } } } }).include.documents).toEqual({ where: {} });
+    });
+
+    it('en un modelo sin eliminación lógica es un error', () => {
+      expect(() => apply('Contract', 'findMany', { where: { ...includeDeleted() } })).toThrow(SoftDeleteQueryError);
+      expect(() => apply('IndexData', 'findMany', { where: { ...includeDeleted() } })).toThrow(SoftDeleteQueryError);
+    });
+
+    it('un upsert exige un valor definido: ni undefined ni el centinela', () => {
+      expect(() => apply('PipelineStage', 'upsert', { where: { id: 's1' }, create: {}, update: { deletedAt: undefined } })).toThrow(
+        SoftDeleteUpsertError,
+      );
+      expect(() => apply('PipelineStage', 'upsert', { where: { id: 's1' }, create: {}, update: { ...includeDeleted() } })).toThrow(
+        SoftDeleteUpsertError,
+      );
+    });
+  });
+
+  describe('CP-1578: deletedAt dentro de AND, OR y NOT', () => {
+    it('dentro de un AND de la raíz cuenta como decisión, a cualquier profundidad de AND', () => {
+      const only = { where: { AND: [{ ...onlyDeleted() }] } };
+      expect(apply('Lead', 'findMany', only)).toBe(only);
+      const nested = { where: { AND: { AND: [{ deletedAt: null }, { score: 1 }] } } };
+      expect(apply('Lead', 'findMany', nested)).toBe(nested);
+    });
+
+    it.each([
+      ['NOT', { NOT: { deletedAt: null } }],
+      ['OR', { OR: [{ deletedAt: null }, { score: 1 }] }],
+      ['OR dentro de AND', { AND: [{ OR: [{ deletedAt: null }] }] }],
+      ['NOT con el centinela', { NOT: { ...includeDeleted() } }],
+    ])('solo dentro de %s lanza un error explícito', (_place, where) => {
+      expect(() => apply('Lead', 'findMany', { where })).toThrow(SoftDeleteQueryError);
+      expect(() => apply('Lead', 'findMany', { where })).toThrow(/solo dentro de OR o NOT en Lead\.findMany/);
+    });
+
+    it('nombrado en la raíz, un OR que también lo nombra es solo una condición más', () => {
+      const where = { deletedAt: { not: null }, OR: [{ deletedAt: { lt: new Date('2026-01-01') } }, { score: 1 }] };
+      expect(apply('Lead', 'findMany', { where }).where).toBe(where);
+    });
+
+    it('la misma regla vale en los where anidados y en some, every y none', () => {
+      const every = { where: { media: { every: { AND: [{ deletedAt: null }] } } } };
+      expect(apply('Property', 'findMany', every)).toBe(every);
+      expect(() => apply('Property', 'findMany', { where: { media: { some: { NOT: { deletedAt: null } } } } })).toThrow(/Property\.media\.some/);
+      expect(() => apply('Property', 'findMany', { where: { media: { every: { OR: [{ deletedAt: null }] } } } })).toThrow(SoftDeleteQueryError);
+      expect(() => apply('Person', 'findMany', { include: { documents: { where: { OR: [{ deletedAt: null }] } } } })).toThrow(/Person\.documents/);
+      expect(() => apply('PipelineStage', 'findMany', { include: { _count: { select: { leads: { where: { NOT: { deletedAt: null } } } } } } })).toThrow(
+        SoftDeleteQueryError,
+      );
+    });
+
+    it('un OR o NOT sin deletedAt sigue recibiendo el filtro', () => {
+      expect(apply('Lead', 'findMany', { where: { OR: [{ score: 1 }], NOT: { score: 2 } } }).where).toEqual({
+        OR: [{ score: 1 }],
+        NOT: { score: 2 },
+        deletedAt: null,
+      });
+    });
+  });
+
+  describe('CP-1579: escrituras anidadas hacia modelos de la lista', () => {
+    it('update y updateMany anidados reciben deletedAt: null en su where', () => {
+      const out = apply('Person', 'create', {
+        data: {
+          firstName: 'Ana',
+          documents: { update: [{ where: { id: 'd1' }, data: { fileName: 'x' } }], updateMany: { where: { mimeType: 'a' }, data: { sizeBytes: 1 } } },
+        },
+      });
+      expect(out.data.documents).toEqual({
+        update: [{ where: { id: 'd1', deletedAt: null }, data: { fileName: 'x' } }],
+        updateMany: { where: { mimeType: 'a', deletedAt: null }, data: { sizeBytes: 1 } },
+      });
+    });
+
+    it('un update anidado a-uno pasa a la forma con where, también si ya la usaba', () => {
+      expect(apply('ContractPerson', 'update', { where: { id: 'cp' }, data: { person: { update: { notes: 'x' } } } }).data).toEqual({
+        person: { update: { where: { deletedAt: null }, data: { notes: 'x' } } },
+      });
+      expect(
+        apply('ContractPerson', 'update', { where: { id: 'cp' }, data: { person: { update: { where: { email: 'a' }, data: { notes: 'x' } } } } }).data,
+      ).toEqual({ person: { update: { where: { email: 'a', deletedAt: null }, data: { notes: 'x' } } } });
+    });
+
+    it('connect recibe el filtro, salvo que decida con includeDeleted()', () => {
+      expect(apply('ContractPerson', 'create', { data: { role: 'Locatario', person: { connect: { id: 'p1' } } } }).data.person).toEqual({
+        connect: { id: 'p1', deletedAt: null },
+      });
+      expect(apply('Pipeline', 'update', { where: { id: 'x' }, data: { leads: { connect: [{ id: 'l1' }, { id: 'l2' }] } } }).data.leads).toEqual({
+        connect: [{ id: 'l1', deletedAt: null }, { id: 'l2', deletedAt: null }],
+      });
+      expect(apply('ContractPerson', 'create', { data: { person: { connect: { id: 'p1', ...includeDeleted() } } } }).data.person).toEqual({
+        connect: { id: 'p1' },
+      });
+    });
+
+    it('un upsert anidado exige decidir deletedAt', () => {
+      expect(() =>
+        apply('Pipeline', 'update', { where: { id: 'x' }, data: { stages: { upsert: { where: { id: 's' }, create: {}, update: { name: 'y' } } } } }),
+      ).toThrow(SoftDeleteUpsertError);
+      const ok = { where: { id: 'x' }, data: { stages: { upsert: { where: { id: 's' }, create: {}, update: { name: 'y', deletedAt: null } } } } };
+      expect(apply('Pipeline', 'update', ok)).toBe(ok);
+    });
+
+    it.each([
+      ['connectOrCreate', { connectOrCreate: { where: { id: 'p1' }, create: { firstName: 'A' } } }],
+      ['set', { set: [{ id: 'l1' }] }],
+      ['disconnect', { disconnect: [{ id: 'l1' }] }],
+    ])('rechaza %s anidado, que podría enlazar o soltar filas eliminadas', (op, ops) => {
+      const field = op === 'connectOrCreate' ? 'person' : 'leads';
+      const model = op === 'connectOrCreate' ? 'ContractPerson' : 'Pipeline';
+      expect(() => apply(model, 'update', { where: { id: 'x' }, data: { [field]: ops } })).toThrow(SoftDeleteQueryError);
+    });
+
+    it('baja por escrituras anidadas hacia modelos fuera de la lista', () => {
+      const out = apply('Contract', 'update', {
+        where: { id: 'c' },
+        data: { persons: { create: [{ role: 'Locatario', person: { connect: { id: 'p1' } } }] } },
+      });
+      expect(out.data.persons.create[0].person).toEqual({ connect: { id: 'p1', deletedAt: null } });
+    });
+
+    it('deja como están las escrituras anidadas que no tocan la lista y un disconnect: false', () => {
+      const args = { where: { id: 'c' }, data: { persons: { connectOrCreate: { where: { id: 'x' }, create: { role: 'Locatario' } }, set: [] } } };
+      expect(apply('Contract', 'update', args)).toBe(args);
+      const noop = { where: { id: 'cp' }, data: { person: { disconnect: false } } };
+      expect(apply('ContractPerson', 'update', noop)).toBe(noop);
     });
   });
 
@@ -360,7 +529,7 @@ describe('extensión de eliminación lógica', () => {
         apply(model, operation, frozen);
       } catch (err) {
         expect(err).toBeInstanceOf(Error);
-        expect(['PhysicalDeleteForbiddenError', 'SoftDeleteUpsertError']).toContain((err as Error).name);
+        expect(['PhysicalDeleteForbiddenError', 'SoftDeleteUpsertError', 'SoftDeleteQueryError']).toContain((err as Error).name);
       }
     }
   });
@@ -378,18 +547,18 @@ describe('auxiliares de eliminación lógica', () => {
     expect(restoreData({ clearVia: true })).toEqual({ deletedAt: null, deletedById: null, deletedVia: null });
   });
 
-  it('includeDeleted nombra deletedAt con undefined, que Prisma ignora con la configuración actual del generador', () => {
-    expect(Object.keys(includeDeleted())).toEqual(['deletedAt']);
-    expect(includeDeleted().deletedAt).toBeUndefined();
-    // Si alguna vez se activa strictUndefinedChecks, includeDeleted() deja de funcionar: hay que reescribirlo.
-    const schema = readFileSync(join(__dirname, '..', '..', 'prisma', 'schema.prisma'), 'utf8');
-    const generator = /generator client \{([\s\S]*?)\}/.exec(schema)![1];
-    expect(generator).not.toMatch(/strictUndefinedChecks/);
-  });
-
   it('los errores nombran el modelo y la operación', () => {
     expect(new PhysicalDeleteForbiddenError('Lead', 'deleteMany')).toMatchObject({ name: 'PhysicalDeleteForbiddenError', model: 'Lead', operation: 'deleteMany' });
     expect(new SoftDeleteUpsertError('Lead')).toMatchObject({ name: 'SoftDeleteUpsertError', model: 'Lead' });
+    expect(new SoftDeleteQueryError('Lead', 'motivo')).toMatchObject({ name: 'SoftDeleteQueryError', model: 'Lead', reason: 'motivo' });
+  });
+
+  it('la definición de la extensión solo tiene ganchos query, que no cambian los tipos del cliente', () => {
+    // Si gana `result`, `model` o `client`, el cast de baseClient en PrismaService deja de ser correcto.
+    const definition = softDeleteExtensionDefinition({ models: TEST_MODELS });
+    expect(Object.keys(definition).sort()).toEqual(['name', 'query']);
+    expect(Object.keys(definition.query)).toEqual(['$allModels']);
+    expect(Object.keys(definition.query.$allModels)).toEqual(['$allOperations']);
   });
 });
 
@@ -447,6 +616,20 @@ describe('CP-1573: montaje sobre un cliente de Prisma real', () => {
     expect(a).toEqual(b);
     expect(a[0].args.where).toEqual({ firstName: 'Ana', documents: { some: { deletedAt: null } }, deletedAt: null, tenantId: 'tenant-1' });
     expect(a[1].args).toEqual({ where: { id: 'l1', deletedAt: null, tenantId: 'tenant-1' }, include: { person: true } });
+  });
+
+  it('el centinela atraviesa la copia del where de inmobiliaria y se quita antes del motor, en los dos órdenes', async () => {
+    const ctx = context();
+    const softFirst = createTenantClient(createBaseClient(TEST_MODELS), ctx);
+    const tenantFirst = new PrismaClient()
+      .$extends(createTenantExtension(ctx))
+      .$extends(createSoftDeleteExtension({ models: TEST_MODELS }));
+    for (const client of [softFirst, tenantFirst] as any[]) {
+      const { calls, extension } = capture();
+      // La captura clona con structuredClone, que lanza si le llega un Symbol.
+      await client.$extends(extension).lead.findMany({ where: { score: 1, ...includeDeleted() } });
+      expect(calls[0].args.where).toEqual({ score: 1, tenantId: 'tenant-1' });
+    }
   });
 
   it('con el filtro de inmobiliaria salteado sigue ocultando lo eliminado', async () => {
