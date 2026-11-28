@@ -223,13 +223,19 @@ export class ContractRulesService {
     await this.assertNoLaterVersions(contractId, agreement);
 
     const periodChanged = await this.prisma.client.$transaction(async (tx: any) => {
+      // Lo que queda en la auditoría se lee dentro de la transacción, con las versiones que caen con el convenio.
+      const current = await tx.contractAgreement.findFirst({
+        where: { id: agreementId, contractId },
+        include: { versions: true },
+      });
+      if (!current) throw notFound('AGREEMENT_NOT_FOUND', 'Agreement not found');
       await tx.contractTermsVersion.deleteMany({ where: { agreementId } });
       await tx.contractAgreement.delete({ where: { id: agreementId } });
       await this.audit.record(tx, {
         action: 'DELETE',
         entity: 'ContractAgreement',
         entityId: agreementId,
-        before: auditJson(agreement),
+        before: auditJson(current),
         // `before` trae el convenio con todas sus versiones de términos, que caen con él.
         metadata: { operation: 'contract.agreement.remove', parent: { entity: 'Contract', id: contractId } },
       });

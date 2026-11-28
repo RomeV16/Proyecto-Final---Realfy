@@ -235,6 +235,26 @@ describe('Panel de calidad de datos (e2e)', () => {
     expect((await findings(token, 'duplicate-name')).items).toHaveLength(0);
   });
 
+  it('CP-1624 — una cuenta bancaria repetida se descarta y queda completa en la auditoría, con la cuenta que la reemplaza', async () => {
+    const { token, tenantId } = await setup('admin@dq-accounts.test');
+    const keep = await person(tenantId, 'Ana', 'Cuenta');
+    const dup = await person(tenantId, 'ANA', 'Cuenta');
+    const cbu = '0170000040000000654321';
+    const keepAccount = await db().personBankAccount.create({ data: { tenantId, personId: keep.id, currency: 'ARS', cbu, isDefault: true } });
+    const dupAccount = await db().personBankAccount.create({ data: { tenantId, personId: dup.id, currency: 'ARS', cbu, alias: 'ana.repetida' } });
+
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
+
+    expect(await db().personBankAccount.count({ where: { id: dupAccount.id } })).toBe(0);
+    const audit = (await db().auditLog.findMany({ where: { tenantId, entity: 'Person', entityId: keep.id } })).find(
+      (a: any) => (a.changes as any)?.operation === 'persons.merge',
+    );
+    const discarded = (audit!.changes as any).discardedRows.find((d: any) => d.entity === 'personBankAccount');
+    expect(discarded.rows).toEqual([
+      expect.objectContaining({ id: dupAccount.id, personId: dup.id, cbu, alias: 'ana.repetida', mergedIntoAccountId: keepAccount.id }),
+    ]);
+  });
+
   it('CP-434 — unir con un perfil de proveedor en ambas personas da 409 y no cambia nada', async () => {
     const { token, tenantId } = await setup('admin@dq-6.test');
     const keep = await person(tenantId, 'Ana', 'Proveedora');

@@ -283,11 +283,14 @@ export class CashService {
       const current = await tx.cashMovement.findFirst({ where: key });
       const direction = signed.isNegative() ? CashDirection.Out : CashDirection.In;
       const amount = signed.abs();
+      // De cero a cero no hay nada que corregir, aunque cambien la fecha de corte o el signo.
+      const zeroToZero = !!current && amount.isZero() && new Decimal(String(current.amount)).isZero();
       const unchanged =
-        current &&
-        current.direction === direction &&
-        new Decimal(String(current.amount)).equals(amount) &&
-        current.date.getTime() === date.getTime();
+        zeroToZero ||
+        (current &&
+          current.direction === direction &&
+          new Decimal(String(current.amount)).equals(amount) &&
+          current.date.getTime() === date.getTime());
       const noop = current ? unchanged : amount.isZero();
       let movement = current ?? null;
       if (!noop) {

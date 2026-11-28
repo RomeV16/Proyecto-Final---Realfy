@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { AuditService } from '../../src/common/audit/audit.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
@@ -208,7 +209,7 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
       expect(removed).toHaveLength(1);
       expect(removed[0].entityId).toBe(cRow.id);
       expect((removed[0].changes as any).before).toMatchObject({ id: cRow.id, personId: c, contractId: created.id, payoutPct: '20' });
-      expect((removed[0].changes as any).metadata?.operation ?? (removed[0].changes as any).operation).toBe('contract.lessor.remove');
+      expect((removed[0].changes as any).operation).toBe('contract.lessor.remove');
       expect((removed[0].changes as any).parent).toEqual({ entity: 'Contract', id: created.id });
       // La fila genérica del interceptor, con el id del contrato y sin lo quitado, ya no se escribe.
       expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Contract', entityId: created.id, action: 'DELETE' } })).toBe(0);
@@ -226,6 +227,38 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
       expect(changes.operation).toBe('contract.lessors.replace');
       expect(changes.before.map((l: any) => l.personId).sort()).toEqual([a, b].sort());
       expect(changes.after.map((l: any) => [l.personId, l.payoutPct])).toEqual([[a, '100']]);
+    });
+
+    it('CP-1615 — si la escritura de auditoría falla, la quita se revierte con ella (misma transacción)', async () => {
+      const user = await admin('admin@lessors-atom.test');
+      const token = user.accessToken;
+      const [a, b] = [await createPerson(token, 'Ana'), await createPerson(token, 'Beto')];
+      const tenant = await createPerson(token, 'Ines');
+      await giveRole(token, tenant, PersonRole.Inquilino);
+      const propertyId = await createProperty(token);
+      const created = (
+        await createContract(token, propertyId, {
+          persons: [{ personId: tenant, role: PersonRole.Inquilino }],
+          lessors: [
+            { personId: a, payoutPct: '60' },
+            { personId: b, payoutPct: '40' },
+          ],
+        }).expect(201)
+      ).body;
+      const rows = await lessorsOf(token, created.id);
+      const target = rows.find((l) => l.personId === b)!;
+
+      const audit = app.get(AuditService, { strict: false });
+      const spy = jest.spyOn(audit, 'record').mockRejectedValueOnce(new Error('falla simulada de la auditoría'));
+      try {
+        await http().delete(`/api/contracts/${created.id}/lessors/${target.id}`).set(auth(token)).expect(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await lessorsOf(token, created.id)).map((l) => l.id).sort()).toEqual(rows.map((l) => l.id).sort());
+
+      await http().delete(`/api/contracts/${created.id}/lessors/${target.id}`).set(auth(token)).expect(200);
+      expect(await lessorsOf(token, created.id)).toHaveLength(1);
     });
 
     it('CP-118 — en un contrato activo los cambios sueltos no pueden romper la suma', async () => {

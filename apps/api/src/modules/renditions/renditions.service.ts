@@ -107,12 +107,19 @@ export class RenditionsService {
     }
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      const current = await tx.contractCommission.findFirst({ where: { id: commission.id } });
+      if (!current) {
+        throw new NotFoundException({
+          error: 'COMMISSION_NOT_FOUND',
+          message: 'Commission configuration not found for this contract',
+        });
+      }
       await tx.contractCommission.delete({ where: { id: commission.id } });
       await this.audit.record(tx, {
         action: 'DELETE',
         entity: 'ContractCommission',
         entityId: commission.id,
-        before: auditJson(commission),
+        before: auditJson(current),
         metadata: { operation: 'contract.commission.remove', parent: { entity: 'Contract', id: contractId } },
       });
     });
