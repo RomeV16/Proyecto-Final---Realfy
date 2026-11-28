@@ -1185,3 +1185,20 @@ Banda CP-1440 a CP-1459 (usados CP-1440 a CP-1457). Origen: segundo ensayo gener
 | CP-1455 | Elegir todos | deja afuera la baja, que se puede elegir a mano | `components/adjustments/monthly-adjustments.screen.test.tsx::CP-1455` | verde (4 nov) |
 | CP-1456 | Aplicar una baja desde la pantalla | la confirmación la cuenta aparte y el pedido manda `confirmRentDecrease`; sin bajas, la lista va vacía | `components/adjustments/monthly-adjustments.screen.test.tsx::CP-1456` | verde (4 nov) |
 | CP-1457 | Lo que sube o no cambia | no pide revisión | `index-data/contract-adjustment.service.spec.ts::CP-1457` | verde (4 nov) |
+
+## Reclamos del portal: ajenos y notas internas (DEF-177, DEF-178)
+
+Banda CP-1460 a CP-1469 (usados CP-1460 a CP-1469). Origen: revisión del portal del inquilino. Dos inquilinos con contrato sobre la misma propiedad; el resultado esperado se fijó antes de corregir.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1460 | Listado del inquilino B con un reclamo de A en la misma propiedad | no lo ve: `data` vacío y `meta.total` 0 | `e2e/portal-tickets.e2e-spec.ts::CP-1460` | verde (28 nov) |
+| CP-1461 | B abre, comenta o adjunta en el reclamo de A | 404 `TICKET_NOT_FOUND`, el mismo que un reclamo inexistente; no se crea ningún comentario | `e2e/portal-tickets.e2e-spec.ts::CP-1461` | verde (28 nov) |
+| CP-1462 | Reclamo del personal vinculado al contrato de A | B no lo ve ni lo abre; A sí lo ve | `e2e/portal-tickets.e2e-spec.ts::CP-1462` | verde (28 nov) |
+| CP-1463 | Detalle con una nota interna (y un adjunto suyo) y un comentario visible | solo aparece el visible; ni el texto ni la URL de la nota están en la respuesta | `e2e/portal-tickets.e2e-spec.ts::CP-1463` | verde (28 nov) |
+| CP-1464 | Comentario del personal sin elegir visibilidad y con `internalNote: false` | el primero es interno, el segundo visible; el listado del backoffice muestra ambos | `e2e/portal-tickets.e2e-spec.ts::CP-1464`; `tickets/tickets.service.spec.ts` | verde (28 nov) |
+| CP-1465 | Comentario del inquilino | queda visible (`internalNote` false) y aparece en su detalle | `e2e/portal-tickets.e2e-spec.ts::CP-1465` | verde (28 nov) |
+| CP-1466 | Aviso al inquilino por comentarios del personal | solo el comentario visible genera mensaje; el texto de la nota interna no sale | `e2e/portal-tickets.e2e-spec.ts::CP-1466` | verde (28 nov) |
+| CP-1467 | Reclamo abierto desde el portal | guarda el `contractId` vigente del inquilino y un `slaDeadline` calculado | `e2e/portal-tickets.e2e-spec.ts::CP-1467`; `portal/portal-tickets.service.spec.ts` | verde (28 nov) |
+| CP-1468 | Alcance del portal | el filtro es por la persona y sus contratos, nunca por propiedad; sin contratos solo los que creó; un reclamo ajeno da 404 al abrir y al comentar | `portal/portal-tickets.service.spec.ts` | verde (28 nov) |
+| CP-1469 | Pantalla de comentarios del backoffice | por defecto "Nota interna" y el pedido manda `internalNote: true`; elegir "Visible para el inquilino" manda `false`; cada comentario indica su visibilidad | `app/[locale]/(app)/tickets/[id]/page.screen.test.tsx::CP-1469` | verde (28 nov) |

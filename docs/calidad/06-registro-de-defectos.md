@@ -76,6 +76,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-174 | El porcentaje de la previsualización y la aplicación del ajuste es el del índice, no el del alquiler | Baja | RF-12, RF-13 | CP-1445 a CP-1447, CP-1453 | [#239](https://github.com/RomeV16/Proyecto-Final---Realfy/issues/239) | Corregido (4 nov) |
 | DEF-175 | Un ajuste puede bajar el alquiler vigente sin ningún aviso, en el lote y en el proceso diario | Media | RF-12, RF-13 | CP-1448 a CP-1452, CP-1457 | [#240](https://github.com/RomeV16/Proyecto-Final---Realfy/issues/240) | Corregido (4 nov) |
 | DEF-176 | Ajustes del mes no advierte de los ajustes que bajan el alquiler y los selecciona con el resto | Baja | RF-12 | CP-1454 a CP-1456 | [#241](https://github.com/RomeV16/Proyecto-Final---Realfy/issues/241) | Corregido (4 nov) |
+| DEF-177 | El portal del inquilino lista y abre los reclamos de toda la propiedad, no los suyos, y los que abre no llevan contrato ni plazo de atención | Alta | — | CP-1460 a CP-1462, CP-1467, CP-1468 | — | Corregido (28 nov) |
+| DEF-178 | Los comentarios del personal se muestran al inquilino: no existe la nota interna | Alta | — | CP-1463 a CP-1466, CP-1469 | — | Corregido (28 nov) |
 
 ---
 
@@ -1030,3 +1032,31 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la fila muestra la variación del alquiler y la advertencia "El alquiler baja"; "Elegir todos" la deja afuera; elegida a mano, la confirmación del lote la cuenta aparte y se envía como confirmada.
 - **Prueba de regresión:** CP-1454 a CP-1456 en `monthly-adjustments.screen.test.tsx`.
 - **Evidencia rojo/verde:** regresión `6ad65e7` en rojo (4 pruebas de pantalla fallan: sin advertencia, sin variación del alquiler y sin confirmación); corrección en `08d9cbf`.
+
+## DEF-177 — El portal del inquilino lista y abre los reclamos de toda la propiedad, no los suyos, y los que abre no llevan contrato ni plazo de atención
+
+- **Requisito afectado:** portal del inquilino; privacidad de datos (`docs/privacidad-datos.md`).
+- **Origen:** revisión del módulo del portal antes de ampliar el piloto.
+- **Caso que lo detecta:** CP-1460 y CP-1461.
+- **Severidad:** alta. Un inquilino veía los reclamos de los inquilinos anteriores de la misma propiedad y los cargados por el personal, con sus comentarios y las direcciones de sus adjuntos.
+- **Pasos para reproducir:** dos inquilinos con contrato sobre la misma propiedad; el primero abre un reclamo; el segundo lista `GET /portal/tickets` y abre `GET /portal/tickets/:id`.
+- **Resultado esperado:** el segundo no ve el reclamo y abrirlo responde 404, igual que un reclamo inexistente. Los reclamos abiertos desde el portal llevan el contrato vigente y el plazo de atención, como los del backoffice.
+- **Resultado obtenido:** el listado y el detalle filtraban por propiedad: el segundo veía y abría el reclamo (y podía comentarlo). Un reclamo de otra propiedad respondía 403, que además revelaba que existía. Los reclamos del portal quedaban sin `contractId` ni `slaDeadline`.
+- **Causa raíz:** el alcance del inquilino se calculaba como la lista de propiedades de sus contratos activos y el reclamo se comparaba solo por `propertyId`.
+- **Corrección:** el inquilino ve y puede abrir, comentar y adjuntar solo los reclamos que creó o los vinculados a un contrato del que es parte; los demás responden 404. El alta desde el portal guarda el contrato vigente del inquilino y calcula `slaDeadline` con la misma función que el backoffice.
+- **Prueba de regresión:** CP-1460 a CP-1462 y CP-1467 en `apps/api/test/e2e/portal-tickets.e2e-spec.ts`; CP-1468 en `portal-tickets.service.spec.ts`.
+- **Evidencia rojo/verde:** regresión `a7451366` en rojo contra el código anterior; corrección en `ec0d4174`.
+
+## DEF-178 — Los comentarios del personal se muestran al inquilino: no existe la nota interna
+
+- **Requisito afectado:** portal del inquilino; privacidad de datos.
+- **Origen:** la misma revisión que DEF-177.
+- **Caso que lo detecta:** CP-1463.
+- **Severidad:** alta. Lo que el personal anotaba en un reclamo (por ejemplo, conversaciones con el locador o con el proveedor) lo veía el inquilino en el portal, junto con las fotos adjuntas.
+- **Pasos para reproducir:** el personal comenta un reclamo con `POST /tickets/:id/comments`; el inquilino abre el detalle en el portal.
+- **Resultado esperado:** el inquilino solo ve lo que el personal marcó como visible; por defecto un comentario del personal es una nota interna y no genera aviso.
+- **Resultado obtenido:** todos los comentarios aparecían en el detalle del portal y cada comentario del personal generaba un mensaje al inquilino con su texto.
+- **Causa raíz:** `TicketComment` no tenía una marca de visibilidad.
+- **Corrección:** columna `internalNote` (migración `20261128000500_notas_internas_de_reclamos`); los comentarios del personal ya existentes quedan como internos (no se sabe cuáles eran para el inquilino y es preferible ocultar de más) y los del inquilino siguen visibles. El portal nunca devuelve notas internas ni sus adjuntos y el aviso por mensaje solo sale con los comentarios visibles. En el backoffice el personal elige "nota interna" (por defecto) o "visible para el inquilino" y cada comentario muestra cuál es.
+- **Prueba de regresión:** CP-1463 a CP-1466 en `portal-tickets.e2e-spec.ts`; `tickets.service.spec.ts`; CP-1469 en la pantalla del detalle del ticket.
+- **Evidencia rojo/verde:** regresión `a7451366` en rojo contra el código anterior; corrección en `ec0d4174`.
