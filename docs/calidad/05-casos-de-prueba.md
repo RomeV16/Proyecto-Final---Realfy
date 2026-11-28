@@ -1232,7 +1232,7 @@ Banda CP-1470 a CP-1489 (usados todos; CP-1484 a CP-1489 agrupan varios casos ca
 
 ## Listados y filtros (revisión del profesor)
 
-Banda CP-1490 a CP-1519 (usados CP-1490 a CP-1502). Origen: revisión de listados y filtros; DEF-190 a DEF-194. Datos sintéticos; el resultado esperado se fijó antes de corregir.
+Banda CP-1490 a CP-1519 (usados CP-1490 a CP-1510). Origen: revisión de listados y filtros; DEF-190 a DEF-198. Datos sintéticos. Las pruebas se escribieron junto con cada corrección y se corrieron contra ella; no hubo una ejecución previa en rojo de cada caso.
 
 | ID | Caso | Resultado esperado | Prueba | Estado |
 |---|---|---|---|---|
@@ -1249,3 +1249,11 @@ Banda CP-1490 a CP-1519 (usados CP-1490 a CP-1502). Origen: revisión de listado
 | CP-1500 | Error de carga con reintento | el aviso ofrece reintentar y la lista vuelve | `components/properties/property-list.screen.test.tsx::CP-1500` | verde (28 nov) |
 | CP-1501 | Contratos: locadores en la fila y orden elegido | muestra el locador vigente de `ContractLessor`; el orden viaja a la API | `components/contracts/contract-list.screen.test.tsx::CP-1501` | verde (28 nov) |
 | CP-1502 | Locadores: clic con Ctrl o central | no se intercepta; el clic simple abre la cuenta al lado | `components/owner-accounts/owner-accounts.screen.test.tsx::CP-1502` | verde (28 nov) |
+| CP-1503 | Listas con URL: cambio externo | si la URL cambia por otro lado (enlace del menú a la misma pantalla), la lista vuelve al estado inicial | `hooks/use-paginated-list.test.tsx::CP-1503` | verde (28 nov) |
+| CP-1504 | Paginación estable | con apellidos o títulos repetidos, las páginas no repiten ni saltean registros | `e2e/listados-y-filtros.e2e-spec.ts::CP-1504` | verde (28 nov) |
+| CP-1505 | Propiedades: búsqueda por palabras | «Belgrano 100» y «100 belgrano rosario» encuentran la propiedad; «Belgrano 999», no | `e2e/listados-y-filtros.e2e-spec.ts::CP-1505` | verde (28 nov) |
+| CP-1506 | Contratos: búsqueda por garante | encuentra el contrato por el nombre del garante | `e2e/listados-y-filtros.e2e-spec.ts::CP-1506` | verde (28 nov) |
+| CP-1507 | Búsqueda acotada | solo cuenta las primeras 8 palabras y trata `%` y `_` como texto | `e2e/listados-y-filtros.e2e-spec.ts::CP-1507` | verde (28 nov) |
+| CP-1508 | Locadores: propietarios dados de baja | sin saldo no aparecen; con movimientos sí | `e2e/listados-y-filtros.e2e-spec.ts::CP-1508` | verde (28 nov) |
+| CP-1509 | Filtro múltiple: foco al limpiar | el foco pasa a la primera opción y no se pierde | `components/ui/multi-select-filter.test.tsx::CP-1509` | verde (28 nov) |
+| CP-1510 | Listas: `hasFilters` e `isDirty` | con un filtro inicial no vacío, `hasFilters` es verdadero e `isDirty`, falso | `hooks/use-paginated-list.test.tsx::CP-1510` | verde (28 nov) |
