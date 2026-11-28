@@ -23,173 +23,96 @@ function at(tree: unknown, path: string): unknown {
 }
 
 /**
- * Claves cuyo texto es el mismo en español y en inglés. Todas son legítimas:
- * siglas y nombres propios (CUIT, CBU, EPEC, MercadoPago), formatos sin texto
- * (0.00, XX-XXXXXXXX-X, {days} d), y palabras que se escriben igual en los dos
- * idiomas (Total, Subtotal, Portal, Tickets, Factor). Una clave nueva que quede
- * igual en los dos idiomas tiene que sumarse acá con su motivo.
+ * Textos que pueden ser iguales en español y en inglés: siglas y nombres propios
+ * (CUIT, CBU, EPEC, MercadoPago), palabras que se escriben igual en los dos
+ * idiomas (Total, Subtotal, Portal, Tickets, Factor, Roles, Color) y formatos
+ * con variables. La lista es por valor, así que una clave nueva con uno de estos
+ * textos no obliga a tocarla. Un texto sin letras o hecho solo de variables y
+ * símbolos (0.00, #, {count} · {amount}) se acepta siempre.
  */
-const IDENTICAL_IN_BOTH = new Set<string>([
-  'nav.tickets',
-  'common.appName',
-  'common.currencies.EUR',
-  'dashboard.collections.total',
-  'dashboard.currency',
-  'dashboard.percentSign',
-  'dashboard.priorities.daysValue',
-  'dashboard.priorities.hoursValue',
-  'dashboard.panel.agenda.title',
-  'users.roles.Marketing',
-  'audit.table.entityId',
-  'properties.form.numberPlaceholder',
-  'properties.types.Hotel',
-  'properties.inventories.inspector',
-  'persons.form.cuit',
-  'persons.form.cuitPlaceholder',
-  'persons.form.cbu',
-  'persons.directory.cuit',
-  'persons.directory.dni',
-  'persons.directory.columns.roles',
-  'contracts.card.dateRange',
-  'contracts.adjustmentTypes.IPC',
-  'contracts.adjustmentTypes.ICL',
-  'contracts.adjustmentTypes.CCP',
-  'contracts.adjustmentTypes.UVA',
-  'contracts.wizard.step3.rentAmountPlaceholder',
-  'contracts.wizard.step3.depositPlaceholder',
-  'contracts.wizard.step4.amountPlaceholder',
-  'contracts.adjustments.col.factor',
-  'contracts.adjustments.factor',
-  'contracts.closure.metrics.penaltiesValue',
-  'contracts.closure.metrics.tickets',
-  'contracts.closure.metrics.rendicionesValue',
-  'liquidaciones.card.totalAmount',
-  'liquidaciones.card.downloadPdf',
-  'liquidaciones.lineItems.amountPlaceholder',
-  'liquidaciones.provisional',
-  'liquidaciones.lineItemTypes.Extra',
-  'liquidaciones.totals.subtotal',
-  'liquidaciones.totals.total',
-  'liquidaciones.payments.amountPlaceholder',
-  'liquidaciones.paymentMethods.MercadoPago',
-  'liquidaciones.pdf.filename',
-  'liquidaciones.table.total',
-  'liquidaciones.currency.prefix',
-  'liquidaciones.currency.usdPrefix',
-  'liquidaciones.currency.format',
-  'liquidaciones.dateFormat.monthYear',
-  'services.form.amountPlaceholder',
-  'services.form.dueDayPlaceholder',
-  'services.serviceTypes.Gas',
-  'services.serviceTypes.Internet',
-  'services.serviceTypes.Municipal',
-  'services.card.amount',
-  'services.payments.amountPlaceholder',
-  'pipeline.table.order',
-  'pipeline.staleDaysPlaceholder',
-  'leads.sources.WebInquiry',
-  'leads.sources.Portal',
-  'leads.card.daysAgo',
-  'kanban.mobile.stageGroup',
-  'interactions.types.WhatsApp',
-  'emailTemplates.table.variables',
-  'contractTemplates.generateDocument.formatPdf',
-  'contractTemplates.generateDocument.formatDocx',
-  'invoices.table.cae',
-  'invoices.table.pdf',
-  'invoices.detail.amount',
-  'invoices.detail.cae',
-  'invoices.emit.totalAmount',
-  'invoices.emit.successCae',
-  'invoices.newInvoice.step2.modeManual',
-  'invoices.newInvoice.step2.docTipos.CUIT',
-  'invoices.newInvoice.step2.docTipos.DNI',
-  'invoices.newInvoice.step3.subtotal',
-  'invoices.newInvoice.step3.total',
-  'invoices.newInvoice.step3.impTotal',
-  'invoices.newInvoice.step4.tribId',
-  'invoices.newInvoice.preview.total',
-  'invoices.fiscal.cert.commonName',
-  'invoices.fiscal.issuers.cuit',
-  'commissions.fixedAmountPlaceholder',
-  'commissions.adminFeePlaceholder',
-  'renditions.lineItems.amountPlaceholder',
-  'reports.columns.commissionSummary.total',
-  'reports.scheduling.formats.excel',
-  'reports.scheduling.formats.pdf',
-  'tickets.title',
-  'tickets.repair.eyebrow',
-  'tickets.repair.channels.WhatsApp',
-  'tickets.cost.amountPlaceholder',
-  'providers.form.cuit',
-  'providers.form.cuitPlaceholder',
-  'portal.invoices.total',
-  'portal.invoices.pdf',
-  'import.validation.rowError',
-  'import.fields.person.cuit',
-  'import.fields.person.cbu',
-  'migration.verify.actual',
-  'dataQuality.fields.cuit',
-  'dataQuality.fields.dni',
-  'dataQuality.plan.ticket',
-  'dataQuality.plan.personRoleAssignment',
-  'adjustments.noIndexMonths',
-  'indexData.origin.indec',
-  'indexData.origin.bcra',
-  'payments.methods.MercadoPago',
-  'payments.statement.reference',
-  'importBatches.actions.Error',
-  'portalPublico.seo.detailTitle',
-  'parties.powers.appliesGeneral',
-  'parties.bankAccounts.fields.cbu',
-  'parties.bankAccounts.fields.alias',
-  'propertyServices.providers.aguas-cordobesas',
-  'propertyServices.providers.ecogas',
-  'propertyServices.providers.epec',
-  'propertyServices.providers.muni-cordoba',
-  'propertyServices.providers.rentas-cordoba',
-  'propertyServices.no',
-  'ownerAccounts.detail.title',
-  'ownerAccounts.detail.subtotal',
-  'followUps.adjustment.types.IPC',
-  'followUps.adjustment.types.ICL',
-  'followUps.adjustment.types.UVA',
-  'fees.columns.total',
-  'fees.pay.methods.MercadoPago',
-  'fees.detail.base',
-  'fees.detail.total',
-  'fees.detail.no',
-  'fees.create.baseAmount',
-  'messaging.channels.WhatsApp',
-  'messaging.related.Ticket',
-  'messaging.settings.providers.whatsapp',
-  'messaging.settings.providers.no',
-  'publication.adCopy.portal',
-  'sales.deposits.methods.MercadoPago',
-  'keys.card.heldBy',
-  'collections.channels.WhatsApp',
-  'inbox.channels.WhatsApp',
-  'inbox.routeChannels.WhatsApp',
-  'billDocuments.channels.Portal',
-  'billDocuments.providers.aguas-cordobesas',
-  'billDocuments.providers.muni-cordoba',
-  'billDocuments.providers.rentas-cordoba',
-  'billDocuments.providers.epec',
-  'billDocuments.providers.ecogas',
-  'billDocuments.servicePicker.option',
+const IDENTICAL_VALUES = new Set<string>([
+  'ARS',
+  'Actual',
+  'Agenda',
+  'Aguas Cordobesas',
+  'Alias',
+  'BCRA',
+  'Base',
+  'CAE',
+  'CAE: {cae}',
+  'CBU',
+  'CCP',
+  'CN (Common Name)',
+  'CUIT',
+  'CUIT / CUIL',
+  'CUIT {value}',
+  'Color',
+  'DNI',
+  'DNI {value}',
+  'DOCX (Word)',
+  'EPEC',
+  'Ecogas',
+  'Error',
+  'Excel',
+  'Extra',
+  'Factor',
+  'Gas',
+  'General',
+  'Hotel',
+  'ICL',
+  'ID',
+  'INDEC',
+  'IPC',
+  'Inspector',
+  'Internet',
+  'Manual',
+  'Marketing',
+  'Mercado Pago',
+  'MercadoPago',
+  'Municipal',
+  'Municipalidad de Córdoba',
+  'No',
+  'PDF',
+  'Portal',
+  'Provisional',
+  'Realfy',
+  'Ref. {reference}',
+  'Rentas de Córdoba',
+  'Roles',
+  'Subtotal',
+  'Subtotal:',
+  'Ticket',
+  'Tickets',
+  'Total',
+  'US$',
+  'UVA',
+  'Variables',
+  'WhatsApp',
+  'Web',
+  'liquidacion-{period}',
+  '{days} d',
+  '{days}d',
+  '{hours} h',
+  '€ (Euro)',
+  'XX-XXXXXXXX-X',
 ]);
 
+/** Texto sin letras una vez quitadas las variables: números, símbolos, formatos. */
+function hasNoWords(text: string): boolean {
+  return !/[A-Za-zÁ-ÿ]/.test(text.replace(/\{[^{}]*\}/g, ''));
+}
+
 describe('CP-1550: ningún texto de en.json queda sin traducir', () => {
-  it('toda clave con el mismo texto en los dos idiomas está en la lista de las legítimas', () => {
+  it('todo texto igual en los dos idiomas es uno de los permitidos', () => {
     const untranslated = Object.keys(esFlat)
-      .filter((key) => enFlat[key] === esFlat[key] && !IDENTICAL_IN_BOTH.has(key))
+      .filter((key) => enFlat[key] === esFlat[key] && !hasNoWords(esFlat[key]) && !IDENTICAL_VALUES.has(esFlat[key]))
       .map((key) => `${key} = ${esFlat[key]}`);
     expect(untranslated, `Sin traducir al inglés:\n${untranslated.join('\n')}`).toEqual([]);
   });
 
-  it('CP-1551: la lista de legítimas no guarda claves que ya se tradujeron o dejaron de existir', () => {
-    const stale = [...IDENTICAL_IN_BOTH].filter((key) => !(key in esFlat) || enFlat[key] !== esFlat[key]);
-    expect(stale, `Sobran en la lista:\n${stale.join('\n')}`).toEqual([]);
+  it('CP-1551: la lista de permitidos no esconde una variante que el glosario descarta', () => {
+    const found = [...IDENTICAL_VALUES].filter((value) => [...FORBIDDEN_ES, ...FORBIDDEN_EN].some(([pattern]) => pattern.test(value)));
+    expect(found, found.join('\n')).toEqual([]);
   });
 });
 
@@ -246,6 +169,9 @@ const LEGAL = /^(contractTemplates\.catalog\.|collections\.letter\.)/;
 /** Variantes que el glosario prohíbe en español, con el término que corresponde. */
 const FORBIDDEN_ES: Array<[RegExp, string]> = [
   [/\bleads?\b/i, 'interesado'],
+  [/\bdue(?:ño|ña)s?\b/i, 'titular o locador'],
+  [/\bincidencias?\b/i, 'ticket'],
+  [/\bprospectos?\b/i, 'interesado'],
   [/\bpipelines?\b/i, 'embudo'],
   [/(?<![\w{-])(?:e-?)?mails?\b/i, 'correo'],
   [/(?<!garantía )\bpropietari[oa]s?\b/i, 'titular o locador'],
@@ -287,14 +213,19 @@ const FORBIDDEN_EN: Array<[RegExp, string]> = [
   [/\blessees?\b|\brenters?\b/i, 'tenant'],
   [/\benquir(?:y|ies)\b/i, 'inquiry'],
   [/\bdunning\b/i, 'collections'],
+  [/\bclaims?\b/i, 'request (portal) o ticket'],
+  [/\bleases?\b|\bleasing\b/i, 'rental o contract'],
+  [/\bincidents?\b/i, 'ticket'],
 ];
 
 function offenders(messages: Record<string, string>, forbidden: Array<[RegExp, string]>): string[] {
   const found: string[] = [];
   for (const [key, text] of Object.entries(messages)) {
     if (LEGAL.test(key)) continue;
+    // Una variable como {lead} es un nombre interno, no un texto de la interfaz.
+    const visible = text.replace(/\{\s*[\w.]+\s*\}/g, '{}');
     for (const [pattern, use] of forbidden) {
-      if (pattern.test(text)) found.push(`${key} = "${text}" (se dice: ${use})`);
+      if (pattern.test(visible)) found.push(`${key} = "${text}" (se dice: ${use})`);
     }
   }
   return found;

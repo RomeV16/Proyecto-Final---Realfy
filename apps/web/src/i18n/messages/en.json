@@ -136,7 +136,7 @@
   "sections": {
    "home": "Home",
    "portfolio": "Portfolio",
-   "commercial": "Sales and leasing",
+   "commercial": "Sales and rentals",
    "rentals": "Rentals",
    "money": "Payments and cash",
    "owners": "Lessors",
@@ -2227,7 +2227,7 @@
   }
  },
  "pipeline": {
-  "title": "Pipeline de ventas",
+  "title": "Pipeline stages",
   "subtitle": "The stages a lead goes through when looking to rent or buy, and how many days it can sit idle in each one.",
   "tabs": {
    "Alquiler": "Rental",
