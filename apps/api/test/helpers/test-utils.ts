@@ -4,6 +4,7 @@ import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole, TenantTier } from '@realfy/shared';
+import { rawPrisma } from './raw-prisma';
 
 /**
  * E2E test utilities — provides a real NestJS app + PostgreSQL test database
@@ -42,157 +43,162 @@ export async function setupTestApp(): Promise<{
 /**
  * Clean up test data between tests.
  * Truncates all tables in dependency order.
+ *
+ * Borra con el cliente sin extensiones (`rawPrisma`): la eliminación lógica
+ * rechaza el borrado físico de sus modelos también en `baseClient` (ADR-0020).
+ * El parámetro se conserva para no tocar a quienes llaman.
  */
-export async function cleanDatabase(prisma: PrismaService): Promise<void> {
+export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
+  const db = rawPrisma();
   // Order matters — delete children before parents
-  await prisma.baseClient.conversationMessage.deleteMany();
-  await prisma.baseClient.conversation.deleteMany();
-  await prisma.baseClient.propertyListing.deleteMany();
+  await db.conversationMessage.deleteMany();
+  await db.conversation.deleteMany();
+  await db.propertyListing.deleteMany();
 
   // Ticket tables (delete attachments → comments → tickets → categories before other FK targets)
-  await prisma.baseClient.ticketQuote.deleteMany();
-  await prisma.baseClient.ticketAttachment.deleteMany();
-  await prisma.baseClient.ticketComment.deleteMany();
-  await prisma.baseClient.ticket.deleteMany();
-  await prisma.baseClient.ticketCategory.deleteMany();
+  await db.ticketQuote.deleteMany();
+  await db.ticketAttachment.deleteMany();
+  await db.ticketComment.deleteMany();
+  await db.ticket.deleteMany();
+  await db.ticketCategory.deleteMany();
 
   // Cobranza (la línea de tiempo apunta a mensajes y el caso a un contrato)
-  await prisma.baseClient.collectionAction.deleteMany();
-  await prisma.baseClient.collectionCase.deleteMany();
+  await db.collectionAction.deleteMany();
+  await db.collectionCase.deleteMany();
 
   // Mensajería (apuntan a personas)
-  await prisma.baseClient.inboundMessage.deleteMany();
-  await prisma.baseClient.contactConsent.deleteMany();
-  await prisma.baseClient.messageOutbox.deleteMany();
+  await db.inboundMessage.deleteMany();
+  await db.contactConsent.deleteMany();
+  await db.messageOutbox.deleteMany();
 
   // S06 tables (Notification → ServicePayment → Service, before other FK targets)
-  await prisma.baseClient.notification.deleteMany();
-  await prisma.baseClient.lessorInvoiceJob.deleteMany();
-  await prisma.baseClient.ownerLedgerEntry.deleteMany();
-  await prisma.baseClient.staffCommission.deleteMany();
+  await db.notification.deleteMany();
+  await db.lessorInvoiceJob.deleteMany();
+  await db.ownerLedgerEntry.deleteMany();
+  await db.staffCommission.deleteMany();
   // Ventas y llaves (antes que los honorarios, las personas y las propiedades)
-  await prisma.baseClient.keyMovement.deleteMany();
-  await prisma.baseClient.keySet.deleteMany();
-  await prisma.baseClient.salesDocCheck.deleteMany();
-  await prisma.baseClient.salesDeposit.deleteMany();
-  await prisma.baseClient.salesParty.deleteMany();
-  await prisma.baseClient.feeShare.deleteMany();
-  await prisma.baseClient.feeInstallment.deleteMany();
-  await prisma.baseClient.fee.deleteMany();
-  await prisma.baseClient.salesOperation.deleteMany();
-  await prisma.baseClient.ownerStatement.deleteMany();
-  await prisma.baseClient.compensation.deleteMany();
-  await prisma.baseClient.cashMovement.deleteMany();
-  await prisma.baseClient.pendingCharge.deleteMany();
-  await prisma.baseClient.serviceBillAllocation.deleteMany();
-  await prisma.baseClient.contractChargeRule.deleteMany();
-  await prisma.baseClient.servicePayment.deleteMany();
-  await prisma.baseClient.serviceBill.deleteMany();
-  await prisma.baseClient.billFetchRun.deleteMany();
-  await prisma.baseClient.billDocument.deleteMany();
-  await prisma.baseClient.service.deleteMany();
+  await db.keyMovement.deleteMany();
+  await db.keySet.deleteMany();
+  await db.salesDocCheck.deleteMany();
+  await db.salesDeposit.deleteMany();
+  await db.salesParty.deleteMany();
+  await db.feeShare.deleteMany();
+  await db.feeInstallment.deleteMany();
+  await db.fee.deleteMany();
+  await db.salesOperation.deleteMany();
+  await db.ownerStatement.deleteMany();
+  await db.compensation.deleteMany();
+  await db.cashMovement.deleteMany();
+  await db.pendingCharge.deleteMany();
+  await db.serviceBillAllocation.deleteMany();
+  await db.contractChargeRule.deleteMany();
+  await db.servicePayment.deleteMany();
+  await db.serviceBill.deleteMany();
+  await db.billFetchRun.deleteMany();
+  await db.billDocument.deleteMany();
+  await db.service.deleteMany();
 
   // Rendition tables (delete before contracts/persons because of FK references)
-  await prisma.baseClient.rendicionLineItem.deleteMany();
-  await prisma.baseClient.ownerRendicion.deleteMany();
-  await prisma.baseClient.contractCommission.deleteMany();
+  await db.rendicionLineItem.deleteMany();
+  await db.ownerRendicion.deleteMany();
+  await db.contractCommission.deleteMany();
 
   // Fiscal tables (delete before comprobantes/issuers/tenants because of FK references)
-  await prisma.baseClient.libroIvaExport.deleteMany();
-  await prisma.baseClient.arcaRequestLog.deleteMany();
-  await prisma.baseClient.arcaCertificateAccessLog.deleteMany();
+  await db.libroIvaExport.deleteMany();
+  await db.arcaRequestLog.deleteMany();
+  await db.arcaCertificateAccessLog.deleteMany();
 
   // Liquidacion tables (delete before contracts because of FK references)
-  await prisma.baseClient.comprobante.deleteMany();
+  await db.comprobante.deleteMany();
   // Los emisores delegados de un locador apuntan a la persona: salen antes que las personas
   // y, como la base ya no borra en cascada, después de sus puntos de venta.
-  await prisma.baseClient.arcaPuntoDeVenta.deleteMany();
-  await prisma.baseClient.arcaIssuer.deleteMany();
-  await prisma.baseClient.payment.deleteMany();
-  await prisma.baseClient.receipt.deleteMany();
-  await prisma.baseClient.financialAccount.deleteMany();
-  await prisma.baseClient.liquidacionLineItem.deleteMany();
-  await prisma.baseClient.penalty.deleteMany();
-  await prisma.baseClient.liquidacion.deleteMany();
+  await db.arcaPuntoDeVenta.deleteMany();
+  await db.arcaIssuer.deleteMany();
+  await db.payment.deleteMany();
+  await db.receipt.deleteMany();
+  await db.financialAccount.deleteMany();
+  await db.liquidacionLineItem.deleteMany();
+  await db.penalty.deleteMany();
+  await db.liquidacion.deleteMany();
 
   // Contract tables (delete before persons/properties because of FK references)
-  await prisma.baseClient.moveOutSettlement.deleteMany();
-  await prisma.baseClient.contractDepositInstallment.deleteMany();
-  await prisma.baseClient.contractDeposit.deleteMany();
-  await prisma.baseClient.followUpTask.deleteMany();
-  await prisma.baseClient.contractFollowUp.deleteMany();
-  await prisma.baseClient.contractClosureSummary.deleteMany();
-  await prisma.baseClient.adjustmentSchedule.deleteMany();
-  await prisma.baseClient.contractAdjustment.deleteMany();
-  await prisma.baseClient.contractGuarantee.deleteMany();
-  await prisma.baseClient.contractPerson.deleteMany();
-  await prisma.baseClient.contractLessor.deleteMany();
-  await prisma.baseClient.contractTermsVersion.deleteMany();
-  await prisma.baseClient.contractAgreement.deleteMany();
-  await prisma.baseClient.contractPeriod.deleteMany();
-  await prisma.baseClient.powerOfAttorney.deleteMany();
-  await prisma.baseClient.propertyOwnership.deleteMany();
-  await prisma.baseClient.documentSequence.deleteMany();
-  await prisma.baseClient.contract.deleteMany();
-  await prisma.baseClient.indexData.deleteMany();
+  await db.moveOutSettlement.deleteMany();
+  await db.contractDepositInstallment.deleteMany();
+  await db.contractDeposit.deleteMany();
+  await db.followUpTask.deleteMany();
+  await db.contractFollowUp.deleteMany();
+  await db.contractClosureSummary.deleteMany();
+  await db.adjustmentSchedule.deleteMany();
+  await db.contractAdjustment.deleteMany();
+  await db.contractGuarantee.deleteMany();
+  await db.contractPerson.deleteMany();
+  await db.contractLessor.deleteMany();
+  await db.contractTermsVersion.deleteMany();
+  await db.contractAgreement.deleteMany();
+  await db.contractPeriod.deleteMany();
+  await db.powerOfAttorney.deleteMany();
+  await db.propertyOwnership.deleteMany();
+  await db.documentSequence.deleteMany();
+  await db.contract.deleteMany();
+  await db.indexData.deleteMany();
 
   // Property tables
-  await prisma.baseClient.priceHistory.deleteMany();
-  await prisma.baseClient.propertyMedia.deleteMany();
-  await prisma.baseClient.propertyOperation.deleteMany();
+  await db.priceHistory.deleteMany();
+  await db.propertyMedia.deleteMany();
+  await db.propertyOperation.deleteMany();
 
   // Valuation tables (delete before properties because of FK references)
-  await prisma.baseClient.propertyValuation.deleteMany();
+  await db.propertyValuation.deleteMany();
 
   // Lead interaction/visit tables (delete before leads because of FK references)
-  await prisma.baseClient.leadInteraction.deleteMany();
-  await prisma.baseClient.leadVisit.deleteMany();
+  await db.leadInteraction.deleteMany();
+  await db.leadVisit.deleteMany();
 
   // Email template tables (no FK dependencies)
-  await prisma.baseClient.emailTemplate.deleteMany();
+  await db.emailTemplate.deleteMany();
 
   // Contract template tables (no FK dependencies)
-  await prisma.baseClient.contractTemplate.deleteMany();
+  await db.contractTemplate.deleteMany();
 
   // Lead tables (delete before persons, properties, pipelines, pipeline stages, users)
-  await prisma.baseClient.lead.deleteMany();
+  await db.lead.deleteMany();
 
-  await prisma.baseClient.property.deleteMany();
+  await db.property.deleteMany();
 
   // Scoring tables (delete before persons and users because of FK references)
-  await prisma.baseClient.tenantScore.deleteMany();
-  await prisma.baseClient.tenantScoreConfig.deleteMany();
+  await db.tenantScore.deleteMany();
+  await db.tenantScoreConfig.deleteMany();
 
   // Portal tables (delete before persons because of FK references)
-  await prisma.baseClient.portalRefreshToken.deleteMany();
-  await prisma.baseClient.portalInvitation.deleteMany();
-  await prisma.baseClient.inquilinoCredential.deleteMany();
+  await db.portalRefreshToken.deleteMany();
+  await db.portalInvitation.deleteMany();
+  await db.inquilinoCredential.deleteMany();
 
   // Person tables
-  await prisma.baseClient.personBankAccount.deleteMany();
-  await prisma.baseClient.personDocument.deleteMany();
-  await prisma.baseClient.personRoleAssignment.deleteMany();
-  await prisma.baseClient.providerProfile.deleteMany();
-  await prisma.baseClient.person.deleteMany();
+  await db.personBankAccount.deleteMany();
+  await db.personDocument.deleteMany();
+  await db.personRoleAssignment.deleteMany();
+  await db.providerProfile.deleteMany();
+  await db.person.deleteMany();
 
   // Import tables (log rows before batches)
-  await prisma.baseClient.importRowLog.deleteMany();
-  await prisma.baseClient.importBatch.deleteMany();
+  await db.importRowLog.deleteMany();
+  await db.importBatch.deleteMany();
 
   // Pipeline tables (delete stages before pipelines)
-  await prisma.baseClient.pipelineStage.deleteMany();
-  await prisma.baseClient.pipeline.deleteMany();
+  await db.pipelineStage.deleteMany();
+  await db.pipeline.deleteMany();
 
-  await prisma.baseClient.arcaPuntoDeVenta.deleteMany();
-  await prisma.baseClient.arcaIssuer.deleteMany();
-  await prisma.baseClient.arcaCertificate.deleteMany();
-  await prisma.baseClient.reportSchedule.deleteMany();
-  await prisma.baseClient.auditLog.deleteMany();
-  await prisma.baseClient.userInvitation.deleteMany();
-  await prisma.baseClient.passwordResetToken.deleteMany();
-  await prisma.baseClient.refreshToken.deleteMany();
-  await prisma.baseClient.user.deleteMany();
-  await prisma.baseClient.tenant.deleteMany();
+  await db.arcaPuntoDeVenta.deleteMany();
+  await db.arcaIssuer.deleteMany();
+  await db.arcaCertificate.deleteMany();
+  await db.reportSchedule.deleteMany();
+  await db.auditLog.deleteMany();
+  await db.userInvitation.deleteMany();
+  await db.passwordResetToken.deleteMany();
+  await db.refreshToken.deleteMany();
+  await db.user.deleteMany();
+  await db.tenant.deleteMany();
 }
 
 /**

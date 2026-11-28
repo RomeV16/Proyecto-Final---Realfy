@@ -1,26 +1,32 @@
 import { randomUUID } from 'crypto';
-import { PrismaClient } from '@prisma/client';
-import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { includeDeleted } from '../../src/common/prisma/soft-delete';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { PrismaService, createBaseClient, createTenantClient } from '../../src/common/prisma/prisma.service';
+import { INCLUDE_DELETED, includeDeleted } from '../../src/common/prisma/soft-delete';
+import { createTenantExtension } from '../../src/common/tenant/prisma-tenant.extension';
 import type { TenantContextService } from '../../src/common/tenant/tenant-context.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 
 /**
  * Mecanismo de eliminación lógica contra el motor real (ADR-0020). La lista de
- * modelos todavía está vacía: estas pruebas fijan que montar la extensión no
- * cambia ningún resultado y que el motor ignora una clave con `undefined`, que
- * es en lo que se apoya `includeDeleted()`.
+ * modelos todavía está vacía y ningún modelo tiene `deletedAt`: estas pruebas
+ * fijan que montar la extensión no cambia ningún resultado, cómo viaja el
+ * centinela de `includeDeleted()` por el cliente real y que el motor acepta las
+ * formas de escritura anidada que la extensión produce.
  */
 describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
-  const plain = new PrismaClient({ omit: { person: { bankName: true, cbu: true, bankAlias: true } } });
-  let tenantId: string;
-  let service: PrismaService;
+  const plain = rawPrisma();
+  let tenantId: string | undefined;
+  let service: PrismaService | undefined;
+  let personId: string;
+  let documentId: string;
+  let context: TenantContextService;
 
   beforeAll(async () => {
     const tenant = await plain.tenant.create({
       data: { name: 'Inmobiliaria mecanismo', cuit: `30-${String(Date.now()).slice(-8)}-1`, province: 'Córdoba' },
     });
     tenantId = tenant.id;
-    const context = {
+    context = {
       getTenantId: () => tenantId,
       isTenantFilterBypassed: () => false,
     } as unknown as TenantContextService;
@@ -29,16 +35,18 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
 
     for (const [firstName, lastName] of [['Ana', 'Sosa'], ['Bruno', 'Paz']]) {
       const person = await plain.person.create({ data: { tenantId, firstName, lastName } });
-      await plain.personDocument.create({
+      const doc = await plain.personDocument.create({
         data: { tenantId, personId: person.id, fileName: 'dni.pdf', url: `https://example.test/${randomUUID()}`, mimeType: 'application/pdf' },
       });
+      personId = person.id;
+      documentId = doc.id;
     }
   });
 
   afterAll(async () => {
-    await plain.tenant.delete({ where: { id: tenantId } });
-    await service.onModuleDestroy();
-    await plain.$disconnect();
+    // Si beforeAll falló antes de crear la inmobiliaria, no hay nada que limpiar.
+    if (tenantId) await plain.tenant.delete({ where: { id: tenantId } });
+    if (service) await service.onModuleDestroy();
   });
 
   const query = (client: any) =>
@@ -49,24 +57,108 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     });
 
   it('con la lista vacía, el cliente base y el de la aplicación devuelven lo mismo que un cliente sin extensiones', async () => {
-    const expected = await query(plain);
+    // Mismo `omit` que PrismaService: lo único distinto es la falta de extensiones.
+    const bare = new PrismaClient({ omit: { person: { bankName: true, cbu: true, bankAlias: true } } });
+    const expected = await query(bare);
+    await bare.$disconnect();
     expect(expected).toHaveLength(2);
-    expect(await query(service.baseClient)).toEqual(expected);
-    expect(await query(service.client)).toEqual(expected);
-  });
-
-  it('el motor ignora una clave con undefined aunque el modelo no tenga esa columna', async () => {
-    const rows = await service.client.person.findMany({ where: { tenantId, ...(includeDeleted() as object) }, select: { id: true } });
-    expect(rows).toHaveLength(2);
+    expect(await query(service!.baseClient)).toEqual(expected);
+    expect(await query(service!.client)).toEqual(expected);
   });
 
   it('las transacciones interactivas y en lote pasan por las dos extensiones', async () => {
-    const count = await service.client.$transaction(async (tx) => tx.personDocument.count());
+    const count = await service!.client.$transaction(async (tx) => tx.personDocument.count());
     expect(count).toBe(2);
-    const [people, documents] = await service.baseClient.$transaction([
-      service.baseClient.person.count({ where: { tenantId } }),
-      service.baseClient.personDocument.count({ where: { tenantId } }),
+    const [people, documents] = await service!.baseClient.$transaction([
+      service!.baseClient.person.count({ where: { tenantId } }),
+      service!.baseClient.personDocument.count({ where: { tenantId } }),
     ]);
     expect({ people, documents }).toEqual({ people: 2, documents: 2 });
+  });
+
+  describe('el centinela de includeDeleted()', () => {
+    /** Extensión que registra el valor de `where.deletedAt` al pasar por su capa y sigue. */
+    const probe = (name: string, seen: Array<[string, unknown]>) =>
+      Prisma.defineExtension({
+        name,
+        query: {
+          $allModels: {
+            async $allOperations({ args, query }: any) {
+              seen.push([name, args.where?.deletedAt]);
+              return query(args);
+            },
+          },
+        },
+      });
+
+    it('sobrevive a la clonación de argumentos entre extensiones y a la copia del where de inmobiliaria', async () => {
+      const seen: Array<[string, unknown]> = [];
+      const client = new PrismaClient()
+        .$extends(probe('antes', seen))
+        .$extends(createTenantExtension(context))
+        .$extends(probe('después', seen));
+      // Sin la extensión de eliminación lógica nadie lo quita y llega al motor.
+      const reached = client.person.findMany({ where: { ...includeDeleted() } as object });
+      await expect(reached).rejects.toBeInstanceOf(Prisma.PrismaClientValidationError);
+      await expect(reached).rejects.toThrow(/could not serialize \[object Symbol\]/);
+      expect(seen).toEqual([
+        ['antes', INCLUDE_DELETED],
+        ['después', INCLUDE_DELETED],
+      ]);
+      await client.$disconnect();
+    });
+
+    it('la extensión lo quita antes del motor: la consulta corre aunque el modelo no tenga deletedAt', async () => {
+      // Person todavía no tiene columna: si el centinela o un deletedAt llegaran al motor, la consulta fallaría.
+      const base = createBaseClient(new Set(['Person']));
+      const client = createTenantClient(base, context);
+      const rows = await client.person.findMany({ where: { tenantId, ...includeDeleted() }, select: { id: true } });
+      expect(rows).toHaveLength(2);
+      await base.$disconnect();
+    });
+
+    it('si se pierde al serializar, la clave desaparece', () => {
+      expect(JSON.parse(JSON.stringify({ where: { id: 'x', ...includeDeleted() } }))).toEqual({ where: { id: 'x' } });
+    });
+  });
+
+  describe('el motor acepta las formas de escritura anidada que produce la extensión', () => {
+    it('connect con una condición no única: enlaza solo si la fila la cumple', async () => {
+      const data = (email: string | null) => ({
+        tenantId: tenantId!,
+        fileName: 'contrato.pdf',
+        url: `https://example.test/${randomUUID()}`,
+        mimeType: 'application/pdf',
+        person: { connect: { id: personId, email } },
+      });
+      await expect(plain.personDocument.create({ data: data('nadie@example.test') })).rejects.toBeInstanceOf(
+        Prisma.PrismaClientKnownRequestError,
+      );
+      const created = await plain.personDocument.create({ data: data(null) });
+      expect(created.personId).toBe(personId);
+      await plain.personDocument.delete({ where: { id: created.id } });
+    });
+
+    it('update anidado a-muchos con una condición no única en su where', async () => {
+      const update = (mimeType: string) =>
+        plain.person.update({
+          where: { id: personId },
+          data: { documents: { update: { where: { id: documentId, mimeType }, data: { sizeBytes: 10 } } } },
+        });
+      await expect(update('image/png')).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+      await update('application/pdf');
+      expect((await plain.personDocument.findUnique({ where: { id: documentId } }))?.sizeBytes).toBe(10);
+    });
+
+    it('update anidado a-uno en la forma { where, data }', async () => {
+      const update = (email: string | null) =>
+        plain.personDocument.update({
+          where: { id: documentId },
+          data: { person: { update: { where: { email }, data: { notes: 'actualizada' } } } },
+        });
+      await expect(update('nadie@example.test')).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+      await update(null);
+      expect((await plain.person.findUnique({ where: { id: personId } }))?.notes).toBe('actualizada');
+    });
   });
 });

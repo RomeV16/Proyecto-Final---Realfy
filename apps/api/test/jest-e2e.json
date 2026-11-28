@@ -5,7 +5,7 @@
     "ts"
   ],
   "rootDir": "..",
-  "testEnvironment": "node",
+  "testEnvironment": "<rootDir>/test/setup/e2e-environment.js",
   "globalSetup": "<rootDir>/test/setup/utc.js",
   "testRegex": ".e2e-spec.ts$",
   "testTimeout": 30000,
