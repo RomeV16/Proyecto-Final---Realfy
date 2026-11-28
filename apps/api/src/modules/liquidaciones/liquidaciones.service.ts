@@ -1234,12 +1234,22 @@ export class LiquidacionesService implements OnModuleInit {
     ) {
       // Las partes de boletas que traía vuelven a quedar pendientes para la próxima.
       await this.prisma.client.$transaction(async (tx: any) => {
+        // Un borrador con pagos o punitorios no se borra: se perderían con sus compensaciones.
+        if ((await tx.payment.count({ where: { liquidacionId: id } })) > 0) {
+          throw new ConflictException({
+            error: 'LIQUIDACION_HAS_PAYMENTS',
+            message: 'La liquidación tiene pagos registrados: no se puede eliminar.',
+          });
+        }
+        if ((await tx.penalty.count({ where: { liquidacionId: id } })) > 0) {
+          throw new ConflictException({
+            error: 'LIQUIDACION_HAS_PENALTIES',
+            message: 'La liquidación tiene punitorios generados: no se puede eliminar.',
+          });
+        }
         await this.releaseSources(tx, id, 'deleted', status);
-        // Las claves foráneas ya no borran en cascada: los renglones, las penalidades y los
-        // pagos del borrador salen con él, en la misma transacción.
+        // La clave foránea ya no borra en cascada: los renglones salen con el borrador.
         await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: id } });
-        await tx.penalty.deleteMany({ where: { liquidacionId: id } });
-        await tx.payment.deleteMany({ where: { liquidacionId: id } });
         await tx.liquidacion.delete({ where: { id } });
       });
       this.logger.log('Liquidación deleted', { liquidacionId: id, status });
