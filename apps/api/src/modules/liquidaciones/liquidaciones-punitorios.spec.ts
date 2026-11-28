@@ -202,6 +202,8 @@ describe('liberación de los punitorios cobrados', () => {
     const tx: any = {
       liquidacion: { delete: jest.fn(), update: jest.fn() },
       liquidacionLineItem: { delete: jest.fn(), deleteMany: jest.fn(), findMany: jest.fn().mockResolvedValue([]) },
+      penalty: { deleteMany: jest.fn() },
+      payment: { deleteMany: jest.fn() },
     };
     const client: any = {
       liquidacion: { findFirst: jest.fn().mockResolvedValue(liq), update: jest.fn() },

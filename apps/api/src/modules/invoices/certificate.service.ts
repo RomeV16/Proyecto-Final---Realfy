@@ -158,7 +158,11 @@ export class CertificateService {
       }
     }
 
-    await this.prisma.client.arcaCertificate.delete({ where: { id: row.id } });
+    // El registro de accesos ya no se borra en cascada: sale con el certificado, en una sola transacción.
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await tx.arcaCertificateAccessLog.deleteMany({ where: { certificateId: row.id } });
+      await tx.arcaCertificate.delete({ where: { id: row.id } });
+    });
     this.logger.log('Certificate deleted', { tenantId, certId: row.id, force });
   }
 

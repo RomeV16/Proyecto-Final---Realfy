@@ -1235,6 +1235,11 @@ export class LiquidacionesService implements OnModuleInit {
       // Las partes de boletas que traía vuelven a quedar pendientes para la próxima.
       await this.prisma.client.$transaction(async (tx: any) => {
         await this.releaseSources(tx, id, 'deleted', status);
+        // Las claves foráneas ya no borran en cascada: los renglones, las penalidades y los
+        // pagos del borrador salen con él, en la misma transacción.
+        await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: id } });
+        await tx.penalty.deleteMany({ where: { liquidacionId: id } });
+        await tx.payment.deleteMany({ where: { liquidacionId: id } });
         await tx.liquidacion.delete({ where: { id } });
       });
       this.logger.log('Liquidación deleted', { liquidacionId: id, status });

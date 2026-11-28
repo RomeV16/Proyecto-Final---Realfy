@@ -15,6 +15,8 @@ function build(status = 'Borrador') {
       delete: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({}),
     },
+    penalty: { deleteMany: jest.fn().mockResolvedValue({}) },
+    payment: { deleteMany: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   client.liquidacionLineItem.findMany.mockResolvedValue([
@@ -49,6 +51,18 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     await service.remove('liq-1');
     expect(charges.releaseFromLiquidation).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
     expect(client.liquidacion.delete).toHaveBeenCalledWith({ where: { id: 'liq-1' } });
+  });
+
+  it('al borrar un borrador quita antes sus renglones, penalidades y pagos, porque la base ya no lo hace en cascada', async () => {
+    const { service, client } = build('Borrador');
+    await service.remove('liq-1');
+    const where = { where: { liquidacionId: 'liq-1' } };
+    expect(client.liquidacionLineItem.deleteMany).toHaveBeenCalledWith(where);
+    expect(client.penalty.deleteMany).toHaveBeenCalledWith(where);
+    expect(client.payment.deleteMany).toHaveBeenCalledWith(where);
+    const order = client.liquidacion.delete.mock.invocationCallOrder[0];
+    expect(client.payment.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(order);
+    expect(client.penalty.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(order);
   });
 
   it('al borrar un borrador libera también las partes de boletas y las correcciones, y audita', async () => {

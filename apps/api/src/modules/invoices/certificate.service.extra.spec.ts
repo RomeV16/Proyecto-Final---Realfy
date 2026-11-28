@@ -61,7 +61,7 @@ function buildCertRow(overrides: any = {}) {
 }
 
 function buildPrismaMock(certRow: any = null, issuerCount = 0) {
-  return {
+  const mock: any = {
     client: {
       arcaCertificate: {
         findFirst: jest.fn().mockResolvedValue(certRow),
@@ -76,8 +76,11 @@ function buildPrismaMock(certRow: any = null, issuerCount = 0) {
       arcaIssuer: {
         count: jest.fn().mockResolvedValue(issuerCount),
       },
+      arcaCertificateAccessLog: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     },
   };
+  mock.client.$transaction = jest.fn((fn: any) => fn(mock.client));
+  return mock;
 }
 
 function buildCryptoMock() {
