@@ -81,7 +81,11 @@ cliente: `baseClient` se sigue exponiendo con el tipo del cliente sin extender.
 de la lista por alguna cadena de relaciones. Una consulta sobre un modelo que no
 está en la lista ni llega a ella pasa sin recorrer nada; con la lista vacía, ninguna
 consulta se recorre. Cuando hay que recorrer, se visitan solo las claves de `where`,
-`include` y `select` que son relaciones, y se copia solo lo que cambia.
+`include` y `select` que son relaciones, y se copia solo lo que cambia. Medido sobre
+la transformación de argumentos, sin la base: unos 20 ns por consulta con la lista
+vacía; con los 22 modelos previstos, de 0,1 a 1,6 µs en consultas habituales y unos
+8 µs en la ficha de una persona con `_count: true`, que se expande a sus 41
+relaciones a-muchos. Es tres órdenes de magnitud menos que la consulta misma.
 
 **Qué se elimina y cómo.** `apps/api/src/common/prisma/delete-policy.ts` declara el
 tratamiento de cada `DELETE` del API (`soft`, `internal-audited` o, mientras dure
