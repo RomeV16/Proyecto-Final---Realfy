@@ -75,7 +75,7 @@ describe('PersonForm', () => {
     await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
     await user.type(screen.getByLabelText(/^CUIT/), '20123456786');
     await user.type(screen.getByLabelText(/^CBU/), '12ab3456789012345678901234');
-    await user.selectOptions(screen.getByLabelText(/Condición fiscal/), 'Monotributista');
+    await user.selectOptions(screen.getByLabelText(/Condición frente al IVA/), 'Monotributista');
     await user.type(screen.getByLabelText(/^Notas/), 'Nota de prueba');
     await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('pe-9'));

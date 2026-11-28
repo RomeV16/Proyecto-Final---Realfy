@@ -233,7 +233,7 @@ describe('OperationalDefaultsManager', { timeout: 20_000 }, () => {
     expect(JSON.parse(put[1].body).ownerAccounts).toEqual({ statementCloseDay: 10, lessorChargeTiming: 'AlEmitirEstado' });
   });
 
-  it('cómo se cobran los honorarios: quién paga, cuotas, IVA y comisión del personal, con su valor de fábrica', async () => {
+  it('cómo se cobran los honorarios: quién paga, cuotas, IVA y comisión del equipo, con su valor de fábrica', async () => {
     const user = userEvent.setup({ delay: null });
     renderEs(<OperationalDefaultsManager />);
 
@@ -245,8 +245,8 @@ describe('OperationalDefaultsManager', { timeout: 20_000 }, () => {
     expect(screen.getByLabelText(/^Total del contrato/)).toHaveValue('ConAjustesConocidos');
     expect(screen.getByLabelText(/^IVA del honorario/)).toHaveValue('NoAplica');
     expect(screen.getByLabelText(/^IVA \(%\)/)).toHaveValue('21');
-    expect(screen.getByLabelText(/^Comisión del personal \(%\)/)).toHaveValue('0');
-    expect(screen.getByLabelText(/Comisión del personal sobre/)).toHaveValue('Neto');
+    expect(screen.getByLabelText(/^Comisión del equipo \(%\)/)).toHaveValue('0');
+    expect(screen.getByLabelText(/Comisión del equipo sobre/)).toHaveValue('Neto');
     const adjust = screen.getByLabelText(/Las cuotas siguen los ajustes del alquiler/);
     expect(adjust).toBeChecked();
     expect(screen.getByText(/De fábrica: El inquilino/)).toBeInTheDocument();
@@ -260,10 +260,10 @@ describe('OperationalDefaultsManager', { timeout: 20_000 }, () => {
     await user.type(installments, '3');
     await user.selectOptions(screen.getByLabelText(/^Total del contrato/), 'AlquilerInicial');
     await user.selectOptions(screen.getByLabelText(/^IVA del honorario/), 'Adicional');
-    const staff = screen.getByLabelText(/^Comisión del personal \(%\)/);
+    const staff = screen.getByLabelText(/^Comisión del equipo \(%\)/);
     await user.clear(staff);
     await user.type(staff, '10');
-    await user.selectOptions(screen.getByLabelText(/Comisión del personal sobre/), 'Bruto');
+    await user.selectOptions(screen.getByLabelText(/Comisión del equipo sobre/), 'Bruto');
     await user.click(adjust);
     await user.click(screen.getByRole('button', { name: 'Guardar valores' }));
 

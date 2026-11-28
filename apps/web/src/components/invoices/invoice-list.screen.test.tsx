@@ -93,7 +93,7 @@ describe('InvoiceList', () => {
     expect(text).toContain('0003-00000128');
     expect(text).toContain('0003-00000009');
     expect(text).toContain('Factura A');
-    expect(text).toContain('Nota de Crédito B');
+    expect(text).toContain('Nota de crédito B');
     expect(text).toContain('01/11/2026');
     expect(text).toContain('30-00000000-0');
     expect(text).toContain('70000000000001');

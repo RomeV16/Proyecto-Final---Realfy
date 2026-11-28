@@ -157,7 +157,7 @@ describe('LeadDetailPage', () => {
     expect(screen.getByText('Carla Ejemplo')).toBeInTheDocument();
     expect(screen.getByText('hace 5 minutos')).toBeInTheDocument();
     expect(screen.getByText('luis@prueba.test')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Volver a Leads' }).getAttribute('href')).toBe('/es/leads');
+    expect(screen.getByRole('link', { name: 'Volver a Interesados' }).getAttribute('href')).toBe('/es/leads');
   });
 
   it('el timeline fusiona interacciones y visitas con fechas formateadas', async () => {
@@ -179,21 +179,21 @@ describe('LeadDetailPage', () => {
     auth.role = role;
     mockApi();
     await renderPage();
-    expect(screen.getByRole('button', { name: /Registrar Interacción/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Agendar Visita/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Registrar interacción/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Agendar visita/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Enviar WhatsApp/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Enviar Email/ })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Actualizar Visita' }).length).toBe(2);
+    expect(screen.getByRole('button', { name: /Enviar correo/ })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Actualizar visita' }).length).toBe(2);
   });
 
   it.each(['Lectura', 'Soporte', 'Liquidaciones'])('%s no ve ninguna acción', async (role) => {
     auth.role = role;
     mockApi();
     await renderPage();
-    expect(screen.queryByRole('button', { name: /Registrar Interacción/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Agendar Visita/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Enviar Email/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Actualizar Visita' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar interacción/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Agendar visita/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Enviar correo/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actualizar visita' })).not.toBeInTheDocument();
   });
 
   it('abre WhatsApp con el teléfono limpio', async () => {
@@ -207,9 +207,9 @@ describe('LeadDetailPage', () => {
   it('registra una interacción', async () => {
     mockApi();
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Registrar Interacción/ }));
+    await user.click(screen.getByRole('button', { name: /Registrar interacción/ }));
     await user.selectOptions(screen.getByRole('combobox'), 'Email');
-    await user.type(screen.getByPlaceholderText('Detalles de la interacción...'), 'Nota nueva');
+    await user.type(screen.getByPlaceholderText('Detalles de la interacción…'), 'Nota nueva');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
@@ -223,7 +223,7 @@ describe('LeadDetailPage', () => {
   it('cancelar cierra el modal de interacción', async () => {
     mockApi();
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Registrar Interacción/ }));
+    await user.click(screen.getByRole('button', { name: /Registrar interacción/ }));
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByPlaceholderText('Detalles de la interacción...')).not.toBeInTheDocument();
   });
@@ -235,7 +235,7 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Registrar Interacción/ }));
+    await user.click(screen.getByRole('button', { name: /Registrar interacción/ }));
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText(/Error al registrar interacción/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cerrar' }));
@@ -245,12 +245,12 @@ describe('LeadDetailPage', () => {
   it('agenda una visita', async () => {
     mockApi();
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Agendar Visita/ }));
+    await user.click(screen.getByRole('button', { name: /Agendar visita/ }));
     const save = screen.getByRole('button', { name: 'Guardar' });
     expect(save).toBeDisabled();
     const dt = document.querySelector('input[type="datetime-local"]') as HTMLInputElement;
     fireEvent.change(dt, { target: { value: '2026-12-10T10:00' } });
-    await user.type(screen.getByPlaceholderText('Notas sobre la visita...'), 'Traer llaves');
+    await user.type(screen.getByPlaceholderText('Notas sobre la visita…'), 'Traer llaves');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
@@ -268,7 +268,7 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Agendar Visita/ }));
+    await user.click(screen.getByRole('button', { name: /Agendar visita/ }));
     fireEvent.change(document.querySelector('input[type="datetime-local"]')!, {
       target: { value: '2026-12-10T10:00' },
     });
@@ -279,7 +279,7 @@ describe('LeadDetailPage', () => {
   it('actualiza una visita completada con resultado', async () => {
     mockApi();
     const user = await renderPage();
-    await user.click(screen.getAllByRole('button', { name: 'Actualizar Visita' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Actualizar visita' })[0]);
     const combos = screen.getAllByRole('combobox');
     expect(combos).toHaveLength(2);
     await user.selectOptions(combos[1], 'Oferta');
@@ -303,7 +303,7 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getAllByRole('button', { name: 'Actualizar Visita' })[1]);
+    await user.click(screen.getAllByRole('button', { name: 'Actualizar visita' })[1]);
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'Cancelada');
     expect(screen.getAllByRole('combobox')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
@@ -313,23 +313,23 @@ describe('LeadDetailPage', () => {
   it('envía un email con plantilla y vista previa', async () => {
     mockApi();
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Enviar Email/ }));
+    await user.click(screen.getByRole('button', { name: /Enviar correo/ }));
     const select = await screen.findByRole('combobox');
     await screen.findByRole('option', { name: 'Bienvenida prueba' });
-    expect(screen.getAllByRole('button', { name: 'Enviar Email' }).at(-1)!).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Enviar correo' }).at(-1)!).toBeDisabled();
     await user.selectOptions(select, 'tp-1');
     expect(screen.getByText('Hola Luis')).toBeInTheDocument();
     expect(screen.getByText(/Gracias Luis Inventado/)).toBeInTheDocument();
     expect(screen.getByText(/nombre: Luis/)).toBeInTheDocument();
     expect(screen.getByText(/desconocida: \{\{desconocida\}\}/)).toBeInTheDocument();
-    await user.click(screen.getAllByRole('button', { name: 'Enviar Email' }).at(-1)!);
+    await user.click(screen.getAllByRole('button', { name: 'Enviar correo' }).at(-1)!);
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
         '/leads/l-1/send-email',
         expect.objectContaining({ method: 'POST' }),
       ),
     );
-    expect(await screen.findByText('Email enviado exitosamente')).toBeInTheDocument();
+    expect(await screen.findByText('Correo enviado')).toBeInTheDocument();
   });
 
   it('si el servicio de email no está configurado lo informa', async () => {
@@ -339,10 +339,10 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Enviar Email/ }));
+    await user.click(screen.getByRole('button', { name: /Enviar correo/ }));
     await screen.findByRole('option', { name: 'Bienvenida prueba' });
     await user.selectOptions(screen.getByRole('combobox'), 'tp-1');
-    await user.click(screen.getAllByRole('button', { name: 'Enviar Email' }).at(-1)!);
+    await user.click(screen.getAllByRole('button', { name: 'Enviar correo' }).at(-1)!);
     expect(await screen.findByText(/no está configurado/)).toBeInTheDocument();
   });
 
@@ -353,11 +353,11 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Enviar Email/ }));
+    await user.click(screen.getByRole('button', { name: /Enviar correo/ }));
     await screen.findByRole('option', { name: 'Bienvenida prueba' });
     await user.selectOptions(screen.getByRole('combobox'), 'tp-1');
-    await user.click(screen.getAllByRole('button', { name: 'Enviar Email' }).at(-1)!);
-    expect(await screen.findByText('Error al enviar el email')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Enviar correo' }).at(-1)!);
+    expect(await screen.findByText('No se pudo enviar el correo')).toBeInTheDocument();
   });
 
   it('si fallan las plantillas el selector queda vacío', async () => {
@@ -367,7 +367,7 @@ describe('LeadDetailPage', () => {
       },
     });
     const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: /Enviar Email/ }));
+    await user.click(screen.getByRole('button', { name: /Enviar correo/ }));
     const dialogSelect = await screen.findByRole('combobox');
     expect(within(dialogSelect).getAllByRole('option')).toHaveLength(1);
   });
@@ -389,19 +389,19 @@ describe('LeadDetailPage', () => {
     expect(screen.getByText('No hay visitas agendadas')).toBeInTheDocument();
     expect(screen.queryByText('Presupuesto')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Enviar WhatsApp/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Enviar Email/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Enviar correo/ })).not.toBeInTheDocument();
   });
 
   it('un lead inexistente muestra el estado vacío con enlace', async () => {
     apiClient.mockImplementation(() => Promise.reject(new ApiRequestError(404, 'NF', 'no')));
     renderEs(<LeadDetailPage />);
-    expect(await screen.findByText('Lead no encontrado')).toBeInTheDocument();
+    expect(await screen.findByText('Interesado no encontrado')).toBeInTheDocument();
     expect(screen.getByRole('link').getAttribute('href')).toBe('/es/leads');
   });
 
   it('un error de carga distinto de 404 muestra el mensaje', async () => {
     apiClient.mockImplementation(() => Promise.reject(new Error('Servidor caído')));
     renderEs(<LeadDetailPage />);
-    expect(await screen.findByText('Lead no encontrado')).toBeInTheDocument();
+    expect(await screen.findByText('Interesado no encontrado')).toBeInTheDocument();
   });
 });

@@ -383,7 +383,7 @@ describe('PersonDetailPage', () => {
     const user = await renderPage();
     await user.selectOptions(screen.getByLabelText('Agregar rol'), 'Garante');
     await screen.findByRole('option', { name: 'Marta Ficticia' });
-    await user.selectOptions(screen.getByLabelText('Garante de propietario'), 'pe-9');
+    await user.selectOptions(screen.getByLabelText('Garante del titular'), 'pe-9');
     await user.click(screen.getByRole('button', { name: 'Agregar rol' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(

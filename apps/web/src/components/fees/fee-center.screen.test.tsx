@@ -251,7 +251,7 @@ describe('Honorarios: cuotas', () => {
     });
     // Liquidaciones cobra, pero no carga honorarios ni ve las comisiones del personal.
     expect(screen.queryByRole('button', { name: 'Nuevo honorario' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('tab', { name: 'Comisiones del personal' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Comisiones del equipo' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Cobrar' }).length).toBeGreaterThan(0);
   });
 
@@ -353,7 +353,7 @@ describe('Honorarios: detalle', () => {
 
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Vera Vendedora' })).toBeInTheDocument());
     expect(dialog.queryByRole('option', { name: 'nuevo@ejemplo.test' })).not.toBeInTheDocument();
-    await user.selectOptions(dialog.getByLabelText('Persona del personal'), USER_ID);
+    await user.selectOptions(dialog.getByLabelText('Integrante del equipo'), USER_ID);
     await user.type(dialog.getByLabelText('Porcentaje de la comisión'), '5');
     await user.click(dialog.getByRole('button', { name: 'Agregar comisión' }));
     await waitFor(() => expect(bodyOf(`/fees/${FEE_ID}/staff-commissions`)).toEqual({ userId: USER_ID, pct: '5' }));
@@ -421,7 +421,7 @@ describe('Honorarios: comisiones del personal', () => {
   it('lista las pendientes y paga una desde una cuenta de la moneda', async () => {
     const user = userEvent.setup();
     setup({ commissions: [commission(), commission({ id: 'sc2', paidAt: '2026-10-20T00:00:00.000Z', beneficiaryName: 'Pablo Pagado' })] });
-    await user.click(await screen.findByRole('tab', { name: 'Comisiones del personal' }));
+    await user.click(await screen.findByRole('tab', { name: 'Comisiones del equipo' }));
     expect((await screen.findAllByText('Vera Vendedora')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Depto Sintético · Luis Locador').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/10 % de \$\s48\.000/).length).toBeGreaterThan(0);
@@ -472,7 +472,7 @@ describe('Honorarios: alta', () => {
     await user.type(dialog.getByLabelText('Porcentaje del coorretaje'), '20');
     await user.click(dialog.getByRole('button', { name: 'Agregar comisión' }));
     expect(dialog.getByLabelText('Porcentaje de la comisión')).toHaveValue('10');
-    await user.selectOptions(dialog.getByLabelText('Persona del personal'), USER_ID);
+    await user.selectOptions(dialog.getByLabelText('Integrante del equipo'), USER_ID);
     expect(dialog.getByText('Honorario sin IVA de todos los que pagan: $ 60.000,00.')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Guardar honorario' }));
 

@@ -102,7 +102,7 @@ describe('ProviderDetailPage', () => {
     expect(screen.getByText('Nota del contacto')).toBeInTheDocument();
     expect(screen.getByText('Sin rubros cargados.')).toBeInTheDocument();
     expect(screen.getByText('Sin zonas de cobertura cargadas.')).toBeInTheDocument();
-    expect(screen.getByText('Sin email')).toBeInTheDocument();
+    expect(screen.getByText('Sin correo')).toBeInTheDocument();
     expect(screen.getByText('Sin teléfono')).toBeInTheDocument();
   });
 

@@ -103,7 +103,7 @@ describe('Llaves de la propiedad', () => {
     expect(screen.getByText('En la oficina')).toBeInTheDocument();
     expect(screen.getByText('Guardadas en: Caja fuerte, gancho 4')).toBeInTheDocument();
     expect(screen.getByText('2 copias')).toBeInTheDocument();
-    expect(screen.getByText('Empleado: Vera Vendedora')).toBeInTheDocument();
+    expect(screen.getByText('Integrante del equipo: Vera Vendedora')).toBeInTheDocument();
     expect(screen.getByText('Atrasadas 3 días')).toBeInTheDocument();
     expect(screen.getByText('Historial (2)')).toBeInTheDocument();
     expect(screen.getByText(/sigue afuera/)).toBeInTheDocument();
@@ -132,8 +132,8 @@ describe('Llaves de la propiedad', () => {
     setupCard([keySet()]);
     await userEvent.click(await screen.findByRole('button', { name: 'Registrar salida' }));
     await screen.findByRole('dialog');
-    await waitFor(() => expect(dialog().getByLabelText(/^Empleado/)).toBeInTheDocument());
-    await userEvent.selectOptions(dialog().getByLabelText(/^Empleado/), USER_ID);
+    await waitFor(() => expect(dialog().getByLabelText(/^Integrante del equipo/)).toBeInTheDocument());
+    await userEvent.selectOptions(dialog().getByLabelText(/^Integrante del equipo/), USER_ID);
     await userEvent.type(dialog().getByLabelText(/^Para qué/), 'Visita');
     await userEvent.type(dialog().getByLabelText(/^Fecha en que deberían volver/), '2026-11-12');
     await userEvent.click(dialog().getByRole('button', { name: 'Registrar salida' }));
@@ -202,7 +202,7 @@ function setupOut(items: KeyOut[], role = 'Admin') {
 describe('Llaves fuera', () => {
   it('lista las salidas con quién las tiene y marca las atrasadas', async () => {
     setupOut([out({ overdue: true, daysOverdue: 3 }), out({ id: 'mv-2', holderUser: null, holderName: 'Plomero', holder: 'Tercero', reason: null, expectedReturnAt: null })]);
-    const staff = within(await screen.findByRole('region', { name: /Personal/ }));
+    const staff = within(await screen.findByRole('region', { name: /Equipo/ }));
     expect(staff.getByText('Vera Vendedora')).toBeInTheDocument();
     expect(staff.getByText('Atrasadas 3 días')).toBeInTheDocument();
     expect(staff.getByText('Visita con interesado')).toBeInTheDocument();

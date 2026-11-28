@@ -127,7 +127,7 @@ describe('SendDocument', () => {
     renderEs(<SendDocument kind="OwnerStatement" id="st-1" size="md" />);
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
     expect(dialog().getByRole('heading', { name: 'Enviar el estado de cuenta' })).toBeInTheDocument();
-    await user.click(dialog().getByRole('button', { name: 'Enviar por mail' }));
+    await user.click(dialog().getByRole('button', { name: 'Enviar por correo' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/outbox/send', {
         method: 'POST',
@@ -146,9 +146,9 @@ describe('SendDocument', () => {
     const user = userEvent.setup();
     renderEs(<SendDocument kind="Receipt" id={RECEIPT} />);
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
-    await user.click(dialog().getByRole('button', { name: 'Enviar por mail' }));
+    await user.click(dialog().getByRole('button', { name: 'Enviar por correo' }));
     expect(await dialog().findByRole('alert')).toHaveTextContent(
-      'La persona no tiene cargado un mail o un celular para ese canal: completalo en su ficha.',
+      'La persona no tiene cargado un correo o un celular para ese canal: completalo en su ficha.',
     );
     expect(toastSuccess).not.toHaveBeenCalled();
   });

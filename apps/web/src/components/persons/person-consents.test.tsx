@@ -125,7 +125,7 @@ describe('PersonConsents', () => {
     renderEs(<PersonConsents personId="pe-1" />);
     await screen.findByText('Sin registrar');
     await user.click(screen.getAllByRole('button', { name: 'Registrar baja' })[0]);
-    expect(lastDialog().getByRole('heading', { name: 'Registrar la baja en Mail' })).toBeInTheDocument();
+    expect(lastDialog().getByRole('heading', { name: 'Registrar la baja en Correo' })).toBeInTheDocument();
     await user.click(lastDialog().getByRole('button', { name: 'Registrar' }));
     await waitFor(() => expect(sent).toEqual({ channel: 'Email', status: 'OptOut' }));
   });

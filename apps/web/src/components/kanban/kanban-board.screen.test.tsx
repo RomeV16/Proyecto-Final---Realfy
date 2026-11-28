@@ -76,10 +76,10 @@ describe('KanbanBoard', () => {
     renderEsWithQuery(<KanbanBoard />);
     const heading = await screen.findByRole('heading', { name: 'Consulta nueva' });
     const header = heading.parentElement as HTMLElement;
-    expect(within(header).getByText('2 leads')).toBeInTheDocument();
+    expect(within(header).getByText('2 interesados')).toBeInTheDocument();
     expect(within(header).getByText(/500\.000/)).toBeInTheDocument();
     const visita = screen.getByRole('heading', { name: 'Visita' }).parentElement as HTMLElement;
-    expect(within(visita).getByText('1 lead')).toBeInTheDocument();
+    expect(within(visita).getByText('1 interesado')).toBeInTheDocument();
   });
 
   it('las tarjetas llevan a la ficha y dicen la antigüedad en palabras', async () => {
@@ -96,8 +96,8 @@ describe('KanbanBoard', () => {
   it('un embudo sin leads lo dice arriba del tablero', async () => {
     mockApi([]);
     renderEsWithQuery(<KanbanBoard />);
-    expect(await screen.findByText(/Todavía no hay leads activos en este embudo/)).toBeInTheDocument();
-    expect(screen.getAllByText('Sin leads en esta etapa').length).toBeGreaterThan(0);
+    expect(await screen.findByText(/Todavía no hay interesados activos en este embudo/)).toBeInTheDocument();
+    expect(screen.getAllByText('Sin interesados en esta etapa').length).toBeGreaterThan(0);
   });
 
   it('si falla la carga ofrece reintentar', async () => {
@@ -107,7 +107,7 @@ describe('KanbanBoard', () => {
       return { items: [lead('a')] };
     });
     renderEsWithQuery(<KanbanBoard />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar el pipeline.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No pudimos cargar el embudo.');
     fail = false;
     await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByRole('heading', { name: 'Consulta nueva' })).toBeInTheDocument();

@@ -76,7 +76,7 @@ describe('Configuración → Mensajería', () => {
     mockApi();
     renderEs(<MessagingSettingsPage />);
     const providers = within(await screen.findByRole('region', { name: 'Servicios de envío' }));
-    expect(providers.getByText('Mail')).toBeInTheDocument();
+    expect(providers.getByText('Correo')).toBeInTheDocument();
     expect(providers.getByText('avisos@example.com')).toBeInTheDocument();
     expect(providers.getByText('WhatsApp')).toBeInTheDocument();
     expect(providers.getAllByText('Sí')).toHaveLength(1);
@@ -107,12 +107,12 @@ describe('Configuración → Mensajería', () => {
     renderEs(<MessagingSettingsPage />);
     const templates = within(await screen.findByRole('region', { name: 'Plantillas' }));
     expect(templates.getAllByText('Recibo de cobro').length).toBeGreaterThan(0);
-    expect(templates.getAllByText('Mail · WhatsApp').length).toBeGreaterThan(0);
+    expect(templates.getAllByText('Correo · WhatsApp').length).toBeGreaterThan(0);
     expect(templates.getAllByText('recibo_de_cobro · es_AR').length).toBeGreaterThan(0);
     expect(templates.getAllByText(/Hola \{\{1\}\}, te enviamos el recibo de cobro/).length).toBeGreaterThan(0);
     expect(templates.getAllByText('Invitación al equipo').length).toBeGreaterThan(0);
-    expect(templates.getAllByText('El personal').length).toBeGreaterThan(0);
-    expect(templates.getAllByText('Solo mail').length).toBeGreaterThan(0);
+    expect(templates.getAllByText('El equipo').length).toBeGreaterThan(0);
+    expect(templates.getAllByText('Solo correo').length).toBeGreaterThan(0);
   });
 
   it('un error al cargar se muestra', async () => {

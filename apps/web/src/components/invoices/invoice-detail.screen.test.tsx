@@ -183,7 +183,7 @@ describe('InvoiceDetail', () => {
     const { container } = renderEs(<InvoiceDetail invoiceId="f-1" />);
     await screen.findByText('Cliente de Prueba SA');
     expect(norm(container.textContent)).toContain('Con nota de crédito');
-    expect(norm(container.textContent)).toContain('Nota de Crédito A 0003-00000009');
+    expect(norm(container.textContent)).toContain('Nota de crédito A 0003-00000009');
     expect(norm(container.textContent)).toContain('- $ 1.000,00');
     expect(screen.getAllByRole('link').some((a) => a.getAttribute('href') === '/es/invoices/nc-9')).toBe(true);
   });

@@ -129,7 +129,7 @@ describe('Mensajería: bandeja de salida', () => {
     renderEsWithQuery(<MessagingPage />);
     const banner = await screen.findByRole('status');
     expect(banner).toHaveTextContent('El envío de mensajes está apagado');
-    expect(banner).toHaveTextContent('no sale ningún mail ni WhatsApp');
+    expect(banner).toHaveTextContent('no sale ningún correo ni WhatsApp');
     expect(screen.getByRole('link', { name: 'Configuración de mensajería' })).toHaveAttribute('href', '/es/configuracion/mensajeria');
   });
 

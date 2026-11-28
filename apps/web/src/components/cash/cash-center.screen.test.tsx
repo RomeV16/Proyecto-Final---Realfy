@@ -268,10 +268,10 @@ describe('Caja: cuentas', () => {
     await user.selectOptions(within(dialog).getByLabelText('Clase'), 'Custodia');
     await user.type(within(dialog).getByLabelText(/Nombre/), 'Custodia Ana');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(await within(dialog).findByText('Una cuenta de custodia necesita el locador dueño del dinero')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Una cuenta de custodia necesita el locador al que pertenece el dinero')).toBeInTheDocument();
     expect(writes()).toHaveLength(0);
 
-    await user.type(within(dialog).getByLabelText('Locador dueño del dinero'), 'An');
+    await user.type(within(dialog).getByLabelText('Locador al que pertenece el dinero'), 'An');
     await user.click(await within(dialog).findByRole('button', { name: /Ana Ejemplo/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -720,7 +720,7 @@ describe('Caja: recibos', () => {
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(`/outbox?relatedType=Receipt&relatedId=${RECEIPT}&page=1&limit=20`),
     );
-    await user.click(dialog.getByRole('button', { name: 'Enviar por mail' }));
+    await user.click(dialog.getByRole('button', { name: 'Enviar por correo' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/outbox/send', {
         method: 'POST',

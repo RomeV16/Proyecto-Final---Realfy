@@ -202,11 +202,11 @@ describe('ReportsPage', () => {
 
   it('el estado de cuenta espera a que se elija el propietario', async () => {
     mockApi();
-    const user = await pickType('Estado de cuenta del propietario');
+    const user = await pickType('Estado de cuenta del locador');
     await screen.findByRole('option', { name: 'Torres, Ana' });
     expect(reportCalls()).toEqual([]);
     await user.click(screen.getByRole('button', { name: 'Generar reporte' }));
-    expect(toast.error).toHaveBeenCalledWith('Elegí un propietario para ver su estado de cuenta');
+    expect(toast.error).toHaveBeenCalledWith('Elegí un locador para ver su estado de cuenta');
     expect(reportCalls()).toEqual([]);
   });
 
@@ -218,9 +218,9 @@ describe('ReportsPage', () => {
         summary: undefined,
       }),
     );
-    const user = await pickType('Estado de cuenta del propietario');
+    const user = await pickType('Estado de cuenta del locador');
     await screen.findByRole('option', { name: 'Torres, Ana' });
-    await user.selectOptions(screen.getByLabelText('Propietario'), 'own-1');
+    await user.selectOptions(screen.getByLabelText('Locador'), 'own-1');
     await waitFor(() => expect(reportCalls()).toHaveLength(1));
     expect(reportCalls()[0]).toContain('ownerId=own-1');
     await screen.findAllByText('Depto Uno');
@@ -234,13 +234,13 @@ describe('ReportsPage', () => {
         summary: undefined,
       }),
     );
-    const user = await pickType('Estado de cuenta del propietario');
+    const user = await pickType('Estado de cuenta del locador');
     await screen.findByRole('option', { name: 'Torres, Ana' });
-    await user.selectOptions(screen.getByLabelText('Propietario'), 'own-1');
+    await user.selectOptions(screen.getByLabelText('Locador'), 'own-1');
     await screen.findAllByText('Depto Uno');
     expect(screen.getByRole('button', { name: 'Descargar Excel' })).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Propietario'), '');
+    await user.selectOptions(screen.getByLabelText('Locador'), '');
     await waitFor(() => expect(screen.queryByText('Depto Uno')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Descargar Excel' })).not.toBeInTheDocument();
     expect(reportCalls()).toHaveLength(1);
@@ -261,7 +261,7 @@ describe('ReportsPage', () => {
     await user.selectOptions(screen.getByLabelText('Contrato'), 'con-1');
     await waitFor(() => expect(reportCalls().at(-1)).toContain('contractId=con-1'));
 
-    await user.click(screen.getByRole('button', { name: /Leads por etapa/ }));
+    await user.click(screen.getByRole('button', { name: /Interesados por etapa/ }));
     await screen.findByRole('option', { name: 'Embudo de Alquiler' });
     await user.selectOptions(screen.getByLabelText('Embudo'), 'pip-1');
     await waitFor(() => expect(reportCalls().at(-1)).toContain('pipelineId=pip-1'));
@@ -297,9 +297,9 @@ describe('ReportsPage', () => {
         summary: undefined,
       }),
     );
-    await user.click(screen.getByRole('button', { name: /Leads por etapa/ }));
+    await user.click(screen.getByRole('button', { name: /Interesados por etapa/ }));
     expect((await screen.findAllByText('Embudo de Alquiler · Contactado')).length).toBeGreaterThan(0);
-    expect(screen.getByText('Cantidad de leads, para el período elegido')).toBeInTheDocument();
+    expect(screen.getByText('Cantidad de interesados, para el período elegido')).toBeInTheDocument();
     expect(screen.getByText('Alquiler · Contactado')).toBeInTheDocument();
     expect(norm(document.body.textContent)).toContain('8,3 %');
   });
