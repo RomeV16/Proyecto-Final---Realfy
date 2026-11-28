@@ -323,7 +323,7 @@ describe('Portal Tickets (e2e)', () => {
       expect(res.body.comments).toBeInstanceOf(Array);
     });
 
-    it('inquilino can\'t access ticket on property not in their contracts → 403', async () => {
+    it('inquilino can\'t access ticket on property not in their contracts → 404', async () => {
       const setup = await setupPortalWithContract('td-403');
 
       // Create a ticket on a different property via staff
@@ -341,9 +341,9 @@ describe('Portal Tickets (e2e)', () => {
       const res = await request(app.getHttpServer())
         .get(`/api/portal/tickets/${staffTicketRes.body.id}`)
         .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
-        .expect(403);
+        .expect(404);
 
-      expect(res.body.error).toBe('PORTAL_ACCESS_DENIED');
+      expect(res.body.error).toBe('TICKET_NOT_FOUND');
     });
   });
 
@@ -507,8 +507,8 @@ describe('Portal Tickets (e2e)', () => {
         propertyId: setup.property.id,
         contractType: ContractType.Alquiler,
         status: ContractStatus.Activo,
-        startDate: '2025-02-01T00:00:00.000Z',
-        endDate: '2027-02-01T00:00:00.000Z',
+        startDate: '2027-01-02T00:00:00.000Z',
+        endDate: '2029-01-01T00:00:00.000Z',
         rentAmount: '160000.00',
         rentCurrency: 'ARS',
         depositAmount: '320000.00',

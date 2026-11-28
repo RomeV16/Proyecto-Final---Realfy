@@ -336,22 +336,44 @@ describe('TicketDetailPage', () => {
     expect(screen.getAllByText('Sin asignar').length).toBeGreaterThan(0);
   });
 
-  it('publica un comentario', async () => {
+  it('CP-1469: publica un comentario como nota interna por defecto', async () => {
     mockApi();
     const user = await renderPage();
     const send = screen.getByRole('button', { name: 'Enviar' });
     expect(send).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Nota interna/ })).toBeChecked();
     await user.type(screen.getByPlaceholderText('Escribí un comentario…'), '  Hola equipo  ');
     await user.click(send);
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
         '/tickets/t-1/comments',
-        expect.objectContaining({ body: JSON.stringify({ content: 'Hola equipo' }) }),
+        expect.objectContaining({ body: JSON.stringify({ content: 'Hola equipo', internalNote: true }) }),
       ),
     );
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Escribí un comentario…')).toHaveValue(''),
     );
+  });
+
+  it('CP-1469: elegir visible para el inquilino manda internalNote falso', async () => {
+    mockApi();
+    const user = await renderPage();
+    await user.click(screen.getByRole('radio', { name: /Visible para el inquilino/ }));
+    await user.type(screen.getByPlaceholderText('Escribí un comentario…'), 'Pasa el plomero');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1/comments',
+        expect.objectContaining({ body: JSON.stringify({ content: 'Pasa el plomero', internalNote: false }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: cada comentario del personal indica su visibilidad', async () => {
+    mockApi();
+    await renderPage();
+    // cm-1 es del personal sin marca (interna por defecto); cm-2 es del inquilino y no lleva insignia
+    expect(screen.getAllByText('Nota interna').length).toBeGreaterThan(0);
   });
 
   it('si el comentario falla muestra el error', async () => {

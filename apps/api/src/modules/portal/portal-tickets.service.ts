@@ -8,6 +8,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
 import { TicketNotificationService } from '../tickets/ticket-notification.service';
+import { TicketsService } from '../tickets/tickets.service';
 import {
   CreatePortalTicketSchema,
   CreatePortalTicketCommentSchema,
@@ -24,13 +25,14 @@ export class PortalTicketsService {
     private readonly tenantContext: TenantContextService,
     private readonly media: MediaService,
     private readonly ticketNotifications: TicketNotificationService,
+    private readonly tickets: TicketsService,
   ) {}
 
   /**
-   * Get the property IDs accessible to the current portal inquilino.
-   * Scoping path: Person → ContractPerson(role=Inquilino) → Contract(isActive) → Property.
+   * Contratos de los que el inquilino es parte (Person → ContractPerson(role=Inquilino) → Contract).
+   * Es lo que decide qué reclamos ve: los que creó él o los de sus contratos, nunca los de la propiedad.
    */
-  private async getInquilinoPropertyIds(): Promise<string[]> {
+  private async getAccess() {
     const personId = this.tenantContext.getPersonId();
     if (!personId) {
       throw new ForbiddenException({
@@ -46,27 +48,45 @@ export class PortalTicketsService {
       },
       include: {
         contract: {
-          select: { propertyId: true, isActive: true },
+          select: { id: true, propertyId: true, isActive: true, startDate: true },
         },
       },
     });
 
-    return contractPersons
-      .filter((cp: any) => (cp as any).contract?.isActive)
-      .map((cp: any) => (cp as any).contract.propertyId as string);
+    const contracts = contractPersons
+      .map((cp: any) => cp.contract as { id: string; propertyId: string; isActive: boolean; startDate: Date } | null)
+      .filter((c): c is NonNullable<typeof c> => !!c);
+
+    return { personId, contracts };
+  }
+
+  /** Reclamos que el inquilino puede ver: los que creó o los vinculados a un contrato suyo. */
+  private visibleTo(personId: string, contractIds: string[]) {
+    return {
+      OR: [
+        { createdByPersonId: personId },
+        ...(contractIds.length > 0 ? [{ contractId: { in: contractIds } }] : []),
+      ],
+    };
+  }
+
+  private ticketNotFound(id: string): never {
+    throw new NotFoundException({
+      error: 'TICKET_NOT_FOUND',
+      message: `Ticket ${id} not found`,
+    });
   }
 
   /**
-   * GET /portal/tickets — List tickets for inquilino's properties.
+   * GET /portal/tickets — Reclamos del inquilino (los que creó y los de sus contratos).
    */
   async getTickets(page = 1, limit = 10) {
-    const propertyIds = await this.getInquilinoPropertyIds();
+    const { personId, contracts } = await this.getAccess();
 
-    if (propertyIds.length === 0) {
-      return { data: [], meta: { total: 0, page, limit, totalPages: 0 } };
-    }
-
-    const where = { propertyId: { in: propertyIds } };
+    const where = this.visibleTo(
+      personId,
+      contracts.map((c) => c.id),
+    );
 
     const [data, total] = await Promise.all([
       this.prisma.client.ticket.findMany({
@@ -101,17 +121,13 @@ export class PortalTicketsService {
   async createTicket(body: unknown, file?: Express.Multer.File) {
     const validated: any = parseOrThrow(CreatePortalTicketSchema, body, 'Invalid ticket data');
 
-    const personId = this.tenantContext.getPersonId();
-    if (!personId) {
-      throw new ForbiddenException({
-        error: 'PORTAL_NO_PERSON',
-        message: 'No person context found for portal request',
-      });
-    }
+    const { personId, contracts } = await this.getAccess();
 
     // Verify the property belongs to inquilino's active contracts
-    const propertyIds = await this.getInquilinoPropertyIds();
-    if (!propertyIds.includes(validated.propertyId)) {
+    const activeContract = contracts
+      .filter((c) => c.isActive && c.propertyId === validated.propertyId)
+      .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())[0];
+    if (!activeContract) {
       throw new ForbiddenException({
         error: 'PORTAL_ACCESS_DENIED',
         message: 'You do not have access to this property',
@@ -134,16 +150,20 @@ export class PortalTicketsService {
       }
     }
 
+    const slaDeadline = await this.tickets.computeSlaDeadline(TicketPriority.Media, tenantId);
+
     const ticket = await this.prisma.client.ticket.create({
       data: {
         tenantId,
         propertyId: validated.propertyId,
+        contractId: activeContract.id,
         categoryId: validated.categoryId ?? null,
         createdByPersonId: personId,
         title: validated.title,
         description: validated.description ?? null,
         status: 'Abierto',
         priority: TicketPriority.Media,
+        slaDeadline,
       },
       include: {
         property: { select: { id: true, title: true, street: true, number: true, city: true } },
@@ -160,6 +180,7 @@ export class PortalTicketsService {
           ticketId: ticket.id,
           personId,
           content: 'Foto adjunta al crear el reclamo',
+          internalNote: false,
         },
       });
 
@@ -203,10 +224,10 @@ export class PortalTicketsService {
    * GET /portal/tickets/:id — Ticket detail with timeline (ownership-checked).
    */
   async getTicketDetail(id: string) {
-    const propertyIds = await this.getInquilinoPropertyIds();
+    const { personId, contracts } = await this.getAccess();
 
-    const ticket = await this.prisma.client.ticket.findUnique({
-      where: { id },
+    const ticket = await this.prisma.client.ticket.findFirst({
+      where: { id, ...this.visibleTo(personId, contracts.map((c) => c.id)) },
       include: {
         property: { select: { id: true, title: true, street: true, number: true, city: true } },
         category: true,
@@ -214,6 +235,7 @@ export class PortalTicketsService {
         createdBy: { select: { id: true, firstName: true, lastName: true } },
         assignedTo: { select: { id: true, firstName: true, lastName: true } },
         comments: {
+          where: { internalNote: false },
           orderBy: { createdAt: 'asc' },
           include: {
             user: { select: { id: true, firstName: true, lastName: true } },
@@ -224,20 +246,8 @@ export class PortalTicketsService {
       },
     });
 
-    if (!ticket) {
-      throw new NotFoundException({
-        error: 'TICKET_NOT_FOUND',
-        message: `Ticket ${id} not found`,
-      });
-    }
-
-    // Ownership check: ticket's property must be in inquilino's accessible properties
-    if (!propertyIds.includes(ticket.propertyId)) {
-      throw new ForbiddenException({
-        error: 'PORTAL_ACCESS_DENIED',
-        message: 'You do not have access to this ticket',
-      });
-    }
+    // Un reclamo ajeno responde igual que uno inexistente.
+    if (!ticket) this.ticketNotFound(id);
 
     return ticket;
   }
@@ -248,35 +258,14 @@ export class PortalTicketsService {
   async addComment(ticketId: string, body: unknown, file?: Express.Multer.File) {
     const validated: any = parseOrThrow(CreatePortalTicketCommentSchema, body, 'Invalid comment data');
 
-    const personId = this.tenantContext.getPersonId();
-    if (!personId) {
-      throw new ForbiddenException({
-        error: 'PORTAL_NO_PERSON',
-        message: 'No person context found for portal request',
-      });
-    }
+    const { personId, contracts } = await this.getAccess();
 
-    // Verify ticket exists and is accessible
-    const propertyIds = await this.getInquilinoPropertyIds();
-
-    const ticket = await this.prisma.client.ticket.findUnique({
-      where: { id: ticketId },
+    const ticket = await this.prisma.client.ticket.findFirst({
+      where: { id: ticketId, ...this.visibleTo(personId, contracts.map((c) => c.id)) },
       select: { id: true, tenantId: true, title: true, propertyId: true, assignedToUserId: true, createdByPersonId: true },
     });
 
-    if (!ticket) {
-      throw new NotFoundException({
-        error: 'TICKET_NOT_FOUND',
-        message: `Ticket ${ticketId} not found`,
-      });
-    }
-
-    if (!propertyIds.includes(ticket.propertyId)) {
-      throw new ForbiddenException({
-        error: 'PORTAL_ACCESS_DENIED',
-        message: 'You do not have access to this ticket',
-      });
-    }
+    if (!ticket) this.ticketNotFound(ticketId);
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -286,6 +275,7 @@ export class PortalTicketsService {
         ticketId,
         personId,
         content: validated.content,
+        internalNote: false,
       },
       include: {
         person: {

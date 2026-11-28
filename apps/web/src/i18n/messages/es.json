@@ -3836,7 +3836,14 @@
    "commentError": "Error al agregar comentario",
    "stateChange": "cambió el estado de {from} a {to}",
    "noComments": "Sin actividad registrada",
-   "photo": "Foto adjunta"
+   "photo": "Foto adjunta",
+   "visibility": "Quién lo ve",
+   "internalOption": "Nota interna",
+   "internalHint": "Solo la ve el personal de la inmobiliaria.",
+   "visibleOption": "Visible para el inquilino",
+   "visibleHint": "El inquilino la ve en su portal y recibe un aviso.",
+   "internalBadge": "Nota interna",
+   "visibleBadge": "Visible para el inquilino"
   },
   "card": {
    "noAssignee": "Sin asignar",

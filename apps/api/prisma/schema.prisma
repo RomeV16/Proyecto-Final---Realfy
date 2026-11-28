@@ -2766,6 +2766,8 @@ model TicketComment {
   userId    String?
   personId  String?
   content   String
+  /// Nota interna del personal: el portal del inquilino nunca la devuelve.
+  internalNote Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

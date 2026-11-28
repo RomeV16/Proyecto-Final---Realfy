@@ -44,7 +44,7 @@ export class TicketsService {
    * Compute the SLA deadline for a ticket based on priority and tenant timezone.
    * Returns null for Baja priority (no SLA).
    */
-  private async computeSlaDeadline(
+  async computeSlaDeadline(
     priority: TicketPriority,
     tenantId: string,
   ): Promise<Date | null> {
@@ -474,6 +474,7 @@ export class TicketsService {
         ticketId,
         userId,
         content: validated.content,
+        internalNote: validated.internalNote,
       },
       include: {
         user: {
@@ -506,8 +507,8 @@ export class TicketsService {
       `Comment added to ticket ${ticketId}: commentId=${comment.id}, hasAttachment=${!!attachment}`,
     );
 
-    // Notify on staff comment if ticket was created by portal user (non-blocking)
-    if (ticket.createdByPersonId) {
+    // Solo se avisa al inquilino de lo que el personal le abrió; una nota interna no sale (non-blocking)
+    if (ticket.createdByPersonId && !comment.internalNote) {
       this.ticketNotifications
         .notifyOnComment(
           { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId },

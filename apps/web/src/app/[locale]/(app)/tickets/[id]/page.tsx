@@ -38,6 +38,8 @@ interface TicketComment {
   createdAt: string;
   user?: Party | null;
   person?: Party | null;
+  /** Nota interna: el inquilino no la ve. */
+  internalNote?: boolean;
   attachments?: Attachment[];
 }
 
@@ -163,6 +165,7 @@ export default function TicketDetailPage() {
 
   // Comment state
   const [newComment, setNewComment] = useState('');
+  const [internalNote, setInternalNote] = useState(true);
   const [postingComment, setPostingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
 
@@ -274,9 +277,10 @@ export default function TicketDetailPage() {
     try {
       await apiClient(`/tickets/${ticketId}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content: newComment.trim() }),
+        body: JSON.stringify({ content: newComment.trim(), internalNote }),
       });
       setNewComment('');
+      setInternalNote(true);
       await loadTicket();
     } catch (err) {
       if (err instanceof ApiRequestError) setCommentError(err.message);
@@ -591,6 +595,11 @@ export default function TicketDetailPage() {
                         {partyName(c.user || c.person)}
                       </span>
                       <span className="micro text-[var(--color-muted)]">{formatDateTime(c.createdAt, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                      {c.user && (
+                        <Badge variant={c.internalNote === false ? 'info' : 'warning'} size="sm">
+                          {c.internalNote === false ? t('timeline.visibleBadge') : t('timeline.internalBadge')}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm text-[var(--color-text)] mt-0.5 whitespace-pre-wrap">{c.content}</p>
                     {c.attachments && c.attachments.length > 0 && (
@@ -628,6 +637,35 @@ export default function TicketDetailPage() {
                 maxLength={10000}
                 className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-[color-mix(in_srgb,var(--color-brand-500)_15%,transparent)] resize-y"
               />
+              <fieldset className="space-y-1.5">
+                <legend className="micro text-[var(--color-muted)]">{t('timeline.visibility')}</legend>
+                <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+                  <input
+                    type="radio"
+                    name="comment-visibility"
+                    checked={internalNote}
+                    onChange={() => setInternalNote(true)}
+                    className="mt-1"
+                  />
+                  <span>
+                    {t('timeline.internalOption')}
+                    <span className="block micro text-[var(--color-muted)]">{t('timeline.internalHint')}</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+                  <input
+                    type="radio"
+                    name="comment-visibility"
+                    checked={!internalNote}
+                    onChange={() => setInternalNote(false)}
+                    className="mt-1"
+                  />
+                  <span>
+                    {t('timeline.visibleOption')}
+                    <span className="block micro text-[var(--color-muted)]">{t('timeline.visibleHint')}</span>
+                  </span>
+                </label>
+              </fieldset>
               <Button type="submit" variant="primary" size="sm" disabled={!newComment.trim() || postingComment}>
                 {postingComment ? t('timeline.submitting') : t('timeline.submit')}
               </Button>
