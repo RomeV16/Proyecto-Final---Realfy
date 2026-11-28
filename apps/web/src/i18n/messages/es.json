@@ -7,7 +7,7 @@
    "password": "Contraseña",
    "submit": "Ingresar",
    "registerLink": "¿No tenés cuenta? Crear cuenta",
-   "error": "Credenciales inválidas. Verificá tu email y contraseña.",
+   "error": "Credenciales inválidas. Verificá tu correo electrónico y tu contraseña.",
    "emailRequired": "El correo electrónico es obligatorio",
    "emailInvalid": "Ingresá un correo electrónico válido",
    "passwordRequired": "La contraseña es obligatoria"
@@ -86,7 +86,7 @@
   "sales": "Ventas",
   "keys": "Llaves fuera",
   "persons": "Personas",
-  "leads": "Leads",
+  "leads": "Interesados",
   "contracts": "Contratos",
   "liquidaciones": "Liquidaciones",
   "renditions": "Rendiciones",
@@ -96,15 +96,15 @@
   "audit": "Auditoría",
   "users": "Usuarios",
   "logout": "Cerrar sesión",
-  "indexData": "Datos de Índices",
-  "pipeline": "Pipeline",
-  "emailTemplates": "Plantillas de Email",
-  "contractTemplates": "Plantillas de Contrato",
+  "indexData": "Datos de índices",
+  "pipeline": "Embudo",
+  "emailTemplates": "Plantillas de correo",
+  "contractTemplates": "Plantillas de contrato",
   "scoring": "Puntuación",
   "reports": "Reportes",
   "tickets": "Tickets",
   "providers": "Proveedores",
-  "ticketCategories": "Categorías de Tickets",
+  "ticketCategories": "Categorías de tickets",
   "import": "Importar",
   "dataQuality": "Calidad de datos",
   "migration": "Migración",
@@ -211,7 +211,7 @@
    "FOLLOW_UP_NOT_FOUND": "El seguimiento no existe.",
    "FOLLOW_UP_CLOSED": "El seguimiento está cerrado: reabrilo para cambiarlo.",
    "FOLLOW_UP_EXISTS": "El contrato ya tiene un seguimiento de ese tipo para este fin.",
-   "FOLLOW_UP_TASK_NOT_FOUND": "El paso del checklist no existe.",
+   "FOLLOW_UP_TASK_NOT_FOUND": "El paso de la lista no existe.",
    "ASSIGNEE_NOT_FOUND": "El responsable no es un usuario activo de la inmobiliaria.",
    "RENEWAL_BEFORE_PERIOD_START": "La renovación tiene que empezar después del inicio del período actual.",
    "TERMS_VERSION_EXISTS": "Ya hay reglas vigentes desde esa fecha o una posterior.",
@@ -303,7 +303,7 @@
    "CURRENCY_NOT_SUPPORTED": "Todavía no se factura en dólares.",
    "TENANT_PARTY_REQUIRED": "El contrato no tiene inquilino a quien facturar.",
    "RECEPTOR_CUIT_REQUIRED": "Una factura A necesita el CUIT del inquilino.",
-   "NO_CONTACT_ADDRESS": "La persona no tiene cargado un mail o un celular para ese canal: completalo en su ficha.",
+   "NO_CONTACT_ADDRESS": "La persona no tiene cargado un correo o un celular para ese canal: completalo en su ficha.",
    "NO_RECIPIENT": "El documento no tiene una persona a quien mandárselo.",
    "OWNER_STATEMENT_NOT_ISSUED": "Solo se manda un estado de cuenta emitido.",
    "MESSAGE_CHANNEL_NOT_SUPPORTED": "Ese documento no se puede mandar por ese canal.",
@@ -366,7 +366,7 @@
   "confirm": "Confirmar",
   "close": "Cerrar",
   "success": "Operación exitosa",
-  "startTour": "Tomar Tutorial Interactivo",
+  "startTour": "Hacer el tutorial interactivo",
   "startTourHint": "Recorrido guiado paso a paso por esta sección",
   "errorBoundary": {
    "title": "Algo salió mal",
@@ -386,9 +386,9 @@
    "title": "Tu panel está vacío",
    "subtitle": "Comenzá agregando tu primera propiedad, persona o contrato",
    "addProperty": "Agregar primera propiedad",
-   "addPropertyDesc": "Cargá los datos de un inmueble para administrar",
+   "addPropertyDesc": "Cargá los datos de una propiedad para administrar",
    "addPerson": "Agregar primera persona",
-   "addPersonDesc": "Registrá propietarios, inquilinos o garantes",
+   "addPersonDesc": "Registrá titulares, inquilinos o garantes",
    "addContract": "Crear primer contrato",
    "addContractDesc": "Vinculá propiedades y personas en un contrato"
   },
@@ -421,7 +421,7 @@
   "percentSign": "%",
   "empty": {
    "description": "Tu centro de control. Acá vas a ver métricas, contratos por vencer y cobranzas pendientes. Empezá cargando tu primera propiedad.",
-   "tourButton": "Iniciar tour del panel"
+   "tourButton": "Iniciar el tutorial del panel"
   },
   "title": "Panel de control",
   "kpis": {
@@ -473,7 +473,7 @@
    "overSla": "fuera de plazo",
    "withoutContact": "sin contacto",
    "emptyTitle": "No hay nada urgente para hoy",
-   "emptySubtitle": "Las cobranzas están al día, no hay reclamos fuera de plazo ni contratos por vencer.",
+   "emptySubtitle": "Las cobranzas están al día, no hay tickets fuera de plazo ni contratos por vencer.",
    "loadError": "No se pudieron cargar las prioridades del día",
    "overdueFor": "vencida hace {elapsed}",
    "overSlaFor": "Fuera de plazo hace {elapsed}",
@@ -580,7 +580,7 @@
   },
   "table": {
    "name": "Nombre",
-   "email": "Email",
+   "email": "Correo electrónico",
    "role": "Rol",
    "status": "Estado",
    "lastLogin": "Último acceso",
@@ -675,7 +675,7 @@
  },
  "properties": {
   "title": "Propiedades",
-  "subtitle": "Los inmuebles que administra la inmobiliaria, con su operación y su estado.",
+  "subtitle": "Las propiedades que administra la inmobiliaria, con su operación y su estado.",
   "newProperty": "Nueva propiedad",
   "picker": {
    "hint": "Escribí al menos 2 letras del título, la calle o la ciudad.",
@@ -709,7 +709,7 @@
    "titleField": "Título",
    "titlePlaceholder": "Ej.: Departamento de 3 ambientes en Palermo",
    "description": "Descripción",
-   "descriptionPlaceholder": "Lo que conviene saber del inmueble: estado, luminosidad, expensas, cercanías",
+   "descriptionPlaceholder": "Lo que conviene saber de la propiedad: estado, luminosidad, expensas, cercanías",
    "type": "Tipo de propiedad",
    "typePlaceholder": "Seleccioná un tipo",
    "address": "Dirección",
@@ -865,7 +865,7 @@
    "step2": "Completá dirección, tipo y superficie",
    "step3": "Sumá la operación (alquiler o venta) con su precio",
    "step4": "Subí fotos para completar la ficha",
-   "tourButton": "Iniciar tour de propiedades"
+   "tourButton": "Iniciar el tutorial de propiedades"
   },
   "validation": {
    "titleRequired": "El título es obligatorio",
@@ -1013,7 +1013,7 @@
     "Comedor": "Comedor",
     "Balcón": "Balcón",
     "Lavadero": "Lavadero",
-    "Garage": "Garage",
+    "Garage": "Cochera",
     "Jardín": "Jardín",
     "Terraza": "Terraza",
     "Pasillo": "Pasillo",
@@ -1024,7 +1024,7 @@
  },
  "persons": {
   "title": "Personas",
-  "subtitle": "Propietarios, inquilinos, garantes y demás contactos de la inmobiliaria.",
+  "subtitle": "Titulares, inquilinos, garantes y demás personas de la inmobiliaria.",
   "newPerson": "Nueva persona",
   "createTitle": "Crear persona",
   "editTitle": "Editar persona",
@@ -1053,7 +1053,7 @@
    "cuit": "CUIT / CUIL",
    "cuitPlaceholder": "XX-XXXXXXXX-X",
    "cuitInvalid": "El CUIT ingresado no es válido",
-   "fiscalCondition": "Condición fiscal",
+   "fiscalCondition": "Condición frente al IVA",
    "fiscalConditionPlaceholder": "Seleccioná una condición",
    "bankingData": "Datos bancarios",
    "bankName": "Banco",
@@ -1085,7 +1085,7 @@
   },
   "roles": {
    "title": "Roles asignados",
-   "Propietario": "Propietario",
+   "Propietario": "Titular",
    "Inquilino": "Inquilino",
    "Garante": "Garante",
    "Lead": "Interesado",
@@ -1099,10 +1099,10 @@
    "alreadyAssigned": "Este rol ya está asignado",
    "property": "Propiedad vinculada",
    "propertyPlaceholder": "Seleccionar propiedad (opcional)",
-   "guarantorFor": "Garante de propietario",
-   "guarantorForPlaceholder": "Seleccionar propietario (opcional)",
+   "guarantorFor": "Garante del titular",
+   "guarantorForPlaceholder": "Seleccionar titular (opcional)",
    "propertyRequired": "Seleccioná una propiedad",
-   "guarantorRequired": "Seleccioná el propietario garantizado",
+   "guarantorRequired": "Seleccioná el titular garantizado",
    "Apoderado": "Apoderado"
   },
   "fiscalConditions": {
@@ -1127,21 +1127,21 @@
    "download": "Descargar"
   },
   "card": {
-   "noEmail": "Sin email",
+   "noEmail": "Sin correo",
    "noPhone": "Sin teléfono",
    "noCuit": "Sin CUIT",
    "view": "Ver ficha"
   },
   "empty": {
    "title": "Todavía no hay personas",
-   "subtitle": "Registrá tu primer propietario, inquilino o contacto",
+   "subtitle": "Registrá tu primer titular, inquilino o garante",
    "filtered": "Ninguna persona coincide con la búsqueda o el rol elegido.",
    "detail": "Persona no encontrada",
-   "description": "Acá van los propietarios, inquilinos y garantes, con sus datos de contacto y su documentación.",
+   "description": "Acá van los titulares, inquilinos y garantes, con sus datos de contacto y su documentación.",
    "step1": "Hacé clic en «Nueva persona»",
    "step2": "Cargá nombre, CUIT o CUIL y un contacto",
-   "step3": "Asignale un rol: propietario, inquilino o garante",
-   "tourButton": "Iniciar tour de personas"
+   "step3": "Asignale un rol: titular, inquilino o garante",
+   "tourButton": "Iniciar el tutorial de personas"
   },
   "validation": {
    "firstNameRequired": "El nombre es obligatorio",
@@ -1226,7 +1226,7 @@
   },
   "types": {
    "Alquiler": "Alquiler",
-   "AlquilerTemporario": "Alquiler Temporario",
+   "AlquilerTemporario": "Alquiler temporario",
    "Venta": "Venta"
   },
   "adjustmentTypes": {
@@ -1272,7 +1272,7 @@
    "step1": "Cargá primero la propiedad y las personas que intervienen",
    "step2": "Hacé clic en «Nuevo contrato»",
    "step3": "Elegí la propiedad, sumá las partes y definí alquiler y ajuste",
-   "tourButton": "Iniciar tour de contratos"
+   "tourButton": "Iniciar el tutorial de contratos"
   },
   "pagination": {
    "showing": "Mostrando {from}-{to} de {total}",
@@ -1351,7 +1351,7 @@
     "guaranteeType": "Tipo de garantía",
     "guaranteeTypePlaceholder": "Elegí el tipo",
     "description_field": "Descripción",
-    "descriptionPlaceholder": "Ej.: escritura del inmueble de Av. Colón 1200",
+    "descriptionPlaceholder": "Ej.: escritura de la propiedad de Av. Colón 1200",
     "amount": "Monto",
     "amountPlaceholder": "0.00",
     "issuer": "Aseguradora o entidad",
@@ -1367,7 +1367,7 @@
    },
    "back": "Anterior",
    "next": "Siguiente",
-   "submit": "Crear Contrato",
+   "submit": "Crear contrato",
    "creating": "Creando contrato…",
    "success": "Contrato creado exitosamente",
    "error": "No se pudo crear el contrato. Revisá los datos e intentá de nuevo.",
@@ -1389,7 +1389,7 @@
    }
   },
   "detail": {
-   "title": "Detalle del Contrato",
+   "title": "Detalle del contrato",
    "header": "Datos generales",
    "contractType": "Tipo",
    "status": "Estado",
@@ -1399,7 +1399,7 @@
    "propertyTitle": "Propiedad vinculada",
    "viewProperty": "Ver propiedad",
    "persons": "Personas",
-   "propietario": "Propietario",
+   "propietario": "Locador",
    "inquilino": "Inquilino",
    "garantes": "Garantes",
    "viewPerson": "Ver persona",
@@ -1448,7 +1448,7 @@
    "terminateConfirmTitle": "Rescindir contrato"
   },
   "timeline": {
-   "title": "Línea de Ajustes",
+   "title": "Línea de ajustes",
    "period": "Período {num}",
    "previousAmount": "Anterior",
    "newAmount": "Nuevo",
@@ -1464,9 +1464,9 @@
    "vsLastAdjustment": "vs. ajuste anterior"
   },
   "indexData": {
-   "title": "Datos de Índices",
+   "title": "Datos de índices",
    "subtitle": "Administrá los valores de índices de ajuste (IPC, ICL, CVS, CER)",
-   "addValue": "Agregar Valor",
+   "addValue": "Agregar valor",
    "editValue": "Editar",
    "deleteValue": "Eliminar",
    "deleteConfirm": "¿Estás seguro de eliminar este valor de índice?",
@@ -1550,7 +1550,7 @@
    "sourceModel": "Redactado por {model} sobre las métricas calculadas por el sistema · {date}",
    "sourceRules": "Redactado con las plantillas del sistema sobre las métricas calculadas · {date}",
    "openTitle": "El contrato todavía está vigente",
-   "openSubtitle": "El resumen se arma al cerrarse el contrato, cuando ya está completo el historial de pagos, reclamos y ajustes.",
+   "openSubtitle": "El resumen se arma al cerrarse el contrato, cuando ya está completo el historial de pagos, tickets y ajustes.",
    "emptyTitle": "Todavía no hay un resumen",
    "emptySubtitle": "El contrato ya está cerrado, así que se puede armar el resumen de su gestión.",
    "loadError": "No se pudo cargar el resumen de gestión",
@@ -1569,7 +1569,7 @@
     "outstanding": "Deuda al cierre",
     "penalties": "Punitorios",
     "penaltiesValue": "{count} · {amount}",
-    "tickets": "Reclamos",
+    "tickets": "Tickets",
     "ticketsValue": "{resolved} de {count} resueltos",
     "resolutionTime": "Resolución promedio",
     "adjustments": "Ajustes aplicados",
@@ -1694,7 +1694,7 @@
    "processing": "Procesando..."
   },
   "detail": {
-   "title": "Detalle de Liquidación",
+   "title": "Detalle de la liquidación",
    "period": "Período",
    "contract": "Contrato",
    "property": "Propiedad",
@@ -1752,7 +1752,7 @@
    "Ajuste": "Ajuste",
    "Extra": "Extra",
    "Descuento": "Descuento",
-   "Multa": "Multa",
+   "Multa": "Punitorio",
    "Impuesto": "Impuesto",
    "Servicio": "Servicio",
    "Cargo": "Cargo",
@@ -1839,7 +1839,7 @@
    "step1": "Asegurate de tener contratos activos cargados",
    "step2": "Generá las liquidaciones del mes con el botón «Generar mes»",
    "step3": "Registrá pagos a medida que los inquilinos abonen",
-   "tourButton": "Iniciar tour de liquidaciones"
+   "tourButton": "Iniciar el tutorial de liquidaciones"
   },
   "pagination": {
    "showing": "Mostrando {from}-{to} de {total}",
@@ -1875,9 +1875,9 @@
    "cancel": "Cancelar"
   },
   "confirm": {
-   "delete": "¿Está seguro de que desea eliminar esta liquidación?",
-   "deleteLineItem": "¿Está seguro de que desea eliminar este concepto?",
-   "anular": "¿Está seguro de que desea anular esta liquidación? Esta acción no se puede revertir.",
+   "delete": "¿Eliminar esta liquidación?",
+   "deleteLineItem": "¿Eliminar este concepto?",
+   "anular": "¿Anular esta liquidación? No se puede deshacer.",
    "bulkApprove": "¿Aprobar {count} liquidaciones seleccionadas?",
    "bulkSend": "¿Enviar {count} liquidaciones seleccionadas?"
   },
@@ -1903,7 +1903,7 @@
    "bulkFailed": "Error en operación masiva",
    "deleteFailed": "Error al eliminar liquidación",
    "notFound": "No encontramos esta liquidación",
-   "forbidden": "No tiene permisos para esta acción"
+   "forbidden": "No tenés permisos para esta acción"
   },
   "currency": {
    "prefix": "$",
@@ -1921,27 +1921,27 @@
    "error": "Error al eliminar la liquidación"
   },
   "rbac": {
-   "noPermission": "No tiene permisos para realizar esta acción"
+   "noPermission": "No tenés permisos para realizar esta acción"
   },
   "multa": {
-   "title": "Multas por mora",
-   "empty": "No hay multas aplicadas en esta liquidación",
+   "title": "Punitorios",
+   "empty": "No hay punitorios aplicados en esta liquidación",
    "daysOverdueBadge": "{days} días",
    "verDetalle": "Ver detalle",
-   "dialogTitle": "Detalle de multa",
-   "penaltyId": "ID de penalidad",
+   "dialogTitle": "Detalle del punitorio",
+   "penaltyId": "ID del punitorio",
    "appliedOn": "Fecha de aplicación",
    "daysOverdue": "Días de mora",
    "compoundBase": "Base de cálculo compuesto",
    "configMode": "Modo",
    "configValue": "Valor aplicado",
-   "loadError": "No se pudo cargar el detalle de la multa"
+   "loadError": "No se pudo cargar el detalle del punitorio"
   },
   "lineItemsEditor": {
    "lockedTooltip": "Generado automáticamente",
-   "lockedToast": "Esta multa fue generada automáticamente y no se puede editar",
-   "addManualMulta": "Agregar multa manual",
-   "manualMultaDescription": "Descripción de la multa",
+   "lockedToast": "Este punitorio se generó automáticamente y no se puede editar",
+   "addManualMulta": "Agregar punitorio manual",
+   "manualMultaDescription": "Descripción del punitorio",
    "manualMultaAmount": "Importe"
   },
   "compensations": {
@@ -2060,7 +2060,7 @@
    "filtered": "No se encontraron servicios con los filtros aplicados",
    "detail": "Servicio no encontrado",
    "description": "Registrá los servicios de cada propiedad (luz, gas, agua, expensas) y llevá control de sus pagos.",
-   "step1": "Hacé clic en 'Nuevo servicio'",
+   "step1": "Hacé clic en «Nuevo servicio»",
    "step2": "Asocialo a una propiedad y completá datos del proveedor",
    "step3": "Registrá pagos periódicos"
   },
@@ -2206,8 +2206,8 @@
   }
  },
  "pipeline": {
-  "title": "Etapas del pipeline",
-  "subtitle": "Las etapas por las que pasa una consulta de alquiler o de venta, y cuántos días puede estar quieta en cada una.",
+  "title": "Etapas del embudo",
+  "subtitle": "Las etapas por las que pasa un interesado en alquilar o comprar, y cuántos días puede estar quieto en cada una.",
   "tabs": {
    "Alquiler": "Alquiler",
    "Venta": "Venta"
@@ -2262,18 +2262,18 @@
    "noAccess": "No tenés permisos para acceder a esta sección."
   },
   "emptyState": {
-   "subtitle": "Agregá etapas para organizar el avance de tus leads por este pipeline."
+   "subtitle": "Agregá etapas para organizar el avance de tus interesados en este embudo."
   }
  },
  "leads": {
-  "title": "Leads",
+  "title": "Interesados",
   "subtitle": "Personas interesadas en alquilar o comprar, con lo próximo que hay que hacer con cada una.",
-  "newLead": "Nuevo lead",
+  "newLead": "Nuevo interesado",
   "filters": {
    "search": "Buscar",
-   "searchPlaceholder": "Nombre, email o teléfono…",
-   "pipeline": "Pipeline",
-   "pipelinePlaceholder": "Todos los pipelines",
+   "searchPlaceholder": "Nombre, correo o teléfono…",
+   "pipeline": "Embudo",
+   "pipelinePlaceholder": "Todos los embudos",
    "stage": "Etapa",
    "stagePlaceholder": "Todas las etapas",
    "assignee": "Asignado a",
@@ -2292,7 +2292,7 @@
   "table": {
    "name": "Interesado",
    "contact": "Contacto",
-   "pipeline": "Pipeline",
+   "pipeline": "Embudo",
    "stage": "Etapa",
    "source": "Origen",
    "assignedTo": "Asignado a",
@@ -2303,7 +2303,7 @@
   "sources": {
    "WebInquiry": "Web",
    "PhoneCall": "Teléfono",
-   "Email": "Email",
+   "Email": "Correo",
    "WalkIn": "En persona",
    "Referral": "Referido",
    "Portal": "Portal",
@@ -2318,7 +2318,7 @@
    "Perdido": "Perdido"
   },
   "form": {
-   "title": "Nuevo lead",
+   "title": "Nuevo interesado",
    "firstName": "Nombre",
    "firstNamePlaceholder": "Ej: María",
    "lastName": "Apellido",
@@ -2327,8 +2327,8 @@
    "emailPlaceholder": "Ej: maria@ejemplo.com",
    "phone": "Teléfono",
    "phonePlaceholder": "Ej: +54 11 4567-8900",
-   "pipeline": "Pipeline",
-   "pipelinePlaceholder": "Seleccionar pipeline",
+   "pipeline": "Embudo",
+   "pipelinePlaceholder": "Seleccionar embudo",
    "stage": "Etapa",
    "stagePlaceholder": "Seleccionar etapa",
    "source": "Origen",
@@ -2338,27 +2338,27 @@
    "assignedTo": "Asignar a (opcional)",
    "assignedToPlaceholder": "Asignación automática",
    "notes": "Notas",
-   "notesPlaceholder": "Observaciones sobre el lead…",
-   "submit": "Crear lead",
+   "notesPlaceholder": "Observaciones sobre el interesado…",
+   "submit": "Crear interesado",
    "creating": "Creando…",
-   "created": "Lead creado",
-   "error": "No se pudo crear el lead",
-   "contactRequired": "Se requiere al menos email o teléfono"
+   "created": "Interesado creado",
+   "error": "No se pudo crear el interesado",
+   "contactRequired": "Se requiere al menos un correo o un teléfono"
   },
   "actions": {
    "reassign": "Reasignar",
-   "reassignTitle": "Reasignar lead",
-   "reassignSuccess": "Lead reasignado",
+   "reassignTitle": "Reasignar interesado",
+   "reassignSuccess": "Interesado reasignado",
    "convert": "Convertir",
-   "convertTitle": "Convertir lead",
+   "convertTitle": "Convertir interesado",
    "convertAs": "Convertir como",
-   "convertSuccess": "Lead convertido",
+   "convertSuccess": "Interesado convertido",
    "markLost": "Marcar como perdido",
-   "markLostTitle": "Marcar lead como perdido",
+   "markLostTitle": "Marcar interesado como perdido",
    "lostReason": "Motivo de pérdida",
    "lostReasonPlaceholder": "Explicá el motivo…",
    "lostReasonRequired": "El motivo es obligatorio",
-   "lostSuccess": "Lead marcado como perdido",
+   "lostSuccess": "Interesado marcado como perdido",
    "error": "No se pudo completar la acción. Probá de nuevo.",
    "reassignPlaceholder": "Elegí un usuario…"
   },
@@ -2367,7 +2367,7 @@
    "Comprador": "Comprador"
   },
   "card": {
-   "noEmail": "Sin email",
+   "noEmail": "Sin correo",
    "noPhone": "Sin teléfono",
    "unassigned": "Sin asignar",
    "daysAgo": "{days}d",
@@ -2376,11 +2376,11 @@
    "noContact": "Sin datos de contacto"
   },
   "empty": {
-   "title": "No hay leads",
+   "title": "No hay interesados",
    "subtitle": "Cargá el primer interesado para empezar a seguirlo.",
-   "filtered": "Ningún lead coincide con los filtros.",
-   "description": "Los leads representan oportunidades comerciales: consultas de interesados en tus propiedades. Seguí cada uno hasta el cierre.",
-   "step1": "Tocá «Nuevo lead».",
+   "filtered": "Ningún interesado coincide con los filtros.",
+   "description": "Los interesados son oportunidades comerciales: personas que consultaron por tus propiedades. Seguí a cada uno hasta el cierre.",
+   "step1": "Hacé clic en «Nuevo interesado».",
    "step2": "Cargá los datos de la persona y la propiedad que le interesa.",
    "step3": "Asignale un responsable y anotá cada contacto."
   },
@@ -2403,15 +2403,15 @@
   }
  },
  "kanban": {
-  "pageTitle": "Pipeline",
+  "pageTitle": "Embudo",
   "pipelineToggle": {
    "alquiler": "Alquiler",
    "venta": "Venta"
   },
   "column": {
-   "leads": "{count} leads",
-   "leadsSingular": "1 lead",
-   "empty": "Sin leads en esta etapa"
+   "leads": "{count} interesados",
+   "leadsSingular": "1 interesado",
+   "empty": "Sin interesados en esta etapa"
   },
   "card": {
    "name": "Nombre",
@@ -2425,49 +2425,49 @@
    "unchanged": "Sin cambios hace {time}",
    "open": "Abrir la ficha de {name}"
   },
-  "loading": "Cargando pipeline…",
-  "loadingError": "No pudimos cargar el pipeline.",
+  "loading": "Cargando embudo…",
+  "loadingError": "No pudimos cargar el embudo.",
   "empty": {
    "title": "No hay embudos configurados",
-   "subtitle": "No hay leads activos en este pipeline",
+   "subtitle": "No hay interesados activos en este embudo",
    "noPipelines": "Hace falta al menos un embudo con sus etapas para usar el tablero.",
-   "description": "El tablero Kanban visualiza tus leads por etapa del pipeline comercial. Arrastrá tarjetas para actualizar el estado.",
+   "description": "El tablero muestra tus interesados por etapa del embudo comercial. Arrastrá las tarjetas para cambiarlos de etapa.",
    "step1": "Definí las etapas en Configuración.",
-   "step2": "Cargá los interesados desde Leads.",
+   "step2": "Cargá los interesados desde Interesados.",
    "step3": "Arrastrá cada tarjeta a la etapa en la que está."
   },
   "drag": {
-   "moving": "Moviendo lead…",
-   "success": "Lead movido a {stage}",
-   "error": "No se pudo mover el lead. Quedó donde estaba.",
-   "rollback": "No se pudo mover el lead a {stage}. Quedó donde estaba."
+   "moving": "Moviendo interesado…",
+   "success": "Interesado movido a {stage}",
+   "error": "No se pudo mover el interesado. Quedó donde estaba.",
+   "rollback": "No se pudo mover el interesado a {stage}. Quedó donde estaba."
   },
   "mobile": {
-   "title": "Pipeline",
+   "title": "Embudo",
    "stageGroup": "{stage} ({count})",
    "showAll": "Ver todos",
    "collapse": "Colapsar"
   },
   "rbac": {
-   "noAccess": "No tenés permisos para acceder al pipeline."
+   "noAccess": "No tenés permisos para acceder al embudo."
   },
   "retry": "Reintentar",
-  "subtitle": "Cada columna es una etapa del embudo. Arrastrá un lead para cambiarlo de etapa.",
-  "boardEmpty": "Todavía no hay leads activos en este embudo. Se cargan desde Leads.",
-  "mobileHint": "En pantallas chicas el tablero se ve como lista. Para mover un lead de etapa hace falta una pantalla más ancha."
+  "subtitle": "Cada columna es una etapa del embudo. Arrastrá un interesado para cambiarlo de etapa.",
+  "boardEmpty": "Todavía no hay interesados activos en este embudo. Se cargan desde Interesados.",
+  "mobileHint": "En pantallas chicas el tablero se ve como lista. Para mover un interesado de etapa hace falta una pantalla más ancha."
  },
  "interactions": {
   "title": "Interacciones",
-  "timeline": "Línea de Tiempo",
-  "logInteraction": "Registrar Interacción",
-  "scheduleVisit": "Agendar Visita",
+  "timeline": "Línea de tiempo",
+  "logInteraction": "Registrar interacción",
+  "scheduleVisit": "Agendar visita",
   "type": "Tipo",
   "notes": "Notas",
   "occurredAt": "Fecha",
   "contactedBy": "Registrado por",
   "types": {
    "Llamada": "Llamada",
-   "Email": "Email",
+   "Email": "Correo",
    "WhatsApp": "WhatsApp",
    "Visita": "Visita",
    "Nota": "Nota"
@@ -2478,7 +2478,7 @@
    "completedAt": "Fecha completada",
    "status": "Estado",
    "outcome": "Resultado",
-   "updateVisit": "Actualizar Visita",
+   "updateVisit": "Actualizar visita",
    "statuses": {
     "Programada": "Programada",
     "Completada": "Completada",
@@ -2506,34 +2506,34 @@
    "visitUpdateFailed": "Error al actualizar visita"
   },
   "leadDetail": {
-   "title": "Lead",
+   "title": "Interesado",
    "source": "Origen",
    "budget": "Presupuesto",
    "property": "Propiedad",
    "assignedTo": "Asignado a",
    "lastContact": "Último contacto",
    "stage": "Etapa",
-   "pipeline": "Pipeline",
-   "back": "Volver a Leads",
-   "notFound": "Lead no encontrado",
+   "pipeline": "Embudo",
+   "back": "Volver a Interesados",
+   "notFound": "Interesado no encontrado",
    "justNow": "recién",
    "ago": "hace {time}",
-   "loadError": "No pudimos cargar el lead. Revisá la conexión y volvé a intentar."
+   "loadError": "No pudimos cargar el interesado. Revisá la conexión y volvé a intentar."
   },
-  "sendEmail": "Enviar Email",
+  "sendEmail": "Enviar correo",
   "selectTemplate": "Seleccionar plantilla",
   "previewEmail": "Vista previa",
   "sending": "Enviando…",
-  "sent": "Email enviado exitosamente",
-  "noEmail": "El lead no tiene email registrado",
-  "emailNotConfigured": "El servicio de email no está configurado",
-  "sendEmailError": "Error al enviar el email",
+  "sent": "Correo enviado",
+  "noEmail": "El interesado no tiene correo electrónico registrado",
+  "emailNotConfigured": "El envío de correos no está configurado",
+  "sendEmailError": "No se pudo enviar el correo",
   "templateRequired": "Seleccioná una plantilla",
   "variablesPreview": "Variables del template"
  },
  "emailTemplates": {
-  "title": "Plantillas de Email",
-  "subtitle": "Creá y gestioná plantillas de email con variables dinámicas",
+  "title": "Plantillas de correo",
+  "subtitle": "Creá y gestioná plantillas de correo con variables dinámicas",
   "newTemplate": "Nueva plantilla",
   "table": {
    "name": "Nombre",
@@ -2548,7 +2548,7 @@
    "subject": "Asunto",
    "subjectPlaceholder": "Ej: Hola {{nombre}}",
    "body": "Cuerpo (HTML)",
-   "bodyPlaceholder": "Escribí el contenido del email con {{variables}}…",
+   "bodyPlaceholder": "Escribí el contenido del correo con {{variables}}…",
    "variables": "Variables detectadas",
    "isActive": "Activa",
    "preview": "Vista previa",
@@ -2579,7 +2579,7 @@
   },
   "empty": {
    "title": "No hay plantillas",
-   "subtitle": "Creá tu primera plantilla de email"
+   "subtitle": "Creá tu primera plantilla de correo"
   },
   "validation": {
    "nameRequired": "El nombre es obligatorio",
@@ -2836,7 +2836,7 @@
   },
   "title": "Facturación",
   "subtitle": "Los comprobantes electrónicos emitidos ante ARCA, con su CAE.",
-  "emitFactura": "Emitir Factura",
+  "emitFactura": "Emitir factura",
   "emitNC": "Emitir nota de crédito",
   "downloadPdf": "Descargar PDF",
   "downloading": "Descargando…",
@@ -2881,12 +2881,12 @@
    "FacturaA": "Factura A",
    "FacturaB": "Factura B",
    "FacturaC": "Factura C",
-   "NotaCreditoA": "Nota de Crédito A",
-   "NotaCreditoB": "Nota de Crédito B",
-   "NotaCreditoC": "Nota de Crédito C",
-   "NotaDebitoA": "Nota de Débito A",
-   "NotaDebitoB": "Nota de Débito B",
-   "NotaDebitoC": "Nota de Débito C"
+   "NotaCreditoA": "Nota de crédito A",
+   "NotaCreditoB": "Nota de crédito B",
+   "NotaCreditoC": "Nota de crédito C",
+   "NotaDebitoA": "Nota de débito A",
+   "NotaDebitoB": "Nota de débito B",
+   "NotaDebitoC": "Nota de débito C"
   },
   "detail": {
    "issuer": "Emisor",
@@ -2901,7 +2901,7 @@
    "taxesAmount": "Otros tributos",
    "caePending": "Pendiente",
    "creditNotes": "Notas de crédito asociadas",
-   "title": "Detalle del Comprobante",
+   "title": "Detalle del comprobante",
    "type": "Tipo",
    "number": "Número",
    "receptor": "Receptor",
@@ -2921,7 +2921,7 @@
    "back": "Volver a facturación"
   },
   "emit": {
-   "title": "Emitir Factura",
+   "title": "Emitir factura",
    "amount": "Importe",
    "description": "Descripción",
    "descriptionDefault": "Alquiler mes {month}/{year}",
@@ -2941,15 +2941,15 @@
    "noArcaConfig": "ARCA no configurado. Configurá los datos fiscales en Configuración → ARCA."
   },
   "emitNc": {
-   "title": "Emitir Nota de Crédito",
+   "title": "Emitir nota de crédito",
    "originalComprobante": "Comprobante original",
    "amount": "Importe",
    "description": "Descripción",
    "descriptionPlaceholder": "Motivo de la nota de crédito…",
    "submit": "Emitir NC",
    "submitting": "Emitiendo…",
-   "success": "Nota de Crédito emitida exitosamente",
-   "error": "Error al emitir Nota de Crédito"
+   "success": "Nota de crédito emitida exitosamente",
+   "error": "Error al emitir nota de crédito"
   },
   "empty": {
    "title": "Sin comprobantes",
@@ -2973,12 +2973,12 @@
   "arca": {
    "title": "Configuración ARCA",
    "subtitle": "Datos fiscales para facturación electrónica",
-   "puntoDeVenta": "Punto de Venta",
+   "puntoDeVenta": "Punto de venta",
    "puntoDeVentaPlaceholder": "Ej: 1",
-   "fiscalCondition": "Condición Fiscal",
+   "fiscalCondition": "Condición frente al IVA",
    "fiscalConditionPlaceholder": "Seleccioná una condición",
    "cert": "Certificado (.crt)",
-   "key": "Clave Privada (.key)",
+   "key": "Clave privada (.key)",
    "certConfigured": "Certificado configurado ✓",
    "certNotConfigured": "Certificado no configurado",
    "keyConfigured": "Clave configurada ✓",
@@ -2995,7 +2995,7 @@
    "notConfigured": "ARCA no configurado"
   },
   "newInvoice": {
-   "title": "Nueva Factura",
+   "title": "Nueva factura",
    "subtitle": "Completá los datos para emitir un comprobante electrónico",
    "emitError": "Error al emitir el comprobante",
    "stepLabels": {
@@ -3005,12 +3005,12 @@
     "advanced": "Avanzado"
    },
    "step1": {
-    "title": "Emisor y Punto de Venta",
+    "title": "Emisor y punto de venta",
     "subtitle": "Seleccioná el emisor, punto de venta y tipo de comprobante",
     "issuer": "Emisor",
     "issuerPlaceholder": "Seleccioná un emisor",
     "noIssuers": "No hay emisores activos con delegación. Configurá un emisor en Configuración → Fiscal.",
-    "pdv": "Punto de Venta",
+    "pdv": "Punto de venta",
     "pdvPlaceholder": "Seleccioná un punto de venta",
     "cbteTipo": "Tipo de comprobante",
     "cbteTipoPlaceholder": "Seleccioná el tipo",
@@ -3022,8 +3022,8 @@
     "title": "Receptor",
     "subtitle": "Datos del destinatario del comprobante",
     "modeManual": "Manual",
-    "modeContact": "Desde contacto",
-    "contactNotAvailable": "La búsqueda por contacto estará disponible próximamente. Completá los datos manualmente.",
+    "modeContact": "Desde una persona",
+    "contactNotAvailable": "La búsqueda de personas va a estar disponible próximamente. Completá los datos a mano.",
     "docTipo": "Tipo de documento",
     "docNro": "Número de documento",
     "razonSocial": "Razón social",
@@ -3031,13 +3031,13 @@
     "condicionIvaPlaceholder": "Seleccioná condición",
     "domicilio": "Domicilio (opcional)",
     "padronBtn": "Consultar padrón",
-    "padronLookup": "Consultar datos en AFIP Padrón",
-    "padronError": "No se pudo obtener información del padrón AFIP",
+    "padronLookup": "Consultar datos en el padrón de ARCA",
+    "padronError": "No se pudo obtener información del padrón de ARCA",
     "back": "Atrás",
     "next": "Siguiente"
    },
    "step3": {
-    "title": "Ítems y Montos",
+    "title": "Ítems y montos",
     "subtitle": "Detallá los productos/servicios incluidos en el comprobante",
     "item": "Ítem",
     "descripcion": "Descripción",
@@ -3081,7 +3081,7 @@
     "tribDesc": "Descripción",
     "tribImporte": "Importe",
     "tribAlic": "Alícuota",
-    "opcionales": "Opcionales AFIP",
+    "opcionales": "Opcionales de ARCA",
     "addOpcional": "Agregar",
     "noOpcionales": "Sin datos opcionales",
     "opcValor": "Valor",
@@ -3098,7 +3098,7 @@
     "nextNumber": "Próximo número",
     "receptor": "Receptor",
     "total": "Total",
-    "noCaeYet": "Este es un previsualización. El CAE se asignará al emitir.",
+    "noCaeYet": "Esta es una previsualización. El CAE se asignará al emitir.",
     "cancel": "Cancelar",
     "emit": "Emitir",
     "emitting": "Emitiendo…"
@@ -3112,15 +3112,15 @@
    "tabs": {
     "cert": "Certificado",
     "issuers": "Emisores",
-    "pdv": "Puntos de Venta"
+    "pdv": "Puntos de venta"
    },
    "selectIssuerLabel": "Emisor",
    "selectIssuerPlaceholder": "Seleccioná un emisor",
    "cert": {
-    "sectionTitle": "Certificado Digital",
+    "sectionTitle": "Certificado digital",
     "sectionSubtitle": "Certificado X.509 para autenticación con ARCA",
     "emptyTitle": "Aún no subiste tu certificado. Empecemos →",
-    "emptySubtitle": "Subí el archivo .crt y .key generados para tu CUIT en el servicio WSAA de ARCA",
+    "emptySubtitle": "Subí los archivos .crt y .key generados para tu CUIT en el servicio WSAA de ARCA",
     "modeFile": "Subir archivos",
     "modePaste": "Pegar PEM",
     "certLabel": "Certificado",
@@ -3155,13 +3155,13 @@
     "cuit": "CUIT",
     "cuitInvalid": "CUIT inválido — verificá el dígito verificador",
     "businessName": "Razón social",
-    "fiscalCondition": "Condición fiscal",
+    "fiscalCondition": "Condición frente al IVA",
     "iibb": "IIBB (Ingresos Brutos)",
     "activityStartDate": "Fecha de inicio de actividades",
     "businessAddress": "Domicilio fiscal",
     "col": {
-     "businessName": "Razón Social",
-     "fiscalCondition": "Condición Fiscal",
+     "businessName": "Razón social",
+     "fiscalCondition": "Condición frente al IVA",
      "delegationStatus": "Delegación",
      "pdvCount": "PdV",
      "actions": "Acciones"
@@ -3173,14 +3173,14 @@
     }
    },
    "pdv": {
-    "sectionTitle": "Puntos de Venta",
+    "sectionTitle": "Puntos de venta",
     "selectIssuer": "Seleccioná un emisor para ver sus puntos de venta",
-    "syncAfip": "Sincronizar desde AFIP",
+    "syncAfip": "Sincronizar desde ARCA",
     "syncing": "Sincronizando…",
     "syncSuccess": "Puntos de venta sincronizados correctamente",
-    "syncError": "Error al sincronizar con AFIP",
+    "syncError": "No se pudo sincronizar con ARCA",
     "addManual": "Agregar manualmente",
-    "addTitle": "Agregar Punto de Venta",
+    "addTitle": "Agregar punto de venta",
     "adding": "Agregando…",
     "add": "Agregar",
     "addError": "Error al agregar el punto de venta",
@@ -3196,7 +3196,7 @@
      "nombre": "Nombre",
      "tipo": "Tipo",
      "bloqueado": "Estado",
-     "lastSync": "Última sync"
+     "lastSync": "Última sincronización"
     }
    }
   },
@@ -3268,7 +3268,7 @@
  "renditions": {
   "title": "Rendiciones",
   "subtitle": "Lo que se le transfirió a cada locador, contrato por contrato",
-  "generate": "Generar Rendición",
+  "generate": "Generar rendición",
   "generateDesc": "Crear una rendición para un contrato y período específico",
   "generateSuccess": "Rendición generada correctamente",
   "generateError": "Error al generar rendición",
@@ -3304,10 +3304,10 @@
   },
   "table": {
    "period": "Período",
-   "contract": "Contrato / Propiedad",
-   "owner": "Propietario",
-   "rentCollected": "Alquiler Cobrado",
-   "netDeposit": "Depósito Neto",
+   "contract": "Contrato / propiedad",
+   "owner": "Locador",
+   "rentCollected": "Alquiler cobrado",
+   "netDeposit": "Neto al locador",
    "status": "Estado",
    "actions": "Acciones"
   },
@@ -3357,14 +3357,14 @@
   },
   "transitions": {
    "approve": "Aprobar",
-   "send": "Enviar al Propietario",
-   "markDeposited": "Marcar Depositada",
-   "backToDraft": "Volver a Borrador",
+   "send": "Enviar al locador",
+   "markDeposited": "Marcar como transferida",
+   "backToDraft": "Volver a borrador",
    "success": "Estado actualizado correctamente",
    "error": "Error al cambiar estado",
    "confirmApprove": "¿Aprobar esta rendición?",
-   "confirmSend": "¿Enviar esta rendición al propietario por email?",
-   "confirmDeposit": "¿Marcar esta rendición como depositada?"
+   "confirmSend": "¿Enviar esta rendición al locador por correo?",
+   "confirmDeposit": "¿Marcar esta rendición como transferida?"
   },
   "pdf": {
    "download": "Descargar PDF",
@@ -3372,11 +3372,11 @@
    "downloadError": "Error al descargar PDF"
   },
   "email": {
-   "send": "Enviar por Email",
+   "send": "Enviar por correo",
    "sending": "Enviando…",
-   "sendSuccess": "Email enviado exitosamente",
-   "sendError": "Error al enviar email",
-   "confirmSend": "¿Enviar la rendición por email al propietario?"
+   "sendSuccess": "Correo enviado",
+   "sendError": "No se pudo enviar el correo",
+   "confirmSend": "¿Enviar la rendición por correo al locador?"
   },
   "notes": {
    "title": "Notas",
@@ -3387,10 +3387,10 @@
    "saveSuccess": "Notas guardadas",
    "saveError": "Error al guardar notas"
   },
-  "depositedAt": "Depositada el",
+  "depositedAt": "Transferida el",
   "sentAt": "Enviada el",
   "generateForm": {
-   "title": "Generar Rendición",
+   "title": "Generar rendición",
    "contract": "Contrato",
    "contractPlaceholder": "Seleccionar contrato",
    "month": "Mes",
@@ -3407,8 +3407,8 @@
    "filtered": "No se encontraron rendiciones con los filtros aplicados",
    "description": "No hay rendiciones históricas. Lo que se le liquida a cada locador está ahora en su cuenta corriente y en el estado de cuenta mensual.",
    "step1": "Asegurate de tener liquidaciones pagadas",
-   "step2": "Generá la rendición del período para cada propietario",
-   "step3": "Aprobá y enviá la rendición por email"
+   "step2": "Generá la rendición del período para cada locador",
+   "step3": "Aprobá y enviá la rendición por correo"
   },
   "pagination": {
    "showing": "Mostrando {from}-{to} de {total}",
@@ -3419,13 +3419,13 @@
    "loadFailed": "No pudimos cargar las rendiciones",
    "loadDetailFailed": "Error al cargar detalle de rendición",
    "notFound": "No encontramos esta rendición",
-   "forbidden": "No tiene permisos para esta acción"
+   "forbidden": "No tenés permisos para esta acción"
   },
   "card": {
    "view": "Ver detalle",
    "noOwner": "Sin locador asignado",
    "noProperty": "Sin propiedad asociada",
-   "notSent": "Aún no enviada al propietario",
+   "notSent": "Aún no enviada al locador",
    "missingPdf": "PDF no generado aún"
   },
   "historical": {
@@ -3467,26 +3467,26 @@
   "selectType": "Tipo de reporte",
   "generate": "Generar reporte",
   "types": {
-   "ownerStatement": "Estado de cuenta del propietario",
+   "ownerStatement": "Estado de cuenta del locador",
    "propertyProfitability": "Rentabilidad por propiedad",
    "cashFlow": "Flujo de caja mensual",
    "commissionSummary": "Resumen de comisiones",
-   "pipelineAnalytics": "Leads por etapa",
+   "pipelineAnalytics": "Interesados por etapa",
    "morosidad": "Morosidad"
   },
   "typeDescriptions": {
-   "ownerStatement": "Cobros, comisiones, honorarios y depósito neto de un propietario",
+   "ownerStatement": "Cobros, comisiones, honorarios y neto transferido a un locador",
    "propertyProfitability": "Lo cobrado, lo facturado y las comisiones de cada propiedad",
    "cashFlow": "Ingresos y egresos de cada mes, con su saldo",
    "commissionSummary": "Comisiones y honorarios de cada rendición",
-   "pipelineAnalytics": "Cuántos leads hay en cada etapa y cuántos se convirtieron",
+   "pipelineAnalytics": "Cuántos interesados hay en cada etapa y cuántos se convirtieron",
    "morosidad": "Liquidaciones vencidas, con los días de atraso y el importe adeudado"
   },
   "filters": {
    "from": "Desde",
    "to": "Hasta",
-   "ownerId": "Propietario",
-   "ownerIdPlaceholder": "UUID del propietario",
+   "ownerId": "Locador",
+   "ownerIdPlaceholder": "UUID del locador",
    "propertyId": "Propiedad",
    "propertyIdPlaceholder": "UUID de la propiedad (opcional)",
    "contractId": "Contrato",
@@ -3494,8 +3494,8 @@
    "clear": "Restablecer filtros",
    "required": "Obligatorio",
    "pipelineId": "Embudo",
-   "pipelineIdPlaceholder": "UUID del pipeline (opcional)",
-   "ownerIdChoose": "Elegí un propietario",
+   "pipelineIdPlaceholder": "UUID del embudo (opcional)",
+   "ownerIdChoose": "Elegí un locador",
    "propertyIdAll": "Todas las propiedades",
    "contractIdAll": "Todos los contratos",
    "pipelineIdAll": "Todos los embudos"
@@ -3508,7 +3508,7 @@
     "comision": "Comisión",
     "honorarios": "Honorarios",
     "deducciones": "Deducciones",
-    "depositoNeto": "Depósito neto"
+    "depositoNeto": "Neto al locador"
    },
    "propertyProfitability": {
     "propiedad": "Propiedad",
@@ -3526,7 +3526,7 @@
    },
    "commissionSummary": {
     "propiedad": "Propiedad",
-    "propietario": "Propietario",
+    "propietario": "Locador",
     "periodo": "Período",
     "tipoComision": "Tipo de comisión",
     "comision": "Comisión",
@@ -3535,7 +3535,7 @@
    },
    "pipelineAnalytics": {
     "etapa": "Etapa",
-    "leadsActuales": "Leads en la etapa",
+    "leadsActuales": "Interesados en la etapa",
     "convertidos": "Convertidos",
     "perdidos": "Perdidos",
     "tasaConversion": "Tasa de conversión",
@@ -3567,12 +3567,12 @@
   "errors": {
    "loadFailed": "No se pudo generar el reporte",
    "downloadFailed": "No se pudo descargar el archivo",
-   "ownerIdRequired": "Elegí un propietario para ver su estado de cuenta",
+   "ownerIdRequired": "Elegí un locador para ver su estado de cuenta",
    "invalidFilters": "Los filtros ingresados no son válidos"
   },
   "scheduling": {
    "title": "Envío programado",
-   "subtitle": "Recibí los reportes por mail con la frecuencia que elijas",
+   "subtitle": "Recibí los reportes por correo con la frecuencia que elijas",
    "create": "Crear programación",
    "edit": "Editar",
    "delete": "Eliminar",
@@ -3606,8 +3606,8 @@
   "summaryLabels": {
    "totalVencido": "Total vencido",
    "cantidadVencidas": "Liquidaciones vencidas",
-   "totalLeads": "Leads totales",
-   "totalConvertidos": "Leads convertidos",
+   "totalLeads": "Interesados totales",
+   "totalConvertidos": "Interesados convertidos",
    "tasaConversionGeneral": "Tasa de conversión general"
   },
   "commissionTypes": {
@@ -3617,7 +3617,7 @@
   },
   "chart": {
    "money": "En pesos, para el período elegido",
-   "count": "Cantidad de leads, para el período elegido"
+   "count": "Cantidad de interesados, para el período elegido"
   }
  },
  "tickets": {
@@ -3657,7 +3657,7 @@
    "PresupuestoAprobado": "Presupuesto aprobado"
   },
   "repair": {
-   "eyebrow": "Incidencia",
+   "eyebrow": "Ticket",
    "title": "Reparación",
    "saving": "Guardando…",
    "optionsError": "No se pudieron cargar los proveedores y las personas.",
@@ -3670,7 +3670,7 @@
    "channels": {
     "WhatsApp": "WhatsApp",
     "Telefono": "Teléfono",
-    "Mail": "Mail",
+    "Mail": "Correo",
     "Presencial": "Presencial"
    },
    "payers": {
@@ -3679,8 +3679,8 @@
     "Inmobiliaria": "La inmobiliaria"
    },
    "stepper": {
-    "label": "Etapas de la incidencia",
-    "cancelled": "La incidencia se canceló: no sigue el recorrido.",
+    "label": "Etapas del ticket",
+    "cancelled": "El ticket se canceló: no sigue el recorrido.",
     "done": "(hecho)",
     "current": "(etapa actual)",
     "todo": "(pendiente)"
@@ -3958,7 +3958,7 @@
    "filtered": "Ningún ticket coincide con los filtros.",
    "detail": "Ticket no encontrado",
    "description": "Los tickets organizan reclamos y solicitudes de mantenimiento. Cada ticket se asigna, se sigue y se resuelve de forma trazable.",
-   "step1": "Tocá «Nuevo ticket».",
+   "step1": "Hacé clic en «Nuevo ticket».",
    "step2": "Elegí la propiedad y contá qué pasa.",
    "step3": "Asignale un responsable o un proveedor."
   },
@@ -3992,7 +3992,7 @@
    "payer": "Quién paga",
    "payerPlaceholder": "Seleccionar quién paga",
    "payerOptions": {
-    "propietario": "Propietario",
+    "propietario": "Locador",
     "inquilino": "Inquilino",
     "inmobiliaria": "Inmobiliaria"
    },
@@ -4003,7 +4003,7 @@
    "noCost": "Sin costo registrado"
   },
   "categories": {
-   "title": "Categorías de Tickets",
+   "title": "Categorías de tickets",
    "subtitle": "Configurá las categorías para clasificar tickets",
    "newCategory": "Nueva categoría",
    "name": "Nombre",
@@ -4051,7 +4051,7 @@
  },
  "providers": {
   "title": "Proveedores",
-  "subtitle": "Plomeros, electricistas y demás oficios que atienden los reclamos.",
+  "subtitle": "Plomeros, electricistas y demás oficios que atienden los tickets.",
   "newProvider": "Nuevo proveedor",
   "backToList": "Volver a proveedores",
   "createTitle": "Crear proveedor",
@@ -4096,7 +4096,7 @@
   "card": {
    "rubros": "Rubros",
    "zones": "Zonas",
-   "noEmail": "Sin email",
+   "noEmail": "Sin correo",
    "noPhone": "Sin teléfono",
    "inactive": "Inactivo",
    "noProfile": "Falta cargar rubros y zona de cobertura",
@@ -4120,13 +4120,13 @@
   },
   "empty": {
    "title": "Todavía no hay proveedores",
-   "subtitle": "Tené a mano a los plomeros, electricistas y cerrajeros de confianza para asignarlos cuando entra un reclamo.",
+   "subtitle": "Tené a mano a los plomeros, electricistas y cerrajeros de confianza para asignarlos cuando entra un ticket.",
    "filtered": "Ningún proveedor coincide con la búsqueda.",
    "detail": "Proveedor no encontrado",
-   "description": "Centralizá los datos de plomeros, electricistas, cerrajeros y otros profesionales para asignarlos rápido ante un reclamo.",
+   "description": "Centralizá los datos de plomeros, electricistas, cerrajeros y otros profesionales para asignarlos rápido a un ticket.",
    "step1": "Hacé clic en «Nuevo proveedor»",
    "step2": "Cargá nombre, rubros, zonas y un teléfono",
-   "step3": "Asignalo a un reclamo cuando haga falta una reparación"
+   "step3": "Asignalo a un ticket cuando haga falta una reparación"
   },
   "pagination": {
    "showing": "Mostrando {from}-{to} de {total}",
@@ -4153,7 +4153,7 @@
     "email": "Correo electrónico",
     "password": "Contraseña",
     "submit": "Ingresar",
-    "error": "Credenciales inválidas. Verificá tu email y contraseña.",
+    "error": "Credenciales inválidas. Verificá tu correo electrónico y tu contraseña.",
     "emailRequired": "El correo electrónico es obligatorio",
     "emailInvalid": "Ingresá un correo electrónico válido",
     "passwordRequired": "La contraseña es obligatoria"
@@ -4397,11 +4397,11 @@
    "person": {
     "firstName": "Nombre",
     "lastName": "Apellido",
-    "email": "Email",
+    "email": "Correo electrónico",
     "phone": "Teléfono",
     "phone2": "Teléfono 2",
     "cuit": "CUIT",
-    "fiscalCondition": "Condición fiscal",
+    "fiscalCondition": "Condición frente al IVA",
     "bankName": "Banco",
     "cbu": "CBU",
     "bankAlias": "Alias bancario",
@@ -4420,7 +4420,7 @@
   },
   "upload": {
    "heading": "Subir archivos CSV",
-   "description": "Suba los archivos CSV exportados desde Access. Propiedades y Personas son obligatorios.",
+   "description": "Subí los archivos CSV exportados desde Access. Propiedades y Personas son obligatorios.",
    "properties": "Propiedades CSV",
    "persons": "Personas CSV",
    "contracts": "Contratos CSV",
@@ -4435,7 +4435,7 @@
    "submit": "Subir archivos",
    "uploading": "Subiendo...",
    "error": "Error al subir los archivos",
-   "noFiles": "Debe subir al menos Propiedades y Personas",
+   "noFiles": "Subí al menos Propiedades y Personas",
    "success": "Archivos subidos correctamente"
   },
   "validate": {
@@ -4525,15 +4525,15 @@
   "lastReminder": "Último aviso",
   "noReminder": "Sin avisos enviados",
   "sendReminder": "Enviar aviso",
-  "waive": "Condonar multa",
+  "waive": "Condonar punitorio",
   "reminderSent": "Aviso enviado correctamente",
   "reminderStub": "Función de avisos en desarrollo",
-  "waiveSuccess": "Multa condonada correctamente",
-  "waiveError": "Error al condonar la multa",
-  "waiveTitle": "Condonar multa",
+  "waiveSuccess": "Punitorio condonado",
+  "waiveError": "No se pudo condonar el punitorio",
+  "waiveTitle": "Condonar punitorio",
   "waiveSubtitle": "¿Confirmar condonación para {name}?",
   "waiveReasonLabel": "Motivo de condonación",
-  "waiveReasonPlaceholder": "Ingrese el motivo...",
+  "waiveReasonPlaceholder": "Escribí el motivo…",
   "cancel": "Cancelar",
   "waiving": "Condonando...",
   "waiveConfirm": "Confirmar condonación",
@@ -4696,13 +4696,13 @@
   "plan": {
     "personBankAccount": "Cuentas bancarias",
     "personDocument": "Documentos",
-    "lead": "Consultas",
+    "lead": "Interesados",
     "contractLessor": "Locadores de contratos",
     "powerOfAttorney": "Poderes",
     "propertyOwnership": "Titularidades",
     "pendingCharge": "Cargos pendientes",
-    "ticket": "Reclamos",
-    "ticketComment": "Comentarios de reclamos",
+    "ticket": "Tickets",
+    "ticketComment": "Comentarios de tickets",
     "portalRefreshToken": "Sesiones del portal",
     "portalInvitation": "Invitaciones del portal",
     "personRoleAssignment": "Roles",
@@ -4918,7 +4918,7 @@
   },
   "persons": {
    "title": "No hay personas",
-   "subtitle": "Registrá tu primer propietario, inquilino o contacto",
+   "subtitle": "Registrá tu primer titular, inquilino o garante",
    "filteredTitle": "Sin resultados",
    "filteredSubtitle": "No se encontraron personas con los filtros aplicados",
    "action": "Nueva persona"
@@ -5151,7 +5151,7 @@
   "groups": {
    "team": "Equipo y accesos",
    "contracts": "Contratos, cobranza y facturación",
-   "sales": "Consultas y ventas",
+   "sales": "Interesados y ventas",
    "communication": "Comunicación",
    "support": "Soporte",
    "data": "Datos"
@@ -5278,7 +5278,7 @@
    "results": "Resultados de la búsqueda"
   },
   "capacity": {
-   "Propietario": "Propietario",
+   "Propietario": "Titular",
    "Usufructuario": "Usufructuario",
    "Sublocador": "Sublocador",
    "Acreedor": "Acreedor",
@@ -5328,7 +5328,7 @@
    "load": "Cargar locadores",
    "needsReview": "A revisar",
    "needsReviewHint": "El reparto de algún locador se migró en partes iguales por suposición. Confirmá los porcentajes y guardá.",
-   "legacyHint": "Este contrato todavía tiene propietarios cargados como parte del contrato. Cargalos como locadores para fijar su porcentaje de cobro.",
+   "legacyHint": "Este contrato todavía tiene locadores cargados con el formato anterior. Volvé a cargarlos acá para fijar su porcentaje de cobro.",
    "toMigrate": "A migrar",
    "empty": "Este contrato no tiene locadores cargados",
    "payeeSelf": "Cobra el propio locador",
@@ -5519,7 +5519,7 @@
   "resources": {
    "persons_bankAccounts": {
     "label": "Cuentas bancarias (CBU y alias)",
-    "hint": "Las cuentas de personas y propietarios. Sin acceso, el rol recibe un error al pedirlas y las ve ocultas en la ficha."
+    "hint": "Las cuentas de personas y locadores. Sin acceso, el rol recibe un error al pedirlas y las ve ocultas en la ficha."
    },
    "persons_document": {
     "label": "Documento (DNI y CUIT)",
@@ -5530,8 +5530,8 @@
     "hint": "La comisión pactada en cada contrato."
    },
    "renditions": {
-    "label": "Rendiciones a propietarios",
-    "hint": "Lo que se le paga a cada propietario."
+    "label": "Rendiciones a locadores",
+    "hint": "Lo que se le paga a cada locador."
    },
    "reports_financial": {
     "label": "Reportes financieros",
@@ -5587,7 +5587,7 @@
    },
    "feeTerms": {
     "title": "Cómo se cobran los honorarios",
-    "description": "Quién paga, en cuántas cuotas, el IVA y la comisión del personal con que se propone cada honorario."
+    "description": "Quién paga, en cuántas cuotas, el IVA y la comisión del equipo con que se propone cada honorario."
    },
    "valuation": {
     "title": "Tasaciones y anticipos",
@@ -5627,7 +5627,7 @@
    },
    "messaging": {
     "title": "Mensajería",
-    "description": "Horario de Buenos Aires en que salen los mails y los WhatsApp a la cartera; lo que se genera fuera de él queda pendiente hasta que abra."
+    "description": "Horario de Buenos Aires en que salen los correos y los WhatsApp a la cartera; lo que se genera fuera de él queda pendiente hasta que abra."
    }
   },
   "fields": {
@@ -5706,11 +5706,11 @@
     "hint": "De fábrica {value}."
    },
    "feeStaffCommissionPct": {
-    "label": "Comisión del personal (%)",
+    "label": "Comisión del equipo (%)",
     "hint": "Se propone al agregar una comisión (de fábrica {value})."
    },
    "feeStaffCommissionBase": {
-    "label": "Comisión del personal sobre",
+    "label": "Comisión del equipo sobre",
     "hint": "De fábrica: {value}.",
     "options": {
      "Neto": "Lo que queda después del coorretaje",
@@ -6180,7 +6180,7 @@
    "none": "Sin regla en el contrato",
    "Inquilino": "Inquilino (paga directo)",
    "Inmobiliaria": "Inmobiliaria",
-   "Propietario": "Propietario",
+   "Propietario": "Locador",
    "annual": "anual",
    "modes": {
     "Porcentaje": "{pct} % al inquilino",
@@ -6515,7 +6515,7 @@
   "payers": {
    "Inquilino": "Inquilino",
    "Inmobiliaria": "Inmobiliaria",
-   "Propietario": "Propietario"
+   "Propietario": "Locador"
   },
   "payerHints": {
    "Inquilino": "Paga directo al ente; no pasa por la inmobiliaria.",
@@ -6630,7 +6630,7 @@
    "PagoProveedor": "Pago a proveedor",
    "Honorario": "Honorario",
    "Gasto": "Gasto",
-   "ComisionEmpleado": "Comisión de empleado",
+   "ComisionEmpleado": "Comisión del equipo",
    "Sena": "Seña",
    "Custodia": "Custodia",
    "Deposito": "Depósito",
@@ -6653,13 +6653,13 @@
    "Compensation": "Compensación entre locadores",
    "PendingCharge": "Gasto del centro de carga",
    "OwnerPayout": "Pago al locador",
-   "Ticket": "Pago de una incidencia"
+   "Ticket": "Pago de un ticket"
   },
   "errors": {
    "name": "Escribí un nombre (hasta 120 caracteres)",
    "kind": "Elegí la clase de cuenta",
    "currency": "Elegí la moneda",
-   "ownerPersonId": "Una cuenta de custodia necesita el locador dueño del dinero",
+   "ownerPersonId": "Una cuenta de custodia necesita el locador al que pertenece el dinero",
    "accountId": "Elegí una cuenta",
    "date": "Ingresá una fecha válida",
    "direction": "Elegí si entra o sale",
@@ -6732,7 +6732,7 @@
     },
     "currency": "Moneda",
     "name": "Nombre",
-    "owner": "Locador dueño del dinero"
+    "owner": "Locador al que pertenece el dinero"
    }
   },
   "movements": {
@@ -6983,7 +6983,7 @@
     "date": "Fecha",
     "type": "Concepto",
     "description": "Detalle",
-    "property": "Unidad",
+    "property": "Propiedad",
     "amount": "Importe",
     "debit": "Debe",
     "credit": "Haber",
@@ -7035,7 +7035,7 @@
   },
   "statements": {
    "title": "Estados de cuenta",
-   "subtitle": "Un estado por locador y moneda con todas sus unidades y el saldo que se arrastra del mes anterior. Se genera como borrador, se revisa y se emite; el PDF sirve para imprimir o compartir.",
+   "subtitle": "Un estado por locador y moneda con todas sus propiedades y el saldo que se arrastra del mes anterior. Se genera como borrador, se revisa y se emite; el PDF sirve para imprimir o compartir.",
    "period": "Mes",
    "status": "Estado",
    "allStatuses": "Todos los estados",
@@ -7258,7 +7258,7 @@
    "end": "Fin",
    "days": "Días",
    "kind": "Tipo",
-   "progress": "Checklist",
+   "progress": "Pasos",
    "assignee": "Responsable",
    "assigned": "Asignado",
    "actions": "Acciones"
@@ -7302,8 +7302,8 @@
    "me": "yo",
    "assigned": "Responsable guardado",
    "kind": "Qué se prepara",
-   "kindChanged": "Tipo cambiado: el checklist se armó de nuevo",
-   "checklist": "Checklist",
+   "kindChanged": "Tipo cambiado: la lista de pasos se armó de nuevo",
+   "checklist": "Lista de pasos",
    "notes": "Notas",
    "saveNotes": "Guardar notas",
    "notesSaved": "Notas guardadas",
@@ -7315,19 +7315,19 @@
   },
   "tasks": {
    "Renovacion": {
-    "VISITA": "Visita y estado de la unidad",
+    "VISITA": "Visita y estado de la propiedad",
     "PRECIO": "Precio nuevo acordado",
     "REGLA": "Regla de ajuste",
-    "GARANTES": "Garantes y fiadores reafirmados",
+    "GARANTES": "Garantes reafirmados",
     "HONORARIOS": "Honorarios de renovación",
     "SELLOS_FIRMA": "Sellos y firma de la adenda"
    },
    "Devolucion": {
     "VISITA": "Visita previa de inspección",
     "FECHA_ENTREGA": "Fecha de entrega acordada",
-    "PUBLICAR": "Publicar la unidad con anticipación",
+    "PUBLICAR": "Publicar la propiedad con anticipación",
     "LIBRE_DEUDA": "Libre deuda de servicios",
-    "PINTURA": "Pintura y estado de la unidad",
+    "PINTURA": "Pintura y estado de la propiedad",
     "LLAVES": "Entrega de llaves",
     "DEPOSITO": "Devolución del depósito"
    }
@@ -7425,7 +7425,7 @@
   "tabs": {
    "installments": "Cuotas",
    "fees": "Honorarios",
-   "commissions": "Comisiones del personal"
+   "commissions": "Comisiones del equipo"
   },
   "kinds": {
    "AltaAlquiler": "Alta de alquiler",
@@ -7551,7 +7551,7 @@
    "firstDueDate": "Elegí el primer vencimiento.",
    "adjustInstallments": "Solo un honorario de alquiler sigue los ajustes.",
    "shares": "Cada coorretaje lleva el nombre de la inmobiliaria y un porcentaje.",
-   "staff": "Cada comisión lleva una persona del personal y un porcentaje.",
+   "staff": "Cada comisión lleva un integrante del equipo y un porcentaje.",
    "notes": "La nota es demasiado larga.",
    "settlement": "Elegí cómo se cobra.",
    "accountId": "Elegí una cuenta.",
@@ -7577,7 +7577,7 @@
    "noInstallments": "Sin cuotas (honorario sin cargo).",
    "shares": "Coorretaje",
    "noShares": "Sin coorretaje.",
-   "staff": "Comisiones del personal",
+   "staff": "Comisiones del equipo",
    "noStaff": "Sin comisiones.",
    "remove": "Quitar",
    "removeShareConfirm": "¿Quitar este coorretaje del honorario?",
@@ -7667,12 +7667,12 @@
    "shareCounterparty": "Inmobiliaria",
    "sharePct": "Porcentaje del coorretaje",
    "addShare": "Agregar coorretaje",
-   "staff": "Comisiones del personal",
+   "staff": "Comisiones del equipo",
    "staffHints": {
     "Neto": "Se calculan sobre lo que le queda a la inmobiliaria después del coorretaje.",
     "Bruto": "Se calculan sobre el honorario sin IVA, antes del coorretaje."
    },
-   "staffUser": "Persona del personal",
+   "staffUser": "Integrante del equipo",
    "chooseUser": "Elegí una persona",
    "staffPct": "Porcentaje de la comisión",
    "addStaff": "Agregar comisión",
@@ -7832,7 +7832,7 @@
  },
  "messaging": {
   "title": "Mensajería",
-  "subtitle": "Bandeja de salida: cada mail y WhatsApp que manda la inmobiliaria, con su estado y el motivo si quedó frenado.",
+  "subtitle": "Bandeja de salida: cada correo y WhatsApp que manda la inmobiliaria, con su estado y el motivo si quedó frenado.",
   "forbidden": "Tu rol no tiene acceso a la bandeja de salida.",
   "settingsLink": "Configuración de mensajería",
   "statuses": {
@@ -7846,17 +7846,17 @@
    "Cancelled": "Cancelado"
   },
   "channels": {
-   "Email": "Mail",
+   "Email": "Correo",
    "WhatsApp": "WhatsApp"
   },
   "templates": {
    "receipt": "Recibo de cobro",
    "owner_statement": "Estado de cuenta",
    "liquidacion": "Liquidación",
-   "ticket_status": "Cambio de estado de un reclamo",
-   "ticket_comment": "Respuesta en un reclamo",
+   "ticket_status": "Cambio de estado de un ticket",
+   "ticket_comment": "Respuesta en un ticket",
    "user_invitation": "Invitación al equipo",
-   "staff_alert": "Aviso al personal",
+   "staff_alert": "Aviso al equipo",
    "payment_reminder_1": "Recordatorio de pago (amable)",
    "payment_reminder_2": "Recordatorio de pago (firme)",
    "payment_reminder_3": "Aviso de pago pendiente (último recordatorio)",
@@ -7866,8 +7866,8 @@
    "Receipt": "Recibo",
    "OwnerStatement": "Estado de cuenta",
    "Liquidacion": "Liquidación",
-   "Ticket": "Reclamo",
-   "TicketComment": "Respuesta en un reclamo",
+   "Ticket": "Ticket",
+   "TicketComment": "Respuesta en un ticket",
    "UserInvitation": "Invitación",
    "Notification": "Aviso",
    "CollectionCase": "Cobranza"
@@ -7935,7 +7935,7 @@
     "OwnerStatement": "Enviar el estado de cuenta"
    },
    "explain": "Se encola en la bandeja de salida y sale según el modo de envío, el horario y el consentimiento de la persona. Si ya se mandó por ese canal, no se duplica.",
-   "email": "Enviar por mail",
+   "email": "Enviar por correo",
    "whatsapp": "Enviar por WhatsApp",
    "queued": "Mensaje en la bandeja de salida",
    "error": "No se pudo enviar el documento",
@@ -7955,7 +7955,7 @@
    },
    "none": "Sin registrar",
    "sources": {
-    "Manual": "Registrado por el personal",
+    "Manual": "Registrado por el equipo",
     "Inbound": "Lo pidió la persona escribiendo",
     "Complaint": "Marcó un mensaje como spam"
    },
@@ -7982,8 +7982,8 @@
   },
   "settings": {
    "title": "Mensajería",
-   "cardSubtitle": "Modo de envío, proveedores, horario y plantillas de los mails y los WhatsApp.",
-   "subtitle": "Cómo y cuándo salen los mails y los WhatsApp de la inmobiliaria.",
+   "cardSubtitle": "Modo de envío, proveedores, horario y plantillas de los correos y los WhatsApp.",
+   "subtitle": "Cómo y cuándo salen los correos y los WhatsApp de la inmobiliaria.",
    "back": "Configuración",
    "readOnly": "Solo Administración y Gerencia ven la configuración de la mensajería.",
    "loadError": "No se pudo cargar la configuración de la mensajería",
@@ -8003,11 +8003,11 @@
      "label": "Activo",
      "description": "Se manda a todos, respetando el consentimiento de cada persona y el horario de envío."
     },
-    "note": "El modo de envío lo define quien instala el sistema y no se cambia desde esta pantalla. En el piloto queda apagado o con la lista de prueba hasta que el dueño de la inmobiliaria lo apruebe."
+    "note": "El modo de envío lo define quien instala el sistema y no se cambia desde esta pantalla. En el piloto queda apagado o con la lista de prueba hasta que el titular de la inmobiliaria lo apruebe."
    },
    "providers": {
     "title": "Servicios de envío",
-    "email": "Mail",
+    "email": "Correo",
     "whatsapp": "WhatsApp",
     "configured": "Configurado",
     "from": "Remitente",
@@ -8018,7 +8018,7 @@
    "window": {
     "title": "Horario de envío",
     "range": "De {from} a {until} h (hora de Buenos Aires)",
-    "explain": "Los mensajes a la cartera que se generan fuera de este horario quedan pendientes hasta que abra. Las invitaciones y los avisos al personal salen a cualquier hora.",
+    "explain": "Los mensajes a la cartera que se generan fuera de este horario quedan pendientes hasta que abra. Las invitaciones y los avisos al equipo salen a cualquier hora.",
     "change": "Cambiarlo en Configuración → Valores por defecto"
    },
    "templates": {
@@ -8033,17 +8033,17 @@
     },
     "audiences": {
      "client": "La cartera",
-     "staff": "El personal",
+     "staff": "El equipo",
      "reply": "Quien escribió primero"
     },
-    "emailOnly": "Solo mail",
+    "emailOnly": "Solo correo",
     "empty": "No hay plantillas"
    }
   },
   "modeBanner": {
    "off": {
     "title": "El envío de mensajes está apagado",
-    "body": "En este ambiente no sale ningún mail ni WhatsApp. Lo que el sistema genera queda en esta lista, en cola, y sale recién cuando se active el envío."
+    "body": "En este ambiente no sale ningún correo ni WhatsApp. Lo que el sistema genera queda en esta lista, en cola, y sale recién cuando se active el envío."
    },
    "allowlist": {
     "title": "El envío está en modo de prueba",
@@ -8093,7 +8093,7 @@
    "warnings": {
     "title_shortened": "El título se acortó para entrar en el límite del portal.",
     "description_truncated": "La descripción se recortó para entrar en el límite del portal.",
-    "contact_data_removed": "Se quitaron teléfonos, mails o links del texto libre de la ficha.",
+    "contact_data_removed": "Se quitaron teléfonos, correos o enlaces del texto libre de la ficha.",
     "photos_over_limit": "Hay más fotos de las que admite el portal: sólo se listan las primeras.",
     "no_photos": "La propiedad no tiene fotos cargadas.",
     "no_price": "La operación no tiene precio cargado.",
@@ -8114,10 +8114,10 @@
   },
   "overview": {
    "title": "Publicaciones",
-   "subtitle": "Qué unidades disponibles no están publicadas, qué avisos vencen y qué sigue publicado de lo que ya no está disponible.",
+   "subtitle": "Qué propiedades disponibles no están publicadas, qué avisos vencen y qué sigue publicado de lo que ya no está disponible.",
    "configure": "Portales y privacidad",
    "pauseTitle": "Pausar avisos",
-   "pauseBody": "Se van a pausar {count} avisos de unidades que ya no están disponibles.",
+   "pauseBody": "Se van a pausar {count} avisos de propiedades que ya no están disponibles.",
    "pauseConfirm": "Pausar",
    "paused": "Se pausaron {count} avisos",
    "pauseAll": "Pausar todos",
@@ -8131,7 +8131,7 @@
    },
    "shouldPause": {
     "title": "Publicados pero no disponibles",
-    "hint": "La unidad ya se alquiló, se vendió o se dio de baja: hay que bajar el aviso."
+    "hint": "La propiedad ya se alquiló, se vendió o se dio de baja: hay que bajar el aviso."
    },
    "expired": {
     "title": "Avisos vencidos",
@@ -8143,7 +8143,7 @@
    },
    "notPublished": {
     "title": "Disponibles sin publicar",
-    "hint": "Unidades disponibles que no están publicadas en ningún portal ni en el micrositio."
+    "hint": "Propiedades disponibles que no están publicadas en ningún portal ni en el micrositio."
    }
   },
   "settings": {
@@ -8177,7 +8177,7 @@
  },
  "sales": {
   "title": "Ventas",
-  "subtitle": "De la captación a la escritura: reservas, señas, boleto y la documentación del inmueble. La escritura se registra como estado final y fecha.",
+  "subtitle": "De la captación a la escritura: reservas, señas, boleto y la documentación de la propiedad. La escritura se registra como estado final y fecha.",
   "add": "Nueva operación de venta",
   "forbidden": "No tenés permiso para ver las ventas.",
   "exclusive": "Exclusiva",
@@ -8398,7 +8398,7 @@
    }
   },
   "docs": {
-   "title": "Documentación del inmueble",
+   "title": "Documentación de la propiedad",
    "progress": "{done} de {total} documentos obligatorios reunidos",
    "required": "Obligatorio",
    "optional": "Opcional",
@@ -8446,9 +8446,9 @@
   "forbidden": "No tenés permiso para ver las llaves.",
   "holders": {
    "Oficina": "Oficina",
-   "Propietario": "Propietario",
+   "Propietario": "Titular",
    "Inquilino": "Inquilino",
-   "Empleado": "Empleado",
+   "Empleado": "Integrante del equipo",
    "Tercero": "Tercero"
   },
   "card": {
@@ -8481,7 +8481,7 @@
    "save": "Guardar",
    "added": "Juego cargado.",
    "error": "No se pudo guardar.",
-   "staff": "Empleado",
+   "staff": "Integrante del equipo",
    "reason": "Para qué",
    "reasonHint": "Por ejemplo: visita con un interesado, obra, entrega al inquilino.",
    "outAt": "Fecha de salida",
@@ -8520,9 +8520,9 @@
    "summary": "{count, plural, =1 {1 juego fuera} other {# juegos fuera}}",
    "overdueCount": "{count, plural, =1 {1 atrasado} other {# atrasados}}",
    "columns": {
-    "Propietario": "Propietarios",
+    "Propietario": "Titulares",
     "Inquilino": "Inquilinos",
-    "Empleado": "Personal",
+    "Empleado": "Equipo",
     "Tercero": "Terceros"
    },
    "emptyColumn": "Nadie tiene llaves",
@@ -8587,7 +8587,7 @@
    "Acuerdo": "Acuerdo de pago"
   },
   "channels": {
-   "Email": "Mail",
+   "Email": "Correo",
    "WhatsApp": "WhatsApp"
   },
   "statuses": {
@@ -8702,7 +8702,7 @@
    "empty": "Todavía no pasó nada en este caso.",
    "amount": "Importe",
    "onDate": "Fecha",
-   "noChannel": "No se pudo avisar: la persona no tiene un mail o un WhatsApp con alta registrada.",
+   "noChannel": "No se pudo avisar: la persona no tiene un correo o un WhatsApp con alta registrada.",
    "by": "Por {name}"
   },
   "fields": {
@@ -8767,7 +8767,7 @@
  },
  "inbox": {
   "title": "Bandeja de consultas",
-  "subtitle": "WhatsApp, mails, consultas del micrositio y llamadas en un solo lugar, con responsable y plazo de primera respuesta.",
+  "subtitle": "WhatsApp, correos, consultas del micrositio y llamadas en un solo lugar, con responsable y plazo de primera respuesta.",
   "configure": "Configuración",
   "forbidden": "No tenés acceso a la bandeja de consultas.",
   "loadError": "No pudimos cargar las consultas.",
@@ -8796,13 +8796,13 @@
   },
   "channels": {
    "WhatsApp": "WhatsApp",
-   "Email": "Mail",
+   "Email": "Correo",
    "Web": "Micrositio",
    "Telefono": "Teléfono"
   },
   "routeChannels": {
    "WhatsApp": "WhatsApp",
-   "Email": "mail"
+   "Email": "correo"
   },
   "statuses": {
    "Nueva": "Nueva",
@@ -8819,7 +8819,7 @@
   },
   "empty": {
    "title": "No hay consultas",
-   "subtitle": "Cuando alguien escriba por WhatsApp, mail o el micrositio, va a aparecer acá."
+   "subtitle": "Cuando alguien escriba por WhatsApp, por correo o desde el micrositio, va a aparecer acá."
   },
   "sla": {
    "met": "Respondida",
@@ -8835,7 +8835,7 @@
    "take": "Tomar",
    "link": "Vincular",
    "person": "Persona: {name}",
-   "lead": "Ver interés",
+   "lead": "Ver interesado",
    "property": "Ver propiedad",
    "contract": "Ver contrato",
    "noLinks": "Sin persona, propiedad ni contrato vinculados.",
@@ -8853,8 +8853,8 @@
   },
   "blocked": {
    "CONTACT_OPTED_OUT": "Esta persona pidió no recibir mensajes por los canales disponibles: no se le puede responder desde acá.",
-   "WHATSAPP_WINDOW_CLOSED": "Pasaron más de 24 horas desde su último WhatsApp y no tenemos su mail: no se puede mandar texto libre. Llamala o esperá a que escriba de nuevo.",
-   "NO_REPLY_CHANNEL": "No hay una dirección a la que responder. Vinculá una persona con mail o teléfono, o registrá una llamada."
+   "WHATSAPP_WINDOW_CLOSED": "Pasaron más de 24 horas desde su último WhatsApp y no tenemos su correo: no se puede mandar texto libre. Llamala o esperá a que escriba de nuevo.",
+   "NO_REPLY_CHANNEL": "No hay una dirección a la que responder. Vinculá una persona con correo o teléfono, o registrá una llamada."
   },
   "call": {
    "open": "Registrar llamada",
@@ -8886,7 +8886,7 @@
    "noResults": "No hay resultados.",
    "contractNeedsPerson": "Para vincular un contrato, primero vinculá a la persona.",
    "unlinkPerson": "Desvincular persona",
-   "unlinkLead": "Desvincular interés",
+   "unlinkLead": "Desvincular interesado",
    "unlinkRelated": "Desvincular propiedad o contrato",
    "close": "Cerrar",
    "saved": "Vínculo guardado.",
@@ -8928,7 +8928,7 @@
     "threadWindow": "Ventana del hilo (horas)",
     "threadWindowHint": "Un mensaje nuevo del mismo contacto y canal dentro de esta ventana sigue la misma consulta.",
     "defaultAssignee": "Responsable por defecto",
-    "defaultAssigneeHint": "Se asigna a las consultas que llegan sin un interés con responsable.",
+    "defaultAssigneeHint": "Se asigna a las consultas que llegan sin un interesado con responsable.",
     "noDefault": "Sin responsable por defecto"
    },
    "autoreply": {
@@ -8959,7 +8959,7 @@
    "count": "{count, plural, one {# documento} other {# documentos}}"
   },
   "title": "Boletas recibidas",
-  "subtitle": "Las boletas en PDF que llegan por archivo, por mail o por consulta al proveedor. Las que se leen bien se cargan solas; las demás quedan acá para que las revises.",
+  "subtitle": "Las boletas en PDF que llegan por archivo, por correo o por consulta al proveedor. Las que se leen bien se cargan solas; las demás quedan acá para que las revises.",
   "forbidden": "No tenés permiso para ver las boletas recibidas.",
   "loadError": "No se pudieron cargar las boletas recibidas",
   "detailLoadError": "No se pudo cargar el documento",
@@ -8999,7 +8999,7 @@
   },
   "channels": {
    "Consulta": "Consulta al proveedor",
-   "Mail": "Mail",
+   "Mail": "Correo",
    "Portal": "Portal",
    "Archivo": "Archivo subido"
   },
@@ -9012,7 +9012,7 @@
    "generico": "Otro proveedor"
   },
   "reasons": {
-   "NO_ATTACHMENT": "El mail no traía ningún PDF adjunto.",
+   "NO_ATTACHMENT": "El correo no traía ningún PDF adjunto.",
    "UNREADABLE": "No se pudo leer el PDF (puede ser un escaneo, sin texto).",
    "UNKNOWN_PROVIDER": "No se reconoció al proveedor de la boleta.",
    "NO_ACCOUNT": "No se encontró el número de cuenta en el documento.",
@@ -9039,7 +9039,7 @@
   "empty": {
    "filteredHint": "Con el estado «Requiere revisión» esto significa que no queda nada pendiente.",
    "title": "Todavía no llegó ninguna boleta",
-   "subtitle": "Subí un PDF o esperá a que lleguen por mail.",
+   "subtitle": "Subí un PDF o esperá a que lleguen por correo.",
    "filtered": "No hay boletas con esos filtros"
   },
   "detail": {
@@ -9119,7 +9119,7 @@
   },
   "settings": {
    "title": "Obtención automática de boletas",
-   "description": "Una vez por día se consulta a cada proveedor habilitado por las boletas de los servicios que lo tienen cargado. Las boletas que llegan por archivo o por mail se procesan siempre, con esto prendido o no.",
+   "description": "Una vez por día se consulta a cada proveedor habilitado por las boletas de los servicios que lo tienen cargado. Las boletas que llegan por archivo o por correo se procesan siempre, con esto prendido o no.",
    "enabled": "Consultar a los proveedores todos los días",
    "enabledHint": "Apagado de fábrica. Una boleta que no se lee con certeza queda en Boletas recibidas para tu revisión.",
    "providers": "Proveedores habilitados",
