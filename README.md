@@ -244,6 +244,7 @@ cada suite y de los trabajos del pipeline está en
 |---|---|
 | [docs/manual-de-usuario.md](./docs/manual-de-usuario.md) | Qué ve y qué puede hacer cada rol, y los recorridos habituales |
 | [docs/demo.md](./docs/demo.md) | Guion de la demostración |
+| [docs/glosario.md](./docs/glosario.md) | Glosario único español / inglés: cómo se llama cada concepto en la interfaz, con definiciones y reglas de estilo |
 | [docs/api.md](./docs/api.md) | Endpoints por módulo, con sus roles y la forma de los errores |
 | [docs/pruebas.md](./docs/pruebas.md) | Cómo correr las pruebas, qué cubre cada suite y qué hace el pipeline |
 | [docs/despliegue.md](./docs/despliegue.md) | Servicios, ambientes, variables de entorno, base de datos, almacenamiento, copias y restauración |
