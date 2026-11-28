@@ -151,6 +151,40 @@ describe('Audit Trail (e2e)', () => {
     }
   });
 
+  it('CP-1626 — la entidad sale del mapa de rutas y el filtro encuentra también los registros con el nombre viejo', async () => {
+    const admin = await registerUser(app, {
+      email: 'admin@entity-names.test',
+      password: 'Password123!',
+      firstName: 'Nombres',
+      lastName: 'Admin',
+    });
+    const tenantId = admin.user.tenantId as string;
+    const auth = { Authorization: `Bearer ${admin.accessToken}` };
+
+    const created = await request(app.getHttpServer())
+      .post('/api/properties')
+      .set(auth)
+      .send({ title: 'Unidad de prueba', type: 'Departamento' })
+      .expect(201);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'CREATE' } });
+    expect(rows.map((r) => r.entity)).toContain('Property');
+    expect(rows.map((r) => r.entity)).not.toContain('Propertie');
+    expect(rows.find((r) => r.entity === 'Property')?.entityId).toBe(created.body.id);
+
+    // Un registro anterior al mapa conserva su nombre y el filtro por el nombre nuevo lo encuentra.
+    await prisma.baseClient.auditLog.create({
+      data: { tenantId, userId: admin.user.id, action: 'UPDATE', entity: 'Propertie', entityId: created.body.id },
+    });
+    const byNew = await request(app.getHttpServer()).get('/api/audit-logs?entity=Property').set(auth).expect(200);
+    expect(byNew.body.items.map((i: any) => i.entity).sort()).toEqual(['Propertie', 'Property']);
+    const byOld = await request(app.getHttpServer()).get('/api/audit-logs?entity=Propertie').set(auth).expect(200);
+    expect(byOld.body.total).toBe(2);
+    const other = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person').set(auth).expect(200);
+    expect(other.body.total).toBe(0);
+  });
+
   it('Passwords are redacted in audit log changes', async () => {
     const admin = await registerUser(app, {
       email: 'admin@redact-test.com',

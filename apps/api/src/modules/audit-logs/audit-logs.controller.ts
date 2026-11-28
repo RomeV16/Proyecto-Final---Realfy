@@ -6,6 +6,7 @@ import {
 import { Roles } from '../../common/auth/roles.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { entityAliases } from '../../common/audit/audit-entity';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
 
 @Controller('audit-logs')
@@ -34,7 +35,9 @@ export class AuditLogsController {
     const where: Record<string, any> = {};
 
     if (entity) {
-      where.entity = entity;
+      // Los registros anteriores al mapa de entidades usan el nombre derivado de la URL.
+      const names = entityAliases(entity);
+      where.entity = names.length > 1 ? { in: names } : entity;
     }
 
     if (from || to) {

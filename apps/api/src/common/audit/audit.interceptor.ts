@@ -8,7 +8,8 @@ import {
 import { Observable, tap } from 'rxjs';
 import type { Request } from 'express';
 import { Reflector } from '@nestjs/core';
-import { AUDIT_OPERATION_KEY } from './audit-operation.decorator';
+import { AUDIT_ACTION_KEY, AUDIT_BY_SERVICE_KEY, AUDIT_OPERATION_KEY } from './audit-operation.decorator';
+import { deriveEntity } from './audit-entity';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { AuditAction } from '@realfy/shared';
@@ -23,22 +24,6 @@ const METHOD_TO_ACTION: Record<string, AuditAction> = {
   PATCH: AuditAction.UPDATE,
   DELETE: AuditAction.DELETE,
 };
-
-/**
- * Derives entity name from the request URL.
- * e.g. /api/tenants/123 → "Tenant", /api/users → "User"
- */
-function deriveEntity(url: string): string {
-  // Remove /api prefix and query string
-  const path = url.replace(/^\/api\//, '').split('?')[0];
-  const segment = path.split('/')[0];
-
-  if (!segment) return 'Unknown';
-
-  // Convert plural to singular, capitalize
-  const singular = segment.endsWith('s') ? segment.slice(0, -1) : segment;
-  return singular.charAt(0).toUpperCase() + singular.slice(1);
-}
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -64,7 +49,14 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const action = METHOD_TO_ACTION[method];
+    // El servicio ya deja su propia fila, con lo quitado: la genérica sería engañosa.
+    if (this.reflector.get<boolean | undefined>(AUDIT_BY_SERVICE_KEY, context.getHandler())) {
+      return next.handle();
+    }
+
+    const action =
+      this.reflector.get<AuditAction | undefined>(AUDIT_ACTION_KEY, context.getHandler()) ??
+      METHOD_TO_ACTION[method];
     const entity = deriveEntity(request.url);
     const operation = this.reflector.get<string | undefined>(
       AUDIT_OPERATION_KEY,
