@@ -14,24 +14,25 @@ function daysUntil(isoDate: string): number {
 }
 
 function CertExpiryBadge({ notAfter }: { notAfter: string }) {
+  const t = useTranslations('invoices.fiscal.cert');
   const days = daysUntil(notAfter);
   if (days > 60) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-green-50 border border-green-200 text-green-700 text-xs font-medium px-2.5 py-0.5">
-        {days} días
+        {t('daysLeft', { days })}
       </span>
     );
   }
   if (days >= 30) {
     return (
       <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-medium px-2.5 py-0.5">
-        {days} días
+        {t('daysLeft', { days })}
       </span>
     );
   }
   return (
     <span className="inline-flex items-center gap-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-medium px-2.5 py-0.5">
-      {days < 0 ? 'Vencido' : `${days} días`}
+      {days < 0 ? t('expired') : t('daysLeft', { days })}
     </span>
   );
 }
@@ -39,12 +40,16 @@ function CertExpiryBadge({ notAfter }: { notAfter: string }) {
 
 /* ── Validate PEM ── */
 
-function validatePem(pem: string, type: 'cert' | 'key'): string | null {
+function validatePem(
+  pem: string,
+  type: 'cert' | 'key',
+  t: (key: 'certPemInvalid' | 'keyPemInvalid') => string,
+): string | null {
   if (type === 'cert' && !pem.includes('-----BEGIN CERTIFICATE-----')) {
-    return 'Debe incluir -----BEGIN CERTIFICATE-----';
+    return t('certPemInvalid');
   }
   if (type === 'key' && !pem.includes('-----BEGIN') && !pem.includes('PRIVATE KEY')) {
-    return 'Debe ser una clave privada PEM válida';
+    return t('keyPemInvalid');
   }
   return null;
 }
@@ -94,8 +99,8 @@ function UploadForm({ onSuccess }: { onSuccess: () => void }) {
     const finalKey = mode === 'file' ? keyFile : keyPem;
 
     const errs: { cert?: string; key?: string } = {};
-    const certErr = validatePem(finalCert, 'cert');
-    const keyErr = validatePem(finalKey, 'key');
+    const certErr = validatePem(finalCert, 'cert', t);
+    const keyErr = validatePem(finalKey, 'key', t);
     if (certErr) errs.cert = certErr;
     if (keyErr) errs.key = keyErr;
     if (Object.keys(errs).length > 0) { setFieldErrors(errs); return; }
@@ -157,7 +162,7 @@ function UploadForm({ onSuccess }: { onSuccess: () => void }) {
               onChange={(e) => handleFileChange(e, setCertFile)}
               className="block w-full text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-200 file:text-xs file:font-medium file:text-slate-600 file:bg-white hover:file:bg-slate-50 file:cursor-pointer"
             />
-            {certFile && <p className="text-xs text-emerald-600 mt-1">Archivo cargado correctamente</p>}
+            {certFile && <p className="text-xs text-emerald-600 mt-1">{t('fileLoaded')}</p>}
             {fieldErrors.cert && <p className="text-xs text-red-600 mt-1" role="alert">{fieldErrors.cert}</p>}
           </div>
           <div>
@@ -171,7 +176,7 @@ function UploadForm({ onSuccess }: { onSuccess: () => void }) {
               onChange={(e) => handleFileChange(e, setKeyFile)}
               className="block w-full text-sm text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-200 file:text-xs file:font-medium file:text-slate-600 file:bg-white hover:file:bg-slate-50 file:cursor-pointer"
             />
-            {keyFile && <p className="text-xs text-emerald-600 mt-1">Archivo cargado correctamente</p>}
+            {keyFile && <p className="text-xs text-emerald-600 mt-1">{t('fileLoaded')}</p>}
             {fieldErrors.key && <p className="text-xs text-red-600 mt-1" role="alert">{fieldErrors.key}</p>}
           </div>
         </div>

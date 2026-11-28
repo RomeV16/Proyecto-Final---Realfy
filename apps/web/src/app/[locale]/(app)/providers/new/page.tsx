@@ -20,6 +20,7 @@ function parseList(raw: string): string[] {
 export default function ProviderCreatePage() {
   const t = useTranslations('providers');
   const tForm = useTranslations('providers.form');
+  const tCommon = useTranslations('common');
   const router = useRouter();
 
   const [firstName, setFirstName] = useState('');
@@ -41,7 +42,7 @@ export default function ProviderCreatePage() {
     e.preventDefault();
     setError('');
     if (!canSubmit) {
-      setError('Completá nombre, apellido, al menos un rubro y una zona de cobertura.');
+      setError(tForm('requiredFields'));
       return;
     }
     setSubmitting(true);
@@ -96,7 +97,7 @@ export default function ProviderCreatePage() {
             <div>
               <h2 className="h3">{tForm('personalInfo')}</h2>
               <p className="text-sm text-[var(--color-muted)] mt-1">
-                Datos de contacto de la persona o empresa.
+                {tForm('personalInfoHint')}
               </p>
             </div>
 
@@ -141,18 +142,18 @@ export default function ProviderCreatePage() {
             <div>
               <h2 className="h3">{tForm('providerInfo')}</h2>
               <p className="text-sm text-[var(--color-muted)] mt-1">
-                Escribí varios valores separados por comas. Ejemplo: Plomería, Electricidad.
+                {tForm('providerInfoHint')}
               </p>
             </div>
 
             <div className="space-y-2">
               <Input
                 id="rubros"
-                label="Rubros (separá con comas) *"
+                label={`${tForm('rubrosLabel')} *`}
                 value={rubrosRaw}
                 onChange={(e) => setRubrosRaw(e.target.value)}
                 placeholder={tForm('rubrosPlaceholder')}
-                hint="Al menos un rubro. Separá cada uno con una coma."
+                hint={tForm('rubrosHint')}
               />
               {rubros.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -171,11 +172,11 @@ export default function ProviderCreatePage() {
             <div className="space-y-2">
               <Input
                 id="coverageZones"
-                label="Zonas de cobertura (separá con comas) *"
+                label={`${tForm('coverageZonesLabel')} *`}
                 value={zonesRaw}
                 onChange={(e) => setZonesRaw(e.target.value)}
                 placeholder={tForm('coverageZonesPlaceholder')}
-                hint="Al menos una zona. Separá cada una con una coma."
+                hint={tForm('coverageZonesHint')}
               />
               {zones.length > 0 && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -220,7 +221,7 @@ export default function ProviderCreatePage() {
             </Button>
             <Link href={'/providers'}>
               <Button type="button" variant="secondary">
-                Cancelar
+                {tCommon('cancel')}
               </Button>
             </Link>
           </div>

@@ -108,12 +108,7 @@ interface EmailTemplate {
 
 /* ──────────── Helpers ──────────── */
 
-function buildWhatsAppLink(
-  phone: string,
-  leadName: string,
-  propertyAddress?: string,
-): string {
-  const message = `Hola ${leadName}${propertyAddress ? `, te contacto por la propiedad en ${propertyAddress}` : ''}`;
+function buildWhatsAppLink(phone: string, message: string): string {
   const cleanPhone = phone.replace(/\D/g, '');
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
@@ -496,7 +491,7 @@ export default function LeadDetailPage() {
             {t('scheduleVisit')}
           </Button>
           {phone && (
-            <Button variant="secondary" size="sm" onClick={() => window.open(buildWhatsAppLink(phone, fullName), '_blank')}>
+            <Button variant="secondary" size="sm" onClick={() => window.open(buildWhatsAppLink(phone, t('whatsappGreeting', { name: fullName })), '_blank')}>
               <Icon name="phone" className="h-4 w-4" strokeWidth={1.75} />
               {t('whatsapp')}
             </Button>
@@ -669,7 +664,7 @@ export default function LeadDetailPage() {
               onChange={(e) => setInteractionNotes(e.target.value)}
               rows={4}
               className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 resize-none"
-              placeholder="Detalles de la interacción..."
+              placeholder={t('notesPlaceholder')}
             />
           </div>
         </DialogBody>
@@ -714,7 +709,7 @@ export default function LeadDetailPage() {
               onChange={(e) => setVisitNotes(e.target.value)}
               rows={3}
               className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 resize-none"
-              placeholder="Notas sobre la visita..."
+              placeholder={t('visits.notesPlaceholder')}
             />
           </div>
         </DialogBody>
@@ -765,7 +760,7 @@ export default function LeadDetailPage() {
                 onChange={(e) => setVisitOutcome(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
               >
-                <option value="">— Seleccionar —</option>
+                <option value="">{t('visits.outcomePlaceholder')}</option>
                 {Object.values(VisitOutcome).map((o) => (
                   <option key={o} value={o}>
                     {t(`visits.outcomes.${o}`)}
@@ -828,13 +823,13 @@ export default function LeadDetailPage() {
             <div className="bg-slate-50 rounded-lg border border-slate-200 p-4 space-y-3">
               <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t('previewEmail')}</p>
               <div>
-                <p className="text-xs text-slate-500 mb-1">Asunto:</p>
+                <p className="text-xs text-slate-500 mb-1">{t('emailSubject')}</p>
                 <p className="text-sm font-medium text-slate-900 bg-white rounded-md border border-slate-200 px-3 py-2">
                   {previewSubjectEmail}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-slate-500 mb-1">Cuerpo:</p>
+                <p className="text-xs text-slate-500 mb-1">{t('emailBody')}</p>
                 <div
                   className="text-sm text-slate-900 bg-white rounded-md border border-slate-200 px-3 py-2 max-h-48 overflow-y-auto"
                   dangerouslySetInnerHTML={{ __html: previewBodyEmail }}

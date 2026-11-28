@@ -320,7 +320,7 @@ function StageRow({
             onClick={() => { setEditStaleDays(stage.staleDays?.toString() ?? ''); setEditingStaleDays(true); }}
             className="text-[var(--color-muted)] hover:text-brand-600 transition-colors cursor-text"
           >
-            {stage.staleDays != null ? `${stage.staleDays} días` : t('staleDaysPlaceholder')}
+            {stage.staleDays != null ? t('staleDaysValue', { days: stage.staleDays }) : t('staleDaysPlaceholder')}
           </button>
         )}
       </td>
@@ -487,7 +487,7 @@ function StageCard({
             onClick={() => { setEditStaleDays(stage.staleDays?.toString() ?? ''); setEditingStaleDays(true); }}
             className="text-xs text-[var(--color-muted)] hover:text-brand-600 transition-colors cursor-text"
           >
-            {stage.staleDays != null ? `${stage.staleDays} días` : t('staleDaysPlaceholder')}
+            {stage.staleDays != null ? t('staleDaysValue', { days: stage.staleDays }) : t('staleDaysPlaceholder')}
           </button>
         )}
       </div>

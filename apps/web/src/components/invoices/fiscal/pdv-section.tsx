@@ -37,6 +37,7 @@ function AddPdvForm({
   onBusyChange,
 }: Omit<AddPdvModalProps, 'open'> & { onBusyChange: (busy: boolean) => void }) {
   const t = useTranslations('invoices.fiscal.pdv');
+  const tCommon = useTranslations('common');
   const [number, setNumber] = useState('');
   const [nombre, setNombre] = useState('');
   const [tipo, setTipo] = useState('');
@@ -71,7 +72,7 @@ function AddPdvForm({
     <form onSubmit={handleSubmit}>
       <DialogHeader>
         <h2 className="text-base font-semibold text-slate-900">{t('addTitle')}</h2>
-        <button type="button" onClick={onClose} aria-label="Cerrar" className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
+        <button type="button" onClick={onClose} aria-label={tCommon('close')} className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors">
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
           </svg>

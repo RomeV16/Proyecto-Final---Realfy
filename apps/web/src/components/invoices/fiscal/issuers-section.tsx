@@ -9,17 +9,18 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 
 /* ── Delegation badge ── */
 
-const DELEGATION_BADGE: Record<string, { label: string; cls: string }> = {
-  Pending: { label: 'Pendiente', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
-  Active:  { label: 'Activa',    cls: 'bg-green-50 text-green-700 border-green-200' },
-  Revoked: { label: 'Revocada',  cls: 'bg-red-50 text-red-700 border-red-200' },
+const DELEGATION_BADGE: Record<string, string> = {
+  Pending: 'bg-amber-50 text-amber-700 border-amber-200',
+  Active: 'bg-green-50 text-green-700 border-green-200',
+  Revoked: 'bg-red-50 text-red-700 border-red-200',
 };
 
 function DelegationBadge({ status }: { status: string }) {
-  const cfg = DELEGATION_BADGE[status] ?? DELEGATION_BADGE['Pending'];
+  const t = useTranslations('invoices.fiscal.issuers.delegation');
+  const known = status in DELEGATION_BADGE ? status : 'Pending';
   return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium ${cfg.cls}`}>
-      {cfg.label}
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-xs font-medium ${DELEGATION_BADGE[known]}`}>
+      {t(known)}
     </span>
   );
 }
@@ -64,6 +65,7 @@ function AddIssuerForm({
   onBusyChange,
 }: Omit<AddIssuerModalProps, 'open'> & { onBusyChange: (busy: boolean) => void }) {
   const t = useTranslations('invoices.fiscal.issuers');
+  const tCommon = useTranslations('common');
   const tFc = useTranslations('persons.fiscalConditions');
 
   const [cuit, setCuit] = useState('');
@@ -122,7 +124,7 @@ function AddIssuerForm({
         <button
           type="button"
           onClick={onClose}
-          aria-label="Cerrar"
+          aria-label={tCommon('close')}
           className="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
         >
           <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
@@ -329,7 +331,7 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
                       {issuer.cuit}
                       {issuer.isSelf && (
                         <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-violet-50 text-violet-700 border border-violet-200">
-                          Mi inmobiliaria
+                          {t('self')}
                         </span>
                       )}
                     </td>

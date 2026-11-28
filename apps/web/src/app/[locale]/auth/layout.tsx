@@ -1,12 +1,20 @@
 import type { Metadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 
-export const metadata: Metadata = { title: 'Acceso · Realfy' };
-
-export default function AuthLayout({
-  children,
-}: {
+type Props = {
   children: React.ReactNode;
-}) {
+  params: Promise<{ locale: string }>;
+};
+
+export async function generateMetadata({ params }: Pick<Props, 'params'>): Promise<Metadata> {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'auth.layout' });
+  return { title: `${t('title')} · Realfy` };
+}
+
+export default async function AuthLayout({ children, params }: Props) {
+  const { locale } = await params;
+  const t = await getTranslations({ locale, namespace: 'auth.layout' });
   return (
     <div className="min-h-screen grid lg:grid-cols-[1fr_1.1fr] bg-[var(--color-bg)]">
       {/* Left — form column on warm paper */}
@@ -21,7 +29,7 @@ export default function AuthLayout({
         <div className="w-full max-w-sm mx-auto page-enter">{children}</div>
 
         <p className="absolute bottom-8 left-6 sm:left-12 lg:left-20 text-xs text-[var(--color-muted)]">
-          © Realfy · Administración inmobiliaria
+          © Realfy · {t('footer')}
         </p>
       </main>
 
@@ -38,11 +46,10 @@ export default function AuthLayout({
 
         <div className="absolute inset-x-0 bottom-0 p-14 xl:p-20">
           <p className="font-display italic text-white text-3xl xl:text-[2.4rem] leading-[1.15] max-w-lg [text-wrap:balance]">
-            La administración de alquileres de tu inmobiliaria.
+            {t('tagline')}
           </p>
           <p className="mt-5 text-sm text-white/80 max-w-sm leading-relaxed">
-            Contratos con ajuste por índice, liquidaciones del mes, cobranza y
-            rendiciones a los locadores.
+            {t('description')}
           </p>
         </div>
       </div>

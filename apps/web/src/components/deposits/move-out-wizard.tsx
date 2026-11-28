@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { MoveOutItem } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { parseRate } from '@/lib/cash';
@@ -13,6 +13,7 @@ import {
   type MoveOutSettlementData,
 } from '@/lib/deposits';
 import { downloadFile } from '@/lib/download';
+import { formatNumber } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -42,6 +43,7 @@ type Step = 'loading' | 'date' | 'items' | 'done';
 export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
   const t = useTranslations('deposits.moveOut');
   const tCommon = useTranslations('common');
+  const locale = useLocale();
   const confirm = useConfirm();
   const [step, setStep] = useState<Step>('loading');
   const [date, setDate] = useState(today());
@@ -142,8 +144,8 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
     const ok = await confirm({
       title: t('confirm.title'),
       body: t('confirm.body', {
-        refund: Number(totals.refundToTenant).toLocaleString('es-AR', { minimumFractionDigits: 2 }),
-        owed: Number(totals.owedByTenant).toLocaleString('es-AR', { minimumFractionDigits: 2 }),
+        refund: formatNumber(totals.refundToTenant, { decimals: 2, locale }),
+        owed: formatNumber(totals.owedByTenant, { decimals: 2, locale }),
         currency,
       }),
       confirmLabel: t('confirm.action'),

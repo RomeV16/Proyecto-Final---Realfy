@@ -78,6 +78,12 @@
    "success": "Done, your password was updated. You can now sign in with the new one.",
    "loginLink": "Sign in",
    "error": "The password could not be changed. Try again."
+  },
+  "layout": {
+   "title": "Sign in",
+   "footer": "Property management",
+   "tagline": "Your agency's rental management.",
+   "description": "Contracts with index adjustments, monthly settlements, collections, and remittances to lessors."
   }
  },
  "nav": {
@@ -147,6 +153,15 @@
    "back": "Go back",
    "breadcrumb": "Breadcrumb",
    "userMenu": "Account menu"
+  },
+  "segments": {
+   "profile": "My profile",
+   "indices": "Indexes",
+   "imports": "Imports",
+   "defaults": "Defaults",
+   "pending": "Pending",
+   "creditNote": "Credit note",
+   "new": "New"
   }
  },
  "dataTable": {
@@ -377,7 +392,9 @@
    "ARS": "$ (Argentine peso)",
    "USD": "US$ (Dollar)",
    "EUR": "€ (Euro)"
-  }
+  },
+  "viewDetail": "View details",
+  "loadingPage": "Loading page"
  },
  "dashboard": {
   "welcome": "Welcome, {name}",
@@ -1503,7 +1520,8 @@
     "ICL": "ICL — Rental contract index",
     "CVS": "CVS — Wage variation coefficient",
     "CER": "CER — Reference stabilization coefficient",
-    "UVA": "UVA — Purchasing power unit"
+    "UVA": "UVA — Purchasing power unit",
+    "TasaActivaBNA": "Banco Nación lending rate"
    },
    "empty": "No index data loaded",
    "pagination": {
@@ -2142,9 +2160,12 @@
    "MessageFailed": "Message failed",
    "ContactOptedOut": "A person opted out of messages",
    "InboundMessageReceived": "WhatsApp message received",
-   "TicketCreated": "New ticket",
+   "StaleLeadAlert": "Stalled lead",
+   "TicketCreated": "Ticket created",
    "TicketStatusChanged": "Ticket status changed",
-   "TicketCommentAdded": "New comment on a ticket"
+   "TicketCommentAdded": "New comment on a ticket",
+   "InboxSlaBreached": "Inquiry not answered in time",
+   "InboxAssigned": "Inquiry assigned"
   },
   "list": {
    "title": "Filter notifications",
@@ -2263,7 +2284,8 @@
   },
   "emptyState": {
    "subtitle": "Add stages to organize how your leads move through this pipeline."
-  }
+  },
+  "staleDaysValue": "{days, plural, one {# day} other {# days}}"
  },
  "leads": {
   "title": "Leads",
@@ -2490,7 +2512,9 @@
     "NoInteresado": "Not interested",
     "Pendiente": "Pending",
     "Oferta": "Offer"
-   }
+   },
+   "notesPlaceholder": "Notes about the visit…",
+   "outcomePlaceholder": "— Select —"
   },
   "whatsapp": "Send WhatsApp",
   "empty": "No interactions logged",
@@ -2529,7 +2553,11 @@
   "emailNotConfigured": "The email service is not configured",
   "sendEmailError": "Could not send the email",
   "templateRequired": "Select a template",
-  "variablesPreview": "Template variables"
+  "variablesPreview": "Template variables",
+  "whatsappGreeting": "Hello {name}",
+  "notesPlaceholder": "Details of the interaction…",
+  "emailSubject": "Subject:",
+  "emailBody": "Body:"
  },
  "emailTemplates": {
   "title": "Email templates",
@@ -3016,7 +3044,21 @@
     "cbteTipoPlaceholder": "Select the type",
     "concepto": "Concept",
     "cbteFch": "Fiscal document date",
-    "next": "Next"
+    "next": "Next",
+    "tipos": {
+     "ReciboA": "Receipt A",
+     "ReciboB": "Receipt B",
+     "ReciboC": "Receipt C",
+     "FacturaM": "Invoice M"
+    },
+    "tipoFallback": "Type {id}",
+    "conceptos": {
+     "products": "Products",
+     "services": "Services",
+     "productsAndServices": "Products and services"
+    },
+    "self": "My agency",
+    "delegation": "Delegation: {status}"
    },
    "step2": {
     "title": "Recipient",
@@ -3034,7 +3076,23 @@
     "padronLookup": "Look up details in the ARCA taxpayer registry",
     "padronError": "Could not get information from the ARCA taxpayer registry",
     "back": "Back",
-    "next": "Next"
+    "next": "Next",
+    "docTipos": {
+     "CUIT": "CUIT",
+     "DNI": "DNI",
+     "ConsumidorFinal": "Final consumer"
+    },
+    "condicionIvaOpciones": {
+     "1": "Registered VAT taxpayer",
+     "4": "VAT exempt",
+     "5": "Final consumer",
+     "6": "Monotributo taxpayer",
+     "7": "Uncategorized subject",
+     "9": "VAT-free – Law No. 19,640",
+     "10": "Registered VAT taxpayer – collection agent",
+     "13": "Occasional small taxpayer",
+     "16": "Occasional registered VAT taxpayer"
+    }
    },
    "step3": {
     "title": "Items and amounts",
@@ -3060,7 +3118,9 @@
     "monCotiz": "Exchange rate",
     "amountMismatch": "Warning: the total doesn't match the sum of net + VAT + other amounts. Check the manual values.",
     "back": "Back",
-    "next": "Next"
+    "next": "Next",
+    "alicuotaNoGravado": "Non-taxable (0%)",
+    "alicuotaExento": "Exempt (0%)"
    },
    "step4": {
     "title": "Advanced",
@@ -3140,7 +3200,12 @@
     "expiryWarningHint": "Renew it before it expires to avoid invoicing downtime",
     "renewBtn": "Renew certificate",
     "emptyTourHint": "You haven't uploaded your certificate yet. Start the interactive tour →",
-    "emptyTourBtn": "Start tour"
+    "emptyTourBtn": "Start tour",
+    "fileLoaded": "File loaded",
+    "daysLeft": "{days, plural, one {# day} other {# days}}",
+    "expired": "Expired",
+    "certPemInvalid": "Must include -----BEGIN CERTIFICATE-----",
+    "keyPemInvalid": "Must be a valid PEM private key"
    },
    "issuers": {
     "sectionTitle": "Represented issuers",
@@ -3170,7 +3235,13 @@
      "verify": "Verify delegation",
      "syncPdv": "Sync POS",
      "deactivate": "Deactivate"
-    }
+    },
+    "delegation": {
+     "Pending": "Pending",
+     "Active": "Active",
+     "Revoked": "Revoked"
+    },
+    "self": "My agency"
    },
    "pdv": {
     "sectionTitle": "Points of sale",
@@ -3599,7 +3670,8 @@
    "deleted": "Schedule deleted",
    "recipientsRequired": "Enter at least one recipient",
    "saveFailed": "Could not save the schedule",
-   "deleteFailed": "Could not delete the schedule"
+   "deleteFailed": "Could not delete the schedule",
+   "recipientsPlaceholder": "collections@agency.com, management@agency.com"
   },
   "forbidden": "You do not have access to reports",
   "forbiddenHint": "Ask an administrator for the Manager or Settlements role to generate reports.",
@@ -4091,7 +4163,14 @@
    "updating": "Saving…",
    "error": "Could not save the provider. Try again.",
    "created": "Provider created",
-   "updated": "Changes saved"
+   "updated": "Changes saved",
+   "requiredFields": "Fill in the first name, last name, at least one trade, and one coverage zone.",
+   "personalInfoHint": "Contact details of the person or company.",
+   "providerInfoHint": "Enter several values separated by commas. Example: Plumbing, Electrical.",
+   "rubrosLabel": "Trades (separate with commas)",
+   "rubrosHint": "At least one trade. Separate each with a comma.",
+   "coverageZonesLabel": "Coverage zones (separate with commas)",
+   "coverageZonesHint": "At least one zone. Separate each with a comma."
   },
   "card": {
    "rubros": "Trades",
@@ -4116,7 +4195,9 @@
    "updatedAt": "Last modified",
    "deleteConfirm": "Delete this provider? This cannot be undone.",
    "deleted": "Provider deleted",
-   "deleteError": "Could not delete the provider"
+   "deleteError": "Could not delete the provider",
+   "noRubros": "No trades added.",
+   "noCoverageZones": "No coverage zones added."
   },
   "empty": {
    "title": "No providers yet",
@@ -6119,7 +6200,9 @@
    "Bonificacion": "Bonus",
    "CambioRegla": "Rules change",
    "CambioReparto": "Split change",
-   "CambioCargo": "Charge change"
+   "CambioCargo": "Charge change",
+   "Prorroga": "Extension",
+   "Renovacion": "Renewal"
   },
   "since": "since {date}",
   "range": "from {from} to {to}",
@@ -9129,5 +9212,13 @@
    "saved": "Automatic bill retrieval saved",
    "saveError": "Could not save the automatic bill retrieval settings"
   }
+ },
+ "meta": {
+  "description": "Rental management for agencies: contracts, settlements, collections, and remittances."
+ },
+ "errorBoundary": {
+  "title": "We couldn't show this screen",
+  "hint": "Try again. If it keeps happening, reload the page.",
+  "retry": "Retry"
  }
 }

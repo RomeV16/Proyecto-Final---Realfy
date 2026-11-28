@@ -1,14 +1,13 @@
 'use client';
 
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { DashboardSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { useNavCollapse } from '@/components/layout/nav-collapse';
 import { stripLocale } from '@/components/layout/nav-progress';
 import { useVisibleNavSections } from '@/components/layout/nav-items';
-import { SEGMENT_LABELS } from '@/components/layout/segment-labels';
 import {
   RAIL_ASIDE_CLASS,
   RAIL_NAV_CLASS,
@@ -68,7 +67,6 @@ export function LoginToPanel() {
   const t = useTranslations('nav') as unknown as (key: string) => string;
   const sections = useVisibleNavSections(data.role);
   const { isCollapsed } = useNavCollapse();
-  const locale = useLocale();
   const arrived = isPanelPath(usePathname());
   const [held, setHeld] = useState(false);
 
@@ -96,8 +94,7 @@ export function LoginToPanel() {
   const initials =
     `${firstName[0] || ''}${lastName[0] || ''}`.toUpperCase();
   const fullName = [firstName, lastName].filter(Boolean).join(' ');
-  const dashboardLabel =
-    (SEGMENT_LABELS[locale] ?? SEGMENT_LABELS['es'])[ACTIVE_KEY] ?? 'Panel';
+  const dashboardLabel = t(ACTIVE_KEY);
 
   /**
    * Entrance props for one piece of the assembly. Under reduced motion every

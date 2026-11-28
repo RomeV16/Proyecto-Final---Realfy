@@ -171,7 +171,7 @@ export default function ProviderDetailPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-[var(--color-muted)]">Sin rubros cargados.</p>
+            <p className="text-sm text-[var(--color-muted)]">{tDetail('noRubros')}</p>
           )}
         </div>
 
@@ -190,7 +190,7 @@ export default function ProviderDetailPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-[var(--color-muted)]">Sin zonas de cobertura cargadas.</p>
+            <p className="text-sm text-[var(--color-muted)]">{tDetail('noCoverageZones')}</p>
           )}
         </div>
 

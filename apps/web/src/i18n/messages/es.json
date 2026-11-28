@@ -78,6 +78,12 @@
    "success": "Listo, tu contraseña se actualizó. Ya podés iniciar sesión con la nueva.",
    "loginLink": "Iniciar sesión",
    "error": "No se pudo cambiar la contraseña. Intentá nuevamente."
+  },
+  "layout": {
+   "title": "Acceso",
+   "footer": "Administración inmobiliaria",
+   "tagline": "La administración de alquileres de tu inmobiliaria.",
+   "description": "Contratos con ajuste por índice, liquidaciones del mes, cobranza y rendiciones a los locadores."
   }
  },
  "nav": {
@@ -147,6 +153,15 @@
    "back": "Volver",
    "breadcrumb": "Ruta de navegación",
    "userMenu": "Menú de la cuenta"
+  },
+  "segments": {
+   "profile": "Mi perfil",
+   "indices": "Índices",
+   "imports": "Importaciones",
+   "defaults": "Valores por defecto",
+   "pending": "Pendientes",
+   "creditNote": "Nota de crédito",
+   "new": "Nuevo"
   }
  },
  "dataTable": {
@@ -377,7 +392,9 @@
    "ARS": "$ (Peso argentino)",
    "USD": "US$ (Dólar)",
    "EUR": "€ (Euro)"
-  }
+  },
+  "viewDetail": "Ver detalle",
+  "loadingPage": "Cargando página"
  },
  "dashboard": {
   "welcome": "Bienvenido, {name}",
@@ -1503,7 +1520,8 @@
     "ICL": "ICL — Contratos de Locación",
     "CVS": "CVS — Coef. Variación Salarial",
     "CER": "CER — Coef. Estabilización Referencia",
-    "UVA": "UVA — Unidad de Valor Adquisitivo"
+    "UVA": "UVA — Unidad de Valor Adquisitivo",
+    "TasaActivaBNA": "Tasa activa del Banco Nación"
    },
    "empty": "No hay datos de índices cargados",
    "pagination": {
@@ -2142,9 +2160,12 @@
    "MessageFailed": "Mensaje fallido",
    "ContactOptedOut": "Una persona pidió la baja de los mensajes",
    "InboundMessageReceived": "Mensaje de WhatsApp recibido",
-   "TicketCreated": "Ticket nuevo",
+   "StaleLeadAlert": "Interesado estancado",
+   "TicketCreated": "Ticket creado",
    "TicketStatusChanged": "Cambio de estado de un ticket",
-   "TicketCommentAdded": "Comentario nuevo en un ticket"
+   "TicketCommentAdded": "Comentario nuevo en un ticket",
+   "InboxSlaBreached": "Consulta sin respuesta a tiempo",
+   "InboxAssigned": "Consulta asignada"
   },
   "list": {
    "title": "Filtrar notificaciones",
@@ -2263,7 +2284,8 @@
   },
   "emptyState": {
    "subtitle": "Agregá etapas para organizar el avance de tus interesados en este embudo."
-  }
+  },
+  "staleDaysValue": "{days, plural, one {# día} other {# días}}"
  },
  "leads": {
   "title": "Interesados",
@@ -2490,7 +2512,9 @@
     "NoInteresado": "No interesado",
     "Pendiente": "Pendiente",
     "Oferta": "Oferta"
-   }
+   },
+   "notesPlaceholder": "Notas sobre la visita…",
+   "outcomePlaceholder": "— Seleccionar —"
   },
   "whatsapp": "Enviar WhatsApp",
   "empty": "No hay interacciones registradas",
@@ -2529,7 +2553,11 @@
   "emailNotConfigured": "El envío de correos no está configurado",
   "sendEmailError": "No se pudo enviar el correo",
   "templateRequired": "Seleccioná una plantilla",
-  "variablesPreview": "Variables del template"
+  "variablesPreview": "Variables del template",
+  "whatsappGreeting": "Hola {name}",
+  "notesPlaceholder": "Detalles de la interacción…",
+  "emailSubject": "Asunto:",
+  "emailBody": "Cuerpo:"
  },
  "emailTemplates": {
   "title": "Plantillas de correo",
@@ -3016,7 +3044,21 @@
     "cbteTipoPlaceholder": "Seleccioná el tipo",
     "concepto": "Concepto",
     "cbteFch": "Fecha del comprobante",
-    "next": "Siguiente"
+    "next": "Siguiente",
+    "tipos": {
+     "ReciboA": "Recibo A",
+     "ReciboB": "Recibo B",
+     "ReciboC": "Recibo C",
+     "FacturaM": "Factura M"
+    },
+    "tipoFallback": "Tipo {id}",
+    "conceptos": {
+     "products": "Productos",
+     "services": "Servicios",
+     "productsAndServices": "Productos y servicios"
+    },
+    "self": "Mi inmobiliaria",
+    "delegation": "Delegación: {status}"
    },
    "step2": {
     "title": "Receptor",
@@ -3034,7 +3076,23 @@
     "padronLookup": "Consultar datos en el padrón de ARCA",
     "padronError": "No se pudo obtener información del padrón de ARCA",
     "back": "Atrás",
-    "next": "Siguiente"
+    "next": "Siguiente",
+    "docTipos": {
+     "CUIT": "CUIT",
+     "DNI": "DNI",
+     "ConsumidorFinal": "Consumidor final"
+    },
+    "condicionIvaOpciones": {
+     "1": "Responsable Inscripto",
+     "4": "IVA exento",
+     "5": "Consumidor final",
+     "6": "Monotributista",
+     "7": "Sujeto no categorizado",
+     "9": "IVA liberado – Ley N.º 19.640",
+     "10": "Responsable Inscripto – agente de percepción",
+     "13": "Pequeño contribuyente eventual",
+     "16": "Responsable Inscripto eventual"
+    }
    },
    "step3": {
     "title": "Ítems y montos",
@@ -3060,7 +3118,9 @@
     "monCotiz": "Cotización",
     "amountMismatch": "Advertencia: el total no coincide con la suma de neto + IVA + conceptos. Revisá los valores manuales.",
     "back": "Atrás",
-    "next": "Siguiente"
+    "next": "Siguiente",
+    "alicuotaNoGravado": "No gravado (0%)",
+    "alicuotaExento": "Exento (0%)"
    },
    "step4": {
     "title": "Avanzado",
@@ -3140,7 +3200,12 @@
     "expiryWarningHint": "Renovalo antes de que venza para no interrumpir la facturación",
     "renewBtn": "Renovar certificado",
     "emptyTourHint": "Aún no subiste tu certificado. Empecemos con el tutorial interactivo →",
-    "emptyTourBtn": "Iniciar tutorial"
+    "emptyTourBtn": "Iniciar tutorial",
+    "fileLoaded": "Archivo cargado",
+    "daysLeft": "{days, plural, one {# día} other {# días}}",
+    "expired": "Vencido",
+    "certPemInvalid": "Debe incluir -----BEGIN CERTIFICATE-----",
+    "keyPemInvalid": "Debe ser una clave privada PEM válida"
    },
    "issuers": {
     "sectionTitle": "Emisores representados",
@@ -3170,7 +3235,13 @@
      "verify": "Verificar delegación",
      "syncPdv": "Sincronizar PdV",
      "deactivate": "Desactivar"
-    }
+    },
+    "delegation": {
+     "Pending": "Pendiente",
+     "Active": "Activa",
+     "Revoked": "Revocada"
+    },
+    "self": "Mi inmobiliaria"
    },
    "pdv": {
     "sectionTitle": "Puntos de venta",
@@ -3599,7 +3670,8 @@
    "deleted": "Programación eliminada",
    "recipientsRequired": "Ingresá al menos un destinatario",
    "saveFailed": "No se pudo guardar la programación",
-   "deleteFailed": "No se pudo eliminar la programación"
+   "deleteFailed": "No se pudo eliminar la programación",
+   "recipientsPlaceholder": "cobranzas@inmobiliaria.com, gerencia@inmobiliaria.com"
   },
   "forbidden": "No tenés acceso a los reportes",
   "forbiddenHint": "Pedí a un administrador el rol de Gerencia o Liquidaciones para generar reportes.",
@@ -4091,7 +4163,14 @@
    "updating": "Guardando…",
    "error": "No se pudo guardar el proveedor. Intentá nuevamente.",
    "created": "Proveedor creado",
-   "updated": "Cambios guardados"
+   "updated": "Cambios guardados",
+   "requiredFields": "Completá el nombre, el apellido, al menos un rubro y una zona de cobertura.",
+   "personalInfoHint": "Datos de contacto de la persona o empresa.",
+   "providerInfoHint": "Escribí varios valores separados por comas. Ejemplo: Plomería, Electricidad.",
+   "rubrosLabel": "Rubros (separá con comas)",
+   "rubrosHint": "Al menos un rubro. Separá cada uno con una coma.",
+   "coverageZonesLabel": "Zonas de cobertura (separá con comas)",
+   "coverageZonesHint": "Al menos una zona. Separá cada una con una coma."
   },
   "card": {
    "rubros": "Rubros",
@@ -4116,7 +4195,9 @@
    "updatedAt": "Última modificación",
    "deleteConfirm": "¿Eliminar este proveedor? No se puede deshacer.",
    "deleted": "Proveedor eliminado",
-   "deleteError": "No se pudo eliminar el proveedor"
+   "deleteError": "No se pudo eliminar el proveedor",
+   "noRubros": "Sin rubros cargados.",
+   "noCoverageZones": "Sin zonas de cobertura cargadas."
   },
   "empty": {
    "title": "Todavía no hay proveedores",
@@ -6119,7 +6200,9 @@
    "Bonificacion": "Bonificación",
    "CambioRegla": "Cambio de reglas",
    "CambioReparto": "Cambio de reparto",
-   "CambioCargo": "Cambio de cargo"
+   "CambioCargo": "Cambio de cargo",
+   "Prorroga": "Prórroga",
+   "Renovacion": "Renovación"
   },
   "since": "desde el {date}",
   "range": "del {from} al {to}",
@@ -9129,5 +9212,13 @@
    "saved": "Obtención automática de boletas guardada",
    "saveError": "No se pudo guardar la obtención automática de boletas"
   }
+ },
+ "meta": {
+  "description": "Administración de alquileres para inmobiliarias: contratos, liquidaciones, cobranza y rendiciones."
+ },
+ "errorBoundary": {
+  "title": "No pudimos mostrar esta pantalla",
+  "hint": "Probá de nuevo. Si sigue pasando, recargá la página.",
+  "retry": "Reintentar"
  }
 }
