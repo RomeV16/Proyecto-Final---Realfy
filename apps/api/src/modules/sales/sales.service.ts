@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import {
   CreateSalesOperationSchema,
@@ -97,6 +98,7 @@ export class SalesService {
       });
       if (open > 0) throw conflict('SALES_OPERATION_EXISTS', 'The property already has an open sales operation');
       await this.assertPeople(tx, input.parties.map((p) => p.personId));
+      await assertPropertyActive(tx, input.propertyId);
       await this.assertUser(tx, input.agentUserId);
       const op = await tx.salesOperation.create({
         data: {
@@ -321,6 +323,7 @@ export class SalesService {
     if (!unique.length) return;
     const found = await tx.person.count({ where: { id: { in: unique } } });
     if (found !== unique.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+    await assertPersonsActive(tx, unique);
   }
 
   private async assertUser(tx: Db, userId?: string | null) {

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { assertPersonsActive } from '../../common/errors/assert-active';
 import {
   ContractStatus,
   CreateContractLessorSchema,
@@ -73,6 +74,7 @@ export class ContractLessorsService {
         propertyId: contract.propertyId,
         at: validFrom,
       });
+      await assertPersonsActive(tx, [validated.personId, validated.payeePersonId]);
       await tx.contractLessor.create({
         data: {
           tenantId,
@@ -125,6 +127,10 @@ export class ContractLessorsService {
         propertyId: contract.propertyId,
         at: validFrom,
       });
+      // Solo se revisa al cobrador que se cambia: el resto ya estaba en el contrato.
+      if (validated.payeePersonId && validated.payeePersonId !== current.payeePersonId) {
+        await assertPersonsActive(tx, [validated.payeePersonId]);
+      }
       await tx.contractLessor.update({
         where: { id: lessorId },
         data: {
@@ -193,6 +199,7 @@ export class ContractLessorsService {
         if (row.id) {
           await tx.contractLessor.update({ where: { id: row.id }, data: fields });
         } else {
+          await assertPersonsActive(tx, [row.personId, row.payeePersonId]);
           await tx.contractLessor.create({ data: { tenantId, contractId, ...fields } });
         }
         await ensureRole(tx, row.personId, PersonRole.Propietario);

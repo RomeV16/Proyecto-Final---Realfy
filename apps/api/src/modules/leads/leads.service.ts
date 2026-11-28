@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -130,6 +131,9 @@ export class LeadsService {
       personId = await this._findOrCreatePerson(tenantId, validated);
     }
 
+    await assertPersonsActive(this.prisma.client, [personId]);
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
+
     // Resolve pipeline and default stage
     const pipeline = await this.prisma.client.pipeline.findFirst({
       where: { id: validated.pipelineId },
@@ -213,6 +217,10 @@ export class LeadsService {
         error: 'LEAD_NOT_FOUND',
         message: 'Lead not found',
       });
+    }
+
+    if (validated.propertyId && validated.propertyId !== existing.propertyId) {
+      await assertPropertyActive(this.prisma.client, validated.propertyId);
     }
 
     const lead = await this.prisma.client.lead.update({

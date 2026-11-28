@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { assertPropertyActive } from '../../common/errors/assert-active';
 import {
   AgencyExpenseSchema,
   BulkPendingChargesSchema,
@@ -119,6 +120,7 @@ export class ChargesService {
    */
   async create(data: unknown): Promise<{ items: any[] }> {
     const input = parseOrThrow(CreatePendingChargeSchema, data, 'Invalid charge data');
+    await this.assertScopeActive(input);
     const items = await this.prisma.client.$transaction((tx: Db) => this.createIn(tx, input));
     return { items };
   }
@@ -512,6 +514,19 @@ export class ChargesService {
       });
       return row;
     });
+  }
+
+  /** Un cargo nuevo no puede apuntar a una propiedad dada de baja (ni a la de su contrato). */
+  private async assertScopeActive(input: CreatePendingChargeInput) {
+    let propertyId = input.propertyId;
+    if (input.contractId) {
+      const contract = await this.prisma.client.contract.findFirst({
+        where: { id: input.contractId },
+        select: { propertyId: true },
+      });
+      propertyId = contract?.propertyId ?? propertyId;
+    }
+    await assertPropertyActive(this.prisma.client, propertyId);
   }
 
   /** Propiedad y contrato del cargo; el contrato manda sobre la propiedad y los dos tienen que coincidir. */

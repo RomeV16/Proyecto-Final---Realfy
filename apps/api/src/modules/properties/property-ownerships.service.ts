@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { CreatePropertyOwnershipSchema, PersonRole } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -44,6 +45,8 @@ export class PropertyOwnershipsService {
     if (!person) {
       throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
     }
+    await assertPropertyActive(this.prisma.client, propertyId);
+    await assertPersonsActive(this.prisma.client, [validated.personId]);
 
     const created = await this.prisma.client.$transaction(async (tx: any) => {
       const ownership = await tx.propertyOwnership.create({

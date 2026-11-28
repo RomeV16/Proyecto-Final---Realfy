@@ -182,6 +182,9 @@
   "copyReference": "Copy reference",
   "copied": "Copied",
   "codes": {
+   "PERSON_INACTIVE": "This person has been deleted and cannot be used in contracts, sales, leads or ownerships.",
+   "PROPERTY_INACTIVE": "This property has been deleted and cannot be used in contracts, sales, tickets, leads or charges.",
+   "FOREIGN_KEY_CONFLICT": "The operation could not be completed: the record is linked to other data or points to one that no longer exists.",
    "ADJUSTMENT_PENDING": "A rent adjustment in force this month has not been applied yet: apply it from Monthly adjustments (or wait for the index) before approving the liquidación.",
    "DOCUMENT_NOT_REVIEWABLE": "This document is no longer pending review: someone resolved it first. Refresh the page.",
    "SERVICE_REQUIRED": "Choose the service the bill belongs to.",

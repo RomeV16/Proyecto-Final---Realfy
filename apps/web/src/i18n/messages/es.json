@@ -182,6 +182,9 @@
   "copyReference": "Copiar referencia",
   "copied": "Copiada",
   "codes": {
+   "PERSON_INACTIVE": "La persona está dada de baja: no se puede usar en contratos, ventas, leads ni titularidades.",
+   "PROPERTY_INACTIVE": "La propiedad está dada de baja: no se puede usar en contratos, ventas, tickets, leads ni cargos.",
+   "FOREIGN_KEY_CONFLICT": "No se pudo completar la operación: el registro está relacionado con otros datos o referencia a uno que ya no existe.",
    "ADJUSTMENT_PENDING": "Falta aplicar un ajuste del alquiler que rige en el mes: aplicalo desde Ajustes del mes (o esperá el índice) antes de aprobar la liquidación.",
    "DOCUMENT_NOT_REVIEWABLE": "Este documento ya no está en revisión: alguien lo resolvió antes. Actualizá la pantalla.",
    "SERVICE_REQUIRED": "Elegí el servicio al que pertenece la boleta.",
