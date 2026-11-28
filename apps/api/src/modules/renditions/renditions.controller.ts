@@ -3,7 +3,6 @@ import type { Response } from 'express';
 import { RenditionsService } from './renditions.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
-import { AuditedByService } from '../../common/audit/audit-operation.decorator';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
 
 /**
@@ -88,7 +87,6 @@ export class CommissionsController {
    * DELETE /contracts/:contractId/commission — Delete commission config.
    */
   @Roles(...MANAGEMENT_ROLES)
-  @AuditedByService()
   @Delete(':contractId/commission')
   async deleteCommission(@Param('contractId') contractId: string) {
     return this.renditionsService.deleteCommission(contractId);

@@ -1,4 +1,4 @@
-import { deriveEntity, entityAliases, legacyEntity } from './audit-entity';
+import { deriveEntity, entityAliases, legacyEntity, resolveAuditTarget } from './audit-entity';
 
 describe('nombre de entidad de la auditoría', () => {
   it('CP-1610 — el mapa da el nombre del modelo y no el plural sin la "s"', () => {
@@ -11,7 +11,8 @@ describe('nombre de entidad de la auditoría', () => {
 
   it('CP-1610 — una ruta sin mapear conserva la regla anterior', () => {
     expect(deriveEntity('/api/widgets/1')).toBe('Widget');
-    expect(deriveEntity('/api/bills-intake')).toBe('Bills-intake');
+    expect(deriveEntity('/api/ticket-widgets')).toBe('Ticket-widget');
+    expect(deriveEntity('/api/bills-intake')).toBe('BillDocument');
     expect(deriveEntity('/api/')).toBe('Unknown');
     expect(legacyEntity('properties')).toBe('Propertie');
   });
@@ -22,5 +23,29 @@ describe('nombre de entidad de la auditoría', () => {
     expect(entityAliases('TicketCategory').sort()).toEqual(['Ticket-categorie', 'TicketCategory']);
     expect(entityAliases('Contract')).toEqual(['Contract']);
     expect(entityAliases('Algo')).toEqual(['Algo']);
+  });
+});
+
+describe('rutas anidadas', () => {
+  it('CP-1627 — una colección anidada resuelve el hijo, su id y el padre', () => {
+    expect(
+      resolveAuditTarget('/api/properties/:id/media/:mediaId', '/api/properties/p1/media/m1', { id: 'p1', mediaId: 'm1' }),
+    ).toEqual({
+      entity: 'PropertyMedia',
+      entityId: 'm1',
+      parent: { entity: 'Property', id: 'p1' },
+      route: '/api/properties/:id/media/:mediaId',
+    });
+    expect(resolveAuditTarget('/api/properties/:id/operations/:opId/state', '/x', { id: 'p1', opId: 'o1' })).toMatchObject({
+      entity: 'PropertyOperation',
+      entityId: 'o1',
+    });
+  });
+
+  it('CP-1627 — una ruta de un solo recurso, o una acción sobre el padre, conserva la entidad del padre', () => {
+    expect(resolveAuditTarget('/api/persons/:id', '/api/persons/p1', { id: 'p1' })).toEqual({ entity: 'Person' });
+    expect(resolveAuditTarget('/api/contracts/:id/activate', '/x', { id: 'c1' })).toEqual({ entity: 'Contract' });
+    expect(resolveAuditTarget('/api/invoices/issuers/:id', '/x', { id: 'i1' })).toEqual({ entity: 'ArcaIssuer' });
+    expect(resolveAuditTarget(undefined, '/api/persons/p1/roles/r1', {})).toEqual({ entity: 'Person' });
   });
 });

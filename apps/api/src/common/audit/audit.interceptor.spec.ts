@@ -1,7 +1,7 @@
 import { Reflector } from '@nestjs/core';
 import { lastValueFrom, of } from 'rxjs';
 import { AuditInterceptor } from './audit.interceptor';
-import { AuditOperation, AuditedByService } from './audit-operation.decorator';
+import { AuditOperation } from './audit-operation.decorator';
 
 class Handlers {
   @AuditOperation('thing.restore', 'UPDATE')
@@ -10,18 +10,20 @@ class Handlers {
   @AuditOperation('thing-create')
   create() {}
 
-  @AuditedByService()
-  removeChild() {}
-
   plain() {}
 }
 
-function build() {
+function build(serviceAudits = 0) {
   const record = jest.fn().mockResolvedValue(undefined);
   const base = {};
   const interceptor = new AuditInterceptor(
     { baseClient: base } as any,
-    { getTenantId: () => 't1', getUserId: () => 'u1', getIpAddress: () => '1.1.1.1' } as any,
+    {
+      getTenantId: () => 't1',
+      getUserId: () => 'u1',
+      getIpAddress: () => '1.1.1.1',
+      getServiceAuditCount: () => serviceAudits,
+    } as any,
     { record } as any,
     new Reflector(),
   );
@@ -32,10 +34,13 @@ function build() {
     body: unknown,
     response: unknown,
     params: Record<string, string> = {},
+    routePath?: string,
   ) => {
     const context: any = {
       getHandler: () => handler,
-      switchToHttp: () => ({ getRequest: () => ({ method, url, body, params, headers: {} }) }),
+      switchToHttp: () => ({
+        getRequest: () => ({ method, url, body, params, headers: {}, route: routePath ? { path: routePath } : undefined }),
+      }),
     };
     await lastValueFrom(interceptor.intercept(context, { handle: () => of(response) }));
   };
@@ -65,9 +70,32 @@ describe('AuditInterceptor', () => {
     );
   });
 
-  it('CP-1614 — un endpoint marcado AuditedByService no deja la fila genérica', async () => {
-    const { record, run } = build();
-    await run(h.removeChild, 'DELETE', '/api/liquidaciones/l1/line-items/i1', undefined, { id: 'l1' }, { id: 'l1' });
+  it('CP-1614 — si un servicio ya dejó su fila durante el pedido, el interceptor no escribe la genérica', async () => {
+    const { record, run } = build(1);
+    await run(h.plain, 'DELETE', '/api/liquidaciones/l1/line-items/i1', undefined, { id: 'l1' }, { id: 'l1' });
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it('CP-1627 — en una colección anidada sin auditoría de servicio la fila es del hijo, con la ruta y el padre', async () => {
+    const { record, run, base } = build();
+    await run(
+      h.plain,
+      'DELETE',
+      '/api/persons/p1/bank-accounts/b9',
+      undefined,
+      { deleted: true },
+      { id: 'p1', accountId: 'b9' },
+      '/api/persons/:id/bank-accounts/:accountId',
+    );
+    expect(record).toHaveBeenCalledWith(base, {
+      tenantId: 't1',
+      userId: 'u1',
+      action: 'DELETE',
+      entity: 'PersonBankAccount',
+      entityId: 'b9',
+      metadata: { route: '/api/persons/:id/bank-accounts/:accountId', parent: { entity: 'Person', id: 'p1' } },
+      ipAddress: '1.1.1.1',
+      userAgent: null,
+    });
   });
 });

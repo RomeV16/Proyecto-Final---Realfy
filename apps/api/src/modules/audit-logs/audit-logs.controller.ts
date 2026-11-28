@@ -1,33 +1,55 @@
 import {
+  BadRequestException,
   Controller,
+  ForbiddenException,
   Get,
+  Logger,
   Query,
+  Req,
 } from '@nestjs/common';
+import { canReadResource } from '@realfy/shared';
+import type { ReadResource as ReadResourceName } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { entityAliases } from '../../common/audit/audit-entity';
+import { AUDIT_MASKABLE_RESOURCES, maskAuditChanges } from '../../common/audit/audit-mask';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
 
 @Controller('audit-logs')
 export class AuditLogsController {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(AuditLogsController.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly policies: ReadPolicyService,
+  ) {}
 
   /**
    * GET /audit-logs — List audit entries for the current tenant.
    * Supports filtering by entity, date range, and pagination.
-   * Auto-filtered by tenant_id via Prisma Extension.
+   * Auto-filtered by tenant_id via Prisma Extension. El contenido de `changes` sale
+   * enmascarado según la política de lectura del rol de quien consulta (datos de
+   * documento y cuentas bancarias de personas, comisión del contrato); se guarda completo.
    */
   @Roles(...MANAGEMENT_ROLES)
   @ReadResource('audit')
   @Get()
   async findAll(
-    @Query('entity') entity?: string,
+    @Req() req: { user?: { role?: string; tenantId?: string } },
+    @Query('entity') entity?: string | string[],
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
+    if (entity !== undefined && typeof entity !== 'string') {
+      throw new BadRequestException({
+        error: 'VALIDATION_ERROR',
+        message: 'entity debe ser un solo nombre de entidad',
+      });
+    }
     const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit || '20', 10) || 20));
     const skip = (pageNum - 1) * limitNum;
@@ -50,6 +72,8 @@ export class AuditLogsController {
       }
     }
 
+    const restricted = await this.restrictedResources(req.user);
+
     const [items, total] = await Promise.all([
       this.prisma.client.auditLog.findMany({
         where,
@@ -71,11 +95,26 @@ export class AuditLogsController {
     ]);
 
     return {
-      items,
+      items: items.map((row: any) => ({ ...row, changes: maskAuditChanges(row.entity, row.changes, restricted) })),
       total,
       page: pageNum,
       limit: limitNum,
       totalPages: Math.ceil(total / limitNum),
     };
+  }
+
+  /** Recursos sensibles que el rol de quien consulta no puede leer; si la política no carga, falla cerrado. */
+  private async restrictedResources(user: { role?: string; tenantId?: string } | undefined): Promise<ReadResourceName[]> {
+    if (!user?.role || !user.tenantId) return [...AUDIT_MASKABLE_RESOURCES];
+    try {
+      const policy = await this.policies.getPolicy(user.tenantId);
+      return AUDIT_MASKABLE_RESOURCES.filter((r) => !canReadResource(policy, r, user.role));
+    } catch (err) {
+      this.logger.error(`No se pudo cargar la política de lectura (tenant=${user.tenantId}): ${(err as Error).message}`);
+      throw new ForbiddenException({
+        error: 'READ_FORBIDDEN',
+        message: 'No se pudo verificar el acceso de lectura',
+      });
+    }
   }
 }

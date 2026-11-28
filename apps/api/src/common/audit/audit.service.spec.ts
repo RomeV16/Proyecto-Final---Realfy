@@ -6,6 +6,7 @@ function setup(ctx: { tenantId?: string; userId?: string } = {}) {
   const tenantContext = {
     getTenantId: () => ctx.tenantId,
     getUserId: () => ctx.userId,
+    noteServiceAudit: jest.fn(),
   } as any;
   return { service: new AuditService(tenantContext), tx, create };
 }

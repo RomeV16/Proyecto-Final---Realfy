@@ -87,5 +87,7 @@ export class AuditService {
         userAgent: input.userAgent,
       },
     });
+    // El interceptor no repite con una fila genérica lo que un servicio ya dejó asentado.
+    this.tenantContext.noteServiceAudit();
   }
 }

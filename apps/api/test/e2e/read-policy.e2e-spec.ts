@@ -252,6 +252,46 @@ describe('Política de lectura por rol (e2e)', () => {
       expect((await get(tokens[UserRole.Soporte], '/audit-logs')).body.error).not.toBe('READ_FORBIDDEN');
     });
 
+    it('CP-1626 — GET /audit-logs enmascara el contenido sensible según la política de lectura del rol; lo guardado queda completo', async () => {
+      const { tokens, tenantId } = await agency('auditoria');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      await request(app.getHttpServer())
+        .post(`/api/persons/${personId}/bank-accounts`)
+        .set(auth(tokens[UserRole.Admin]))
+        .send({ currency: 'ARS', bankName: 'Banco Ficticio', cbu: CBU, alias: 'ana.alias' })
+        .expect(201);
+      await put(tokens[UserRole.Admin], policy({
+        'persons.document': [UserRole.Admin],
+        'persons.bankAccounts': [UserRole.Admin],
+      })).expect(200);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      const read = async (role: UserRole) =>
+        (await get(tokens[role], '/audit-logs?limit=100').expect(200)).body.items as Array<{ entity: string; changes: any }>;
+      const text = (items: unknown) => JSON.stringify(items);
+
+      const restricted = await read(UserRole.Gerente);
+      expect(restricted.some((i) => i.entity === 'Person')).toBe(true);
+      expect(text(restricted)).not.toContain(CBU);
+      expect(text(restricted)).not.toContain('00000001');
+      expect(text(restricted)).not.toContain('20-12345678-6');
+      expect(text(restricted)).not.toContain('ana.alias');
+      expect(restricted.find((i) => i.entity === 'Person' && i.changes?.firstName)?.changes).toMatchObject({
+        firstName: 'Ana',
+        dni: null,
+        cuit: null,
+        cbu: null,
+      });
+
+      const full = await read(UserRole.Admin);
+      expect(text(full)).toContain(CBU);
+      expect(text(full)).toContain('20-12345678-6');
+      expect(text(full)).toContain('ana.alias');
+      // Se guarda completo: el enmascarado es sólo de lectura.
+      const stored = await prisma.baseClient.auditLog.findMany({ where: { tenantId } });
+      expect(JSON.stringify(stored)).toContain(CBU);
+    });
+
     it('CP-264 — con una política guardada inválida, la lectura sensible se deniega', async () => {
       const { tokens, tenantId } = await agency('cerrado');
       const personId = await personWithData(tokens[UserRole.Admin]);
