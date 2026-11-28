@@ -14,7 +14,7 @@ import { ContractAgreementKind } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
 import { ContractLessorsService } from './contract-lessors.service';
 import { ContractRulesService } from './contract-rules.service';
-import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { AuditOperation, AuditedByService } from '../../common/audit/audit-operation.decorator';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
@@ -206,6 +206,7 @@ export class ContractsController {
    * transacción (reparto entre varios, cesión). Admin, Gerente, Ventas.
    */
   @Roles(...SALES_ROLES)
+  @AuditedByService()
   @Put(':id/lessors')
   async replaceLessors(@Param('id') id: string, @Body() body: Record<string, any>) {
     return this.lessors.replace(id, body);
@@ -230,6 +231,7 @@ export class ContractsController {
    * Admin, Gerente, Ventas.
    */
   @Roles(...SALES_ROLES)
+  @AuditedByService()
   @Delete(':id/lessors/:lessorId')
   async removeLessor(@Param('id') id: string, @Param('lessorId') lessorId: string) {
     return this.lessors.remove(id, lessorId);
@@ -306,6 +308,7 @@ export class ContractsController {
    * Admin and Gerente only.
    */
   @Roles(...MANAGEMENT_ROLES)
+  @AuditedByService()
   @Delete(':id/agreements/:agreementId')
   async removeAgreement(@Param('id') id: string, @Param('agreementId') agreementId: string) {
     return this.rules.removeAgreement(id, agreementId);

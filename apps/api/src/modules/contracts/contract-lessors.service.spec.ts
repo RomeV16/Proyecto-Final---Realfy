@@ -38,11 +38,13 @@ function setup(status = 'Borrador') {
     personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new ContractLessorsService(
     { client } as any,
     { getTenantId: () => TENANT_ID } as any,
+    audit as any,
   );
-  return { client, service };
+  return { client, service, audit };
 }
 
 const row = (payoutPct: string, over: Record<string, unknown> = {}) => ({
@@ -239,6 +241,22 @@ describe('ContractLessorsService', () => {
 
       await expect(service.remove(CONTRACT_ID, 'l1')).resolves.toEqual({ deleted: true });
     });
+
+    it('CP-1615 — quitar un locador deja la fila completa en la auditoría, dentro de la misma transacción', async () => {
+      const { client, service, audit } = setup('Borrador');
+      const lessor = { id: 'l1', personId: P1, payoutPct: '100', validFrom: START };
+      client.contractLessor.findFirst.mockResolvedValue(lessor);
+
+      await service.remove(CONTRACT_ID, 'l1');
+
+      expect(audit.record).toHaveBeenCalledWith(client, {
+        action: 'DELETE',
+        entity: 'ContractLessor',
+        entityId: 'l1',
+        before: JSON.parse(JSON.stringify(lessor)),
+        metadata: { operation: 'contract.lessor.remove', parent: { entity: 'Contract', id: CONTRACT_ID } },
+      });
+    });
   });
 
   describe('replace', () => {
@@ -280,6 +298,36 @@ describe('ContractLessorsService', () => {
       });
       expect(client.contractLessor.update).toHaveBeenCalledTimes(1);
       expect(client.contractLessor.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-1616 — reemplazar el conjunto deja un único UPDATE con el antes y el después como listas', async () => {
+      const { client, service, audit } = setup('Activo');
+      const existingId = 'd0000000-0000-4000-8000-000000000001';
+      const old = [{ id: existingId, personId: P1 }, { id: 'viejo', personId: P2 }];
+      const next = [{ id: existingId, personId: P1 }, { id: 'nuevo', personId: P2 }];
+      client.contractLessor.findFirst.mockResolvedValue({ id: existingId });
+      let reads = 0;
+      client.contractLessor.findMany.mockImplementation(({ select }: any) => {
+        if (select) return Promise.resolve([row('60'), row('40')]);
+        return Promise.resolve(reads++ === 0 ? old : next);
+      });
+
+      await service.replace(CONTRACT_ID, {
+        lessors: [
+          { id: existingId, personId: P1, payoutPct: '60' },
+          { personId: P2, payoutPct: '40' },
+        ],
+      });
+
+      expect(audit.record).toHaveBeenCalledTimes(1);
+      expect(audit.record).toHaveBeenCalledWith(client, {
+        action: 'UPDATE',
+        entity: 'Contract',
+        entityId: CONTRACT_ID,
+        before: old,
+        after: next,
+        metadata: { operation: 'contract.lessors.replace', collection: 'ContractLessor' },
+      });
     });
   });
 });

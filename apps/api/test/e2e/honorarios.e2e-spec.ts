@@ -194,7 +194,7 @@ describe('Honorarios (e2e)', () => {
   });
 
   it('CP-533 — venta: cada parte paga el 3 %; coorretaje al 50 % y comisión del personal sobre el neto', async () => {
-    const { token, tokens, userIds } = await agency('hon-4');
+    const { token, tokens, userIds, tenantId } = await agency('hon-4');
     const buyer = (await post(token, '/persons', { firstName: 'Carla', lastName: 'Compradora' }).expect(201)).body.id;
     const seller = (await post(token, '/persons', { firstName: 'Victor', lastName: 'Vendedor' }).expect(201)).body.id;
     const property = (await post(token, '/properties', { title: 'Casa sintética', type: PropertyType.Casa }).expect(201)).body;
@@ -241,6 +241,24 @@ describe('Honorarios (e2e)', () => {
     expect(after.staffCommissions[0].amount).toBe('360');
     const kept = (await del(token, `/fees/${paidFee.id}/shares/${paidFee.shares[0].id}`).expect(200)).body;
     expect(kept.staffCommissions[0]).toMatchObject({ amount: '180', paidAt: '2026-11-10T00:00:00.000Z' });
+
+    // CP-1619 — lo que se quita queda completo en la auditoría; la fila genérica con el id del honorario ya no se escribe.
+    const shareAudits = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'FeeShare', action: 'DELETE' } });
+    expect(shareAudits.map((a) => (a.changes as any).before.counterparty)).toEqual(['Inmobiliaria Sintética', 'Inmobiliaria Sintética']);
+    expect(shareAudits.map((a) => a.entityId).sort()).toEqual([unpaidFee.shares[0].id, paidFee.shares[0].id].sort());
+    const shareChanges = shareAudits.find((a) => a.entityId === unpaidFee.shares[0].id)!.changes as any;
+    expect(shareChanges.operation).toBe('fee.share.remove');
+    expect(shareChanges.parent).toEqual({ entity: 'Fee', id: unpaidFee.id });
+    expect(shareChanges.before).toMatchObject({ id: unpaidFee.shares[0].id, feeId: unpaidFee.id, pct: '50', amount: '1800' });
+
+    const commissionId = after.staffCommissions[0].id;
+    await del(token, `/fees/${unpaidFee.id}/staff-commissions/${commissionId}`).expect(200);
+    const commissionAudit = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'StaffCommission', action: 'DELETE' } });
+    expect(commissionAudit).toHaveLength(1);
+    expect(commissionAudit[0].entityId).toBe(commissionId);
+    expect((commissionAudit[0].changes as any).operation).toBe('fee.staff-commission.remove');
+    expect((commissionAudit[0].changes as any).before).toMatchObject({ id: commissionId, feeId: unpaidFee.id, pct: '10' });
+    expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Fee', action: 'DELETE' } })).toBe(0);
   });
 
   it('CP-534 — tasación USD 100 al titular, o sin cargo', async () => {

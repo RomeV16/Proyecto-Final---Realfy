@@ -369,6 +369,36 @@ describe('Reglas versionadas, acuerdos y valores por defecto (e2e)', () => {
       await http().delete(`/api${path}/${MISSING_ID}`).set(auth(token)).expect(404);
     });
 
+    it('CP-1622 — borrar el último convenio deja en la auditoría el convenio con las versiones de términos que caen', async () => {
+      const { tenantId, tokens } = await agency('agr-aud');
+      const token = tokens[UserRole.Admin];
+      const contract = await createContract(token);
+      const path = `/contracts/${contract.id}/agreements`;
+      const created = (
+        await post(token, path, {
+          kind: 'CambioRegla',
+          effectiveFrom: '2026-03-01T00:00:00.000Z',
+          notes: 'Pasa a ICL',
+          termsPatch: { adjustmentType: 'ICL' },
+        }).expect(201)
+      ).body;
+      const versionId = created.versions[0].id;
+
+      await http().delete(`/api${path}/${created.id}`).set(auth(token)).expect(200);
+
+      const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'ContractAgreement', action: 'DELETE' } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].entityId).toBe(created.id);
+      const changes = rows[0].changes as any;
+      expect(changes.operation).toBe('contract.agreement.remove');
+      expect(changes.parent).toEqual({ entity: 'Contract', id: contract.id });
+      expect(changes.before).toMatchObject({ id: created.id, kind: 'CambioRegla', notes: 'Pasa a ICL' });
+      expect(changes.before.versions.map((v: any) => [v.id, v.adjustmentType])).toEqual([[versionId, 'ICL']]);
+      expect(await prisma.baseClient.contractTermsVersion.count({ where: { id: versionId } })).toBe(0);
+      // Sin la fila genérica que mostraría "Contract" con el id del contrato y sin lo quitado.
+      expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Contract', entityId: contract.id, action: 'DELETE' } })).toBe(0);
+    });
+
     it('CP-125 — con versiones, pisar la modalidad por PATCH se rechaza; sin ellas corrige la inicial', async () => {
       const { tokens } = await agency('agr-9');
       const token = tokens[UserRole.Admin];

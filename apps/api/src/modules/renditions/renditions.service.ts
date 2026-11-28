@@ -1,4 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -24,6 +26,7 @@ export class RenditionsService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly pdfService: RenditionPdfService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── Commission CRUD ────────────────────────────────
@@ -103,8 +106,15 @@ export class RenditionsService {
       });
     }
 
-    await this.prisma.client.contractCommission.delete({
-      where: { id: commission.id },
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await tx.contractCommission.delete({ where: { id: commission.id } });
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'ContractCommission',
+        entityId: commission.id,
+        before: auditJson(commission),
+        metadata: { operation: 'contract.commission.remove', parent: { entity: 'Contract', id: contractId } },
+      });
     });
 
     this.logger.log('Commission deleted', {

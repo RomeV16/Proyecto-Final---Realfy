@@ -338,9 +338,12 @@ describe('Generador de liquidaciones (e2e)', () => {
       const second = await run('2026-10-23');
       expect(second.body.created).toBe(0);
 
-      const audits = await prisma.baseClient.auditLog.findMany({
-        where: { entity: 'Liquidacion', tenantId: { in: [a.tenantId, b.tenantId] } },
-      });
+      // La entidad de los pedidos HTTP también es `Liquidacion`: se cuentan sólo las filas del proceso.
+      const audits = (
+        await prisma.baseClient.auditLog.findMany({
+          where: { entity: 'Liquidacion', tenantId: { in: [a.tenantId, b.tenantId] } },
+        })
+      ).filter((x) => (x.changes as any)?.job === 'liquidaciones-generate');
       expect(audits).toHaveLength(2);
       expect(audits.map((x) => x.tenantId).sort()).toEqual([a.tenantId, b.tenantId].sort());
     });

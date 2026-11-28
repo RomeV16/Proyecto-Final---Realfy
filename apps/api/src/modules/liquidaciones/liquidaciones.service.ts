@@ -56,6 +56,7 @@ import type {
 import { PdfService } from './pdf.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import type {
   AdjustmentApplied,
@@ -757,6 +758,7 @@ export class LiquidacionesService implements OnModuleInit {
 
     await this.prisma.client.$transaction(async (tx: any) => {
       await tx.liquidacionLineItem.delete({ where: { id: lineItemId } });
+      const surplusLineItems: unknown[] = [];
       if (lineItem.type === LineItemType.Multa && lineItem.sourceType === 'Penalty' && lineItem.sourceId) {
         // Los punitorios de ese renglón vuelven a quedar pendientes para la próxima liquidación.
         await this.penalties.release(tx, lineItem.liquidacionId, lineItem.sourceId);
@@ -770,14 +772,26 @@ export class LiquidacionesService implements OnModuleInit {
       if (lineItem.sourceType === 'ServiceBillAllocation' && lineItem.sourceId) {
         await this.serviceBills.release(tx, { ids: [lineItem.sourceId] });
         // El renglón de la diferencia por descuento anual de esa parte sale junto con el principal.
-        await tx.liquidacionLineItem.deleteMany({
-          where: {
-            liquidacionId: lineItem.liquidacionId,
-            sourceType: 'ServiceBillAllocationSurplus',
-            sourceId: lineItem.sourceId,
-          },
-        });
+        const surplusWhere = {
+          liquidacionId: lineItem.liquidacionId,
+          sourceType: 'ServiceBillAllocationSurplus',
+          sourceId: lineItem.sourceId,
+        };
+        surplusLineItems.push(...(await tx.liquidacionLineItem.findMany({ where: surplusWhere })));
+        await tx.liquidacionLineItem.deleteMany({ where: surplusWhere });
       }
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'LiquidacionLineItem',
+        entityId: lineItemId,
+        before: auditJson(lineItem),
+        metadata: {
+          operation: 'liquidacion.line-item.remove',
+          parent: { entity: 'Liquidacion', id: lineItem.liquidacionId },
+          released: lineItem.sourceType ? { sourceType: lineItem.sourceType, sourceId: lineItem.sourceId } : null,
+          cascadedLineItems: auditJson(surplusLineItems),
+        },
+      });
     });
 
     await this.recalculateTotals(lineItem.liquidacionId);

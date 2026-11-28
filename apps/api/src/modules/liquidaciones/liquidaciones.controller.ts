@@ -18,6 +18,7 @@ import { LiquidacionesScheduler } from './liquidaciones.scheduler';
 import { PenaltiesService } from '../penalties/penalties.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { PayoffQuerySchema } from '@realfy/shared';
+import { AuditedByService } from '../../common/audit/audit-operation.decorator';
 import { Roles } from '../../common/auth/roles.decorator';
 import { ADMIN_ONLY, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
@@ -168,6 +169,7 @@ export class LiquidacionesController {
    * Admin, Gerente, Liquidaciones roles.
    */
   @Roles(...BILLING_ROLES)
+  @AuditedByService()
   @Delete(':id/line-items/:lineItemId')
   async removeLineItem(@Param('lineItemId') lineItemId: string) {
     return this.liquidacionesService.removeLineItem(lineItemId);

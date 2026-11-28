@@ -63,9 +63,10 @@ function build(overrides: { terms?: any; contract?: any } = {}) {
     getTenantId: () => TENANT_ID,
     getUserId: () => 'user-1',
   };
+  const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
   const contracts: any = { rebuildPendingSchedule: jest.fn().mockResolvedValue(undefined) };
-  const service = new ContractRulesService(prisma, tenantContext, contracts);
-  return { service, client, contracts };
+  const service = new ContractRulesService(prisma, tenantContext, contracts, audit);
+  return { service, client, contracts, audit };
 }
 
 const errorCode = (err: any): string => err?.getResponse?.()?.error;
@@ -255,6 +256,21 @@ describe('ContractRulesService — cambio y baja', () => {
     expect(client.contract.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ adjustmentType: 'IPC' }) }),
     );
+  });
+
+  it('CP-1617 — borrar el convenio deja en la auditoría el convenio con todas las versiones que caen', async () => {
+    const { service, client, audit } = build({ contract: { adjustmentType: 'ICL' } });
+    client.contractAgreement.findFirst.mockResolvedValue(withVersion);
+
+    await service.removeAgreement(CONTRACT_ID, 'ag-1');
+
+    expect(audit.record).toHaveBeenCalledWith(client, {
+      action: 'DELETE',
+      entity: 'ContractAgreement',
+      entityId: 'ag-1',
+      before: JSON.parse(JSON.stringify(withVersion)),
+      metadata: { operation: 'contract.agreement.remove', parent: { entity: 'Contract', id: CONTRACT_ID } },
+    });
   });
 
   it('un convenio inexistente responde 404', async () => {

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Patch, Post, Query } from '@nestjs/common';
 import { Roles } from '../../common/auth/roles.decorator';
 import { BILLING_ROLES, BILLING_VIEW_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
-import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { AuditOperation, AuditedByService } from '../../common/audit/audit-operation.decorator';
 import { FeesService } from './fees.service';
 import { FeeProposalService } from './fee-proposal.service';
 import { FeePaymentsService } from './fee-payments.service';
@@ -92,6 +92,7 @@ export class FeesController {
 
   /** DELETE /fees/:id/shares/:shareId — Admin, Gerente. */
   @Roles(...MANAGEMENT_ROLES)
+  @AuditedByService()
   @Delete(':id/shares/:shareId')
   async removeShare(@Param('id') id: string, @Param('shareId') shareId: string) {
     return this.fees.removeShare(id, shareId);
@@ -106,6 +107,7 @@ export class FeesController {
 
   /** DELETE /fees/:id/staff-commissions/:commissionId — Solo sin pagar. Admin, Gerente. */
   @Roles(...MANAGEMENT_ROLES)
+  @AuditedByService()
   @Delete(':id/staff-commissions/:commissionId')
   async removeStaffCommission(@Param('id') id: string, @Param('commissionId') commissionId: string) {
     return this.fees.removeStaffCommission(id, commissionId);

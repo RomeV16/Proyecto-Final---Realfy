@@ -252,6 +252,47 @@ describe('Centro de carga (e2e)', () => {
     expect(left[0].installmentNo).toBe(3);
   });
 
+  it('CP-1618 — quitar un renglón del borrador deja su fila completa, lo que libera y los renglones de excedente que caen con él', async () => {
+    const { tenantId, tokens } = await agency('cargo-aud');
+    const token = tokens[UserRole.Admin];
+    const contract = await createContract(token);
+    await created(token, contract, { description: 'A', amount: '1000' });
+    const [b] = await created(token, contract, { description: 'B', amount: '2000' });
+    await generate(token, 11, 2026);
+    const nov = await liquidacionOf(token, '2026-11');
+    const lineB = nov.lineItems.find((l: any) => l.sourceId === b.id);
+
+    await http().delete(`/api/liquidaciones/${nov.id}/line-items/${lineB.id}`).set(auth(token)).expect(200);
+
+    const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'LiquidacionLineItem', action: 'DELETE' } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].entityId).toBe(lineB.id);
+    const changes = rows[0].changes as any;
+    expect(changes.operation).toBe('liquidacion.line-item.remove');
+    expect(changes.parent).toEqual({ entity: 'Liquidacion', id: nov.id });
+    expect(changes.released).toEqual({ sourceType: lineB.sourceType, sourceId: b.id });
+    expect(changes.cascadedLineItems).toEqual([]);
+    expect(changes.before).toMatchObject({ id: lineB.id, liquidacionId: nov.id, description: lineB.description, sourceId: b.id });
+    expect(Number(changes.before.amount)).toBe(2000);
+    // Sin la fila genérica del interceptor, que mostraría la liquidación y no el renglón.
+    expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Liquidacion', entityId: nov.id, action: 'DELETE' } })).toBe(0);
+
+    // Un renglón de parte de boleta arrastra el renglón de excedente: los dos quedan en la auditoría.
+    const part = '11111111-1111-4111-8111-111111111111';
+    const base = { tenantId, liquidacionId: nov.id, type: 'Servicio', currency: 'ARS', sortOrder: 90, commissionable: false, beneficiary: 'Locador', sourceId: part };
+    const main = await prisma.baseClient.liquidacionLineItem.create({ data: { ...base, description: 'Gas 10/2026', amount: '1500', sourceType: 'ServiceBillAllocation' } });
+    const surplus = await prisma.baseClient.liquidacionLineItem.create({ data: { ...base, description: 'Gas 10/2026 (diferencia)', amount: '-150', sourceType: 'ServiceBillAllocationSurplus' } });
+    await http().delete(`/api/liquidaciones/${nov.id}/line-items/${main.id}`).set(auth(token)).expect(200);
+
+    expect(await prisma.baseClient.liquidacionLineItem.count({ where: { id: { in: [main.id, surplus.id] } } })).toBe(0);
+    const second = (await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'LiquidacionLineItem', entityId: main.id } }))[0];
+    const secondChanges = second.changes as any;
+    expect(secondChanges.released).toEqual({ sourceType: 'ServiceBillAllocation', sourceId: part });
+    expect(secondChanges.cascadedLineItems.map((l: any) => [l.id, l.sourceType, Number(l.amount)])).toEqual([
+      [surplus.id, 'ServiceBillAllocationSurplus', -150],
+    ]);
+  });
+
   it('CP-385 — borrar una liquidación en borrador devuelve sus cargos a Pendiente y quitar el renglón también', async () => {
     const { tokens } = await agency('cargo-6');
     const token = tokens[UserRole.Admin];
@@ -302,10 +343,9 @@ describe('Centro de carga (e2e)', () => {
       imputedLiquidacionId: null,
     });
     expect((await post(token, `/charges/${row.id}/release`).expect(409)).body.error).toBe('CHARGE_NOT_IMPUTED');
-    const audit = await prisma.baseClient.auditLog.findFirst({
-      where: { tenantId, entity: 'Liquidacion', entityId: nov.id },
-      orderBy: { createdAt: 'desc' },
-    });
+    // Desde que la entidad del interceptor sale del mapa, `Liquidacion` también lo es de los pedidos HTTP: se elige la fila por su operación.
+    const audits = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Liquidacion', entityId: nov.id } });
+    const audit = audits.find((a) => (a.changes as any)?.operation === 'release-on-annulled');
     expect(audit?.changes).toMatchObject({ operation: 'release-on-annulled', released: { charges: 1 } });
 
     // Y entra en la liquidación del mes siguiente.

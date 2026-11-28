@@ -438,7 +438,7 @@ export class FeesService {
       if (!share) throw notFound('FEE_SHARE_NOT_FOUND', 'Co-brokerage share not found');
       await tx.feeShare.delete({ where: { id: shareId } });
       await this.redistribute(tx, tenantId, fee);
-      await this.audit.record(tx, { action: 'DELETE', entity: 'FeeShare', entityId: shareId, before: auditJson(share) });
+      await this.audit.record(tx, { action: 'DELETE', entity: 'FeeShare', entityId: shareId, before: auditJson(share), metadata: { operation: 'fee.share.remove', parent: { entity: 'Fee', id } } });
     });
     return this.findOne(id);
   }
@@ -478,7 +478,7 @@ export class FeesService {
       if (commission.paidAt) throw conflict('STAFF_COMMISSION_PAID', 'A paid staff commission cannot be removed');
       await tx.staffCommission.delete({ where: { id: commissionId } });
       await this.redistribute(tx, tenantId, fee);
-      await this.audit.record(tx, { action: 'DELETE', entity: 'StaffCommission', entityId: commissionId, before: auditJson(commission) });
+      await this.audit.record(tx, { action: 'DELETE', entity: 'StaffCommission', entityId: commissionId, before: auditJson(commission), metadata: { operation: 'fee.staff-commission.remove', parent: { entity: 'Fee', id } } });
     });
     return this.findOne(id);
   }

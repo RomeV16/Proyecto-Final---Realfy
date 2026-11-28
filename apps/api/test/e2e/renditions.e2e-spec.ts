@@ -370,6 +370,27 @@ describe('Renditions (e2e)', () => {
 
       expect(res.body === null || (typeof res.body === 'object' && Object.keys(res.body).length === 0)).toBe(true);
     });
+
+    it('CP-1621 — DELETE /contracts/:id/commission deja la comisión completa en la auditoría', async () => {
+      const chain = await setupFullChain();
+
+      await request(app.getHttpServer())
+        .delete(`/api/contracts/${chain.contract.id}/commission`)
+        .set('Authorization', `Bearer ${chain.accessToken}`)
+        .expect(200);
+
+      const rows = await prisma.baseClient.auditLog.findMany({
+        where: { tenantId: chain.tenantId, entity: 'ContractCommission', action: 'DELETE' },
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0].entityId).toBe(chain.commission.id);
+      const changes = rows[0].changes as any;
+      expect(changes.operation).toBe('contract.commission.remove');
+      expect(changes.parent).toEqual({ entity: 'Contract', id: chain.contract.id });
+      expect(changes.before).toMatchObject({ id: chain.commission.id, contractId: chain.contract.id, type: CommissionType.FixedPercent });
+      expect(Number(changes.before.percentage)).toBe(5);
+      expect(rows[0].userId).toBe(chain.user.id);
+    });
   });
 
   // ─── 2. Histórico de solo lectura ─────────────────────

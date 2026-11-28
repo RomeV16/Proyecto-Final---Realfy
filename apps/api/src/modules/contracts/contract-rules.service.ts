@@ -6,6 +6,8 @@ import {
   UpdateContractAgreementSchema,
 } from '@realfy/shared';
 import type { TermsPatch } from '@realfy/shared';
+import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -63,6 +65,7 @@ export class ContractRulesService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly contracts: ContractsService,
+    private readonly audit: AuditService,
   ) {}
 
   private async requireContract(contractId: string) {
@@ -222,6 +225,14 @@ export class ContractRulesService {
     const periodChanged = await this.prisma.client.$transaction(async (tx: any) => {
       await tx.contractTermsVersion.deleteMany({ where: { agreementId } });
       await tx.contractAgreement.delete({ where: { id: agreementId } });
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'ContractAgreement',
+        entityId: agreementId,
+        before: auditJson(agreement),
+        // `before` trae el convenio con todas sus versiones de términos, que caen con él.
+        metadata: { operation: 'contract.agreement.remove', parent: { entity: 'Contract', id: contractId } },
+      });
       return this.syncDenormalized(tx, contract);
     });
     if (periodChanged) await this.contracts.rebuildPendingSchedule(contractId);
