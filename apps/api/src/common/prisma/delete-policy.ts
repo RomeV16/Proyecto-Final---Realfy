@@ -114,18 +114,11 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /tickets/:id/quotes/:quoteId': 'TicketQuote',
     'DELETE /fees/:id/shares/:shareId': 'FeeShare',
     'DELETE /fees/:id/staff-commissions/:commissionId': 'StaffCommission',
+    'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
+    'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
+    'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
+    'DELETE /contracts/:contractId/commission': 'ContractCommission',
   }),
-  ...pending(
-    'borrado físico',
-    8,
-    {
-      'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
-      'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
-      'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
-      'DELETE /contracts/:contractId/commission': 'ContractCommission',
-    },
-    'internal-audited',
-  ),
 };
 
 /**
@@ -144,8 +137,9 @@ export interface HardDeleteException {
  */
 export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, HardDeleteException>>> = {
   FollowUpTask: {
-    kind: 'derived',
-    reason: 'El checklist de un seguimiento se regenera al cambiar su tipo (follow-ups.service).',
+    kind: 'internal',
+    reason:
+      'Al cambiar el tipo de un seguimiento su lista de pasos se reemplaza como conjunto: las tareas que se repiten conservan si estaban hechas, cuándo, quién y su fecha límite, y la auditoría del seguimiento guarda las tareas de antes y de después (follow-ups.service).',
   },
   ContractAdjustment: {
     kind: 'derived',
@@ -187,11 +181,6 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     kind: 'internal',
     reason:
       'El registro de accesos de un certificado sale con él, en la misma transacción, desde que la clave dejó de borrar en cascada (certificate.service). Cuando el certificado pase a eliminación lógica (PR 5), este borrado sobra.',
-  },
-  CashMovement: {
-    kind: 'scheduled-removal',
-    reason:
-      'Decidido: el saldo inicial que vuelve a cero conserva su fila. El borrado con auditoría que hoy hace cash.service lo quita otro PR; al integrarse, esta excepción sobra y la prueba lo exige.',
   },
 };
 
