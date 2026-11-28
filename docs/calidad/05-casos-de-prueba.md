@@ -1202,3 +1202,24 @@ Banda CP-1460 a CP-1469 (usados CP-1460 a CP-1469). Origen: revisión del portal
 | CP-1467 | Reclamo abierto desde el portal | guarda el `contractId` vigente del inquilino (activo y no rescindido; con un borrador más nuevo gana el activo; entre varios, el que cubre hoy) y un `slaDeadline` calculado; con solo contratos vencidos o renovados responde 403 | `e2e/portal-tickets.e2e-spec.ts::CP-1467`; `portal/portal-tickets.service.spec.ts` | verde (28 nov) |
 | CP-1468 | Alcance y campos del portal | el filtro es por la persona y sus contratos (sin los borradores), nunca por propiedad; sin contratos solo los que creó; un reclamo ajeno da 404 al abrir y al comentar; ninguna respuesta del portal trae `providerNotes`, montos, preautorización, proveedor ni mails (valores testigo cargados en el ticket) | `e2e/portal-tickets.e2e-spec.ts::CP-1468`; `portal/portal-tickets.service.spec.ts` | verde (28 nov) |
 | CP-1469 | Pantallas del backoffice | la creación trae "Visible para el inquilino" desmarcada y manda `visibleToTenant`; el detalle y cada fila de la lista indican si el inquilino lo ve y el detalle permite cambiarlo; en un ticket interno el comentario visible está desactivado con una explicación y se manda interno; en los comentarios, por defecto "Nota interna" y el pedido manda `internalNote: true`; elegir "Visible para el inquilino" manda `false`; cada comentario del personal muestra la insignia "Nota interna" o "Visible para el inquilino" y el del inquilino no lleva ninguna | `app/[locale]/(app)/tickets/[id]/page.screen.test.tsx::CP-1469`; `tickets/page.screen.test.tsx::CP-1469`; `tickets/new/page.screen.test.tsx::CP-1469` | verde (28 nov) |
+
+## Registros eliminados (revisión del profesor)
+
+Banda CP-1470 a CP-1489 (usados CP-1470 a CP-1483). Origen: revisión del profesor de la tesis; DEF-180 a DEF-183. Datos sintéticos.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1470 | Persona eliminada | no aparece en el listado sin parámetros; sí con `isActive=false` | `e2e/eliminados.e2e-spec.ts::CP-1470` | verde (28 nov) |
+| CP-1471 | Propiedad eliminada | ídem | `e2e/eliminados.e2e-spec.ts::CP-1471` | verde (28 nov) |
+| CP-1472 | Lead eliminado | ídem | `e2e/eliminados.e2e-spec.ts::CP-1472` | verde (28 nov) |
+| CP-1473 | Proveedor eliminado | ídem | `e2e/eliminados.e2e-spec.ts::CP-1473` | verde (28 nov) |
+| CP-1474 | Contrato con persona o propiedad eliminada | 409 `PERSON_INACTIVE` / `PROPERTY_INACTIVE` | `e2e/eliminados.e2e-spec.ts::CP-1474` | verde (28 nov) |
+| CP-1475 | Ticket, venta, lead y titularidad con lo eliminado | 409 con el código de la persona o la propiedad | `e2e/eliminados.e2e-spec.ts::CP-1475` | verde (28 nov) |
+| CP-1476 | Baja de una persona con contrato en Borrador | 409 `PERSON_HAS_OPEN_CONTRACTS` y el mensaje nombra la propiedad del contrato | `e2e/eliminados.e2e-spec.ts::CP-1476` | verde (28 nov) |
+| CP-1477 | Baja de una propiedad | con contrato en Borrador, 409; sin contrato, se elimina y sus servicios quedan inactivos | `e2e/eliminados.e2e-spec.ts::CP-1477` | verde (28 nov) |
+| CP-1478 | Panel y embudo | no cuentan propiedades, servicios ni leads eliminados | `e2e/eliminados.e2e-spec.ts::CP-1478` | verde (28 nov) |
+| CP-1479 | Clave foránea | `P2003` responde 409 `FOREIGN_KEY_CONFLICT` | `common/filters/all-exceptions.filter.spec.ts::CP-1479` | verde (28 nov) |
+| CP-1480 | Verificación de actividad | rechaza personas y propiedades inactivas y no consulta sin ids | `common/errors/assert-active.spec.ts::CP-1480` | verde (28 nov) |
+| CP-1481 | Eliminar desde la ficha de persona | el error de la API se muestra; el éxito invalida `['persons']` | `persons/[id]/page.screen.test.tsx::CP-1481` | verde (28 nov) |
+| CP-1482 | Confirmaciones | quitar rol, documento, imagen, tasación, reparto y comisión piden confirmación y cancelar no llama a la API | pruebas de pantalla de persona, tasaciones, imágenes y honorario `::CP-1482` | verde (28 nov) |
+| CP-1483 | Permisos alineados con la API | Ventas no ve eliminar tasación ni quitar renglón de liquidación | `lib/permissions.test.tsx`, `property-valuations.screen.test.tsx::CP-1483` | verde (28 nov) |

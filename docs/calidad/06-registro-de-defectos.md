@@ -78,6 +78,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-176 | Ajustes del mes no advierte de los ajustes que bajan el alquiler y los selecciona con el resto | Baja | RF-12 | CP-1454 a CP-1456 | [#241](https://github.com/RomeV16/Proyecto-Final---Realfy/issues/241) | Corregido (4 nov) |
 | DEF-177 | El portal del inquilino lista y abre los reclamos de toda la propiedad, no los suyos, devuelve campos internos del ticket y los que abre no llevan contrato vigente ni plazo de atención | Alta | — | CP-1460 a CP-1462, CP-1467, CP-1468 | — | Corregido (28 nov) |
 | DEF-178 | Los comentarios del personal se muestran al inquilino: no existe la nota interna | Alta | — | CP-1463 a CP-1466, CP-1469 | — | Corregido (28 nov) |
+| DEF-180 | Eliminar una persona, propiedad, lead o proveedor no lo saca de los listados: el registro eliminado sigue apareciendo | Alta | — | CP-1470 a CP-1473 | sin issue | Corregido (28 nov) |
+| DEF-181 | Se pueden usar registros eliminados (contratos, ventas, tickets, leads, cargos, titularidades), se puede eliminar una persona con contrato vigente, la baja de una propiedad deja sus servicios activos y el panel y el embudo cuentan lo eliminado | Alta | RF-12 | CP-1474 a CP-1478, CP-1480 | sin issue | Corregido (28 nov) |
+| DEF-182 | La ficha de persona descarta el error al eliminar, ofrece acciones que la API rechaza y quita roles, documentos, imágenes, tasaciones y repartos sin confirmar | Media | — | CP-1481 a CP-1483 | sin issue | Corregido (28 nov) |
+| DEF-183 | Una violación de clave foránea responde un 500 genérico | Media | — | CP-1479 | sin issue | Corregido (28 nov) |
 
 ---
 
@@ -1060,3 +1064,52 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** columnas `internalNote` en el comentario y `visibleToTenant` en el ticket (migración `20261128000500_notas_internas_de_reclamos`); los comentarios del personal ya existentes quedan como internos (no se sabe cuáles eran para el inquilino y es preferible ocultar de más) y los del inquilino siguen visibles. El portal nunca devuelve notas internas ni sus adjuntos. El aviso por mensaje solo sale con los comentarios visibles de un reclamo visible (los de estado, también solo si es visible) y llega a quien creó el reclamo y a los inquilinos del contrato vinculado, sin repetir; en un reclamo interno todo comentario queda como nota interna. La notificación al personal por un comentario del inquilino enlazaba al comentario en vez de al ticket y se corrigió. El booleano también se acepta como texto (`true` o `false`) cuando el comentario lleva un archivo y viaja como multipart. En el backoffice el personal elige "nota interna" (por defecto) o "visible para el inquilino" y cada comentario muestra cuál es.
 - **Prueba de regresión:** CP-1463 a CP-1466 en `portal-tickets.e2e-spec.ts`; `tickets.service.spec.ts`, `ticket-notification.service.spec.ts` y `ticket.schema.spec.ts`; CP-1469 en las pantallas de lista, creación y detalle del ticket. La migración tiene su caso en la semilla del ensayo y la verificación `checks/29_notas_internas_de_reclamos.sql`.
 - **Evidencia rojo/verde:** regresión `a7451366` en rojo contra el código anterior; corrección en `ec0d4174`.
+
+## DEF-180 — Eliminar una persona, propiedad, lead o proveedor no lo saca de los listados
+
+- **Requisito afectado:** gestión de personas, propiedades, leads y proveedores.
+- **Origen:** revisión del profesor de la tesis: "eliminar no funciona".
+- **Caso que lo detecta:** CP-1470 a CP-1473.
+- **Severidad:** alta. La baja es lógica (`isActive=false`) y el listado solo excluía lo inactivo si el cliente mandaba `?isActive=true`, cosa que la web no hace: el registro eliminado seguía viéndose igual que antes.
+- **Pasos para reproducir:** crear una persona (o propiedad, lead, proveedor), eliminarla y pedir el listado sin parámetros.
+- **Resultado esperado:** el registro eliminado no aparece; con `isActive=false` aparece solo en la vista de eliminados.
+- **Resultado obtenido:** aparece en el listado.
+- **Corrección:** los filtros de personas, propiedades, leads y proveedores toman `isActive=true` por defecto; los llamadores internos de estos listados son solo los controladores, así que no hubo que ajustar otros.
+- **Prueba de regresión:** CP-1470 a CP-1473 en `eliminados.e2e-spec.ts`.
+- **Evidencia rojo/verde:** las cuatro pruebas fallan sobre `4dfed8a` (el registro eliminado sigue en el listado) y pasan con la corrección.
+
+## DEF-181 — Se puede usar lo eliminado y la baja no considera contratos ni servicios
+
+- **Requisito afectado:** RF-12 (contratos) y la gestión de personas y propiedades.
+- **Origen:** auditoría posterior a DEF-180.
+- **Caso que lo detecta:** CP-1474 a CP-1478.
+- **Severidad:** alta. Un contrato podía crearse con una persona o propiedad eliminada, una persona parte de un contrato Activo o en Borrador podía eliminarse, la baja de una propiedad dejaba sus servicios descargando boletas y el panel y el embudo contaban lo eliminado.
+- **Resultado esperado:** 409 con código propio al usar lo eliminado (`PERSON_INACTIVE`, `PROPERTY_INACTIVE`); 409 `PERSON_HAS_OPEN_CONTRACTS` con el contrato nombrado al eliminar una persona con contrato Activo o en Borrador; lo mismo para una propiedad (ahora también con Borrador); la baja de una propiedad apaga sus servicios; el panel y el embudo no cuentan lo eliminado.
+- **Resultado obtenido:** nada de eso.
+- **Corrección:** verificación de actividad en contratos, locadores, ventas, tickets, leads, cargos y titularidades; bloqueo de baja en persona y propiedad; baja de la propiedad con sus servicios en una transacción; filtros de activos en el panel y la analítica del embudo.
+- **Prueba de regresión:** CP-1474 a CP-1478 en `eliminados.e2e-spec.ts` y CP-1480 en `assert-active.spec.ts`.
+- **Evidencia rojo/verde:** sin la corrección la API acepta los usos, permite las bajas y el panel cuenta lo eliminado; con ella las pruebas pasan.
+
+## DEF-182 — La ficha de persona oculta el error al eliminar y faltan confirmaciones y permisos coherentes
+
+- **Requisito afectado:** gestión de personas, propiedades, leads y proveedores.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1481 a CP-1483.
+- **Severidad:** media.
+- **Resultado esperado:** el error de eliminar se muestra con el aviso común; tras eliminar se refrescan los listados; quitar un rol, borrar un documento, una imagen, una tasación o un reparto o comisión pide confirmación; la web no ofrece eliminar una tasación ni un renglón de liquidación a quien la API rechaza.
+- **Resultado obtenido:** el `catch` vacío descartaba el error, las acciones se ejecutaban sin preguntar y Ventas veía botones que daban 403.
+- **Corrección:** aviso de error y refresco de la caché en la ficha de persona y de propiedad; diálogo de confirmación compartido en las seis acciones; acciones `valuations.delete` y `liquidaciones.lineItems` en la matriz de permisos.
+- **Prueba de regresión:** CP-1481 a CP-1483 en las pruebas de pantalla de persona, tasaciones, imágenes, honorario y liquidación, y en `permissions.test.tsx`.
+- **Evidencia rojo/verde:** las pruebas nuevas fallan sin la corrección (no hay aviso, no hay diálogo, el botón se ofrece) y pasan con ella.
+
+## DEF-183 — Una violación de clave foránea responde un 500 genérico
+
+- **Requisito afectado:** robustez de la API.
+- **Origen:** misma auditoría.
+- **Caso que lo detecta:** CP-1479.
+- **Severidad:** media.
+- **Resultado esperado:** 409 con un código claro (`FOREIGN_KEY_CONFLICT`).
+- **Resultado obtenido:** 500 `INTERNAL_ERROR`.
+- **Corrección:** el filtro global traduce `P2003`.
+- **Prueba de regresión:** CP-1479 en `all-exceptions.filter.spec.ts`.
+- **Evidencia rojo/verde:** sin la rama `P2003` el filtro responde 500; con ella, 409.
