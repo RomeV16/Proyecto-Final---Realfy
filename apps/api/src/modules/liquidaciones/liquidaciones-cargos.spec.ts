@@ -53,7 +53,7 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     expect(client.liquidacion.delete).toHaveBeenCalledWith({ where: { id: 'liq-1' } });
   });
 
-  it('al borrar un borrador quita antes sus renglones, penalidades y pagos, porque la base ya no lo hace en cascada', async () => {
+  it('CP-1603: al borrar un borrador quita antes sus renglones, penalidades y pagos, porque la base ya no lo hace en cascada', async () => {
     const { service, client } = build('Borrador');
     await service.remove('liq-1');
     const where = { where: { liquidacionId: 'liq-1' } };

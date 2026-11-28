@@ -178,7 +178,7 @@ describe('CertificateService', () => {
   });
 
   describe('deleteCertificate', () => {
-    it('deletes when no active issuers', async () => {
+    it('CP-1604: deletes when no active issuers (and its access log first)', async () => {
       const prisma = buildPrismaMock({ id: 'cert-001', tenantId: TENANT_ID });
       const crypto = buildCryptoMock();
       const svc = await buildService(prisma, crypto);

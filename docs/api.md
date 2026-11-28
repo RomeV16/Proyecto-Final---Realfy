@@ -714,14 +714,14 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
 | GET | `/pipelines` | Embudos configurados. | Autenticado |
-| GET | `/pipelines/:id` | Detalle con sus etapas. | Autenticado |
+| GET | `/pipelines/:id` | Detalle con sus etapas, cada una con `_count.leads` (los interesados que tiene). | Autenticado |
 | POST | `/pipelines` | Crea un embudo. | Admin, Gerente |
 | PATCH | `/pipelines/:id` | Edita un embudo. | Admin, Gerente |
-| DELETE | `/pipelines/:id` | Borra un embudo. | Admin, Gerente |
+| DELETE | `/pipelines/:id` | Borra un embudo con sus etapas. Si tiene algún interesado responde 409 `PIPELINE_HAS_LEADS` con `count`: los interesados no se pasan de un embudo a otro (cada tipo tiene sus etapas), así que no se pierden. | Admin, Gerente |
 | POST | `/pipelines/:id/stages` | Agrega una etapa. | Admin, Gerente |
 | PATCH | `/pipelines/:pipelineId/stages/reorder` | Reordena las etapas. | Admin, Gerente |
 | PATCH | `/pipelines/:pipelineId/stages/:stageId` | Edita una etapa. | Admin, Gerente |
-| DELETE | `/pipelines/:pipelineId/stages/:stageId` | Quita una etapa. | Admin, Gerente |
+| DELETE | `/pipelines/:pipelineId/stages/:stageId` | Quita una etapa y renumera las demás. Si tiene interesados hay que indicar `moveLeadsTo` (id de otra etapa del mismo embudo, en la consulta o en el cuerpo): sin él responde 409 `STAGE_HAS_LEADS` con `count`. Con destino mueve a todos los interesados, con sus interacciones y visitas, y deja la operación en la bitácora, en una sola transacción. Destino igual a la etapa o mal formado: 400; de otro embudo, de otra inmobiliaria o inexistente: 404 `TARGET_STAGE_NOT_FOUND`. Responde `{ deleted, movedLeads }`. | Admin, Gerente |
 
 ## Tickets
 

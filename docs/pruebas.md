@@ -207,6 +207,7 @@ piloto.
 | `e2e/providers.e2e-spec.ts` | Proveedores, filtros por rubro y zona, y orden de los candidatos para un reclamo. |
 | `e2e/leads.e2e-spec.ts` | Leads, conversión y descarte. |
 | `e2e/pipelines.e2e-spec.ts` | Embudos, etapas y reordenamiento. |
+| `e2e/pipelines-sin-perdida.e2e-spec.ts` | Eliminar una etapa o un embudo con interesados: destino obligatorio, conteo, bitácora y base en `Restrict`. |
 | `e2e/interactions.e2e-spec.ts` | Interacciones y visitas sobre un lead. |
 | `e2e/scoring.e2e-spec.ts` | Configuración de pesos y cálculo del puntaje en el servidor. |
 | `e2e/valuations.e2e-spec.ts` | Tasaciones y comparables de la cartera. |

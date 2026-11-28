@@ -42,7 +42,7 @@ function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolea
   return { service, client, tx, audit };
 }
 
-describe('PipelinesService: borrar sin perder interesados', () => {
+describe('CP-1602: PipelinesService borra sin perder interesados', () => {
   describe('removeStage', () => {
     it('responde 409 STAGE_HAS_LEADS con el conteo si hay interesados y no se indica destino', async () => {
       const { service, tx } = build({ leads: 4 });

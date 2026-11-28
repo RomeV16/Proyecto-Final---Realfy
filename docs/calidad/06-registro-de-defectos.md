@@ -104,6 +104,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-207 | La tarjeta de proveedor del detalle muestra textos de otro contexto y los botones en curso no tienen texto accesible | Baja | Tickets | CP-1535, CP-1536 | — | Corregido (28 nov) |
 | DEF-208 | Un ticket reabierto salta a los estados de presupuesto con los datos de la vuelta anterior | Media | Incidencias | CP-1548 | — | Corregido (28 nov) |
 | DEF-209 | Un comentario con imagen que falla al subir deja el comentario sin su imagen y duplica el texto al reintentar | Media | Tickets | CP-1549 | — | Corregido (28 nov) |
+| DEF-215 | Eliminar una etapa o un embudo elimina por cascada a todos los interesados que tenía, con sus interacciones y visitas | Alta | — | CP-1590 a CP-1605 | — | Corregido (28 nov) |
 
 ---
 
@@ -1409,3 +1410,16 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la imagen se procesa y se sube primero y el comentario y su adjunto se crean en una transacción; si la base falla se retira la imagen subida. Una imagen de un tipo que el servidor no procesa (HEIC) da 400 `UNSUPPORTED_IMAGE_TYPE`.
 - **Prueba de regresión:** CP-1549 en `tickets.backoffice.spec.ts` y en `tickets-backoffice.e2e-spec.ts`.
 - **Evidencia rojo/verde:** corrección y pruebas en `095f8d40`.
+
+## DEF-215 — Eliminar una etapa o un embudo elimina por cascada a todos los interesados que tenía, con sus interacciones y visitas
+
+- **Requisito afectado:** ninguno en particular: es una regla transversal de la revisión de la tesis.
+- **Origen:** revisión de la tesis por el profesor (28 de noviembre): ningún dato debe perderse por una eliminación.
+- **Caso que lo detecta:** CP-1590.
+- **Severidad:** alta. Es pérdida de datos sin aviso: la pantalla pedía confirmar y no decía que los interesados de la etapa se iban con ella.
+- **Pasos para reproducir:** crear un interesado en la primera etapa de un embudo, con una interacción y una visita; `DELETE /pipelines/:pipelineId/stages/:stageId` de esa etapa (o `DELETE /pipelines/:id` del embudo).
+- **Resultado esperado:** la operación no borra interesados: la etapa con interesados exige indicar a qué etapa pasan y el embudo con interesados no se elimina.
+- **Resultado obtenido:** 200, y el interesado, sus interacciones y sus visitas desaparecían (`Lead.pipeline` y `Lead.currentStage` eran `onDelete: Cascade`).
+- **Corrección:** las relaciones hacia personas, propiedades, interesados, embudos, etapas, servicios, emisores y certificados de ARCA y liquidaciones, más las tres que apuntan a usuarios por historia (reclamos, comentarios y puntuaciones), pasan a `Restrict` (migración `cascadas_restrict`, con su verificación en el ensayo de migraciones). `DELETE /pipelines/:pipelineId/stages/:stageId` acepta `moveLeadsTo`; sin destino y con interesados responde 409 `STAGE_HAS_LEADS` con el conteo; con destino mueve a todos los interesados con su historial, deja la operación en la bitácora (cuántos, de qué etapa a cuál), elimina la etapa y renumera las demás, todo en una transacción. `DELETE /pipelines/:id` responde 409 `PIPELINE_HAS_LEADS` si el embudo tiene interesados. `GET /pipelines/:id` informa los interesados de cada etapa y el diálogo de la pantalla muestra el conteo y obliga a elegir la etapa de destino. El borrado de un borrador de liquidación y el de un certificado de ARCA, que dependían de la cascada, borran de forma explícita lo que antes se llevaban por cascada, en la misma transacción.
+- **Prueba de regresión:** CP-1590 a CP-1599 en `pipelines-sin-perdida.e2e-spec.ts`; CP-1600 y CP-1601 en `delete-stage-dialog.test.tsx` y el `page.test.tsx` de la configuración del embudo; CP-1602 a CP-1604 en las pruebas unitarias de embudos, liquidaciones y certificados; CP-1605 en el ensayo de migraciones.
+- **Evidencia rojo/verde:** CP-1590 en rojo contra el código anterior (la eliminación respondía 200 en lugar de 409 y el interesado desaparecía); en verde con la corrección, junto con el resto del catálogo de la API.
