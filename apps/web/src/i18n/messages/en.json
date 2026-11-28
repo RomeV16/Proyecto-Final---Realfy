@@ -7462,7 +7462,7 @@
    "noStaff": "No commissions.",
    "remove": "Remove",
    "removeShareConfirm": "Remove this co-brokerage split from the fee?",
-   "removeStaffConfirm": "Remove this staff commission from the fee?",
+   "removeStaffConfirm": "Remove this team commission from the fee?",
    "addShare": "Add co-brokerage",
    "addStaff": "Add commission",
    "shareAdded": "Co-brokerage added.",

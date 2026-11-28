@@ -368,7 +368,7 @@ describe('Honorarios: detalle', () => {
     await user.click(within(lastDialog()).getByRole('button', { name: 'Quitar' }));
     await waitFor(() => expect(calls((p, m) => m === 'DELETE' && p === `/fees/${FEE_ID}/shares/sh1`)).toHaveLength(1));
     await user.click(removes[1]);
-    expect(within(lastDialog()).getByText('¿Quitar esta comisión del personal del honorario?')).toBeInTheDocument();
+    expect(within(lastDialog()).getByText('¿Quitar esta comisión del equipo del honorario?')).toBeInTheDocument();
     await user.click(within(lastDialog()).getByRole('button', { name: 'Quitar' }));
     await waitFor(() => {
       expect(calls((p, m) => m === 'DELETE' && p === `/fees/${FEE_ID}/shares/sh1`)).toHaveLength(1);
