@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
@@ -8,6 +8,24 @@ const { apiClient, auth } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   auth: { role: 'Admin' },
 }));
+
+const assignable = [
+  { id: 'u1', firstName: 'Ana', lastName: 'Prueba', role: 'Admin' },
+  { id: 'u2', firstName: 'Pedro', lastName: 'Simulado', role: 'Soporte' },
+];
+
+/** Responde las opciones de los filtros y deja el listado en manos de cada prueba. */
+function mockList(listing: () => unknown) {
+  apiClient.mockImplementation((path: string) => {
+    if (path === '/tickets/assignable-users') return Promise.resolve(assignable);
+    if (path.startsWith('/properties?')) return Promise.resolve({ items: [{ id: 'p-1', title: 'Depto de prueba' }] });
+    if (path === '/ticket-categories') return Promise.resolve([{ id: 'c-1', name: 'Plomería' }]);
+    return Promise.resolve().then(listing);
+  });
+}
+
+const lastTicketsCall = () =>
+  apiClient.mock.calls.map((c) => c[0] as string).filter((p) => p.startsWith('/tickets?')).at(-1);
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -50,6 +68,7 @@ const data = [
     title: 'Pérdida de agua de prueba',
     status: 'Abierto',
     priority: 'Urgente',
+    group: 'overdue',
     slaDeadline: '2026-01-10T12:00:00.000Z',
     assignedTo: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
     category: { id: 'c-1', name: 'Plomería' },
@@ -60,6 +79,7 @@ const data = [
   {
     id: 't-2',
     title: 'Ruido ficticio',
+    group: 'open',
     status: 'Abierto',
     priority: 'Media',
     createdAt: daysAgo(0),
@@ -67,6 +87,7 @@ const data = [
   {
     id: 't-3',
     title: 'Ticket cerrado de prueba',
+    group: 'closed',
     status: 'Cerrado',
     priority: 'Baja',
     slaDeadline: '2026-11-20T12:00:00.000Z',
@@ -82,10 +103,10 @@ describe('TicketListPage', () => {
   beforeEach(() => {
     apiClient.mockReset();
     auth.role = 'Admin';
+    mockList(() => list());
   });
 
   it('agrupa por plazo y muestra las duraciones en palabras', async () => {
-    apiClient.mockResolvedValue(list());
     renderEs(<TicketListPage />);
     expect(await screen.findByText('Pérdida de agua de prueba')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Fuera de plazo' })).toBeInTheDocument();
@@ -99,32 +120,37 @@ describe('TicketListPage', () => {
     expect(screen.getByText('Abierto hace 1 minuto')).toBeInTheDocument();
     expect(screen.getByText('Abierto hace 1 día')).toBeInTheDocument();
     expect(screen.getByText(/Plazo: 10.ene/i)).toBeInTheDocument();
-    expect(screen.getByText('Pedro Simulado')).toBeInTheDocument();
+    expect(screen.getAllByText('Pedro Simulado').length).toBeGreaterThan(0);
     expect(apiClient).toHaveBeenCalledWith('/tickets?page=1&limit=20');
   });
 
-  it('dentro de un grupo va primero lo más urgente y después lo que vence antes', async () => {
-    const soon = new Date(Date.now() + 2 * 86400000).toISOString();
-    const later = new Date(Date.now() + 20 * 86400000).toISOString();
-    apiClient.mockResolvedValue(
+  it('CP-1538 respeta el orden del servidor y encabeza cada vez que cambia el grupo', async () => {
+    const row = (id: string, title: string, group: string) => ({
+      id,
+      title,
+      group,
+      status: group === 'closed' ? 'Cerrado' : 'Abierto',
+      priority: 'Media',
+      createdAt: daysAgo(1),
+    });
+    mockList(() =>
       list({
         data: [
-          { id: 'a', title: 'Baja sin plazo', status: 'Abierto', priority: 'Baja', createdAt: daysAgo(1) },
-          { id: 'b', title: 'Alta que vence después', status: 'Abierto', priority: 'Alta', slaDeadline: later, createdAt: daysAgo(1) },
-          { id: 'c', title: 'Alta que vence antes', status: 'Abierto', priority: 'Alta', slaDeadline: soon, createdAt: daysAgo(1) },
-          { id: 'd', title: 'Urgente', status: 'Asignado', priority: 'Urgente', createdAt: daysAgo(1) },
+          row('a', 'Cerrado primero', 'closed'),
+          row('b', 'Vencido segundo', 'overdue'),
+          row('c', 'Abierto tercero', 'open'),
         ],
       }),
     );
     renderEs(<TicketListPage />);
-    await screen.findByText('Urgente', { selector: 'span.truncate' });
+    await screen.findByText('Cerrado primero');
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual(['Cerrados1', 'Fuera de plazo1', 'En curso1']);
     const titles = screen.getAllByRole('link').map((l) => l.textContent ?? '');
-    const order = ['Urgente', 'Alta que vence antes', 'Alta que vence después', 'Baja sin plazo'].map((name) =>
-      titles.findIndex((text) => text.includes(name)),
+    const order = ['Cerrado primero', 'Vencido segundo', 'Abierto tercero'].map((n) =>
+      titles.findIndex((x) => x.includes(n)),
     );
     expect(order).toEqual([...order].sort((x, y) => x - y));
-    expect(screen.getByText(/^Vence en (1|2) días?$/)).toBeInTheDocument();
-    expect(screen.getByText(/^Vence en 2 semanas$/)).toBeInTheDocument();
   });
 
   it('CP-1469: cada fila indica si el inquilino ve el ticket', async () => {
@@ -136,7 +162,6 @@ describe('TicketListPage', () => {
   });
 
   it('los enlaces llevan el prefijo de idioma', async () => {
-    apiClient.mockResolvedValue(list());
     renderEs(<TicketListPage />);
     await screen.findByText('Pérdida de agua de prueba');
     const hrefs = screen.getAllByRole('link').map((l) => l.getAttribute('href'));
@@ -146,11 +171,11 @@ describe('TicketListPage', () => {
   });
 
   it('filtra por estado y prioridad, y limpia', async () => {
-    apiClient.mockResolvedValue(list());
     renderEs(<TicketListPage />);
     await screen.findByText('Pérdida de agua de prueba');
     const user = userEvent.setup();
-    const [status, priority] = screen.getAllByRole('combobox');
+    const status = screen.getByRole('combobox', { name: 'Estado' });
+    const priority = screen.getByRole('combobox', { name: 'Prioridad' });
     await user.selectOptions(status, 'Abierto');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Abierto')));
     await user.selectOptions(priority, 'Urgente');
@@ -162,25 +187,25 @@ describe('TicketListPage', () => {
   });
 
   it('el vacío sin filtros ofrece crear un ticket', async () => {
-    apiClient.mockResolvedValue(list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
+    mockList(() => list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
     renderEs(<TicketListPage />);
     expect(await screen.findByText('No hay tickets')).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /Nuevo ticket/ }).length).toBe(2);
   });
 
   it('el vacío con filtros se puede limpiar', async () => {
-    apiClient.mockResolvedValue(list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
+    mockList(() => list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
     renderEs(<TicketListPage />);
     await screen.findByText('No hay tickets');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getAllByRole('combobox')[0], 'Cerrado');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Estado' }), 'Cerrado');
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]);
     expect(await screen.findByText('No hay tickets')).toBeInTheDocument();
   });
 
   it('pagina hacia adelante y atrás', async () => {
-    apiClient.mockResolvedValue(list({ meta: { total: 45, page: 1, limit: 20, totalPages: 3 } }));
+    mockList(() => list({ meta: { total: 45, page: 1, limit: 20, totalPages: 3 } }));
     renderEs(<TicketListPage />);
     await screen.findByText('Pérdida de agua de prueba');
     const user = userEvent.setup();
@@ -193,15 +218,91 @@ describe('TicketListPage', () => {
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('page=1')));
   });
 
-  it('un error de la API cae en el estado vacío', async () => {
-    apiClient.mockRejectedValue(new Error('red'));
+  it('CP-1537 un error de carga muestra un aviso con reintento, no "no hay tickets"', async () => {
+    let fail = true;
+    mockList(() => {
+      if (fail) throw new Error('red');
+      return list();
+    });
+    renderEs(<TicketListPage />);
+    expect(await screen.findByText(/No pudimos cargar los tickets/)).toBeInTheDocument();
+    expect(screen.queryByText('No hay tickets')).not.toBeInTheDocument();
+    fail = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Pérdida de agua de prueba')).toBeInTheDocument();
+    expect(screen.queryByText(/No pudimos cargar los tickets/)).not.toBeInTheDocument();
+  });
+
+  it('una respuesta sin datos ni meta queda vacía', async () => {
+    mockList(() => ({}));
     renderEs(<TicketListPage />);
     expect(await screen.findByText('No hay tickets')).toBeInTheDocument();
   });
 
-  it('una respuesta sin datos ni meta también queda vacía', async () => {
-    apiClient.mockResolvedValue({});
+  it('CP-1539 filtra por responsable ("Mis tickets"), propiedad y categoría', async () => {
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    const user = userEvent.setup();
+    await screen.findByRole('option', { name: 'Pedro Simulado' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Asignado a' }), 'Mis tickets');
+    await waitFor(() => expect(lastTicketsCall()).toContain('assignedToUserId=u1'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Asignado a' }), 'Pedro Simulado');
+    await waitFor(() => expect(lastTicketsCall()).toContain('assignedToUserId=u2'));
+    await user.type(screen.getByLabelText(/Propiedad/), 'dep');
+    await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
+    await waitFor(() => expect(lastTicketsCall()).toContain('propertyId=p-1'));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Categoría' }), 'Plomería');
+    await waitFor(() => expect(lastTicketsCall()).toContain('categoryId=c-1'));
+  });
+
+  it('el contador de cada sección es el total del grupo que informa la API, no las filas de la página', async () => {
+    mockList(() => list({ meta: { total: 53, page: 1, limit: 20, totalPages: 3, groupTotals: { overdue: 31, open: 20, closed: 2 } } }));
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    expect(within(screen.getByRole('region', { name: 'Fuera de plazo' })).getByText('31')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Cerrados' })).getByText('2')).toBeInTheDocument();
+  });
+
+  it('quien no gestiona tickets no pide los usuarios asignables (le darían 403)', async () => {
+    auth.role = 'Lectura';
+    mockList(() => list());
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    expect(apiClient).not.toHaveBeenCalledWith('/tickets/assignable-users');
+  });
+
+  it('CP-1540 busca por texto y vuelve a la primera página', async () => {
+    mockList(() => list({ meta: { total: 45, page: 1, limit: 20, totalPages: 3 } }));
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(lastTicketsCall()).toContain('page=2'));
+    await user.type(screen.getByRole('searchbox', { name: 'Buscar tickets' }), 'gotera');
+    await waitFor(() => expect(lastTicketsCall()).toContain('q=gotera'));
+    expect(lastTicketsCall()).toContain('page=1');
+  });
+
+  it('si no cargan las opciones de los filtros el listado igual se muestra', async () => {
+    apiClient.mockImplementation((path: string) =>
+      path.startsWith('/tickets?') ? Promise.resolve(list()) : Promise.reject(new Error('x')),
+    );
+    renderEs(<TicketListPage />);
+    expect(await screen.findByText('Pérdida de agua de prueba')).toBeInTheDocument();
+  });
+
+  it.each(['Lectura', 'Ventas', 'Liquidaciones'])('%s no ve "Nuevo ticket"', async (role) => {
+    auth.role = role;
+    mockList(() => list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
     renderEs(<TicketListPage />);
     expect(await screen.findByText('No hay tickets')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Nuevo ticket/ })).not.toBeInTheDocument();
+  });
+
+  it.each(['Admin', 'Gerente', 'Soporte'])('%s ve "Nuevo ticket"', async (role) => {
+    auth.role = role;
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    expect(screen.getAllByRole('link', { name: /Nuevo ticket/ }).length).toBe(1);
   });
 });

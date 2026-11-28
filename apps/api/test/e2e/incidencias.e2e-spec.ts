@@ -430,7 +430,13 @@ describe('Incidencias y reparaciones (e2e)', () => {
     expect((await post(token, `/tickets/${ticket.id}/impute`, { chargedTo: 'Locador' }).expect(409)).body.error).toBe('TICKET_NOT_IMPUTABLE');
     const bad = (await post(token, `/tickets/${ticket.id}/transition`, { status: 'PresupuestoAprobado' }).expect(400)).body;
     expect(bad.error).toBe('INVALID_TRANSITION');
-    await post(token, `/tickets/${ticket.id}/transition`, { status: 'PendienteAutorizacion' }).expect(200);
+    // Pedir la autorización sin estimado tampoco se puede por el cambio de estado genérico.
+    expect((await post(token, `/tickets/${ticket.id}/transition`, { status: 'PendienteAutorizacion' }).expect(409)).body.error).toBe('TICKET_NEEDS_ESTIMATE');
+    // Cancelar desde PendienteAutorizacion, llegando por el flujo real (estimado por encima del límite).
+    const awaiting = await newTicket(token, contract.propertyId);
+    await post(token, `/tickets/${awaiting.id}/estimate`, { amount: '100000.01' }).expect(200);
+    expect(await statusOf(token, awaiting.id)).toBe('PendienteAutorizacion');
+    expect((await post(token, `/tickets/${awaiting.id}/transition`, { status: 'Cancelado' }).expect(200)).body.status).toBe('Cancelado');
     expect((await post(token, `/tickets/${ticket.id}/transition`, { status: 'Cancelado' }).expect(200)).body.status).toBe('Cancelado');
     // Un caso cancelado no se estima ni se presupuesta.
     await post(token, `/tickets/${ticket.id}/estimate`, { amount: '5' }).expect(409);

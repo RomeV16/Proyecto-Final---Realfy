@@ -55,3 +55,18 @@ export const TICKET_SLA_HOURS: Record<TicketPriority, number | null> = {
   [TicketPriority.Media]: 72,
   [TicketPriority.Baja]: null,
 } as const;
+
+// ─── Ticket attachments ─────────────────────────────────
+
+/** Imágenes que el servidor procesa (HEIC/HEIF no: el procesador no las decodifica). */
+export const TICKET_IMAGE_TYPES: readonly string[] = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'image/tiff',
+];
+
+/** Tamaño máximo de cada imagen adjunta a un ticket. */
+export const TICKET_IMAGE_MAX_BYTES = 10 * 1024 * 1024;

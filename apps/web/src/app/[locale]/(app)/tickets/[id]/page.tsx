@@ -3,10 +3,10 @@
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { Link } from '@/i18n/navigation';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { useAuth } from '@/lib/auth-context';
-import { TicketStatus } from '@realfy/shared';
+import { TicketStatus, ticketTransitionBlock, TICKET_IMAGE_TYPES, TICKET_IMAGE_MAX_BYTES } from '@realfy/shared';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Reveal } from '@/components/ui/reveal';
@@ -80,7 +80,6 @@ interface UserOption {
   firstName: string;
   lastName: string;
   role: string;
-  isActive: boolean;
 }
 
 /* ──────────── Helpers ──────────── */
@@ -115,6 +114,7 @@ function priorityVariant(priority: string): 'danger' | 'warning' | 'info' | 'neu
 }
 
 
+
 function partyName(p?: Party | null): string {
   if (!p) return '—';
   return `${p.firstName} ${p.lastName}`;
@@ -136,6 +136,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 export default function TicketDetailPage() {
   const t = useTranslations('tickets');
+  const tRoles = useTranslations('users.roles');
   const params = useParams();
   const { user } = useAuth();
   const ticketId = params.id as string;
@@ -163,6 +164,7 @@ export default function TicketDetailPage() {
   const [users, setUsers] = useState<UserOption[]>([]);
   const [selectedUser, setSelectedUser] = useState('');
   const [reassigning, setReassigning] = useState(false);
+  const [usersFailed, setUsersFailed] = useState(false);
 
   // Comment state
   const [newComment, setNewComment] = useState('');
@@ -170,6 +172,9 @@ export default function TicketDetailPage() {
   const [savingVisibility, setSavingVisibility] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState('');
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const loadTicket = useCallback(async () => {
     try {
@@ -198,20 +203,28 @@ export default function TicketDetailPage() {
     }
   }
 
-  /* Solo Admin y Gerente pueden listar usuarios: si vuelve 403 la seccion
-     queda oculta en vez de romper la ficha. */
+  /* Usuarios a quienes se puede asignar: los ofrece el propio módulo de tickets, así que
+     también los ve quien gestiona tickets sin poder listar el equipo. */
   const loadUsers = useCallback(async () => {
     try {
-      const list = await apiClient<UserOption[]>('/users');
-      setUsers(Array.isArray(list) ? list.filter((u) => u.isActive) : []);
+      const list = await apiClient<UserOption[]>('/tickets/assignable-users');
+      setUsers(Array.isArray(list) ? list : []);
+      setUsersFailed(false);
     } catch {
       setUsers([]);
+      setUsersFailed(true);
     }
   }, []);
 
   useEffect(() => {
     if (canManage) void loadUsers();
   }, [canManage, loadUsers]);
+
+  /** Mensaje de un error de la API: el traducido por su código si lo hay, si no el que trae. */
+  function apiText(err: ApiRequestError): string {
+    const code = err.errorCode;
+    return code && t.has(`detail.errors.${code}`) ? t(`detail.errors.${code}`) : err.message;
+  }
 
   async function handleReassign() {
     if (!selectedUser) return;
@@ -225,7 +238,7 @@ export default function TicketDetailPage() {
       setSelectedUser('');
       await loadTicket();
     } catch (err) {
-      if (err instanceof ApiRequestError) setActionError(err.message);
+      if (err instanceof ApiRequestError) setActionError(apiText(err));
       else setActionError(t('detail.reassignError'));
     } finally {
       setReassigning(false);
@@ -259,7 +272,7 @@ export default function TicketDetailPage() {
       });
       await loadTicket();
     } catch (err) {
-      if (err instanceof ApiRequestError) setActionError(err.message);
+      if (err instanceof ApiRequestError) setActionError(apiText(err));
       else setActionError(t('detail.transitionError'));
     } finally {
       setTransitioning('');
@@ -281,28 +294,65 @@ export default function TicketDetailPage() {
       setProviderNotes('');
       await loadTicket();
     } catch (err) {
-      if (err instanceof ApiRequestError) setActionError(err.message);
+      if (err instanceof ApiRequestError) setActionError(apiText(err));
       else setActionError(t('provider.assignError'));
     } finally {
       setAssigning(false);
     }
   }
 
+  function clearPhoto() {
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setPhoto(null);
+    setPhotoPreview('');
+    if (photoInput.current) photoInput.current.value = '';
+  }
+
+  function handlePickPhoto(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!TICKET_IMAGE_TYPES.includes(file.type)) {
+      clearPhoto();
+      setCommentError(t('timeline.photoTypeError'));
+      return;
+    }
+    if (file.size > TICKET_IMAGE_MAX_BYTES) {
+      clearPhoto();
+      setCommentError(t('timeline.photoSizeError'));
+      return;
+    }
+    if (photoPreview) URL.revokeObjectURL(photoPreview);
+    setCommentError('');
+    setPhoto(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  }
+
   async function handlePostComment(e: React.FormEvent) {
     e.preventDefault();
-    if (!newComment.trim()) return;
+    const text = newComment.trim() || (photo ? t('timeline.photoOnlyComment') : '');
+    if (!text) return;
     setPostingComment(true);
     setCommentError('');
     try {
-      await apiClient(`/tickets/${ticketId}/comments`, {
-        method: 'POST',
-        body: JSON.stringify({ content: newComment.trim(), internalNote: internalNote || !ticket?.visibleToTenant }),
-      });
+      const internal = internalNote || !ticket?.visibleToTenant;
+      if (photo) {
+        const form = new FormData();
+        form.append('content', text);
+        form.append('internalNote', String(internal));
+        form.append('file', photo);
+        await apiClient(`/tickets/${ticketId}/comments`, { method: 'POST', body: form });
+      } else {
+        await apiClient(`/tickets/${ticketId}/comments`, {
+          method: 'POST',
+          body: JSON.stringify({ content: text, internalNote: internal }),
+        });
+      }
       setNewComment('');
       setInternalNote(true);
+      clearPhoto();
       await loadTicket();
     } catch (err) {
-      if (err instanceof ApiRequestError) setCommentError(err.message);
+      if (err instanceof ApiRequestError) setCommentError(apiText(err));
       else setCommentError(t('timeline.commentError'));
     } finally {
       setPostingComment(false);
@@ -363,6 +413,11 @@ export default function TicketDetailPage() {
 
   const isClosed = ([TicketStatus.Resuelto, TicketStatus.Cerrado, TicketStatus.Cancelado] as string[]).includes(
     ticket.status,
+  );
+  // Solo los destinos que el cambio de estado genérico admite hoy: los de presupuesto van
+  // por su flujo, y proveedor o autorización se ofrecen cuando el ticket ya tiene lo que piden.
+  const genericTransitions = ticket.validTransitions.filter(
+    (status) => !ticketTransitionBlock(status as TicketStatus, ticket),
   );
   const deadlineMs = ticket.slaDeadline ? msSince(ticket.slaDeadline) : null;
   const deadlineOverdue = deadlineMs != null && deadlineMs > 0 && !isClosed;
@@ -476,10 +531,13 @@ export default function TicketDetailPage() {
             </div>
 
             {users.length === 0 ? (
-              <p className="text-sm text-[var(--color-muted)]">{t('detail.noUsers')}</p>
+              <p className="text-sm text-[var(--color-muted)]">
+                {usersFailed ? t('detail.usersError') : t('detail.noUsers')}
+              </p>
             ) : (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                 <select
+                  aria-label={t('detail.reassignPlaceholder')}
                   value={selectedUser}
                   onChange={(e) => setSelectedUser(e.target.value)}
                   className="h-11 flex-1 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm text-[var(--color-text)] focus:border-brand-500 focus:outline-none"
@@ -489,7 +547,7 @@ export default function TicketDetailPage() {
                     .filter((u) => u.id !== ticket.assignedTo?.id)
                     .map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.firstName} {u.lastName} · {u.role}
+                        {u.firstName} {u.lastName} · {tRoles.has(u.role) ? tRoles(u.role) : u.role}
                       </option>
                     ))}
                 </select>
@@ -497,9 +555,17 @@ export default function TicketDetailPage() {
                   variant="secondary"
                   onClick={handleReassign}
                   disabled={!selectedUser || reassigning}
+                  aria-busy={reassigning}
                   className="shrink-0"
                 >
-                  {reassigning ? '…' : t('detail.reassign')}
+                  {reassigning ? (
+                    <>
+                      <span aria-hidden="true">…</span>
+                      <span className="sr-only">{t('detail.reassigning')}</span>
+                    </>
+                  ) : (
+                    t('detail.reassign')
+                  )}
                 </Button>
               </div>
             )}
@@ -515,22 +581,35 @@ export default function TicketDetailPage() {
               <p className="eyebrow">{t('detail.transition')}</p>
               <h2 className="h3">{t('detail.transitionQuestion')}</h2>
             </div>
-            {ticket.validTransitions.length === 0 ? (
-              <p className="text-sm text-[var(--color-muted)]">{t('detail.noTransitions')}</p>
+            {genericTransitions.length === 0 ? (
+              <p className="text-sm text-[var(--color-muted)]">
+                {ticket.validTransitions.length === 0 ? t('detail.noTransitions') : t('detail.guidedHint')}
+              </p>
             ) : (
               <div className="flex flex-wrap gap-2">
-                {ticket.validTransitions.map((status) => (
+                {genericTransitions.map((status) => (
                   <Button
                     key={status}
                     variant="secondary"
                     size="sm"
                     disabled={!!transitioning}
+                    aria-busy={transitioning === status}
                     onClick={() => handleTransition(status)}
                   >
-                    {transitioning === status ? '…' : t(`statuses.${status}`)}
+                    {transitioning === status ? (
+                      <>
+                        <span aria-hidden="true">…</span>
+                        <span className="sr-only">{t('detail.changingTo', { status: t(`statuses.${status}`) })}</span>
+                      </>
+                    ) : (
+                      t(`statuses.${status}`)
+                    )}
                   </Button>
                 ))}
               </div>
+            )}
+            {genericTransitions.length > 0 && genericTransitions.length < ticket.validTransitions.length && (
+              <p className="text-xs text-[var(--color-muted)]">{t('detail.guidedHint')}</p>
             )}
           </div>
         </Reveal>
@@ -541,7 +620,7 @@ export default function TicketDetailPage() {
         <div className="card-lux p-6 space-y-4">
           <div>
             <p className="eyebrow">{t('provider.title')}</p>
-            <h2 className="h3">{t('provider.assign')}</h2>
+            <h2 className="h3">{ticket.provider ? t('provider.assignedTitle') : t('provider.assign')}</h2>
           </div>
 
           {ticket.provider ? (
@@ -567,6 +646,7 @@ export default function TicketDetailPage() {
               ) : (
                 <>
                   <select
+                    aria-label={t('provider.assignPlaceholder')}
                     value={selectedProvider}
                     onChange={(e) => setSelectedProvider(e.target.value)}
                     className="h-11 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm text-[var(--color-text)] focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-[color-mix(in_srgb,var(--color-brand-500)_15%,transparent)]"
@@ -583,6 +663,7 @@ export default function TicketDetailPage() {
                     })}
                   </select>
                   <textarea
+                    aria-label={t('provider.notes')}
                     value={providerNotes}
                     onChange={(e) => setProviderNotes(e.target.value)}
                     placeholder={t('provider.notesPlaceholder')}
@@ -594,15 +675,23 @@ export default function TicketDetailPage() {
                     size="sm"
                     type="button"
                     disabled={!selectedProvider || assigning}
+                    aria-busy={assigning}
                     onClick={handleAssignProvider}
                   >
-                    {assigning ? '…' : t('provider.assign')}
+                    {assigning ? (
+                      <>
+                        <span aria-hidden="true">…</span>
+                        <span className="sr-only">{t('provider.assigning')}</span>
+                      </>
+                    ) : (
+                      t('provider.assign')
+                    )}
                   </Button>
                 </>
               )}
             </div>
           ) : (
-            <p className="text-sm text-[var(--color-muted)]">{t('card.noAssignee')}</p>
+            <p className="text-sm text-[var(--color-muted)]">{t('provider.none')}</p>
           )}
         </div>
       </Reveal>
@@ -705,9 +794,38 @@ export default function TicketDetailPage() {
                   </span>
                 </label>
               </fieldset>
-              <Button type="submit" variant="primary" size="sm" disabled={!newComment.trim() || postingComment}>
-                {postingComment ? t('timeline.submitting') : t('timeline.submit')}
-              </Button>
+              <input
+                ref={photoInput}
+                type="file"
+                accept={TICKET_IMAGE_TYPES.join(',')}
+                className="sr-only"
+                tabIndex={-1}
+                aria-label={t('timeline.attachPhoto')}
+                data-testid="comment-photo-input"
+                onChange={handlePickPhoto}
+              />
+              {photo && photoPreview && (
+                <div className="flex items-center gap-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={photoPreview}
+                    alt={t('timeline.photoPreview')}
+                    className="h-16 w-16 rounded-lg border border-[var(--color-border)] object-cover"
+                  />
+                  <span className="min-w-0 truncate text-xs text-[var(--color-muted)]">{photo.name}</span>
+                  <Button type="button" variant="ghost" size="sm" onClick={clearPhoto}>
+                    {t('timeline.removePhoto')}
+                  </Button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" variant="primary" size="sm" disabled={(!newComment.trim() && !photo) || postingComment}>
+                  {postingComment ? t('timeline.submitting') : t('timeline.submit')}
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => photoInput.current?.click()}>
+                  {t('timeline.attachPhoto')}
+                </Button>
+              </div>
             </form>
           )}
         </div>

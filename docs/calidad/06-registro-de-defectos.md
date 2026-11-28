@@ -94,6 +94,16 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-196 | Las búsquedas de los listados no tienen tope de palabras ni de largo | Baja | RF-02, RF-03, RF-04, RF-14 | CP-1507 | Sin issue | Corregido (28 nov) |
 | DEF-197 | Propiedades: la búsqueda no parte el texto en palabras y no mira el número de la calle | Baja | RF-03 | CP-1505 | Sin issue | Corregido (28 nov) |
 | DEF-198 | La prueba de egreso de depósitos (CP-564) falla según el día del mes | Baja | Depósitos y egreso | CP-564 | Sin issue | Corregido (28 nov) |
+| DEF-200 | Los tickets llegan a estados con flujo propio sin cumplir sus precondiciones | Alta | Incidencias | CP-1520 a CP-1522, CP-1531, CP-1532, CP-1546 | — | Corregido (28 nov) |
+| DEF-201 | El rol Soporte no ve a nadie en la lista de responsables | Media | Tickets | CP-1523, CP-1524, CP-1533 | — | Corregido (28 nov) |
+| DEF-202 | Reasignar un ticket no valida al responsable, no cambia el estado y no avisa | Media | Tickets | CP-1525 a CP-1527, CP-1547 | — | Corregido (28 nov) |
+| DEF-203 | El listado muestra un error de carga como «no hay tickets» y agrupa solo dentro de cada página | Media | Tickets | CP-1528, CP-1529, CP-1537 a CP-1540 | — | Corregido (28 nov) |
+| DEF-204 | El alta de tickets tiene textos fijos, ignora errores de carga y solo ofrece 100 propiedades | Media | Tickets | CP-1541 a CP-1544 | — | Corregido (28 nov) |
+| DEF-205 | El personal no puede adjuntar una imagen al comentar un ticket | Baja | Tickets | CP-1534 | — | Corregido (28 nov) |
+| DEF-206 | Las categorías de tickets no se administran desde la pantalla y recrear una dada de baja falla | Media | Tickets | CP-1530, CP-1545 | — | Corregido (28 nov) |
+| DEF-207 | La tarjeta de proveedor del detalle muestra textos de otro contexto y los botones en curso no tienen texto accesible | Baja | Tickets | CP-1535, CP-1536 | — | Corregido (28 nov) |
+| DEF-208 | Un ticket reabierto salta a los estados de presupuesto con los datos de la vuelta anterior | Media | Incidencias | CP-1548 | — | Corregido (28 nov) |
+| DEF-209 | Un comentario con imagen que falla al subir deja el comentario sin su imagen y duplica el texto al reintentar | Media | Tickets | CP-1549 | — | Corregido (28 nov) |
 
 ---
 
@@ -1278,3 +1288,124 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la prueba usa como fecha de egreso el primer día del mes; el código de producción no cambia.
 - **Prueba de regresión:** CP-564 en `depositos.e2e-spec.ts`.
 - **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-200 — Los tickets llegan a estados con flujo propio sin cumplir sus precondiciones
+
+- **Requisito afectado:** incidencias y reparaciones (ADR de reparaciones), flujo de tickets.
+- **Origen:** revisión de la funcionalidad de tickets pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1520, CP-1521, CP-1522 y CP-1531.
+- **Severidad:** alta. Se podía dejar un ticket "Proveedor asignado" sin proveedor o "Presupuesto aprobado" sin presupuesto, y los pagos e imputaciones se apoyan en esos datos.
+- **Pasos para reproducir:** `POST /tickets/:id/transition` con `ProveedorAsignado`, `PendienteAutorizacion`, `Presupuestado` o `PresupuestoAprobado` sobre un ticket recién creado.
+- **Resultado esperado:** rechazo claro mientras no exista lo que ese flujo exige.
+- **Resultado obtenido:** 200 y el ticket cambia de estado; la pantalla ofrecía esos estados como botones genéricos.
+- **Causa raíz:** el endpoint genérico solo validaba la máquina de estados, no los datos.
+- **Corrección:** la API responde 409 `TICKET_NEEDS_PROVIDER` hacia `ProveedorAsignado` sin proveedor, 409 `TICKET_NEEDS_ESTIMATE` hacia `PendienteAutorizacion` sin estimado y 409 `TICKET_USE_OWN_FLOW` hacia `Presupuestado` y `PresupuestoAprobado`, que solo se alcanzan cargando y aprobando el presupuesto. La pantalla ofrece cada estado según lo que el ticket tiene (la misma regla, `ticketTransitionBlock`, en la API y en la pantalla) y traduce el código.
+- **Prueba de regresión:** CP-1520 a CP-1522 en `tickets-backoffice.e2e-spec.ts`, CP-1531 y CP-1532 en `tickets/[id]/page.screen.test.tsx` y `lib/ticket-transitions.test.ts`; CP-508 de `incidencias.e2e-spec.ts` pasó a comprobar el rechazo y cancela desde `PendienteAutorizacion` llegando por el estimado real.
+- **Evidencia rojo/verde:** corrección y pruebas en `652ceba0`, `2a26e41f`, `92363401` y `095f8d40`.
+
+## DEF-201 — El rol Soporte no ve a nadie en la lista de responsables
+
+- **Requisito afectado:** gestión de tickets (Soporte gestiona tickets).
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1523, CP-1524 y CP-1533.
+- **Severidad:** media.
+- **Pasos para reproducir:** entrar como Soporte al detalle de un ticket; la pantalla pedía `GET /users`, que es solo de Admin y Gerente.
+- **Resultado esperado:** Soporte puede reasignar.
+- **Resultado obtenido:** lista vacía y mensaje "no hay usuarios".
+- **Corrección:** `GET /tickets/assignable-users` (Admin, Gerente, Soporte; id, nombre y rol de los activos que gestionan tickets); la pantalla lo usa.
+- **Prueba de regresión:** CP-1523 y CP-1524 en `tickets-backoffice.e2e-spec.ts`; CP-1533 en `tickets/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `652ceba0` y `92363401`.
+
+## DEF-202 — Reasignar un ticket no valida al responsable, no cambia el estado y no avisa
+
+- **Requisito afectado:** gestión de tickets.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1525 a CP-1527 y CP-1547.
+- **Severidad:** media.
+- **Pasos para reproducir:** `PATCH /tickets/:id` con un `assignedToUserId` inexistente, inactivo o de otra inmobiliaria; o con uno válido sobre un ticket Abierto.
+- **Resultado esperado:** 404/400 con código claro; el ticket Abierto pasa a Asignado como en el alta; el asignado recibe un aviso interno.
+- **Resultado obtenido:** error de base de datos o asignación sin cambio de estado ni aviso.
+- **Corrección:** validación `USER_NOT_FOUND`, `USER_INACTIVE` y `USER_CANNOT_MANAGE_TICKETS` (también en el alta), paso a Asignado y notificación al asignado (tipo `TicketStatusChanged`: un tipo propio exige una migración de la base; además el corte de 24 horas por usuario, tipo y ticket puede omitir una segunda asignación del mismo ticket el mismo día). El paso de `Abierto` a `Asignado` por `PATCH` avisa también al inquilino que abrió el ticket, igual que `/transition`. Quien se asigna a sí mismo no recibe aviso. Se agregaron las etiquetas de los tipos `TicketCreated`, `TicketStatusChanged` y `TicketCommentAdded` en es y en.
+- **Prueba de regresión:** CP-1525 a CP-1527 en `tickets-backoffice.e2e-spec.ts`; CP-1547 en `tickets.backoffice.spec.ts`.
+- **Evidencia rojo/verde:** corrección y pruebas en `652ceba0`, `095f8d40`.
+
+## DEF-203 — El listado muestra un error de carga como "no hay tickets" y agrupa solo dentro de cada página
+
+- **Requisito afectado:** gestión de tickets.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1528, CP-1529 y CP-1537 a CP-1540.
+- **Severidad:** media.
+- **Resultado esperado:** aviso con reintento ante un error; orden vencidos, abiertos y cerrados coherente al paginar; filtros por responsable ("Mis tickets"), propiedad, categoría y texto; "Nuevo ticket" solo para quien puede crear; selectores con etiqueta accesible.
+- **Resultado obtenido:** lista vacía ante cualquier error; el orden se rehacía en cada página de 20; la API no tenía búsqueda por texto.
+- **Corrección:** el servidor ordena y pagina sobre el orden global de grupos (cada fila trae `group` y `meta.groupTotals` el total de cada grupo), admite `q` (título y descripción); la pantalla usa ese orden, muestra el total del grupo en cada sección, filtra la propiedad con el selector con búsqueda y no pide los usuarios asignables a quien no gestiona tickets.
+- **Prueba de regresión:** CP-1528 y CP-1529 en `tickets-backoffice.e2e-spec.ts`; CP-1537 a CP-1540 en `tickets/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `652ceba0`, `92363401` y `3f1c1d45`.
+
+## DEF-204 — El alta de tickets tiene textos fijos, ignora errores de carga y solo ofrece 100 propiedades
+
+- **Requisito afectado:** gestión de tickets, i18n.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1541 a CP-1544.
+- **Severidad:** media.
+- **Corrección:** textos en i18n (es y en); aviso con reintento si fallan categorías o responsables; selector de propiedad con búsqueda en servidor (`PropertyPicker`, reutilizable); responsable, contrato vinculado y fotos (cada foto se sube como comentario del ticket creado, que es lo que admite la API; si alguna falla se reintentan solo esas, sobre el ticket ya creado), y el rol, el estado del contrato y las fechas se muestran traducidos y en el idioma activo.
+- **Prueba de regresión:** CP-1541 a CP-1543 en `tickets/new/page.screen.test.tsx`; CP-1544 en `property-picker.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `92363401` y `3f1c1d45`.
+
+## DEF-205 — El personal no puede adjuntar una imagen al comentar un ticket
+
+- **Requisito afectado:** gestión de tickets.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1534.
+- **Severidad:** baja.
+- **Resultado obtenido:** la API acepta imagen multipart, pero el formulario enviaba solo JSON.
+- **Corrección:** adjuntar imagen con vista previa, validación de tipo y tamaño (10 MB) y envío como formulario; un comentario puede ser solo la foto (con un texto por defecto traducido). Los tipos aceptados son los que el servidor procesa (JPEG, PNG, WebP, GIF, AVIF y TIFF); HEIC se rechaza en la pantalla y en la API (400 `UNSUPPORTED_IMAGE_TYPE`).
+- **Prueba de regresión:** CP-1534 en `tickets/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `92363401`, `095f8d40` y `3f1c1d45`.
+
+## DEF-206 — Las categorías de tickets no se administran desde la pantalla y recrear una dada de baja falla
+
+- **Requisito afectado:** configuración de tickets.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1530 y CP-1545.
+- **Severidad:** media.
+- **Resultado obtenido:** la API tenía alta, edición y baja sin pantalla; crear una categoría con el nombre de una dada de baja devolvía `DUPLICATE_CATEGORY`.
+- **Corrección:** pantalla de categorías en Configuración (Admin y Gerente edita; el resto las ve); la API reactiva la categoría dada de baja al recrearla, conservando el orden, el icono y el color que no se envían (`null` borra el icono o el color); una activa sigue dando `DUPLICATE_CATEGORY`.
+- **Prueba de regresión:** CP-1530 en `tickets-backoffice.e2e-spec.ts`; CP-1545 en `ticket-categories-manager.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `652ceba0`, `92363401` y `095f8d40`.
+
+## DEF-207 — La tarjeta de proveedor del detalle muestra textos de otro contexto y los botones en curso no tienen texto accesible
+
+- **Requisito afectado:** gestión de tickets, accesibilidad.
+- **Origen:** revisión de la funcionalidad de tickets.
+- **Caso que lo detecta:** CP-1535 y CP-1536.
+- **Severidad:** baja.
+- **Resultado obtenido:** la tarjeta decía "Asignar proveedor" aunque ya hubiera uno y usaba la cadena "sin responsable"; mientras cargaban, los botones mostraban solo "…".
+- **Corrección:** título "Proveedor asignado" cuando corresponde, cadena propia sin proveedor, y texto accesible (`sr-only` y `aria-busy`) en reasignar, cambio de estado y asignar proveedor.
+- **Prueba de regresión:** CP-1535 y CP-1536 en `tickets/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** corrección y pruebas en `92363401`.
+
+## DEF-208 — Un ticket reabierto salta a los estados de presupuesto con los datos de la vuelta anterior
+
+- **Requisito afectado:** incidencias y reparaciones.
+- **Origen:** revisión de la corrección de DEF-200.
+- **Caso que lo detecta:** CP-1548.
+- **Severidad:** media. El ticket quedaba en `PresupuestoAprobado` con el proveedor y el costo anteriores sin aprobar el presupuesto nuevo.
+- **Pasos para reproducir:** aprobar un presupuesto, llevar el ticket a `Resuelto` y reabrirlo; `POST /tickets/:id/transition` a `Presupuestado` y luego a `PresupuestoAprobado`.
+- **Resultado esperado:** rechazo mientras no se cargue y apruebe el presupuesto nuevo.
+- **Resultado obtenido:** la condición "hay un presupuesto" se cumplía con el de la vuelta anterior y el salto era posible.
+- **Corrección:** el cambio de estado genérico rechaza siempre `Presupuestado` y `PresupuestoAprobado` (409 `TICKET_USE_OWN_FLOW`); solo quedan como condición `ProveedorAsignado` (exige proveedor) y `PendienteAutorizacion` (exige estimado). Al reabrir, el ticket conserva el proveedor, el costo, el estimado, el tope preautorizado y los presupuestos de la vuelta anterior (reabrir solo limpia las fechas de resolución y cierre). Queda abierto qué debería borrarse: por ejemplo, el tope preautorizado anterior sigue contando para decidir si un estimado nuevo exige autorización del locador. No se cambió porque el comportamiento correcto no está definido.
+- **Prueba de regresión:** CP-1548 en `tickets-backoffice.e2e-spec.ts` y CP-1546 en `tickets.backoffice.spec.ts`.
+- **Evidencia rojo/verde:** corrección y pruebas en `095f8d40`.
+
+## DEF-209 — Un comentario con imagen que falla al subir deja el comentario sin su imagen y duplica el texto al reintentar
+
+- **Requisito afectado:** gestión de tickets.
+- **Origen:** revisión de la corrección de DEF-205.
+- **Caso que lo detecta:** CP-1549.
+- **Severidad:** media.
+- **Pasos para reproducir:** `POST /tickets/:id/comments` con una imagen que no se puede procesar o subir; reintentar.
+- **Resultado esperado:** no queda ningún comentario hasta que la imagen esté subida.
+- **Resultado obtenido:** el comentario se creaba antes de procesar la imagen y, si fallaba, quedaba sin adjunto; el reintento del cliente lo duplicaba.
+- **Corrección:** la imagen se procesa y se sube primero y el comentario y su adjunto se crean en una transacción; si la base falla se retira la imagen subida. Una imagen de un tipo que el servidor no procesa (HEIC) da 400 `UNSUPPORTED_IMAGE_TYPE`.
+- **Prueba de regresión:** CP-1549 en `tickets.backoffice.spec.ts` y en `tickets-backoffice.e2e-spec.ts`.
+- **Evidencia rojo/verde:** corrección y pruebas en `095f8d40`.

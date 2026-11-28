@@ -671,6 +671,16 @@
   "title": "Propiedades",
   "subtitle": "The properties the agency manages, with their operation and status.",
   "newProperty": "Nueva propiedad",
+  "picker": {
+   "hint": "Type at least 2 letters of the title, street or city.",
+   "placeholder": "Search property",
+   "searching": "Searching…",
+   "searchError": "Properties could not be searched. Try again.",
+   "noResults": "No properties match.",
+   "results": "Matching properties",
+   "change": "Change property {name}",
+   "changeShort": "Change"
+  },
   "createTitle": "Crear propiedad",
   "editTitle": "Editar propiedad",
   "detailTitle": "Detalle de propiedad",
@@ -2125,7 +2135,10 @@
    "LibroIvaGenerated": "IVA sales book generated",
    "MessageFailed": "Message failed",
    "ContactOptedOut": "A contact opted out of messages",
-   "InboundMessageReceived": "WhatsApp message received"
+   "InboundMessageReceived": "WhatsApp message received",
+   "TicketCreated": "New ticket",
+   "TicketStatusChanged": "Ticket status changed",
+   "TicketCommentAdded": "New comment on a ticket"
   },
   "list": {
    "title": "Filter notifications",
@@ -3608,6 +3621,11 @@
    "assigneePlaceholder": "All",
    "category": "Category",
    "categoryPlaceholder": "All categories",
+   "search": "Search tickets",
+   "searchPlaceholder": "Search by title or description",
+   "mine": "My tickets",
+   "property": "Property",
+   "propertyPlaceholder": "All properties",
    "clear": "Clear filters"
   },
   "statuses": {
@@ -3822,7 +3840,27 @@
    "submit": "Create ticket",
    "creating": "Creating…",
    "created": "Ticket created",
-   "error": "Could not create the ticket"
+   "error": "Could not create the ticket",
+   "eyebrow": "Maintenance",
+   "cancel": "Cancel",
+   "titleRequired": "Enter a title for the ticket.",
+   "propertyRequired": "Choose a property for the ticket.",
+   "loadingOptions": "Loading options…",
+   "optionsError": "The categories and assignees could not be loaded.",
+   "goToTicket": "Go to the ticket",
+   "retryPhotos": "Retry photos",
+   "retryingPhotos": "Uploading photos…",
+   "photosFailed": "{count, plural, one {The ticket was created, but 1 photo could not be uploaded. You can retry or add it later from the ticket.} other {The ticket was created, but # photos could not be uploaded. You can retry or add them later from the ticket.}}",
+   "contract": "Linked contract",
+   "contractAuto": "Automatic (the only active one on the property)",
+   "contractHint": "The contract that a repair expense is charged to.",
+   "photos": "Photos",
+   "photosHint": "Up to {max} images (JPEG, PNG, WebP, GIF, AVIF or TIFF), 10 MB each.",
+   "photosType": "{name} is not an image that can be uploaded (JPEG, PNG, WebP, GIF, AVIF or TIFF; convert HEIC photos first).",
+   "photosSize": "{name} is larger than 10 MB.",
+   "photosMax": "You can attach up to {max} photos.",
+   "photoRemove": "Remove photo {name}",
+   "photoComment": "Attached photo"
   },
   "detail": {
    "title": "Ticket detail",
@@ -3852,7 +3890,21 @@
    "noUsers": "No users available to assign",
    "transitionQuestion": "What happened with this ticket?",
    "loadError": "We couldn't load the ticket. Check your connection and try again.",
-   "retry": "Retry"
+   "retry": "Retry",
+   "usersError": "Could not load the list of assignees.",
+   "reassigning": "Reassigning the ticket…",
+   "changingTo": "Changing the status to {status}…",
+   "guidedHint": "Provider, authorization and quote statuses are changed from the Repair and Provider sections.",
+   "errors": {
+    "TICKET_NEEDS_PROVIDER": "A provider must be assigned first.",
+    "TICKET_NEEDS_ESTIMATE": "The estimated cost must be recorded first.",
+    "TICKET_NEEDS_AUTHORIZATION": "The lessor's authorization must be recorded first.",
+    "TICKET_USE_OWN_FLOW": "That status is reached by uploading and approving the quote, not with a status change.",
+    "USER_NOT_FOUND": "The selected user was not found.",
+    "USER_INACTIVE": "The selected user has been deactivated.",
+    "USER_CANNOT_MANAGE_TICKETS": "The selected user cannot manage tickets.",
+    "UNSUPPORTED_IMAGE_TYPE": "Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted."
+   }
   },
   "timeline": {
    "title": "Activity",
@@ -3873,7 +3925,12 @@
    "visibleHint": "The contract's tenants see it in their portal and get a notice.",
    "internalBadge": "Internal note",
    "visibleBadge": "Visible to the tenant",
-   "visibleDisabled": "The ticket is internal: mark it as visible to the tenant to comment to them."
+   "visibleDisabled": "The ticket is internal: mark it as visible to the tenant to comment to them.",
+   "removePhoto": "Remove the photo",
+   "photoPreview": "Preview of the photo to attach",
+   "photoTypeError": "Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted (convert HEIC photos first).",
+   "photoSizeError": "The image is larger than 10 MB.",
+   "photoOnlyComment": "Attached photo"
   },
   "card": {
    "noAssignee": "Unassigned",
@@ -3910,7 +3967,10 @@
    "name": "Provider name",
    "notes": "Provider notes",
    "notesPlaceholder": "Notes about the assignment…",
-   "search": "Search matching providers"
+   "search": "Search matching providers",
+   "assignedTitle": "Provider assigned",
+   "none": "No provider has been assigned yet.",
+   "assigning": "Assigning provider…"
   },
   "cost": {
    "title": "Cost tracking",
@@ -3972,7 +4032,9 @@
    "dueIn": "Due in {time}",
    "noDeadline": "No deadline set",
    "deadlineOn": "Deadline: {date}",
-   "openedAgo": "Opened {time} ago"
+   "openedAgo": "Opened {time} ago",
+   "loadError": "We couldn't load the tickets. Check your connection and try again.",
+   "retry": "Retry"
   }
  },
  "providers": {
@@ -5063,6 +5125,7 @@
   "licenseNumber": "Professional license number",
   "address": "Agency address",
   "manageTemplates": "Manage templates",
+  "manageTicketCategories": "Manage categories",
   "logoHint": "Paste the link to the logo image.",
   "cuitHint": "The CUIT cannot be changed here.",
   "organization": {
@@ -5078,7 +5141,44 @@
    "contracts": "Contracts, collection and invoicing",
    "sales": "Enquiries and sales",
    "communication": "Communication",
+   "support": "Support",
    "data": "Data"
+  }
+ },
+ "ticketCategories": {
+  "title": "Ticket categories",
+  "subtitle": "The categories used to classify claims and maintenance requests.",
+  "cardSubtitle": "Create, edit and deactivate ticket categories.",
+  "createTitle": "New category",
+  "editTitle": "Edit category",
+  "name": "Name",
+  "nameRequired": "Enter a name for the category.",
+  "color": "Color",
+  "colorHint": "Optional, for example #f97316.",
+  "sortOrder": "Order",
+  "orderLabel": "Order {order}",
+  "create": "Create category",
+  "save": "Save changes",
+  "saving": "Saving…",
+  "cancel": "Cancel",
+  "edit": "Edit category {name}",
+  "editShort": "Edit",
+  "inactive": "Deactivated",
+  "deactivate": {
+   "title": "Deactivate category",
+   "body": "The category {name} is no longer offered on new tickets. Tickets that already have it do not change, and you can reactivate it at any time.",
+   "confirm": "Deactivate",
+   "open": "Deactivate category {name}",
+   "short": "Deactivate"
+  },
+  "reactivate": "Reactivate category {name}",
+  "reactivateShort": "Reactivate",
+  "actionError": "The action on the category could not be completed.",
+  "loadError": "The categories could not be loaded.",
+  "retry": "Retry",
+  "empty": {
+   "title": "No categories yet",
+   "subtitle": "Create the first one to classify tickets."
   }
  },
  "portalPublico": {

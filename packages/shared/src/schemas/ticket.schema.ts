@@ -46,6 +46,8 @@ export const TicketFilterSchema = z.object({
   assignedToUserId: z.string().uuid().optional(),
   propertyId: z.string().uuid().optional(),
   categoryId: z.string().uuid().optional(),
+  /** Texto a buscar en el título y la descripción. */
+  q: z.string().trim().min(1).max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 });

@@ -671,6 +671,16 @@
   "title": "Propiedades",
   "subtitle": "Los inmuebles que administra la inmobiliaria, con su operación y su estado.",
   "newProperty": "Nueva propiedad",
+  "picker": {
+   "hint": "Escribí al menos 2 letras del título, la calle o la ciudad.",
+   "placeholder": "Buscar propiedad",
+   "searching": "Buscando…",
+   "searchError": "No se pudo buscar propiedades. Intentá de nuevo.",
+   "noResults": "No hay propiedades que coincidan.",
+   "results": "Propiedades encontradas",
+   "change": "Cambiar la propiedad {name}",
+   "changeShort": "Cambiar"
+  },
   "createTitle": "Crear propiedad",
   "editTitle": "Editar propiedad",
   "detailTitle": "Detalle de propiedad",
@@ -2125,7 +2135,10 @@
    "LibroIvaGenerated": "Libro IVA ventas generado",
    "MessageFailed": "Mensaje fallido",
    "ContactOptedOut": "Una persona pidió la baja de los mensajes",
-   "InboundMessageReceived": "Mensaje de WhatsApp recibido"
+   "InboundMessageReceived": "Mensaje de WhatsApp recibido",
+   "TicketCreated": "Ticket nuevo",
+   "TicketStatusChanged": "Cambio de estado de un ticket",
+   "TicketCommentAdded": "Comentario nuevo en un ticket"
   },
   "list": {
    "title": "Filtrar notificaciones",
@@ -3608,6 +3621,11 @@
    "assigneePlaceholder": "Todos",
    "category": "Categoría",
    "categoryPlaceholder": "Todas las categorías",
+   "search": "Buscar tickets",
+   "searchPlaceholder": "Buscar por título o descripción",
+   "mine": "Mis tickets",
+   "property": "Propiedad",
+   "propertyPlaceholder": "Todas las propiedades",
    "clear": "Limpiar filtros"
   },
   "statuses": {
@@ -3822,7 +3840,27 @@
    "submit": "Crear ticket",
    "creating": "Creando…",
    "created": "Ticket creado",
-   "error": "No se pudo crear el ticket"
+   "error": "No se pudo crear el ticket",
+   "eyebrow": "Mantenimiento",
+   "cancel": "Cancelar",
+   "titleRequired": "Escribí un título para el ticket.",
+   "propertyRequired": "Elegí una propiedad para el ticket.",
+   "loadingOptions": "Cargando opciones…",
+   "optionsError": "No se pudieron cargar las categorías y los responsables.",
+   "goToTicket": "Ir al ticket",
+   "retryPhotos": "Reintentar fotos",
+   "retryingPhotos": "Subiendo fotos…",
+   "photosFailed": "{count, plural, one {El ticket se creó, pero 1 foto no se pudo subir. Podés reintentar o agregarla después desde el ticket.} other {El ticket se creó, pero # fotos no se pudieron subir. Podés reintentar o agregarlas después desde el ticket.}}",
+   "contract": "Contrato vinculado",
+   "contractAuto": "Automático (el único vigente de la propiedad)",
+   "contractHint": "Es el contrato al que se imputa el gasto de una reparación.",
+   "photos": "Fotos",
+   "photosHint": "Hasta {max} imágenes (JPEG, PNG, WebP, GIF, AVIF o TIFF) de 10 MB cada una.",
+   "photosType": "{name} no es una imagen que se pueda subir (JPEG, PNG, WebP, GIF, AVIF o TIFF; una foto HEIC hay que convertirla antes).",
+   "photosSize": "{name} pesa más de 10 MB.",
+   "photosMax": "Se pueden adjuntar hasta {max} fotos.",
+   "photoRemove": "Quitar la foto {name}",
+   "photoComment": "Foto adjunta"
   },
   "detail": {
    "title": "Detalle del ticket",
@@ -3852,7 +3890,21 @@
    "noUsers": "No hay usuarios para asignar",
    "transitionQuestion": "¿Qué pasó con este ticket?",
    "loadError": "No pudimos cargar el ticket. Revisá la conexión y volvé a intentar.",
-   "retry": "Reintentar"
+   "retry": "Reintentar",
+   "usersError": "No se pudo cargar la lista de responsables.",
+   "reassigning": "Reasignando el ticket…",
+   "changingTo": "Cambiando el estado a {status}…",
+   "guidedHint": "Los estados de proveedor, autorización y presupuesto se cambian desde las secciones Reparación y Proveedor.",
+   "errors": {
+    "TICKET_NEEDS_PROVIDER": "Primero hay que asignar un proveedor.",
+    "TICKET_NEEDS_ESTIMATE": "Primero hay que anotar el costo estimado.",
+    "TICKET_NEEDS_AUTHORIZATION": "Primero hay que registrar la autorización del locador.",
+    "TICKET_USE_OWN_FLOW": "Ese estado se alcanza cargando y aprobando el presupuesto, no con un cambio de estado.",
+    "USER_NOT_FOUND": "No se encontró al usuario elegido.",
+    "USER_INACTIVE": "El usuario elegido está dado de baja.",
+    "USER_CANNOT_MANAGE_TICKETS": "El usuario elegido no puede gestionar tickets.",
+    "UNSUPPORTED_IMAGE_TYPE": "Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF."
+   }
   },
   "timeline": {
    "title": "Actividad",
@@ -3873,7 +3925,12 @@
    "visibleHint": "Los inquilinos del contrato la ven en su portal y reciben un aviso.",
    "internalBadge": "Nota interna",
    "visibleBadge": "Visible para el inquilino",
-   "visibleDisabled": "El ticket es interno: marcalo como visible para el inquilino si querés comentarle."
+   "visibleDisabled": "El ticket es interno: marcalo como visible para el inquilino si querés comentarle.",
+   "removePhoto": "Quitar la foto",
+   "photoPreview": "Vista previa de la foto a adjuntar",
+   "photoTypeError": "Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF (una foto HEIC hay que convertirla antes).",
+   "photoSizeError": "La imagen supera los 10 MB.",
+   "photoOnlyComment": "Foto adjunta"
   },
   "card": {
    "noAssignee": "Sin asignar",
@@ -3910,7 +3967,10 @@
    "name": "Nombre del proveedor",
    "notes": "Notas del proveedor",
    "notesPlaceholder": "Notas sobre la asignación…",
-   "search": "Buscar proveedores compatibles"
+   "search": "Buscar proveedores compatibles",
+   "assignedTitle": "Proveedor asignado",
+   "none": "Todavía no hay un proveedor asignado.",
+   "assigning": "Asignando proveedor…"
   },
   "cost": {
    "title": "Seguimiento de costos",
@@ -3972,7 +4032,9 @@
    "dueIn": "Vence en {time}",
    "noDeadline": "Sin plazo definido",
    "deadlineOn": "Plazo: {date}",
-   "openedAgo": "Abierto hace {time}"
+   "openedAgo": "Abierto hace {time}",
+   "loadError": "No pudimos cargar los tickets. Revisá la conexión y volvé a intentar.",
+   "retry": "Reintentar"
   }
  },
  "providers": {
@@ -5063,6 +5125,7 @@
   "licenseNumber": "Matrícula profesional",
   "address": "Domicilio de la inmobiliaria",
   "manageTemplates": "Gestionar plantillas",
+  "manageTicketCategories": "Gestionar categorías",
   "logoHint": "Pegá el enlace a la imagen del logo.",
   "cuitHint": "El CUIT no se cambia desde acá.",
   "organization": {
@@ -5078,7 +5141,44 @@
    "contracts": "Contratos, cobranza y facturación",
    "sales": "Consultas y ventas",
    "communication": "Comunicación",
+   "support": "Soporte",
    "data": "Datos"
+  }
+ },
+ "ticketCategories": {
+  "title": "Categorías de tickets",
+  "subtitle": "Las categorías con las que se clasifican los reclamos y pedidos de mantenimiento.",
+  "cardSubtitle": "Alta, edición y baja de las categorías de los tickets.",
+  "createTitle": "Nueva categoría",
+  "editTitle": "Editar categoría",
+  "name": "Nombre",
+  "nameRequired": "Escribí un nombre para la categoría.",
+  "color": "Color",
+  "colorHint": "Opcional, por ejemplo #f97316.",
+  "sortOrder": "Orden",
+  "orderLabel": "Orden {order}",
+  "create": "Crear categoría",
+  "save": "Guardar cambios",
+  "saving": "Guardando…",
+  "cancel": "Cancelar",
+  "edit": "Editar la categoría {name}",
+  "editShort": "Editar",
+  "inactive": "De baja",
+  "deactivate": {
+   "title": "Dar de baja la categoría",
+   "body": "La categoría {name} deja de ofrecerse en los tickets nuevos. Los tickets que ya la tienen no cambian y podés reactivarla cuando quieras.",
+   "confirm": "Dar de baja",
+   "open": "Dar de baja la categoría {name}",
+   "short": "Dar de baja"
+  },
+  "reactivate": "Reactivar la categoría {name}",
+  "reactivateShort": "Reactivar",
+  "actionError": "No se pudo completar la acción sobre la categoría.",
+  "loadError": "No se pudieron cargar las categorías.",
+  "retry": "Reintentar",
+  "empty": {
+   "title": "Todavía no hay categorías",
+   "subtitle": "Creá la primera para clasificar los tickets."
   }
  },
  "portalPublico": {
