@@ -1,3 +1,4 @@
+import type { AuditService } from '../../../common/audit/audit.service';
 import type { ZodTypeAny, z } from 'zod';
 import type { ImportEntity, ImportErrorCode, ImportRowErrorDetail, OperationalDefaults } from '@realfy/shared';
 
@@ -24,6 +25,9 @@ export class ImportRowError extends Error {
 export interface ImportContext {
   tenantId: string;
   defaults: OperationalDefaults;
+  /** Lote que se está aplicando: queda en la auditoría de lo que el importador quita. */
+  batchId: string;
+  audit: AuditService;
   /** Recalcula las partes de las boletas de un servicio desde una fecha (tras cambiar sus reglas). */
   reallocateService?: (db: Db, serviceId: string, from: Date) => Promise<unknown>;
 }

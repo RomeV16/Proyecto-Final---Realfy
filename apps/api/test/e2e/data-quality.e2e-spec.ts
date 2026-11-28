@@ -180,7 +180,7 @@ describe('Panel de calidad de datos (e2e)', () => {
     const keep = await person(tenantId, 'Ana', 'Pérez', { cuit: null });
     const dup = await person(tenantId, 'ANA', 'Perez', { cuit: '20-12345678-6', email: 'ana@ejemplo.test', payoutMethod: 'Transferencia' });
     await db().personRoleAssignment.create({ data: { tenantId, personId: keep.id, role: PersonRole.Propietario } });
-    await db().personRoleAssignment.create({ data: { tenantId, personId: dup.id, role: PersonRole.Propietario } });
+    const dupRole = await db().personRoleAssignment.create({ data: { tenantId, personId: dup.id, role: PersonRole.Propietario } });
     await db().personBankAccount.create({
       data: { tenantId, personId: dup.id, currency: 'ARS', cbu: '0170000040000000123456', isDefault: true },
     });
@@ -224,6 +224,12 @@ describe('Panel de calidad de datos (e2e)', () => {
     expect(mergeRow).toBeDefined();
     expect((mergeRow!.changes as any).before).toBeDefined();
     expect((mergeRow!.changes as any).after).toBeDefined();
+    // CP-1624 — la fila descartada por repetida queda completa en la auditoría de la unión.
+    const discardedRows = (mergeRow!.changes as any).discardedRows;
+    expect(discardedRows).toHaveLength(1);
+    expect(discardedRows[0].entity).toBe('personRoleAssignment');
+    expect(discardedRows[0].rows).toEqual([expect.objectContaining({ id: dupRole.id, personId: dup.id, role: PersonRole.Propietario })]);
+    expect(await db().personRoleAssignment.count({ where: { id: dupRole.id } })).toBe(0);
 
     // La persona unida ya no aparece como duplicada.
     expect((await findings(token, 'duplicate-name')).items).toHaveLength(0);
