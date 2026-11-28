@@ -67,12 +67,19 @@ export async function resolveRef(
 ): Promise<string> {
   const found = await db[model].findFirst({
     where: { tenantId: ctx.tenantId, externalRef },
-    select: { id: true },
+    select: { id: true, ...(model === 'person' || model === 'property' ? { isActive: true } : {}) },
   });
   if (!found) {
     throw new ImportRowError(
       'REFERENCE_NOT_FOUND',
       `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" not found`,
+      field,
+    );
+  }
+  if ((model === 'person' || model === 'property') && found.isActive === false) {
+    throw new ImportRowError(
+      'REFERENCE_INACTIVE',
+      `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted and cannot be used`,
       field,
     );
   }

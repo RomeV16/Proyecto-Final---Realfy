@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderEs } from '@/components/index-data/test-utils';
+import { renderEsWithQuery } from '@/components/index-data/test-utils';
 
 const { apiClient, auth, push } = vi.hoisted(() => ({
   apiClient: vi.fn(),
@@ -132,7 +132,7 @@ function mockApi(get: () => unknown, other?: (path: string, init?: { method?: st
 const norm = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
 async function renderPage() {
-  renderEs(<PropertyDetailPage />);
+  renderEsWithQuery(<PropertyDetailPage />);
   await screen.findByRole('heading', { name: 'Depto de prueba' });
   return userEvent.setup();
 }
@@ -349,7 +349,7 @@ describe('PropertyDetailPage', () => {
 
   it('una propiedad inexistente muestra el estado vacío con enlace al listado', async () => {
     apiClient.mockImplementation(() => Promise.reject(new ApiRequestError(404, 'NF', 'no')));
-    renderEs(<PropertyDetailPage />);
+    renderEsWithQuery(<PropertyDetailPage />);
     expect(await screen.findByText('Propiedad no encontrada')).toBeInTheDocument();
     const back = screen.getAllByRole('link', { name: /Volver a propiedades/ });
     expect(back.every((l) => l.getAttribute('href') === '/es/properties')).toBe(true);
@@ -358,7 +358,7 @@ describe('PropertyDetailPage', () => {
 
   it('un error de red al cargar también cae en el estado vacío', async () => {
     apiClient.mockImplementation(() => Promise.reject(new Error('red')));
-    renderEs(<PropertyDetailPage />);
+    renderEsWithQuery(<PropertyDetailPage />);
     expect(await screen.findByText('Propiedad no encontrada')).toBeInTheDocument();
   });
 

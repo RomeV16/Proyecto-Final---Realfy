@@ -2,9 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { BlockingContracts, blockingContractsOf, type BlockingContract } from '@/components/ui/blocking-contracts';
 import {
   PropertyOperationType,
   PropertyState,
@@ -623,8 +625,10 @@ export default function PropertyDetailPage() {
   const [editing, setEditing] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [blockingContracts, setBlockingContracts] = useState<BlockingContract[]>([]);
 
   const canEdit = useCan('properties.manage');
+  const queryClient = useQueryClient();
   const canDelete = useCan('properties.delete');
 
   const loadProperty = useCallback(async () => {
@@ -646,10 +650,13 @@ export default function PropertyDetailPage() {
 
   async function handleDelete() {
     setDeleteError(null);
+    setBlockingContracts([]);
     try {
       await apiClient(`/properties/${propertyId}`, { method: 'DELETE' });
+      await queryClient.invalidateQueries({ queryKey: ['properties'] });
       router.push(listHref);
     } catch (err) {
+      setBlockingContracts(blockingContractsOf(err));
       setDeleteError(
         err instanceof ApiRequestError && err.errorCode === 'PROPERTY_HAS_ACTIVE_CONTRACTS'
           ? t('detail.deleteHasActiveContracts')
@@ -724,9 +731,10 @@ export default function PropertyDetailPage() {
 
       {deleteConfirm && (
         <div className="flex flex-col items-start gap-3 rounded-[var(--radius-xl)] border border-[color-mix(in_oklab,var(--color-danger)_28%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-danger)_10%,var(--color-surface))] p-4 sm:flex-row sm:items-center">
-          <p className="min-w-0 flex-1 text-sm text-[color-mix(in_oklab,var(--color-danger)_78%,var(--color-text))]">
-            {deleteError ?? t('detail.deleteConfirm')}
-          </p>
+          <div className="min-w-0 flex-1 text-sm text-[color-mix(in_oklab,var(--color-danger)_78%,var(--color-text))]">
+            <p>{deleteError ?? t('detail.deleteConfirm')}</p>
+            <BlockingContracts contracts={blockingContracts} className="mt-2" />
+          </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {!deleteError && (
             <button
@@ -743,6 +751,7 @@ export default function PropertyDetailPage() {
               onClick={() => {
                 setDeleteConfirm(false);
                 setDeleteError(null);
+                setBlockingContracts([]);
               }}
               className={cn(BUTTON_BASE, BUTTON_GHOST, 'bg-[var(--color-surface)]')}
             >

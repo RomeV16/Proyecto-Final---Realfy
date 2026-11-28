@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { assertPropertyActive } from '../../common/errors/assert-active';
 import {
   AgencyExpenseSchema,
   BulkPendingChargesSchema,
@@ -119,6 +120,7 @@ export class ChargesService {
    */
   async create(data: unknown): Promise<{ items: any[] }> {
     const input = parseOrThrow(CreatePendingChargeSchema, data, 'Invalid charge data');
+    await this.assertScopeActive(input);
     const items = await this.prisma.client.$transaction((tx: Db) => this.createIn(tx, input));
     return { items };
   }
@@ -512,6 +514,16 @@ export class ChargesService {
       });
       return row;
     });
+  }
+
+  /**
+   * Un cargo cargado directo contra una propiedad no puede apuntar a una dada de baja.
+   * Con contrato (incluso Rescindido o Vencido) sí se acepta: es un daño detectado al
+   * egreso, y el contrato ya se cerró aunque su propiedad o sus partes se hayan dado de baja después.
+   */
+  private async assertScopeActive(input: CreatePendingChargeInput) {
+    if (input.contractId) return;
+    await assertPropertyActive(this.prisma.client, input.propertyId);
   }
 
   /** Propiedad y contrato del cargo; el contrato manda sobre la propiedad y los dos tienen que coincidir. */

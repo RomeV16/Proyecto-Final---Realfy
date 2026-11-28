@@ -26,7 +26,7 @@ function build(opts: { contract?: any; charge?: any; liquidacion?: any; updated?
   const store: any[] = [];
   const client: any = {
     contract: { findFirst: jest.fn().mockResolvedValue(opts.contract === undefined ? contract() : opts.contract) },
-    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY_ID }) },
+    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY_ID }), findMany: jest.fn().mockResolvedValue([]) },
     person: { findFirst: jest.fn().mockResolvedValue({ id: PERSON_ID }) },
     liquidacion: { findFirst: jest.fn().mockResolvedValue(opts.liquidacion ?? null) },
     pendingCharge: {
@@ -203,6 +203,31 @@ describe('ChargesService.create', () => {
     expect(items[0]).toMatchObject({ contractId: null, propertyId: PROPERTY_ID, chargedTo: 'Locador', requiresUpfront: false });
     expect(client.contract.findFirst).not.toHaveBeenCalled();
     expect(defaults.get).not.toHaveBeenCalled();
+  });
+
+  it('CP-1485 — un cargo directo a una propiedad eliminada da 409 PROPERTY_INACTIVE', async () => {
+    const { service, client } = build({ contract: null });
+    client.property.findMany.mockResolvedValue([{ id: PROPERTY_ID, isActive: false }]);
+    const err = await service
+      .create({
+        propertyId: PROPERTY_ID,
+        chargedTo: 'Locador',
+        lessorPersonId: PERSON_ID,
+        kind: 'ExpensaExtra',
+        description: 'expensa extraordinaria',
+        amount: 120000,
+        incurredAt: '2026-10-05',
+      })
+      .catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_INACTIVE' });
+  });
+
+  it('CP-1485 — un cargo sobre un contrato existente se acepta aunque su propiedad se haya eliminado después', async () => {
+    const { service, client } = build();
+    client.property.findMany.mockResolvedValue([{ id: PROPERTY_ID, isActive: false }]);
+    const { items } = await service.create(input());
+    expect(items).toHaveLength(1);
+    expect(client.property.findMany).not.toHaveBeenCalled();
   });
 
   it('con cuotas crea una por mes (mayor resto) desde el mes elegido, evaluando el anticipo en cada una', async () => {

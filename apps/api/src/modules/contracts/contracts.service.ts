@@ -5,6 +5,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import { resolveAdjustmentWindow } from '../index-data/adjustment-window';
@@ -292,6 +293,13 @@ export class ContractsService {
         });
       }
     }
+
+    // Ni la propiedad ni las personas del contrato pueden estar dadas de baja.
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
+    await assertPersonsActive(this.prisma.client, [
+      ...otherEntries.map((cp: { personId: string }) => cp.personId),
+      ...lessorRows.flatMap((row) => [row.personId, row.payeePersonId]),
+    ]);
 
     // Valores por defecto de la inmobiliaria: de ahí parten las reglas del contrato.
     const defaults = await this.operationalDefaults.get(tenantId);
@@ -886,6 +894,16 @@ export class ContractsService {
     effectiveEnd: Date,
   ): Promise<void> {
     this.assertTransition(contract.status, ContractStatus.Activo);
+    // Un contrato vencido no vuelve a correr sobre una propiedad o personas dadas de baja.
+    await assertPropertyActive(tx, contract.propertyId);
+    const [parties, lessors] = await Promise.all([
+      tx.contractPerson.findMany({ where: { contractId: contract.id }, select: { personId: true } }),
+      tx.contractLessor.findMany({ where: { contractId: contract.id }, select: { personId: true, payeePersonId: true } }),
+    ]);
+    await assertPersonsActive(tx, [
+      ...parties.map((p: { personId: string }) => p.personId),
+      ...lessors.flatMap((l: { personId: string; payeePersonId: string | null }) => [l.personId, l.payeePersonId]),
+    ]);
     await this.assertNoOverlap(tx, {
       id: contract.id,
       propertyId: contract.propertyId,

@@ -3,7 +3,9 @@ import {
   Logger,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -20,6 +22,7 @@ import {
 import { parseOrThrow } from '../../common/validation/zod';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
+import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { ensureRole } from './person-roles.service';
 
@@ -46,7 +49,7 @@ export class PersonsService {
 
     const where: any = {};
 
-    if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.fiscalCondition) where.fiscalCondition = filters.fiscalCondition;
     if (filters.personType) where.personType = filters.personType;
     if (filters.externalRef) where.externalRef = filters.externalRef;
@@ -217,6 +220,8 @@ export class PersonsService {
       });
     }
 
+    await assertPersonRemovable(this.prisma.client, id);
+
     const deleted = await this.prisma.client.person.update({
       where: { id },
       data: { isActive: false },
@@ -272,6 +277,8 @@ export class PersonsService {
             message: `Property ${validated.propertyId} not found`,
           });
         }
+        await assertPropertyActive(tx, validated.propertyId);
+        await assertPersonsActive(tx, [personId]);
         await tx.propertyOwnership.create({
           data: { tenantId, propertyId: validated.propertyId, personId },
         });

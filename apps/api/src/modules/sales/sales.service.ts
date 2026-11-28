@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import {
   CreateSalesOperationSchema,
@@ -97,6 +98,7 @@ export class SalesService {
       });
       if (open > 0) throw conflict('SALES_OPERATION_EXISTS', 'The property already has an open sales operation');
       await this.assertPeople(tx, input.parties.map((p) => p.personId));
+      await assertPropertyActive(tx, input.propertyId);
       await this.assertUser(tx, input.agentUserId);
       const op = await tx.salesOperation.create({
         data: {
@@ -152,8 +154,10 @@ export class SalesService {
     await this.prisma.client.$transaction(async (tx: Db) => {
       await lockOperation(tx, tenantId, id);
       assertOpen(await findOperation(tx, id, {}));
-      await this.assertPeople(tx, input.parties.map((p) => p.personId));
       const before = await tx.salesParty.findMany({ where: { salesOpId: id }, orderBy: [{ role: 'asc' }, { id: 'asc' }] });
+      // Las partes que ya estaban no se vuelven a exigir activas: solo las que se suman.
+      const already = new Set<string>(before.map((p: { personId: string }) => p.personId));
+      await this.assertPeople(tx, input.parties.map((p) => p.personId), already);
       await tx.salesParty.deleteMany({ where: { salesOpId: id } });
       if (input.parties.length) {
         await tx.salesParty.createMany({
@@ -316,11 +320,12 @@ export class SalesService {
     if (rows.length === 0) throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
   }
 
-  private async assertPeople(tx: Db, personIds: string[]) {
+  private async assertPeople(tx: Db, personIds: string[], alreadyParties: Set<string> = new Set()) {
     const unique = [...new Set(personIds)];
     if (!unique.length) return;
     const found = await tx.person.count({ where: { id: { in: unique } } });
     if (found !== unique.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+    await assertPersonsActive(tx, unique.filter((id) => !alreadyParties.has(id)));
   }
 
   private async assertUser(tx: Db, userId?: string | null) {

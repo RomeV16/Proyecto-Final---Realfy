@@ -88,6 +88,13 @@ export function FeeDetailDialog({ feeId, onClose, onChanged }: Props) {
     };
   }, [feeId, version]);
 
+  /** Quitar un reparto o una comisión pide confirmación antes de llamar a la API. */
+  async function removeRow(path: string, body: string, done: string): Promise<boolean> {
+    const ok = await confirm({ body, confirmLabel: t('detail.remove'), tone: 'danger' });
+    if (!ok) return false;
+    return act(path, { method: 'DELETE' }, done);
+  }
+
   /** Corre una acción sobre el honorario; la API devuelve el honorario actualizado. */
   async function act(path: string, init: RequestInit, done: string): Promise<boolean> {
     setBusy(true);
@@ -192,7 +199,7 @@ export function FeeDetailDialog({ feeId, onClose, onChanged }: Props) {
                           size="sm"
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => void act(`/fees/${feeId}/shares/${s.id}`, { method: 'DELETE' }, t('detail.shareRemoved'))}
+                          onClick={() => void removeRow(`/fees/${feeId}/shares/${s.id}`, t('detail.removeShareConfirm'), t('detail.shareRemoved'))}
                         >
                           {t('detail.remove')}
                         </Button>
@@ -226,7 +233,7 @@ export function FeeDetailDialog({ feeId, onClose, onChanged }: Props) {
                           size="sm"
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => void act(`/fees/${feeId}/staff-commissions/${c.id}`, { method: 'DELETE' }, t('detail.staffRemoved'))}
+                          onClick={() => void removeRow(`/fees/${feeId}/staff-commissions/${c.id}`, t('detail.removeStaffConfirm'), t('detail.staffRemoved'))}
                         >
                           {t('detail.remove')}
                         </Button>

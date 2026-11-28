@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -53,7 +54,7 @@ export class LeadsService {
     if (filters.assignedToUserId) where.assignedToUserId = filters.assignedToUserId;
     if (filters.source) where.source = filters.source;
     if (filters.status) where.status = filters.status;
-    if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    if (filters.isActive !== 'all') where.isActive = filters.isActive;
 
     // Search across person firstName, lastName, and lead notes
     if (filters.search) {
@@ -129,6 +130,9 @@ export class LeadsService {
       // Auto-create: find by email OR phone, or create new
       personId = await this._findOrCreatePerson(tenantId, validated);
     }
+
+    await assertPersonsActive(this.prisma.client, [personId]);
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
 
     // Resolve pipeline and default stage
     const pipeline = await this.prisma.client.pipeline.findFirst({
@@ -213,6 +217,10 @@ export class LeadsService {
         error: 'LEAD_NOT_FOUND',
         message: 'Lead not found',
       });
+    }
+
+    if (validated.propertyId && validated.propertyId !== existing.propertyId) {
+      await assertPropertyActive(this.prisma.client, validated.propertyId);
     }
 
     const lead = await this.prisma.client.lead.update({
@@ -456,8 +464,10 @@ export class LeadsService {
     }
 
     if (orConditions.length > 0) {
+      // Una persona dada de baja (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
       const existing = await this.prisma.client.person.findFirst({
-        where: { OR: orConditions },
+        where: { isActive: true, OR: orConditions },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
       if (existing) {

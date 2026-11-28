@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { Spinner } from '@/components/ui/spinner';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -415,6 +416,7 @@ function AjustesTab({
 
 export function ContractDetailView({ contractId }: ContractDetailProps) {
   const t = useTranslations('contracts.detail');
+  const confirm = useConfirm();
   const tContracts = useTranslations('contracts');
   const tPropTypes = useTranslations('properties.types');
   const tCommon = useTranslations('common');
@@ -509,6 +511,31 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
     } finally {
       setActionLoading('');
       setConfirming('');
+    }
+  }
+
+  /** Descarta un borrador: pasa a Archivado (la transición que la API ya permite) y deja de bloquear bajas. */
+  async function handleDiscard() {
+    if (!contract) return;
+    const ok = await confirm({
+      title: t('discardTitle'),
+      body: t('discardConfirm'),
+      confirmLabel: t('discard'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActionLoading('discard');
+    setActionError(null);
+    setActionSuccess('');
+    setActivationProblems(null);
+    try {
+      await apiClient(`/contracts/${contract.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'Archivado' }) });
+      setActionSuccess(t('discardSuccess'));
+      fetchContract();
+    } catch (err) {
+      setActionError(err instanceof ApiRequestError ? err : t('discardError'));
+    } finally {
+      setActionLoading('');
     }
   }
 
@@ -624,6 +651,17 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
               >
                 {actionLoading === 'activate' && <Spinner className="w-4 h-4 text-white" />}
                 {t('activate')}
+              </Button>
+            )}
+            {contract.status === 'Borrador' && canManage && (
+              <Button
+                variant="danger"
+                onClick={() => void handleDiscard()}
+                disabled={actionLoading === 'discard'}
+                className="sm:ml-auto"
+              >
+                {actionLoading === 'discard' && <Spinner className="w-4 h-4 text-white" />}
+                {t('discard')}
               </Button>
             )}
             {contract.status === 'Activo' && canManage && nextPendingSchedule && (

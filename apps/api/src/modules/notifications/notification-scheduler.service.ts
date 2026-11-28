@@ -69,6 +69,7 @@ export class NotificationSchedulerService extends CronBaseService {
         const services = await this.prisma.client.service.findMany({
           where: {
             isActive: true,
+            property: { isActive: true },
           },
           include: { property: { select: { title: true } } },
         });

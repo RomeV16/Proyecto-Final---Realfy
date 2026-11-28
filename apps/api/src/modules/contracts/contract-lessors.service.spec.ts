@@ -29,7 +29,10 @@ function setup(status = 'Borrador') {
       delete: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
-    person: { findFirst: jest.fn().mockImplementation(({ where }: any) => Promise.resolve({ id: where.id, tenantId: TENANT_ID })) },
+    person: {
+      findFirst: jest.fn().mockImplementation(({ where }: any) => Promise.resolve({ id: where.id, tenantId: TENANT_ID })),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     personBankAccount: { findFirst: jest.fn().mockResolvedValue({ id: ACCOUNT }) },
     powerOfAttorney: { findFirst: jest.fn().mockResolvedValue({ id: 'w1' }) },
     personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },

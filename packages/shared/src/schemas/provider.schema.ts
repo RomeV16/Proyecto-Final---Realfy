@@ -21,6 +21,7 @@ export const UpdateProviderProfileSchema = z.object({
 export const ProviderFilterSchema = z.object({
   rubro: z.string().optional(),
   zone: z.string().optional(),
+  /** Del perfil de proveedor (pausado o activo); la persona dada de baja nunca se lista. */
   isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
   search: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),

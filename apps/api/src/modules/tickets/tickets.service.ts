@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
@@ -99,6 +100,8 @@ export class TicketsService {
         message: `Property ${validated.propertyId} not found`,
       });
     }
+
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
 
     // Verify category belongs to tenant if provided
     if (validated.categoryId) {
@@ -585,6 +588,7 @@ export class TicketsService {
       where: {
         id: validated.providerId,
         tenantId: ticket.tenantId,
+        isActive: true,
         providerProfile: { isNot: null },
       },
       include: { providerProfile: true },

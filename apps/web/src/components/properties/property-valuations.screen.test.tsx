@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
+const { apiClient, auth } = vi.hoisted(() => ({ apiClient: vi.fn(), auth: { role: 'Admin' } }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -12,7 +12,7 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
 }));
 vi.mock('@/lib/auth-context', () => {
   const value = () => ({
-    user: { id: 'u1', role: 'Admin', firstName: 'Ana', lastName: 'Prueba' },
+    user: { id: 'u1', role: auth.role, firstName: 'Ana', lastName: 'Prueba' },
   });
   return { useAuth: value, useOptionalAuth: value };
 });
@@ -55,6 +55,7 @@ let del: () => Promise<unknown>;
 let comparables: () => Promise<unknown>;
 
 beforeEach(() => {
+  auth.role = 'Admin';
   apiClient.mockReset();
   list = valuations;
   post = () => Promise.resolve({});
@@ -102,6 +103,14 @@ describe('PropertyValuations', () => {
     expect(screen.queryByRole('button', { name: 'Nueva tasación' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Ver comparables' })).toBeInTheDocument();
+  });
+
+  it('CP-1483 — Ventas puede cargar tasaciones pero no ve Eliminar, que la API rechaza', async () => {
+    auth.role = 'Ventas';
+    renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    await screen.findByText(/Tasador de Prueba/);
+    expect(screen.getByRole('button', { name: 'Nueva tasación' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
   });
 
   it('un error de carga con mensaje de la API se muestra', async () => {
@@ -175,6 +184,12 @@ describe('PropertyValuations', () => {
     const user = userEvent.setup();
     const buttons = await screen.findAllByRole('button', { name: 'Eliminar' });
     await user.click(buttons[0]);
+    // CP-1482: pide confirmación; cancelar no llama a la API.
+    expect(await screen.findByText('¿Eliminar esta tasación? Esta acción no se puede deshacer.')).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancelar' }));
+    expect(apiClient).not.toHaveBeenCalledWith('/properties/p-1/valuations/v-2', { method: 'DELETE' });
+    await user.click((await screen.findAllByRole('button', { name: 'Eliminar' }))[0]);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/properties/p-1/valuations/v-2', { method: 'DELETE' }),
     );
@@ -186,6 +201,7 @@ describe('PropertyValuations', () => {
     const user = userEvent.setup();
     const buttons = await screen.findAllByRole('button', { name: 'Eliminar' });
     await user.click(buttons[0]);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
     expect(await screen.findByText('Error al eliminar la tasación', { exact: false })).toBeInTheDocument();
   });
 

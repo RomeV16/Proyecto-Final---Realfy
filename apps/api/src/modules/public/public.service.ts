@@ -412,7 +412,9 @@ export class PublicService {
 
     if (orConditions.length > 0) {
       const existing = await this.prisma.baseClient.person.findFirst({
-        where: { tenantId, OR: orConditions },
+        // Una persona dada de baja (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
+        where: { tenantId, isActive: true, OR: orConditions },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       });
       if (existing) return existing.id;

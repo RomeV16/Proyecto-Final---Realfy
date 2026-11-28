@@ -37,6 +37,7 @@ import { externalRefSchema, validateCuit } from './person.schema';
 export const IMPORT_ERROR_CODES = [
   'VALIDATION_ERROR',
   'REFERENCE_NOT_FOUND',
+  'REFERENCE_INACTIVE',
   'DUPLICATE_IN_BATCH',
   'DUPLICATE_KEY',
   'INVALID_DATES',

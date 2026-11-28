@@ -17,6 +17,7 @@ import { VALIDATION_MESSAGE } from '../validation/zod';
 /** Prisma error codes we handle explicitly. */
 const PRISMA_UNIQUE_VIOLATION = 'P2002';
 const PRISMA_NOT_FOUND = 'P2025';
+const PRISMA_FOREIGN_KEY_VIOLATION = 'P2003';
 
 /** Shape returned on every error. */
 export interface ErrorResponseBody {
@@ -177,6 +178,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (isPrismaError(exception)) {
       if (exception.code === PRISMA_UNIQUE_VIOLATION) {
         return { statusCode: HttpStatus.CONFLICT, message: 'Ya existe un registro con esos datos.', errorCode: 'CONFLICT' };
+      }
+      if (exception.code === PRISMA_FOREIGN_KEY_VIOLATION) {
+        return {
+          statusCode: HttpStatus.CONFLICT,
+          message: 'No se puede completar la operación: el registro está relacionado con otros datos o referencia a uno que ya no existe.',
+          errorCode: 'FOREIGN_KEY_CONFLICT',
+        };
       }
       if (exception.code === PRISMA_NOT_FOUND) {
         return { statusCode: HttpStatus.NOT_FOUND, message: 'El registro ya no existe.', errorCode: 'NOT_FOUND' };

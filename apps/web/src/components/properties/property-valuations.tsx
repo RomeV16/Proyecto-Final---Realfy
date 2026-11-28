@@ -7,6 +7,8 @@ import { ValuationMethod, Currency } from '@realfy/shared';
 import { EntityRow } from '@/components/ui/entity-card';
 import { RowListSkeleton } from '@/components/ui/card-grid';
 import { Icon } from '@/components/ui/icon';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useCan } from '@/lib/permissions';
 import { Sparkline, TrendDelta } from '@/components/ui/micro-viz';
 import { formatMoney, formatDate } from '@/lib/format';
 
@@ -62,6 +64,8 @@ function pctChange(curr: number, prev: number): number {
 
 export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsProps) {
   const t = useTranslations('properties.valuations');
+  const confirm = useConfirm();
+  const canDelete = useCan('valuations.delete');
 
   const [valuations, setValuations] = useState<Valuation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -142,6 +146,8 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
   }
 
   async function handleDelete(id: string) {
+    const ok = await confirm({ body: t('deleteConfirm'), confirmLabel: t('delete'), tone: 'danger' });
+    if (!ok) return;
     setDeletingId(id);
     setError('');
     try {
@@ -366,9 +372,9 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
                 meta={v.notes ? <p className="truncate text-xs text-[var(--color-muted)]">{v.notes}</p> : undefined}
                 trailing={pct != null && pct !== 0 ? <TrendDelta value={pct} /> : undefined}
                 actions={
-                  canEdit && (
+                  canEdit && canDelete && (
                     <EntityRow.Action
-                      onClick={() => handleDelete(v.id)}
+                      onClick={() => void handleDelete(v.id)}
                       variant="quiet"
                       className="hover:text-[var(--color-danger)]"
                       disabled={deletingId === v.id}

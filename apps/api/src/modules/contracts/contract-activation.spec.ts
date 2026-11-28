@@ -48,7 +48,7 @@ function buildMocks() {
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn().mockResolvedValue({ id: CONTRACT_ID }),
     },
-    property: { findFirst: jest.fn().mockResolvedValue(PROPERTY) },
+    property: { findFirst: jest.fn().mockResolvedValue(PROPERTY), findMany: jest.fn().mockResolvedValue([]) },
     propertyOperation: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
@@ -62,8 +62,9 @@ function buildMocks() {
           roles: [{ role: where.id === 'p-prop' ? 'Propietario' : 'Inquilino' }],
         }),
       ),
+      findMany: jest.fn().mockResolvedValue([]),
     },
-    contractPerson: { create: jest.fn().mockResolvedValue({}) },
+    contractPerson: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
     contractLessor: {
       findMany: jest.fn().mockResolvedValue([FULL_LESSOR]),
       create: jest.fn().mockResolvedValue({}),
@@ -770,5 +771,49 @@ describe('ContractsService — activación del contrato', () => {
       expect(codes(body)).toEqual(['OVERLAPPING_CONTRACT']);
       expect(mocks.client.contract.update).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('ContractsService.reactivateExpired — no reactiva sobre lo eliminado', () => {
+  let module: TestingModule | undefined;
+  let mocks: ReturnType<typeof buildMocks>;
+  let service: ContractsService;
+  const vencido = {
+    id: CONTRACT_ID,
+    status: 'Vencido',
+    propertyId: PROPERTY_ID,
+    contractType: 'Alquiler',
+    startDate: new Date('2024-01-01T12:00:00.000Z'),
+  };
+  const end = new Date('2027-01-01T12:00:00.000Z');
+
+  beforeEach(async () => {
+    mocks = buildMocks();
+    mocks.client.property.findMany = jest.fn().mockResolvedValue([]);
+    mocks.client.person.findMany = jest.fn().mockResolvedValue([]);
+    mocks.client.contractPerson.findMany = jest.fn().mockResolvedValue([{ personId: 'p-inq' }]);
+    const built = await buildService(mocks);
+    module = built.module;
+    service = built.service;
+  });
+
+  afterEach(async () => {
+    await module?.close();
+  });
+
+  it('CP-1484 — una propiedad eliminada da 409 PROPERTY_INACTIVE y no toca el contrato', async () => {
+    mocks.client.property.findMany.mockResolvedValue([{ id: PROPERTY_ID, isActive: false }]);
+    const err = await service.reactivateExpired(mocks.client, vencido, end).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_INACTIVE' });
+    expect(mocks.client.contract.update).not.toHaveBeenCalled();
+  });
+
+  it('CP-1484 — una parte o un locador eliminado da 409 PERSON_INACTIVE', async () => {
+    mocks.client.person.findMany.mockResolvedValue([{ id: 'p-inq', isActive: false }]);
+    const err = await service.reactivateExpired(mocks.client, vencido, end).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PERSON_INACTIVE', personIds: ['p-inq'] });
+    const ids = mocks.client.person.findMany.mock.calls[0][0].where.id.in;
+    expect(ids).toEqual(expect.arrayContaining(['p-inq']));
+    expect(mocks.client.contract.update).not.toHaveBeenCalled();
   });
 });

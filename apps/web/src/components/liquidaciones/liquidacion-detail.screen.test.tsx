@@ -264,7 +264,18 @@ describe('LiquidacionDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('—');
   });
 
-  it.each(['Admin', 'Gerente', 'Ventas', 'Liquidaciones'])('%s puede operar un borrador', async (role) => {
+  it('CP-1483 — Ventas ve la liquidación en solo lectura: la API le rechaza transiciones, pagos y conceptos', async () => {
+    auth.role = 'Ventas';
+    mockApi(() => liquidacion());
+    await mount();
+    expect(screen.queryByRole('button', { name: 'Enviar a revisión' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Anular' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agregar concepto' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
+  });
+
+  it.each(['Admin', 'Gerente', 'Liquidaciones'])('%s puede operar un borrador', async (role) => {
     auth.role = role;
     mockApi(() => liquidacion());
     await mount();

@@ -1,0 +1,34 @@
+import { ImportRowError, resolveRef } from './import-types';
+
+describe('resolveRef', () => {
+  const ctx: any = { tenantId: 't-1' };
+  const db = (row: any) => ({
+    person: { findFirst: jest.fn().mockResolvedValue(row) },
+    property: { findFirst: jest.fn().mockResolvedValue(row) },
+    service: { findFirst: jest.fn().mockResolvedValue(row) },
+  });
+
+  it('CP-1488 — devuelve el id de una persona o propiedad activa', async () => {
+    const d = db({ id: 'x-1', isActive: true });
+    await expect(resolveRef(d, 'person', ctx, 'EXT-1', 'f')).resolves.toBe('x-1');
+    await expect(resolveRef(d, 'property', ctx, 'EXT-1', 'f')).resolves.toBe('x-1');
+    expect(d.person.findFirst.mock.calls[0][0].select).toEqual({ id: true, isActive: true });
+  });
+
+  it('CP-1488 — rechaza con REFERENCE_INACTIVE una persona o propiedad eliminada', async () => {
+    const d = db({ id: 'x-1', isActive: false });
+    for (const model of ['person', 'property'] as const) {
+      const err = await resolveRef(d, model, ctx, 'EXT-9', 'owners[0]').catch((e) => e);
+      expect(err).toBeInstanceOf(ImportRowError);
+      expect(err.details[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'owners[0]' });
+    }
+  });
+
+  it('un servicio no se revisa por actividad y una referencia inexistente da REFERENCE_NOT_FOUND', async () => {
+    const d = db({ id: 's-1' });
+    await expect(resolveRef(d, 'service', ctx, 'EXT-2', 'f')).resolves.toBe('s-1');
+    expect(d.service.findFirst.mock.calls[0][0].select).toEqual({ id: true });
+    const err = await resolveRef(db(null), 'person', ctx, 'EXT-3', 'f').catch((e) => e);
+    expect(err.details[0].code).toBe('REFERENCE_NOT_FOUND');
+  });
+});

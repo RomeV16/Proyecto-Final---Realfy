@@ -16,6 +16,7 @@ import {
   TransitionPropertyStateSchema,
   PropertyState,
   ContractStatus,
+  OPEN_SALES_STATUSES,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -43,7 +44,7 @@ export class PropertiesService {
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
-    if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.search) {
       where.OR = [
         { title: { contains: filters.search, mode: 'insensitive' } },
@@ -298,18 +299,48 @@ export class PropertiesService {
       });
     }
 
-    const activeContracts = await this.prisma.client.contract.count({
-      where: { propertyId: id, status: ContractStatus.Activo },
+    const openContracts = await this.prisma.client.contract.findMany({
+      where: {
+        propertyId: id,
+        status: { in: [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido] },
+      },
+      select: { id: true, status: true, startDate: true, endDate: true },
+      orderBy: { startDate: 'asc' },
+      take: 5,
     });
 
-    if (activeContracts > 0) {
+    if (openContracts.length > 0) {
+      const named = openContracts
+        .map(
+          (c: any) =>
+            `${c.status}, ${c.startDate.toISOString().slice(0, 10)} a ${c.endDate.toISOString().slice(0, 10)}`,
+        )
+        .join('; ');
       throw new ConflictException({
         error: 'PROPERTY_HAS_ACTIVE_CONTRACTS',
-        message: 'Property has active contracts and cannot be deleted',
-        activeContracts,
+        message: `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos o en Borrador (${named}). Resolvelos primero.`,
+        activeContracts: openContracts.length,
+        contracts: openContracts.map((c: any) => ({
+          id: c.id,
+          status: c.status,
+          startDate: c.startDate.toISOString().slice(0, 10),
+          endDate: c.endDate.toISOString().slice(0, 10),
+        })),
       });
     }
 
+    const openSales = await this.prisma.client.salesOperation.count({
+      where: { propertyId: id, status: { in: [...OPEN_SALES_STATUSES] } },
+    });
+    if (openSales > 0) {
+      throw new ConflictException({
+        error: 'PROPERTY_HAS_OPEN_SALES',
+        message: 'No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.',
+      });
+    }
+
+    // Los servicios conservan su estado: los procesos que los toman ignoran los de una
+    // propiedad dada de baja, y así se distingue un servicio pausado a mano de uno de una baja.
     return this.prisma.client.property.update({
       where: { id },
       data: { isActive: false },
