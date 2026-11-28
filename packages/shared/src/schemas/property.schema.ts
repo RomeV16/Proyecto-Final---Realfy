@@ -65,7 +65,7 @@ export const PropertyFilterSchema = z.object({
   maxArea: z.number().positive().optional(),
   minRooms: z.number().int().min(0).optional(),
   bedrooms: z.number().int().min(0).optional(),
-  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
+  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).default(true),
   search: z.string().max(300).optional(),
   externalRef: externalRefSchema.optional(),
   parentPropertyId: z.string().uuid().optional(),

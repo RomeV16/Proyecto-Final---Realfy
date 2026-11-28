@@ -21,7 +21,7 @@ export const UpdateProviderProfileSchema = z.object({
 export const ProviderFilterSchema = z.object({
   rubro: z.string().optional(),
   zone: z.string().optional(),
-  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
+  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).default(true),
   search: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

@@ -83,7 +83,7 @@ export const PersonFilterSchema = z.object({
   fiscalCondition: z.nativeEnum(FiscalCondition).optional(),
   personType: z.nativeEnum(PersonType).optional(),
   externalRef: externalRefSchema.optional(),
-  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
+  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).default(true),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   sortBy: z

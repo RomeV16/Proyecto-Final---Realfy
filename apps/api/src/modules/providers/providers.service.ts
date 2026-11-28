@@ -125,6 +125,9 @@ export class ProvidersService {
       prismaWhere.providerProfile = { isNot: null };
     }
 
+    // Una persona dada de baja tampoco se lista como proveedor activo.
+    if (where.isActive === true) prismaWhere.isActive = true;
+
     // Text search on person firstName, lastName
     if (where.search) {
       prismaWhere.OR = [
