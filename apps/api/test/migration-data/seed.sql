@@ -140,6 +140,14 @@ INSERT INTO "tickets" ("id", "tenantId", "propertyId", "title", "status", "prior
   ('tkt-6', 'tenant-a', 'prop-1', 'Timbre',                'Abierto',  'Baja',  NULL,            NULL,          now()),
   ('tkt-7', 'tenant-a', 'prop-1', 'Persiana',              'Abierto',  'Baja',  '',              NULL,          now());
 
+-- Comentarios de un reclamo: uno del personal (userId), uno del inquilino (personId) y uno
+-- huérfano (ni usuario ni persona: p. ej. la persona se borró). La migración que agrega la
+-- marca de nota interna deja interno lo del personal y lo huérfano, y visible lo del inquilino.
+INSERT INTO "ticket_comments" ("id", "tenantId", "ticketId", "userId", "personId", "content", "updatedAt") VALUES
+  ('tcm-1', 'tenant-a', 'tkt-1', 'user-a', NULL,  'Comentario del personal',  now()),
+  ('tcm-2', 'tenant-a', 'tkt-1', NULL,     'p01', 'Comentario del inquilino', now()),
+  ('tcm-3', 'tenant-a', 'tkt-1', NULL,     NULL,  'Comentario huérfano',      now());
+
 COMMIT;
 
 -- Depósitos declarados en el contrato (columnas heredadas): uno en pesos con moneda,

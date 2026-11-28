@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PortalTicketsService } from './portal-tickets.service';
+import { PortalTicketsService, pickCurrentContract } from './portal-tickets.service';
 
 describe('PortalTicketsService', () => {
   let service: PortalTicketsService;
@@ -10,7 +10,15 @@ describe('PortalTicketsService', () => {
   let tickets: any;
 
   const contract = (over: Record<string, unknown> = {}) => ({
-    contract: { id: 'c1', propertyId: 'p1', isActive: true, startDate: new Date('2026-01-01'), ...over },
+    contract: {
+      id: 'c1',
+      propertyId: 'p1',
+      isActive: true,
+      status: 'Activo',
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2028-01-01'),
+      ...over,
+    },
   });
 
   beforeEach(() => {
@@ -79,6 +87,33 @@ describe('PortalTicketsService', () => {
     });
   });
 
+  describe('CP-1467: pickCurrentContract', () => {
+    const c = (over: Record<string, unknown>) => contract(over).contract as any;
+    const hoy = new Date('2026-11-28');
+
+    it('con varios activos elige el que cubre hoy', () => {
+      const futuro = c({ id: 'futuro', startDate: new Date('2027-01-01'), endDate: new Date('2029-01-01') });
+      const vigente = c({ id: 'vigente', startDate: new Date('2026-01-01'), endDate: new Date('2027-01-01') });
+      expect(pickCurrentContract([futuro, vigente], 'p1', hoy)?.id).toBe('vigente');
+    });
+
+    it('si ninguno cubre hoy toma el de inicio más reciente', () => {
+      const a = c({ id: 'a', startDate: new Date('2027-01-01'), endDate: new Date('2028-01-01') });
+      const b = c({ id: 'b', startDate: new Date('2027-06-01'), endDate: new Date('2028-06-01') });
+      expect(pickCurrentContract([a, b], 'p1', hoy)?.id).toBe('b');
+    });
+
+    it('ignora los rescindidos (isActive false), los de otra propiedad y los que no están activos', () => {
+      expect(
+        pickCurrentContract(
+          [c({ id: 'x', isActive: false }), c({ id: 'y', propertyId: 'otra' }), c({ id: 'z', status: 'Borrador' })],
+          'p1',
+          hoy,
+        ),
+      ).toBeUndefined();
+    });
+  });
+
   describe('getTicketDetail', () => {
     beforeEach(() => {
       tenantContext.getPersonId.mockReturnValue('person-1');
@@ -95,11 +130,36 @@ describe('PortalTicketsService', () => {
       );
     });
 
+    it('CP-1468: devuelve solo los campos de la lista blanca, sin notas ni montos del personal', async () => {
+      prisma.client.ticket.findFirst.mockResolvedValue({ id: 't1', comments: [] });
+      await service.getTicketDetail('t1');
+      const args = prisma.client.ticket.findFirst.mock.calls[0][0];
+      expect(args.include).toBeUndefined();
+      for (const campo of ['providerNotes', 'costAmount', 'estimatedAmount', 'preauthorizedAmount', 'costPayer', 'providerId', 'imputedAt']) {
+        expect(args.select[campo]).toBeUndefined();
+      }
+      expect(args.select.id).toBe(true);
+      expect(args.select.comments.select.user).toEqual({ select: { id: true, firstName: true, lastName: true } });
+    });
+
+    it('un reclamo de un contrato en borrador no cuenta para ver, pero sí uno de un contrato rescindido', async () => {
+      prisma.client.contractPerson.findMany.mockResolvedValue([
+        contract({ id: 'borrador', status: 'Borrador' }),
+        contract({ id: 'rescindido', status: 'Rescindido', isActive: false }),
+      ]);
+      prisma.client.ticket.findFirst.mockResolvedValue(null);
+      await expect(service.getTicketDetail('t9')).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.client.ticket.findFirst.mock.calls[0][0].where).toEqual({
+        id: 't9',
+        OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['rescindido'] } }],
+      });
+    });
+
     it('pide solo los comentarios que no son notas internas', async () => {
       prisma.client.ticket.findFirst.mockResolvedValue({ id: 't1', comments: [] });
       await service.getTicketDetail('t1');
       const args = prisma.client.ticket.findFirst.mock.calls[0][0];
-      expect(args.include.comments.where).toEqual({ internalNote: false });
+      expect(args.select.comments.where).toEqual({ internalNote: false });
     });
   });
 
@@ -134,6 +194,25 @@ describe('PortalTicketsService', () => {
           }),
         }),
       );
+    });
+
+    it('CP-1467: un contrato en borrador más nuevo no es el vigente', async () => {
+      prisma.client.contractPerson.findMany.mockResolvedValue([
+        contract({ id: 'activo', propertyId: body.propertyId, startDate: new Date('2026-01-01') }),
+        contract({ id: 'borrador', propertyId: body.propertyId, status: 'Borrador', startDate: new Date('2026-12-01') }),
+      ]);
+      await service.createTicket(body);
+      expect(prisma.client.ticket.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ contractId: 'activo' }) }),
+      );
+    });
+
+    it('CP-1467: solo con un contrato vencido o renovado no se puede abrir un reclamo', async () => {
+      prisma.client.contractPerson.findMany.mockResolvedValue([
+        contract({ propertyId: body.propertyId, status: 'Vencido' }),
+        contract({ id: 'c2', propertyId: body.propertyId, status: 'Renovado' }),
+      ]);
+      await expect(service.createTicket(body)).rejects.toBeInstanceOf(ForbiddenException);
     });
 
     it('rechaza una propiedad sin contrato vigente del inquilino', async () => {

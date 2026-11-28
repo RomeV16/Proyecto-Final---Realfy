@@ -16,6 +16,75 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 
+/** Nombre de quien escribió o atiende: nada más (sin mail ni teléfono). */
+const NAME_ONLY = { select: { id: true, firstName: true, lastName: true } } as const;
+
+/**
+ * Lo que el portal muestra de un reclamo. Lista blanca: el ticket tiene notas del proveedor, montos,
+ * preautorizaciones y costos que son del personal y no salen por el portal.
+ */
+const PORTAL_TICKET_SELECT = {
+  id: true,
+  title: true,
+  description: true,
+  status: true,
+  priority: true,
+  slaDeadline: true,
+  createdAt: true,
+  updatedAt: true,
+  resolvedAt: true,
+  closedAt: true,
+  propertyId: true,
+  categoryId: true,
+  createdByPersonId: true,
+  property: { select: { id: true, title: true, street: true, number: true, city: true } },
+  category: { select: { id: true, name: true, color: true, icon: true } },
+  createdByPerson: NAME_ONLY,
+  createdBy: NAME_ONLY,
+} as const;
+
+/** Comentarios visibles para el inquilino, con el autor y los adjuntos que el portal muestra. */
+const PORTAL_COMMENT_SELECT = {
+  id: true,
+  ticketId: true,
+  personId: true,
+  content: true,
+  internalNote: true,
+  createdAt: true,
+  user: NAME_ONLY,
+  person: NAME_ONLY,
+  attachments: {
+    select: { id: true, url: true, thumbnailUrl: true, mimeType: true, width: true, height: true },
+  },
+} as const;
+
+interface PortalContract {
+  id: string;
+  propertyId: string;
+  isActive: boolean;
+  status: string;
+  startDate: Date;
+  endDate: Date | null;
+}
+
+/**
+ * El contrato vigente de la propiedad: activo y no rescindido ni borrador. Si hay más de uno, el que
+ * cubre la fecha de hoy y, si ninguno la cubre, el de inicio más reciente.
+ */
+export function pickCurrentContract(
+  contracts: PortalContract[],
+  propertyId: string,
+  now = new Date(),
+): PortalContract | undefined {
+  const candidates = contracts.filter((c) => c.isActive && c.status === 'Activo' && c.propertyId === propertyId);
+  const byStartDesc = (a: PortalContract, b: PortalContract) =>
+    new Date(b.startDate).getTime() - new Date(a.startDate).getTime();
+  const covering = candidates.filter(
+    (c) => new Date(c.startDate) <= now && (!c.endDate || new Date(c.endDate) >= now),
+  );
+  return [...(covering.length > 0 ? covering : candidates)].sort(byStartDesc)[0];
+}
+
 @Injectable()
 export class PortalTicketsService {
   private readonly logger = new Logger(PortalTicketsService.name);
@@ -48,20 +117,24 @@ export class PortalTicketsService {
       },
       include: {
         contract: {
-          select: { id: true, propertyId: true, isActive: true, startDate: true },
+          select: { id: true, propertyId: true, isActive: true, status: true, startDate: true, endDate: true },
         },
       },
     });
 
     const contracts = contractPersons
-      .map((cp: any) => cp.contract as { id: string; propertyId: string; isActive: boolean; startDate: Date } | null)
+      .map((cp: any) => cp.contract as PortalContract | null)
       .filter((c): c is NonNullable<typeof c> => !!c);
 
     return { personId, contracts };
   }
 
-  /** Reclamos que el inquilino puede ver: los que creó o los vinculados a un contrato suyo. */
-  private visibleTo(personId: string, contractIds: string[]) {
+  /**
+   * Reclamos que el inquilino puede ver: los que creó o los vinculados a un contrato suyo. Un contrato
+   * ya finalizado o rescindido sigue contando (sigue siendo parte); uno en borrador todavía no.
+   */
+  private visibleTo(personId: string, contracts: PortalContract[]) {
+    const contractIds = contracts.filter((c) => c.status !== 'Borrador').map((c) => c.id);
     return {
       OR: [
         { createdByPersonId: personId },
@@ -83,10 +156,7 @@ export class PortalTicketsService {
   async getTickets(page = 1, limit = 10) {
     const { personId, contracts } = await this.getAccess();
 
-    const where = this.visibleTo(
-      personId,
-      contracts.map((c) => c.id),
-    );
+    const where = this.visibleTo(personId, contracts);
 
     const [data, total] = await Promise.all([
       this.prisma.client.ticket.findMany({
@@ -94,12 +164,7 @@ export class PortalTicketsService {
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
-        include: {
-          property: { select: { id: true, title: true, street: true, number: true, city: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-          createdByPerson: { select: { id: true, firstName: true, lastName: true } },
-          createdBy: { select: { id: true, firstName: true, lastName: true } },
-        },
+        select: PORTAL_TICKET_SELECT,
       }),
       this.prisma.client.ticket.count({ where }),
     ]);
@@ -123,10 +188,8 @@ export class PortalTicketsService {
 
     const { personId, contracts } = await this.getAccess();
 
-    // Verify the property belongs to inquilino's active contracts
-    const activeContract = contracts
-      .filter((c) => c.isActive && c.propertyId === validated.propertyId)
-      .sort((a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime())[0];
+    // Verify the property belongs to inquilino's current contract
+    const activeContract = pickCurrentContract(contracts, validated.propertyId);
     if (!activeContract) {
       throw new ForbiddenException({
         error: 'PORTAL_ACCESS_DENIED',
@@ -165,11 +228,7 @@ export class PortalTicketsService {
         priority: TicketPriority.Media,
         slaDeadline,
       },
-      include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
-        category: true,
-        createdByPerson: { select: { id: true, firstName: true, lastName: true } },
-      },
+      select: PORTAL_TICKET_SELECT,
     });
 
     // If a photo was uploaded, create a comment with the attachment
@@ -206,7 +265,7 @@ export class PortalTicketsService {
     );
 
     // Notify staff (non-blocking)
-    this.ticketNotifications
+    void this.ticketNotifications
       .notifyStaffOnNewTicket({
         id: ticket.id,
         tenantId,
@@ -227,21 +286,14 @@ export class PortalTicketsService {
     const { personId, contracts } = await this.getAccess();
 
     const ticket = await this.prisma.client.ticket.findFirst({
-      where: { id, ...this.visibleTo(personId, contracts.map((c) => c.id)) },
-      include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
-        category: true,
-        createdByPerson: { select: { id: true, firstName: true, lastName: true } },
-        createdBy: { select: { id: true, firstName: true, lastName: true } },
-        assignedTo: { select: { id: true, firstName: true, lastName: true } },
+      where: { id, ...this.visibleTo(personId, contracts) },
+      select: {
+        ...PORTAL_TICKET_SELECT,
+        assignedTo: NAME_ONLY,
         comments: {
           where: { internalNote: false },
           orderBy: { createdAt: 'asc' },
-          include: {
-            user: { select: { id: true, firstName: true, lastName: true } },
-            person: { select: { id: true, firstName: true, lastName: true } },
-            attachments: true,
-          },
+          select: PORTAL_COMMENT_SELECT,
         },
       },
     });
@@ -261,8 +313,8 @@ export class PortalTicketsService {
     const { personId, contracts } = await this.getAccess();
 
     const ticket = await this.prisma.client.ticket.findFirst({
-      where: { id: ticketId, ...this.visibleTo(personId, contracts.map((c) => c.id)) },
-      select: { id: true, tenantId: true, title: true, propertyId: true, assignedToUserId: true, createdByPersonId: true },
+      where: { id: ticketId, ...this.visibleTo(personId, contracts) },
+      select: { id: true, tenantId: true, title: true, propertyId: true, assignedToUserId: true, createdByPersonId: true, contractId: true },
     });
 
     if (!ticket) this.ticketNotFound(ticketId);
@@ -277,11 +329,7 @@ export class PortalTicketsService {
         content: validated.content,
         internalNote: false,
       },
-      include: {
-        person: {
-          select: { id: true, firstName: true, lastName: true },
-        },
-      },
+      select: PORTAL_COMMENT_SELECT,
     });
 
     // Process photo attachment if provided
@@ -309,9 +357,9 @@ export class PortalTicketsService {
     );
 
     // Notify staff on portal comment (non-blocking)
-    this.ticketNotifications
+    void this.ticketNotifications
       .notifyOnComment(
-        { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId },
+        { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId, contractId: ticket.contractId },
         { id: comment.id, content: validated.content },
         true, // portal comment
       )
@@ -321,7 +369,18 @@ export class PortalTicketsService {
 
     return {
       ...comment,
-      attachments: attachment ? [attachment] : [],
+      attachments: attachment
+        ? [
+            {
+              id: attachment.id,
+              url: attachment.url,
+              thumbnailUrl: attachment.thumbnailUrl,
+              mimeType: attachment.mimeType,
+              width: attachment.width,
+              height: attachment.height,
+            },
+          ]
+        : [],
     };
   }
 

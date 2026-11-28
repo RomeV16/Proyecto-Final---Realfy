@@ -83,7 +83,11 @@ export const UpdateTicketCostSchema = z.object({
 export const CreateTicketCommentSchema = z.object({
   content: z.string().min(1).max(10000),
   /** Nota interna: solo la ve el personal. Por defecto lo es; el personal elige abrirla al inquilino. */
-  internalNote: z.boolean().default(true),
+  internalNote: z.preprocess(
+    // Con archivo adjunto el cuerpo llega como multipart y el booleano viaja como texto.
+    (v) => (v === 'true' ? true : v === 'false' ? false : v),
+    z.boolean().default(true),
+  ),
 });
 
 // ─── Portal Ticket Schemas ──────────────────────────────

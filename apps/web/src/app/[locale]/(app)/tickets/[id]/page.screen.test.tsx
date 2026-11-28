@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
@@ -66,6 +66,13 @@ function ticket(overrides: Record<string, unknown> = {}) {
         createdAt: '2026-11-02T10:00:00.000Z',
         user: { id: 'u9', firstName: 'Carla', lastName: 'Ejemplo' },
         attachments: [{ id: 'a-1', url: 'https://archivos.prueba.test/a.png', thumbnailUrl: 'https://archivos.prueba.test/t.png' }],
+      },
+      {
+        id: 'cm-3',
+        content: 'Comentario abierto al inquilino',
+        createdAt: '2026-11-05T12:00:00.000Z',
+        user: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
+        internalNote: false,
       },
       {
         id: 'cm-2',
@@ -372,8 +379,11 @@ describe('TicketDetailPage', () => {
   it('CP-1469: cada comentario del personal indica su visibilidad', async () => {
     mockApi();
     await renderPage();
-    // cm-1 es del personal sin marca (interna por defecto); cm-2 es del inquilino y no lleva insignia
-    expect(screen.getAllByText('Nota interna').length).toBeGreaterThan(0);
+    // cm-1 es del personal sin marca (interna por defecto), cm-3 es del personal y visible;
+    // cm-2 es del inquilino y no lleva insignia
+    const list = screen.getByText('Primer comentario ficticio').closest('ul') as HTMLElement;
+    expect(within(list).getAllByText('Nota interna')).toHaveLength(1);
+    expect(within(list).getAllByText('Visible para el inquilino')).toHaveLength(1);
   });
 
   it('si el comentario falla muestra el error', async () => {

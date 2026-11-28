@@ -1,9 +1,10 @@
 import { MessageChannel } from '@realfy/shared';
 import { TicketNotificationService } from './ticket-notification.service';
 
-function build(opts: { person?: any; channel?: MessageChannel | null; staff?: any[] } = {}) {
+function build(opts: { person?: any; channel?: MessageChannel | null; staff?: any[]; parties?: string[] } = {}) {
   const client: any = {
     person: { findFirst: jest.fn().mockResolvedValue(opts.person === undefined ? { id: 'p-1', firstName: 'Iris', email: 'iris@example.com', phone: null } : opts.person) },
+    contractPerson: { findMany: jest.fn().mockResolvedValue((opts.parties ?? []).map((personId) => ({ personId }))) },
     tenant: { findFirst: jest.fn().mockResolvedValue({ name: 'Inmo Demo' }) },
   };
   const baseClient: any = { user: { findMany: jest.fn().mockResolvedValue(opts.staff ?? [{ id: 'u-sop' }]) } };
@@ -13,7 +14,7 @@ function build(opts: { person?: any; channel?: MessageChannel | null; staff?: an
   };
   const notifications = { createNotification: jest.fn().mockResolvedValue({ id: 'n-1' }) };
   const service = new TicketNotificationService({ client, baseClient } as any, outbox as any, notifications as any);
-  return { service, outbox, notifications, baseClient };
+  return { service, outbox, notifications, baseClient, client };
 }
 
 const TICKET = { id: 't-9', tenantId: 'ten-1', title: 'Pérdida en el baño', propertyId: 'prop-1', createdByPersonId: 'p-1' };
@@ -63,6 +64,27 @@ describe('TicketNotificationService (ADR-0013)', () => {
     expect(input.vars.comment.startsWith('Mañana pasa el plomero entre 9 y 12.')).toBe(true);
     expect(input.vars.comment).toHaveLength(140);
     expect(notifications.createNotification).not.toHaveBeenCalled();
+  });
+
+  it('CP-1466: un comentario visible llega al creador y a los demás inquilinos del contrato, sin repetir', async () => {
+    const { service, outbox, client } = build({ parties: ['p-1', 'p-2'] });
+    await service.notifyOnComment({ ...TICKET, contractId: 'con-1' }, { id: 'c-5', content: 'Mañana' }, false);
+    expect(client.contractPerson.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { contractId: 'con-1', role: 'Inquilino' } }),
+    );
+    const keys = outbox.enqueue.mock.calls.map(([, input]: any[]) => input.idempotencyKey);
+    expect(keys).toEqual(['TicketComment:c-5', 'TicketComment:c-5:p-2']);
+  });
+
+  it('CP-1466: un ticket sin creador del portal avisa a los inquilinos de su contrato', async () => {
+    const { service, outbox } = build({ parties: ['p-2'] });
+    await service.notifyOnComment(
+      { ...TICKET, createdByPersonId: null, contractId: 'con-1' },
+      { id: 'c-6', content: 'Hola' },
+      false,
+    );
+    expect(outbox.enqueue).toHaveBeenCalledTimes(1);
+    expect(outbox.enqueue.mock.calls[0][1].idempotencyKey).toBe('TicketComment:c-6:p-2');
   });
 
   it('un comentario del inquilino avisa al responsable, o a soporte si no hay', async () => {

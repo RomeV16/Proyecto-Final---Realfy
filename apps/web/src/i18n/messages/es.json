@@ -3841,7 +3841,7 @@
    "internalOption": "Nota interna",
    "internalHint": "Solo la ve el personal de la inmobiliaria.",
    "visibleOption": "Visible para el inquilino",
-   "visibleHint": "El inquilino la ve en su portal y recibe un aviso.",
+   "visibleHint": "Los inquilinos del contrato la ven en su portal y reciben un aviso.",
    "internalBadge": "Nota interna",
    "visibleBadge": "Visible para el inquilino"
   },

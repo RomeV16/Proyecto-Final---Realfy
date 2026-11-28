@@ -58,6 +58,7 @@ describe('TicketsService.addComment: visibilidad', () => {
           title: 'Pérdida',
           assignedToUserId: null,
           createdByPersonId: 'persona-1',
+          contractId: 'con-1',
         }),
       },
       ticketComment: {
@@ -87,7 +88,7 @@ describe('TicketsService.addComment: visibilidad', () => {
       expect.objectContaining({ data: expect.objectContaining({ internalNote: false }) }),
     );
     expect(notifications.notifyOnComment).toHaveBeenCalledWith(
-      expect.objectContaining({ id: TICKET_ID }),
+      expect.objectContaining({ id: TICKET_ID, contractId: 'con-1' }),
       { id: 'cm-1', content: 'Mañana pasa el plomero' },
       false,
     );

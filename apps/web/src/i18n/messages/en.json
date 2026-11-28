@@ -3841,7 +3841,7 @@
    "internalOption": "Internal note",
    "internalHint": "Only the agency staff can see it.",
    "visibleOption": "Visible to the tenant",
-   "visibleHint": "The tenant sees it in their portal and gets a notice.",
+   "visibleHint": "The contract's tenants see it in their portal and get a notice.",
    "internalBadge": "Internal note",
    "visibleBadge": "Visible to the tenant"
   },

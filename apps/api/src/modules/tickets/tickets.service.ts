@@ -458,7 +458,7 @@ export class TicketsService {
     // Verify ticket exists and fetch notification-relevant fields
     const ticket = await this.prisma.client.ticket.findUnique({
       where: { id: ticketId },
-      select: { id: true, tenantId: true, title: true, assignedToUserId: true, createdByPersonId: true },
+      select: { id: true, tenantId: true, title: true, assignedToUserId: true, createdByPersonId: true, contractId: true },
     });
     if (!ticket) {
       throw new NotFoundException({
@@ -508,10 +508,10 @@ export class TicketsService {
     );
 
     // Solo se avisa al inquilino de lo que el personal le abrió; una nota interna no sale (non-blocking)
-    if (ticket.createdByPersonId && !comment.internalNote) {
-      this.ticketNotifications
+    if ((ticket.createdByPersonId || ticket.contractId) && !comment.internalNote) {
+      void this.ticketNotifications
         .notifyOnComment(
-          { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId },
+          { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId, contractId: ticket.contractId },
           { id: comment.id, content: validated.content },
           false, // staff comment, not portal
         )
