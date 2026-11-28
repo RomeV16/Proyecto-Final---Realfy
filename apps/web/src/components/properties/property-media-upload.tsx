@@ -6,6 +6,7 @@ import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { SmartImage } from '@/components/ui/entity-cover';
 import { Badge } from '@/components/ui/badge';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { EmptyState } from '@/components/ui/empty-state';
 
@@ -83,6 +84,7 @@ export function PropertyMediaUpload({
   readOnly = false,
 }: PropertyMediaUploadProps) {
   const t = useTranslations('properties.media');
+  const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<UploadingFile[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -163,6 +165,8 @@ export function PropertyMediaUpload({
   /* ── Actions ── */
 
   async function handleDelete(mediaId: string) {
+    const ok = await confirm({ body: t('deleteConfirm'), confirmLabel: t('delete'), tone: 'danger' });
+    if (!ok) return;
     try {
       await apiClient(`/properties/${propertyId}/media/${mediaId}`, { method: 'DELETE' });
       onMediaChange(media.filter((m) => m.id !== mediaId));
@@ -404,7 +408,7 @@ export function PropertyMediaUpload({
                       </button>
                     )}
                     <button
-                      onClick={(e) => { e.stopPropagation(); handleDelete(m.id); }}
+                      onClick={(e) => { e.stopPropagation(); void handleDelete(m.id); }}
                       title={t('delete')}
                       aria-label={t('delete')}
                       className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-red-500 shadow-sm transition-colors hover:bg-red-50"

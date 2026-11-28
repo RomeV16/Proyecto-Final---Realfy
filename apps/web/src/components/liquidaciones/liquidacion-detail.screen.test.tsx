@@ -264,7 +264,17 @@ describe('LiquidacionDetail', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('—');
   });
 
-  it.each(['Admin', 'Gerente', 'Ventas', 'Liquidaciones'])('%s puede operar un borrador', async (role) => {
+  it('CP-1483 — Ventas opera el borrador pero no ve agregar, editar ni quitar conceptos, que la API rechaza', async () => {
+    auth.role = 'Ventas';
+    mockApi(() => liquidacion());
+    await mount();
+    expect(screen.getByRole('button', { name: 'Enviar a revisión' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Agregar concepto' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
+  });
+
+  it.each(['Admin', 'Gerente', 'Liquidaciones'])('%s puede operar un borrador', async (role) => {
     auth.role = role;
     mockApi(() => liquidacion());
     await mount();

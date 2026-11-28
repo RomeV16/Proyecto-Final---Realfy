@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -625,6 +626,7 @@ export default function PropertyDetailPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const canEdit = useCan('properties.manage');
+  const queryClient = useQueryClient();
   const canDelete = useCan('properties.delete');
 
   const loadProperty = useCallback(async () => {
@@ -648,6 +650,7 @@ export default function PropertyDetailPage() {
     setDeleteError(null);
     try {
       await apiClient(`/properties/${propertyId}`, { method: 'DELETE' });
+      await queryClient.invalidateQueries({ queryKey: ['properties'] });
       router.push(listHref);
     } catch (err) {
       setDeleteError(

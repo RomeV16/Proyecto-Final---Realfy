@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { renderEsWithQuery as renderEs } from '@/components/index-data/test-utils';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { NextIntlClientProvider } from 'next-intl';
+import es from '@/i18n/messages/es.json';
+import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import userEvent from '@testing-library/user-event';
-import { renderEs } from '@/components/index-data/test-utils';
 
 const { apiClient, auth, push } = vi.hoisted(() => ({
   apiClient: vi.fn(),
@@ -150,10 +154,27 @@ function mockApi(opts: Opts = {}) {
   });
 }
 
+let queryClient: QueryClient;
+
 async function renderPage() {
-  renderEs(<PersonDetailPage />);
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  render(
+    <NextIntlClientProvider locale="es" messages={es}>
+      <QueryClientProvider client={queryClient}>
+        <ConfirmProvider>
+          <PersonDetailPage />
+        </ConfirmProvider>
+      </QueryClientProvider>
+    </NextIntlClientProvider>,
+  );
   await screen.findByRole('heading', { name: 'Luis Inventado' });
   return userEvent.setup();
+}
+
+/** Responde en el diálogo de confirmación compartido. */
+async function answerDialog(user: ReturnType<typeof userEvent.setup>, label: string) {
+  const dialog = await screen.findByRole('dialog');
+  await user.click(within(dialog).getByRole('button', { name: label }));
 }
 
 describe('PersonDetailPage', () => {
@@ -236,7 +257,36 @@ describe('PersonDetailPage', () => {
     await waitFor(() => expect(push).toHaveBeenCalledWith('/persons'));
   });
 
-  it('si eliminar falla se queda en la pantalla', async () => {
+  it('CP-1481 — tras eliminar con éxito invalida la caché de personas', async () => {
+    mockApi();
+    const user = await renderPage();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/persons'));
+    expect(spy).toHaveBeenCalledWith({ queryKey: ['persons'] });
+  });
+
+  it('CP-1481 — si eliminar falla muestra el error de la API y se queda en la pantalla', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(
+          409,
+          'PERSON_HAS_OPEN_CONTRACTS',
+          'No se puede eliminar: la persona es parte de un contrato Activo.',
+        );
+      },
+    });
+    const user = await renderPage();
+    const spy = vi.spyOn(queryClient, 'invalidateQueries');
+    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('la persona es parte de un contrato Activo');
+    expect(push).not.toHaveBeenCalled();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('CP-1481 — un fallo sin respuesta de la API muestra el texto de respaldo', async () => {
     mockApi({
       mutate: () => {
         throw new Error('boom');
@@ -245,7 +295,7 @@ describe('PersonDetailPage', () => {
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
-    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/persons/pe-1', { method: 'DELETE' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo eliminar la persona');
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -344,6 +394,12 @@ describe('PersonDetailPage', () => {
     mockApi();
     const user = await renderPage();
     await user.click(screen.getAllByTitle('Quitar rol')[0]);
+    // Cancelar no llama a la API.
+    await answerDialog(user, 'Cancelar');
+    expect(apiClient).not.toHaveBeenCalledWith('/persons/pe-1/roles/r-1', { method: 'DELETE' });
+    await user.click(screen.getAllByTitle('Quitar rol')[0]);
+    expect(await screen.findByText('¿Quitar este rol de la persona?')).toBeInTheDocument();
+    await answerDialog(user, 'Quitar rol');
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/persons/pe-1/roles/r-1', { method: 'DELETE' }),
     );
@@ -353,6 +409,7 @@ describe('PersonDetailPage', () => {
       init?.method ? Promise.reject(new ApiRequestError(400, 'X', 'No se pudo quitar')) : Promise.resolve({}),
     );
     await user.click(screen.getAllByTitle('Quitar rol')[0]);
+    await answerDialog(user, 'Quitar rol');
     expect(await screen.findByText('No se pudo quitar')).toBeInTheDocument();
   });
 
@@ -360,6 +417,11 @@ describe('PersonDetailPage', () => {
     mockApi();
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar documento' }));
+    expect(await screen.findByText('¿Eliminar este documento?')).toBeInTheDocument();
+    await answerDialog(user, 'Cancelar');
+    expect(apiClient).not.toHaveBeenCalledWith('/persons/pe-1/documents/d-1', { method: 'DELETE' });
+    await user.click(screen.getByRole('button', { name: 'Eliminar documento' }));
+    await answerDialog(user, 'Eliminar documento');
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/persons/pe-1/documents/d-1', { method: 'DELETE' }),
     );
@@ -374,6 +436,7 @@ describe('PersonDetailPage', () => {
     });
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar documento' }));
+    await answerDialog(user, 'Eliminar documento');
     expect(await screen.findByText('Error al eliminar el documento')).toBeInTheDocument();
   });
 

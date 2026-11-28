@@ -359,8 +359,17 @@ describe('Honorarios: detalle', () => {
     await waitFor(() => expect(bodyOf(`/fees/${FEE_ID}/staff-commissions`)).toEqual({ userId: USER_ID, pct: '5' }));
 
     const removes = dialog.getAllByRole('button', { name: 'Quitar' });
+    // CP-1482: pide confirmación; cancelar no llama a la API.
     await user.click(removes[0]);
+    expect(within(lastDialog()).getByText('¿Quitar este coorretaje del honorario?')).toBeInTheDocument();
+    await user.click(within(lastDialog()).getByRole('button', { name: 'Cancelar' }));
+    expect(calls((p, m) => m === 'DELETE')).toHaveLength(0);
+    await user.click(removes[0]);
+    await user.click(within(lastDialog()).getByRole('button', { name: 'Quitar' }));
+    await waitFor(() => expect(calls((p, m) => m === 'DELETE' && p === `/fees/${FEE_ID}/shares/sh1`)).toHaveLength(1));
     await user.click(removes[1]);
+    expect(within(lastDialog()).getByText('¿Quitar esta comisión del personal del honorario?')).toBeInTheDocument();
+    await user.click(within(lastDialog()).getByRole('button', { name: 'Quitar' }));
     await waitFor(() => {
       expect(calls((p, m) => m === 'DELETE' && p === `/fees/${FEE_ID}/shares/sh1`)).toHaveLength(1);
       expect(calls((p, m) => m === 'DELETE' && p === `/fees/${FEE_ID}/staff-commissions/sc1`)).toHaveLength(1);

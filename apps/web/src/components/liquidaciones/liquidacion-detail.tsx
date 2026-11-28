@@ -168,6 +168,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const [liAmount, setLiAmount] = useState('');
 
   const canAct = useCan('liquidaciones.act');
+  const canLineItems = useCan('liquidaciones.lineItems');
   const canCompensate = useCan('cash.manage');
   const tComp = useTranslations('liquidaciones.compensations');
   const [compensating, setCompensating] = useState<string | null>(null);
@@ -329,7 +330,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const money = (value: string | number) => formatMoneyFixed(value, data.currency);
   const lineItems = data.lineItems || [];
   const payments = data.payments || [];
-  const canEditLines = Boolean(isEditable && canAct);
+  const canEditLines = Boolean(isEditable && canLineItems);
   const canRegisterPayment =
     !readOnly && canAct && [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
   const isVoided = data.status === LiquidacionStatus.Anulada;

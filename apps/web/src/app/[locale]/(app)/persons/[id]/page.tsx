@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { PersonRole } from '@realfy/shared';
@@ -11,6 +12,7 @@ import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { PersonConsents } from '@/components/persons/person-consents';
 import { EntityRow } from '@/components/ui/entity-card';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { useCan, useCanRead } from '@/lib/permissions';
@@ -140,6 +142,7 @@ function RoleSection({
 }) {
   const t = useTranslations('persons');
   const tRoles = useTranslations('persons.roles');
+  const confirm = useConfirm();
   const [newRole, setNewRole] = useState('');
   const [propertyId, setPropertyId] = useState('');
   const [guarantorForPersonId, setGuarantorForPersonId] = useState('');
@@ -230,6 +233,12 @@ function RoleSection({
   }
 
   async function handleRemoveRole(roleId: string) {
+    const ok = await confirm({
+      body: tRoles('removeConfirm'),
+      confirmLabel: tRoles('remove'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setRemovingId(roleId);
     setError(null);
     try {
@@ -376,6 +385,7 @@ function DocumentsSection({
   canEdit: boolean;
 }) {
   const t = useTranslations('persons.documents');
+  const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -417,6 +427,12 @@ function DocumentsSection({
   }
 
   async function handleDelete(docId: string) {
+    const ok = await confirm({
+      body: t('deleteConfirm'),
+      confirmLabel: t('delete'),
+      tone: 'danger',
+    });
+    if (!ok) return;
     setDeletingId(docId);
     setError(null);
     try {
@@ -809,6 +825,8 @@ export default function PersonDetailPage() {
   const [notFound, setNotFound] = useState(false);
   const [editing, setEditing] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  const queryClient = useQueryClient();
   const [tab, setTab] = useState<'data' | 'accounts' | 'powers' | 'lessorships'>('data');
 
   const canEdit = useCan('persons.manage');
@@ -834,11 +852,15 @@ export default function PersonDetailPage() {
   }, [loadPerson]);
 
   async function handleDelete() {
+    setDeleteError(null);
     try {
       await apiClient(`/persons/${personId}`, { method: 'DELETE' });
+      // El listado vuelve a pedirse: la persona eliminada ya no tiene que verse.
+      await queryClient.invalidateQueries({ queryKey: ['persons'] });
       router.push('/persons');
-    } catch {
-      // stay on page
+    } catch (err) {
+      setDeleteConfirm(false);
+      setDeleteError(err);
     }
   }
 
@@ -890,6 +912,8 @@ export default function PersonDetailPage() {
           {editing ? t('editTitle') : t('detailTitle')}
         </h1>
       </div>
+
+      {deleteError != null && <ErrorNotice error={deleteError} fallback={t('detail.deleteError')} />}
 
       {/* Delete confirmation */}
       {deleteConfirm && (

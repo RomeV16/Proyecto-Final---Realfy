@@ -7,7 +7,7 @@ describe('assert-active', () => {
     property: { findMany: jest.fn().mockResolvedValue(inactive.map((id) => ({ id, isActive: false }))) },
   });
 
-  it('no consulta si no hay ids', async () => {
+  it('CP-1480 — no consulta si no hay ids', async () => {
     const c = client([]);
     await assertPersonsActive(c, [null, undefined]);
     await assertPropertyActive(c, null);

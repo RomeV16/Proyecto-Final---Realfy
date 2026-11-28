@@ -93,7 +93,7 @@ describe('AllExceptionsFilter', () => {
     expect(body.errorCode).toBe('CONFLICT');
   });
 
-  it('maps Prisma P2003 (foreign key) → 409 FOREIGN_KEY_CONFLICT instead of a generic 500', () => {
+  it('CP-1479 — maps Prisma P2003 (foreign key) → 409 FOREIGN_KEY_CONFLICT instead of a generic 500', () => {
     const { host, status, json } = buildHost('DELETE', '/api/persons/1');
     const prismaErr = Object.assign(new Error('Foreign key constraint failed'), { code: 'P2003' });
     filter.catch(prismaErr, host);

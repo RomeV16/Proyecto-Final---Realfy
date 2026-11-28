@@ -16,6 +16,7 @@ const ALL_ROLES = Object.values(UserRole);
 const EXPECTED: Record<Action, string[]> = {
   'properties.manage': ['Admin', 'Gerente', 'Ventas'],
   'properties.delete': ['Admin', 'Gerente'],
+  'valuations.delete': ['Admin', 'Gerente'],
   'listings.manage': ['Admin', 'Gerente', 'Ventas', 'Marketing'],
   'persons.manage': ['Admin', 'Gerente', 'Ventas'],
   'persons.delete': ['Admin', 'Gerente'],
@@ -30,6 +31,7 @@ const EXPECTED: Record<Action, string[]> = {
   'liquidaciones.generate': ['Admin', 'Gerente', 'Liquidaciones'],
   'liquidaciones.bulk': ['Admin', 'Gerente'],
   'liquidaciones.act': ['Admin', 'Gerente', 'Ventas', 'Liquidaciones'],
+  'liquidaciones.lineItems': ['Admin', 'Gerente', 'Liquidaciones'],
   'liquidaciones.readOnlyNotice': ['Lectura'],
   'invoices.emit': ['Admin', 'Gerente', 'Liquidaciones'],
   'fiscal.configure': ['Admin', 'Gerente'],

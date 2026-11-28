@@ -16,6 +16,8 @@ export const ACTION_ROLES = {
   // Propiedades, personas y leads: el equipo comercial
   'properties.manage': [Admin, Gerente, Ventas],
   'properties.delete': [Admin, Gerente],
+  /** Eliminar una tasación: la API lo deja a Admin y Gerente aunque cargarlas esté abierto a Ventas. */
+  'valuations.delete': [Admin, Gerente],
   /** Servicios e impuestos de una propiedad: alta, edición y reactivación; la baja es de `services.delete`. */
   'services.manage': [Admin, Gerente, Ventas],
   'services.delete': [Admin, Gerente],
@@ -40,6 +42,8 @@ export const ACTION_ROLES = {
   'liquidaciones.generate': [Admin, Gerente, Liquidaciones],
   'liquidaciones.bulk': [Admin, Gerente],
   'liquidaciones.act': [Admin, Gerente, Ventas, Liquidaciones],
+  /** Agregar, editar y quitar renglones de una liquidación: la API lo deja a estos roles. */
+  'liquidaciones.lineItems': [Admin, Gerente, Liquidaciones],
   /** Aviso de "solo lectura" en el listado de liquidaciones. */
   'liquidaciones.readOnlyNotice': [Lectura],
   'invoices.emit': [Admin, Gerente, Liquidaciones],
