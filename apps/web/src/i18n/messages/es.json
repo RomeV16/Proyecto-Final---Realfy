@@ -192,6 +192,10 @@
    "PERSON_INACTIVE": "La persona está dada de baja: no se puede usar en contratos, ventas, interesados ni titularidades.",
    "PROPERTY_INACTIVE": "La propiedad está dada de baja: no se puede usar en contratos, ventas, tickets, interesados ni cargos.",
    "FOREIGN_KEY_CONFLICT": "No se pudo completar la operación: el registro está relacionado con otros datos o referencia a uno que ya no existe.",
+   "STAGE_HAS_LEADS": "La etapa tiene interesados: elegí a qué etapa moverlos antes de eliminarla.",
+   "PIPELINE_HAS_LEADS": "El embudo tiene interesados: primero hay que moverlos o eliminarlos.",
+   "INVALID_TARGET_STAGE": "La etapa de destino tiene que ser distinta de la que se elimina.",
+   "TARGET_STAGE_NOT_FOUND": "La etapa de destino ya no existe en este embudo. Actualizá la pantalla.",
    "ADJUSTMENT_PENDING": "Falta aplicar un ajuste del alquiler que rige en el mes: aplicalo desde Ajustes del mes (o esperá el índice) antes de aprobar la liquidación.",
    "DOCUMENT_NOT_REVIEWABLE": "Este documento ya no está en revisión: alguien lo resolvió antes. Actualizá la pantalla.",
    "SERVICE_REQUIRED": "Elegí el servicio al que pertenece la boleta.",
@@ -2222,8 +2226,15 @@
   "saving": "Guardando…",
   "rename": "Renombrar",
   "noStages": "No hay etapas configuradas.",
-  "confirmDelete": "¿Eliminar la etapa \"{name}\"?",
-  "confirmDeleteDesc": "No se puede deshacer. Las consultas que estén en esta etapa hay que moverlas a mano.",
+  "deleteDialog": {
+   "noLeads": "La etapa \"{name}\" no tiene interesados. No se puede deshacer.",
+   "withLeads": "La etapa \"{name}\" tiene {count, plural, one {# interesado} other {# interesados}}. Elegí a qué etapa moverlos: se conservan con sus interacciones y visitas. No se puede deshacer.",
+   "targetLabel": "Mover los interesados a",
+   "targetPlaceholder": "Elegí una etapa",
+   "noOtherStage": "No hay otra etapa a la que moverlos. Agregá una antes de eliminar esta.",
+   "confirmMove": "Mover y eliminar etapa",
+   "removing": "Eliminando…"
+  },
   "addModal": {
    "title": "Nueva etapa",
    "namePlaceholder": "Nombre de la etapa",

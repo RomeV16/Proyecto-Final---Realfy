@@ -192,6 +192,10 @@
    "PERSON_INACTIVE": "This person has been deleted and cannot be used in contracts, sales, leads or ownerships.",
    "PROPERTY_INACTIVE": "This property has been deleted and cannot be used in contracts, sales, tickets, leads or charges.",
    "FOREIGN_KEY_CONFLICT": "The operation could not be completed: the record is linked to other data or points to one that no longer exists.",
+   "STAGE_HAS_LEADS": "The stage has leads: choose which stage to move them to before deleting it.",
+   "PIPELINE_HAS_LEADS": "The pipeline has leads: move or delete them first.",
+   "INVALID_TARGET_STAGE": "The target stage must be different from the stage being deleted.",
+   "TARGET_STAGE_NOT_FOUND": "The target stage no longer exists in this pipeline. Refresh the page.",
    "ADJUSTMENT_PENDING": "A rent adjustment in force this month has not been applied yet: apply it from Monthly adjustments (or wait for the index) before approving the liquidación.",
    "DOCUMENT_NOT_REVIEWABLE": "This document is no longer pending review: someone resolved it first. Refresh the page.",
    "SERVICE_REQUIRED": "Choose the service the bill belongs to.",
@@ -2222,8 +2226,15 @@
   "saving": "Guardando…",
   "rename": "Renombrar",
   "noStages": "No hay etapas configuradas.",
-  "confirmDelete": "¿Estás seguro de que querés eliminar la etapa \"{name}\"?",
-  "confirmDeleteDesc": "Esta acción no se puede deshacer. Las consultas en esta etapa deberán moverse manualmente.",
+  "deleteDialog": {
+   "noLeads": "The stage \"{name}\" has no leads. This cannot be undone.",
+   "withLeads": "The stage \"{name}\" has {count, plural, one {# lead} other {# leads}}. Choose which stage to move them to: they keep their interactions and visits. This cannot be undone.",
+   "targetLabel": "Move the leads to",
+   "targetPlaceholder": "Choose a stage",
+   "noOtherStage": "There is no other stage to move them to. Add one before deleting this one.",
+   "confirmMove": "Move and delete stage",
+   "removing": "Deleting…"
+  },
   "addModal": {
    "title": "Nueva etapa",
    "namePlaceholder": "Nombre de la etapa",
