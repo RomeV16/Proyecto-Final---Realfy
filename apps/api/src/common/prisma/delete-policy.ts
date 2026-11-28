@@ -7,8 +7,13 @@ import type { Prisma } from '@prisma/client';
  * `test/unit/delete-policy.spec.ts` contrasta este archivo con el código:
  * cada `@Delete(` de un controlador figura en `DELETE_ENDPOINTS`, cada
  * `.delete(`/`.deleteMany(` sobre un modelo de Prisma corresponde a un
- * endpoint de ese modelo o a una excepción de `HARD_DELETE_EXCEPTIONS`, y lo
- * marcado `soft` está en `SOFT_DELETE_MODELS`.
+ * endpoint de ese modelo o a una excepción de `HARD_DELETE_EXCEPTIONS`, lo
+ * marcado `soft` está en `SOFT_DELETE_MODELS`, y ninguna cascada llega a un
+ * modelo de la lista salvo desde un padre de `CASCADE_PARENT_EXCEPTIONS`.
+ *
+ * Lo que la política no puede interceptar: una clave foránea escalar
+ * (`personId: …`) que apunta a una fila eliminada. Esa comprobación es del
+ * servicio que escribe la clave.
  *
  * Mientras dure la migración, los endpoints `pending` son el tablero de avance:
  * cada PR que migra un modelo cambia sus entradas a `soft` o a
@@ -25,12 +30,13 @@ import type { Prisma } from '@prisma/client';
 export type DeleteTreatment = 'soft' | 'internal-audited' | 'pending';
 
 export type DeleteEndpointPolicy =
-  | { model: Prisma.ModelName; treatment: 'soft' }
-  | { model: Prisma.ModelName; treatment: 'internal-audited' }
+  | { model: Prisma.ModelName; treatment: Extract<DeleteTreatment, 'soft'> }
+  | { model: Prisma.ModelName; treatment: Extract<DeleteTreatment, 'internal-audited'> }
   | {
       model: Prisma.ModelName;
-      treatment: 'pending';
-      target: 'soft' | 'internal-audited';
+      treatment: Extract<DeleteTreatment, 'pending'>;
+      /** Tratamiento final, una vez migrado. */
+      target: Exclude<DeleteTreatment, 'pending'>;
       /** Qué hace hoy el endpoint. */
       today: 'borrado físico' | 'borrado físico y del archivo' | 'isActive=false';
       pr: number;
@@ -196,10 +202,10 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
 /**
  * - `derived`: filas que se recalculan a partir de otras y se regeneran.
  * - `internal`: partes internas que se reemplazan como conjunto, sin endpoint propio.
- * - `open-question`: borrado que contradice la regla y espera una decisión de producto.
+ * - `scheduled-removal`: borrado que contradice la regla, ya decidido quitar en un PR en curso.
  */
 export interface HardDeleteException {
-  kind: 'derived' | 'internal' | 'open-question';
+  kind: 'derived' | 'internal' | 'scheduled-removal';
   reason: string;
 }
 
@@ -249,7 +255,21 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
   },
   CashMovement: {
-    kind: 'open-question',
-    reason: 'El saldo inicial que vuelve a cero se borra con auditoría (cash.service); pendiente de decidir un contramovimiento.',
+    kind: 'scheduled-removal',
+    reason:
+      'Decidido: el saldo inicial que vuelve a cero conserva su fila. El borrado con auditoría que hoy hace cash.service lo quita otro PR; al integrarse, esta excepción sobra y la prueba lo exige.',
   },
+};
+
+/**
+ * Padres que se borran en duro (o que nunca se borran) desde los que una
+ * relación `onDelete: Cascade` puede llegar a un modelo con eliminación lógica.
+ * Fuera de esta lista, una cascada así destruiría en silencio filas eliminadas.
+ * La prueba verifica que ningún padre de la lista tenga un `DELETE` ni un
+ * borrado en el código.
+ */
+export const CASCADE_PARENT_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, string>>> = {
+  Tenant:
+    'La baja de una inmobiliaria es borrar su base y su almacenamiento, fuera de la aplicación (docs/privacidad-datos.md, «Retención»).',
+  Contract: 'Un contrato nunca se elimina (ADR-0020): no tiene DELETE ni borrados en el código.',
 };
