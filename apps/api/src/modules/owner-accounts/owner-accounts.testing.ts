@@ -120,6 +120,8 @@ export interface FakeData {
   charges?: Row[];
   contracts?: Row[];
   lessors?: Row[];
+  /** Roles asignados a las personas (`PersonRoleAssignment`). */
+  roles?: Row[];
   ownerships?: Row[];
   properties?: Row[];
   persons?: Row[];
@@ -135,6 +137,7 @@ export function fakeDb(data: FakeData = {}) {
     pendingCharge: table(data.charges ?? [], 'charge'),
     contract: table(data.contracts ?? [], 'contract'),
     contractLessor: table(data.lessors ?? [], 'lessor'),
+    personRoleAssignment: table(data.roles ?? [], 'role'),
     propertyOwnership: table(data.ownerships ?? [], 'ownership'),
     property: table(data.properties ?? [], 'property'),
     person: table(data.persons ?? [], 'person'),
