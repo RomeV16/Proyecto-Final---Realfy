@@ -249,6 +249,7 @@ cada suite y de los trabajos del pipeline está en
 | [docs/pruebas.md](./docs/pruebas.md) | Cómo correr las pruebas, qué cubre cada suite y qué hace el pipeline |
 | [docs/despliegue.md](./docs/despliegue.md) | Servicios, ambientes, variables de entorno, base de datos, almacenamiento, copias y restauración |
 | [docs/operacion-piloto.md](./docs/operacion-piloto.md) | Operación del ambiente piloto: despliegue controlado, copias, cierre de mes e incidentes |
+| [docs/politica-de-backups.md](./docs/politica-de-backups.md) | Política de copias de seguridad: alcance, capas, cifrado, verificación, restauración y ensayos |
 | [docs/privacidad-datos.md](./docs/privacidad-datos.md) | Datos personales del piloto: base legal, accesos, retención y anonimización |
 | [docs/adr/](./docs/adr/README.md) | Registros de decisiones de arquitectura, con su índice |
 | [docs/calidad/](./docs/calidad/README.md) | Proceso de calidad: plan de pruebas, matriz ISO 25010, riesgos, casos, defectos, métricas, stress y aceptación en campo del piloto |

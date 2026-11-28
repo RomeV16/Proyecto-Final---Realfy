@@ -495,30 +495,29 @@ con «Deploy», o con `serviceInstanceDeployV2` en la API. «Redeploy» no sirve
 
 ## Copias de seguridad y restauración
 
-Hay dos capas, porque cada una cubre un fallo distinto.
+La política completa (alcance, capas, cifrado, verificación, alertas, ensayos y
+estado real) está en [`politica-de-backups.md`](./politica-de-backups.md). Aquí
+queda el resumen técnico.
 
-*Copias nativas de Railway.* Están activadas en el volumen de `db` y en el de
-`storage` del ambiente `piloto`, con frecuencia diaria y semanal. Activarlas
-reinició la base una vez. Cubren el borrado o la corrupción del volumen con una
-granularidad de un día.
+Hay cuatro capas, porque cada una cubre un fallo distinto: la copia nativa de
+Railway de los volúmenes de `db` y `storage`; una copia lógica diaria de la base
+(`pg_dump -Fc` por `railway ssh`); una copia diaria de los archivos del bucket
+`realfy-media`; y una copia de la base antes de cada despliegue a `piloto` y de
+cada carga de datos. Las tres últimas se cifran con `age`, se guardan en el
+servidor del equipo y en un bucket privado de Cloudflare R2, y cubren la pérdida
+de la cuenta o del proyecto en el proveedor. La copia lógica es además la que se
+restaura para ensayar las migraciones.
 
-*Copia lógica fuera del proveedor.* Una vez por semana, los lunes a las 06:30
-UTC, una tarea programada corre `pg_dump -Fc` a través de `railway ssh` y el
-archivo se guarda en el servidor del equipo con permisos 600. Cada copia se
-verifica con `pg_restore -l` y se le calcula un `sha256`. Se conservan las
-últimas 12 copias semanales. Además, se toma una copia con el mismo procedimiento
-antes de cada despliegue a `piloto` y antes de cada carga de datos. Cubre la
-pérdida de la cuenta o del proyecto en el proveedor, y es la que se restaura para
-ensayar las migraciones.
+Las copias nativas se activaron en los volúmenes de `piloto` (activarlas reinició
+la base una vez), pero la documentación pública de Railway no dice qué planes las
+incluyen y el proyecto está en Hobby: su frecuencia y retención reales están por
+verificar en el panel.
 
-Objetivos declarados:
-
-| Objetivo | Valor |
-|---|---|
-| RPO con la copia nativa diaria | 24 horas |
-| RPO con la copia externa | 7 días como máximo; cero respecto del estado previo a cada despliegue, porque se copia justo antes |
-| RTO de la base (restauración de la copia) | Medido el 2026-11-02: unos 3 segundos en local para la copia completa de la base del piloto con sus datos reales, de alrededor de 1 MB |
-| RTO total del servicio | Meta de 2 horas o menos; sin medir de punta a punta |
+Objetivos: RPO de 24 horas y RTO de 2 horas. Al 2026-11-28 la copia externa
+programada no estaba generando copias y el RTO de punta a punta no está medido;
+el detalle está en la política. De la restauración se midió el 2026-11-02 solo el
+tramo local: unos 3 segundos para la copia completa de la base del piloto con sus
+datos reales, de alrededor de 1 MB.
 
 El RTO medido es el de restaurar la copia sobre una base vacía y verificarla; no
 incluye crear la base nueva en el proveedor, apuntar la API a ella y volver a

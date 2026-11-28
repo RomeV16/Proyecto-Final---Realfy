@@ -47,7 +47,9 @@ migración se aplica por primera vez sobre los datos reales.
 
 1. Tomar una copia lógica con `pg_dump -Fc` a través de `railway ssh`, guardarla
    en el servidor del equipo con permisos 600 y verificarla con `pg_restore -l`
-   y un `sha256`. Esta copia se toma siempre, haya o no migraciones.
+   y un `sha256`. Esta copia se toma siempre, haya o no migraciones. Se toma con
+   el mismo script de la copia diaria en su modo de solo base, que además la
+   cifra y la sube al bucket privado (ver `politica-de-backups.md`).
 2. Si el commit trae migraciones, restaurar esa copia en un PostgreSQL local.
 3. Aplicar las migraciones sobre la copia local con `prisma migrate deploy` y
    revisar los resultados: conteos antes y después, filas que un relleno debía
@@ -62,8 +64,10 @@ ambiente.
 Se usa cuando la base del piloto se perdió o está corrupta. Es el último recurso:
 antes se intenta el retroceso del despliegue (ver «Incidentes»).
 
-1. Elegir el origen: la copia nativa diaria más reciente (RPO de 24 horas) o,
-   si no está disponible, la copia externa semanal (RPO de 7 días).
+1. Elegir el origen: la copia nativa diaria más reciente o, si no está
+   disponible, la copia externa diaria cifrada (RPO de 24 horas en ambos casos;
+   hay que descifrarla con la clave privada). El procedimiento completo,
+   incluido el de los archivos, está en `politica-de-backups.md`.
 2. Crear una base PostgreSQL vacía.
 3. Restaurar con `pg_restore --no-owner --no-privileges` sobre ella.
 4. Verificar: conteo de filas de las tablas principales y migraciones aplicadas
@@ -157,8 +161,9 @@ sistema actual de la inmobiliaria, y la reconciliación sigue
   diferencias anotadas y convertidas en FB o defecto dentro de las 24 horas.
 - [ ] Evidencia del ciclo guardada fuera del repositorio; en el repositorio, solo
   los totales agregados que autorice la inmobiliaria.
-- [ ] Copia de seguridad: confirmar que la copia semanal más reciente existe y
-  verificarla; si el cierre cae lejos de un lunes, tomar una copia manual.
+- [ ] Copia de seguridad: confirmar que la copia diaria más reciente existe (la
+  fecha de «última copia correcta» tiene menos de 26 horas) y verificarla; si no,
+  tomar una copia manual.
 
 ## Canal de feedback
 

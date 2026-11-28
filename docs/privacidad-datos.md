@@ -151,7 +151,7 @@ Los pedidos llegan a la inmobiliaria, que es la responsable de la base, y el equ
 - Permisos por rol sobre las operaciones de escritura y, en el piloto, sobre la lectura (ítem 32).
 - Auditoría. Las operaciones sensibles dejan registro con usuario, acción, entidad y cambios; lo que se quita de un documento queda completo en `before`, dentro de la misma transacción que lo borra. Contraseñas y tokens se registran como `[REDACTED]`.
 - Errores sin filtración. Las respuestas de error tienen forma uniforme y no exponen detalles internos (ADR-0005).
-- Copias de respaldo. Copias nativas diarias y semanales del proveedor, y una copia lógica de la base fuera del proveedor de alojamiento, semanal y antes de cada despliegue, guardada con permisos restringidos al equipo. La restauración se probó con los datos reales el 2026-11-02 (ver `despliegue.md`).
+- Copias de respaldo. Copias nativas del proveedor (su cobertura en el plan contratado está por verificar) y una copia diaria de la base y de los archivos fuera del proveedor, cifrada con `age` y guardada en el servidor del equipo y en un bucket privado, con acceso restringido al equipo; al 2026-11-28 esa copia externa cifrada está preparada pero todavía no activa. La política, con su estado real, está en `politica-de-backups.md`. La restauración de la base se probó en local con los datos reales el 2026-11-02 (ver `despliegue.md`).
 - Transporte. El ambiente de alojamiento publica la aplicación y la API por HTTPS; el piloto no se habilita sin certificado válido.
 - Secretos. Credenciales y claves de servicios externos se configuran por variables de entorno del ambiente, no se guardan en el repositorio.
 
