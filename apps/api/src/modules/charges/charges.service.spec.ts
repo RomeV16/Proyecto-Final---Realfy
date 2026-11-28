@@ -26,7 +26,7 @@ function build(opts: { contract?: any; charge?: any; liquidacion?: any; updated?
   const store: any[] = [];
   const client: any = {
     contract: { findFirst: jest.fn().mockResolvedValue(opts.contract === undefined ? contract() : opts.contract) },
-    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY_ID }) },
+    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY_ID }), findMany: jest.fn().mockResolvedValue([]) },
     person: { findFirst: jest.fn().mockResolvedValue({ id: PERSON_ID }) },
     liquidacion: { findFirst: jest.fn().mockResolvedValue(opts.liquidacion ?? null) },
     pendingCharge: {

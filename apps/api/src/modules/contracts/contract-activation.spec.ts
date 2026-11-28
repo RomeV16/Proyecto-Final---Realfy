@@ -48,7 +48,7 @@ function buildMocks() {
       count: jest.fn().mockResolvedValue(0),
       create: jest.fn().mockResolvedValue({ id: CONTRACT_ID }),
     },
-    property: { findFirst: jest.fn().mockResolvedValue(PROPERTY) },
+    property: { findFirst: jest.fn().mockResolvedValue(PROPERTY), findMany: jest.fn().mockResolvedValue([]) },
     propertyOperation: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
@@ -62,6 +62,7 @@ function buildMocks() {
           roles: [{ role: where.id === 'p-prop' ? 'Propietario' : 'Inquilino' }],
         }),
       ),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     contractPerson: { create: jest.fn().mockResolvedValue({}) },
     contractLessor: {

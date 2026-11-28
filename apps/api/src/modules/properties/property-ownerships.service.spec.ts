@@ -6,8 +6,8 @@ const PERSON = 'a0000000-0000-4000-8000-000000000001';
 
 function setup() {
   const client: any = {
-    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY }) },
-    person: { findFirst: jest.fn().mockResolvedValue({ id: PERSON, tenantId: TENANT_ID }) },
+    property: { findFirst: jest.fn().mockResolvedValue({ id: PROPERTY }), findMany: jest.fn().mockResolvedValue([]) },
+    person: { findFirst: jest.fn().mockResolvedValue({ id: PERSON, tenantId: TENANT_ID }), findMany: jest.fn().mockResolvedValue([]) },
     propertyOwnership: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest.fn(),

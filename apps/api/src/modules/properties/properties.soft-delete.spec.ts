@@ -1,0 +1,49 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { PropertiesService } from './properties.service';
+
+describe('PropertiesService.softDelete', () => {
+  function build(contracts: any[], property: any = { id: 'pr-1' }) {
+    const tx = {
+      service: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', isActive: false }) },
+    };
+    const client = {
+      property: { findFirst: jest.fn().mockResolvedValue(property) },
+      contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+      $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
+    };
+    const service = new PropertiesService({ client } as any, {} as any, {} as any);
+    return { service, client, tx };
+  }
+
+  const contrato = (status: string) => ({
+    id: 'c-1',
+    status,
+    startDate: new Date('2026-01-01T00:00:00Z'),
+    endDate: new Date('2028-01-01T00:00:00Z'),
+  });
+
+  it('da de baja la propiedad y apaga sus servicios activos en la misma transacción', async () => {
+    const { service, tx } = build([]);
+    await expect(service.softDelete('pr-1')).resolves.toMatchObject({ isActive: false });
+    expect(tx.service.updateMany).toHaveBeenCalledWith({
+      where: { propertyId: 'pr-1', isActive: true },
+      data: { isActive: false },
+    });
+    expect(tx.property.update).toHaveBeenCalledWith({ where: { id: 'pr-1' }, data: { isActive: false } });
+  });
+
+  it('bloquea la baja con contratos Activo o en Borrador', async () => {
+    const { service, client, tx } = build([contrato('Borrador')]);
+    const err = await service.softDelete('pr-1').catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_ACTIVE_CONTRACTS', activeContracts: 1 });
+    expect(client.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador']);
+    expect(tx.property.update).not.toHaveBeenCalled();
+  });
+
+  it('una propiedad inexistente da 404', async () => {
+    const { service } = build([], null);
+    await expect(service.softDelete('x')).rejects.toBeInstanceOf(NotFoundException);
+  });
+});
