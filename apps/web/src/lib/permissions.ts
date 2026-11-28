@@ -41,9 +41,8 @@ export const ACTION_ROLES = {
   /** Generar el mes: los mismos roles que acepta `POST /liquidaciones/generate`. */
   'liquidaciones.generate': [Admin, Gerente, Liquidaciones],
   'liquidaciones.bulk': [Admin, Gerente],
-  'liquidaciones.act': [Admin, Gerente, Ventas, Liquidaciones],
-  /** Agregar, editar y quitar renglones de una liquidación: la API lo deja a estos roles. */
-  'liquidaciones.lineItems': [Admin, Gerente, Liquidaciones],
+  /** Operar una liquidación (renglones, transiciones, pagos): los mismos roles que acepta la API. */
+  'liquidaciones.act': [Admin, Gerente, Liquidaciones],
   /** Aviso de "solo lectura" en el listado de liquidaciones. */
   'liquidaciones.readOnlyNotice': [Lectura],
   'invoices.emit': [Admin, Gerente, Liquidaciones],

@@ -12,6 +12,7 @@ import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { PersonConsents } from '@/components/persons/person-consents';
 import { EntityRow } from '@/components/ui/entity-card';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
@@ -34,6 +35,7 @@ interface PersonRoleAssignment {
 interface PropertyOption {
   id: string;
   title: string;
+  isActive?: boolean;
   street?: string;
   city?: string;
 }
@@ -42,6 +44,7 @@ interface PersonOption {
   id: string;
   firstName: string;
   lastName: string;
+  isActive?: boolean;
 }
 
 interface PersonDocument {
@@ -142,6 +145,7 @@ function RoleSection({
 }) {
   const t = useTranslations('persons');
   const tRoles = useTranslations('persons.roles');
+  const tCommon = useTranslations('common');
   const confirm = useConfirm();
   const [newRole, setNewRole] = useState('');
   const [propertyId, setPropertyId] = useState('');
@@ -181,24 +185,31 @@ function RoleSection({
   const hasPropertyRole = roles.some((r) => r.propertyId);
   const hasGuarantorRole = roles.some((r) => r.guarantorForPersonId);
   useEffect(() => {
+    // Los nombres de los roles ya asignados se resuelven también para lo dado de baja.
     if (hasPropertyRole && properties.length === 0) {
-      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&isActive=true')
+      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&isActive=all')
         .then((r) => setProperties(r.items))
         .catch(() => {});
     }
     if (hasGuarantorRole && propietarios.length === 0) {
-      apiClient<{ items: PersonOption[] }>('/persons?limit=100&role=Propietario')
+      apiClient<{ items: PersonOption[] }>('/persons?limit=100&role=Propietario&isActive=all')
         .then((r) => setPropietarios(r.items))
         .catch(() => {});
     }
   }, [hasPropertyRole, hasGuarantorRole, properties.length, propietarios.length]);
 
-  const propertyName = (id?: string | null) =>
-    id ? properties.find((p) => p.id === id)?.title ?? `#${id.slice(0, 8)}` : '';
+  const propertyName = (id?: string | null) => {
+    if (!id) return '';
+    const p = properties.find((x) => x.id === id);
+    if (!p) return `#${id.slice(0, 8)}`;
+    return p.isActive === false ? `${p.title} ${tCommon('deletedSuffix')}` : p.title;
+  };
   const guarantorName = (id?: string | null) => {
     if (!id) return '';
     const g = propietarios.find((p) => p.id === id);
-    return g ? `${g.firstName} ${g.lastName}` : `#${id.slice(0, 8)}`;
+    if (!g) return `#${id.slice(0, 8)}`;
+    const name = `${g.firstName} ${g.lastName}`;
+    return g.isActive === false ? `${name} ${tCommon('deletedSuffix')}` : name;
   };
 
   async function handleAddRole() {
@@ -325,7 +336,7 @@ function RoleSection({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
                 >
                   <option value="">{tRoles('propertyPlaceholder')}</option>
-                  {properties.map((p) => (
+                  {properties.filter((p) => p.isActive !== false).map((p) => (
                     <option key={p.id} value={p.id}>{p.title}{p.street ? ` — ${p.street}` : ''}</option>
                   ))}
                 </select>
@@ -344,7 +355,7 @@ function RoleSection({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
                 >
                   <option value="">{tRoles('guarantorForPlaceholder')}</option>
-                  {propietarios.map((p) => (
+                  {propietarios.filter((p) => p.isActive !== false).map((p) => (
                     <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
                   ))}
                 </select>
@@ -913,7 +924,7 @@ export default function PersonDetailPage() {
         </h1>
       </div>
 
-      {deleteError != null && <ErrorNotice error={deleteError} fallback={t('detail.deleteError')} />}
+      {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={t('detail.deleteError')} />}
 
       {/* Delete confirmation */}
       {deleteConfirm && (

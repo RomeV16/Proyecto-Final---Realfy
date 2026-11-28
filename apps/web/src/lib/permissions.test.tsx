@@ -30,8 +30,7 @@ const EXPECTED: Record<Action, string[]> = {
   'contracts.administer': ['Admin', 'Gerente'],
   'liquidaciones.generate': ['Admin', 'Gerente', 'Liquidaciones'],
   'liquidaciones.bulk': ['Admin', 'Gerente'],
-  'liquidaciones.act': ['Admin', 'Gerente', 'Ventas', 'Liquidaciones'],
-  'liquidaciones.lineItems': ['Admin', 'Gerente', 'Liquidaciones'],
+  'liquidaciones.act': ['Admin', 'Gerente', 'Liquidaciones'],
   'liquidaciones.readOnlyNotice': ['Lectura'],
   'invoices.emit': ['Admin', 'Gerente', 'Liquidaciones'],
   'fiscal.configure': ['Admin', 'Gerente'],
@@ -118,9 +117,9 @@ describe('can', () => {
     expect(can('Inventado', 'contracts.manage')).toBe(false);
   });
 
-  it('los roles sin liquidaciones.act son exactamente los de solo lectura', () => {
+  it('los roles sin liquidaciones.act ven la liquidación en solo lectura (Ventas incluido, como en la API)', () => {
     const readOnly = ALL_ROLES.filter((role) => !can(role, 'liquidaciones.act')).sort();
-    expect(readOnly).toEqual(['Lectura', 'Marketing', 'Soporte']);
+    expect(readOnly).toEqual(['Lectura', 'Marketing', 'Soporte', 'Ventas']);
   });
 });
 

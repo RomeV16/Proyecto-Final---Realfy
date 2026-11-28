@@ -82,16 +82,20 @@ type EntityFilterKey = 'ownerId' | 'propertyId' | 'contractId' | 'pipelineId';
 interface EntityOption {
   id: string;
   label: string;
+  /** Dado de baja: sigue en el selector para sacar sus históricos, marcado como eliminado. */
+  deleted?: boolean;
 }
 
 interface PersonItem {
   id: string;
   firstName?: string | null;
   lastName?: string | null;
+  isActive?: boolean;
 }
 interface PropertyItem {
   id: string;
   title?: string | null;
+  isActive?: boolean;
 }
 interface ContractItem {
   id: string;
@@ -113,18 +117,20 @@ const ENTITY_FILTER: Partial<
     key: 'ownerId',
     required: true,
     load: async () =>
-      listOf(await apiClient<{ items: PersonItem[] }>('/persons?role=Propietario&limit=100')).map((person) => ({
+      listOf(await apiClient<{ items: PersonItem[] }>('/persons?role=Propietario&limit=100&isActive=all')).map((person) => ({
         id: person.id,
         label: [person.lastName, person.firstName].filter(Boolean).join(', '),
+        deleted: person.isActive === false,
       })),
   },
   propertyProfitability: {
     key: 'propertyId',
     required: false,
     load: async () =>
-      listOf(await apiClient<{ items: PropertyItem[] }>('/properties?limit=100')).map((property) => ({
+      listOf(await apiClient<{ items: PropertyItem[] }>('/properties?limit=100&isActive=all')).map((property) => ({
         id: property.id,
         label: property.title ?? '',
+        deleted: property.isActive === false,
       })),
   },
   commissionSummary: {
@@ -246,6 +252,7 @@ const SELECT_CLASS =
 
 export function ReportsPage() {
   const t = useTranslations('reports');
+  const tCommon = useTranslations('common');
   const tColumns = useTranslations('reports.columns');
   const tSummary = useTranslations('reports.summaryLabels');
   const tEmpty = useTranslations('emptyStates.reports');
@@ -526,7 +533,7 @@ export function ReportsPage() {
                   </option>
                   {options.map((option) => (
                     <option key={option.id} value={option.id}>
-                      {option.label}
+                      {option.deleted ? `${option.label} ${tCommon('deletedSuffix')}` : option.label}
                     </option>
                   ))}
                 </Select>

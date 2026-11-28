@@ -272,7 +272,7 @@ describe('PersonDetailPage', () => {
       mutate: () => {
         throw new ApiRequestError(
           409,
-          'PERSON_HAS_OPEN_CONTRACTS',
+          'ALGUN_CONFLICTO',
           'No se puede eliminar: la persona es parte de un contrato Activo.',
         );
       },
@@ -284,6 +284,22 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('la persona es parte de un contrato Activo');
     expect(push).not.toHaveBeenCalled();
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('CP-1482 — el 409 por contratos abiertos muestra el texto localizado y enlaza cada contrato', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(409, 'PERSON_HAS_OPEN_CONTRACTS', 'No se puede eliminar...', {
+          contracts: [{ id: 'c-7', status: 'Borrador', property: 'Depto Centro', startDate: '2026-01-01', endDate: '2028-01-01' }],
+        });
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido o Borrador)');
+    const link = screen.getByRole('link', { name: /Depto Centro · Borrador/ });
+    expect(link.getAttribute('href')).toBe('/es/contracts/c-7');
   });
 
   it('CP-1481 — un fallo sin respuesta de la API muestra el texto de respaldo', async () => {

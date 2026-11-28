@@ -167,6 +167,39 @@ describe('ReportsPage', () => {
     expect(screen.queryByRole('img', { name: 'Flujo de caja mensual' })).not.toBeInTheDocument();
   });
 
+  it('CP-1489 — los selectores piden activos y eliminados y marcan a los eliminados', async () => {
+    apiClient.mockImplementation((path: string) => {
+      if (path.startsWith('/persons')) {
+        return Promise.resolve({
+          items: [
+            { id: 'own-1', firstName: 'Ana', lastName: 'Torres' },
+            { id: 'own-2', firstName: 'Beto', lastName: 'Baja', isActive: false },
+          ],
+        });
+      }
+      if (path.startsWith('/properties')) {
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+      }
+      return Promise.resolve(report());
+    });
+    await pickType('Estado de cuenta del propietario');
+    expect(await screen.findByRole('option', { name: 'Baja, Beto (eliminado)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Torres, Ana' })).toBeInTheDocument();
+    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/persons?role=Propietario&limit=100&isActive=all');
+  });
+
+  it('CP-1489 — el selector de propiedades también incluye las eliminadas, marcadas', async () => {
+    apiClient.mockImplementation((path: string) => {
+      if (path.startsWith('/properties')) {
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+      }
+      return Promise.resolve(report());
+    });
+    await pickType('Rentabilidad por propiedad');
+    expect(await screen.findByRole('option', { name: 'Depto Viejo (eliminado)' })).toBeInTheDocument();
+    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/properties?limit=100&isActive=all');
+  });
+
   it('el estado de cuenta espera a que se elija el propietario', async () => {
     mockApi();
     const user = await pickType('Estado de cuenta del propietario');
