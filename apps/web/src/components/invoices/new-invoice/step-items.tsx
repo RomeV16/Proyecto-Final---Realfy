@@ -67,7 +67,9 @@ export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions }: 
 
   const alicuotas =
     alicuotaOptions.length > 0
-      ? alicuotaOptions
+      ? alicuotaOptions.map((a) =>
+          a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
+        )
       : ALICUOTAS_STATIC.map((a) =>
           a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
         );

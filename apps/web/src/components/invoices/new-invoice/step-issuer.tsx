@@ -102,7 +102,9 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
     : [];
 
   const tipoOptions: ParamCacheItem[] = tiposCbte.length > 0
-    ? tiposCbte.filter((t) => allowedTipos.includes(t.id))
+    ? tiposCbte
+        .filter((tipo) => allowedTipos.includes(tipo.id))
+        .map((tipo) => ({ ...tipo, desc: TIPOS_STATIC[tipo.id] ? tInv(TIPOS_STATIC[tipo.id]) : tipo.desc }))
     : allowedTipos.map((id) => ({ id, desc: TIPOS_STATIC[id] ? tInv(TIPOS_STATIC[id]) : t('tipoFallback', { id }) }));
 
   const today = new Date().toISOString().slice(0, 10);

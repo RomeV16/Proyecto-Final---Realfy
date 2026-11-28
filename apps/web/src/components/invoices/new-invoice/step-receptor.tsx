@@ -56,7 +56,10 @@ export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOpti
   }
 
   const ivaOptions: ParamCacheItem[] = condicionIvaOptions.length > 0
-    ? condicionIvaOptions
+    ? condicionIvaOptions.map((opt) => ({
+        ...opt,
+        desc: IVA_FALLBACK_IDS.includes(opt.id) ? t(`condicionIvaOpciones.${opt.id}`) : opt.desc,
+      }))
     : IVA_FALLBACK_IDS.map((id) => ({ id, desc: t(`condicionIvaOpciones.${id}`) }));
 
   const isValid = value.docNro && value.razonSocial && value.condicionIvaReceptorId > 0;

@@ -125,4 +125,72 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
     expect(screen.getByRole('option', { name: 'Non-taxable (0%)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
   });
+
+  it('las condiciones frente al IVA que informa ARCA se traducen por id y un id desconocido conserva su descripción', () => {
+    const arca = [
+      { id: 1, desc: 'IVA Responsable Inscripto' },
+      { id: 6, desc: 'Responsable Monotributo' },
+      { id: 77, desc: 'Condición nueva de ARCA' },
+    ];
+    const { unmount } = renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
+    expect(screen.getByRole('option', { name: 'Registered VAT taxpayer' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Monotributo taxpayer' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Condición nueva de ARCA' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'IVA Responsable Inscripto' })).not.toBeInTheDocument();
+    unmount();
+
+    renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
+    expect(screen.getByRole('option', { name: 'Responsable Inscripto' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Condición nueva de ARCA' })).toBeInTheDocument();
+  });
+
+  it('los tipos de comprobante que informa ARCA se traducen por id y un id desconocido conserva su descripción', async () => {
+    apiClient.mockImplementation(async (path: string) => {
+      if (path === '/invoices/issuers') return [ISSUER];
+      if (path === '/invoices/param-cache/tiposCbte') {
+        return [
+          { id: 1, desc: 'Factura A' },
+          { id: 3, desc: 'Nota de Crédito A' },
+          { id: 2, desc: 'Nota de Débito A' },
+          { id: 4, desc: 'Recibo A' },
+        ];
+      }
+      throw new Error('sin catálogo');
+    });
+    const { unmount } = renderIn('en', <StepIssuer value={ISSUER_VALUE} onChange={() => {}} onNext={() => {}} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Credit note A' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Debit note A' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Receipt A' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Nota de Crédito A' })).not.toBeInTheDocument();
+    unmount();
+
+    apiClient.mockImplementation(async (path: string) => {
+      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
+      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Factura M' }, { id: 1, desc: 'Factura A' }, { id: 11, desc: 'Comprobante raro' }];
+      throw new Error('sin catálogo');
+    });
+    renderIn('es', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Factura M' })).toBeInTheDocument());
+  });
+
+  it('las alícuotas 1 y 2 que informa ARCA se traducen y las demás conservan su descripción', () => {
+    const data: StepItemsData = {
+      items: [{ descripcion: 'Honorarios', cantidad: 1, precioUnitario: 100, alicuotaIvaId: 5 }],
+      amounts: { impNeto: 100, impIva: 21, impTotal: 121, impTotConc: 0, impOpEx: 0, impTrib: 0, monId: 'PES', monCotiz: 1 },
+    };
+    renderIn(
+      'en',
+      <StepItems
+        value={data}
+        onChange={() => {}}
+        onNext={() => {}}
+        onBack={() => {}}
+        alicuotaOptions={[{ id: 1, desc: 'No Gravado' }, { id: 2, desc: 'Exento' }, { id: 5, desc: '21%' }]}
+      />,
+    );
+    expect(screen.getByRole('option', { name: 'Non-taxable (0%)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '21%' })).toBeInTheDocument();
+  });
 });
