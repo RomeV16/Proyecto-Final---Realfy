@@ -298,21 +298,41 @@ export class PropertiesService {
       });
     }
 
-    const activeContracts = await this.prisma.client.contract.count({
-      where: { propertyId: id, status: ContractStatus.Activo },
+    const openContracts = await this.prisma.client.contract.findMany({
+      where: {
+        propertyId: id,
+        status: { in: [ContractStatus.Activo, ContractStatus.Borrador] },
+      },
+      select: { id: true, status: true, startDate: true, endDate: true },
+      orderBy: { startDate: 'asc' },
+      take: 5,
     });
 
-    if (activeContracts > 0) {
+    if (openContracts.length > 0) {
+      const named = openContracts
+        .map(
+          (c: any) =>
+            `${c.status}, ${c.startDate.toISOString().slice(0, 10)} a ${c.endDate.toISOString().slice(0, 10)}`,
+        )
+        .join('; ');
       throw new ConflictException({
         error: 'PROPERTY_HAS_ACTIVE_CONTRACTS',
-        message: 'Property has active contracts and cannot be deleted',
-        activeContracts,
+        message: `No se puede eliminar: la propiedad tiene contratos Activos o en Borrador (${named}). Resolvelos primero.`,
+        activeContracts: openContracts.length,
+        contracts: openContracts.map((c: any) => ({ id: c.id, status: c.status })),
       });
     }
 
-    return this.prisma.client.property.update({
-      where: { id },
-      data: { isActive: false },
+    // Una propiedad dada de baja no sigue descargando boletas de sus servicios.
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await tx.service.updateMany({
+        where: { propertyId: id, isActive: true },
+        data: { isActive: false },
+      });
+      return tx.property.update({
+        where: { id },
+        data: { isActive: false },
+      });
     });
   }
 

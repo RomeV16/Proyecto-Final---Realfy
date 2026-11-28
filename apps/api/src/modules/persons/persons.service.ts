@@ -3,6 +3,7 @@ import {
   Logger,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -15,6 +16,7 @@ import {
   PersonFilterSchema,
   AssignPersonRoleSchema,
   PersonRole,
+  ContractStatus,
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -217,6 +219,8 @@ export class PersonsService {
       });
     }
 
+    await this.assertNoOpenContracts(id);
+
     const deleted = await this.prisma.client.person.update({
       where: { id },
       data: { isActive: false },
@@ -225,6 +229,50 @@ export class PersonsService {
     this.logger.log(`Person soft-deleted: personId=${id}`);
 
     return deleted;
+  }
+
+  /**
+   * Una persona que es parte (locador, inquilino o garante) de un contrato
+   * Activo o en Borrador no se puede dar de baja: primero hay que resolver el contrato.
+   */
+  private async assertNoOpenContracts(personId: string) {
+    const now = new Date();
+    const open = [ContractStatus.Activo, ContractStatus.Borrador];
+    const contracts = await this.prisma.client.contract.findMany({
+      where: {
+        status: { in: open },
+        OR: [
+          { persons: { some: { personId } } },
+          {
+            lessors: {
+              some: { personId, OR: [{ validTo: null }, { validTo: { gt: now } }] },
+            },
+          },
+        ],
+      },
+      select: {
+        id: true,
+        status: true,
+        startDate: true,
+        endDate: true,
+        property: { select: { title: true } },
+      },
+      orderBy: { startDate: 'asc' },
+      take: 5,
+    });
+    if (contracts.length === 0) return;
+
+    const named = contracts
+      .map(
+        (c: any) =>
+          `«${c.property?.title ?? c.id}» (${c.status}, ${c.startDate.toISOString().slice(0, 10)} a ${c.endDate.toISOString().slice(0, 10)})`,
+      )
+      .join('; ');
+    throw new ConflictException({
+      error: 'PERSON_HAS_OPEN_CONTRACTS',
+      message: `No se puede eliminar: la persona es parte de ${contracts.length === 1 ? 'un contrato' : 'contratos'} Activo o en Borrador: ${named}. Resolvé o cambiá ${contracts.length === 1 ? 'ese contrato' : 'esos contratos'} primero.`,
+      contracts: contracts.map((c: any) => ({ id: c.id, status: c.status })),
+    });
   }
 
   // ─── Role Management ───────────────────────────────
