@@ -3847,7 +3847,7 @@
    "photo": "Foto adjunta",
    "visibility": "Quién lo ve",
    "internalOption": "Nota interna",
-   "internalHint": "Solo la ve el personal de la inmobiliaria.",
+   "internalHint": "Solo la ve el equipo de la inmobiliaria.",
    "visibleOption": "Visible para el inquilino",
    "visibleHint": "Los inquilinos del contrato la ven en su portal y reciben un aviso.",
    "internalBadge": "Nota interna",

@@ -3847,7 +3847,7 @@
    "photo": "Attached photo",
    "visibility": "Who can see it",
    "internalOption": "Internal note",
-   "internalHint": "Only the agency staff can see it.",
+   "internalHint": "Only the agency team can see it.",
    "visibleOption": "Visible to the tenant",
    "visibleHint": "The contract's tenants see it in their portal and get a notice.",
    "internalBadge": "Internal note",
