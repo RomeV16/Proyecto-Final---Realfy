@@ -1322,3 +1322,17 @@ Banda CP-1590 a CP-1609 (usados CP-1590 a CP-1609). Origen: revisión del profes
 | CP-1607 | Borrador con punitorios generados | 409 `LIQUIDACION_HAS_PENALTIES`; no se borra nada | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1607` | verde (28 nov) |
 | CP-1608 | Embudo de otra inmobiliaria en el servicio | borrar, editar, reordenar y agregar etapas dan 404 `PIPELINE_NOT_FOUND` antes de tocar la etapa | `pipelines/pipelines.service.spec.ts::CP-1608` | verde (28 nov) |
 | CP-1609 | Borrar un borrador de punta a punta | con un pago responde 409 y conserva todo; sin pagos se borra con sus renglones | `e2e/liquidaciones.e2e-spec.ts::CP-1609` | verde (28 nov) |
+
+## Eliminación lógica: mecanismo y política de borrado (ADR-0020)
+
+Banda CP-1570 a CP-1589 (usados CP-1570 a CP-1576). Origen: la revisión de la tesis pidió que ninguna eliminación sea física. Este bloque cubre el mecanismo con la lista de modelos todavía vacía: las reglas se prueban con una lista de prueba sobre el esquema real, y con la lista real nada cambia.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1570 | Lista vacía | toda consulta pasa con los mismos argumentos, sin copiarlos; desde un modelo sin camino hacia la lista no se recorre nada | `test/unit/soft-delete.extension.spec.ts::CP-1570` | verde (28 nov) |
+| CP-1571 | Reglas sobre el propio modelo | lecturas y actualizaciones reciben `deletedAt: null` salvo que lo nombren; `delete`, `deleteMany` y los borrados anidados en `data` lanzan `PhysicalDeleteForbiddenError`; un `upsert` sin `deletedAt` en `update` lanza error | `test/unit/soft-delete.extension.spec.ts::CP-1571` | verde (28 nov) |
+| CP-1572 | Relaciones anidadas | las a-muchos hacia la lista se filtran en `include`, `select`, `_count`, `some` y `none` a cualquier profundidad, `every` exige la condición solo a las vivas, y las a-uno quedan igual | `test/unit/soft-delete.extension.spec.ts::CP-1572` | verde (28 nov) |
+| CP-1573 | Montaje sobre un cliente real | el resultado es el mismo en los dos órdenes respecto del filtro de inmobiliaria; filtra con el bypass activo y en `baseClient`; sin inmobiliaria sigue fallando cerrado; `PrismaService` con la lista real no cambia ninguna consulta | `test/unit/soft-delete.extension.spec.ts::CP-1573` | verde (28 nov) |
+| CP-1574 | Lista contra el esquema | cada modelo de la lista tiene `deletedAt` y `deletedById` opcionales y ninguno fuera de ella tiene `deletedAt`; un modelo sin columnas o un nombre inexistente se detectan | `test/unit/soft-delete-models.spec.ts::CP-1574` | verde (28 nov) |
+| CP-1575 | Política de borrado contra el código | los 30 `@Delete` figuran en `DELETE_ENDPOINTS`; todo borrado físico sobre un modelo tiene endpoint o excepción; sin cascadas ni SQL directo sin `deletedAt` sobre la lista; con una lista de prueba, cada comprobación falla | `test/unit/delete-policy.spec.ts::CP-1575` | verde (28 nov) |
+| CP-1576 | Motor real | con la lista vacía, `baseClient` y el cliente de la aplicación devuelven lo mismo que un cliente sin extensiones; el motor ignora la clave `undefined` de `includeDeleted()`; las transacciones interactivas y en lote pasan por las extensiones | `test/e2e/eliminacion-logica-mecanismo.e2e-spec.ts::CP-1576` | verde (28 nov) |

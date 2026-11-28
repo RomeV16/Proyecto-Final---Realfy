@@ -61,6 +61,36 @@ de dominio:
 Las plantillas de PDF se sustituyen por dobles (`test/mocks/`) para que las
 pruebas no dependan de la carga de fuentes.
 
+### Pruebas de la política de borrado
+
+La eliminación lógica (ADR-0020) se sostiene con tres pruebas de `test/unit` que
+contrastan la política con el código, sin base de datos:
+
+- `soft-delete.extension.spec.ts` prueba la extensión con una lista de modelos de
+  prueba sobre el esquema real: la regla de cada operación, el `deletedAt`
+  explícito, el rechazo de `delete`, `deleteMany`, los borrados anidados y el
+  `upsert` que no decide sobre `deletedAt`, el filtro de las relaciones a-muchos en
+  `include`, `select`, `_count`, `some`, `every` y `none` (y que las a-uno quedan
+  igual), y el montaje sobre un cliente de Prisma real en los dos órdenes respecto
+  del filtro de inmobiliaria, con el bypass activo y en `baseClient`. Los argumentos
+  se capturan con una extensión agregada al final, antes del motor.
+- `soft-delete-models.spec.ts` compara `SOFT_DELETE_MODELS` con el esquema: cada
+  modelo de la lista tiene `deletedAt` y `deletedById` opcionales, y ninguno fuera
+  de ella tiene `deletedAt` ni `deletedVia`.
+- `delete-policy.spec.ts` contrasta `src/common/prisma/delete-policy.ts` con las
+  fuentes: todo `@Delete(` (con el prefijo de su `@Controller`) figura en
+  `DELETE_ENDPOINTS` y nada más; lo marcado `soft` está en la lista y un modelo de
+  la lista solo tiene endpoints `soft`; todo `.delete(`/`.deleteMany(` sobre un
+  modelo de Prisma tiene endpoint o excepción justificada, y una excepción sin
+  borrados en el código sobra; ninguna `onDelete: Cascade` cuelga de un modelo de la
+  lista; y el SQL directo que nombra una de sus tablas menciona `deletedAt` o lleva
+  `-- incluye eliminados: <motivo>`.
+
+Con la lista vacía varias comprobaciones no encuentran nada que revisar, así que
+cada una tiene además un caso con una lista de prueba que la hace fallar. Agregar
+un modelo a `SOFT_DELETE_MODELS` sin sus columnas, con un endpoint `pending`, con
+una cascada o con SQL directo sin `deletedAt` pone la suite en rojo.
+
 ### Zona horaria fija
 
 Jest fija `TZ=UTC` en un `globalSetup` (`apps/api/test/setup/utc.js` y
