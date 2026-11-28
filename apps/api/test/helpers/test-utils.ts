@@ -104,7 +104,9 @@ export async function cleanDatabase(prisma: PrismaService): Promise<void> {
 
   // Liquidacion tables (delete before contracts because of FK references)
   await prisma.baseClient.comprobante.deleteMany();
-  // Los emisores delegados de un locador apuntan a la persona: salen antes que las personas.
+  // Los emisores delegados de un locador apuntan a la persona: salen antes que las personas
+  // y, como la base ya no borra en cascada, después de sus puntos de venta.
+  await prisma.baseClient.arcaPuntoDeVenta.deleteMany();
   await prisma.baseClient.arcaIssuer.deleteMany();
   await prisma.baseClient.payment.deleteMany();
   await prisma.baseClient.receipt.deleteMany();
