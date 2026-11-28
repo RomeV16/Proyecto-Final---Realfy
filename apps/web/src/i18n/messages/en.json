@@ -2554,7 +2554,6 @@
   "sendEmailError": "Could not send the email",
   "templateRequired": "Select a template",
   "variablesPreview": "Template variables",
-  "whatsappGreeting": "Hello {name}",
   "notesPlaceholder": "Details of the interaction…",
   "emailSubject": "Subject:",
   "emailBody": "Body:"

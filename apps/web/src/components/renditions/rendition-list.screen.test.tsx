@@ -130,7 +130,7 @@ describe('RenditionList', () => {
     await mount();
     expect(screen.getByRole('note')).toHaveTextContent('La cuenta corriente y el estado de cuenta mensual del locador las reemplazan');
     expect(screen.getByRole('link', { name: 'Ir a estados de cuenta' })).toHaveAttribute('href', '/es/estados-de-cuenta');
-    expect(screen.queryByRole('button', { name: /Generar Rendición/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generar rendición/i })).not.toBeInTheDocument();
   });
 
   it('vacío sin filtros explica dónde está ahora lo que se le liquida al locador, sin ofrecer generar', async () => {
@@ -138,7 +138,7 @@ describe('RenditionList', () => {
     await mount();
     expect(await screen.findByText('No hay rendiciones')).toBeInTheDocument();
     expect(screen.getByText(/No hay rendiciones históricas/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Generar Rendición/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /generar rendición/i })).not.toBeInTheDocument();
   });
 
   it('si la API falla lo avisa y permite reintentar', async () => {

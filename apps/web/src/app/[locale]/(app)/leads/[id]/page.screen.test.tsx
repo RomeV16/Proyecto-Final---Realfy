@@ -201,7 +201,7 @@ describe('LeadDetailPage', () => {
     mockApi();
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: /Enviar WhatsApp/ }));
-    expect(open).toHaveBeenCalledWith(expect.stringContaining('https://wa.me/541155550000'), '_blank');
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(/^https:\/\/wa\.me\/541155550000\?text=Hola%20/), '_blank');
   });
 
   it('registra una interacción', async () => {

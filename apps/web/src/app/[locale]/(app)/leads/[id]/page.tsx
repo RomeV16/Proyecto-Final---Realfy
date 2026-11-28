@@ -108,6 +108,15 @@ interface EmailTemplate {
 
 /* ──────────── Helpers ──────────── */
 
+/**
+ * Saludo del enlace de WhatsApp. Es un mensaje para el interesado, no un texto
+ * de la interfaz: lo que sale a terceros va siempre en español, sea cual sea el
+ * idioma de quien lo envía.
+ */
+function whatsappGreeting(name: string): string {
+  return `Hola ${name}`;
+}
+
 function buildWhatsAppLink(phone: string, message: string): string {
   const cleanPhone = phone.replace(/\D/g, '');
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
@@ -491,7 +500,7 @@ export default function LeadDetailPage() {
             {t('scheduleVisit')}
           </Button>
           {phone && (
-            <Button variant="secondary" size="sm" onClick={() => window.open(buildWhatsAppLink(phone, t('whatsappGreeting', { name: fullName })), '_blank')}>
+            <Button variant="secondary" size="sm" onClick={() => window.open(buildWhatsAppLink(phone, whatsappGreeting(fullName)), '_blank')}>
               <Icon name="phone" className="h-4 w-4" strokeWidth={1.75} />
               {t('whatsapp')}
             </Button>

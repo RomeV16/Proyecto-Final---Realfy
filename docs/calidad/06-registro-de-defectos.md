@@ -1512,7 +1512,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** las claves se cargaron pantalla por pantalla sin un glosario y sin una prueba que compare el texto de los dos idiomas.
 - **Corrección:** se revisaron los 7.002 textos de cada idioma contra un glosario único (`docs/glosario.md`) y se corrigieron los 1.980 del inglés y los 300 del español.
 - **Prueba de regresión:** CP-1550 a CP-1552 en `apps/web/test/i18n-glosario.spec.ts`; quedan 147 textos iguales en los dos idiomas, todos legítimos (siglas, formatos, «Total») y listados con su motivo.
-- **Evidencia rojo/verde:** las pruebas de `i18n-glosario.spec.ts` fallan contra `4dfed8a0` (8 de 9 casos en rojo); corrección en `29140c3b` y pruebas en `21be3414`.
+- **Evidencia rojo/verde:** con los mensajes anteriores a la revisión CP-1550 y CP-1553 fallan (28 nov: 8 de los 9 casos de `i18n-glosario.spec.ts` en rojo); con los mensajes corregidos pasan los 9 (28 nov).
 
 ## DEF-211 — Un mismo concepto se llama distinto según la pantalla y el idioma
 
@@ -1526,7 +1526,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** sin glosario, cada pantalla eligió su propio término.
 - **Corrección:** `docs/glosario.md` fija el término de cada concepto, y los textos del español y del inglés, los documentos y las pruebas de pantalla se alinearon con él.
 - **Prueba de regresión:** CP-1553 en `apps/web/test/i18n-glosario.spec.ts` (lista corta de variantes descartadas por idioma; excluye el vocabulario legal de plantillas y carta documento).
-- **Evidencia rojo/verde:** igual que DEF-210; las 70 pruebas de pantalla que citaban los rótulos viejos se actualizaron en `32753838`.
+- **Evidencia rojo/verde:** igual que DEF-210 para CP-1553; las pruebas de pantalla que citaban los rótulos viejos pasaron a los nuevos y quedan en verde (28 nov).
 
 ## DEF-212 — Textos escritos en el código quedan en español en la interfaz en inglés
 
@@ -1540,7 +1540,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** textos y mapas de rótulos escritos en el código, en vez de salir de los mensajes, con un segundo mapa de migas que repetía los rótulos del menú.
 - **Corrección:** los textos pasan a los mensajes de los dos idiomas; las migas leen los rótulos del menú; los metadatos del acceso y del sitio se generan por idioma.
 - **Prueba de regresión:** CP-1555 a CP-1558, CP-1560 y CP-1561 en los archivos de pruebas de cada componente.
-- **Evidencia rojo/verde:** corrección en `17d0b580` y pruebas en `21be3414`.
+- **Evidencia rojo/verde:** CP-1555 a CP-1558, CP-1560 y CP-1561 son casos nuevos que ejercitan los textos que antes estaban en el código; verde el 28 nov.
 
 ## DEF-213 — Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas
 
@@ -1552,7 +1552,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** faltaban `TasaActivaBNA`, las prórrogas y renovaciones como convenio y seis tipos de notificación.
 - **Corrección:** se agregaron los rótulos en español y en inglés.
 - **Prueba de regresión:** CP-1554 recorre los tres enums contra los dos catálogos.
-- **Evidencia rojo/verde:** igual que DEF-210; corrección en `17d0b580`.
+- **Evidencia rojo/verde:** igual que DEF-210 para CP-1554 (los tres casos en rojo con los mensajes anteriores); verde el 28 nov.
 
 ## DEF-214 — Los importes de la confirmación del egreso salen con formato argentino aunque la interfaz esté en inglés
 
@@ -1564,4 +1564,4 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el formato `es-AR` fijo en el código daba «98.749,50».
 - **Corrección:** el asistente usa `formatNumber` con el idioma activo.
 - **Prueba de regresión:** CP-1559 en `move-out-wizard.idioma.test.tsx`.
-- **Evidencia rojo/verde:** corrección en `17d0b580` y prueba en `21be3414`.
+- **Evidencia rojo/verde:** CP-1559 es un caso nuevo; con el formato fijo `es-AR` el importe en inglés salía «98.749,50»; verde el 28 nov.

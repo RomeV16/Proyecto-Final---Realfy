@@ -62,6 +62,44 @@ function ErrorFallback({ error, onRetry }: { error: Error | null; onRetry: () =>
 }
 
 /**
+ * Pantalla de último recurso: texto fijo en los dos idiomas, sin leer mensajes.
+ * Se muestra cuando falla la pantalla de error traducida, por ejemplo porque el
+ * error ocurrió sin proveedor de mensajes.
+ */
+export function StaticErrorFallback({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex items-center justify-center min-h-[60vh] px-4">
+      <div className="max-w-md w-full text-center space-y-4">
+        <h2 className="text-lg font-semibold text-[var(--color-text)]">
+          No pudimos mostrar esta pantalla · We couldn&apos;t show this screen
+        </h2>
+        <button
+          type="button"
+          onClick={onRetry}
+          className="px-5 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors"
+        >
+          Reintentar · Retry
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** Atrapa un fallo de la pantalla de error traducida y la reemplaza por la fija. */
+class FallbackGuard extends Component<{ error: Error | null; onRetry: () => void }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (this.state.failed) return <StaticErrorFallback onRetry={this.props.onRetry} />;
+    return <ErrorFallback error={this.props.error} onRetry={this.props.onRetry} />;
+  }
+}
+
+/**
  * Root error boundary — catches unhandled JS errors and renders a fallback
  * instead of a white screen. Users can retry to recover.
  */
@@ -84,7 +122,7 @@ export class ErrorBoundary extends Component<Props, State> {
       if (this.props.fallback) return this.props.fallback;
 
       return (
-        <ErrorFallback
+        <FallbackGuard
           error={this.state.error}
           onRetry={() => this.setState({ hasError: false, error: null })}
         />

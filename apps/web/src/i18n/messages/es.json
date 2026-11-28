@@ -2554,7 +2554,6 @@
   "sendEmailError": "No se pudo enviar el correo",
   "templateRequired": "Seleccioná una plantilla",
   "variablesPreview": "Variables del template",
-  "whatsappGreeting": "Hola {name}",
   "notesPlaceholder": "Detalles de la interacción…",
   "emailSubject": "Asunto:",
   "emailBody": "Cuerpo:"

@@ -57,4 +57,18 @@ describe('CP-1556: la pantalla de error sigue el idioma activo', () => {
     expect(screen.getByText('Reemplazo')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
+
+  it('sin proveedor de mensajes cae a la pantalla fija en los dos idiomas y también reintenta', async () => {
+    render(
+      <ErrorBoundary>
+        <Piece />
+      </ErrorBoundary>,
+    );
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText(/No pudimos mostrar esta pantalla · We couldn't show this screen/)).toBeInTheDocument();
+
+    broken = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Reintentar · Retry' }));
+    expect(screen.getByText('Todo bien')).toBeInTheDocument();
+  });
 });
