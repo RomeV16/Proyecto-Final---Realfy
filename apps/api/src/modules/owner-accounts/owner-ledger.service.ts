@@ -21,6 +21,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { searchWords } from '../../common/validation/search-words';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { CashService } from '../cash/cash.service';
 import { auditJson, dayStart } from '../cash/cash.errors';
@@ -146,7 +147,7 @@ export class OwnerLedgerService {
     });
     const [lessors, owners]: any[][] = await Promise.all([
       this.prisma.client.contractLessor.findMany({ select: { personId: true }, distinct: ['personId'] }),
-      this.prisma.client.personRoleAssignment.findMany({ where: { role: PersonRole.Propietario }, select: { personId: true }, distinct: ['personId'] }),
+      this.prisma.client.personRoleAssignment.findMany({ where: { role: PersonRole.Propietario, person: { isActive: true } }, select: { personId: true }, distinct: ['personId'] }),
     ]);
     const zeroCurrency = filters.currency ?? 'ARS';
     const known = new Set(sums.filter((s) => s.currency === zeroCurrency).map((s) => s.personId));
@@ -172,7 +173,7 @@ export class OwnerLedgerService {
     ]);
     const custodyBalances = await this.cash.balances(this.prisma.client, custodies.map((c: any) => c.id));
     const byId = new Map(persons.map((p: any) => [p.id, p]));
-    const words = (filters.search ?? '').split(/\s+/).filter(Boolean).map((w) => w.toLocaleLowerCase('es'));
+    const words = searchWords(filters.search).map((w) => w.toLocaleLowerCase('es'));
     const rows = sums
       .map((s) => {
         const custody = custodies.find((c: any) => c.ownerPersonId === s.personId && c.currency === s.currency);

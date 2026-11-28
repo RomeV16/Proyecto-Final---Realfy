@@ -41,6 +41,7 @@ import type { InvalidShareDate } from '@realfy/shared';
 import { assertTransition } from '../../common/errors/assert-transition';
 import { ContractClosureService } from '../ai/contract-closure.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { ensureRole } from '../persons/person-roles.service';
 import { getApoderadosAt } from './contract-parties';
@@ -131,9 +132,9 @@ export class ContractsService {
     }
 
     // Búsqueda: cada palabra debe estar en el nombre de algún inquilino, locador o garante, o en la dirección.
-    const words: string[] = (filters.search ?? '').split(/\s+/).filter(Boolean);
+    const words = searchWords(filters.search);
     for (const word of words) {
-      const has = { contains: word, mode: 'insensitive' };
+      const has = { contains: escapeLike(word), mode: 'insensitive' };
       const personMatches = { OR: [{ firstName: has }, { lastName: has }] };
       and.push({
         OR: [

@@ -215,4 +215,95 @@ describe('Listados y filtros (e2e)', () => {
 
     await get(token, '/owners/balances?sortBy=otro').expect(400);
   });
+
+  it('CP-1504 — personas y propiedades: con apellidos o títulos repetidos, las páginas no repiten ni saltean a nadie', async () => {
+    const token = await agency('lf-7');
+    const created: string[] = [];
+    for (const firstName of ['Uno', 'Dos', 'Dos', 'Tres', 'Cuatro', 'Cinco', 'Seis']) {
+      created.push(await person(token, { firstName, lastName: 'Repetido' }));
+    }
+    const seen: string[] = [];
+    for (const page of [1, 2, 3, 4]) {
+      const res = await get(token, `/persons?sortBy=lastName&sortOrder=asc&limit=2&page=${page}`).expect(200);
+      seen.push(...res.body.items.map((i: any) => i.id));
+    }
+    expect(seen).toHaveLength(7);
+    expect([...seen].sort()).toEqual([...created].sort());
+
+    const props: string[] = [];
+    for (let i = 0; i < 5; i++) props.push((await post(token, '/properties', { title: 'Igual', type: PropertyType.Casa }).expect(201)).body.id);
+    const pages: string[] = [];
+    for (const page of [1, 2, 3]) {
+      const res = await get(token, `/properties?sortBy=title&sortOrder=asc&limit=2&page=${page}`).expect(200);
+      pages.push(...res.body.items.map((i: any) => i.id));
+    }
+    expect([...pages].sort()).toEqual([...props].sort());
+  });
+
+  it('CP-1505 — propiedades: cada palabra del texto puede estar en título, calle, número o ciudad', async () => {
+    const token = await agency('lf-8');
+    const belgrano = (await post(token, '/properties', { title: 'Depto luminoso', type: PropertyType.Departamento, street: 'Belgrano', number: '100', city: 'Rosario' }).expect(201)).body.id;
+    await post(token, '/properties', { title: 'Casa chica', type: PropertyType.Casa, street: 'Belgrano', number: '250', city: 'Rosario' }).expect(201);
+    expect(ids(await get(token, `/properties?search=${encodeURIComponent('Belgrano 100')}`).expect(200))).toEqual([belgrano]);
+    expect(ids(await get(token, `/properties?search=${encodeURIComponent('100 belgrano rosario')}`).expect(200))).toEqual([belgrano]);
+    expect((await get(token, '/properties?search=belgrano').expect(200)).body.total).toBe(2);
+    expect((await get(token, `/properties?search=${encodeURIComponent('Belgrano 999')}`).expect(200)).body.total).toBe(0);
+  });
+
+  it('CP-1506 — contratos: busca también por garante', async () => {
+    const token = await agency('lf-9');
+    const olga = await person(token, { firstName: 'Olga', lastName: 'Dueña' }, [PersonRole.Propietario]);
+    const ines = await person(token, { firstName: 'Inés', lastName: 'Ejemplo' }, [PersonRole.Inquilino]);
+    const gaby = await person(token, { firstName: 'Gabriela', lastName: 'Fiadora' }, [PersonRole.Garante]);
+    const withGuarantor = await contractFor(token, 'Con garante', olga, ines, {
+      persons: [
+        { personId: olga, role: PersonRole.Propietario },
+        { personId: ines, role: PersonRole.Inquilino },
+        { personId: gaby, role: PersonRole.Garante },
+      ],
+    });
+    await contractFor(token, 'Sin garante', olga, ines);
+    const res = await get(token, '/contracts?search=fiadora').expect(200);
+    expect(ids(res)).toEqual([withGuarantor]);
+    expect(res.body.total).toBe(1);
+  });
+
+  it('CP-1507 — la búsqueda mira solo las primeras 8 palabras y trata % y _ como texto', async () => {
+    const token = await agency('lf-10');
+    const uno = await person(token, { firstName: 'Uno', lastName: 'Dos' });
+    const under = await person(token, { firstName: 'Ana_Maria', lastName: 'Guion' });
+    await person(token, { firstName: 'AnaXMaria', lastName: 'Letra' });
+    await person(token, { firstName: 'Cien', lastName: 'Por100' });
+    const nine = `${Array(8).fill('uno').join(' ')} zzzz`;
+    expect(ids(await get(token, `/persons?search=${encodeURIComponent(nine)}`).expect(200))).toEqual([uno]);
+    expect(ids(await get(token, `/persons?search=${encodeURIComponent('Ana_Maria')}`).expect(200))).toEqual([under]);
+    expect((await get(token, `/persons?search=${encodeURIComponent('%')}`).expect(200)).body.total).toBe(0);
+    expect((await get(token, `/persons?search=${encodeURIComponent('_')}`).expect(200)).body.total).toBe(1);
+  });
+
+  it('CP-1508 — Locadores: un propietario dado de baja sin saldo no aparece; con movimientos sí', async () => {
+    const token = await agency('lf-11');
+    const activo = await person(token, { firstName: 'Activa', lastName: 'Propietaria' }, [PersonRole.Propietario]);
+    const baja = await person(token, { firstName: 'Baja', lastName: 'Propietaria' }, [PersonRole.Propietario]);
+    const conSaldo = await person(token, { firstName: 'Saldo', lastName: 'Propietaria' }, [PersonRole.Propietario]);
+    await prisma.baseClient.person.updateMany({ where: { id: { in: [baja, conSaldo] } }, data: { isActive: false } });
+    const tenantId = (await prisma.baseClient.person.findUniqueOrThrow({ where: { id: conSaldo } })).tenantId;
+    await prisma.baseClient.ownerLedgerEntry.create({
+      data: {
+        tenantId,
+        personId: conSaldo,
+        date: new Date('2026-10-01'),
+        period: new Date('2026-10-01'),
+        type: 'Alquiler',
+        amount: '1000.00',
+        currency: 'ARS',
+        description: 'x',
+        sourceType: 'Payment',
+        sourceId: 'p-1',
+      },
+    });
+    const res = (await get(token, '/owners/balances').expect(200)).body;
+    expect(res.items.map((i: any) => i.personId).sort()).toEqual([activo, conSaldo].sort());
+    expect(res.items.find((i: any) => i.personId === baja)).toBeUndefined();
+  });
 });

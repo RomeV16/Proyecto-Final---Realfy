@@ -20,6 +20,7 @@ import {
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
 import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
@@ -64,10 +65,10 @@ export class PersonsService {
 
     // Cada palabra debe aparecer en el nombre, el apellido, el DNI, el CUIT, el email o el teléfono: así
     // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
-    const words: string[] = (filters.search ?? '').split(/\s+/).filter(Boolean);
+    const words = searchWords(filters.search);
     if (words.length > 0) {
       where.AND = words.map((word) => ({
-        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: word, mode: 'insensitive' } })),
+        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
       }));
     }
 
@@ -80,7 +81,8 @@ export class PersonsService {
           roles: true,
           bankAccounts: BANK_ACCOUNTS_INCLUDE,
         },
-        orderBy: { [filters.sortBy]: filters.sortOrder },
+        // Con apellidos repetidos hace falta un desempate estable: sin él, las páginas se repiten o se saltean.
+        orderBy: [{ [filters.sortBy]: filters.sortOrder }, { firstName: 'asc' }, { id: 'asc' }],
         skip,
         take: filters.limit,
       }),
