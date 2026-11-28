@@ -42,50 +42,85 @@ cálculo de ajustes por índice, se saltea toda extensión.
 (`soft-delete.extension.ts`) aplica las reglas a toda consulta:
 
 - **Lecturas y actualizaciones** (`find*`, `count`, `aggregate`, `groupBy`,
-  `update*`) de un modelo de la lista reciben `deletedAt: null` si su `where` no
-  nombra `deletedAt`. No se puede editar algo eliminado: Prisma responde P2025, que
-  cada servicio ya traduce a 404.
+  `update*`) de un modelo de la lista reciben `deletedAt: null` salvo que su `where`
+  decida sobre `deletedAt` (abajo). No se puede editar algo eliminado: Prisma
+  responde P2025, que cada servicio ya traduce a 404.
 - **`delete` y `deleteMany`** de un modelo de la lista lanzan
   `PhysicalDeleteForbiddenError`, igual que un `delete`/`deleteMany` anidado en
   `data`. No se convierten en silencio en una actualización: eso saltearía los
   bloqueos de negocio de cada servicio (contratos abiertos, ventas) y ocultaría a
   quien borra sin darse cuenta.
-- **`upsert`** lanza error si su `update` no nombra `deletedAt`: cada uno decide
-  explícitamente si reactiva una fila eliminada.
+- **`upsert`**, también anidado en `data`, lanza error si su `update` no da un
+  valor definido a `deletedAt`: cada uno decide explícitamente si reactiva una fila
+  eliminada.
+- **Escrituras anidadas** en `data` hacia un modelo de la lista: `update`,
+  `updateMany` y `connect` reciben `deletedAt: null` en su `where` (un `connect` o un
+  `update` hacia una fila eliminada falla en lugar de tocarla), y `connectOrCreate`,
+  `set` y `disconnect` se rechazan con `SoftDeleteQueryError`, porque no se pueden
+  filtrar sin cambiar su significado. Hoy el código no usa ninguna de esas formas
+  hacia los modelos previstos.
 - **Relaciones a-muchos**, desde cualquier modelo y a cualquier profundidad: en
   `include`, `select`, `_count` y en los filtros `some`, `every` y `none` del
   `where`, la relación hacia un modelo de la lista recibe `deletedAt: null`
-  (`every` exige la condición solo a las filas vivas). El mapa de relaciones sale
-  de `Prisma.dmmf.datamodel` y se arma una sola vez.
+  (`every` exige la condición solo a las filas vivas; un operador `undefined` no se
+  toca). El mapa de relaciones sale de `Prisma.dmmf.datamodel` y se arma una sola vez.
 - **Relaciones a-uno** no se filtran. La ficha histórica de un contrato o de una
   liquidación sigue mostrando a la parte eliminada, marcada como tal; Prisma además
   no admite `where` en un `include` a-uno. Las comprobaciones de acceso que
   dependen de una relación a-uno se corrigen a mano.
 
-**Vía de escape explícita.** `includeDeleted()` devuelve `{ deletedAt: undefined }`:
-la clave existe, así que la extensión no agrega su filtro, y Prisma ignora el valor
-`undefined` porque el generador no activa `strictUndefinedChecks` (una prueba lo
-fija). `onlyDeleted()` deja solo lo eliminado; `softDeleteData(userId, via?)` y
-`restoreData()` arman los datos de eliminar y restaurar. `via` guarda el id de la
-fila raíz cuya eliminación arrastró a esta, para que restaurar la raíz devuelva
-exactamente lo que cayó con ella.
+**Cuándo un `where` decide sobre `deletedAt`.** Cuando lo nombra con un valor
+definido en su raíz o dentro de un `AND` de la raíz, a cualquier profundidad de
+`AND`. Si lo nombra solo dentro de un `OR` o un `NOT`, la intención no se puede
+deducir (`{ NOT: { deletedAt: null } }` y `{ OR: [{ deletedAt: null }, …] }` dan
+resultados opuestos según dónde se agregue el filtro) y la consulta se rechaza con
+`SoftDeleteQueryError`. La misma regla vale en los `where` anidados y en `some`,
+`every` y `none`. Un `deletedAt: undefined` no cuenta como decisión: el patrón
+`deletedAt: cond ? { not: null } : undefined` oculta lo eliminado en el caso por
+defecto, es decir, falla cerrado.
+
+**Vía de escape explícita.** `includeDeleted()` devuelve
+`{ deletedAt: INCLUDE_DELETED }`, un `Symbol`. La extensión lo reconoce como
+decisión, no agrega su filtro y lo quita antes de llamar al motor. Es un valor y no
+una clave: Prisma descarta las claves `Symbol` al clonar los argumentos entre
+extensiones y conserva los valores, también a través de la copia
+`{ ...where }` de la extensión de inmobiliaria (lo fija una prueba contra el
+motor). Si el centinela se pierde, por ejemplo con `JSON.stringify`, la clave
+desaparece y la consulta vuelve a filtrar; si llegara al motor sin quitar (en un
+modelo fuera de la lista), Prisma lo rechaza con `PrismaClientValidationError`.
+En los dos casos falla cerrado. Va en la raíz del `where` o dentro de un `AND`;
+en un modelo sin eliminación lógica es un error. `onlyDeleted()` deja solo lo
+eliminado; `softDeleteData(userId, via?)` y `restoreData()` arman los datos de
+eliminar y restaurar. `via` guarda el id de la fila raíz cuya eliminación arrastró
+a esta, para que restaurar la raíz devuelva exactamente lo que cayó con ella.
 
 **Montaje.** La extensión se monta sobre el cliente base y la de inmobiliaria
 encima. Así `baseClient` también oculta lo eliminado, igual que el cliente de la
 aplicación con el filtro de inmobiliaria salteado. Las dos extensiones solo agregan
 condiciones y no tocan los mismos campos, así que el resultado no depende del
 orden. La extensión solo define ganchos `query`, que no cambian los tipos del
-cliente: `baseClient` se sigue exponiendo con el tipo del cliente sin extender.
+cliente: `baseClient` se sigue exponiendo con el tipo del cliente sin extender, y
+una prueba falla si la definición gana `result`, `model` o `client`.
 
-**Costo.** La extensión precalcula, una vez, desde qué modelos se llega a un modelo
-de la lista por alguna cadena de relaciones. Una consulta sobre un modelo que no
-está en la lista ni llega a ella pasa sin recorrer nada; con la lista vacía, ninguna
-consulta se recorre. Cuando hay que recorrer, se visitan solo las claves de `where`,
-`include` y `select` que son relaciones, y se copia solo lo que cambia. Medido sobre
-la transformación de argumentos, sin la base: unos 20 ns por consulta con la lista
-vacía; con los 22 modelos previstos, de 0,1 a 1,6 µs en consultas habituales y unos
-8 µs en la ficha de una persona con `_count: true`, que se expande a sus 41
-relaciones a-muchos. Es tres órdenes de magnitud menos que la consulta misma.
+**Costo.** Lo caro no es la regla sino la capa: Prisma clona en profundidad los
+argumentos de cada consulta en cada capa de extensión. `baseClient` antes no tenía
+ninguna e iba directo al motor; ahora tiene una. `client` pasa de una clonación (la
+de inmobiliaria) a dos. El costo crece con el tamaño de los argumentos. La regla en
+sí se precalcula una vez (desde qué modelos se llega a la lista) y, con la lista
+vacía o desde un modelo sin camino hacia la lista, no recorre nada (unos 20 ns).
+Medido con el cliente completo y una captura al final en lugar del motor, en la VPS
+del proyecto y con ruido de unos microsegundos:
+
+| Consulta | Capa nueva, lista vacía | Con los 22 modelos previstos |
+|---|---|---|
+| Listado simple (`where` de dos campos) | +1 a +4 µs (de unos 8 a unos 10 µs) | similar |
+| Ficha de una persona (6 `include` y `_count: true`) | +0 a +11 µs (de unos 70 µs) | +15 a +30 µs |
+| `createMany` de 1000 filas | +300 a +450 µs | +350 a +700 µs |
+
+Como referencia, la consulta más chica contra el Postgres local tarda de 0,3 a
+0,6 ms. En las consultas habituales la capa nueva queda por debajo del 5 % de la
+consulta; en las cargas masivas (`createMany` grandes del importador) suma del
+orden de una consulta más por cada mil filas.
 
 **Qué se elimina y cómo.** `apps/api/src/common/prisma/delete-policy.ts` declara el
 tratamiento de cada `DELETE` del API (`soft`, `internal-audited` o, mientras dure
@@ -104,12 +139,28 @@ físico sin endpoint (`HARD_DELETE_EXCEPTIONS`), cada una con su justificación:
 - **Nunca se eliminan:** contrato, liquidación emitida, pago, recibo, comprobante,
   movimiento de caja, usuario (se desactiva) e inmobiliaria.
 
+**Cascadas.** Ninguna relación `onDelete: Cascade` cuelga de un modelo de la lista, y
+ningún modelo de la lista es hijo en cascada de un padre que se borra en duro: un
+borrado así se llevaría también sus filas eliminadas. Las dos excepciones están en
+`CASCADE_PARENT_EXCEPTIONS`: `Tenant`, porque la baja de una inmobiliaria es borrar
+su base fuera de la aplicación (`docs/privacidad-datos.md`, «Retención»), y
+`Contract`, que nunca se elimina. La prueba verifica que ninguno de los dos tenga un
+`DELETE` ni un borrado en el código.
+
 **Pruebas de política.** Tres pruebas unitarias contrastan la política con el código
 (`docs/pruebas.md`, «Pruebas de la política de borrado»): que la lista coincida con
-el esquema, que todo `@Delete(` y todo `.delete(`/`.deleteMany(` sobre un modelo de
-Prisma tenga su tratamiento declarado, que ninguna `onDelete: Cascade` cuelgue de un
-modelo de la lista y que el SQL directo sobre una tabla de la lista mencione
-`deletedAt` o lleve el comentario `-- incluye eliminados: <motivo>`.
+el esquema; que todo `@Delete(` tenga su tratamiento declarado; que todo
+`.delete(`/`.deleteMany(`, y todo borrado o enlace anidado en `data`, tenga endpoint
+o excepción; las cascadas del párrafo anterior; y que el SQL directo sobre una tabla
+de la lista filtre su `deletedAt` (con la tabla o su alias) o lleve el comentario
+`-- incluye eliminados: <motivo>`. Ante una forma que no saben clasificar (un
+decorador con una constante, un delegado guardado en una variable, SQL que no es un
+texto literal) fallan en lugar de dejarla pasar.
+
+**Pruebas que limpian.** Las pruebas de integración preparan y limpian datos con
+`rawPrisma()` (`apps/api/test/helpers/raw-prisma.ts`), un cliente sin extensiones que
+vive en `test/` y que el entorno de Jest cierra al terminar cada archivo. El código
+de producción nunca borra en duro un modelo de la lista y no tiene ese cliente.
 
 ## Alternativas descartadas
 
@@ -122,6 +173,12 @@ modelo de la lista y que el SQL directo sobre una tabla de la lista mencione
   roles, etapas); olvidar uno solo filtra datos eliminados en alguna pantalla.
 - **Una marca en el contexto del pedido para incluir eliminados.** Duraría todo el
   pedido, como el bypass de inmobiliaria, y alcanzaría a otras consultas.
+- **`deletedAt: undefined` como vía de escape.** Prisma ignora la clave, pero
+  cualquier `deletedAt` que quede `undefined` por accidente desactivaría el filtro:
+  falla abierta. El centinela solo lo produce `includeDeleted()`.
+- **Adivinar la intención de un `deletedAt` dentro de `OR` o `NOT`.** Agregar el
+  filtro afuera o adentro da resultados distintos, y cualquiera de las dos
+  elecciones es silenciosa cuando se equivoca. Un error obliga a escribirlo claro.
 - **Seguir con `isActive`.** No distingue "pausado" de "eliminado" en servicios y
   categorías, no registra quién ni cuándo, y no se puede aplicar de forma uniforme.
 
@@ -129,8 +186,9 @@ modelo de la lista y que el SQL directo sobre una tabla de la lista mencione
 
 - Lo eliminado deja de aparecer en todas las lecturas sin que cada servicio lo
   recuerde, también en el portal público y en los procesos programados.
-- Ver lo eliminado es siempre explícito (`includeDeleted()` u `onlyDeleted()`), y
-  la búsqueda de esas llamadas muestra cada lugar que lo hace.
+- Ver lo eliminado es siempre explícito (`includeDeleted()` u `onlyDeleted()` en la
+  raíz del `where` o en un `AND`), y la búsqueda de esas llamadas muestra cada lugar
+  que lo hace.
 - Un modelo nuevo con eliminación lógica se suma a la lista junto con sus columnas,
   y las pruebas de política exigen en el mismo cambio que sus endpoints pasen a
   `soft`, que no queden cascadas colgando de él, que nadie lo borre en duro y que su
@@ -138,8 +196,21 @@ modelo de la lista y que el SQL directo sobre una tabla de la lista mencione
 - Las relaciones a-uno no se filtran: la ficha que muestra a una parte eliminada la
   marca en la interfaz, y un control de acceso que dependa de una relación a-uno
   tiene que mirar `deletedAt` a mano.
-- No se filtran el orden por cantidad de una relación (`orderBy: { rel: { _count } }`)
-  ni las actualizaciones anidadas en `data`; si alguna vez hacen falta, se agregan a
-  la extensión con su prueba.
+- Lo que la extensión no cubre, y queda a cargo de cada servicio o de las pruebas
+  de política:
+  - el SQL directo no pasa por la extensión: cada consulta filtra `deletedAt` a mano
+    o explica por qué incluye lo eliminado, y la prueba lo exige;
+  - una clave foránea escalar (`personId: …` en `data`) puede apuntar a una fila
+    eliminada sin que la extensión lo vea: el servicio que la escribe comprueba que
+    la fila esté viva;
+  - las restricciones únicas completas y las claves foráneas `Restrict` siguen
+    contando las filas eliminadas: dar de alta con el CUIT de una persona eliminada
+    choca con el único, y una fila eliminada sigue impidiendo borrar a su padre;
+  - el orden por cantidad de una relación (`orderBy: { rel: { _count } }`) cuenta
+    también las filas eliminadas;
+  - las cascadas desde un padre que se borra en duro solo se admiten desde los padres
+    exceptuados (`Tenant`, `Contract`).
+- La supresión física a pedido del titular (Ley 25.326, art. 16) queda fuera de la
+  aplicación: si se aprueba, es un procedimiento de operación auditado.
 - La supresión física a pedido del titular (Ley 25.326, art. 16) queda fuera de la
   aplicación: si se aprueba, es un procedimiento de operación auditado.
