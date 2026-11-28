@@ -751,8 +751,10 @@ export type {
   StatementGroup,
   StatementResult,
 } from './owner-ledger';
+export { multiValue, multiEnum } from './schemas/multi-value';
 export {
   OwnerLedgerFilterSchema,
+  OwnerBalancesFilterSchema,
   OpeningBalanceSchema,
   OWNER_PAYOUT_METHODS,
   OwnerPayoutSchema,

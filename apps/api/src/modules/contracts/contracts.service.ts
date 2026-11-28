@@ -89,6 +89,11 @@ function requiresInquilino(contractType: string): boolean {
   return contractType !== ContractType.Venta;
 }
 
+/** Campos de la propiedad por los que busca el listado de contratos. */
+const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
+/** De cada locador, solo lo que muestra la fila del listado. */
+const LESSOR_PERSON = { id: true, firstName: true, lastName: true } as const;
+
 @Injectable()
 export class ContractsService {
   private readonly logger = new Logger(ContractsService.name);
@@ -108,18 +113,37 @@ export class ContractsService {
 
     const where: any = {};
 
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.propertyId) where.propertyId = filters.propertyId;
     if (filters.externalRef) where.externalRef = filters.externalRef;
-    if (filters.adjustmentType) where.adjustmentType = filters.adjustmentType;
+    if (filters.adjustmentType) where.adjustmentType = { in: filters.adjustmentType };
+
+    const and: any[] = [];
 
     // Person filter: find contracts linked to this person
     if (filters.personId) {
-      where.OR = [
-        { persons: { some: { personId: filters.personId } } },
-        { lessors: { some: { personId: filters.personId } } },
-      ];
+      and.push({
+        OR: [
+          { persons: { some: { personId: filters.personId } } },
+          { lessors: { some: { personId: filters.personId } } },
+        ],
+      });
     }
+
+    // Búsqueda: cada palabra debe estar en el nombre de algún inquilino, locador o garante, o en la dirección.
+    const words: string[] = (filters.search ?? '').split(/\s+/).filter(Boolean);
+    for (const word of words) {
+      const has = { contains: word, mode: 'insensitive' };
+      const personMatches = { OR: [{ firstName: has }, { lastName: has }] };
+      and.push({
+        OR: [
+          { persons: { some: { person: personMatches } } },
+          { lessors: { some: { person: personMatches } } },
+          { property: { OR: PROPERTY_SEARCH_FIELDS.map((field) => ({ [field]: has })) } },
+        ],
+      });
+    }
+    if (and.length > 0) where.AND = and;
 
     // Date range filters
     if (filters.startDateFrom || filters.startDateTo) {
@@ -152,10 +176,14 @@ export class ContractsService {
         where,
         include: {
           persons: { include: { person: true } },
+          lessors: {
+            select: { id: true, personId: true, payoutPct: true, validFrom: true, validTo: true, person: { select: LESSOR_PERSON } },
+            orderBy: [{ validFrom: 'asc' }, { payoutPct: 'desc' }, { id: 'asc' }],
+          },
           guarantees: true,
           property: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ [filters.sortBy]: filters.sortOrder }, { id: 'asc' }],
         skip,
         take: filters.limit,
       }),

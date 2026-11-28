@@ -39,7 +39,7 @@ export class PropertiesService {
 
     const where: any = {};
 
-    if (filters.type) where.type = filters.type;
+    if (filters.type) where.type = { in: filters.type };
     if (filters.externalRef) where.externalRef = filters.externalRef;
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
@@ -74,8 +74,8 @@ export class PropertiesService {
     // Filter by operation type/state via nested operations
     if (filters.operationType || filters.state) {
       where.operations = { some: {} };
-      if (filters.operationType) where.operations.some.operationType = filters.operationType;
-      if (filters.state) where.operations.some.state = filters.state;
+      if (filters.operationType) where.operations.some.operationType = { in: filters.operationType };
+      if (filters.state) where.operations.some.state = { in: filters.state };
     }
 
     const skip = (filters.page - 1) * filters.limit;

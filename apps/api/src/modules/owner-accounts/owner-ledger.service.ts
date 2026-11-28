@@ -4,10 +4,12 @@ import {
   CashDirection,
   FinancialAccountKind,
   OpeningBalanceSchema,
+  OwnerBalancesFilterSchema,
   OwnerLedgerEntryType,
   OwnerLedgerFilterSchema,
   OwnerPayoutSchema,
   OwnerStatementStatus,
+  PersonRole,
   personName,
   propertyLabel,
   statementPeriodFor,
@@ -124,29 +126,37 @@ export class OwnerLedgerService {
   }
 
   /**
-   * Saldo de cada locador en cada moneda: lo que la inmobiliaria le debe
+   * Saldo de cada propietario en cada moneda: lo que la inmobiliaria le debe
    * (positivo) o lo que él le debe (negativo), cuánto de eso guarda en
    * custodia y el último estado emitido. Lo que falta pagarle es el saldo
-   * positivo; si hay custodia, esa parte ya está separada. Los locadores de
-   * algún contrato que todavía no tienen movimientos aparecen con saldo cero en
-   * pesos, para poder cargarles el saldo inicial.
+   * positivo; si hay custodia, esa parte ya está separada. Toda persona con el
+   * rol Propietario (y todo locador de algún contrato) aparece aunque no tenga
+   * movimientos: con saldo cero, en la moneda elegida o en pesos si no se
+   * eligió ninguna. Admite búsqueda por nombre, orden y paginación; el total a
+   * pagar es el de todo lo que coincide, no el de la página.
    */
-  async balances(query: { currency?: string }) {
-    const where: Record<string, unknown> = query.currency ? { currency: query.currency } : {};
+  async balances(query: unknown) {
+    const filters = parseOrThrow(OwnerBalancesFilterSchema, query, 'Invalid filter parameters');
+    const where: Record<string, unknown> = filters.currency ? { currency: filters.currency } : {};
     const sums: any[] = await this.prisma.client.ownerLedgerEntry.groupBy({
       by: ['personId', 'currency'],
       where,
       _sum: { amount: true },
       _max: { date: true },
     });
-    if (!query.currency || query.currency === 'ARS') {
-      const lessors: any[] = await this.prisma.client.contractLessor.findMany({ select: { personId: true }, distinct: ['personId'] });
-      const known = new Set(sums.map((s) => s.personId));
-      for (const personId of new Set(lessors.map((l) => l.personId))) {
-        if (!known.has(personId)) sums.push({ personId, currency: 'ARS', _sum: { amount: 0 }, _max: { date: null } });
-      }
+    const [lessors, owners]: any[][] = await Promise.all([
+      this.prisma.client.contractLessor.findMany({ select: { personId: true }, distinct: ['personId'] }),
+      this.prisma.client.personRoleAssignment.findMany({ where: { role: PersonRole.Propietario }, select: { personId: true }, distinct: ['personId'] }),
+    ]);
+    const zeroCurrency = filters.currency ?? 'ARS';
+    const known = new Set(sums.filter((s) => s.currency === zeroCurrency).map((s) => s.personId));
+    const hasEntries = new Set(sums.map((s) => s.personId));
+    for (const personId of new Set([...lessors, ...owners].map((x) => x.personId))) {
+      // Sin moneda elegida, quien ya tiene movimientos en otra moneda no suma una fila de pesos vacía.
+      if (known.has(personId) || (!filters.currency && hasEntries.has(personId))) continue;
+      sums.push({ personId, currency: zeroCurrency, _sum: { amount: 0 }, _max: { date: null } });
     }
-    if (sums.length === 0) return { items: [] };
+    if (sums.length === 0) return this.balancesPage([], filters, []);
     const personIds = [...new Set(sums.map((s) => s.personId))];
     const [persons, custodies, statements] = await Promise.all([
       this.prisma.client.person.findMany({ where: { id: { in: personIds } }, ...PERSON }),
@@ -162,7 +172,8 @@ export class OwnerLedgerService {
     ]);
     const custodyBalances = await this.cash.balances(this.prisma.client, custodies.map((c: any) => c.id));
     const byId = new Map(persons.map((p: any) => [p.id, p]));
-    const items = sums
+    const words = (filters.search ?? '').split(/\s+/).filter(Boolean).map((w) => w.toLocaleLowerCase('es'));
+    const rows = sums
       .map((s) => {
         const custody = custodies.find((c: any) => c.ownerPersonId === s.personId && c.currency === s.currency);
         const last = statements.find((st: any) => st.personId === s.personId && st.currency === s.currency);
@@ -181,8 +192,31 @@ export class OwnerLedgerService {
           lastStatement: last ? { id: last.id, period: last.period, closing: new Decimal(String(last.closing)).toFixed(2), status: last.status } : null,
         };
       })
-      .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.currency.localeCompare(b.currency));
-    return { items };
+      .filter((row) => {
+        const haystack = row.name.toLocaleLowerCase('es');
+        return words.every((w) => haystack.includes(w));
+      });
+    const byName = (a: (typeof rows)[number], b: (typeof rows)[number]) => a.name.localeCompare(b.name, 'es') || a.currency.localeCompare(b.currency);
+    rows.sort(filters.sortBy === 'name' ? byName : (a, b) => Number(b[filters.sortBy]) - Number(a[filters.sortBy]) || byName(a, b));
+    const totals = new Map<string, Decimal>();
+    for (const row of rows) totals.set(row.currency, (totals.get(row.currency) ?? new Decimal(0)).plus(row.payoutDue));
+    const payoutTotals = [...totals.entries()]
+      .filter(([, total]) => total.gt(0.004))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, total]) => ({ currency, total: total.toFixed(2) }));
+    return this.balancesPage(rows, filters, payoutTotals);
+  }
+
+  private balancesPage<T>(rows: T[], filters: { page: number; limit: number }, payoutTotals: { currency: string; total: string }[]) {
+    const start = (filters.page - 1) * filters.limit;
+    return {
+      items: rows.slice(start, start + filters.limit),
+      total: rows.length,
+      page: filters.page,
+      limit: filters.limit,
+      totalPages: Math.max(1, Math.ceil(rows.length / filters.limit)),
+      payoutTotals,
+    };
   }
 
   /**

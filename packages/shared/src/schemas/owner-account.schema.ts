@@ -22,6 +22,15 @@ export const OwnerLedgerFilterSchema = z.object({
   ...page,
 });
 
+/** Listado de saldos de los propietarios: búsqueda por nombre, orden y página. */
+export const OwnerBalancesFilterSchema = z.object({
+  currency: z.nativeEnum(Currency).optional(),
+  search: z.string().trim().max(300).optional(),
+  sortBy: z.enum(['name', 'balance', 'payoutDue']).default('name'),
+  page: z.coerce.number().int().positive().optional().default(1),
+  limit: z.coerce.number().int().positive().max(100).optional().default(20),
+});
+
 /** Saldo inicial de un locador en una moneda (lo carga la gerencia o la importación). */
 export const OpeningBalanceSchema = z
   .object({

@@ -30,6 +30,9 @@ const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelat
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
 };
 
+/** Campos de la persona por los que busca el listado. */
+const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
+
 @Injectable()
 export class PersonsService {
   private readonly logger = new Logger(PersonsService.name);
@@ -51,21 +54,21 @@ export class PersonsService {
 
     if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.fiscalCondition) where.fiscalCondition = filters.fiscalCondition;
-    if (filters.personType) where.personType = filters.personType;
     if (filters.externalRef) where.externalRef = filters.externalRef;
 
-    // Filter by role via nested roles junction
+    // Cualquiera de los roles o tipos elegidos
     if (filters.role) {
-      where.roles = { some: { role: filters.role } };
+      where.roles = { some: { role: { in: filters.role } } };
     }
+    if (filters.personType) where.personType = { in: filters.personType };
 
-    // Search by firstName, lastName, or cuit
-    if (filters.search) {
-      where.OR = [
-        { firstName: { contains: filters.search, mode: 'insensitive' } },
-        { lastName: { contains: filters.search, mode: 'insensitive' } },
-        { cuit: { contains: filters.search, mode: 'insensitive' } },
-      ];
+    // Cada palabra debe aparecer en el nombre, el apellido, el DNI, el CUIT, el email o el teléfono: así
+    // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
+    const words: string[] = (filters.search ?? '').split(/\s+/).filter(Boolean);
+    if (words.length > 0) {
+      where.AND = words.map((word) => ({
+        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: word, mode: 'insensitive' } })),
+      }));
     }
 
     const skip = (filters.page - 1) * filters.limit;

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { todayInAR } from '../date-utils';
 import { externalRefSchema } from './person.schema';
+import { multiEnum } from './multi-value';
 import { CreateContractLessorSchema } from './party.schema';
 import { LiquidationConventionsSchema } from './contract-rules.schema';
 import {
@@ -129,11 +130,14 @@ export const UpdateContractSchema = z.object({
 // ─── Contract Filters ───────────────────────────────────
 
 export const ContractFilterSchema = z.object({
-  status: z.nativeEnum(ContractStatus).optional(),
+  /** Estado y tipo de ajuste admiten varias opciones (repetido o separado por comas). */
+  status: multiEnum(ContractStatus),
   propertyId: z.string().uuid().optional(),
   personId: z.string().uuid().optional(),
   externalRef: externalRefSchema.optional(),
-  adjustmentType: z.nativeEnum(AdjustmentType).optional(),
+  adjustmentType: multiEnum(AdjustmentType),
+  /** Texto libre: inquilino, locador, garante o dirección de la propiedad. */
+  search: z.string().trim().max(300).optional(),
   startDateFrom: dateString.optional(),
   startDateTo: dateString.optional(),
   endDateFrom: dateString.optional(),
@@ -141,6 +145,8 @@ export const ContractFilterSchema = z.object({
   guaranteeExpiringWithinDays: z.coerce.number().int().positive().optional(),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),
+  sortBy: z.enum(['createdAt', 'startDate', 'endDate']).default('createdAt'),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 
 // ─── Index Data ─────────────────────────────────────────
