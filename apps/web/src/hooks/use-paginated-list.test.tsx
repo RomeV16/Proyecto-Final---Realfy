@@ -154,7 +154,7 @@ describe('usePaginatedList', () => {
       expect(result.current.hasFilters).toBe(true);
     });
 
-    it('guarda filtros y página en la URL, sin los valores iniciales, y los quita al limpiar', async () => {
+    it('CP-1497 — guarda filtros y página en la URL, sin los valores iniciales, y los quita al limpiar', async () => {
       apiClient.mockResolvedValue(pageOf());
       const { result } = setupUrl();
       await waitFor(() => expect(result.current.isLoading).toBe(false));
@@ -178,7 +178,7 @@ describe('usePaginatedList', () => {
   });
 
   describe('con espera al escribir', () => {
-    it('el campo cambia al instante pero la consulta espera, y las teclas intermedias no consultan', async () => {
+    it('CP-1498 — el campo cambia al instante pero la consulta espera, y las teclas intermedias no consultan', async () => {
       apiClient.mockResolvedValue(pageOf());
       const { result } = renderHook(
         () =>

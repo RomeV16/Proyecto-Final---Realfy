@@ -196,7 +196,7 @@ describe('ContractList', () => {
     expect(window.location.search).toBe('?search=Olga');
   });
 
-  it('muestra los locadores de ContractLessor y el orden elegido viaja a la API', async () => {
+  it('CP-1501 — muestra los locadores de ContractLessor y el orden elegido viaja a la API', async () => {
     apiClient.mockResolvedValue(
       page([
         item({

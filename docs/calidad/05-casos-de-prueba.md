@@ -1229,3 +1229,23 @@ Banda CP-1470 a CP-1489 (usados todos; CP-1484 a CP-1489 agrupan varios casos ca
 | CP-1487 | Proveedores | el pausado sigue en el listado, "solo activos" lo filtra, el eliminado no se lista nunca y su baja respeta los contratos abiertos | `e2e/eliminados.e2e-spec.ts::CP-1487`, `providers/providers.soft-delete.spec.ts::CP-1487` | verde (28 nov) |
 | CP-1488 | Otros caminos de alta | importaciones (`REFERENCE_INACTIVE`), servicio y rol Propietario sobre una propiedad eliminada | `import-export/batch/import-types.spec.ts::CP-1488`, `e2e/eliminados.e2e-spec.ts::CP-1488` | verde (28 nov) |
 | CP-1489 | Históricos y datos viejos | lead sin `personId` y consulta pública no usan una persona eliminada; `isActive=all`; selectores de reportes; planilla de meses pasados y panel | `e2e/eliminados.e2e-spec.ts::CP-1489`, `reports/reports-page.screen.test.tsx::CP-1489` | verde (28 nov) |
+
+## Listados y filtros (revisión del profesor)
+
+Banda CP-1490 a CP-1519 (usados CP-1490 a CP-1502). Origen: revisión de listados y filtros; DEF-190 a DEF-194. Datos sintéticos; el resultado esperado se fijó antes de corregir.
+
+| ID | Caso | Resultado esperado | Prueba | Estado |
+|---|---|---|---|---|
+| CP-1490 | Personas: varios roles a la vez | repetido, separado por comas y único; un rol inexistente da 400 | `e2e/listados-y-filtros.e2e-spec.ts::CP-1490` | verde (28 nov) |
+| CP-1491 | Personas: búsqueda por nombre completo, DNI, correo y teléfono | «Juan Pérez», «pérez juan» y mayúsculas encuentran a la misma persona; DNI, correo y teléfono también | `e2e/listados-y-filtros.e2e-spec.ts::CP-1491` | verde (28 nov) |
+| CP-1492 | Personas: orden alfabético | por apellido ascendente | `e2e/listados-y-filtros.e2e-spec.ts::CP-1492` | verde (28 nov) |
+| CP-1493 | Propiedades: tipo, operación y estado con varias opciones | cualquiera de las elegidas; valor único igual que antes | `e2e/listados-y-filtros.e2e-spec.ts::CP-1493` | verde (28 nov) |
+| CP-1494 | Contratos: varias opciones, orden y búsqueda en el servidor | estado y ajuste múltiples; orden por inicio; búsqueda por locador, inquilino y dirección con total y página correctos; los locadores viajan en el listado | `e2e/listados-y-filtros.e2e-spec.ts::CP-1494` | verde (28 nov) |
+| CP-1495 | Locadores: propietarios sin movimientos | aparecen con saldo cero, también en USD; búsqueda, paginación y total a pagar | `e2e/listados-y-filtros.e2e-spec.ts::CP-1495` | verde (28 nov) |
+| CP-1496 | Filtro de selección múltiple | elegir varias opciones, marcar, contar, limpiar y teclado | `components/ui/multi-select-filter.test.tsx::CP-1496` | verde (28 nov) |
+| CP-1497 | Filtros y página en la URL | se escriben sin los valores iniciales, se leen al volver y se quitan al limpiar | `hooks/use-paginated-list.test.tsx::CP-1497` | verde (28 nov) |
+| CP-1498 | Espera al escribir | una sola consulta con el texto completo; los demás filtros no esperan | `hooks/use-paginated-list.test.tsx::CP-1498` | verde (28 nov) |
+| CP-1499 | Tarjeta de propiedad según el filtro | muestra la operación que coincide con operación y estado elegidos | `components/properties/property-list.screen.test.tsx::CP-1499` | verde (28 nov) |
+| CP-1500 | Error de carga con reintento | el aviso ofrece reintentar y la lista vuelve | `components/properties/property-list.screen.test.tsx::CP-1500` | verde (28 nov) |
+| CP-1501 | Contratos: locadores en la fila y orden elegido | muestra el locador vigente de `ContractLessor`; el orden viaja a la API | `components/contracts/contract-list.screen.test.tsx::CP-1501` | verde (28 nov) |
+| CP-1502 | Locadores: clic con Ctrl o central | no se intercepta; el clic simple abre la cuenta al lado | `components/owner-accounts/owner-accounts.screen.test.tsx::CP-1502` | verde (28 nov) |

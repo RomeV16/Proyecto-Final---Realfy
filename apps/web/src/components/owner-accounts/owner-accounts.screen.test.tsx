@@ -258,7 +258,7 @@ describe('Locadores: saldos', () => {
     expect(await screen.findByText('No hay propietarios que coincidan con la búsqueda.')).toBeInTheDocument();
   });
 
-  it('en pantalla ancha, Ctrl o clic central sobre un locador no se interceptan', async () => {
+  it('CP-1502 — en pantalla ancha, Ctrl o clic central sobre un locador no se interceptan', async () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     try {
       mockApi();

@@ -243,7 +243,7 @@ describe('PropertyList', () => {
     expect(apiClient.mock.calls.filter(([url]) => String(url).includes('search='))).toHaveLength(1);
   });
 
-  it('con el filtro de operación, la tarjeta muestra la operación que coincide y no la primera', async () => {
+  it('CP-1499 — con el filtro de operación, la tarjeta muestra la operación que coincide y no la primera', async () => {
     const two = {
       ...items[0],
       id: 'p-9',
@@ -265,7 +265,7 @@ describe('PropertyList', () => {
     expect(pickOperation([], [], [])).toBeUndefined();
   });
 
-  it('el error de carga ofrece reintentar', async () => {
+  it('CP-1500 — el error de carga ofrece reintentar', async () => {
     apiClient.mockRejectedValueOnce(new Error('red')).mockResolvedValue(page());
     renderEs(<PropertyList />);
     expect(await screen.findByRole('alert')).toHaveTextContent('red');

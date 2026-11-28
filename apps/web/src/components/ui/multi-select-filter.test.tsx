@@ -34,7 +34,7 @@ describe('MultiSelectFilter', () => {
     expect(joinMulti(['A', 'B'])).toBe('A,B');
   });
 
-  it('permite elegir varias opciones, las marca y cuenta', async () => {
+  it('CP-1496 — permite elegir varias opciones, las marca y cuenta', async () => {
     const onChange = vi.fn();
     renderEs(<Harness onChange={onChange} />);
     const user = userEvent.setup();
