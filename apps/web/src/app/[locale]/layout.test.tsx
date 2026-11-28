@@ -5,7 +5,7 @@ vi.mock('next-intl/server', async () => {
   const messages = {
     es: (await import('@/i18n/messages/es.json')).default,
     en: (await import('@/i18n/messages/en.json')).default,
-  } as Record<string, Record<string, Record<string, string>>>;
+  } as unknown as Record<string, Record<string, Record<string, string>>>;
   return {
     getMessages: async () => ({}),
     setRequestLocale: () => {},
