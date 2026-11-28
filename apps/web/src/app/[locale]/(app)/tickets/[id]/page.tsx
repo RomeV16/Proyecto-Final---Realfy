@@ -61,6 +61,7 @@ interface TicketDetail {
   assignedTo?: Party | null;
   provider?: Party | null;
   providerNotes?: string | null;
+  visibleToTenant?: boolean;
   comments: TicketComment[];
   validTransitions: string[];
 }
@@ -166,6 +167,7 @@ export default function TicketDetailPage() {
   // Comment state
   const [newComment, setNewComment] = useState('');
   const [internalNote, setInternalNote] = useState(true);
+  const [savingVisibility, setSavingVisibility] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
 
@@ -230,6 +232,23 @@ export default function TicketDetailPage() {
     }
   }
 
+  async function handleVisibility(visible: boolean) {
+    setSavingVisibility(true);
+    setActionError('');
+    try {
+      await apiClient(`/tickets/${ticketId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visibleToTenant: visible }),
+      });
+      await loadTicket();
+    } catch (err) {
+      if (err instanceof ApiRequestError) setActionError(err.message);
+      else setActionError(t('detail.visibilityError'));
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
+
   async function handleTransition(status: string) {
     setTransitioning(status);
     setActionError('');
@@ -277,7 +296,7 @@ export default function TicketDetailPage() {
     try {
       await apiClient(`/tickets/${ticketId}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content: newComment.trim(), internalNote }),
+        body: JSON.stringify({ content: newComment.trim(), internalNote: internalNote || !ticket?.visibleToTenant }),
       });
       setNewComment('');
       setInternalNote(true);
@@ -379,7 +398,24 @@ export default function TicketDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={statusVariant(ticket.status)}>{t(`statuses.${ticket.status}`)}</Badge>
             <Badge variant={priorityVariant(ticket.priority)}>{t(`priorities.${ticket.priority}`)}</Badge>
+            <Badge variant={ticket.visibleToTenant ? 'info' : 'neutral'}>
+              {ticket.visibleToTenant ? t('detail.visibleToTenant') : t('detail.internalShort')}
+            </Badge>
           </div>
+          <p className="text-xs text-[var(--color-muted)]">
+            {ticket.visibleToTenant ? t('detail.visibleTicket') : t('detail.internalTicket')}
+          </p>
+          {canManage && (
+            <label className="flex items-center gap-2 text-sm text-[var(--color-text)]">
+              <input
+                type="checkbox"
+                checked={!!ticket.visibleToTenant}
+                disabled={savingVisibility}
+                onChange={(e) => void handleVisibility(e.target.checked)}
+              />
+              {t('detail.visibilityToggle')}
+            </label>
+          )}
 
           {ticket.description && (
             <p className="text-sm text-[var(--color-text)] leading-relaxed whitespace-pre-wrap">
@@ -643,7 +679,7 @@ export default function TicketDetailPage() {
                   <input
                     type="radio"
                     name="comment-visibility"
-                    checked={internalNote}
+                    checked={internalNote || !ticket.visibleToTenant}
                     onChange={() => setInternalNote(true)}
                     className="mt-1"
                   />
@@ -656,13 +692,16 @@ export default function TicketDetailPage() {
                   <input
                     type="radio"
                     name="comment-visibility"
-                    checked={!internalNote}
+                    checked={!internalNote && !!ticket.visibleToTenant}
+                    disabled={!ticket.visibleToTenant}
                     onChange={() => setInternalNote(false)}
                     className="mt-1"
                   />
                   <span>
                     {t('timeline.visibleOption')}
-                    <span className="block micro text-[var(--color-muted)]">{t('timeline.visibleHint')}</span>
+                    <span className="block micro text-[var(--color-muted)]">
+                      {ticket.visibleToTenant ? t('timeline.visibleHint') : t('timeline.visibleDisabled')}
+                    </span>
                   </span>
                 </label>
               </fieldset>

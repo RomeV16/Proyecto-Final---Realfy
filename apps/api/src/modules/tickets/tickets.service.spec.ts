@@ -49,7 +49,7 @@ describe('TicketsService.transition: cancelar', () => {
 });
 
 describe('TicketsService.addComment: visibilidad', () => {
-  function buildComment() {
+  function buildComment(opts: { visible?: boolean } = {}) {
     const client: any = {
       ticket: {
         findUnique: jest.fn().mockResolvedValue({
@@ -59,6 +59,7 @@ describe('TicketsService.addComment: visibilidad', () => {
           assignedToUserId: null,
           createdByPersonId: 'persona-1',
           contractId: 'con-1',
+          visibleToTenant: opts.visible ?? true,
         }),
       },
       ticketComment: {
@@ -92,5 +93,14 @@ describe('TicketsService.addComment: visibilidad', () => {
       { id: 'cm-1', content: 'Mañana pasa el plomero' },
       false,
     );
+  });
+
+  it('CP-1466: en un ticket interno todo comentario es interno y no avisa al inquilino', async () => {
+    const { service, client, notifications } = buildComment({ visible: false });
+    await service.addComment(TICKET_ID, { content: 'Quería que lo viera', internalNote: false });
+    expect(client.ticketComment.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ internalNote: true }) }),
+    );
+    expect(notifications.notifyOnComment).not.toHaveBeenCalled();
   });
 });

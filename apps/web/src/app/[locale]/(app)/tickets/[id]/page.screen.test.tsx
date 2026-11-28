@@ -58,6 +58,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
     createdBy: { id: 'u9', firstName: 'Carla', lastName: 'Ejemplo' },
     assignedTo: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
     provider: null,
+    visibleToTenant: true,
     providerNotes: null,
     comments: [
       {
@@ -374,6 +375,47 @@ describe('TicketDetailPage', () => {
         expect.objectContaining({ body: JSON.stringify({ content: 'Pasa el plomero', internalNote: false }) }),
       ),
     );
+  });
+
+  it('CP-1469: en un ticket interno el comentario visible está desactivado y se manda como interno', async () => {
+    mockApi({ ticket: () => ticket({ visibleToTenant: false }) });
+    const user = await renderPage();
+    expect(screen.getByText('Interno: el inquilino no lo ve en su portal.')).toBeInTheDocument();
+    const visible = screen.getByRole('radio', { name: /Visible para el inquilino/ });
+    expect(visible).toBeDisabled();
+    expect(screen.getByText(/El ticket es interno: marcalo como visible/)).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Escribí un comentario…'), 'Nota');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1/comments',
+        expect.objectContaining({ body: JSON.stringify({ content: 'Nota', internalNote: true }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: el personal marca el ticket como visible para el inquilino', async () => {
+    mockApi({ ticket: () => ticket({ visibleToTenant: false }) });
+    const user = await renderPage();
+    await user.click(screen.getByRole('checkbox', { name: 'Visible para el inquilino' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ visibleToTenant: true }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: si falla el cambio de visibilidad lo avisa', async () => {
+    mockApi({
+      ticket: () => ticket({ visibleToTenant: false }),
+      mutate: () => {
+        throw new Error('red caída');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('checkbox', { name: 'Visible para el inquilino' }));
+    expect(await screen.findByText('No pudimos cambiar la visibilidad del ticket')).toBeInTheDocument();
   });
 
   it('CP-1469: cada comentario del personal indica su visibilidad', async () => {

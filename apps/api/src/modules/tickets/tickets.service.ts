@@ -153,6 +153,7 @@ export class TicketsService {
         status,
         priority: validated.priority,
         slaDeadline,
+        visibleToTenant: validated.visibleToTenant,
       },
       include: {
         property: { select: { id: true, title: true, street: true, number: true, city: true } },
@@ -368,7 +369,7 @@ export class TicketsService {
 
     const ticket = await this.prisma.client.ticket.findUnique({
       where: { id },
-      select: { id: true, status: true, tenantId: true, title: true, propertyId: true, createdByPersonId: true },
+      select: { id: true, status: true, tenantId: true, title: true, propertyId: true, createdByPersonId: true, visibleToTenant: true },
     });
     if (!ticket) {
       throw new NotFoundException({
@@ -431,7 +432,7 @@ export class TicketsService {
     // Notify inquilino on status change (non-blocking)
     this.ticketNotifications
       .notifyInquilinoOnStatusChange(
-        { id, tenantId: ticket.tenantId, title: ticket.title, propertyId: ticket.propertyId, createdByPersonId: ticket.createdByPersonId },
+        { id, tenantId: ticket.tenantId, title: ticket.title, propertyId: ticket.propertyId, createdByPersonId: ticket.createdByPersonId, visibleToTenant: ticket.visibleToTenant },
         currentStatus,
         targetStatus,
       )
@@ -458,7 +459,7 @@ export class TicketsService {
     // Verify ticket exists and fetch notification-relevant fields
     const ticket = await this.prisma.client.ticket.findUnique({
       where: { id: ticketId },
-      select: { id: true, tenantId: true, title: true, assignedToUserId: true, createdByPersonId: true, contractId: true },
+      select: { id: true, tenantId: true, title: true, assignedToUserId: true, createdByPersonId: true, contractId: true, visibleToTenant: true },
     });
     if (!ticket) {
       throw new NotFoundException({
@@ -467,6 +468,9 @@ export class TicketsService {
       });
     }
 
+    // En un ticket interno todo comentario es una nota interna: no hay a quién mostrárselo.
+    const internalNote = validated.internalNote || !ticket.visibleToTenant;
+
     // Create comment
     const comment = await this.prisma.client.ticketComment.create({
       data: {
@@ -474,7 +478,7 @@ export class TicketsService {
         ticketId,
         userId,
         content: validated.content,
-        internalNote: validated.internalNote,
+        internalNote,
       },
       include: {
         user: {
@@ -511,7 +515,7 @@ export class TicketsService {
     if ((ticket.createdByPersonId || ticket.contractId) && !comment.internalNote) {
       void this.ticketNotifications
         .notifyOnComment(
-          { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId, contractId: ticket.contractId },
+          { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId, contractId: ticket.contractId, visibleToTenant: ticket.visibleToTenant },
           { id: comment.id, content: validated.content },
           false, // staff comment, not portal
         )

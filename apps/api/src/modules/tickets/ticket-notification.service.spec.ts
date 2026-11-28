@@ -17,7 +17,7 @@ function build(opts: { person?: any; channel?: MessageChannel | null; staff?: an
   return { service, outbox, notifications, baseClient, client };
 }
 
-const TICKET = { id: 't-9', tenantId: 'ten-1', title: 'Pérdida en el baño', propertyId: 'prop-1', createdByPersonId: 'p-1' };
+const TICKET = { id: 't-9', tenantId: 'ten-1', title: 'Pérdida en el baño', propertyId: 'prop-1', createdByPersonId: 'p-1', visibleToTenant: true };
 
 describe('TicketNotificationService (ADR-0013)', () => {
   it('un ticket nuevo del portal avisa en la bandeja a quienes atienden reclamos', async () => {
@@ -87,11 +87,19 @@ describe('TicketNotificationService (ADR-0013)', () => {
     expect(outbox.enqueue.mock.calls[0][1].idempotencyKey).toBe('TicketComment:c-6:p-2');
   });
 
+  it('CP-1466: un ticket interno no genera avisos al inquilino, ni de estado ni de comentarios', async () => {
+    const { service, outbox } = build({ parties: ['p-1', 'p-2'] });
+    const interno = { ...TICKET, contractId: 'con-1', visibleToTenant: false };
+    await service.notifyInquilinoOnStatusChange(interno, 'Abierto', 'EnProgreso');
+    await service.notifyOnComment(interno, { id: 'c-7', content: 'Hola' }, false);
+    expect(outbox.enqueue).not.toHaveBeenCalled();
+  });
+
   it('un comentario del inquilino avisa al responsable, o a soporte si no hay', async () => {
     const asignado = build();
     await asignado.service.notifyOnComment({ ...TICKET, assignedToUserId: 'u-resp' }, { id: 'c-2', content: 'Gracias' }, true);
     expect(asignado.notifications.createNotification).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'u-resp', type: 'TicketCommentAdded', message: 'Pérdida en el baño: Gracias' }),
+      expect.objectContaining({ userId: 'u-resp', type: 'TicketCommentAdded', entityId: 't-9', message: 'Pérdida en el baño: Gracias' }),
     );
     expect(asignado.outbox.enqueue).not.toHaveBeenCalled();
 

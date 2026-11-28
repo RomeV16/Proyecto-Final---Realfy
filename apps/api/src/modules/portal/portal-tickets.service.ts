@@ -130,15 +130,16 @@ export class PortalTicketsService {
   }
 
   /**
-   * Reclamos que el inquilino puede ver: los que creó o los vinculados a un contrato suyo. Un contrato
-   * ya finalizado o rescindido sigue contando (sigue siendo parte); uno en borrador todavía no.
+   * Reclamos que el inquilino puede ver: los que creó él, o los vinculados a un contrato suyo que el
+   * personal marcó como visibles (los del personal son internos por defecto). Un contrato ya finalizado
+   * o rescindido sigue contando (sigue siendo parte); uno en borrador todavía no.
    */
   private visibleTo(personId: string, contracts: PortalContract[]) {
     const contractIds = contracts.filter((c) => c.status !== 'Borrador').map((c) => c.id);
     return {
       OR: [
         { createdByPersonId: personId },
-        ...(contractIds.length > 0 ? [{ contractId: { in: contractIds } }] : []),
+        ...(contractIds.length > 0 ? [{ contractId: { in: contractIds }, visibleToTenant: true }] : []),
       ],
     };
   }
@@ -227,6 +228,7 @@ export class PortalTicketsService {
         status: 'Abierto',
         priority: TicketPriority.Media,
         slaDeadline,
+        visibleToTenant: true,
       },
       select: PORTAL_TICKET_SELECT,
     });

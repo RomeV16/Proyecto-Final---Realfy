@@ -3796,6 +3796,8 @@
    "priorityPlaceholder": "Select priority",
    "assignedTo": "Assign to",
    "assignedToPlaceholder": "Select user (optional)",
+   "visibleToTenant": "Visible to the tenant",
+   "visibleToTenantHint": "If checked, the tenant sees it in their portal and gets notices. Tickets are internal by default.",
    "submit": "Create ticket",
    "creating": "Creating…",
    "created": "Ticket created",
@@ -3811,6 +3813,12 @@
    "reassignPlaceholder": "Select user",
    "reassignSuccess": "Ticket reassigned",
    "reassignError": "Could not reassign",
+   "visibleToTenant": "Visible to the tenant",
+   "internalShort": "Internal",
+   "internalTicket": "Internal: the tenant does not see it in their portal.",
+   "visibleTicket": "The tenant sees it in their portal and gets status notices and notices of visible comments.",
+   "visibilityToggle": "Visible to the tenant",
+   "visibilityError": "Could not change the ticket's visibility",
    "slaDeadline": "Response deadline",
    "slaOverdue": "overdue by {time}",
    "slaRemaining": "due in {time}",
@@ -3843,7 +3851,8 @@
    "visibleOption": "Visible to the tenant",
    "visibleHint": "The contract's tenants see it in their portal and get a notice.",
    "internalBadge": "Internal note",
-   "visibleBadge": "Visible to the tenant"
+   "visibleBadge": "Visible to the tenant",
+   "visibleDisabled": "The ticket is internal: mark it as visible to the tenant to comment to them."
   },
   "card": {
    "noAssignee": "Unassigned",

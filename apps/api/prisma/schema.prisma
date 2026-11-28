@@ -2687,6 +2687,8 @@ model Ticket {
   status                  TicketStatus     @default(Abierto)
   priority                TicketPriority   @default(Media)
   slaDeadline             DateTime?
+  /// El inquilino ve el ticket en su portal: lo marca el personal; los del portal siempre son visibles.
+  visibleToTenant         Boolean          @default(false)
   /// Costo estimado con el que se decide si hace falta preautorización.
   estimatedAmount         Decimal?         @db.Decimal(15, 2)
   costAmount              Decimal?         @db.Decimal(15, 2)

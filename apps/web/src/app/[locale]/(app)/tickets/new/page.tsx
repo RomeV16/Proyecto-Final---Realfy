@@ -42,6 +42,7 @@ export default function NewTicketPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<string>(TicketPriority.Media);
+  const [visibleToTenant, setVisibleToTenant] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -89,6 +90,7 @@ export default function NewTicketPage() {
         propertyId,
         title: title.trim(),
         priority,
+        visibleToTenant,
       };
       if (categoryId) payload.categoryId = categoryId;
       if (description.trim()) payload.description = description.trim();
@@ -225,6 +227,20 @@ export default function NewTicketPage() {
               className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] hover:border-[var(--color-slate-400)] focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-[color-mix(in_srgb,var(--color-brand-500)_15%,transparent)] transition-[border-color,box-shadow] duration-300 resize-y"
             />
           </div>
+
+          {/* Visibility */}
+          <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              checked={visibleToTenant}
+              onChange={(e) => setVisibleToTenant(e.target.checked)}
+              className="mt-1"
+            />
+            <span>
+              {t('form.visibleToTenant')}
+              <span className="block micro text-[var(--color-muted)]">{t('form.visibleToTenantHint')}</span>
+            </span>
+          </label>
 
           {/* Actions */}
           <div className="flex items-center gap-3 pt-2">

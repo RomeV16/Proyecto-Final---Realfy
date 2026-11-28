@@ -31,6 +31,8 @@ interface TicketRef {
   assignedToUserId?: string | null;
   createdByPersonId?: string | null;
   contractId?: string | null;
+  /** El inquilino ve el ticket: si no, ningún aviso le sale. */
+  visibleToTenant?: boolean;
 }
 
 /**
@@ -77,7 +79,7 @@ export class TicketNotificationService {
     oldStatus: string,
     newStatus: string,
   ): Promise<void> {
-    if (!ticket.createdByPersonId) return;
+    if (!ticket.createdByPersonId || !ticket.visibleToTenant) return;
     await this.messageInquilino(ticket.createdByPersonId, ticket, 'ticket_status', {
       vars: { ticket: ticket.title, status: STATUS_LABEL[newStatus] ?? newStatus },
       relatedType: 'Ticket',
@@ -98,6 +100,7 @@ export class TicketNotificationService {
     isPortalComment: boolean,
   ): Promise<void> {
     if (!isPortalComment) {
+      if (!ticket.visibleToTenant) return;
       for (const personId of await this.inquilinoIds(ticket)) {
         await this.messageInquilino(personId, ticket, 'ticket_comment', {
           vars: { ticket: ticket.title, comment: excerpt(comment.content) },
@@ -123,7 +126,7 @@ export class TicketNotificationService {
         title: 'El inquilino comentó un ticket',
         message: `${ticket.title}: ${excerpt(comment.content)}`,
         entityType: 'Ticket',
-        entityId: comment.id,
+        entityId: ticket.id,
       });
     }
   }

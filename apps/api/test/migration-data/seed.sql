@@ -140,6 +140,13 @@ INSERT INTO "tickets" ("id", "tenantId", "propertyId", "title", "status", "prior
   ('tkt-6', 'tenant-a', 'prop-1', 'Timbre',                'Abierto',  'Baja',  NULL,            NULL,          now()),
   ('tkt-7', 'tenant-a', 'prop-1', 'Persiana',              'Abierto',  'Baja',  '',              NULL,          now());
 
+-- Quién abrió el reclamo: uno desde el portal (persona, sin usuario) y uno el personal (usuario). La
+-- migración que agrega la visibilidad deja visible el primero e interno el segundo; los anteriores,
+-- que no tienen creador, quedan internos.
+INSERT INTO "tickets" ("id", "tenantId", "propertyId", "title", "status", "priority", "createdByPersonId", "createdByUserId", "updatedAt") VALUES
+  ('tkt-8', 'tenant-a', 'prop-1', 'Reclamo abierto desde el portal', 'Abierto', 'Media', 'p01', NULL,     now()),
+  ('tkt-9', 'tenant-a', 'prop-1', 'Reclamo cargado por el personal', 'Abierto', 'Media', NULL,  'user-a', now());
+
 -- Comentarios de un reclamo: uno del personal (userId), uno del inquilino (personId) y uno
 -- huérfano (ni usuario ni persona: p. ej. la persona se borró). La migración que agrega la
 -- marca de nota interna deja interno lo del personal y lo huérfano, y visible lo del inquilino.

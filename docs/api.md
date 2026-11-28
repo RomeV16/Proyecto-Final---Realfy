@@ -723,8 +723,8 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 |---|---|---|---|
 | GET | `/tickets` | Listado paginado y filtrable. | Autenticado |
 | GET | `/tickets/:id` | Detalle. | Autenticado |
-| POST | `/tickets` | Abre un ticket. | Admin, Gerente, Soporte |
-| PATCH | `/tickets/:id` | Edita el ticket y su responsable. | Admin, Gerente, Soporte |
+| POST | `/tickets` | Abre un ticket. `visibleToTenant` (por defecto `false`) decide si el inquilino lo ve en su portal; el ticket del personal es interno salvo que se marque. | Admin, Gerente, Soporte |
+| PATCH | `/tickets/:id` | Edita el ticket, su responsable y su visibilidad (`visibleToTenant`). | Admin, Gerente, Soporte |
 | POST | `/tickets/:id/transition` | Cambia el estado según la máquina de estados; un ticket con pagos al proveedor no se cancela (409 `TICKET_HAS_PAYMENTS`). | Admin, Gerente, Soporte |
 | POST | `/tickets/:id/assign-provider` | Asigna un proveedor. | Admin, Gerente, Soporte |
 | PATCH | `/tickets/:id/cost` | Carga el costo del trabajo; `costPayer` es `Inquilino`, `Locador`, `Inmobiliaria` o null (otro texto da 400). | Admin, Gerente, Soporte |
@@ -740,7 +740,7 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | POST | `/tickets/:id/provider-payments` | Paga al proveedor desde una cuenta de la inmobiliaria (`accountId`, `amount`, `date`, `note`): un movimiento `Out` `PagoProveedor` con el proveedor como contraparte. Desde `PresupuestoAprobado` en adelante y mientras no esté imputado; no supera lo aprobado (409 `PAYMENT_EXCEEDS_APPROVED`); la cuenta es de la moneda del trabajo (400 `CURRENCY_MISMATCH`) y no de custodia (400 `CUSTODY_ACCOUNT_RESERVED`). | Admin, Gerente, Liquidaciones |
 | POST | `/tickets/:id/impute` | Imputa lo pagado a quien lo soporta, **una sola vez**: `chargedTo` (por defecto el `costPayer` del ticket; 400 `PAYER_REQUIRED`), `targetPeriod` y `managementFee` (`mode` `None`, `Percent` con `pct` o `Fixed` con `amount`). Crea el cargo `Reparacion` (origen `Ticket`, beneficiario la inmobiliaria): al inquilino queda para su próxima liquidación, al locador para su estado y a la inmobiliaria nace `Imputado` (el pago ya es su gasto en la caja). Con honorario, otro cargo `HonorarioGestion` (no se admite si paga la inmobiliaria, 400 `FEE_NOT_APPLICABLE`). El porcentaje, si no se indica, es el del contrato (`ContractCommission.repairMgmtFeePct`) y, sin él, el de la inmobiliaria (`repairs.managementFeePct`, de fábrica 0); sin IVA. Si paga el locador y el contrato pacta el porcentaje, lo asienta el estado del locador al descontar la reparación: no se crea otro cargo (`feeCharge` null, `feeAppliedByStatement` con el porcentaje) y pedir un honorario propio da 400 `FEE_SET_BY_CONTRACT`. Devuelve `{ ticket, charge, feeCharge, total, currency }`. 409 `TICKET_ALREADY_IMPUTED`, `TICKET_NOT_IMPUTABLE`, `NO_PROVIDER_PAYMENTS`; 400 `CONTRACT_REQUIRED` si paga el inquilino y el ticket no tiene contrato. | Admin, Gerente, Liquidaciones |
 | GET | `/tickets/:id/comments` | Comentarios y adjuntos. | Autenticado |
-| POST | `/tickets/:id/comments` | Comenta, con archivo adjunto opcional. `internalNote` (por defecto `true`) decide si es una nota interna o si el inquilino la ve en su portal; solo un comentario visible le genera un aviso. | Admin, Gerente, Soporte |
+| POST | `/tickets/:id/comments` | Comenta, con archivo adjunto opcional. `internalNote` (por defecto `true`) decide si es una nota interna o si el inquilino la ve en su portal; solo un comentario visible en un ticket visible le genera un aviso; en un ticket interno todo comentario queda como nota interna. Los avisos de cambio de estado tampoco salen si el ticket es interno. | Admin, Gerente, Soporte |
 | GET | `/ticket-categories` | Categorías de ticket. | Autenticado |
 | POST | `/ticket-categories` | Crea una categoría. | Admin, Gerente |
 | PATCH | `/ticket-categories/:id` | Edita una categoría. | Admin, Gerente |
@@ -986,10 +986,10 @@ delimitado por la persona a la que pertenece el token.
 | GET | `/portal/liquidaciones` | Sus liquidaciones. | Sesión del portal |
 | GET | `/portal/liquidaciones/:id/pdf` | Comprobante en PDF. | Sesión del portal |
 | GET | `/portal/categories` | Categorías disponibles para abrir un reclamo. | Sesión del portal |
-| GET | `/portal/tickets` | Sus reclamos: los que abrió la persona o los vinculados a un contrato del que es parte. | Sesión del portal |
+| GET | `/portal/tickets` | Sus reclamos: los que abrió la persona y los vinculados a un contrato del que es parte que el personal marcó con `visibleToTenant`. | Sesión del portal |
 | POST | `/portal/tickets` | Abre un reclamo, con adjunto opcional; guarda el contrato vigente del inquilino y calcula el plazo de atención como el alta del backoffice. | Sesión del portal |
-| GET | `/portal/tickets/:id` | Detalle de un reclamo, sin las notas internas. Uno ajeno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente. | Sesión del portal |
-| POST | `/portal/tickets/:id/comments` | Comenta un reclamo, con adjunto opcional; el comentario es siempre visible. 404 si el reclamo es ajeno. | Sesión del portal |
+| GET | `/portal/tickets/:id` | Detalle de un reclamo, sin las notas internas. Uno ajeno o interno responde 404 `TICKET_NOT_FOUND`, igual que uno inexistente. Las respuestas del portal usan una lista blanca de campos: sin notas del proveedor, montos ni datos de contacto del personal. | Sesión del portal |
+| POST | `/portal/tickets/:id/comments` | Comenta un reclamo, con adjunto opcional; el comentario es siempre visible. 404 si el reclamo es ajeno o interno. | Sesión del portal |
 
 El token de refresco del portal rota en cada uso, y reutilizar uno ya revocado
 revoca todos los de esa persona: es la detección de robo de token.

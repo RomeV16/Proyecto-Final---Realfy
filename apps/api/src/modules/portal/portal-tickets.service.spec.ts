@@ -70,7 +70,7 @@ describe('PortalTicketsService', () => {
       );
     });
 
-    it('CP-1468: filtra por la persona y sus contratos, nunca por la propiedad', async () => {
+    it('CP-1468: filtra por la persona y por los reclamos visibles de sus contratos, nunca por la propiedad', async () => {
       tenantContext.getPersonId.mockReturnValue('person-1');
       prisma.client.contractPerson.findMany.mockResolvedValue([contract(), contract({ id: 'c0', isActive: false })]);
       prisma.client.ticket.findMany.mockResolvedValue([{ id: 't1' }]);
@@ -81,7 +81,7 @@ describe('PortalTicketsService', () => {
       expect(result.meta.total).toBe(1);
       const where = prisma.client.ticket.findMany.mock.calls[0][0].where;
       expect(where).toEqual({
-        OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['c1', 'c0'] } }],
+        OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['c1', 'c0'] }, visibleToTenant: true }],
       });
       expect(JSON.stringify(where)).not.toContain('propertyId');
     });
@@ -125,7 +125,7 @@ describe('PortalTicketsService', () => {
       await expect(service.getTicketDetail('t9')).rejects.toBeInstanceOf(NotFoundException);
       expect(prisma.client.ticket.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 't9', OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['c1'] } }] },
+          where: { id: 't9', OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['c1'] }, visibleToTenant: true }] },
         }),
       );
     });
@@ -151,7 +151,7 @@ describe('PortalTicketsService', () => {
       await expect(service.getTicketDetail('t9')).rejects.toBeInstanceOf(NotFoundException);
       expect(prisma.client.ticket.findFirst.mock.calls[0][0].where).toEqual({
         id: 't9',
-        OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['rescindido'] } }],
+        OR: [{ createdByPersonId: 'person-1' }, { contractId: { in: ['rescindido'] }, visibleToTenant: true }],
       });
     });
 
@@ -191,6 +191,7 @@ describe('PortalTicketsService', () => {
             contractId: 'vigente',
             slaDeadline: new Date('2026-11-30T12:00:00Z'),
             createdByPersonId: 'person-1',
+            visibleToTenant: true,
           }),
         }),
       );
