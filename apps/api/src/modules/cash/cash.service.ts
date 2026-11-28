@@ -164,7 +164,8 @@ export class CashService {
 
   async listMovements(query: unknown) {
     const filters = parseOrThrow(CashMovementFilterSchema, query, 'Invalid filter parameters');
-    const where: Record<string, unknown> = {};
+    // Un saldo inicial puesto en cero conserva su fila (con importe 0) pero no es un renglón del libro.
+    const where: Record<string, unknown> = { NOT: { category: CashCategory.SaldoInicial, amount: 0 } };
     if (filters.accountId) where.accountId = filters.accountId;
     if (filters.category) where.category = filters.category;
     if (filters.contractId) where.contractId = filters.contractId;
@@ -291,11 +292,8 @@ export class CashService {
       let movement = current ?? null;
       if (!noop) {
         const metadata = { operation: 'account-opening-balance', reason: input.reason, currency: account.currency };
-        if (current && amount.isZero()) {
-          await tx.cashMovement.delete({ where: { id: current.id } });
-          await this.audit.record(tx, { action: 'DELETE', entity: 'CashMovement', entityId: current.id, before: auditJson(current), metadata });
-          movement = null;
-        } else if (current) {
+        if (current) {
+          // Un movimiento de caja nunca se elimina: en cero la fila queda con importe 0 y la auditoría guarda el cambio.
           movement = await tx.cashMovement.update({
             where: { id: current.id },
             data: { direction, amount: amount.toFixed(2), date },

@@ -126,6 +126,7 @@ describe('CashService — movimientos', () => {
     });
     expect(res).toMatchObject({ total: 0, page: 1, limit: 20 });
     expect(db.cashMovement.findMany.mock.calls[0][0].where).toEqual({
+      NOT: { category: 'SaldoInicial', amount: 0 },
       accountId: ACC,
       category: 'Gasto',
       contractId: ACC2,

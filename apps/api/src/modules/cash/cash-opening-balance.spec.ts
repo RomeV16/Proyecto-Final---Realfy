@@ -83,15 +83,22 @@ describe('CashService.setOpeningBalance', () => {
     });
   });
 
-  it('cero sin asiento no deja nada; cero con asiento lo quita', async () => {
+  it('CP-1625 — cero sin asiento no deja nada; cero con asiento conserva la fila con importe 0 y la audita', async () => {
     const none = build(caja);
     expect((await none.service.setOpeningBalance(ACC, { amount: '0', reason: 'Sin saldo' })).changed).toBe(false);
     expect(none.db.cashMovement.create).not.toHaveBeenCalled();
     const some = build(caja, row());
     const res = await some.service.setOpeningBalance(ACC, { amount: '0', reason: 'Se anula la apertura' });
-    expect(some.db.cashMovement.delete).toHaveBeenCalled();
-    expect(some.audit.record.mock.calls[0][1]).toMatchObject({ action: 'DELETE' });
-    expect(res).toMatchObject({ movement: null, changed: true });
+    expect(some.db.cashMovement.delete).not.toHaveBeenCalled();
+    expect(some.db.cashMovement.update.mock.calls[0][0]).toMatchObject({ where: { id: 'op1' }, data: { amount: '0.00', direction: 'In' } });
+    expect(some.audit.record.mock.calls[0][1]).toMatchObject({
+      action: 'UPDATE',
+      entityId: 'op1',
+      before: { amount: '500.00' },
+      after: { amount: '0.00' },
+      metadata: { reason: 'Se anula la apertura' },
+    });
+    expect(res).toMatchObject({ movement: { id: 'op1', amount: '0.00' }, changed: true });
   });
 
   it('rechaza una cuenta inactiva, un cuerpo inválido y campos de más', async () => {
