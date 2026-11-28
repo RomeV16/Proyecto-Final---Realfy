@@ -254,6 +254,11 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     kind: 'internal',
     reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
   },
+  ArcaCertificateAccessLog: {
+    kind: 'internal',
+    reason:
+      'El registro de accesos de un certificado sale con él, en la misma transacción, desde que la clave dejó de borrar en cascada (certificate.service). Cuando el certificado pase a eliminación lógica (PR 5), este borrado sobra.',
+  },
   CashMovement: {
     kind: 'scheduled-removal',
     reason:
