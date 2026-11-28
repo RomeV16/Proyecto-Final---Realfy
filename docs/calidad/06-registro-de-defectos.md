@@ -110,6 +110,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-222 | Poner en cero el saldo inicial de una cuenta borra el movimiento de caja | Media | — | CP-1625 | — | Corregido (28 nov) |
 | DEF-223 | La unión de personas borra las filas repetidas sin guardar su contenido | Media | — | CP-1624 | — | Corregido (28 nov) |
 | DEF-224 | El importador de contratos reemplaza partes y locadores sin dejar rastro del lote | Media | — | CP-1623 | — | Corregido (28 nov) |
+| DEF-210 | La interfaz en inglés muestra textos sin traducir o con una traducción literal que no se entiende | Alta | — | CP-1550 a CP-1552 | — | Corregido (28 nov) |
+| DEF-211 | Un mismo concepto se llama distinto según la pantalla y el idioma (lead, interesado y consulta; propietario, titular y locador; pipeline y embudo; mail, email y correo) | Alta | — | CP-1553 | — | Corregido (28 nov) |
+| DEF-212 | Textos escritos en el código quedan en español en la interfaz en inglés (facturación, migas de navegación, proveedores, acceso, pantalla de error, metadatos del sitio) | Media | — | CP-1555 a CP-1558, CP-1560, CP-1561 | — | Corregido (28 nov) |
+| DEF-213 | Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas | Media | — | CP-1554 | — | Corregido (28 nov) |
+| DEF-214 | Los importes de la confirmación del egreso salen con formato argentino aunque la interfaz esté en inglés | Baja | — | CP-1559 | — | Corregido (28 nov) |
 
 ---
 
@@ -1494,3 +1499,69 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `syncParties` y `syncLessors` registran el reemplazo en la transacción de la fila, con `batchId` en la auditoría; un ensayo (`dryRun`) se deshace con sus filas de auditoría.
 - **Prueba de regresión:** CP-1623 en `import-batches.e2e-spec.ts`.
 - **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección.
+
+## DEF-210 — La interfaz en inglés muestra textos sin traducir o con una traducción literal que no se entiende
+
+- **Requisito afectado:** la interfaz completa en español y en inglés (pedido de la revisión del profesor).
+- **Origen:** revisión de la interfaz por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1550.
+- **Severidad:** alta. La entrega exige la interfaz completa en cada idioma.
+- **Pasos para reproducir:** cambiar el idioma a inglés y recorrer pantallas, filtros, estados y mensajes de error.
+- **Resultado esperado:** todo texto traducido, con las siglas y los nombres propios sin tocar.
+- **Resultado obtenido:** 1.980 textos de `en.json` sin traducir, a medio traducir o con un término distinto del de otras pantallas, y 300 de `es.json` con mayúsculas de título, tratamiento de usted o anglicismos.
+- **Causa raíz:** las claves se cargaron pantalla por pantalla sin un glosario y sin una prueba que compare el texto de los dos idiomas.
+- **Corrección:** se revisaron los 7.002 textos de cada idioma contra un glosario único (`docs/glosario.md`) y se corrigieron los 1.980 del inglés y los 300 del español.
+- **Prueba de regresión:** CP-1550 a CP-1552 en `apps/web/test/i18n-glosario.spec.ts`; quedan 147 textos iguales en los dos idiomas, todos legítimos (siglas, formatos, «Total») y listados con su motivo.
+- **Evidencia rojo/verde:** las pruebas de `i18n-glosario.spec.ts` fallan contra `4dfed8a0` (8 de 9 casos en rojo); corrección en `29140c3b` y pruebas en `21be3414`.
+
+## DEF-211 — Un mismo concepto se llama distinto según la pantalla y el idioma
+
+- **Requisito afectado:** la interfaz completa en español y en inglés.
+- **Origen:** revisión de la interfaz por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1553.
+- **Severidad:** alta. El usuario no sabe si «Lead», «Interesado» y «Consulta» son la misma cosa.
+- **Pasos para reproducir:** comparar los rótulos de una misma entidad en el menú, el listado, el detalle y los reportes.
+- **Resultado esperado:** un solo término por concepto y por idioma.
+- **Resultado obtenido:** convivían, por ejemplo, «Lead» e «Interesado», «Pipeline» y «Embudo», «Propietario», «Titular» y «Locador», «Mail», «Email» y «Correo», y «Personal», «Empleado» y «Equipo»; en inglés, «owner», «landlord» y «lessor» para la misma parte.
+- **Causa raíz:** sin glosario, cada pantalla eligió su propio término.
+- **Corrección:** `docs/glosario.md` fija el término de cada concepto, y los textos del español y del inglés, los documentos y las pruebas de pantalla se alinearon con él.
+- **Prueba de regresión:** CP-1553 en `apps/web/test/i18n-glosario.spec.ts` (lista corta de variantes descartadas por idioma; excluye el vocabulario legal de plantillas y carta documento).
+- **Evidencia rojo/verde:** igual que DEF-210; las 70 pruebas de pantalla que citaban los rótulos viejos se actualizaron en `32753838`.
+
+## DEF-212 — Textos escritos en el código quedan en español en la interfaz en inglés
+
+- **Requisito afectado:** la interfaz completa en español y en inglés.
+- **Origen:** barrido del código de la web durante la revisión.
+- **Caso que lo detecta:** CP-1555 a CP-1558, CP-1560 y CP-1561.
+- **Severidad:** media.
+- **Pasos para reproducir:** en inglés, abrir la configuración fiscal, emitir una factura, entrar a Proveedores, ver las migas de navegación, el acceso o la pantalla de error.
+- **Resultado esperado:** todo en inglés.
+- **Resultado obtenido:** estados de la delegación, nombres de comprobantes, condiciones frente al IVA, textos de Proveedores, migas, pie del acceso, pantalla de error y descripción del sitio, en español.
+- **Causa raíz:** textos y mapas de rótulos escritos en el código, en vez de salir de los mensajes, con un segundo mapa de migas que repetía los rótulos del menú.
+- **Corrección:** los textos pasan a los mensajes de los dos idiomas; las migas leen los rótulos del menú; los metadatos del acceso y del sitio se generan por idioma.
+- **Prueba de regresión:** CP-1555 a CP-1558, CP-1560 y CP-1561 en los archivos de pruebas de cada componente.
+- **Evidencia rojo/verde:** corrección en `17d0b580` y pruebas en `21be3414`.
+
+## DEF-213 — Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas
+
+- **Requisito afectado:** la interfaz completa en español y en inglés.
+- **Origen:** comparación de los enums de `@realfy/shared` con los mensajes.
+- **Caso que lo detecta:** CP-1554.
+- **Severidad:** media. Sin rótulo, la pantalla muestra el valor interno del enum.
+- **Resultado esperado:** cada opción tiene su texto.
+- **Resultado obtenido:** faltaban `TasaActivaBNA`, las prórrogas y renovaciones como convenio y seis tipos de notificación.
+- **Corrección:** se agregaron los rótulos en español y en inglés.
+- **Prueba de regresión:** CP-1554 recorre los tres enums contra los dos catálogos.
+- **Evidencia rojo/verde:** igual que DEF-210; corrección en `17d0b580`.
+
+## DEF-214 — Los importes de la confirmación del egreso salen con formato argentino aunque la interfaz esté en inglés
+
+- **Requisito afectado:** la interfaz completa en español y en inglés.
+- **Origen:** barrido del código de la web durante la revisión.
+- **Caso que lo detecta:** CP-1559.
+- **Severidad:** baja.
+- **Resultado esperado:** punto decimal y coma de miles en inglés.
+- **Resultado obtenido:** el formato `es-AR` fijo en el código daba «98.749,50».
+- **Corrección:** el asistente usa `formatNumber` con el idioma activo.
+- **Prueba de regresión:** CP-1559 en `move-out-wizard.idioma.test.tsx`.
+- **Evidencia rojo/verde:** corrección en `17d0b580` y prueba en `21be3414`.
