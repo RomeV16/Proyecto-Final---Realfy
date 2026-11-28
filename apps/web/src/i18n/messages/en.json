@@ -6820,7 +6820,7 @@
    "title": "Lessors",
    "subtitle": "Each lessor's account balance, per currency. Pick one to see its movements.",
    "listLabel": "Balances by lessor",
-   "search": "Search owner",
+   "search": "Search lessor",
    "searchPlaceholder": "Search by first or last name",
    "totalDue": "Total still to be paid:",
    "nothingDue": "No payments pending to lessors.",
@@ -6844,7 +6844,7 @@
    "empty": {
     "title": "No movements yet",
     "subtitle": "The account is built from payments, payouts to lessors and opening balances.",
-    "filtered": "No owners match the search."
+    "filtered": "No lessors match the search."
    }
   },
   "ledger": {

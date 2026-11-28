@@ -249,13 +249,13 @@ describe('Locadores: saldos', () => {
     const user = userEvent.setup();
     renderEs(<OwnerBalances />);
     await screen.findAllByText('Ana Locadora');
-    await user.type(screen.getByLabelText('Buscar propietario'), 'beto');
+    await user.type(screen.getByLabelText('Buscar locador'), 'beto');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/owners/balances?page=1&limit=20&search=beto'));
     expect(window.location.search).toBe('?search=beto');
     await waitFor(() => expect(screen.queryAllByText('Ana Locadora')).toHaveLength(0));
-    await user.clear(screen.getByLabelText('Buscar propietario'));
-    await user.type(screen.getByLabelText('Buscar propietario'), 'zzz');
-    expect(await screen.findByText('No hay propietarios que coincidan con la búsqueda.')).toBeInTheDocument();
+    await user.clear(screen.getByLabelText('Buscar locador'));
+    await user.type(screen.getByLabelText('Buscar locador'), 'zzz');
+    expect(await screen.findByText('No hay locadores que coincidan con la búsqueda.')).toBeInTheDocument();
   });
 
   it('CP-1502 — en pantalla ancha, Ctrl o clic central sobre un locador no se interceptan', async () => {

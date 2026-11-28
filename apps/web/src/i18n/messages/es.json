@@ -6820,7 +6820,7 @@
    "title": "Locadores",
    "subtitle": "El saldo de la cuenta corriente de cada locador, por moneda. Elegí uno para ver sus movimientos.",
    "listLabel": "Saldos por locador",
-   "search": "Buscar propietario",
+   "search": "Buscar locador",
    "searchPlaceholder": "Buscar por nombre o apellido",
    "totalDue": "Falta pagar en total:",
    "nothingDue": "No hay pagos pendientes a locadores.",
@@ -6844,7 +6844,7 @@
    "empty": {
     "title": "Todavía no hay movimientos",
     "subtitle": "La cuenta corriente se arma con los cobros, los pagos a locadores y los saldos iniciales.",
-    "filtered": "No hay propietarios que coincidan con la búsqueda."
+    "filtered": "No hay locadores que coincidan con la búsqueda."
    }
   },
   "ledger": {
