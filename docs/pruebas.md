@@ -177,7 +177,7 @@ pnpm --filter @realfy/web test:coverage   # con cobertura (lcov y resumen JSON e
   vacío. Si falla, el mensaje lista las claves que faltan en cada idioma.
 - `apps/web/test/i18n-glosario.spec.ts` es **CP-1550 a CP-1554**: exige que ningún
   texto de `en.json` repita el de `es.json` fuera de una lista explícita de los
-  que se escriben igual en los dos idiomas (siglas, formatos, «Total»), que
+  que se escriben igual en los dos idiomas, por valor (siglas, nombres propios, «Total»), que
   ambos idiomas usen las mismas variables, que ningún texto use una variante que
   el glosario descarta (`docs/glosario.md`) y que cada opción de `IndexType`,
   `ContractAgreementKind` y `NotificationType` tenga su rótulo.

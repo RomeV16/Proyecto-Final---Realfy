@@ -1369,19 +1369,20 @@ Banda CP-1610 a CP-1629 (usados CP-1610 a CP-1629). Origen: requisito de que nad
 
 ## Traducciones completas y terminología única (revisión del profesor)
 
-Banda CP-1550 a CP-1569 (usados CP-1550 a CP-1561). Origen: la revisión de la interfaz en español y en inglés; DEF-210 a DEF-214. El resultado esperado se fijó antes de ejecutar la prueba.
+Banda CP-1550 a CP-1569 (usados CP-1550 a CP-1562). Origen: la revisión de la interfaz en español y en inglés; DEF-210 a DEF-214. El resultado esperado se fijó antes de ejecutar la prueba.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
-| CP-1550 | Textos de `en.json` sin traducir | ninguna clave tiene el mismo texto en español y en inglés, salvo las de la lista de las que se escriben igual (siglas, formatos, «Total») | `test/i18n-glosario.spec.ts::CP-1550` | verde (28 nov) |
-| CP-1551 | La lista de las que se escriben igual | no guarda claves que ya se tradujeron o dejaron de existir | `test/i18n-glosario.spec.ts::CP-1551` | verde (28 nov) |
+| CP-1550 | Textos de `en.json` sin traducir | ningún texto es igual en español y en inglés, salvo los de la lista de valores permitidos (siglas, nombres propios, «Total») o los que no tienen letras | `test/i18n-glosario.spec.ts::CP-1550` | verde (28 nov) |
+| CP-1551 | Lista de valores permitidos | no esconde ninguna variante que el glosario descarta | `test/i18n-glosario.spec.ts::CP-1551` | verde (28 nov) |
 | CP-1552 | Variables de los mensajes | cada mensaje tiene en los dos idiomas las mismas variables, también dentro de las ramas de un plural | `test/i18n-glosario.spec.ts::CP-1552` | verde (28 nov) |
 | CP-1553 | Variantes que el glosario descarta | ningún texto usa lead, pipeline, mail, propietario, personal ni empleado en español, ni landlord, prospect, rendition ni customer en inglés (el vocabulario legal de plantillas y carta documento queda afuera), ni trata de usted | `test/i18n-glosario.spec.ts::CP-1553` | verde (28 nov) |
 | CP-1554 | Rótulos de los enums | cada tipo de índice, de convenio y de notificación tiene su texto en español y en inglés | `test/i18n-glosario.spec.ts::CP-1554` | verde (28 nov) |
 | CP-1555 | Migas de navegación | cada segmento de la ruta usa el rótulo del menú, en español y en inglés, y el título de la pestaña sigue el idioma | `components/layout/segment-labels.test.ts::CP-1555`, `components/layout/header.screen.test.tsx::CP-1555` | verde (28 nov) |
-| CP-1556 | Pantalla de error | el título, la ayuda y el botón de reintentar salen en el idioma activo y el botón recupera la pantalla | `components/error-boundary.test.tsx::CP-1556` | verde (28 nov) |
-| CP-1557 | Factura nueva sin catálogos de ARCA | las condiciones frente al IVA, los tipos de documento y de comprobante, los conceptos y las alícuotas se ofrecen en el idioma activo | `components/invoices/new-invoice/steps-idioma.screen.test.tsx::CP-1557` | verde (28 nov) |
+| CP-1556 | Pantalla de error | el título, la ayuda y el botón de reintentar salen en el idioma activo; sin proveedor de mensajes sale una pantalla fija en los dos idiomas; en los dos casos el botón recupera la pantalla | `components/error-boundary.test.tsx::CP-1556` | verde (28 nov) |
+| CP-1557 | Factura nueva y catálogos de ARCA | cada código de condición frente al IVA (RG 5616) muestra su rótulo: la descripción de ARCA en español y la traducción por código en inglés; un código desconocido conserva el texto de ARCA; ídem tipos de comprobante y alícuotas | `components/invoices/new-invoice/steps-idioma.screen.test.tsx::CP-1557` | verde (28 nov) |
 | CP-1558 | Enlace de una tarjeta | sin rótulo propio se nombra «Ver detalle» o «View details» según el idioma | `components/ui/entity-card.test.tsx::CP-1558` | verde (28 nov) |
 | CP-1559 | Importes de la liquidación de egreso | en inglés la confirmación usa punto decimal y coma de miles | `components/deposits/move-out-wizard.idioma.test.tsx::CP-1559` | verde (28 nov) |
 | CP-1560 | Marco del acceso | el título de la pestaña, el pie y las frases del costado salen en cada idioma | `app/[locale]/auth/layout.test.tsx::CP-1560` | verde (28 nov) |
 | CP-1561 | Descripción del sitio | los metadatos llevan la descripción en el idioma de la página y un idioma desconocido no genera metadatos | `app/[locale]/layout.test.tsx::CP-1561` | verde (28 nov) |
+| CP-1562 | Error del layout raíz | la pantalla de último recurso muestra el texto fijo en español y en inglés y reintenta | `app/global-error.test.tsx::CP-1562` | verde (28 nov) |

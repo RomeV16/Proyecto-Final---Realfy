@@ -112,7 +112,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-224 | El importador de contratos reemplaza partes y locadores sin dejar rastro del lote | Media | — | CP-1623 | — | Corregido (28 nov) |
 | DEF-210 | La interfaz en inglés muestra textos sin traducir o con una traducción literal que no se entiende | Alta | — | CP-1550 a CP-1552 | — | Corregido (28 nov) |
 | DEF-211 | Un mismo concepto se llama distinto según la pantalla y el idioma (lead, interesado y consulta; propietario, titular y locador; pipeline y embudo; mail, email y correo) | Alta | — | CP-1553 | — | Corregido (28 nov) |
-| DEF-212 | Textos escritos en el código quedan en español en la interfaz en inglés (facturación, migas de navegación, proveedores, acceso, pantalla de error, metadatos del sitio) | Media | — | CP-1555 a CP-1558, CP-1560, CP-1561 | — | Corregido (28 nov) |
+| DEF-212 | Textos escritos en el código quedan en español en la interfaz en inglés (facturación, migas de navegación, proveedores, acceso, pantalla de error, metadatos del sitio) | Media | — | CP-1555 a CP-1558, CP-1560 a CP-1562 | — | Corregido (28 nov) |
 | DEF-213 | Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas | Media | — | CP-1554 | — | Corregido (28 nov) |
 | DEF-214 | Los importes de la confirmación del egreso salen con formato argentino aunque la interfaz esté en inglés | Baja | — | CP-1559 | — | Corregido (28 nov) |
 
@@ -1532,15 +1532,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** la interfaz completa en español y en inglés.
 - **Origen:** barrido del código de la web durante la revisión.
-- **Caso que lo detecta:** CP-1555 a CP-1558, CP-1560 y CP-1561.
+- **Caso que lo detecta:** CP-1555 a CP-1558 y CP-1560 a CP-1562.
 - **Severidad:** media.
 - **Pasos para reproducir:** en inglés, abrir la configuración fiscal, emitir una factura, entrar a Proveedores, ver las migas de navegación, el acceso o la pantalla de error.
 - **Resultado esperado:** todo en inglés.
 - **Resultado obtenido:** estados de la delegación, nombres de comprobantes, condiciones frente al IVA, textos de Proveedores, migas, pie del acceso, pantalla de error y descripción del sitio, en español.
 - **Causa raíz:** textos y mapas de rótulos escritos en el código, en vez de salir de los mensajes, con un segundo mapa de migas que repetía los rótulos del menú.
 - **Corrección:** los textos pasan a los mensajes de los dos idiomas; las migas leen los rótulos del menú; los metadatos del acceso y del sitio se generan por idioma.
-- **Prueba de regresión:** CP-1555 a CP-1558, CP-1560 y CP-1561 en los archivos de pruebas de cada componente.
-- **Evidencia rojo/verde:** CP-1555 a CP-1558, CP-1560 y CP-1561 son casos nuevos que ejercitan los textos que antes estaban en el código; verde el 28 nov.
+- **Prueba de regresión:** CP-1555 a CP-1558 y CP-1560 a CP-1562 en los archivos de pruebas de cada componente.
+- **Evidencia rojo/verde:** CP-1555 a CP-1558 y CP-1560 a CP-1562 son casos nuevos que ejercitan los textos que antes estaban en el código; verde el 28 nov.
 
 ## DEF-213 — Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas
 
