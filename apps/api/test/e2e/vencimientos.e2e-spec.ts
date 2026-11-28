@@ -247,11 +247,12 @@ describe('Vencimientos (e2e)', () => {
 
     it('CP-811: pasar a devolución cambia el checklist y conserva lo hecho', async () => {
       const { token, followUp } = await opened('knd');
-      await http()
+      const marked = await http()
         .patch(`/api/follow-ups/${followUp.id}/tasks/${followUp.tasks[0].id}`)
         .set(auth(token))
         .send({ done: true })
         .expect(200);
+      const original = marked.body.tasks[0];
       const res = await http()
         .patch(`/api/follow-ups/${followUp.id}`)
         .set(auth(token))
@@ -260,6 +261,17 @@ describe('Vencimientos (e2e)', () => {
       expect(res.body.kind).toBe('Devolucion');
       expect(res.body.tasks.map((t: any) => t.code)).toEqual(['VISITA', 'FECHA_ENTREGA', 'PUBLICAR', 'LIBRE_DEUDA', 'PINTURA', 'LLAVES', 'DEPOSITO']);
       expect(res.body.tasks.filter((t: any) => t.done).map((t: any) => t.code)).toEqual(['VISITA']);
+
+      // CP-1629 — la tarea que se conserva guarda cuándo y quién la hizo, y la auditoría trae las tareas de antes y de después completas.
+      const visita = res.body.tasks.find((t: any) => t.code === 'VISITA');
+      expect(visita.doneById).toBe(original.doneById);
+      expect(new Date(visita.doneAt).getTime()).toBe(new Date(original.doneAt).getTime());
+      const rows = await prisma.baseClient.auditLog.findMany({ where: { entity: 'ContractFollowUp', entityId: followUp.id } });
+      const change = rows.find((r) => (r.changes as any)?.operation === 'follow-up-update');
+      const changes = change!.changes as any;
+      expect(changes.tasksBefore.map((t: any) => t.code)).toEqual(followUp.tasks.map((t: any) => t.code));
+      expect(changes.tasksBefore[0]).toMatchObject({ code: 'VISITA', done: true, doneById: original.doneById });
+      expect(changes.tasksAfter.map((t: any) => t.code)).toEqual(res.body.tasks.map((t: any) => t.code));
     });
 
     it('CP-812: un seguimiento cerrado no cambia de checklist y puede reabrirse', async () => {
