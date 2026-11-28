@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderEs } from '../index-data/test-utils';
+import { renderEsWithQuery as renderEs } from '../index-data/test-utils';
 
 const { apiClient, auth, toastSuccess, search } = vi.hoisted(() => ({
   apiClient: vi.fn(),
@@ -99,6 +99,21 @@ const ACCOUNTS = {
   custodyInAgencyBalance: false,
 };
 
+/** Lo que responde la API: filtra por moneda y nombre, ordena, y suma lo que falta pagar de todo lo que coincide. */
+function balancesPage(path: string, rows: Record<string, any>[] = BALANCES) {
+  const params = new URLSearchParams(path.split('?')[1] ?? '');
+  const currency = params.get('currency');
+  const search = (params.get('search') ?? '').toLowerCase();
+  const sortBy = (params.get('sortBy') ?? 'name') as 'name' | 'balance' | 'payoutDue';
+  const found = rows
+    .filter((b) => (!currency || b.currency === currency) && b.name.toLowerCase().includes(search))
+    .sort((a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name) : Number(b[sortBy]) - Number(a[sortBy])));
+  const totals = new Map<string, number>();
+  for (const b of found) totals.set(b.currency, (totals.get(b.currency) ?? 0) + Number(b.payoutDue));
+  const payoutTotals = [...totals].filter(([, v]) => v > 0).map(([c, v]) => ({ currency: c, total: v.toFixed(2) }));
+  return { items: found, total: found.length, page: 1, limit: 20, totalPages: 1, payoutTotals };
+}
+
 interface Setup {
   write?: (path: string, init: { method: string; body?: string }) => unknown;
   failBalances?: boolean;
@@ -111,8 +126,7 @@ function mockApi({ write, failBalances, ledgerPages = 1 }: Setup = {}) {
     if (path === '/tenants/me/read-access') return { role: auth.role, resources: { renditions: true } };
     if (path.startsWith('/owners/balances')) {
       if (failBalances) throw new ApiRequestError(500, 'INTERNAL_ERROR', 'boom');
-      const currency = new URLSearchParams(path.split('?')[1] ?? '').get('currency');
-      return { items: BALANCES.filter((b) => !currency || b.currency === currency) };
+      return balancesPage(path);
     }
     if (path.startsWith(`/owners/${ANA}/ledger`)) {
       const currency = new URLSearchParams(path.split('?')[1]).get('currency');
@@ -128,6 +142,7 @@ const bodyOf = (i: number) => JSON.parse(writes()[i][1].body);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
   auth.role = 'Admin';
   search.currency = 'USD';
 });
@@ -145,7 +160,7 @@ describe('Locadores: saldos', () => {
     expect(text).toContain('$ 46.000,00');
     expect(text).toContain('Sin estados emitidos');
     expect(screen.getAllByText('Emitido').length).toBeGreaterThan(0);
-    expect(apiClient).toHaveBeenCalledWith('/owners/balances');
+    expect(apiClient).toHaveBeenCalledWith('/owners/balances?page=1&limit=20');
   });
 
   it('filtra por moneda', async () => {
@@ -154,7 +169,7 @@ describe('Locadores: saldos', () => {
     renderEs(<OwnerBalances />);
     await screen.findAllByText('Ana Locadora');
     await user.selectOptions(screen.getByLabelText('Moneda'), 'USD');
-    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/owners/balances?currency=USD'));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/owners/balances?page=1&limit=20&currency=USD'));
     await waitFor(() => expect(screen.queryAllByText('Ana Locadora')).toHaveLength(0));
     expect(screen.getAllByText('Beto Dueño').length).toBeGreaterThan(0);
   });
@@ -173,7 +188,7 @@ describe('Locadores: saldos', () => {
 
   it('ordena por nombre, saldo o lo que falta pagarle, y muestra la custodia solo si hay', async () => {
     const CARLA = { ...BALANCES[0], personId: 'c-1', name: 'Carla Tercera', balance: '900000.00', custody: '0.00', payoutDue: '10.00', lastStatement: null };
-    apiClient.mockImplementation(async () => ({ items: [CARLA, BALANCES[1], BALANCES[0]] }));
+    apiClient.mockImplementation(async (path: string) => balancesPage(path, [CARLA, BALANCES[1], BALANCES[0]]));
     const user = userEvent.setup();
     renderEs(<OwnerBalances />);
     await screen.findByText('Carla Tercera');
@@ -181,9 +196,10 @@ describe('Locadores: saldos', () => {
     const names = () => within(list).getAllByRole('listitem').map((li) => within(li).getAllByRole('link')[0].textContent);
     expect(names()).toEqual(['Ana Locadora', 'Beto Dueño', 'Carla Tercera']);
     await user.selectOptions(screen.getByLabelText('Ordenar por'), 'balance');
-    expect(names()).toEqual(['Carla Tercera', 'Ana Locadora', 'Beto Dueño']);
+    await waitFor(() => expect(names()).toEqual(['Carla Tercera', 'Ana Locadora', 'Beto Dueño']));
+    expect(apiClient).toHaveBeenLastCalledWith('/owners/balances?page=1&limit=20&sortBy=balance');
     await user.selectOptions(screen.getByLabelText('Ordenar por'), 'payoutDue');
-    expect(names()).toEqual(['Ana Locadora', 'Carla Tercera', 'Beto Dueño']);
+    await waitFor(() => expect(names()).toEqual(['Ana Locadora', 'Carla Tercera', 'Beto Dueño']));
     const row = (name: string) => nb(within(list).getByText(name).closest('li')!.textContent);
     expect(row('Ana Locadora')).toContain('En custodia $ 500,00');
     expect(row('Carla Tercera')).not.toContain('En custodia');
@@ -219,13 +235,49 @@ describe('Locadores: saldos', () => {
   });
 
   it('sin nada pendiente lo dice, y sin movimientos muestra el vacío', async () => {
-    apiClient.mockImplementation(async () => ({ items: [BALANCES[1]] }));
+    apiClient.mockImplementation(async (path: string) => balancesPage(path, [BALANCES[1]]));
     const first = renderEs(<OwnerBalances />);
     expect(await screen.findByText('No hay pagos pendientes a locadores.')).toBeInTheDocument();
     first.unmount();
-    apiClient.mockImplementation(async () => ({ items: [] }));
+    apiClient.mockImplementation(async (path: string) => balancesPage(path, []));
     renderEs(<OwnerBalances />);
     expect(await screen.findByText('Todavía no hay movimientos')).toBeInTheDocument();
+  });
+
+  it('busca por nombre en el servidor, con espera entre teclas, y lo guarda en la URL', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    renderEs(<OwnerBalances />);
+    await screen.findAllByText('Ana Locadora');
+    await user.type(screen.getByLabelText('Buscar propietario'), 'beto');
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/owners/balances?page=1&limit=20&search=beto'));
+    expect(window.location.search).toBe('?search=beto');
+    await waitFor(() => expect(screen.queryAllByText('Ana Locadora')).toHaveLength(0));
+    await user.clear(screen.getByLabelText('Buscar propietario'));
+    await user.type(screen.getByLabelText('Buscar propietario'), 'zzz');
+    expect(await screen.findByText('No hay propietarios que coincidan con la búsqueda.')).toBeInTheDocument();
+  });
+
+  it('en pantalla ancha, Ctrl o clic central sobre un locador no se interceptan', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    try {
+      mockApi();
+      const user = userEvent.setup();
+      renderEs(<OwnerBalances />);
+      await screen.findByRole('heading', { level: 2, name: 'Cuenta corriente de Ana Locadora' });
+      const link = screen.getByRole('link', { name: 'Beto Dueño' });
+      const ctrlClick = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+      link.dispatchEvent(ctrlClick);
+      expect(ctrlClick.defaultPrevented).toBe(false);
+      const middle = new MouseEvent('click', { bubbles: true, cancelable: true, button: 1 });
+      link.dispatchEvent(middle);
+      expect(middle.defaultPrevented).toBe(false);
+      expect(screen.getByRole('link', { name: 'Ana Locadora' })).toHaveAttribute('aria-current', 'true');
+      await user.click(link);
+      expect(link).toHaveAttribute('aria-current', 'true');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('la ruta /locadores muestra la pantalla', async () => {

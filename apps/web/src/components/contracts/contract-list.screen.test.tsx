@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderEs } from '../index-data/test-utils';
+import { renderEsWithQuery as renderEs } from '../index-data/test-utils';
 
 const { apiClient, auth } = vi.hoisted(() => ({
   apiClient: vi.fn(),
@@ -60,6 +60,7 @@ function page(items: unknown[], extra: Record<string, unknown> = {}) {
 
 describe('ContractList', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     apiClient.mockReset();
     auth.role = 'Admin';
   });
@@ -166,38 +167,78 @@ describe('ContractList', () => {
     renderEs(<ContractList />);
     await screen.findByText(/Mario Muestra/);
     const user = userEvent.setup();
-    await user.selectOptions(document.getElementById('filter-status') as HTMLSelectElement, 'Activo');
+    const group = (name: string) => within(screen.getByRole('group', { name }));
+    await user.click(group('Estado').getByRole('button', { name: 'Activo' }));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/contracts?page=1&limit=12&status=Activo'));
-    await user.selectOptions(document.getElementById('filter-adjType') as HTMLSelectElement, 'IPC');
+    await user.click(group('Estado').getByRole('button', { name: 'Borrador' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/contracts?page=1&limit=12&status=Borrador%2CActivo'));
+    await user.click(group('Tipo de ajuste').getByRole('button', { name: 'IPC' }));
     await waitFor(() =>
-      expect(apiClient).toHaveBeenCalledWith('/contracts?page=1&limit=12&status=Activo&adjustmentType=IPC'),
+      expect(apiClient).toHaveBeenCalledWith(
+        '/contracts?page=1&limit=12&status=Borrador%2CActivo&adjustmentType=IPC',
+      ),
     );
+    expect(window.location.search).toContain('adjustmentType=IPC');
     await user.click(screen.getByTitle('Limpiar filtros'));
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/contracts?page=1&limit=12'));
   });
 
-  it('la búsqueda trae el máximo y filtra por partes, propiedad o dirección sin importar acentos', async () => {
-    apiClient.mockResolvedValue(
-      page([
-        item(),
-        item({
-          id: 'c-2',
-          property: { id: 'p-2', title: 'Casa del fondo', street: 'Pasaje Ñandú', number: '45', city: 'Otra' },
-          persons: [person('per-9', 'Inquilino', 'Inés', 'Ejemplo'), person('per-8', 'Propietario', 'Raúl', 'Titular')],
-        }),
-      ]),
-    );
+  it('la búsqueda va al servidor una sola vez al dejar de escribir y no filtra en el cliente', async () => {
+    apiClient.mockResolvedValue(page([item()]));
     renderEs(<ContractList />);
     await screen.findByText('Mario Muestra');
     const user = userEvent.setup();
-    await user.type(document.getElementById('filter-search') as HTMLInputElement, 'ines');
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/contracts?page=1&limit=100'));
-    await waitFor(() => expect(screen.queryByText('Mario Muestra')).not.toBeInTheDocument());
-    expect(screen.getByText('Inés Ejemplo')).toBeInTheDocument();
-    expect(screen.getByText('Pasaje Ñandú 45, Otra')).toBeInTheDocument();
-    await user.clear(document.getElementById('filter-search') as HTMLInputElement);
-    await user.type(document.getElementById('filter-search') as HTMLInputElement, 'titular fondo');
-    expect(await screen.findByText('Inés Ejemplo')).toBeInTheDocument();
+    await user.type(document.getElementById('filter-search') as HTMLInputElement, 'Olga');
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/contracts?page=1&limit=12&search=Olga'));
+    expect(apiClient.mock.calls.filter(([url]) => String(url).includes('search='))).toHaveLength(1);
+    // La respuesta del servidor se muestra tal cual, aunque el texto no esté en la fila.
+    expect(screen.getByText('Mario Muestra')).toBeInTheDocument();
+    expect(window.location.search).toBe('?search=Olga');
+  });
+
+  it('muestra los locadores de ContractLessor y el orden elegido viaja a la API', async () => {
+    apiClient.mockResolvedValue(
+      page([
+        item({
+          persons: [person('per-1', 'Inquilino', 'Mario', 'Muestra')],
+          lessors: [
+            { id: 'l-old', personId: 'x', validFrom: '2020-01-01T00:00:00.000Z', validTo: '2021-01-01T00:00:00.000Z', person: { id: 'x', firstName: 'Vieja', lastName: 'Titular' } },
+            { id: 'l-1', personId: 'y', validFrom: '2021-01-01T00:00:00.000Z', validTo: null, person: { id: 'y', firstName: 'Nora', lastName: 'Locadora' } },
+          ],
+        }),
+      ]),
+    );
+    const { container } = renderEs(<ContractList />);
+    await screen.findByText('Mario Muestra');
+    expect(norm(container.textContent)).toContain('Locador: Nora Locadora');
+    expect(norm(container.textContent)).not.toContain('Sin locador');
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText('Ordenar por'), 'endDate');
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenLastCalledWith('/contracts?page=1&limit=12&sortBy=endDate&sortOrder=asc'),
+    );
+    await user.selectOptions(screen.getByLabelText('Ordenar por'), 'createdAt');
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/contracts?page=1&limit=12'));
+  });
+
+  it('con los locadores todos vencidos usa los registrados; el error ofrece reintentar y la paginación sigue mientras carga', async () => {
+    apiClient.mockRejectedValueOnce(new Error('red')).mockResolvedValue(
+      page(
+        [
+          item({
+            lessors: [
+              { id: 'l-old', personId: 'x', validFrom: '2020-01-01T00:00:00.000Z', validTo: '2021-01-01T00:00:00.000Z', person: { id: 'x', firstName: 'Vieja', lastName: 'Titular' } },
+            ],
+          }),
+        ],
+        { total: 30, totalPages: 3 },
+      ),
+    );
+    renderEs(<ContractList />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('red');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Locador: Vieja Titular')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeInTheDocument();
   });
 
   it('sin inquilino, sin locador, sin ajuste y con varios locadores no rompe y lo dice', async () => {
@@ -263,9 +304,8 @@ describe('ContractList', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     apiClient.mockRejectedValue(new ApiRequestError(500, 'BOOM', 'caído'));
     renderEs(<ContractList />);
-    await waitFor(() => expect(spy).toHaveBeenCalled());
-    expect(spy.mock.calls[0][0]).toContain('500 BOOM');
     expect(await screen.findByRole('alert')).toHaveTextContent('caído');
+    expect(screen.queryByText('Sin contratos')).not.toBeInTheDocument();
     spy.mockRestore();
   });
 

@@ -14,6 +14,7 @@ import { useCan } from '@/lib/permissions';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { PaginationBar } from '@/components/ui/pagination';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 import { cn } from '@/lib/cn';
 
 /* ──────────── Types ──────────── */
@@ -38,7 +39,9 @@ interface PersonItem {
 
 /* ──────────── Filters ──────────── */
 
-const INITIAL_FILTERS = { search: '', role: '' };
+/** Orden alfabético por apellido hasta que se elija otro; `role` guarda los elegidos separados por comas. */
+const INITIAL_FILTERS = { search: '', role: '', sortBy: 'lastName', sortOrder: 'asc' };
+const SEARCH_FILTERS = ['search'] as const;
 
 const LIMIT = 20;
 
@@ -149,6 +152,8 @@ export function PersonList() {
     path: '/persons',
     limit: LIMIT,
     initialFilters: INITIAL_FILTERS,
+    syncUrl: true,
+    debounce: SEARCH_FILTERS,
   });
   const { filters, hasFilters, items } = list;
 
@@ -196,37 +201,20 @@ export function PersonList() {
             className={inputStyles({ className: 'pl-10' })}
           />
         </div>
-        <div
-          role="group"
-          aria-label={tFilters('role')}
-          className="-mx-1 flex items-center gap-1.5 overflow-x-auto px-1 pb-1"
-        >
-          {['', ...Object.values(PersonRole)].map((role) => {
-            const active = filters.role === role;
-            return (
-              <button
-                key={role || 'all'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => list.setFilter('role', role)}
-                className={cn(
-                  'shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
-                  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
-                  active
-                    ? 'border-[var(--color-text)] bg-[var(--color-text)] text-[var(--color-surface)]'
-                    : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted)] hover:text-[var(--color-text)]',
-                )}
-              >
-                {role ? t(`directory.rolePlural.${role}`) : tFilters('allRoles')}
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          <MultiSelectFilter
+            label={tFilters('role')}
+            options={Object.values(PersonRole).map((role) => ({ value: role, label: t(`roles.${role}`) }))}
+            value={parseMulti(filters.role)}
+            onChange={(next) => list.setFilter('role', joinMulti(next))}
+            className="min-w-0 flex-1"
+          />
           {hasFilters && (
             <button
               type="button"
               onClick={list.reset}
               title={tFilters('clear')}
-              className="ml-1 shrink-0 rounded-lg px-2 py-1.5 text-xs text-[var(--color-muted)] underline-offset-2 hover:text-[var(--color-text)] hover:underline"
+              className="shrink-0 rounded-lg px-2 py-1.5 text-xs text-[var(--color-muted)] underline-offset-2 hover:text-[var(--color-text)] hover:underline"
             >
               {t('directory.clear')}
             </button>
@@ -234,7 +222,7 @@ export function PersonList() {
         </div>
       </div>
 
-      {list.error != null && <ErrorNotice error={list.error} />}
+      {list.error != null && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
 
       {list.error == null && list.isLoading && (
         <div role="status" aria-label={tCommon('loading')} className={surface}>

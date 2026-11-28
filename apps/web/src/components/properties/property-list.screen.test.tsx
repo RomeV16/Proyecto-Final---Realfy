@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderEs } from '../index-data/test-utils';
+import { renderEsWithQuery as renderEs } from '../index-data/test-utils';
 
 const { apiClient, auth } = vi.hoisted(() => ({
   apiClient: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock('@/lib/toast', () => ({
 vi.mock('../import/export-buttons', () => ({ ExportButtons: () => <div>Exportar</div> }));
 
 import { ApiRequestError } from '@/lib/api-client';
-import { PropertyList } from './property-list';
+import { PropertyList, pickOperation } from './property-list';
 
 class FakeObserver {
   constructor(private cb: (e: { isIntersecting: boolean }[]) => void) {}
@@ -94,6 +94,7 @@ function page(over: Record<string, unknown> = {}) {
 
 describe('PropertyList', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     apiClient.mockReset();
     auth.role = 'Admin';
   });
@@ -172,21 +173,25 @@ describe('PropertyList', () => {
     renderEs(<PropertyList />);
     await screen.findByText('Depto de prueba');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText('Tipo'), 'Casa');
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('type=Casa')));
-    await user.selectOptions(screen.getByLabelText('Operación'), 'Alquiler');
+    const group = (name: string) => within(screen.getByRole('group', { name }));
+    await user.click(group('Tipo').getByRole('button', { name: 'Casa' }));
+    await user.click(group('Tipo').getByRole('button', { name: 'Local comercial' }));
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('type=Casa%2CLocal')));
+    await user.click(group('Operación').getByRole('button', { name: 'Alquiler' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('operationType=Alquiler')),
     );
-    await user.selectOptions(screen.getByLabelText('Estado'), 'Disponible');
+    await user.click(group('Estado').getByRole('button', { name: 'Disponible' }));
+    await user.click(group('Estado').getByRole('button', { name: 'Borrador' }));
     await waitFor(() =>
-      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('state=Disponible')),
+      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('state=Borrador%2CDisponible')),
     );
     await user.type(screen.getByLabelText('Ciudad'), 'Rosario');
     await waitFor(() =>
       expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('city=Rosario')),
     );
-    await user.click(screen.getByTitle('Limpiar filtros'));
+    expect(window.location.search).toContain('city=Rosario');
+    await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/properties?page=1&limit=12'));
   });
 
@@ -195,7 +200,7 @@ describe('PropertyList', () => {
     renderEs(<PropertyList />);
     await screen.findByText('No hay propiedades');
     const user = userEvent.setup();
-    await user.selectOptions(screen.getByLabelText('Tipo'), 'Casa');
+    await user.click(within(screen.getByRole('group', { name: 'Tipo' })).getByRole('button', { name: 'Casa' }));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     expect(
       screen.getByText('Ninguna propiedad coincide con los filtros.'),
@@ -224,8 +229,48 @@ describe('PropertyList', () => {
     renderEs(<PropertyList />);
     expect(await screen.findByRole('alert')).toHaveTextContent('falló');
     expect(screen.getByRole('alert')).toHaveTextContent('BOOM');
-    expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  it('la búsqueda de texto espera a que se deje de escribir y viaja a la API', async () => {
+    apiClient.mockResolvedValue(page());
+    renderEs(<PropertyList />);
+    await screen.findByText('Depto de prueba');
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Buscar'), 'belgrano');
+    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/properties?page=1&limit=12&search=belgrano'));
+    // Una sola consulta con el texto completo, no una por tecla.
+    expect(apiClient.mock.calls.filter(([url]) => String(url).includes('search='))).toHaveLength(1);
+  });
+
+  it('con el filtro de operación, la tarjeta muestra la operación que coincide y no la primera', async () => {
+    const two = {
+      ...items[0],
+      id: 'p-9',
+      title: 'Dos operaciones',
+      operations: [
+        { id: 'a', operationType: 'Alquiler', state: 'Disponible', price: '100000', currency: 'ARS' },
+        { id: 'b', operationType: 'Venta', state: 'Reservada', price: '77000', currency: 'USD' },
+      ],
+    };
+    apiClient.mockResolvedValue(page({ items: [two], total: 1 }));
+    const { container } = renderEs(<PropertyList />);
+    await screen.findByText('Dos operaciones');
+    expect(norm(container.textContent)).toContain('100.000');
+    await userEvent.setup().click(within(screen.getByRole('group', { name: 'Operación' })).getByRole('button', { name: 'Venta' }));
+    await waitFor(() => expect(norm(container.textContent)).toContain('77.000'));
+    expect(pickOperation(two.operations, ['Venta'], [])?.id).toBe('b');
+    expect(pickOperation(two.operations, [], ['Reservada'])?.id).toBe('b');
+    expect(pickOperation(two.operations, ['Compra'], [])?.id).toBe('a');
+    expect(pickOperation([], [], [])).toBeUndefined();
+  });
+
+  it('el error de carga ofrece reintentar', async () => {
+    apiClient.mockRejectedValueOnce(new Error('red')).mockResolvedValue(page());
+    renderEs(<PropertyList />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('red');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Depto de prueba')).toBeInTheDocument();
   });
 
   it('un fallo que no es de la API también se avisa', async () => {

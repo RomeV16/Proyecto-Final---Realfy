@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 
@@ -23,15 +23,65 @@ interface Options<F extends Record<string, string>> {
   initialFilters: F;
   /** Falso: no consulta (la pantalla no está habilitada para este usuario). Verdadero por defecto. */
   enabled?: boolean;
+  /**
+   * Guarda filtros, orden y página en la URL (`?search=ana&role=Propietario,Inquilino&page=2`) para que
+   * sobrevivan a ir al detalle y volver. Los valores que coinciden con los iniciales no se escriben. Úsese
+   * en una sola lista por pantalla: las claves de los filtros pasan a ser parámetros de la página.
+   */
+  syncUrl?: boolean;
+  /**
+   * Filtros de texto que se aplican recién cuando se deja de escribir (por ejemplo `['search']`): el campo
+   * se actualiza al instante pero la consulta espera `debounceMs`. Los demás filtros y la página se aplican
+   * sin demora.
+   */
+  debounce?: readonly (keyof F & string)[];
+  debounceMs?: number;
+}
+
+interface View<F> {
+  filters: F;
+  page: number;
+}
+
+const PAGE_PARAM = 'page';
+
+/** Filtros y página que dice la URL actual, sobre los iniciales. Solo se llama en el navegador. */
+function readUrl<F extends Record<string, string>>(initialFilters: F): View<F> {
+  const params = new URLSearchParams(window.location.search);
+  const filters = { ...initialFilters };
+  for (const name of Object.keys(initialFilters) as (keyof F & string)[]) {
+    const value = params.get(name);
+    if (value !== null) (filters as Record<string, string>)[name] = value;
+  }
+  const page = Number(params.get(PAGE_PARAM));
+  return { filters, page: Number.isInteger(page) && page > 1 ? page : 1 };
+}
+
+function writeUrl<F extends Record<string, string>>(initialFilters: F, { filters, page }: View<F>) {
+  const url = new URL(window.location.href);
+  for (const name of Object.keys(initialFilters)) {
+    if (filters[name] !== initialFilters[name]) url.searchParams.set(name, filters[name]);
+    else url.searchParams.delete(name);
+  }
+  if (page > 1) url.searchParams.set(PAGE_PARAM, String(page));
+  else url.searchParams.delete(PAGE_PARAM);
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, '', next);
+  }
 }
 
 /**
  * Listado paginado con filtros sobre react-query. Reemplaza el trío `useState` + `useEffect` + `apiClient` de
  * cada pantalla: pide `path?page=&limit=&filtro=` (los filtros vacíos no viajan), vuelve a la página 1 al
- * cambiar un filtro y conserva la página anterior en pantalla mientras llega la nueva (`isFetching`).
+ * cambiar un filtro y conserva la página anterior en pantalla mientras llega la nueva (`isFetching`). Una
+ * respuesta que llega tarde nunca pisa a la de la consulta más reciente (la clave de la consulta lo impide).
  *
- * `error` trae lo que falló (un `ApiRequestError` normalmente) para mostrarlo con `ErrorNotice`; no se
- * confunde con una lista vacía.
+ * Los filtros son texto: un filtro de selección múltiple guarda sus opciones separadas por comas
+ * (`'Propietario,Inquilino'`), que es lo que acepta la API.
+ *
+ * `error` trae lo que falló (un `ApiRequestError` normalmente) para mostrarlo con `ErrorNotice`, con
+ * `refetch` como reintento; no se confunde con una lista vacía.
  */
 export function usePaginatedList<T, F extends Record<string, string>>({
   key,
@@ -39,45 +89,80 @@ export function usePaginatedList<T, F extends Record<string, string>>({
   limit,
   initialFilters,
   enabled = true,
+  syncUrl = false,
+  debounce,
+  debounceMs = 300,
 }: Options<F>) {
-  const [filters, setFilters] = useState<F>(initialFilters);
-  const [page, setPageState] = useState(1);
+  const [view, setView] = useState<View<F>>({ filters: initialFilters, page: 1 });
+  const [applied, setApplied] = useState<View<F>>(view);
+  // Con la URL como origen, no se consulta hasta haberla leído (tras la hidratación, para no desfasar el render).
+  const [ready, setReady] = useState(!syncUrl);
+  const debounceKeys = useRef(debounce);
+  debounceKeys.current = debounce;
+
+  useEffect(() => {
+    if (!syncUrl) return;
+    const fromUrl = readUrl(initialFilters);
+    setView(fromUrl);
+    setApplied(fromUrl);
+    setReady(true);
+    // Solo al montar: `initialFilters` suele ser una constante del módulo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const waiting = (debounceKeys.current ?? []).some((name) => view.filters[name] !== applied.filters[name]);
+    if (!waiting) {
+      if (view !== applied) setApplied(view);
+      return;
+    }
+    const timer = setTimeout(() => setApplied(view), debounceMs);
+    return () => clearTimeout(timer);
+  }, [view, applied, ready, debounceMs]);
+
+  useEffect(() => {
+    if (syncUrl && ready) writeUrl(initialFilters, applied);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applied, ready, syncUrl]);
 
   const query = useQuery({
-    queryKey: [key, 'list', { page, limit, ...filters }],
+    queryKey: [key, 'list', { page: applied.page, limit, ...applied.filters }],
     queryFn: () => {
-      const params = new URLSearchParams({ page: String(page), limit: String(limit) });
-      for (const [name, value] of Object.entries(filters)) {
+      const params = new URLSearchParams({ page: String(applied.page), limit: String(limit) });
+      for (const [name, value] of Object.entries(applied.filters)) {
         if (value) params.set(name, value);
       }
       return apiClient<Paginated<T>>(`${path}?${params.toString()}`);
     },
     placeholderData: keepPreviousData,
-    enabled,
+    enabled: enabled && ready,
   });
 
   const setFilter = useCallback(<K extends keyof F & string>(name: K, value: F[K]) => {
-    setFilters((prev) => ({ ...prev, [name]: value }));
-    setPageState(1);
+    setView((prev) => ({ filters: { ...prev.filters, [name]: value }, page: 1 }));
+  }, []);
+
+  const setPage = useCallback((page: number) => {
+    setView((prev) => ({ ...prev, page }));
   }, []);
 
   const reset = useCallback(() => {
-    setFilters(initialFilters);
-    setPageState(1);
+    setView({ filters: initialFilters, page: 1 });
     // `initialFilters` suele ser una constante del módulo: no debe reiniciar la identidad del callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasFilters = Object.values(filters).some(Boolean);
+  const hasFilters = Object.keys(initialFilters).some((name) => view.filters[name] !== initialFilters[name]);
   const data = query.data;
 
   return {
-    filters,
+    filters: view.filters,
     setFilter,
     reset,
     hasFilters,
-    page,
-    setPage: setPageState,
+    page: view.page,
+    setPage,
     data,
     items: data?.items ?? [],
     total: data?.total ?? 0,

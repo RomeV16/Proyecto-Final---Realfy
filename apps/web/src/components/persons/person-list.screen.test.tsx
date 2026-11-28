@@ -75,6 +75,7 @@ function page(over: Record<string, unknown> = {}) {
 
 describe('PersonList', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/');
     apiClient.mockReset();
     auth.role = 'Admin';
   });
@@ -90,7 +91,7 @@ describe('PersonList', () => {
     expect(screen.getByText('Sin datos de contacto')).toBeInTheDocument();
     expect(screen.getByText('Sin roles asignados')).toBeInTheDocument();
     expect(screen.getByText('2 personas')).toBeInTheDocument();
-    expect(apiClient).toHaveBeenCalledWith('/persons?page=1&limit=20');
+    expect(apiClient).toHaveBeenCalledWith('/persons?page=1&limit=20&sortBy=lastName&sortOrder=asc');
   });
 
   it('los enlaces llevan el prefijo de idioma', async () => {
@@ -141,13 +142,18 @@ describe('PersonList', () => {
     const user = userEvent.setup();
     await user.type(screen.getByLabelText('Buscar'), 'Inv');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('search=Inv')));
-    await user.click(screen.getByRole('button', { name: 'Garantes' }));
+    await user.click(screen.getByRole('button', { name: 'Garante' }));
+    await user.click(screen.getByRole('button', { name: 'Propietario' }));
     await waitFor(() =>
-      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('role=Garante')),
+      expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('role=Propietario%2CGarante')),
     );
-    expect(screen.getByRole('button', { name: 'Garantes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Garante' })).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toContain('search=Inv');
     await user.click(screen.getByTitle('Limpiar filtros'));
-    await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/persons?page=1&limit=20'));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenLastCalledWith('/persons?page=1&limit=20&sortBy=lastName&sortOrder=asc'),
+    );
+    expect(window.location.search).toBe('');
   });
 
   it('sin resultados con filtros muestra el vacío filtrado y permite limpiar', async () => {
@@ -155,7 +161,7 @@ describe('PersonList', () => {
     renderEs(<PersonList />);
     await screen.findByText('Todavía no hay personas');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Interesados' }));
+    await user.click(screen.getByRole('button', { name: 'Lead' }));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
     expect(await screen.findByText('Todavía no hay personas')).toBeInTheDocument();

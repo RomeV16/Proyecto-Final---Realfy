@@ -17,6 +17,15 @@ interface ContractPerson {
   person: { id: string; firstName: string; lastName: string };
 }
 
+/** Locador del contrato (`ContractLessor`): solo lo que muestra la fila. */
+interface ContractLessorItem {
+  id: string;
+  personId: string;
+  validFrom: string;
+  validTo?: string | null;
+  person: { id: string; firstName: string; lastName: string };
+}
+
 export interface ContractItem {
   id: string;
   contractType: string;
@@ -31,6 +40,7 @@ export interface ContractItem {
   adjustmentPeriod?: string | null;
   property?: { id: string; title: string; street?: string; number?: string | null; city?: string } | null;
   persons?: ContractPerson[];
+  lessors?: ContractLessorItem[];
   isActive: boolean;
   createdAt: string;
 }
@@ -154,8 +164,23 @@ export function ContractListHeader() {
 
 /* ──────────── Fila ──────────── */
 
-function fullName(p?: ContractPerson): string {
+function fullName(p?: { person: { firstName: string; lastName: string } }): string {
   return p ? `${p.person.firstName} ${p.person.lastName}`.trim() : '';
+}
+
+/**
+ * Locadores a mostrar: los que rigen hoy en `ContractLessor` (si ninguno rige, los registrados); los contratos
+ * anteriores a esa tabla los traen como partes con rol Propietario.
+ */
+export function contractLessors(contract: Pick<ContractItem, 'lessors' | 'persons'>, now = new Date()) {
+  const registered = contract.lessors ?? [];
+  if (registered.length > 0) {
+    const current = registered.filter(
+      (l) => new Date(l.validFrom) <= now && (!l.validTo || new Date(l.validTo) > now),
+    );
+    return current.length > 0 ? current : registered;
+  }
+  return (contract.persons ?? []).filter((p) => p.role === 'Propietario');
 }
 
 export function ContractRow({ contract }: { contract: ContractItem }) {
@@ -163,7 +188,7 @@ export function ContractRow({ contract }: { contract: ContractItem }) {
   const locale = useLocale();
 
   const tenant = fullName(contract.persons?.find((p) => p.role === 'Inquilino'));
-  const lessors = (contract.persons ?? []).filter((p) => p.role === 'Propietario');
+  const lessors = contractLessors(contract);
   const property = contract.property;
   const address = [[property?.street, property?.number].filter(Boolean).join(' '), property?.city]
     .filter(Boolean)

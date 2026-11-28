@@ -1,9 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ContractStatus, AdjustmentType } from '@realfy/shared';
-import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from '@/i18n/navigation';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -11,53 +9,34 @@ import { Icon } from '@/components/ui/icon';
 import { Select } from '@/components/ui/select';
 import { inputStyles } from '@/components/ui/input';
 import { PaginationBar } from '@/components/ui/pagination';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
+import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { ContractListHeader, ContractRow, ContractRowsSkeleton, type ContractItem } from './contract-row';
-
-interface PaginatedResponse {
-  items: ContractItem[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
 
 /* ──────────── Filters ──────────── */
 
-interface Filters {
-  status: string;
-  adjustmentType: string;
-  search: string;
-  page: number;
-}
-
-const INITIAL_FILTERS: Filters = {
+/** `status` y `adjustmentType` guardan las opciones elegidas separadas por comas; el orden vacío es el de la API. */
+const INITIAL_FILTERS = {
   status: '',
   adjustmentType: '',
   search: '',
-  page: 1,
+  sortBy: '',
+  sortOrder: '',
 };
 
+const SEARCH_FILTERS = ['search'] as const;
+
 const LIMIT = 12;
-/** La API no busca por texto: al buscar se trae el máximo que admite y se filtra acá. */
-const SEARCH_LIMIT = 100;
 
-function normalize(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
-}
-
-/** Texto por el que se busca un contrato: sus partes, la propiedad y la dirección. */
-function searchText(contract: ContractItem): string {
-  const people = (contract.persons ?? []).map((p) => `${p.person.firstName} ${p.person.lastName}`);
-  const property = contract.property;
-  return normalize(
-    [...people, property?.title, property?.street, property?.number, property?.city].filter(Boolean).join(' '),
-  );
-}
+/** Órdenes elegibles: lo más reciente primero, salvo el vencimiento, que va del más próximo al más lejano. */
+const SORTS = {
+  createdAt: { sortBy: '', sortOrder: '' },
+  startDate: { sortBy: 'startDate', sortOrder: 'desc' },
+  endDate: { sortBy: 'endDate', sortOrder: 'asc' },
+} as const;
+type SortKey = keyof typeof SORTS;
 
 /* ──────────── Main Component ──────────── */
 
@@ -66,67 +45,26 @@ export function ContractList() {
   const tFilters = useTranslations('contracts.filters');
   const tCommon = useTranslations('common');
 
-  const [data, setData] = useState<PaginatedResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
+  const list = usePaginatedList<ContractItem, typeof INITIAL_FILTERS>({
+    key: 'contracts',
+    path: '/contracts',
+    limit: LIMIT,
+    initialFilters: INITIAL_FILTERS,
+    syncUrl: true,
+    debounce: SEARCH_FILTERS,
+  });
+  const { filters, hasFilters, items } = list;
 
   const canCreate = useCan('contracts.manage');
+  const sortKey: SortKey = (filters.sortBy || 'createdAt') as SortKey;
 
-  const searching = filters.search.trim().length > 0;
-  const { status, adjustmentType, page } = filters;
-
-  const fetchContracts = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      params.set('page', String(searching ? 1 : page));
-      params.set('limit', String(searching ? SEARCH_LIMIT : LIMIT));
-      if (status) params.set('status', status);
-      if (adjustmentType) params.set('adjustmentType', adjustmentType);
-
-      const res = await apiClient<PaginatedResponse>(`/contracts?${params.toString()}`);
-      setData(res);
-    } catch (err) {
-      setError(err);
-      if (err instanceof ApiRequestError) {
-        console.error(`[ContractList] fetch error: ${err.statusCode} ${err.errorCode}`);
-      }
-      setData({ items: [], total: 0, page: 1, limit: LIMIT, totalPages: 0 });
-    } finally {
-      setLoading(false);
-    }
-  }, [status, adjustmentType, page, searching]);
-
-  useEffect(() => {
-    void fetchContracts();
-  }, [fetchContracts]);
-
-  function updateFilter(key: keyof Filters, value: string | number) {
-    setFilters((prev) => ({ ...prev, [key]: value, page: key === 'page' ? (value as number) : 1 }));
+  function changeSort(key: SortKey) {
+    list.setFilter('sortBy', SORTS[key].sortBy);
+    list.setFilter('sortOrder', SORTS[key].sortOrder);
   }
 
-  function clearFilters() {
-    setFilters(INITIAL_FILTERS);
-  }
-
-  const hasFilters = Boolean(filters.status || filters.adjustmentType || filters.search);
-  const total = data?.total || 0;
-  const totalPages = data?.totalPages || 0;
-
-  const items = useMemo(() => {
-    const all = data?.items || [];
-    if (!searching) return all;
-    const words = normalize(filters.search).split(/\s+/).filter(Boolean);
-    return all.filter((contract) => {
-      const text = searchText(contract);
-      return words.every((word) => text.includes(word));
-    });
-  }, [data, filters.search, searching]);
-
-  const firstLoad = loading && !data;
-  const shown = searching ? items.length : total;
+  const firstLoad = list.isLoading;
+  const loading = list.isFetching;
 
   return (
     <div className="space-y-5">
@@ -148,66 +86,68 @@ export function ContractList() {
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative min-w-0 flex-1">
-          <Icon
-            name="search"
-            className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
-            strokeWidth={1.75}
+      <div className="space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="relative min-w-0 flex-1">
+            <Icon
+              name="search"
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
+              strokeWidth={1.75}
+            />
+            <input
+              id="filter-search"
+              type="search"
+              value={filters.search}
+              onChange={(e) => list.setFilter('search', e.target.value)}
+              placeholder={t('list.searchPlaceholder')}
+              aria-label={t('list.searchLabel')}
+              className={inputStyles({ className: 'pl-10' })}
+            />
+          </div>
+          <Select
+            id="sort-contracts"
+            aria-label={t('list.sort')}
+            title={t('list.sort')}
+            value={sortKey}
+            onChange={(e) => changeSort(e.target.value as SortKey)}
+            className="sm:w-52"
+          >
+            {(Object.keys(SORTS) as SortKey[]).map((key) => (
+              <option key={key} value={key}>
+                {t('list.sort')}: {t(`list.sortBy.${key}`)}
+              </option>
+            ))}
+          </Select>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={list.reset}
+              title={tFilters('clear')}
+              className="shrink-0 rounded-lg px-3 py-2 text-sm text-[var(--color-muted)] underline-offset-2 transition-colors hover:text-[var(--color-text)] hover:underline"
+            >
+              {t('list.clear')}
+            </button>
+          )}
+        </div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:gap-x-8">
+          <MultiSelectFilter
+            label={tFilters('status')}
+            options={Object.values(ContractStatus).map((s) => ({ value: s, label: t(`statuses.${s}`) }))}
+            value={parseMulti(filters.status)}
+            onChange={(next) => list.setFilter('status', joinMulti(next))}
           />
-          <input
-            id="filter-search"
-            type="search"
-            value={filters.search}
-            onChange={(e) => updateFilter('search', e.target.value)}
-            placeholder={t('list.searchPlaceholder')}
-            aria-label={t('list.searchLabel')}
-            className={inputStyles({ className: 'pl-10' })}
+          <MultiSelectFilter
+            label={tFilters('adjustmentType')}
+            options={Object.values(AdjustmentType).map((at) => ({ value: at, label: t(`adjustmentTypes.${at}`) }))}
+            value={parseMulti(filters.adjustmentType)}
+            onChange={(next) => list.setFilter('adjustmentType', joinMulti(next))}
           />
         </div>
-        <Select
-          id="filter-status"
-          aria-label={tFilters('status')}
-          value={filters.status}
-          onChange={(e) => updateFilter('status', e.target.value)}
-          className="sm:w-48"
-        >
-          <option value="">{tFilters('statusPlaceholder')}</option>
-          {Object.values(ContractStatus).map((s) => (
-            <option key={s} value={s}>
-              {t(`statuses.${s}`)}
-            </option>
-          ))}
-        </Select>
-        <Select
-          id="filter-adjType"
-          aria-label={tFilters('adjustmentType')}
-          value={filters.adjustmentType}
-          onChange={(e) => updateFilter('adjustmentType', e.target.value)}
-          className="sm:w-48"
-        >
-          <option value="">{tFilters('adjustmentTypePlaceholder')}</option>
-          {Object.values(AdjustmentType).map((at) => (
-            <option key={at} value={at}>
-              {t(`adjustmentTypes.${at}`)}
-            </option>
-          ))}
-        </Select>
-        {hasFilters && (
-          <button
-            type="button"
-            onClick={clearFilters}
-            title={tFilters('clear')}
-            className="shrink-0 rounded-lg px-3 py-2 text-sm text-[var(--color-muted)] underline-offset-2 transition-colors hover:text-[var(--color-text)] hover:underline"
-          >
-            {t('list.clear')}
-          </button>
-        )}
       </div>
 
-      {error != null && <ErrorNotice error={error} />}
+      {list.error != null && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
 
-      {error == null && firstLoad && (
+      {list.error == null && firstLoad && (
         <div
           role="status"
           aria-label={tCommon('loading')}
@@ -218,7 +158,7 @@ export function ContractList() {
         </div>
       )}
 
-      {error == null &&
+      {list.error == null &&
         !firstLoad &&
         items.length === 0 &&
         (hasFilters ? (
@@ -230,7 +170,7 @@ export function ContractList() {
             action={
               <button
                 type="button"
-                onClick={clearFilters}
+                onClick={list.reset}
                 className="rounded-[var(--radius-lg)] border border-[var(--color-border)] px-4 py-2 text-sm text-[var(--color-text)] transition-colors hover:bg-[var(--color-bg)]"
               >
                 {tFilters('clear')}
@@ -256,7 +196,7 @@ export function ContractList() {
           />
         ))}
 
-      {error == null && !firstLoad && items.length > 0 && (
+      {list.error == null && !firstLoad && items.length > 0 && (
         <section
           aria-label={t('title')}
           className="overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm"
@@ -273,18 +213,18 @@ export function ContractList() {
             ))}
           </ul>
           <p className="border-t border-[var(--color-border)] px-5 py-2.5 text-xs text-[var(--color-muted)]">
-            {t('list.count', { count: shown })}
+            {t('list.count', { count: list.total })}
           </p>
         </section>
       )}
 
-      {!loading && !searching && (
+      {!firstLoad && (
         <PaginationBar
-          page={filters.page}
-          totalPages={totalPages}
-          total={total}
+          page={list.page}
+          totalPages={list.totalPages}
+          total={list.total}
           limit={LIMIT}
-          onPageChange={(next) => updateFilter('page', next)}
+          onPageChange={list.setPage}
         />
       )}
     </div>

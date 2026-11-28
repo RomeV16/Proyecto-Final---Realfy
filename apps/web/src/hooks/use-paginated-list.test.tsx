@@ -122,4 +122,87 @@ describe('usePaginatedList', () => {
     expect(apiClient).not.toHaveBeenCalled();
     expect(result.current.items).toEqual([]);
   });
+
+  describe('con la URL como origen', () => {
+    const setupUrl = (extra: Record<string, unknown> = {}) =>
+      renderHook(
+        () =>
+          usePaginatedList<{ id: string }, typeof FILTERS>({
+            key: 'things',
+            path: '/things',
+            limit: 10,
+            initialFilters: FILTERS,
+            syncUrl: true,
+            ...extra,
+          }),
+        { wrapper },
+      );
+
+    beforeEach(() => {
+      window.history.replaceState(null, '', '/lista');
+    });
+
+    it('arranca con lo que dice la URL y no consulta antes de leerla', async () => {
+      window.history.replaceState(null, '', '/lista?search=ana&status=A%2CB&page=3');
+      apiClient.mockResolvedValue(pageOf());
+      const { result } = setupUrl();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(apiClient).toHaveBeenCalledTimes(1);
+      expect(apiClient).toHaveBeenCalledWith('/things?page=3&limit=10&search=ana&status=A%2CB');
+      expect(result.current.filters).toEqual({ search: 'ana', status: 'A,B' });
+      expect(result.current.page).toBe(3);
+      expect(result.current.hasFilters).toBe(true);
+    });
+
+    it('guarda filtros y página en la URL, sin los valores iniciales, y los quita al limpiar', async () => {
+      apiClient.mockResolvedValue(pageOf());
+      const { result } = setupUrl();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(window.location.search).toBe('');
+      act(() => result.current.setFilter('status', 'Activo'));
+      await waitFor(() => expect(window.location.search).toBe('?status=Activo'));
+      act(() => result.current.setPage(2));
+      await waitFor(() => expect(window.location.search).toBe('?status=Activo&page=2'));
+      expect(window.location.pathname).toBe('/lista');
+      act(() => result.current.reset());
+      await waitFor(() => expect(window.location.search).toBe(''));
+    });
+
+    it('una página inválida en la URL se ignora', async () => {
+      window.history.replaceState(null, '', '/lista?page=abc');
+      apiClient.mockResolvedValue(pageOf());
+      const { result } = setupUrl();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      expect(result.current.page).toBe(1);
+    });
+  });
+
+  describe('con espera al escribir', () => {
+    it('el campo cambia al instante pero la consulta espera, y las teclas intermedias no consultan', async () => {
+      apiClient.mockResolvedValue(pageOf());
+      const { result } = renderHook(
+        () =>
+          usePaginatedList<{ id: string }, typeof FILTERS>({
+            key: 'things',
+            path: '/things',
+            limit: 10,
+            initialFilters: FILTERS,
+            debounce: ['search'],
+            debounceMs: 60,
+          }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      act(() => result.current.setFilter('search', 'a'));
+      act(() => result.current.setFilter('search', 'an'));
+      act(() => result.current.setFilter('search', 'ana'));
+      expect(result.current.filters.search).toBe('ana');
+      expect(apiClient).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/things?page=1&limit=10&search=ana'));
+      expect(apiClient).toHaveBeenCalledTimes(2);
+      // Un filtro que no es de texto se aplica sin esperar.
+      act(() => result.current.setFilter('status', 'X'));
+      await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/things?page=1&limit=10&search=ana&status=X'));
+    });
+  });
 });

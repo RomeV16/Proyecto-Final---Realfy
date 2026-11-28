@@ -181,6 +181,7 @@
   "code": "Code",
   "reference": "Reference",
   "copyReference": "Copy reference",
+  "retry": "Retry",
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party to open contracts (Active, Expired or Draft). Resolve them first.",
@@ -350,6 +351,11 @@
   "page": "Página",
   "of": "de",
   "noResults": "Sin resultados",
+  "multiFilter": {
+   "selected": "{count, plural, =1 {1 selected} other {# selected}}",
+   "clear": "Clear",
+   "clearLabel": "Clear {label} selection"
+  },
   "actions": "Acciones",
   "confirm": "Confirmar",
   "close": "Cerrar",
@@ -670,6 +676,8 @@
   "detailTitle": "Detalle de propiedad",
   "backToList": "Volver a propiedades",
   "filters": {
+   "search": "Search",
+   "searchPlaceholder": "Search by title, address or city",
    "type": "Tipo",
    "typePlaceholder": "Todos los tipos",
    "operationType": "Operación",
@@ -1008,8 +1016,8 @@
   "backToList": "Volver a personas",
   "filters": {
    "search": "Buscar",
-   "searchPlaceholder": "Search by first name, last name or CUIT",
-   "role": "Rol",
+   "searchPlaceholder": "Search by full name, DNI, CUIT, email or phone",
+   "role": "Roles",
    "rolePlaceholder": "Todos los roles",
    "clear": "Limpiar filtros",
    "allRoles": "All"
@@ -1580,7 +1588,13 @@
   },
   "list": {
    "searchLabel": "Search contracts",
-   "searchPlaceholder": "Search by tenant, lessor or address",
+   "searchPlaceholder": "Search by tenant, lessor, guarantor or address",
+   "sort": "Sort by",
+   "sortBy": {
+    "createdAt": "Creation date",
+    "startDate": "Start date",
+    "endDate": "End date"
+   },
    "clear": "Clear",
    "count": "{count, plural, =1 {1 contract} other {# contracts}}",
    "columns": {
@@ -6816,6 +6830,9 @@
    "title": "Lessors",
    "subtitle": "Each lessor's account balance, per currency. Pick one to see its movements.",
    "listLabel": "Balances by lessor",
+   "search": "Search owner",
+   "searchPlaceholder": "Search by first or last name",
+   "count": "{count, plural, =1 {1 balance} other {# balances}}",
    "totalDue": "Total still to be paid:",
    "nothingDue": "No payments pending to lessors.",
    "sort": "Sort by",
@@ -6837,7 +6854,8 @@
    },
    "empty": {
     "title": "No movements yet",
-    "subtitle": "The account is built from payments, payouts to lessors and opening balances."
+    "subtitle": "The account is built from payments, payouts to lessors and opening balances.",
+    "filtered": "No owners match the search."
    }
   },
   "ledger": {
