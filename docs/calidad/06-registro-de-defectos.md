@@ -82,6 +82,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-181 | Se pueden usar registros eliminados (contratos, ventas, tickets, leads, cargos, titularidades), se puede eliminar una persona con contrato vigente, la baja de una propiedad deja sus servicios activos y el panel y el embudo cuentan lo eliminado | Alta | RF-12 | CP-1474 a CP-1478, CP-1480 | sin issue | Corregido (28 nov) |
 | DEF-182 | La ficha de persona descarta el error al eliminar, ofrece acciones que la API rechaza y quita roles, documentos, imágenes, tasaciones y repartos sin confirmar | Media | — | CP-1481 a CP-1483 | sin issue | Corregido (28 nov) |
 | DEF-183 | Una violación de clave foránea responde un 500 genérico | Media | — | CP-1479 | sin issue | Corregido (28 nov) |
+| DEF-184 | Contratos Vencidos, ventas abiertas y reactivaciones no se consideraban al eliminar, y varios caminos de alta (importaciones, titularidad al asignar un rol, servicios, leads y consulta pública, baja de proveedor) aceptaban lo eliminado | Alta | RF-12 | CP-1484, CP-1486 a CP-1489 | sin issue | Corregido (28 nov) |
+| DEF-185 | Los históricos dejaban de verse: selectores de reportes, rol de garante, planilla de boletas de meses pasados, y los procesos y el panel seguían tomando servicios y tickets de propiedades eliminadas | Media | — | CP-1489 | sin issue | Corregido (28 nov) |
+| DEF-186 | Un contrato en Borrador no se podía descartar desde la web y bloqueaba la baja para siempre; Ventas veía acciones de liquidación que la API rechaza | Media | — | CP-1482, CP-1483 | sin issue | Corregido (28 nov) |
 
 ---
 
@@ -1072,9 +1075,9 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Caso que lo detecta:** CP-1470 a CP-1473.
 - **Severidad:** alta. La baja es lógica (`isActive=false`) y el listado solo excluía lo inactivo si el cliente mandaba `?isActive=true`, cosa que la web no hace: el registro eliminado seguía viéndose igual que antes.
 - **Pasos para reproducir:** crear una persona (o propiedad, lead, proveedor), eliminarla y pedir el listado sin parámetros.
-- **Resultado esperado:** el registro eliminado no aparece; con `isActive=false` aparece solo en la vista de eliminados.
+- **Resultado esperado:** el registro eliminado no aparece en el listado. Sigue accesible por enlace directo desde las fichas históricas y, en la API, con `isActive=false` (solo eliminados) o `isActive=all`; la vista de eliminados y la restauración son una tarea posterior.
 - **Resultado obtenido:** aparece en el listado.
-- **Corrección:** los filtros de personas, propiedades, leads y proveedores toman `isActive=true` por defecto; los llamadores internos de estos listados son solo los controladores, así que no hubo que ajustar otros.
+- **Corrección:** los filtros de personas, propiedades y leads toman `isActive=true` por defecto (y aceptan `all`); en proveedores `isActive` sigue siendo opcional y se refiere al perfil, y la persona eliminada nunca se lista. Los llamadores internos de estos listados son solo los controladores, así que no hubo que ajustar otros.
 - **Prueba de regresión:** CP-1470 a CP-1473 en `eliminados.e2e-spec.ts`.
 - **Evidencia rojo/verde:** las cuatro pruebas fallan sobre `4dfed8a` (el registro eliminado sigue en el listado) y pasan con la corrección.
 
@@ -1113,3 +1116,39 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** el filtro global traduce `P2003`.
 - **Prueba de regresión:** CP-1479 en `all-exceptions.filter.spec.ts`.
 - **Evidencia rojo/verde:** sin la rama `P2003` el filtro responde 500; con ella, 409.
+
+## DEF-184 — Bajas y altas que ignoraban contratos vencidos, ventas abiertas y reactivaciones
+
+- **Requisito afectado:** RF-12 y la gestión de personas y propiedades.
+- **Origen:** revisión independiente de la corrección de DEF-181.
+- **Caso que lo detecta:** CP-1484, CP-1486 a CP-1489.
+- **Severidad:** alta. Un contrato Vencido no impedía eliminar a sus partes ni su propiedad y la renovación o la prórroga de palabra lo reactivaban sobre ellas; una venta abierta tampoco bloqueaba; un lead sin `personId` se enganchaba a una persona eliminada (o fallaba con 409 sin salida para el usuario); la baja de un proveedor salteaba el chequeo de contratos; las importaciones, la titularidad al asignar el rol Propietario y el alta o la reactivación de un servicio aceptaban lo eliminado.
+- **Resultado esperado:** 409 claro en cada caso y, para el lead, una persona nueva.
+- **Resultado obtenido:** se aceptaba o fallaba sin salida.
+- **Corrección:** `Vencido` y las ventas abiertas bloquean la baja de persona, proveedor y propiedad; `reactivateExpired` verifica propiedad y partes; las altas de leads buscan solo personas activas; `resolveRef` de las importaciones rechaza con `REFERENCE_INACTIVE`; el resto usa los mismos chequeos de actividad. `setParties` solo exige activas a las partes que se suman. Un cargo sobre un contrato existente no se bloquea por su propiedad eliminada.
+- **Prueba de regresión:** CP-1484 (`eliminados.e2e-spec.ts`, `contract-activation.spec.ts`, `persons.soft-delete.spec.ts`, `properties.soft-delete.spec.ts`), CP-1485 (`charges.service.spec.ts`), CP-1486 (e2e y specs de baja), CP-1487 (`providers.soft-delete.spec.ts` y e2e), CP-1488 (`import-types.spec.ts` y e2e) y CP-1489 (e2e).
+- **Evidencia rojo/verde:** sin la corrección esas pruebas devuelven 200/201 o 409 sin salida; con ella pasan.
+
+## DEF-185 — Los históricos dejaban de verse y los procesos tomaban lo eliminado
+
+- **Requisito afectado:** reportes, boletas y panel.
+- **Origen:** revisión independiente.
+- **Caso que lo detecta:** CP-1489.
+- **Severidad:** media.
+- **Resultado esperado:** los selectores de reportes siguen ofreciendo al propietario y a la propiedad eliminados (marcados "(eliminado)"); la ficha de persona resuelve el nombre del garante o la propiedad eliminados; la planilla de un mes con boleta conserva el servicio; la descarga de boletas, los recordatorios y el panel no toman servicios ni tickets de propiedades eliminadas.
+- **Resultado obtenido:** desaparecían de los selectores y se mostraba `#id`; los procesos seguían corriendo sobre propiedades eliminadas.
+- **Corrección:** filtro `isActive=all` en los esquemas de personas, propiedades y leads, usado por los dos selectores y la ficha; filtros de propiedad activa en los procesos y el panel; la planilla incluye servicios inactivos con boleta del período.
+- **Prueba de regresión:** CP-1489 en `eliminados.e2e-spec.ts` y `reports-page.screen.test.tsx`.
+- **Evidencia rojo/verde:** sin la corrección las pruebas no encuentran lo eliminado o lo cuentan; con ella pasan.
+
+## DEF-186 — Un borrador no se podía descartar y Ventas veía acciones de liquidación rechazadas
+
+- **Requisito afectado:** contratos y liquidaciones.
+- **Origen:** revisión independiente.
+- **Caso que lo detecta:** CP-1482, CP-1483.
+- **Severidad:** media.
+- **Resultado esperado:** "Descartar borrador" (a Archivado, con confirmación) para quien gestiona contratos; el aviso de una baja bloqueada nombra los contratos con enlace; `liquidaciones.act` coincide con los roles de la API (Admin, Gerente, Liquidaciones), de modo que Ventas ve la liquidación en solo lectura.
+- **Resultado obtenido:** no había forma de descartar un borrador y Ventas veía botones que daban 403.
+- **Corrección:** acción en el detalle del contrato, componente de aviso con enlaces en las fichas de persona y propiedad, y la matriz de permisos corregida.
+- **Prueba de regresión:** CP-1482 y CP-1483 en `contract-detail.discard.test.tsx`, `blocking-contracts.test.tsx`, `liquidacion-detail.screen.test.tsx` y `permissions.test.tsx`.
+- **Evidencia rojo/verde:** sin la corrección las pruebas no encuentran la acción o la encuentran para Ventas; con ella pasan.

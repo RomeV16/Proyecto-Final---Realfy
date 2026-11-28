@@ -1205,7 +1205,7 @@ Banda CP-1460 a CP-1469 (usados CP-1460 a CP-1469). Origen: revisión del portal
 
 ## Registros eliminados (revisión del profesor)
 
-Banda CP-1470 a CP-1489 (usados CP-1470 a CP-1483). Origen: revisión del profesor de la tesis; DEF-180 a DEF-183. Datos sintéticos.
+Banda CP-1470 a CP-1489 (usados todos; CP-1484 a CP-1489 agrupan varios casos cada uno). Origen: revisión del profesor de la tesis; DEF-180 a DEF-186. Datos sintéticos.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1221,5 +1221,11 @@ Banda CP-1470 a CP-1489 (usados CP-1470 a CP-1483). Origen: revisión del profes
 | CP-1479 | Clave foránea | `P2003` responde 409 `FOREIGN_KEY_CONFLICT` | `common/filters/all-exceptions.filter.spec.ts::CP-1479` | verde (28 nov) |
 | CP-1480 | Verificación de actividad | rechaza personas y propiedades inactivas y no consulta sin ids | `common/errors/assert-active.spec.ts::CP-1480` | verde (28 nov) |
 | CP-1481 | Eliminar desde la ficha de persona | el error de la API se muestra; el éxito invalida `['persons']` | `persons/[id]/page.screen.test.tsx::CP-1481` | verde (28 nov) |
-| CP-1482 | Confirmaciones | quitar rol, documento, imagen, tasación, reparto y comisión piden confirmación y cancelar no llama a la API | pruebas de pantalla de persona, tasaciones, imágenes y honorario `::CP-1482` | verde (28 nov) |
-| CP-1483 | Permisos alineados con la API | Ventas no ve eliminar tasación ni quitar renglón de liquidación | `lib/permissions.test.tsx`, `property-valuations.screen.test.tsx::CP-1483` | verde (28 nov) |
+| CP-1482 | Confirmaciones y avisos de baja | quitar rol, documento, imagen, tasación, reparto y comisión y descartar un borrador piden confirmación y cancelar no llama a la API; la baja bloqueada enlaza los contratos | pruebas de pantalla de persona, tasaciones, imágenes, honorario, `contract-detail.discard.test.tsx` y `blocking-contracts.test.tsx` `::CP-1482` | verde (28 nov) |
+| CP-1483 | Permisos alineados con la API | Ventas no ve eliminar tasación y ve la liquidación en solo lectura (`liquidaciones.act` = Admin, Gerente, Liquidaciones) | `lib/permissions.test.tsx`, `property-valuations.screen.test.tsx::CP-1483`, `liquidacion-detail.screen.test.tsx::CP-1483` | verde (28 nov) |
+| CP-1484 | Contrato Vencido | bloquea la baja de partes y propiedad; la reactivación (renovación o prórroga) rechaza con 409 si algo está eliminado | `e2e/eliminados.e2e-spec.ts::CP-1484`, `contracts/contract-activation.spec.ts::CP-1484`, `persons.soft-delete.spec.ts::CP-1484`, `properties.soft-delete.spec.ts::CP-1484` | verde (28 nov) |
+| CP-1485 | Cargos | un cargo directo a una propiedad eliminada da 409; sobre un contrato existente se acepta | `charges/charges.service.spec.ts::CP-1485` | verde (28 nov) |
+| CP-1486 | Ventas abiertas | bloquean la baja de persona y propiedad; `setParties` solo exige activas a las partes nuevas | `e2e/eliminados.e2e-spec.ts::CP-1486`, `persons.soft-delete.spec.ts::CP-1486`, `properties.soft-delete.spec.ts::CP-1486` | verde (28 nov) |
+| CP-1487 | Proveedores | el pausado sigue en el listado, "solo activos" lo filtra, el eliminado no se lista nunca y su baja respeta los contratos abiertos | `e2e/eliminados.e2e-spec.ts::CP-1487`, `providers/providers.soft-delete.spec.ts::CP-1487` | verde (28 nov) |
+| CP-1488 | Otros caminos de alta | importaciones (`REFERENCE_INACTIVE`), servicio y rol Propietario sobre una propiedad eliminada | `import-export/batch/import-types.spec.ts::CP-1488`, `e2e/eliminados.e2e-spec.ts::CP-1488` | verde (28 nov) |
+| CP-1489 | Históricos y datos viejos | lead sin `personId` y consulta pública no usan una persona eliminada; `isActive=all`; selectores de reportes; planilla de meses pasados y panel | `e2e/eliminados.e2e-spec.ts::CP-1489`, `reports/reports-page.screen.test.tsx::CP-1489` | verde (28 nov) |
