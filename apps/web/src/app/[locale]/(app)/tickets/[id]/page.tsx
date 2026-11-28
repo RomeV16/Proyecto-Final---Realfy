@@ -38,6 +38,8 @@ interface TicketComment {
   createdAt: string;
   user?: Party | null;
   person?: Party | null;
+  /** Nota interna: el inquilino no la ve. */
+  internalNote?: boolean;
   attachments?: Attachment[];
 }
 
@@ -59,6 +61,7 @@ interface TicketDetail {
   assignedTo?: Party | null;
   provider?: Party | null;
   providerNotes?: string | null;
+  visibleToTenant?: boolean;
   comments: TicketComment[];
   validTransitions: string[];
 }
@@ -163,6 +166,8 @@ export default function TicketDetailPage() {
 
   // Comment state
   const [newComment, setNewComment] = useState('');
+  const [internalNote, setInternalNote] = useState(true);
+  const [savingVisibility, setSavingVisibility] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
   const [commentError, setCommentError] = useState('');
 
@@ -227,6 +232,23 @@ export default function TicketDetailPage() {
     }
   }
 
+  async function handleVisibility(visible: boolean) {
+    setSavingVisibility(true);
+    setActionError('');
+    try {
+      await apiClient(`/tickets/${ticketId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ visibleToTenant: visible }),
+      });
+      await loadTicket();
+    } catch (err) {
+      if (err instanceof ApiRequestError) setActionError(err.message);
+      else setActionError(t('detail.visibilityError'));
+    } finally {
+      setSavingVisibility(false);
+    }
+  }
+
   async function handleTransition(status: string) {
     setTransitioning(status);
     setActionError('');
@@ -274,9 +296,10 @@ export default function TicketDetailPage() {
     try {
       await apiClient(`/tickets/${ticketId}/comments`, {
         method: 'POST',
-        body: JSON.stringify({ content: newComment.trim() }),
+        body: JSON.stringify({ content: newComment.trim(), internalNote: internalNote || !ticket?.visibleToTenant }),
       });
       setNewComment('');
+      setInternalNote(true);
       await loadTicket();
     } catch (err) {
       if (err instanceof ApiRequestError) setCommentError(err.message);
@@ -375,7 +398,24 @@ export default function TicketDetailPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={statusVariant(ticket.status)}>{t(`statuses.${ticket.status}`)}</Badge>
             <Badge variant={priorityVariant(ticket.priority)}>{t(`priorities.${ticket.priority}`)}</Badge>
+            <Badge variant={ticket.visibleToTenant ? 'info' : 'neutral'}>
+              {ticket.visibleToTenant ? t('detail.visibleToTenant') : t('detail.internalShort')}
+            </Badge>
           </div>
+          <p className="text-xs text-[var(--color-muted)]">
+            {ticket.visibleToTenant ? t('detail.visibleTicket') : t('detail.internalTicket')}
+          </p>
+          {canManage && (
+            <label className="flex items-center gap-2 text-sm text-[var(--color-text)]">
+              <input
+                type="checkbox"
+                checked={!!ticket.visibleToTenant}
+                disabled={savingVisibility}
+                onChange={(e) => void handleVisibility(e.target.checked)}
+              />
+              {t('detail.visibilityToggle')}
+            </label>
+          )}
 
           {ticket.description && (
             <p className="text-sm text-[var(--color-text)] leading-relaxed whitespace-pre-wrap">
@@ -591,6 +631,11 @@ export default function TicketDetailPage() {
                         {partyName(c.user || c.person)}
                       </span>
                       <span className="micro text-[var(--color-muted)]">{formatDateTime(c.createdAt, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+                      {c.user && (
+                        <Badge variant={c.internalNote === false ? 'info' : 'warning'} size="sm">
+                          {c.internalNote === false ? t('timeline.visibleBadge') : t('timeline.internalBadge')}
+                        </Badge>
+                      )}
                     </div>
                     <p className="text-sm text-[var(--color-text)] mt-0.5 whitespace-pre-wrap">{c.content}</p>
                     {c.attachments && c.attachments.length > 0 && (
@@ -628,6 +673,38 @@ export default function TicketDetailPage() {
                 maxLength={10000}
                 className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 py-2.5 text-sm text-[var(--color-text)] placeholder:text-[var(--color-muted)] focus:outline-none focus:border-brand-500 focus:ring-4 focus:ring-[color-mix(in_srgb,var(--color-brand-500)_15%,transparent)] resize-y"
               />
+              <fieldset className="space-y-1.5">
+                <legend className="micro text-[var(--color-muted)]">{t('timeline.visibility')}</legend>
+                <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+                  <input
+                    type="radio"
+                    name="comment-visibility"
+                    checked={internalNote || !ticket.visibleToTenant}
+                    onChange={() => setInternalNote(true)}
+                    className="mt-1"
+                  />
+                  <span>
+                    {t('timeline.internalOption')}
+                    <span className="block micro text-[var(--color-muted)]">{t('timeline.internalHint')}</span>
+                  </span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+                  <input
+                    type="radio"
+                    name="comment-visibility"
+                    checked={!internalNote && !!ticket.visibleToTenant}
+                    disabled={!ticket.visibleToTenant}
+                    onChange={() => setInternalNote(false)}
+                    className="mt-1"
+                  />
+                  <span>
+                    {t('timeline.visibleOption')}
+                    <span className="block micro text-[var(--color-muted)]">
+                      {ticket.visibleToTenant ? t('timeline.visibleHint') : t('timeline.visibleDisabled')}
+                    </span>
+                  </span>
+                </label>
+              </fieldset>
               <Button type="submit" variant="primary" size="sm" disabled={!newComment.trim() || postingComment}>
                 {postingComment ? t('timeline.submitting') : t('timeline.submit')}
               </Button>

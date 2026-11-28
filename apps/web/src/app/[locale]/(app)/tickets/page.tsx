@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api-client';
 import { TicketStatus, TicketPriority } from '@realfy/shared';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { TicketPriorityBadge } from '@/components/tickets/ticket-priority-badge';
+import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -24,6 +25,7 @@ interface TicketItem {
   assignedTo?: { id: string; firstName: string; lastName: string };
   category?: { id: string; name: string };
   property?: { id: string; title: string };
+  visibleToTenant?: boolean;
   createdAt: string;
 }
 
@@ -103,6 +105,9 @@ function TicketRow({ ticket, group, now }: { ticket: TicketItem; group: GroupKey
           <div className="flex flex-wrap items-center gap-2">
             <TicketPriorityBadge priority={ticket.priority} />
             <span className="min-w-0 truncate font-medium text-[var(--color-text)]">{ticket.title}</span>
+            <Badge variant={ticket.visibleToTenant ? 'info' : 'neutral'} size="sm">
+              {ticket.visibleToTenant ? t('detail.visibleToTenant') : t('detail.internalShort')}
+            </Badge>
           </div>
           <p className="mt-1 truncate text-xs text-[var(--color-muted)]">{context}</p>
         </div>

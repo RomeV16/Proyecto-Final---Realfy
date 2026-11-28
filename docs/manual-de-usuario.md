@@ -1546,7 +1546,14 @@ realizado, Resuelto y Cerrado, con Cancelado y Reabierto como salidas; el cambio
 de estado se hace desde el propio detalle y solo ofrece las transiciones válidas
 para el estado actual. Se puede reasignar a otro usuario, comentar, adjuntar
 archivos, asignar un proveedor de la lista de habilitados para ese ticket y
-cargar el costo del trabajo. La pantalla muestra el vencimiento del acuerdo de
+cargar el costo del trabajo. Un ticket que carga el personal es *interno* por
+defecto: el inquilino no lo ve en su portal ni recibe avisos. Para mostrárselo se
+marca *Visible para el inquilino*, al crearlo o después desde el detalle (la
+lista y el detalle indican si lo ve). Al comentar se elige si es una *nota
+interna* (solo la ve el personal; es lo que está marcado por defecto) o si queda
+*visible para el inquilino*, que la ve en su portal y recibe un aviso; esa opción
+solo está disponible en un ticket visible, y cada comentario del historial indica
+cuál es. La pantalla muestra el vencimiento del acuerdo de
 nivel de servicio y cuánto queda.
 
 Gestionar tickets es de Admin, Gerente y Soporte. Los demás roles los ven.
@@ -1678,7 +1685,9 @@ estado (a pagar, pagada, vencida, en preparación o anulada), el aviso del saldo
 pendiente si lo hay, y el PDF de cada una.
 
 **Reclamos** (`/portal/tickets`) lista sus reclamos abiertos y cerrados, y
-permite abrir uno nuevo con un archivo adjunto y comentar los existentes. El
+permite abrir uno nuevo con un archivo adjunto y comentar los existentes. Solo
+muestra los que abrió él y los de su contrato que el personal marcó como visibles,
+y de cada uno únicamente los comentarios que el personal marcó como visibles. El
 reclamo que abre desde acá entra directamente al listado de tickets de la
 inmobiliaria.
 

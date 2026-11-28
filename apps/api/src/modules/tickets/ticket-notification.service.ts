@@ -30,6 +30,9 @@ interface TicketRef {
   title: string;
   assignedToUserId?: string | null;
   createdByPersonId?: string | null;
+  contractId?: string | null;
+  /** El inquilino ve el ticket: si no, ningún aviso le sale. */
+  visibleToTenant?: boolean;
 }
 
 /**
@@ -76,7 +79,8 @@ export class TicketNotificationService {
     oldStatus: string,
     newStatus: string,
   ): Promise<void> {
-    await this.messageInquilino(ticket, 'ticket_status', {
+    if (!ticket.createdByPersonId || !ticket.visibleToTenant) return;
+    await this.messageInquilino(ticket.createdByPersonId, ticket, 'ticket_status', {
       vars: { ticket: ticket.title, status: STATUS_LABEL[newStatus] ?? newStatus },
       relatedType: 'Ticket',
       relatedId: ticket.id,
@@ -96,12 +100,19 @@ export class TicketNotificationService {
     isPortalComment: boolean,
   ): Promise<void> {
     if (!isPortalComment) {
-      await this.messageInquilino(ticket, 'ticket_comment', {
-        vars: { ticket: ticket.title, comment: excerpt(comment.content) },
-        relatedType: 'TicketComment',
-        relatedId: comment.id,
-        idempotencyKey: `TicketComment:${comment.id}`,
-      });
+      if (!ticket.visibleToTenant) return;
+      for (const personId of await this.inquilinoIds(ticket)) {
+        await this.messageInquilino(personId, ticket, 'ticket_comment', {
+          vars: { ticket: ticket.title, comment: excerpt(comment.content) },
+          relatedType: 'TicketComment',
+          relatedId: comment.id,
+          // El del creador conserva la clave original; los demás inquilinos del contrato llevan su persona.
+          idempotencyKey:
+            personId === ticket.createdByPersonId
+              ? `TicketComment:${comment.id}`
+              : `TicketComment:${comment.id}:${personId}`,
+        });
+      }
       return;
     }
     const recipients = ticket.assignedToUserId
@@ -115,20 +126,34 @@ export class TicketNotificationService {
         title: 'El inquilino comentó un ticket',
         message: `${ticket.title}: ${excerpt(comment.content)}`,
         entityType: 'Ticket',
-        entityId: comment.id,
+        entityId: ticket.id,
       });
     }
   }
 
+  /** Quien creó el ticket desde el portal y los inquilinos del contrato vinculado, sin repetir. */
+  private async inquilinoIds(ticket: TicketRef): Promise<string[]> {
+    const ids = new Set<string>();
+    if (ticket.createdByPersonId) ids.add(ticket.createdByPersonId);
+    if (ticket.contractId) {
+      const parties = await this.prisma.client.contractPerson.findMany({
+        where: { contractId: ticket.contractId, role: 'Inquilino' },
+        select: { personId: true },
+      });
+      for (const p of parties) ids.add(p.personId);
+    }
+    return [...ids];
+  }
+
   private async messageInquilino(
+    personId: string,
     ticket: TicketRef,
     templateKey: MessageTemplateKey,
     m: { vars: MessageVars; relatedType: string; relatedId: string; idempotencyKey: string },
   ): Promise<void> {
-    if (!ticket.createdByPersonId) return;
     const db = this.prisma.client;
     const person = await db.person.findFirst({
-      where: { id: ticket.createdByPersonId },
+      where: { id: personId },
       select: { id: true, firstName: true, email: true, phone: true },
     });
     if (!person) return;

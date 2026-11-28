@@ -54,6 +54,7 @@ const data = [
     assignedTo: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
     category: { id: 'c-1', name: 'Plomería' },
     property: { id: 'p-1', title: 'Depto de prueba' },
+    visibleToTenant: true,
     createdAt: daysAgo(5),
   },
   {
@@ -124,6 +125,14 @@ describe('TicketListPage', () => {
     expect(order).toEqual([...order].sort((x, y) => x - y));
     expect(screen.getByText(/^Vence en (1|2) días?$/)).toBeInTheDocument();
     expect(screen.getByText(/^Vence en 2 semanas$/)).toBeInTheDocument();
+  });
+
+  it('CP-1469: cada fila indica si el inquilino ve el ticket', async () => {
+    apiClient.mockResolvedValue(list());
+    renderEs(<TicketListPage />);
+    await screen.findByText('Pérdida de agua de prueba');
+    expect(screen.getAllByText('Visible para el inquilino')).toHaveLength(1);
+    expect(screen.getAllByText('Interno')).toHaveLength(2);
   });
 
   it('los enlaces llevan el prefijo de idioma', async () => {

@@ -120,7 +120,7 @@ Para restringirlos, el Admin entra a Configuración → Permisos, destilda los r
 | Quién | Qué ve |
 |---|---|
 | Usuarios internos | Los datos de su inmobiliaria, según su rol |
-| Inquilino en el portal | Solo lo que pertenece a la persona dueña de su sesión: su contrato, sus liquidaciones y sus reclamos |
+| Inquilino en el portal | Solo lo que pertenece a la persona dueña de su sesión: su contrato, sus liquidaciones y sus reclamos: los que abrió él y, de los cargados por el personal, solo los vinculados a un contrato suyo que el personal marcó como visibles (son internos por defecto); nunca los de otras personas de la misma propiedad ni las notas internas |
 | Equipo de desarrollo | Acceso al ambiente `piloto` limitado a quienes operan el servicio; no hay acceso a datos reales desde el ambiente de demostración ni desde el repositorio |
 | Otras inmobiliarias | Nada: el aislamiento entre inmobiliarias es una garantía del sistema (ver abajo) |
 

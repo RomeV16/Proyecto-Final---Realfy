@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
@@ -58,6 +58,7 @@ function ticket(overrides: Record<string, unknown> = {}) {
     createdBy: { id: 'u9', firstName: 'Carla', lastName: 'Ejemplo' },
     assignedTo: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
     provider: null,
+    visibleToTenant: true,
     providerNotes: null,
     comments: [
       {
@@ -66,6 +67,13 @@ function ticket(overrides: Record<string, unknown> = {}) {
         createdAt: '2026-11-02T10:00:00.000Z',
         user: { id: 'u9', firstName: 'Carla', lastName: 'Ejemplo' },
         attachments: [{ id: 'a-1', url: 'https://archivos.prueba.test/a.png', thumbnailUrl: 'https://archivos.prueba.test/t.png' }],
+      },
+      {
+        id: 'cm-3',
+        content: 'Comentario abierto al inquilino',
+        createdAt: '2026-11-05T12:00:00.000Z',
+        user: { id: 'u2', firstName: 'Pedro', lastName: 'Simulado' },
+        internalNote: false,
       },
       {
         id: 'cm-2',
@@ -336,22 +344,88 @@ describe('TicketDetailPage', () => {
     expect(screen.getAllByText('Sin asignar').length).toBeGreaterThan(0);
   });
 
-  it('publica un comentario', async () => {
+  it('CP-1469: publica un comentario como nota interna por defecto', async () => {
     mockApi();
     const user = await renderPage();
     const send = screen.getByRole('button', { name: 'Enviar' });
     expect(send).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Nota interna/ })).toBeChecked();
     await user.type(screen.getByPlaceholderText('Escribí un comentario…'), '  Hola equipo  ');
     await user.click(send);
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
         '/tickets/t-1/comments',
-        expect.objectContaining({ body: JSON.stringify({ content: 'Hola equipo' }) }),
+        expect.objectContaining({ body: JSON.stringify({ content: 'Hola equipo', internalNote: true }) }),
       ),
     );
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Escribí un comentario…')).toHaveValue(''),
     );
+  });
+
+  it('CP-1469: elegir visible para el inquilino manda internalNote falso', async () => {
+    mockApi();
+    const user = await renderPage();
+    await user.click(screen.getByRole('radio', { name: /Visible para el inquilino/ }));
+    await user.type(screen.getByPlaceholderText('Escribí un comentario…'), 'Pasa el plomero');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1/comments',
+        expect.objectContaining({ body: JSON.stringify({ content: 'Pasa el plomero', internalNote: false }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: en un ticket interno el comentario visible está desactivado y se manda como interno', async () => {
+    mockApi({ ticket: () => ticket({ visibleToTenant: false }) });
+    const user = await renderPage();
+    expect(screen.getByText('Interno: el inquilino no lo ve en su portal.')).toBeInTheDocument();
+    const visible = screen.getByRole('radio', { name: /Visible para el inquilino/ });
+    expect(visible).toBeDisabled();
+    expect(screen.getByText(/El ticket es interno: marcalo como visible/)).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Escribí un comentario…'), 'Nota');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1/comments',
+        expect.objectContaining({ body: JSON.stringify({ content: 'Nota', internalNote: true }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: el personal marca el ticket como visible para el inquilino', async () => {
+    mockApi({ ticket: () => ticket({ visibleToTenant: false }) });
+    const user = await renderPage();
+    await user.click(screen.getByRole('checkbox', { name: 'Visible para el inquilino' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith(
+        '/tickets/t-1',
+        expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ visibleToTenant: true }) }),
+      ),
+    );
+  });
+
+  it('CP-1469: si falla el cambio de visibilidad lo avisa', async () => {
+    mockApi({
+      ticket: () => ticket({ visibleToTenant: false }),
+      mutate: () => {
+        throw new Error('red caída');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('checkbox', { name: 'Visible para el inquilino' }));
+    expect(await screen.findByText('No pudimos cambiar la visibilidad del ticket')).toBeInTheDocument();
+  });
+
+  it('CP-1469: cada comentario del personal indica su visibilidad', async () => {
+    mockApi();
+    await renderPage();
+    // cm-1 es del personal sin marca (interna por defecto), cm-3 es del personal y visible;
+    // cm-2 es del inquilino y no lleva insignia
+    const list = screen.getByText('Primer comentario ficticio').closest('ul') as HTMLElement;
+    expect(within(list).getAllByText('Nota interna')).toHaveLength(1);
+    expect(within(list).getAllByText('Visible para el inquilino')).toHaveLength(1);
   });
 
   it('si el comentario falla muestra el error', async () => {

@@ -323,7 +323,7 @@ describe('Portal Tickets (e2e)', () => {
       expect(res.body.comments).toBeInstanceOf(Array);
     });
 
-    it('inquilino can\'t access ticket on property not in their contracts → 403', async () => {
+    it('inquilino can\'t access ticket on property not in their contracts → 404', async () => {
       const setup = await setupPortalWithContract('td-403');
 
       // Create a ticket on a different property via staff
@@ -341,9 +341,9 @@ describe('Portal Tickets (e2e)', () => {
       const res = await request(app.getHttpServer())
         .get(`/api/portal/tickets/${staffTicketRes.body.id}`)
         .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
-        .expect(403);
+        .expect(404);
 
-      expect(res.body.error).toBe('PORTAL_ACCESS_DENIED');
+      expect(res.body.error).toBe('TICKET_NOT_FOUND');
     });
   });
 
@@ -486,6 +486,576 @@ describe('Portal Tickets (e2e)', () => {
 
       expect(resB.body.data).toHaveLength(1);
       expect(resB.body.data[0].title).toBe('Ticket Tenant B');
+    });
+  });
+
+  // ─── Reclamos ajenos y notas internas (CP-1460 a CP-1469) ───
+
+  /** Segundo inquilino con contrato propio sobre la misma propiedad y acceso al portal. */
+  async function addSecondTenant(setup: Awaited<ReturnType<typeof setupPortalWithContract>>, prefix: string) {
+    const token = setup.staff.accessToken;
+    const inquilinoB = await createPersonWithRole(token, {
+      firstName: 'Bruno',
+      lastName: 'Otro',
+      role: PersonRole.Inquilino,
+      email: `${prefix}-inq-b@test.com`,
+    });
+    await request(app.getHttpServer())
+      .post('/api/contracts')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        propertyId: setup.property.id,
+        contractType: ContractType.Alquiler,
+        status: ContractStatus.Activo,
+        startDate: '2027-01-02T00:00:00.000Z',
+        endDate: '2029-01-01T00:00:00.000Z',
+        rentAmount: '160000.00',
+        rentCurrency: 'ARS',
+        depositAmount: '320000.00',
+        depositCurrency: 'ARS',
+        adjustmentType: AdjustmentType.IPC,
+        adjustmentPeriod: AdjustmentPeriod.Trimestral,
+        persons: [
+          { personId: setup.propietario.id, role: PersonRole.Propietario },
+          { personId: inquilinoB.id, role: PersonRole.Inquilino },
+        ],
+        guarantees: [],
+      })
+      .expect(201);
+    const invitation = await createPortalInvitation(app, token, inquilinoB.id);
+    await portalSetPassword(app, invitation.token, 'PortalPass123!');
+    const login = await portalLogin(app, `${prefix}-inq-b@test.com`, 'PortalPass123!');
+    return { inquilinoB, tokenB: login.tokens.accessToken as string };
+  }
+
+  async function portalCreateTicket(token: string, propertyId: string, title: string) {
+    const res = await request(app.getHttpServer())
+      .post('/api/portal/tickets')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ propertyId, title })
+      .expect(201);
+    return res.body;
+  }
+
+  async function staffComment(staffToken: string, ticketId: string, body: Record<string, unknown>) {
+    const res = await request(app.getHttpServer())
+      .post(`/api/tickets/${ticketId}/comments`)
+      .set('Authorization', `Bearer ${staffToken}`)
+      .send(body)
+      .expect(201);
+    return res.body;
+  }
+
+  /** Persona con acceso al portal que figura en el contrato de `setup` con el rol dado. */
+  async function addPortalParty(
+    setup: Awaited<ReturnType<typeof setupPortalWithContract>>,
+    prefix: string,
+    role: PersonRole,
+  ) {
+    const person = await createPersonWithRole(setup.staff.accessToken, {
+      firstName: 'Extra',
+      lastName: prefix,
+      role,
+      email: `${prefix}@test.com`,
+    });
+    await prisma.baseClient.contractPerson.create({
+      data: { tenantId: setup.tenantId, contractId: setup.contract.id, personId: person.id, role },
+    });
+    const invitation = await createPortalInvitation(app, setup.staff.accessToken, person.id);
+    await portalSetPassword(app, invitation.token, 'PortalPass123!');
+    const login = await portalLogin(app, `${prefix}@test.com`, 'PortalPass123!');
+    return { person, token: login.tokens.accessToken as string };
+  }
+
+  /** Repite la consulta hasta que se cumple la condición o se acaba el tope. */
+  async function eventually<T>(query: () => Promise<T>, done: (v: T) => boolean, timeoutMs = 8000): Promise<T> {
+    const end = Date.now() + timeoutMs;
+    let value = await query();
+    while (!done(value) && Date.now() < end) {
+      await new Promise((r) => setTimeout(r, 100));
+      value = await query();
+    }
+    return value;
+  }
+
+  async function portalList(token: string) {
+    const res = await request(app.getHttpServer())
+      .get('/api/portal/tickets')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    return res.body.data.map((t: any) => t.id) as string[];
+  }
+
+  describe('Reclamos de otras personas de la misma propiedad', () => {
+    it('CP-1460: el inquilino B no ve en el listado el reclamo del inquilino A', async () => {
+      const setup = await setupPortalWithContract('cp1460');
+      const { tokenB } = await addSecondTenant(setup, 'cp1460');
+      await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Reclamo de A');
+
+      const res = await request(app.getHttpServer())
+        .get('/api/portal/tickets')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(200);
+
+      expect(res.body.data).toHaveLength(0);
+      expect(res.body.meta.total).toBe(0);
+    });
+
+    it('CP-1461: abrir, comentar o adjuntar en el reclamo de A responde 404 para B', async () => {
+      const setup = await setupPortalWithContract('cp1461');
+      const { tokenB } = await addSecondTenant(setup, 'cp1461');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Reclamo de A');
+
+      const detail = await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(404);
+      const missing = await request(app.getHttpServer())
+        .get('/api/portal/tickets/00000000-0000-4000-8000-000000000000')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(404);
+      expect(detail.body.error).toBe(missing.body.error);
+
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .send({ content: 'Intruso' })
+        .expect(404);
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .field('content', 'Intruso con foto')
+        .attach('file', Buffer.from('no-es-una-imagen'), { filename: 'a.jpg', contentType: 'image/jpeg' })
+        .expect(404);
+
+      const comments = await prisma.baseClient.ticketComment.count({ where: { ticketId: ticket.id } });
+      expect(comments).toBe(0);
+    });
+
+    it('CP-1462: el reclamo del personal vinculado al contrato de A no le aparece a B, y A sí lo ve', async () => {
+      const setup = await setupPortalWithContract('cp1462');
+      const { tokenB } = await addSecondTenant(setup, 'cp1462');
+      const staffTicket = await request(app.getHttpServer())
+        .post('/api/tickets')
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({
+          propertyId: setup.property.id,
+          contractId: setup.contract.id,
+          visibleToTenant: true,
+          title: 'Reclamo del personal para el contrato de A',
+          priority: 'Media',
+        })
+        .expect(201);
+
+      const listB = await request(app.getHttpServer())
+        .get('/api/portal/tickets')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(200);
+      expect(listB.body.data).toHaveLength(0);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${staffTicket.body.id}`)
+        .set('Authorization', `Bearer ${tokenB}`)
+        .expect(404);
+
+      const listA = await request(app.getHttpServer())
+        .get('/api/portal/tickets')
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .expect(200);
+      expect(listA.body.data.map((t: any) => t.id)).toContain(staffTicket.body.id);
+    });
+  });
+
+  describe('Quién ve cada reclamo según su vínculo (CP-1462)', () => {
+    it('CP-1462: un reclamo del personal es interno por defecto: vinculado al contrato no aparece hasta que se marca visible', async () => {
+      const setup = await setupPortalWithContract('cp1462-int');
+      const created = await request(app.getHttpServer())
+        .post('/api/tickets')
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ propertyId: setup.property.id, contractId: setup.contract.id, title: 'Interno', priority: 'Media' })
+        .expect(201);
+      expect(created.body.visibleToTenant).toBe(false);
+      const auth = { Authorization: `Bearer ${setup.portalTokens.accessToken}` };
+
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([]);
+      await request(app.getHttpServer()).get(`/api/portal/tickets/${created.body.id}`).set(auth).expect(404);
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${created.body.id}/comments`)
+        .set(auth)
+        .send({ content: 'No debería poder' })
+        .expect(404);
+
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${created.body.id}`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ visibleToTenant: true })
+        .expect(200);
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([created.body.id]);
+      await request(app.getHttpServer()).get(`/api/portal/tickets/${created.body.id}`).set(auth).expect(200);
+
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${created.body.id}`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ visibleToTenant: false })
+        .expect(200);
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([]);
+    });
+
+    it('CP-1462: el reclamo que abre el inquilino queda visible para él y para sus co-inquilinos', async () => {
+      const setup = await setupPortalWithContract('cp1462-own');
+      const co = await addPortalParty(setup, 'cp1462-own-b', PersonRole.Inquilino);
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Propio');
+      const stored = await prisma.baseClient.ticket.findUniqueOrThrow({ where: { id: ticket.id } });
+      expect(stored.visibleToTenant).toBe(true);
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([ticket.id]);
+      expect(await portalList(co.token)).toEqual([ticket.id]);
+    });
+
+    it('CP-1462: los co-inquilinos del mismo contrato ven el mismo reclamo', async () => {
+      const setup = await setupPortalWithContract('cp1462-co');
+      const co = await addPortalParty(setup, 'cp1462-co-b', PersonRole.Inquilino);
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Del contrato');
+
+      expect(await portalList(co.token)).toEqual([ticket.id]);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${co.token}`)
+        .expect(200);
+    });
+
+    it('CP-1462: un reclamo antiguo del portal sin contrato lo ve solo quien lo creó', async () => {
+      const setup = await setupPortalWithContract('cp1462-old');
+      const co = await addPortalParty(setup, 'cp1462-old-b', PersonRole.Inquilino);
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Antiguo');
+      await prisma.baseClient.ticket.update({ where: { id: ticket.id }, data: { contractId: null } });
+
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([ticket.id]);
+      expect(await portalList(co.token)).toEqual([]);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${co.token}`)
+        .expect(404);
+    });
+
+    it('CP-1462: un reclamo del personal sin contrato no lo ve nadie en el portal', async () => {
+      const setup = await setupPortalWithContract('cp1462-nocon');
+      const created = await request(app.getHttpServer())
+        .post('/api/tickets')
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ propertyId: setup.property.id, title: 'Sin contrato', priority: 'Media' })
+        .expect(201);
+      await prisma.baseClient.ticket.update({ where: { id: created.body.id }, data: { contractId: null } });
+
+      expect(await portalList(setup.portalTokens.accessToken)).toEqual([]);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${created.body.id}`)
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .expect(404);
+    });
+
+    it('CP-1462: con el contrato rescindido sigue viendo lo suyo pero no abre reclamos nuevos', async () => {
+      const setup = await setupPortalWithContract('cp1462-resc');
+      const staffTicket = await request(app.getHttpServer())
+        .post('/api/tickets')
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({
+          propertyId: setup.property.id,
+          contractId: setup.contract.id,
+          visibleToTenant: true,
+          title: 'Del contrato',
+          priority: 'Media',
+        })
+        .expect(201);
+      const own = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Propio');
+      await prisma.baseClient.contract.update({
+        where: { id: setup.contract.id },
+        data: { status: ContractStatus.Rescindido, isActive: false },
+      });
+
+      expect((await portalList(setup.portalTokens.accessToken)).sort()).toEqual([own.id, staffTicket.body.id].sort());
+      const denied = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .send({ propertyId: setup.property.id, title: 'Nuevo' })
+        .expect(403);
+      expect(denied.body.error).toBe('PORTAL_ACCESS_DENIED');
+    });
+
+    it('CP-1462: el garante del contrato no ve ni abre los reclamos', async () => {
+      const setup = await setupPortalWithContract('cp1462-gar');
+      const garante = await addPortalParty(setup, 'cp1462-gar-g', PersonRole.Garante);
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Del inquilino');
+
+      expect(await portalList(garante.token)).toEqual([]);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${garante.token}`)
+        .expect(404);
+      await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${garante.token}`)
+        .send({ propertyId: setup.property.id, title: 'No debería' })
+        .expect(403);
+    });
+
+    it('CP-1462: un inquilino de otra inmobiliaria no ve ni comenta el reclamo', async () => {
+      const setupA = await setupPortalWithContract('cp1462-xa');
+      const setupB = await setupPortalWithContract('cp1462-xb');
+      const ticket = await portalCreateTicket(setupA.portalTokens.accessToken, setupA.property.id, 'De A');
+
+      expect(await portalList(setupB.portalTokens.accessToken)).toEqual([]);
+      await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .expect(404);
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .send({ content: 'Ajeno' })
+        .expect(404);
+    });
+  });
+
+  describe('Campos que el portal no devuelve (CP-1468)', () => {
+    it('CP-1468: ninguna respuesta del portal trae notas del proveedor, montos ni datos de contacto del personal', async () => {
+      const setup = await setupPortalWithContract('cp1468');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Termotanque');
+      await prisma.baseClient.ticket.update({
+        where: { id: ticket.id },
+        data: {
+          providerNotes: 'TESTIGO-NOTAS-PROVEEDOR',
+          estimatedAmount: '987654.32',
+          costAmount: '123456.78',
+          costCurrency: 'ARS',
+          costPayer: 'Locador',
+          preauthorizedAmount: '555555.55',
+        },
+      });
+      await staffComment(setup.staff.accessToken, ticket.id, { content: 'TESTIGO-NOTA-INTERNA', internalNote: true });
+      await staffComment(setup.staff.accessToken, ticket.id, { content: 'Visible', internalNote: false });
+
+      const auth = { Authorization: `Bearer ${setup.portalTokens.accessToken}` };
+      const created = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set(auth)
+        .send({ propertyId: setup.property.id, title: 'Otro reclamo' })
+        .expect(201);
+      const comment = await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set(auth)
+        .send({ content: 'Un comentario' })
+        .expect(201);
+      const list = await request(app.getHttpServer()).get('/api/portal/tickets').set(auth).expect(200);
+      const detail = await request(app.getHttpServer()).get(`/api/portal/tickets/${ticket.id}`).set(auth).expect(200);
+
+      for (const body of [created.body, comment.body, list.body, detail.body]) {
+        const json = JSON.stringify(body);
+        for (const testigo of [
+          'TESTIGO',
+          '987654',
+          '123456.78',
+          '555555',
+          'providerNotes',
+          'costAmount',
+          'estimatedAmount',
+          'preauthorized',
+          'costPayer',
+          'providerId',
+          'imputedAt',
+          'passwordHash',
+          '@test.com',
+        ]) {
+          expect(json).not.toContain(testigo);
+        }
+      }
+      // Y lo que el portal sí muestra sigue ahí.
+      expect(detail.body.title).toBe('Termotanque');
+      expect(detail.body.slaDeadline).toBeTruthy();
+      expect(detail.body.comments.map((c: any) => c.content)).toEqual(['Visible', 'Un comentario']);
+      expect(detail.body.property.title).toBeDefined();
+    });
+  });
+
+  describe('Notas internas', () => {
+    it('CP-1463: el portal no devuelve notas internas ni sus adjuntos y sí lo visible', async () => {
+      const setup = await setupPortalWithContract('cp1463');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Humedad');
+
+      const internal = await staffComment(setup.staff.accessToken, ticket.id, {
+        content: 'NOTA-INTERNA-SECRETA',
+        internalNote: true,
+      });
+      await staffComment(setup.staff.accessToken, ticket.id, {
+        content: 'Mañana pasa el plomero',
+        internalNote: false,
+      });
+      await prisma.baseClient.ticketAttachment.create({
+        data: {
+          tenantId: setup.tenantId,
+          commentId: internal.id,
+          url: 'https://archivos.prueba.test/secreta.jpg',
+          mimeType: 'image/jpeg',
+          sizeBytes: 10,
+        },
+      });
+
+      const res = await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .expect(200);
+
+      const contents = res.body.comments.map((c: any) => c.content);
+      expect(contents).toEqual(['Mañana pasa el plomero']);
+      expect(JSON.stringify(res.body)).not.toContain('NOTA-INTERNA-SECRETA');
+      expect(JSON.stringify(res.body)).not.toContain('secreta.jpg');
+    });
+
+    it('CP-1464: al comentar, el personal elige la visibilidad y por defecto es interna', async () => {
+      const setup = await setupPortalWithContract('cp1464');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Gotera');
+
+      const byDefault = await staffComment(setup.staff.accessToken, ticket.id, { content: 'Sin elegir' });
+      const visible = await staffComment(setup.staff.accessToken, ticket.id, {
+        content: 'Para el inquilino',
+        internalNote: false,
+      });
+      expect(byDefault.internalNote).toBe(true);
+      expect(visible.internalNote).toBe(false);
+
+      // Con el cuerpo multipart el booleano llega como texto.
+      const multipart = await request(app.getHttpServer())
+        .post(`/api/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .field('content', 'Por multipart')
+        .field('internalNote', 'false')
+        .expect(201);
+      expect(multipart.body.internalNote).toBe(false);
+      await prisma.baseClient.ticketComment.delete({ where: { id: multipart.body.id } });
+
+      const list = await request(app.getHttpServer())
+        .get(`/api/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .expect(200);
+      expect(list.body.map((c: any) => [c.content, c.internalNote])).toEqual([
+        ['Sin elegir', true],
+        ['Para el inquilino', false],
+      ]);
+    });
+
+    it('CP-1465: el comentario del inquilino queda visible para él', async () => {
+      const setup = await setupPortalWithContract('cp1465');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Puerta');
+      const res = await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .send({ content: 'No cierra' })
+        .expect(201);
+      expect(res.body.internalNote).toBe(false);
+
+      const detail = await request(app.getHttpServer())
+        .get(`/api/portal/tickets/${ticket.id}`)
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .expect(200);
+      expect(detail.body.comments.map((c: any) => c.content)).toEqual(['No cierra']);
+    });
+
+    it('CP-1466: solo el comentario visible genera mensaje, a cada inquilino del contrato y sin repetir', async () => {
+      const setup = await setupPortalWithContract('cp1466');
+      const co = await addPortalParty(setup, 'cp1466-co', PersonRole.Inquilino);
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Ruido');
+      await prisma.baseClient.messageOutbox.deleteMany();
+
+      const internal = await staffComment(setup.staff.accessToken, ticket.id, {
+        content: 'Contenido solo interno',
+        internalNote: true,
+      });
+      const visible = await staffComment(setup.staff.accessToken, ticket.id, {
+        content: 'Contenido para el inquilino',
+        internalNote: false,
+      });
+
+      // La notificación se encola sin bloquear la respuesta: se reintenta hasta un tope.
+      const messages = await eventually(
+        () => prisma.baseClient.messageOutbox.findMany({ where: { relatedType: 'TicketComment' } }),
+        (rows: any[]) => rows.length >= 2,
+      );
+      expect(messages.map((m: any) => m.relatedId)).toEqual([visible.id, visible.id]);
+      expect(messages.map((m: any) => m.personId).sort()).toEqual([setup.inquilino.id, co.person.id].sort());
+      expect(messages.map((m: any) => m.relatedId)).not.toContain(internal.id);
+      expect(JSON.stringify(messages)).not.toContain('Contenido solo interno');
+    });
+  });
+
+  describe('Avisos según la visibilidad del reclamo (CP-1466)', () => {
+    it('CP-1466: un reclamo interno no avisa al inquilino aunque el comentario se pida visible; al marcarlo visible, sí', async () => {
+      const setup = await setupPortalWithContract('cp1466-int');
+      const created = await request(app.getHttpServer())
+        .post('/api/tickets')
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ propertyId: setup.property.id, contractId: setup.contract.id, title: 'Interno', priority: 'Media' })
+        .expect(201);
+      await prisma.baseClient.messageOutbox.deleteMany();
+
+      const forced = await staffComment(setup.staff.accessToken, created.body.id, {
+        content: 'Pedido visible en un reclamo interno',
+        internalNote: false,
+      });
+      expect(forced.internalNote).toBe(true);
+
+      await request(app.getHttpServer())
+        .patch(`/api/tickets/${created.body.id}`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ visibleToTenant: true })
+        .expect(200);
+      const visible = await staffComment(setup.staff.accessToken, created.body.id, {
+        content: 'Ahora sí',
+        internalNote: false,
+      });
+
+      const messages = await eventually(
+        () => prisma.baseClient.messageOutbox.findMany({ where: { relatedType: 'TicketComment' } }),
+        (rows: any[]) => rows.length >= 1,
+      );
+      expect(messages.map((m: any) => m.relatedId)).toEqual([visible.id]);
+    });
+
+    it('CP-1466: el aviso de cambio de estado solo sale si el reclamo es visible para el inquilino', async () => {
+      const setup = await setupPortalWithContract('cp1466-est');
+      const ticket = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Estado');
+      await prisma.baseClient.ticket.update({ where: { id: ticket.id }, data: { visibleToTenant: false } });
+      await prisma.baseClient.messageOutbox.deleteMany();
+
+      await request(app.getHttpServer())
+        .post(`/api/tickets/${ticket.id}/transition`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ status: TicketStatus.Asignado })
+        .expect(200);
+      // Para no esperar a ciegas por algo que no debe pasar, se provoca un aviso que sí sale después.
+      await prisma.baseClient.ticket.update({ where: { id: ticket.id }, data: { visibleToTenant: true } });
+      await request(app.getHttpServer())
+        .post(`/api/tickets/${ticket.id}/transition`)
+        .set('Authorization', `Bearer ${setup.staff.accessToken}`)
+        .send({ status: TicketStatus.EnProgreso })
+        .expect(200);
+
+      const messages = await eventually(
+        () => prisma.baseClient.messageOutbox.findMany({ where: { relatedType: 'Ticket' } }),
+        (rows: any[]) => rows.length >= 1,
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0].idempotencyKey).toContain('Asignado->EnProgreso');
+    });
+  });
+
+  describe('Alta de reclamos desde el portal', () => {
+    it('CP-1467: guarda el contrato vigente del inquilino y calcula el plazo de atención', async () => {
+      const setup = await setupPortalWithContract('cp1467');
+      const created = await portalCreateTicket(setup.portalTokens.accessToken, setup.property.id, 'Termotanque');
+      const stored = await prisma.baseClient.ticket.findUniqueOrThrow({ where: { id: created.id } });
+
+      expect(stored.contractId).toBe(setup.contract.id);
+      expect(stored.priority).toBe('Media');
+      expect(stored.slaDeadline).not.toBeNull();
+      expect(stored.slaDeadline!.getTime()).toBeGreaterThan(Date.now());
     });
   });
 

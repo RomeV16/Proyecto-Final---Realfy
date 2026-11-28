@@ -21,6 +21,8 @@ export const CreateTicketSchema = z.object({
   title: z.string().min(1).max(500),
   description: z.string().max(10000).optional().nullable(),
   priority: z.nativeEnum(TicketPriority).default(TicketPriority.Media),
+  /** El inquilino lo ve en su portal. Por defecto el ticket del personal es interno. */
+  visibleToTenant: z.boolean().default(false),
 });
 
 export const UpdateTicketSchema = z.object({
@@ -33,6 +35,7 @@ export const UpdateTicketSchema = z.object({
   costCurrency: z.nativeEnum(Currency).optional().nullable(),
   costPayer: z.nativeEnum(ChargeTarget).optional().nullable(),
   providerNotes: z.string().max(10000).optional().nullable(),
+  visibleToTenant: z.boolean().optional(),
 });
 
 // ─── Ticket Filtering ───────────────────────────────────
@@ -82,6 +85,12 @@ export const UpdateTicketCostSchema = z.object({
 
 export const CreateTicketCommentSchema = z.object({
   content: z.string().min(1).max(10000),
+  /** Nota interna: solo la ve el personal. Por defecto lo es; el personal elige abrirla al inquilino. */
+  internalNote: z.preprocess(
+    // Con archivo adjunto el cuerpo llega como multipart y el booleano viaja como texto.
+    (v) => (v === 'true' ? true : v === 'false' ? false : v),
+    z.boolean().default(true),
+  ),
 });
 
 // ─── Portal Ticket Schemas ──────────────────────────────
