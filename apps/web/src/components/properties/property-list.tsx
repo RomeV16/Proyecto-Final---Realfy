@@ -214,7 +214,7 @@ export function PropertyList() {
     syncUrl: true,
     debounce: TEXT_FILTERS,
   });
-  const { filters, hasFilters, items } = list;
+  const { filters, isDirty: hasFilters, items } = list;
   const operationTypes = parseMulti(filters.operationType);
   const states = parseMulti(filters.state);
 

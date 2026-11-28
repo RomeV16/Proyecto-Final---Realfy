@@ -53,7 +53,7 @@ export function ContractList() {
     syncUrl: true,
     debounce: SEARCH_FILTERS,
   });
-  const { filters, hasFilters, items } = list;
+  const { filters, isDirty: hasFilters, items } = list;
 
   const canCreate = useCan('contracts.manage');
   const sortKey: SortKey = (filters.sortBy || 'createdAt') as SortKey;

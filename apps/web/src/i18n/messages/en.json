@@ -1019,8 +1019,7 @@
    "searchPlaceholder": "Search by full name, DNI, CUIT, email or phone",
    "role": "Roles",
    "rolePlaceholder": "Todos los roles",
-   "clear": "Limpiar filtros",
-   "allRoles": "All"
+   "clear": "Limpiar filtros"
   },
   "form": {
    "personalInfo": "Name and contact",
@@ -1170,15 +1169,6 @@
     "person": "Person",
     "roles": "Roles",
     "contact": "Contact"
-   },
-   "rolePlural": {
-    "Propietario": "Owners",
-    "Inquilino": "Tenants",
-    "Garante": "Guarantors",
-    "Lead": "Leads",
-    "Comprador": "Buyers",
-    "Proveedor": "Providers",
-    "Apoderado": "Attorneys-in-fact"
    }
   }
  },
@@ -6832,7 +6822,6 @@
    "listLabel": "Balances by lessor",
    "search": "Search owner",
    "searchPlaceholder": "Search by first or last name",
-   "count": "{count, plural, =1 {1 balance} other {# balances}}",
    "totalDue": "Total still to be paid:",
    "nothingDue": "No payments pending to lessors.",
    "sort": "Sort by",

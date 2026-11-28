@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { apiClient } from '@/lib/api-client';
 
@@ -67,7 +68,8 @@ function writeUrl<F extends Record<string, string>>(initialFilters: F, { filters
   else url.searchParams.delete(PAGE_PARAM);
   const next = `${url.pathname}${url.search}${url.hash}`;
   if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-    window.history.replaceState(window.history.state, '', next);
+    // Estado nulo: el de Next lleva marcas internas que el `replaceState` parcheado no sincroniza con el router.
+    window.history.replaceState(null, '', next);
   }
 }
 
@@ -99,16 +101,21 @@ export function usePaginatedList<T, F extends Record<string, string>>({
   const [ready, setReady] = useState(!syncUrl);
   const debounceKeys = useRef(debounce);
   debounceKeys.current = debounce;
+  // La URL tal como la dejó este hook por última vez: si cambia por otro lado (el enlace del menú a esta misma
+  // pantalla, atrás/adelante), la lista vuelve a lo que dice la URL.
+  const lastSearch = useRef<string | null>(null);
+  const urlKey = useSearchParams()?.toString() ?? '';
 
   useEffect(() => {
-    if (!syncUrl) return;
+    if (!syncUrl || window.location.search === lastSearch.current) return;
+    lastSearch.current = window.location.search;
     const fromUrl = readUrl(initialFilters);
     setView(fromUrl);
     setApplied(fromUrl);
     setReady(true);
-    // Solo al montar: `initialFilters` suele ser una constante del módulo.
+    // `initialFilters` suele ser una constante del módulo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [urlKey, syncUrl]);
 
   useEffect(() => {
     if (!ready) return;
@@ -122,7 +129,9 @@ export function usePaginatedList<T, F extends Record<string, string>>({
   }, [view, applied, ready, debounceMs]);
 
   useEffect(() => {
-    if (syncUrl && ready) writeUrl(initialFilters, applied);
+    if (!syncUrl || !ready) return;
+    writeUrl(initialFilters, applied);
+    lastSearch.current = window.location.search;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applied, ready, syncUrl]);
 
@@ -153,14 +162,18 @@ export function usePaginatedList<T, F extends Record<string, string>>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const hasFilters = Object.keys(initialFilters).some((name) => view.filters[name] !== initialFilters[name]);
+  const hasFilters = Object.values(view.filters).some(Boolean);
+  const isDirty = Object.keys(initialFilters).some((name) => view.filters[name] !== initialFilters[name]);
   const data = query.data;
 
   return {
     filters: view.filters,
     setFilter,
     reset,
+    /** Algún filtro tiene valor (aunque sea el inicial: p. ej. «requiere revisión»). */
     hasFilters,
+    /** Algún filtro difiere de su valor inicial: lo que hace falta para ofrecer «limpiar». */
+    isDirty,
     page: view.page,
     setPage,
     data,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/cn';
 
@@ -48,6 +48,7 @@ export function MultiSelectFilter({ label, options, value, onChange, className }
   const t = useTranslations('common.multiFilter');
   const labelId = useId();
   const selected = new Set(value);
+  const firstOption = useRef<HTMLButtonElement>(null);
 
   function toggle(optionValue: string) {
     const next = new Set(selected);
@@ -69,7 +70,11 @@ export function MultiSelectFilter({ label, options, value, onChange, className }
         {selected.size > 0 && (
           <button
             type="button"
-            onClick={() => onChange([])}
+            onClick={() => {
+              onChange([]);
+              // El botón desaparece al vaciar la selección: el foco pasa a la primera opción en vez de perderse.
+              firstOption.current?.focus();
+            }}
             aria-label={t('clearLabel', { label })}
             className="rounded px-1 text-[var(--color-muted)] underline-offset-2 hover:text-[var(--color-text)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
           >
@@ -78,11 +83,12 @@ export function MultiSelectFilter({ label, options, value, onChange, className }
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {options.map((option) => {
+        {options.map((option, index) => {
           const active = selected.has(option.value);
           return (
             <button
               key={option.value}
+              ref={index === 0 ? firstOption : undefined}
               type="button"
               aria-pressed={active}
               onClick={() => toggle(option.value)}

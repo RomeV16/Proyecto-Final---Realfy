@@ -57,7 +57,7 @@ export function OwnerBalances() {
     syncUrl: true,
     debounce: SEARCH_FILTERS,
   });
-  const { filters, hasFilters } = list;
+  const { filters, isDirty: hasFilters } = list;
   const items = list.items;
   const sort = (filters.sortBy || 'name') as Sort;
   const totals = (list.data as BalancesPage | undefined)?.payoutTotals ?? [];

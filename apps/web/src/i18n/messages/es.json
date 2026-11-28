@@ -1019,8 +1019,7 @@
    "searchPlaceholder": "Buscar por nombre completo, DNI, CUIT, correo o teléfono",
    "role": "Roles",
    "rolePlaceholder": "Todos los roles",
-   "clear": "Limpiar filtros",
-   "allRoles": "Todos"
+   "clear": "Limpiar filtros"
   },
   "form": {
    "personalInfo": "Nombre y contacto",
@@ -1073,7 +1072,7 @@
    "Propietario": "Propietario",
    "Inquilino": "Inquilino",
    "Garante": "Garante",
-   "Lead": "Lead",
+   "Lead": "Interesado",
    "Comprador": "Comprador",
    "Proveedor": "Proveedor",
    "add": "Agregar rol",
@@ -1170,15 +1169,6 @@
     "person": "Persona",
     "roles": "Roles",
     "contact": "Contacto"
-   },
-   "rolePlural": {
-    "Propietario": "Propietarios",
-    "Inquilino": "Inquilinos",
-    "Garante": "Garantes",
-    "Lead": "Interesados",
-    "Comprador": "Compradores",
-    "Proveedor": "Proveedores",
-    "Apoderado": "Apoderados"
    }
   }
  },
@@ -6832,7 +6822,6 @@
    "listLabel": "Saldos por locador",
    "search": "Buscar propietario",
    "searchPlaceholder": "Buscar por nombre o apellido",
-   "count": "{count, plural, =1 {1 saldo} other {# saldos}}",
    "totalDue": "Falta pagar en total:",
    "nothingDue": "No hay pagos pendientes a locadores.",
    "sort": "Ordenar por",

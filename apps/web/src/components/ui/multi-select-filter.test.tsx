@@ -58,13 +58,15 @@ describe('MultiSelectFilter', () => {
     expect(screen.queryByText(/elegida/)).not.toBeInTheDocument();
   });
 
-  it('el botón de limpiar solo aparece con elegidos, tiene nombre accesible y vacía la selección', async () => {
+  it('CP-1509 — el botón de limpiar solo aparece con elegidos, tiene nombre accesible y vacía la selección', async () => {
     const onChange = vi.fn();
     renderEs(<Harness initial={['A', 'B']} onChange={onChange} />);
     const clear = screen.getByRole('button', { name: 'Limpiar selección de Estado' });
     await userEvent.setup().click(clear);
     expect(onChange).toHaveBeenLastCalledWith([]);
     expect(screen.queryByRole('button', { name: /Limpiar selección/ })).not.toBeInTheDocument();
+    // El botón desapareció: el foco queda en la primera opción, no en el body.
+    expect(screen.getByRole('button', { name: 'Alfa' })).toHaveFocus();
   });
 
   it('se maneja con el teclado: Tab llega a la opción y Espacio la activa', async () => {

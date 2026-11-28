@@ -161,7 +161,7 @@ describe('PersonList', () => {
     renderEs(<PersonList />);
     await screen.findByText('Todavía no hay personas');
     const user = userEvent.setup();
-    await user.click(screen.getByRole('button', { name: 'Lead' }));
+    await user.click(screen.getByRole('button', { name: 'Interesado' }));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }));
     expect(await screen.findByText('Todavía no hay personas')).toBeInTheDocument();

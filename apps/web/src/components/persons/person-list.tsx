@@ -155,7 +155,7 @@ export function PersonList() {
     syncUrl: true,
     debounce: SEARCH_FILTERS,
   });
-  const { filters, hasFilters, items } = list;
+  const { filters, isDirty: hasFilters, items } = list;
 
   const canCreate = useCan('persons.manage');
   const surface =

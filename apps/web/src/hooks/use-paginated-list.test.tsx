@@ -11,6 +11,11 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
   apiClient: (...args: unknown[]) => apiClient(...args),
 }));
 
+vi.mock('next/navigation', () => ({
+  // Como el de Next: una lectura nueva de la URL en cada render.
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
+
 import { usePaginatedList } from './use-paginated-list';
 
 const FILTERS = { search: '', status: '' };
@@ -168,6 +173,32 @@ describe('usePaginatedList', () => {
       await waitFor(() => expect(window.location.search).toBe(''));
     });
 
+    it('CP-1503 — si la URL cambia por otro lado (enlace del menú a la misma pantalla), la lista vuelve al estado inicial', async () => {
+      window.history.replaceState(null, '', '/lista?status=Activo&page=2');
+      apiClient.mockResolvedValue(pageOf());
+      const { result, rerender } = setupUrl();
+      await waitFor(() => expect(result.current.filters.status).toBe('Activo'));
+      expect(result.current.page).toBe(2);
+      act(() => window.history.pushState(null, '', '/lista'));
+      rerender();
+      await waitFor(() => expect(result.current.filters).toEqual(FILTERS));
+      expect(result.current.page).toBe(1);
+      await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/things?page=1&limit=10'));
+      expect(window.location.search).toBe('');
+    });
+
+    it('escribir en la URL no deja marcas de estado del historial ni dispara una relectura', async () => {
+      apiClient.mockResolvedValue(pageOf());
+      window.history.replaceState({ __NA: true }, '', '/lista');
+      const { result, rerender } = setupUrl();
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      act(() => result.current.setFilter('status', 'X'));
+      await waitFor(() => expect(window.location.search).toBe('?status=X'));
+      expect(window.history.state).toBeNull();
+      rerender();
+      expect(result.current.filters.status).toBe('X');
+    });
+
     it('una página inválida en la URL se ignora', async () => {
       window.history.replaceState(null, '', '/lista?page=abc');
       apiClient.mockResolvedValue(pageOf());
@@ -175,6 +206,31 @@ describe('usePaginatedList', () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false));
       expect(result.current.page).toBe(1);
     });
+  });
+
+  it('CP-1510 — hasFilters conserva su sentido: algún filtro con valor, aunque sea el inicial; isDirty, distinto del inicial', async () => {
+    apiClient.mockResolvedValue(pageOf());
+    const { result } = renderHook(
+      () =>
+        usePaginatedList<{ id: string }, { status: string; q: string }>({
+          key: 'things',
+          path: '/things',
+          limit: 10,
+          initialFilters: { status: 'Pendiente', q: '' },
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.hasFilters).toBe(true);
+    expect(result.current.isDirty).toBe(false);
+    act(() => result.current.setFilter('q', 'x'));
+    expect(result.current.isDirty).toBe(true);
+    act(() => result.current.setFilter('status', ''));
+    act(() => result.current.setFilter('q', ''));
+    expect(result.current.hasFilters).toBe(false);
+    expect(result.current.isDirty).toBe(true);
+    act(() => result.current.reset());
+    expect(result.current.isDirty).toBe(false);
   });
 
   describe('con espera al escribir', () => {
