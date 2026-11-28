@@ -1339,3 +1339,27 @@ Banda CP-1570 a CP-1589 (usados CP-1570 a CP-1579). Origen: la revisión de la t
 | CP-1577 | Vía de escape explícita | `includeDeleted()` es un centinela que se quita en la raíz, en los `AND` y en las relaciones anidadas; un `deletedAt` undefined filtra; perdido al serializar, filtra; en un modelo sin eliminación lógica es un error; un `upsert` con `deletedAt` undefined o el centinela lanza error | `test/unit/soft-delete.extension.spec.ts::CP-1577` | verde (28 nov) |
 | CP-1578 | `deletedAt` dentro de `AND`, `OR` y `NOT` | en la raíz o en un `AND` cuenta como decisión; solo dentro de `OR` o `NOT` lanza `SoftDeleteQueryError`, también en `where` anidados y en `some`, `every` y `none` | `test/unit/soft-delete.extension.spec.ts::CP-1578` | verde (28 nov) |
 | CP-1579 | Escrituras anidadas hacia la lista | `update`, `updateMany` y `connect` reciben `deletedAt: null`, el `upsert` anidado exige decidir, y `connectOrCreate`, `set` y `disconnect` se rechazan; las que no tocan la lista quedan igual | `test/unit/soft-delete.extension.spec.ts::CP-1579` | verde (28 nov) |
+
+## Auditoría de lo que se quita (revisión del profesor, PR 8)
+
+Banda CP-1610 a CP-1629 (usados CP-1610 a CP-1626). Origen: requisito de que nada desaparezca sin dejar rastro; DEF-220 a DEF-224. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1610 | Nombre de entidad desde la ruta | el mapa da `Property`, `TicketCategory`, `Liquidacion`; una ruta sin mapear conserva la regla anterior | `common/audit/audit-entity.spec.ts::CP-1610` | verde (28 nov) |
+| CP-1611 | Nombres viejos y nuevos | el filtro por `Property` o por `Propertie` busca ambos | `common/audit/audit-entity.spec.ts::CP-1611` | verde (28 nov) |
+| CP-1612 | `AuditOperation` con acción | un POST declarado `UPDATE` queda como `UPDATE` con `operation` | `common/audit/audit.interceptor.spec.ts::CP-1612` | verde (28 nov) |
+| CP-1613 | Sin acción declarada | un POST sigue siendo `CREATE`; el `DELETE` de una categoría queda como `TicketCategory` | `common/audit/audit.interceptor.spec.ts::CP-1613` | verde (28 nov) |
+| CP-1614 | Endpoint auditado por el servicio | el interceptor no escribe la fila genérica | `common/audit/audit.interceptor.spec.ts::CP-1614` | verde (28 nov) |
+| CP-1615 | Quitar un locador | `DELETE` de `ContractLessor` con la fila completa y el contrato padre, en la misma transacción | `contracts/contract-lessors.service.spec.ts::CP-1615` | verde (28 nov) |
+| CP-1616 | Reemplazar el conjunto de locadores | un único `UPDATE` con el antes y el después como listas | `contracts/contract-lessors.service.spec.ts::CP-1616` | verde (28 nov) |
+| CP-1617 | Borrar un convenio | `DELETE` de `ContractAgreement` con sus versiones de términos | `contracts/contract-rules.service.spec.ts::CP-1617` | verde (28 nov) |
+| CP-1618 | Quitar un renglón del borrador | fila completa, `sourceType` y `sourceId` liberados y renglones de excedente que caen | `e2e/centro-de-carga.e2e-spec.ts::CP-1618` | verde (28 nov) |
+| CP-1619 | Quitar un reparto de honorario y una comisión del equipo | `DELETE` con la fila completa y el honorario padre; sin fila genérica de `Fee` | `e2e/honorarios.e2e-spec.ts::CP-533` | verde (28 nov) |
+| CP-1620 | Locador: DELETE y PUT | `DELETE` con la fila y `UPDATE` con las listas; sin fila genérica del contrato | `e2e/locadores-apoderados.e2e-spec.ts::CP-1620` | verde (28 nov) |
+| CP-1621 | Comisión del contrato | `DELETE` de `ContractCommission` con la fila completa y el usuario | `e2e/renditions.e2e-spec.ts::CP-1621` | verde (28 nov) |
+| CP-1622 | Convenio con versiones | el convenio y su versión quedan en `before`; la versión ya no existe | `e2e/reglas-del-contrato.e2e-spec.ts::CP-1622` | verde (28 nov) |
+| CP-1623 | Importador de contratos | `UPDATE` de partes y de locadores con `batchId`; un ensayo no deja nada | `e2e/import-batches.e2e-spec.ts::CP-1623` | verde (28 nov) |
+| CP-1624 | Unión de personas | `discardedRows` con la fila completa descartada por repetida | `e2e/data-quality.e2e-spec.ts::CP-433` | verde (28 nov) |
+| CP-1625 | Saldo inicial en cero | la fila se conserva con importe 0, `UPDATE` auditado, fuera del libro, saldo 0 | `e2e/saldo-inicial-custodia.e2e-spec.ts::CP-1625` | verde (28 nov) |
+| CP-1626 | Entidad en el registro y filtro | `Property` y no `Propertie`; el filtro encuentra los registros viejos y los nuevos | `e2e/audit-trail.e2e-spec.ts::CP-1626` | verde (28 nov) |
