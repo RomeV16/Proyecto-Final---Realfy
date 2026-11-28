@@ -167,8 +167,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 67 archivos: cuatro en la raíz de
-`apps/api/test` y 63 en `apps/api/test/e2e`. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 68 archivos: cuatro en la raíz de
+`apps/api/test` y 64 en `apps/api/test/e2e`. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
