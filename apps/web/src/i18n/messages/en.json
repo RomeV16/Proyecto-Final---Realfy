@@ -4607,7 +4607,7 @@
   "noReminder": "No notices sent",
   "sendReminder": "Send notice",
   "waive": "Waive late fee",
-  "reminderSent": "Notice sent successfully",
+  "reminderSent": "Notice sent",
   "reminderStub": "Reminder feature in development",
   "waiveSuccess": "Late fee waived",
   "waiveError": "Could not waive the late fee",
@@ -7292,7 +7292,7 @@
    "finish": "Confirm settlement",
    "confirm": {
     "title": "Confirm the move-out settlement",
-    "body": "{currency} {refund} are refunded to the tenant and {currency} {owed} remain owed. The deposit is applied as a payment to the open invoices included, the included charges are applied and the deposit step is closed. This cannot be undone.",
+    "body": "{currency} {refund} are refunded to the tenant and {currency} {owed} remain owed. The deposit is applied as a payment to the open settlements included, the included charges are applied and the deposit step is closed. This cannot be undone.",
     "action": "Confirm"
    },
    "confirmed": "Settlement confirmed",
