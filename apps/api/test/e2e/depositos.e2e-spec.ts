@@ -226,8 +226,12 @@ describe('Depósitos y liquidación de egreso (e2e)', () => {
     it('CP-564: la vista previa trae los cargos pendientes y el depósito, y no guarda nada', async () => {
       const a = await withDeposit('m564');
       await charge(a, a.c, '8000.00');
+      // Egreso el primer día del mes: el prorrateo del último alquiler es el de un día y, con el cargo, no supera
+      // el depósito. Con la fecha de hoy el resultado dependía del día del mes (28/30 del alquiler más el cargo).
+      const today = inDays(0);
+      const moveOut = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1));
       const res = await http()
-        .post(`/api/contracts/${a.c.id}/move-out/preview?date=${iso(inDays(0))}`)
+        .post(`/api/contracts/${a.c.id}/move-out/preview?date=${iso(moveOut)}`)
         .set(auth(a.tokens[UserRole.Lectura]))
         .expect(200);
       const repair = res.body.items.filter((i: any) => i.sourceType !== 'LastMonthRent');
