@@ -24,7 +24,8 @@ export class LeadsController {
   @Get()
   async findAll(@Query() query: Record<string, any>) {
     const coerced = { ...query };
-    if (coerced.isActive !== undefined) {
+    // `all` pasa tal cual: lo interpreta el esquema del filtro.
+    if (coerced.isActive !== undefined && coerced.isActive !== 'all') {
       coerced.isActive = coerced.isActive === 'true' || coerced.isActive === true;
     }
     return this.leadsService.findAll(coerced);

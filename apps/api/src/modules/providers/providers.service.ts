@@ -3,6 +3,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -125,8 +126,8 @@ export class ProvidersService {
       prismaWhere.providerProfile = { isNot: null };
     }
 
-    // Una persona dada de baja tampoco se lista como proveedor activo.
-    if (where.isActive === true) prismaWhere.isActive = true;
+    // `isActive` se refiere al perfil (pausado o activo); la persona dada de baja no se lista nunca.
+    prismaWhere.isActive = true;
 
     // Text search on person firstName, lastName
     if (where.search) {
@@ -267,6 +268,8 @@ export class ProvidersService {
         message: `Provider ${id} not found`,
       });
     }
+
+    await assertPersonRemovable(this.prisma.client, id);
 
     // Soft-delete both person and profile
     await this.prisma.client.$transaction(async (tx: any) => {

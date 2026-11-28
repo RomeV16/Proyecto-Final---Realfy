@@ -129,6 +129,7 @@ export class DashboardService {
       this.prisma.client.ticket.findMany({
         where: {
           status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] },
+          property: { isActive: true },
         },
         select: {
           id: true,

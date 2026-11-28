@@ -54,7 +54,7 @@ export class LeadsService {
     if (filters.assignedToUserId) where.assignedToUserId = filters.assignedToUserId;
     if (filters.source) where.source = filters.source;
     if (filters.status) where.status = filters.status;
-    if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    if (filters.isActive !== 'all') where.isActive = filters.isActive;
 
     // Search across person firstName, lastName, and lead notes
     if (filters.search) {
@@ -464,8 +464,10 @@ export class LeadsService {
     }
 
     if (orConditions.length > 0) {
+      // Una persona dada de baja (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
       const existing = await this.prisma.client.person.findFirst({
-        where: { OR: orConditions },
+        where: { isActive: true, OR: orConditions },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
       if (existing) {

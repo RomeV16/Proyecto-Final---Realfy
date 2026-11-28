@@ -2,7 +2,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PropertiesService } from './properties.service';
 
 describe('PropertiesService.softDelete', () => {
-  function build(contracts: any[], property: any = { id: 'pr-1' }) {
+  function build(contracts: any[], property: any = { id: 'pr-1' }, sales = 0) {
     const tx = {
       service: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', isActive: false }) },
@@ -10,6 +10,7 @@ describe('PropertiesService.softDelete', () => {
     const client = {
       property: { findFirst: jest.fn().mockResolvedValue(property) },
       contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+      salesOperation: { count: jest.fn().mockResolvedValue(sales) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
     const service = new PropertiesService({ client } as any, {} as any, {} as any);
@@ -38,7 +39,21 @@ describe('PropertiesService.softDelete', () => {
     const err = await service.softDelete('pr-1').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_ACTIVE_CONTRACTS', activeContracts: 1 });
-    expect(client.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador']);
+    expect(client.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
+    expect(tx.property.update).not.toHaveBeenCalled();
+  });
+
+  it('CP-1484 — un contrato Vencido también bloquea la baja', async () => {
+    const { service, tx } = build([contrato('Vencido')]);
+    const err = await service.softDelete('pr-1').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_ACTIVE_CONTRACTS' });
+    expect(tx.property.update).not.toHaveBeenCalled();
+  });
+
+  it('CP-1486 — una venta abierta bloquea la baja', async () => {
+    const { service, tx } = build([], { id: 'pr-1' }, 1);
+    const err = await service.softDelete('pr-1').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_OPEN_SALES' });
     expect(tx.property.update).not.toHaveBeenCalled();
   });
 

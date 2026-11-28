@@ -113,7 +113,11 @@ export class ServiceBillsService {
     if (Number.isNaN(month.getTime())) throw badRequest('VALIDATION_ERROR', 'period must be YYYY-MM');
 
     const services = await this.prisma.client.service.findMany({
-      where: { isActive: true, ...(propertyId && { propertyId }) },
+      // Un servicio dado de baja (p. ej. con su propiedad) sigue en la planilla de los meses en que tiene boleta.
+      where: {
+        OR: [{ isActive: true }, { bills: { some: { period: month } } }],
+        ...(propertyId && { propertyId }),
+      },
       include: {
         property: { select: { id: true, title: true } },
         bills: { where: { period: month }, orderBy: { createdAt: 'asc' } },

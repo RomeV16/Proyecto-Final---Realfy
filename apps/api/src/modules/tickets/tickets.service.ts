@@ -588,6 +588,7 @@ export class TicketsService {
       where: {
         id: validated.providerId,
         tenantId: ticket.tenantId,
+        isActive: true,
         providerProfile: { isNot: null },
       },
       include: { providerProfile: true },

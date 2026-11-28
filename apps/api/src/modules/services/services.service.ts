@@ -4,6 +4,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -99,6 +100,8 @@ export class ServicesService {
       });
     }
 
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
+
     const service = await this.prisma.client.service.create({
       data: {
         ...validated,
@@ -131,6 +134,11 @@ export class ServicesService {
         error: 'SERVICE_NOT_FOUND',
         message: 'Service not found',
       });
+    }
+
+    // Reactivar un servicio de una propiedad dada de baja lo dejaría descargando boletas.
+    if (validated.isActive === true && existing.isActive === false) {
+      await assertPropertyActive(this.prisma.client, existing.propertyId);
     }
 
     const updated = await this.prisma.client.service.update({

@@ -516,17 +516,14 @@ export class ChargesService {
     });
   }
 
-  /** Un cargo nuevo no puede apuntar a una propiedad dada de baja (ni a la de su contrato). */
+  /**
+   * Un cargo cargado directo contra una propiedad no puede apuntar a una dada de baja.
+   * Con contrato (incluso Rescindido o Vencido) sí se acepta: es un daño detectado al
+   * egreso, y el contrato ya se cerró aunque su propiedad o sus partes se hayan dado de baja después.
+   */
   private async assertScopeActive(input: CreatePendingChargeInput) {
-    let propertyId = input.propertyId;
-    if (input.contractId) {
-      const contract = await this.prisma.client.contract.findFirst({
-        where: { id: input.contractId },
-        select: { propertyId: true },
-      });
-      propertyId = contract?.propertyId ?? propertyId;
-    }
-    await assertPropertyActive(this.prisma.client, propertyId);
+    if (input.contractId) return;
+    await assertPropertyActive(this.prisma.client, input.propertyId);
   }
 
   /** Propiedad y contrato del cargo; el contrato manda sobre la propiedad y los dos tienen que coincidir. */

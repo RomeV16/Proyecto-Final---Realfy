@@ -41,8 +41,9 @@ export class PropertiesController {
         coerced[field] = Number(coerced[field]);
       }
     }
-    if (coerced.isActive !== undefined) {
-      coerced.isActive = coerced.isActive === 'true';
+    // `all` pasa tal cual: lo interpreta el esquema del filtro.
+    if (coerced.isActive !== undefined && coerced.isActive !== 'all') {
+      coerced.isActive = coerced.isActive === 'true' || coerced.isActive === true;
     }
     return this.propertiesService.findAll(coerced);
   }

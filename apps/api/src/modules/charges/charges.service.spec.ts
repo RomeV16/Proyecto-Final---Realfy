@@ -205,6 +205,31 @@ describe('ChargesService.create', () => {
     expect(defaults.get).not.toHaveBeenCalled();
   });
 
+  it('CP-1485 — un cargo directo a una propiedad eliminada da 409 PROPERTY_INACTIVE', async () => {
+    const { service, client } = build({ contract: null });
+    client.property.findMany.mockResolvedValue([{ id: PROPERTY_ID, isActive: false }]);
+    const err = await service
+      .create({
+        propertyId: PROPERTY_ID,
+        chargedTo: 'Locador',
+        lessorPersonId: PERSON_ID,
+        kind: 'ExpensaExtra',
+        description: 'expensa extraordinaria',
+        amount: 120000,
+        incurredAt: '2026-10-05',
+      })
+      .catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_INACTIVE' });
+  });
+
+  it('CP-1485 — un cargo sobre un contrato existente se acepta aunque su propiedad se haya eliminado después', async () => {
+    const { service, client } = build();
+    client.property.findMany.mockResolvedValue([{ id: PROPERTY_ID, isActive: false }]);
+    const { items } = await service.create(input());
+    expect(items).toHaveLength(1);
+    expect(client.property.findMany).not.toHaveBeenCalled();
+  });
+
   it('con cuotas crea una por mes (mayor resto) desde el mes elegido, evaluando el anticipo en cada una', async () => {
     const { service, store } = build();
     const { items } = await service.create(input({ amount: '100000.01', installments: 3, targetPeriod: '2026-11' }));

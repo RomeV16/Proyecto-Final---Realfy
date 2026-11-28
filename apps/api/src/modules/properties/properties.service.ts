@@ -16,6 +16,7 @@ import {
   TransitionPropertyStateSchema,
   PropertyState,
   ContractStatus,
+  OPEN_SALES_STATUSES,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -43,7 +44,7 @@ export class PropertiesService {
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
-    if (filters.isActive !== undefined) where.isActive = filters.isActive;
+    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.search) {
       where.OR = [
         { title: { contains: filters.search, mode: 'insensitive' } },
@@ -301,7 +302,7 @@ export class PropertiesService {
     const openContracts = await this.prisma.client.contract.findMany({
       where: {
         propertyId: id,
-        status: { in: [ContractStatus.Activo, ContractStatus.Borrador] },
+        status: { in: [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido] },
       },
       select: { id: true, status: true, startDate: true, endDate: true },
       orderBy: { startDate: 'asc' },
@@ -317,9 +318,24 @@ export class PropertiesService {
         .join('; ');
       throw new ConflictException({
         error: 'PROPERTY_HAS_ACTIVE_CONTRACTS',
-        message: `No se puede eliminar: la propiedad tiene contratos Activos o en Borrador (${named}). Resolvelos primero.`,
+        message: `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos o en Borrador (${named}). Resolvelos primero.`,
         activeContracts: openContracts.length,
-        contracts: openContracts.map((c: any) => ({ id: c.id, status: c.status })),
+        contracts: openContracts.map((c: any) => ({
+          id: c.id,
+          status: c.status,
+          startDate: c.startDate.toISOString().slice(0, 10),
+          endDate: c.endDate.toISOString().slice(0, 10),
+        })),
+      });
+    }
+
+    const openSales = await this.prisma.client.salesOperation.count({
+      where: { propertyId: id, status: { in: [...OPEN_SALES_STATUSES] } },
+    });
+    if (openSales > 0) {
+      throw new ConflictException({
+        error: 'PROPERTY_HAS_OPEN_SALES',
+        message: 'No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.',
       });
     }
 

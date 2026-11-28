@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ActiveFilterSchema } from './active-filter.schema';
 import { LeadSource, LeadStatus, Currency, PersonRole } from '../enums';
 
 // ─── Lead CRUD ──────────────────────────────────────────
@@ -69,7 +70,7 @@ export const LeadFilterSchema = z.object({
   source: z.nativeEnum(LeadSource).optional(),
   status: z.nativeEnum(LeadStatus).optional(),
   search: z.string().max(200).optional(),
-  isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).default(true),
+  isActive: ActiveFilterSchema,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(20),
   sortBy: z
