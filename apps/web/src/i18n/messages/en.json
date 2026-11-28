@@ -3859,8 +3859,7 @@
    "photosType": "{name} is not an image that can be uploaded (JPEG, PNG, WebP, GIF, AVIF or TIFF; convert HEIC photos first).",
    "photosSize": "{name} is larger than 10 MB.",
    "photosMax": "You can attach up to {max} photos.",
-   "photoRemove": "Remove photo {name}",
-   "photoComment": "Attached photo"
+   "photoRemove": "Remove photo {name}"
   },
   "detail": {
    "title": "Ticket detail",

@@ -3859,8 +3859,7 @@
    "photosType": "{name} no es una imagen que se pueda subir (JPEG, PNG, WebP, GIF, AVIF o TIFF; una foto HEIC hay que convertirla antes).",
    "photosSize": "{name} pesa más de 10 MB.",
    "photosMax": "Se pueden adjuntar hasta {max} fotos.",
-   "photoRemove": "Quitar la foto {name}",
-   "photoComment": "Foto adjunta"
+   "photoRemove": "Quitar la foto {name}"
   },
   "detail": {
    "title": "Detalle del ticket",
