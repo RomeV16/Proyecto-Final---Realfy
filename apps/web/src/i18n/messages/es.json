@@ -3048,8 +3048,7 @@
     "tipos": {
      "ReciboA": "Recibo A",
      "ReciboB": "Recibo B",
-     "ReciboC": "Recibo C",
-     "FacturaM": "Factura M"
+     "ReciboC": "Recibo C"
     },
     "tipoFallback": "Tipo {id}",
     "conceptos": {
@@ -3083,15 +3082,17 @@
      "ConsumidorFinal": "Consumidor final"
     },
     "condicionIvaOpciones": {
-     "1": "Responsable Inscripto",
-     "4": "IVA exento",
-     "5": "Consumidor final",
-     "6": "Monotributista",
-     "7": "Sujeto no categorizado",
-     "9": "IVA liberado – Ley N.º 19.640",
-     "10": "Responsable Inscripto – agente de percepción",
-     "13": "Pequeño contribuyente eventual",
-     "16": "Responsable Inscripto eventual"
+     "1": "IVA Responsable Inscripto",
+     "4": "IVA Sujeto Exento",
+     "5": "Consumidor Final",
+     "6": "Responsable Monotributo",
+     "7": "Sujeto No Categorizado",
+     "8": "Proveedor del Exterior",
+     "9": "Cliente del Exterior",
+     "10": "IVA Liberado – Ley N.º 19.640",
+     "13": "Monotributista Social",
+     "15": "IVA No Alcanzado",
+     "16": "Monotributo Trabajador Independiente Promovido"
     }
    },
    "step3": {

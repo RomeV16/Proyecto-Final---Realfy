@@ -54,19 +54,39 @@ const ISSUER = {
 };
 
 describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no devuelva los catálogos', () => {
-  it('el receptor ofrece las condiciones frente al IVA y los documentos en español', () => {
-    renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={[]} />);
-    expect(screen.getByRole('option', { name: 'Responsable Inscripto' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'IVA liberado – Ley N.º 19.640' })).toBeInTheDocument();
-    expect(screen.getAllByRole('option', { name: 'Consumidor final' })).toHaveLength(2);
-  });
+  /** Código → rótulo oficial de ARCA (RG 5616, `FEParamGetCondicionIvaReceptor`) y su traducción. */
+  const IVA_TABLE: Array<[number, string, string]> = [
+    [1, 'IVA Responsable Inscripto', 'Registered VAT taxpayer'],
+    [4, 'IVA Sujeto Exento', 'VAT exempt'],
+    [5, 'Consumidor Final', 'Final consumer'],
+    [6, 'Responsable Monotributo', 'Monotributo taxpayer'],
+    [7, 'Sujeto No Categorizado', 'Uncategorized subject'],
+    [8, 'Proveedor del Exterior', 'Foreign supplier'],
+    [9, 'Cliente del Exterior', 'Foreign client'],
+    [10, 'IVA Liberado – Ley N.º 19.640', 'VAT-free – Law No. 19,640'],
+    [13, 'Monotributista Social', 'Social Monotributo taxpayer'],
+    [15, 'IVA No Alcanzado', 'Not subject to VAT'],
+    [16, 'Monotributo Trabajador Independiente Promovido', 'Promoted independent-worker Monotributo taxpayer'],
+  ];
 
-  it('el receptor ofrece las mismas opciones en inglés', () => {
+  function optionLabels(): Map<string, string> {
+    const select = screen.getByLabelText(/condición|VAT status/i) as HTMLSelectElement;
+    return new Map([...select.options].filter((o) => o.value).map((o) => [o.value, o.textContent ?? '']));
+  }
+
+  it('sin catálogo de ARCA cada código lleva su rótulo, en español e inglés', () => {
+    const { unmount } = renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={[]} />);
+    const es = optionLabels();
+    for (const [id, label] of IVA_TABLE) expect(es.get(String(id))).toBe(label);
+    expect(es.size).toBe(IVA_TABLE.length);
+    unmount();
+
     renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={[]} />);
-    expect(screen.getByRole('option', { name: 'Registered VAT taxpayer' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Monotributo taxpayer' })).toBeInTheDocument();
-    expect(screen.getAllByRole('option', { name: 'Final consumer' })).toHaveLength(2);
-    expect(screen.queryByRole('option', { name: /Responsable/ })).not.toBeInTheDocument();
+    const en = optionLabels();
+    for (const [id, , label] of IVA_TABLE) expect(en.get(String(id))).toBe(label);
+    // el código 10 es la Ley 19.640 y el 13, el monotributo social
+    expect(screen.getByRole('option', { name: 'VAT-free – Law No. 19,640' })).toHaveValue('10');
+    expect(screen.getByRole('option', { name: 'Social Monotributo taxpayer' })).toHaveValue('13');
   });
 
   it('con las condiciones que informa ARCA muestra esas y no las propias', () => {
@@ -106,13 +126,23 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
     expect(screen.getByText(/Delegación: Activa/)).toBeInTheDocument();
   });
 
-  it('un emisor exento puede emitir factura M y la nombra en inglés', async () => {
+  it('un código de comprobante sin traducción se muestra con el nombre que da ARCA o con su número', async () => {
+    apiClient.mockImplementation(async (path: string) => {
+      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
+      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Comprobante de ARCA' }, { id: 1, desc: 'Factura A' }];
+      throw new Error('sin catálogo');
+    });
+    const { unmount } = renderIn('en', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Comprobante de ARCA' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument();
+    unmount();
+
     apiClient.mockImplementation(async (path: string) => {
       if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
       throw new Error('sin catálogo');
     });
     renderIn('en', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Invoice M' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Type 51' })).toBeInTheDocument());
     expect(screen.getByRole('option', { name: 'Invoice C' })).toBeInTheDocument();
   });
 
@@ -126,22 +156,18 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
     expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
   });
 
-  it('las condiciones frente al IVA que informa ARCA se traducen por id y un id desconocido conserva su descripción', () => {
-    const arca = [
-      { id: 1, desc: 'IVA Responsable Inscripto' },
-      { id: 6, desc: 'Responsable Monotributo' },
-      { id: 77, desc: 'Condición nueva de ARCA' },
-    ];
-    const { unmount } = renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
-    expect(screen.getByRole('option', { name: 'Registered VAT taxpayer' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Monotributo taxpayer' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Condición nueva de ARCA' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'IVA Responsable Inscripto' })).not.toBeInTheDocument();
+  it('con el catálogo de ARCA, en español se muestra su descripción y en inglés la traducción por código', () => {
+    const arca = [...IVA_TABLE.map(([id, desc]) => ({ id, desc })), { id: 77, desc: 'Condición nueva de ARCA' }];
+    const { unmount } = renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
+    const es = optionLabels();
+    for (const [id, label] of IVA_TABLE) expect(es.get(String(id))).toBe(label);
+    expect(es.get('77')).toBe('Condición nueva de ARCA');
     unmount();
 
-    renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
-    expect(screen.getByRole('option', { name: 'Responsable Inscripto' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Condición nueva de ARCA' })).toBeInTheDocument();
+    renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
+    const en = optionLabels();
+    for (const [id, , label] of IVA_TABLE) expect(en.get(String(id))).toBe(label);
+    expect(en.get('77')).toBe('Condición nueva de ARCA');
   });
 
   it('los tipos de comprobante que informa ARCA se traducen por id y un id desconocido conserva su descripción', async () => {
@@ -167,11 +193,12 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
 
     apiClient.mockImplementation(async (path: string) => {
       if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
-      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Factura M' }, { id: 1, desc: 'Factura A' }, { id: 11, desc: 'Comprobante raro' }];
+      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Factura de ARCA' }, { id: 1, desc: 'Factura A' }, { id: 11, desc: 'Comprobante raro' }];
       throw new Error('sin catálogo');
     });
     renderIn('es', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Factura M' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Factura A' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'Comprobante raro' })).toBeInTheDocument();
   });
 
   it('las alícuotas 1 y 2 que informa ARCA se traducen y las demás conservan su descripción', () => {

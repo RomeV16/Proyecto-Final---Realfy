@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { ParamCacheItem, PadronResult } from '@/lib/schemas/invoices';
@@ -21,7 +21,7 @@ const DOC_TIPOS_STATIC = [
 ];
 
 /** Códigos de condición frente al IVA que ARCA informa para el receptor. */
-const IVA_FALLBACK_IDS = [1, 4, 5, 6, 7, 9, 10, 13, 16];
+const IVA_FALLBACK_IDS = [1, 4, 5, 6, 7, 8, 9, 10, 13, 15, 16];
 
 interface Props {
   value: StepReceptorData;
@@ -33,6 +33,8 @@ interface Props {
 
 export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOptions }: Props) {
   const t = useTranslations('invoices.newInvoice.step2');
+  // En español se muestra la descripción oficial que manda ARCA; en inglés, la traducción por código.
+  const preferArca = useLocale() === 'es';
   const [mode, setMode] = useState<'manual' | 'contact'>('manual');
   const [padronLoading, setPadronLoading] = useState(false);
   const [padronError, setPadronError] = useState('');
@@ -58,7 +60,7 @@ export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOpti
   const ivaOptions: ParamCacheItem[] = condicionIvaOptions.length > 0
     ? condicionIvaOptions.map((opt) => ({
         ...opt,
-        desc: IVA_FALLBACK_IDS.includes(opt.id) ? t(`condicionIvaOpciones.${opt.id}`) : opt.desc,
+        desc: !preferArca && IVA_FALLBACK_IDS.includes(opt.id) ? t(`condicionIvaOpciones.${opt.id}`) : opt.desc,
       }))
     : IVA_FALLBACK_IDS.map((id) => ({ id, desc: t(`condicionIvaOpciones.${id}`) }));
 

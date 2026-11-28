@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { ArcaIssuerDTO, ArcaPdvDTO, ParamCacheItem } from '@/lib/schemas/invoices';
@@ -24,7 +24,6 @@ const TIPOS_STATIC: Record<number, string> = {
   4: 'newInvoice.step1.tipos.ReciboA', 6: 'typesLong.FacturaB', 7: 'typesLong.NotaDebitoB',
   8: 'typesLong.NotaCreditoB', 9: 'newInvoice.step1.tipos.ReciboB', 11: 'typesLong.FacturaC',
   12: 'typesLong.NotaDebitoC', 13: 'typesLong.NotaCreditoC', 15: 'newInvoice.step1.tipos.ReciboC',
-  51: 'newInvoice.step1.tipos.FacturaM',
 };
 
 /** Código de concepto de ARCA → clave del rótulo, relativa a `step1.conceptos`. */
@@ -53,6 +52,8 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
   const t = useTranslations('invoices.newInvoice.step1');
   const tFc = useTranslations('persons.fiscalConditions');
   const tInv = useTranslations('invoices');
+  // En español se muestra la descripción oficial que manda ARCA; en inglés, la traducción por código.
+  const preferArca = useLocale() === 'es';
   const tDelegation = useTranslations('invoices.fiscal.issuers.delegation');
 
   const [issuers, setIssuers] = useState<ArcaIssuerDTO[]>([]);
@@ -104,7 +105,7 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
   const tipoOptions: ParamCacheItem[] = tiposCbte.length > 0
     ? tiposCbte
         .filter((tipo) => allowedTipos.includes(tipo.id))
-        .map((tipo) => ({ ...tipo, desc: TIPOS_STATIC[tipo.id] ? tInv(TIPOS_STATIC[tipo.id]) : tipo.desc }))
+        .map((tipo) => ({ ...tipo, desc: !preferArca && TIPOS_STATIC[tipo.id] ? tInv(TIPOS_STATIC[tipo.id]) : tipo.desc }))
     : allowedTipos.map((id) => ({ id, desc: TIPOS_STATIC[id] ? tInv(TIPOS_STATIC[id]) : t('tipoFallback', { id }) }));
 
   const today = new Date().toISOString().slice(0, 10);

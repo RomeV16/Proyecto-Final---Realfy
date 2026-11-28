@@ -3048,8 +3048,7 @@
     "tipos": {
      "ReciboA": "Receipt A",
      "ReciboB": "Receipt B",
-     "ReciboC": "Receipt C",
-     "FacturaM": "Invoice M"
+     "ReciboC": "Receipt C"
     },
     "tipoFallback": "Type {id}",
     "conceptos": {
@@ -3088,10 +3087,12 @@
      "5": "Final consumer",
      "6": "Monotributo taxpayer",
      "7": "Uncategorized subject",
-     "9": "VAT-free – Law No. 19,640",
-     "10": "Registered VAT taxpayer – collection agent",
-     "13": "Occasional small taxpayer",
-     "16": "Occasional registered VAT taxpayer"
+     "8": "Foreign supplier",
+     "9": "Foreign client",
+     "10": "VAT-free – Law No. 19,640",
+     "13": "Social Monotributo taxpayer",
+     "15": "Not subject to VAT",
+     "16": "Promoted independent-worker Monotributo taxpayer"
     }
    },
    "step3": {

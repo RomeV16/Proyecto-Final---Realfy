@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { ParamCacheItem } from '@/lib/schemas/invoices';
 import { formatMoneyFixed } from '@/lib/format';
@@ -63,12 +63,13 @@ const EMPTY_ITEM: LineItem = { descripcion: '', cantidad: 1, precioUnitario: 0, 
 
 export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions }: Props) {
   const t = useTranslations('invoices.newInvoice.step3');
+  const preferArca = useLocale() === 'es';
   const [showManual, setShowManual] = useState(false);
 
   const alicuotas =
     alicuotaOptions.length > 0
       ? alicuotaOptions.map((a) =>
-          a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
+          preferArca ? a : a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
         )
       : ALICUOTAS_STATIC.map((a) =>
           a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
