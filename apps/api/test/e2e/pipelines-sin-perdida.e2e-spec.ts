@@ -120,7 +120,7 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
     });
 
     it('CP-1592: el destino también puede ir en el cuerpo, y la operación queda en la bitácora', async () => {
-      const { admin, pipeline, first, third } = await setup();
+      const { admin, pipeline, first, third, lead } = await setup();
 
       await request(app.getHttpServer())
         .delete(`/api/pipelines/${pipeline.id}/stages/${first.id}`)
@@ -139,6 +139,7 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
         fromStageId: first.id,
         toStageId: third.id,
         movedLeads: 1,
+        leadIds: [lead.id],
       });
     });
 
@@ -175,24 +176,37 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
       expect(unchanged?.currentStageId).toBe(first.id);
     });
 
-    it('CP-1595: si la etapa borrada era la de por defecto, la de destino pasa a serlo', async () => {
-      const { admin, pipeline, second } = await setup();
-      const def = pipeline.stages.find((s: any) => s.isDefault);
-      expect(def).toBeDefined();
-      // Un interesado en esa etapa obliga a indicar destino.
-      await prisma.baseClient.lead.updateMany({
-        where: { pipelineId: pipeline.id },
-        data: { currentStageId: def.id },
+    it('CP-1595: una etapa de otra inmobiliaria no se puede editar, borrar, reordenar ni mover: 404 y no cambia nada', async () => {
+      const mine = await setup();
+      const other = await setup(`ajena-${Date.now()}@test.com`);
+      const foreign = other.third;
+      const base = `/api/pipelines/${other.pipeline.id}`;
+      const token = auth(mine.admin.accessToken);
+      const before = await prisma.baseClient.pipelineStage.findMany({
+        where: { pipelineId: other.pipeline.id },
+        orderBy: { sortOrder: 'asc' },
       });
 
+      await request(app.getHttpServer()).patch(`${base}/stages/${foreign.id}`).set(token).send({ name: 'Hackeada' }).expect(404);
+      await request(app.getHttpServer()).delete(`${base}/stages/${foreign.id}`).set(token).expect(404);
       await request(app.getHttpServer())
-        .delete(`/api/pipelines/${pipeline.id}/stages/${def.id}`)
-        .query({ moveLeadsTo: second.id })
-        .set(auth(admin.accessToken))
-        .expect(200);
+        .patch(`${base}/stages/reorder`)
+        .set(token)
+        .send({ stageIds: [...before].reverse().map((s) => s.id) })
+        .expect(404);
+      await request(app.getHttpServer()).post(`${base}/stages`).set(token).send({ name: 'Nueva', sortOrder: 0 }).expect(404);
+      // Con las etapas de otro embudo propio como destino tampoco se cruza.
+      await request(app.getHttpServer())
+        .delete(`/api/pipelines/${mine.pipeline.id}/stages/${mine.first.id}`)
+        .query({ moveLeadsTo: foreign.id })
+        .set(token)
+        .expect(404);
 
-      const after = await prisma.baseClient.pipelineStage.findUnique({ where: { id: second.id } });
-      expect(after?.isDefault).toBe(true);
+      const after = await prisma.baseClient.pipelineStage.findMany({
+        where: { pipelineId: other.pipeline.id },
+        orderBy: { sortOrder: 'asc' },
+      });
+      expect(after.map((s) => [s.id, s.name, s.sortOrder])).toEqual(before.map((s) => [s.id, s.name, s.sortOrder]));
     });
 
     it('CP-1596: el rol Ventas sigue sin poder borrar etapas', async () => {
@@ -222,12 +236,23 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
         .expect(409);
       expect(res.body.error).toBe('PIPELINE_HAS_LEADS');
       expect(res.body.count).toBe(1);
+      expect(res.body.message).toContain('Podés desactivarlo');
 
       expect(await prisma.baseClient.pipeline.count({ where: { id: pipeline.id } })).toBe(1);
       expect(await prisma.baseClient.pipelineStage.count({ where: { pipelineId: pipeline.id } })).toBe(
         pipeline.stages.length,
       );
       expect(await prisma.baseClient.lead.count({ where: { id: lead.id } })).toBe(1);
+    });
+
+    it('CP-1597b: un interesado eliminado (inactivo) también impide borrar el embudo', async () => {
+      const { admin, pipeline, lead } = await setup();
+      await prisma.baseClient.lead.update({ where: { id: lead.id }, data: { isActive: false } });
+      const res = await request(app.getHttpServer())
+        .delete(`/api/pipelines/${pipeline.id}`)
+        .set(auth(admin.accessToken))
+        .expect(409);
+      expect(res.body.error).toBe('PIPELINE_HAS_LEADS');
     });
 
     it('CP-1598: un embudo sin interesados se borra con sus etapas', async () => {
@@ -244,6 +269,27 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
       expect(await prisma.baseClient.pipeline.count({ where: { id: ventas.id } })).toBe(0);
       expect(await prisma.baseClient.pipelineStage.count({ where: { pipelineId: ventas.id } })).toBe(0);
       expect(await prisma.baseClient.pipeline.count({ where: { id: pipeline.id } })).toBe(1);
+    });
+  });
+
+  describe('Concurrencia', () => {
+    it('CP-1593b: dos borrados simultáneos de etapas del mismo embudo terminan bien y dejan el orden contiguo', async () => {
+      const { admin, pipeline } = await setup();
+      const [a, b] = pipeline.stages.slice(-2);
+      const results = await Promise.all(
+        [a, b].map((st: any) =>
+          request(app.getHttpServer())
+            .delete(`/api/pipelines/${pipeline.id}/stages/${st.id}`)
+            .set(auth(admin.accessToken)),
+        ),
+      );
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      const left = await prisma.baseClient.pipelineStage.findMany({
+        where: { pipelineId: pipeline.id },
+        orderBy: { sortOrder: 'asc' },
+      });
+      expect(left).toHaveLength(pipeline.stages.length - 2);
+      left.forEach((st, i) => expect(st.sortOrder).toBe(i));
     });
   });
 

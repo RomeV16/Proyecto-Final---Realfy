@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -26,18 +27,32 @@ const STAGES_WITH_LEAD_COUNT = {
   include: { _count: { select: { leads: true } } },
 } as const;
 
+const interesados = (count: number) => (count === 1 ? '1 interesado' : `${count} interesados`);
+
+/** Bloquea el embudo hasta el fin de la transacción: dos cambios de etapas del mismo embudo no se pisan. */
+async function lockPipeline(tx: any, pipelineId: string) {
+  await tx.$queryRaw(Prisma.sql`SELECT id FROM pipelines WHERE id = ${pipelineId} FOR UPDATE`);
+}
+
 function stageHasLeads(count: number) {
   return new ConflictException({
     error: 'STAGE_HAS_LEADS',
-    message: `La etapa tiene ${count} interesados: indicá a qué etapa moverlos.`,
+    message: `La etapa tiene ${interesados(count)}: indicá a qué etapa moverlos.`,
     count,
+  });
+}
+
+function targetStageNotFound() {
+  return new NotFoundException({
+    error: 'TARGET_STAGE_NOT_FOUND',
+    message: 'La etapa de destino no existe en este embudo.',
   });
 }
 
 function pipelineHasLeads(count: number) {
   return new ConflictException({
     error: 'PIPELINE_HAS_LEADS',
-    message: `El embudo tiene ${count} interesados: primero hay que moverlos o eliminarlos.`,
+    message: `El embudo tiene ${interesados(count)}, activos o eliminados, y no se puede borrar mientras los tenga. Podés desactivarlo.`,
     count,
   });
 }
@@ -287,10 +302,23 @@ export class PipelinesService {
     return stage;
   }
 
+  /** El embudo tiene que ser de esta inmobiliaria: las etapas no se filtran por ella. */
+  private async assertPipeline(pipelineId: string) {
+    const pipeline = await this.prisma.client.pipeline.findFirst({ where: { id: pipelineId } });
+    if (!pipeline) {
+      throw new NotFoundException({
+        error: 'PIPELINE_NOT_FOUND',
+        message: 'Pipeline not found',
+      });
+    }
+  }
+
   // ─── Update Stage ────────────────────────────────────
 
   async updateStage(pipelineId: string, stageId: string, data: unknown) {
     const validated: any = parseOrThrow(UpdatePipelineStageSchema, data, 'Invalid stage data');
+
+    await this.assertPipeline(pipelineId);
 
     const stage = await this.prisma.client.pipelineStage.findFirst({
       where: { id: stageId, pipelineId },
@@ -331,6 +359,8 @@ export class PipelinesService {
       'Invalid stage deletion data',
     );
 
+    await this.assertPipeline(pipelineId);
+
     const stage = await this.prisma.client.pipelineStage.findFirst({
       where: { id: stageId, pipelineId },
     });
@@ -358,18 +388,20 @@ export class PipelinesService {
         where: { id: moveLeadsTo, pipelineId },
       });
       if (!target) {
-        throw new NotFoundException({
-          error: 'TARGET_STAGE_NOT_FOUND',
-          message: 'La etapa de destino no existe en este embudo.',
-        });
+        throw targetStageNotFound();
       }
     }
 
     let moved = 0;
     try {
       moved = await this.prisma.client.$transaction(async (tx: any) => {
+        await lockPipeline(tx, pipelineId);
         let count = 0;
+        let leadIds: string[] = [];
         if (moveLeadsTo) {
+          leadIds = (
+            await tx.lead.findMany({ where: { currentStageId: stageId }, select: { id: true } })
+          ).map((l: { id: string }) => l.id);
           const result = await tx.lead.updateMany({
             where: { currentStageId: stageId },
             data: { currentStageId: moveLeadsTo },
@@ -393,11 +425,6 @@ export class PipelinesService {
           }
         }
 
-        // Si era la etapa por defecto y no queda otra, pasa a la de destino.
-        if (stage.isDefault && moveLeadsTo && !remaining.some((s: any) => s.isDefault)) {
-          await tx.pipelineStage.update({ where: { id: moveLeadsTo }, data: { isDefault: true } });
-        }
-
         await this.audit.record(tx, {
           action: 'DELETE',
           entity: 'PipelineStage',
@@ -409,13 +436,28 @@ export class PipelinesService {
             fromStageId: stageId,
             toStageId: moveLeadsTo ?? null,
             movedLeads: count,
+            leadIds,
           },
         });
         return count;
       });
     } catch (err: any) {
       // Un interesado que entró después del conteo: la clave foránea lo frena.
+      if (err?.code === 'P2025') {
+        // Otro pedido borró la etapa entre la lectura y el borrado.
+        throw new NotFoundException({
+          error: 'STAGE_NOT_FOUND',
+          message: 'Pipeline stage not found',
+        });
+      }
       if (err?.code === 'P2003') {
+        // El destino se borró en paralelo: no es que la etapa tenga interesados sin destino.
+        if (moveLeadsTo) {
+          const target = await this.prisma.client.pipelineStage.findFirst({
+            where: { id: moveLeadsTo, pipelineId },
+          });
+          if (!target) throw targetStageNotFound();
+        }
         throw stageHasLeads(
           await this.prisma.client.lead.count({ where: { currentStageId: stageId } }),
         );
@@ -438,46 +480,51 @@ export class PipelinesService {
   async reorderStages(pipelineId: string, data: unknown) {
     const validated: any = parseOrThrow(ReorderPipelineStagesSchema, data, 'Invalid reorder data');
 
-    const pipeline = await this.prisma.client.pipeline.findFirst({
-      where: { id: pipelineId },
-      include: { stages: true },
-    });
-
-    if (!pipeline) {
-      throw new NotFoundException({
-        error: 'PIPELINE_NOT_FOUND',
-        message: 'Pipeline not found',
-      });
-    }
-
     const stageIds: string[] = validated.stageIds;
-    const existingIds = new Set(pipeline.stages.map((s: any) => s.id));
 
-    // Validate all provided IDs belong to this pipeline
-    for (const sid of stageIds) {
-      if (!existingIds.has(sid)) {
-        throw new BadRequestException({
-          error: 'INVALID_STAGE_ID',
-          message: `Stage ${sid} does not belong to pipeline ${pipelineId}`,
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await lockPipeline(tx, pipelineId);
+
+      const pipeline = await tx.pipeline.findFirst({
+        where: { id: pipelineId },
+        include: { stages: true },
+      });
+
+      if (!pipeline) {
+        throw new NotFoundException({
+          error: 'PIPELINE_NOT_FOUND',
+          message: 'Pipeline not found',
         });
       }
-    }
 
-    // To avoid unique constraint violations on [pipelineId, sortOrder],
-    // first set all to negative offsets, then assign final positions
-    for (let i = 0; i < stageIds.length; i++) {
-      await this.prisma.client.pipelineStage.update({
-        where: { id: stageIds[i] },
-        data: { sortOrder: -(i + 1) },
-      });
-    }
+      const existingIds = new Set(pipeline.stages.map((s: any) => s.id));
 
-    for (let i = 0; i < stageIds.length; i++) {
-      await this.prisma.client.pipelineStage.update({
-        where: { id: stageIds[i] },
-        data: { sortOrder: i },
-      });
-    }
+      // Validate all provided IDs belong to this pipeline
+      for (const sid of stageIds) {
+        if (!existingIds.has(sid)) {
+          throw new BadRequestException({
+            error: 'INVALID_STAGE_ID',
+            message: `Stage ${sid} does not belong to pipeline ${pipelineId}`,
+          });
+        }
+      }
+
+      // To avoid unique constraint violations on [pipelineId, sortOrder],
+      // first set all to negative offsets, then assign final positions
+      for (let i = 0; i < stageIds.length; i++) {
+        await tx.pipelineStage.update({
+          where: { id: stageIds[i] },
+          data: { sortOrder: -(i + 1) },
+        });
+      }
+
+      for (let i = 0; i < stageIds.length; i++) {
+        await tx.pipelineStage.update({
+          where: { id: stageIds[i] },
+          data: { sortOrder: i },
+        });
+      }
+    });
 
     this.logger.log(`Reordered pipeline stages`, {
       pipelineId,

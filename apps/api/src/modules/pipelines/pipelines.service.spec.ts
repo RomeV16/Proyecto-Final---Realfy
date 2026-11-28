@@ -8,7 +8,10 @@ const TARGET = '22222222-2222-4222-8222-222222222222';
 function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolean; fkOnDelete?: boolean } = {}) {
   const { leads = 0, target = true, stageIsDefault = false, fkOnDelete = false } = opts;
   const tx: any = {
-    lead: { updateMany: jest.fn().mockResolvedValue({ count: leads }) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    lead: {
+      findMany: jest.fn().mockResolvedValue([{ id: 'l1' }, { id: 'l2' }]),
+      updateMany: jest.fn().mockResolvedValue({ count: leads }) },
     pipelineStage: {
       delete: jest.fn().mockImplementation(() => {
         if (fkOnDelete) throw Object.assign(new Error('fk'), { code: 'P2003' });
@@ -21,7 +24,9 @@ function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolea
       ]),
       update: jest.fn().mockResolvedValue({}),
     },
-    pipeline: { delete: jest.fn().mockImplementation(() => {
+    pipeline: {
+      findFirst: jest.fn().mockResolvedValue({ id: PIPELINE, stages: [{ id: 'a' }, { id: 'b' }] }),
+      delete: jest.fn().mockImplementation(() => {
       if (fkOnDelete) throw Object.assign(new Error('fk'), { code: 'P2003' });
       return Promise.resolve({});
     }) },
@@ -53,7 +58,7 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
     });
 
     it('mueve, borra, renumera y audita en una transacción', async () => {
-      const { service, tx, audit } = build({ leads: 2, stageIsDefault: true });
+      const { service, tx, audit } = build({ leads: 2 });
       await expect(service.removeStage(PIPELINE, STAGE, { moveLeadsTo: TARGET })).resolves.toEqual({
         deleted: true,
         movedLeads: 2,
@@ -64,12 +69,12 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
       });
       expect(tx.pipelineStage.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { sortOrder: 0 } });
       expect(tx.pipelineStage.update).toHaveBeenCalledWith({ where: { id: 'b' }, data: { sortOrder: 1 } });
-      expect(tx.pipelineStage.update).toHaveBeenCalledWith({ where: { id: TARGET }, data: { isDefault: true } });
+      expect(tx.$queryRaw).toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith(
         tx,
         expect.objectContaining({
           entity: 'PipelineStage',
-          metadata: expect.objectContaining({ fromStageId: STAGE, toStageId: TARGET, movedLeads: 2 }),
+          metadata: expect.objectContaining({ fromStageId: STAGE, toStageId: TARGET, movedLeads: 2, leadIds: ['l1', 'l2'] }),
         }),
       );
     });
@@ -100,10 +105,57 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
       expect(err.getResponse().error).toBe('STAGE_HAS_LEADS');
     });
 
+    it('si el destino se borra en paralelo responde 404 TARGET_STAGE_NOT_FOUND, no STAGE_HAS_LEADS', async () => {
+      const { service, client, tx } = build({ leads: 1 });
+      tx.lead.updateMany.mockRejectedValue(Object.assign(new Error('fk'), { code: 'P2003' }));
+      let calls = 0;
+      client.pipelineStage.findFirst.mockImplementation(({ where }: any) => {
+        if (where.id === STAGE) return Promise.resolve({ id: STAGE, pipelineId: PIPELINE });
+        return Promise.resolve(++calls === 1 ? { id: TARGET } : null);
+      });
+      const err: any = await service.removeStage(PIPELINE, STAGE, { moveLeadsTo: TARGET }).catch((e) => e);
+      expect(err).toBeInstanceOf(NotFoundException);
+      expect(err.getResponse().error).toBe('TARGET_STAGE_NOT_FOUND');
+    });
+
+    it('si la etapa se borra en paralelo responde 404 STAGE_NOT_FOUND', async () => {
+      const { service, tx } = build();
+      tx.pipelineStage.delete.mockRejectedValue(Object.assign(new Error('gone'), { code: 'P2025' }));
+      const err: any = await service.removeStage(PIPELINE, STAGE).catch((e) => e);
+      expect(err.getResponse().error).toBe('STAGE_NOT_FOUND');
+    });
+
+    it('CP-1608: con un embudo de otra inmobiliaria responde 404 sin tocar la etapa (borrar, editar y reordenar)', async () => {
+      const { service, client, tx } = build();
+      client.pipeline.findFirst.mockResolvedValue(null);
+      tx.pipeline.findFirst.mockResolvedValue(null);
+      for (const call of [
+        () => service.removeStage(PIPELINE, STAGE),
+        () => service.updateStage(PIPELINE, STAGE, { name: 'x' }),
+        () => service.reorderStages(PIPELINE, { stageIds: [STAGE] }),
+        () => service.addStage(PIPELINE, { name: 'x', sortOrder: 0 }),
+      ]) {
+        const err: any = await call().catch((e) => e);
+        expect(err).toBeInstanceOf(NotFoundException);
+        expect(err.getResponse().error).toBe('PIPELINE_NOT_FOUND');
+      }
+      expect(client.pipelineStage.findFirst).not.toHaveBeenCalled();
+      expect(tx.pipelineStage.delete).not.toHaveBeenCalled();
+      expect(tx.pipelineStage.update).not.toHaveBeenCalled();
+    });
+
     it('propaga cualquier otro error de la transacción', async () => {
       const { service, tx } = build();
       tx.pipelineStage.delete.mockRejectedValue(new Error('boom'));
       await expect(service.removeStage(PIPELINE, STAGE)).rejects.toThrow('boom');
+    });
+  });
+
+  describe('reorderStages', () => {
+    it('bloquea el embudo, valida las etapas y las reordena en una transacción', async () => {
+      const { service, tx } = build();
+      await service.reorderStages(PIPELINE, { stageIds: ['11111111-1111-4111-8111-1111111111aa'] }).catch(() => undefined);
+      expect(tx.$queryRaw).toHaveBeenCalled();
     });
   });
 
@@ -113,6 +165,7 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
       const err: any = await service.remove(PIPELINE).catch((e) => e);
       expect(err).toBeInstanceOf(ConflictException);
       expect(err.getResponse()).toMatchObject({ error: 'PIPELINE_HAS_LEADS', count: 3 });
+      expect(err.getResponse().message).toContain('Podés desactivarlo');
       expect(tx.pipeline.delete).not.toHaveBeenCalled();
     });
 
