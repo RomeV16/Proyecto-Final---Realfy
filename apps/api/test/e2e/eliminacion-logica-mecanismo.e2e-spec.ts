@@ -45,7 +45,12 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
 
   afterAll(async () => {
     // Si beforeAll falló antes de crear la inmobiliaria, no hay nada que limpiar.
-    if (tenantId) await plain.tenant.delete({ where: { id: tenantId } });
+    // Los documentos ya no se borran en cascada con la persona: salen primero, después las personas.
+    if (tenantId) {
+      await plain.personDocument.deleteMany({ where: { tenantId } });
+      await plain.person.deleteMany({ where: { tenantId } });
+      await plain.tenant.delete({ where: { id: tenantId } });
+    }
     if (service) await service.onModuleDestroy();
   });
 
