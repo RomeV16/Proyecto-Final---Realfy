@@ -5146,7 +5146,7 @@
  },
  "ticketCategories": {
   "title": "Ticket categories",
-  "subtitle": "The categories used to classify claims and maintenance requests.",
+  "subtitle": "The categories used to classify complaints and maintenance requests.",
   "cardSubtitle": "Create, edit and deactivate ticket categories.",
   "createTitle": "New category",
   "editTitle": "Edit category",
