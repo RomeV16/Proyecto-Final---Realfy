@@ -160,6 +160,8 @@ describe('LiquidacionesService: diferencia de un ajuste aplicado después de emi
           contractId: 'c-1',
           period: { gte: d('2026-12-01') },
           status: { notIn: ['Borrador', 'Revision', 'Anulada'] },
+          // Un mes aprobado antes del cambio no recibe cargos solo (DEF-515).
+          approvedRentNet: { not: null },
         },
       }),
     );

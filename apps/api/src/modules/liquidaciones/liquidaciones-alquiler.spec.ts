@@ -389,14 +389,15 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
     expect((await linesFor(world({ status: 'Enviada', rent: '106000' })))[0]).toMatchObject({ type: 'Descuento', amount: '940.00' });
   });
 
-  it('CP-2745 — una liquidación aprobada antes del cambio (sin base) toma lo que generó el sistema: el provisorio, o nada', async () => {
+  it('CP-2745 — una liquidación aprobada antes del cambio (sin base) queda fuera de la cuenta: nunca genera una diferencia sola', async () => {
     const legacy = (isProvisional: boolean, rent: string) => {
       const w = world({ status: 'Enviada', rent });
       Object.assign(w.db.liquidaciones[0], { approvedRentNet: null, approvedAt: null, isProvisional });
       return w;
     };
-    // Rebajada a mano a 100.000 antes del cambio: la base es el provisorio y la rebaja no se revierte.
-    expect(await linesFor(legacy(true, '100000'))).toEqual([expect.objectContaining({ amount: '510.00' })]);
+    // Con el provisorio o sin él, rebajada a mano o no: se revisa a mano (CP-2800), no se cobra sola.
+    expect(await linesFor(legacy(true, '100000'))).toEqual([]);
+    expect(await linesFor(legacy(true, '104550'))).toEqual([]);
     expect(await linesFor(legacy(false, '100000'))).toEqual([]);
   });
 

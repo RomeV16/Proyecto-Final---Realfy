@@ -309,7 +309,7 @@ const appliedBy = (a: { appliedAt: Date | null }, at: Date | null) => !at || (!!
  * o un convenio cargados después de aprobarlo no le cambian la corrección (sí un provisorio que ya
  * tiene su definitivo). Sin liquidación aprobada, se mira todo. Null si ningún definitivo rige el mes.
  */
-export function coveringFinal(adjustments: any[], terms: any[], period: Date, approvedAt: Date | null) {
+export function coveringFinal(adjustments: any[], terms: any[], period: Date, approvedAt: Date | null, retro = true) {
   const finalOf = new Map<string, any>(adjustments.filter((a) => a.trueUpOfId).map((a) => [a.trueUpOfId as string, a]));
   let latest: { at: number; rank: number; adjustment?: any } | null = null;
   const consider = (at: number, rank: number, adjustment?: any) => {
@@ -319,7 +319,9 @@ export function coveringFinal(adjustments: any[], terms: any[], period: Date, ap
     if (a.trueUpOfId) continue;
     const at = monthOf(new Date(a.adjustmentDate)).getTime();
     if (at > period.getTime()) continue;
-    const corrected = a.isProvisional && finalOf.has(a.id);
+    // Con cobro retroactivo, un provisorio corregido cuenta aunque se haya aplicado después de aprobar
+    // el mes (su cargo tardío ya lo cobró); sin él, ese provisorio no le toca al mes.
+    const corrected = retro && a.isProvisional && finalOf.has(a.id);
     if (!corrected && !appliedBy(a, approvedAt)) continue;
     consider(at, 0, a);
   }
@@ -2047,12 +2049,12 @@ export class LiquidacionesService implements OnModuleInit {
       const own = liqs.find((l: any) => same(l.period, p));
       const liq = own && !UNBILLED_STATUSES.has(own.status) ? own : null;
       const approvedAt: Date | null = liq ? (liq.approvedAt ?? liq.sentAt ?? liq.createdAt) : null;
-      // La corrección que rige el mes, vista como se aprobó (un ajuste aplicado después no la corta).
-      const cover = coveringFinal(adjustments, terms, p, approvedAt);
-      if (!cover) continue;
       const retro = resolveRule(defaults, pickTermsAt<any>(terms, p), 'lateAdjustmentBilling') === LateAdjustmentBilling.Retroactivo;
-      // Emitido antes del provisorio: sin cobro retroactivo de lo emitido, ese mes no se corrige.
-      if (liq && !retro && approvedAt && cover.provisional.appliedAt && approvedAt.getTime() < cover.provisional.appliedAt.getTime()) continue;
+      // La corrección que rige el mes, vista como se aprobó (un ajuste aplicado después no la corta).
+      // Sin cobro retroactivo, un provisorio aplicado después de aprobar el mes no lo cubre: el mes
+      // sigue en el tramo anterior, o fuera de la cuenta si no había otro.
+      const cover = coveringFinal(adjustments, terms, p, approvedAt, retro);
+      if (!cover) continue;
       const asApproved = termsAsOf(terms, approvedAt, p);
       // Con cobro retroactivo, lo que corresponde es el contrato de hoy (lo que un ajuste tardío ya cobró
       // como cargo de ese mes se descuenta como cobrado); sin él, los ajustes posteriores a la
@@ -2572,8 +2574,7 @@ export class LiquidacionesService implements OnModuleInit {
       const at: Date = liq.sentAt ?? liq.createdAt;
       const retro = resolveRule(defaults, pickTermsAt<any>(terms, p), 'lateAdjustmentBilling') === LateAdjustmentBilling.Retroactivo;
       // Sin retroactivo, un provisorio o un ajuste aplicados después de emitir el mes no le tocan.
-      const found = coveringFinal(adjustments, terms, p, at);
-      const cover = found && (retro || appliedBy(found.provisional, at)) ? found : null;
+      const cover = coveringFinal(adjustments, terms, p, at, retro);
       const late = retro ? adjustments.filter((a: any) => !a.trueUpOfId && monthOf(a.adjustmentDate).getTime() <= p.getTime() && !appliedBy(a, at)) : [];
       if (!cover && late.length === 0) continue;
       // Ya resuelto a mano: saldado, o con un cargo de diferencia de ese mes.
