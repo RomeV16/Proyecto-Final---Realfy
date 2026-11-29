@@ -4720,7 +4720,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La prórroga de palabra reemplazó al PATCH, pero nada reemplazó la carga del fin real a una fecha de entrega.
 - **Corrección:** La acción «Registrar entrega» (gerencia, con bloqueo): la fecha queda como fin real, el contrato pasa a Vencido, inactivo y con fecha de cierre, se saltea el cronograma, se cierran los seguimientos como devueltos, se libera la propiedad y se pide el resumen; la generación sigue liquidando el último mes hasta la entrega. «Deshacer la prórroga» revierte el fin real y anula su convenio. Las pruebas usan la acción y el manual dice cuándo usar cada cierre.
 - **Prueba de regresión:** CP-2570 a CP-2572, CP-2588 a CP-2590.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-451 — El PATCH del contrato nunca respondía `CONTRACT_BUSY`: el código que lo arma no se ejecutaba
 
@@ -4732,7 +4732,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La conversión de la referencia externa relanzaba siempre el error antes de llegar a la de contención.
 - **Corrección:** La contención se evalúa primero (también el tiempo de la transacción) y el tiempo máximo de espera es configurable para poder probarlo.
 - **Prueba de regresión:** CP-2573.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-452 — El importador rescindía y vencía contratos por atajo, sin los efectos del cierre
 
@@ -4744,7 +4744,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La máquina de estados permitía la transición y el importador no aplicaba sus efectos.
 - **Corrección:** Sobre un contrato existente el lote solo archiva; un contrato histórico cerrado se crea inactivo, con fecha de cierre, sin cronograma pendiente y sin ocupar la propiedad.
 - **Prueba de regresión:** CP-2574, CP-2575.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-453 — Reglas de cargos, honorarios, cargos, comisión, liquidaciones y seguimientos escribían sin el bloqueo del contrato
 
@@ -4756,7 +4756,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** El bloqueo solo lo tomaban el PATCH, la activación, la rescisión y las partes.
 - **Corrección:** El bloqueo es el primer paso también en esos caminos, con el estado releído, y cada cruce tiene una prueba con barrera.
 - **Prueba de regresión:** CP-2579 a CP-2587.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-454 — Aplicar un ajuste y corregir un provisorio no releían el estado después del bloqueo
 
@@ -4768,7 +4768,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Se tomaba el bloqueo pero se seguía con lo leído antes.
 - **Corrección:** Después del bloqueo se relee el contrato y el cronograma (un contrato cerrado o un ajuste salteado no se aplican) y corren con el mismo envoltorio y tiempo que el resto.
 - **Prueba de regresión:** CP-2577, CP-2578.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-455 — Un ajuste provisorio guardado se podía duplicar con una entrada oficial del lote
 
@@ -4780,7 +4780,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Solo los ajustes oficiales contaban como guardados.
 - **Corrección:** Todo ajuste guardado es inmutable para el importador.
 - **Prueba de regresión:** CP-2576.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-456 — Detalles de la tercera revisión
 
@@ -4792,7 +4792,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Faltaban un control, un criterio y la corrección de textos.
 - **Corrección:** 409 `CHARGE_RULE_EXISTS`; archivar un borrador no pide resumen; casos y comentarios corregidos.
 - **Prueba de regresión:** CP-2587, CP-2005, CP-2068.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-475 — El prorrateo del último mes solo funcionaba si ese mes no tenía liquidación
 
@@ -4804,7 +4804,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** El piso de la fecha era el fin del último período emitido, la consulta de borradores miraba solo los posteriores a la fecha y la generación no comparaba lo leído con lo que había tras el bloqueo.
 - **Corrección:** La fecha real manda: el piso pasa a ser el comienzo del último período emitido; el borrador del mes de la entrega se recalcula en la misma transacción; el mes ya emitido por el mes completo no se toca y se informa (respuesta, pantalla y auditoría); la generación relee el fin real y el estado tras el bloqueo y rearma lo que armó.
 - **Prueba de regresión:** CP-2662, CP-2663.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-476 — Una entrega cargada por error no se podía corregir
 
@@ -4816,7 +4816,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La entrega no guardaba lo que salteaba ni lo que cerraba.
 - **Corrección:** «Deshacer la entrega» (gerencia, con bloqueo, auditada): la entrega guarda en su auditoría los ids del cronograma salteado y de los seguimientos cerrados y el estado anterior; deshacerla restaura todo, vuelve a ocupar la propiedad con control de superposición y rechaza si hay liquidaciones generadas después.
 - **Prueba de regresión:** CP-2664.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-477 — El portal dejaba de mostrar el contrato y sus liquidaciones al cerrarse
 
@@ -4828,7 +4828,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La visibilidad dependía solo de que el contrato estuviera activo.
 - **Corrección:** El portal muestra los contratos no borrador que siguen activos o tienen liquidaciones sin pagar o emitidas en los últimos 60 días.
 - **Prueba de regresión:** CP-2661.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-478 — Deshacer la prórroga de un contrato que ella había reactivado lo dejaba incoherente
 
@@ -4840,7 +4840,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Deshacer solo devolvía el fin real y no la reactivación ni lo que la prórroga había cerrado.
 - **Corrección:** La prórroga guarda en su auditoría si reactivó, el estado anterior y los seguimientos que cerró; deshacerla devuelve a Vencido con su fecha de cierre, libera la propiedad y reabre el seguimiento.
 - **Prueba de regresión:** CP-2665.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-479 — Los Vencidos importados entraban cerrados y salían de Vencimientos
 
@@ -4852,7 +4852,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** El importador trataba el Vencido como un estado cerrado más.
 - **Corrección:** Un Vencido heredado entra sin decisión (activo, sin fecha de cierre) y también se entrega; Rescindido, Renovado y Archivado entran cerrados del todo.
 - **Prueba de regresión:** CP-2667, CP-2575.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-480 — El egreso, el cargo de una reparación y el proceso de seguimientos escribían sin el bloqueo del contrato
 
@@ -4864,7 +4864,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Faltaba el bloqueo como primer paso y el envoltorio común, y el proceso de seguimientos no comprobaba que el contrato siguiera activo.
 - **Corrección:** El egreso y la imputación toman el bloqueo primero y con el envoltorio común (409 `CONTRACT_BUSY`); el proceso relee tras el bloqueo y exige contrato activo y sin fecha de cierre; solo la contención real es `CONTRACT_BUSY`, los demás P2028 responden 503 `TRANSACTION_UNAVAILABLE`.
 - **Prueba de regresión:** CP-2668, CP-2669, CP-2670, CP-2671, CP-2672, CP-2676.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-481 — El panel y la lista de tickets abiertos no coincidían en la documentación ni en el enlace
 
@@ -4876,7 +4876,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La lista de abiertos no aplicaba el filtro de propiedades eliminadas.
 - **Corrección:** `/tickets?open=true` excluye los tickets de propiedades eliminadas y el panel enlaza a esa lista, así que los números coinciden; documentación y caso alineados.
 - **Prueba de regresión:** CP-2675.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-482 — Detalles de la cuarta revisión
 
@@ -4888,7 +4888,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Faltaban las traducciones, el motivo real, la validación al crear y el aviso del depósito.
 - **Corrección:** Todos los códigos del módulo están en `errors.codes` (es y en) con una prueba que lo exige; el motivo real se muestra al deshacer; el envío para un locador eliminado se rechaza al crearlo o se desactiva con el motivo; la entrega informa el depósito por devolver con enlace al depósito.
 - **Prueba de regresión:** CP-2660, CP-2673, CP-2674, CP-2666.
-- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-483 — El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado
 
@@ -4900,7 +4900,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Los reportes sumaban los renglones de la cuenta corriente sin distinguir los que una anulación contrarresta.
 - **Corrección:** Los dos reportes descartan juntos el renglón de un cobro anulado y su contrarrenglón (`PaymentVoid`), y el panel no cuenta como cobrada una liquidación cerrada sin cobro.
 - **Prueba de regresión:** CP-2680.
-- **Evidencia:** la prueba que registra y anula un cobro falló sobre el estado de cuenta y las comisiones antes de la corrección; el resultado es el de la corrida posterior a la última edición.
+- **Evidencia:** la prueba que registra y anula un cobro falló sobre el estado de cuenta y las comisiones antes de la corrección; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
 
 ## DEF-484 — Deshacer la entrega tomaba la propiedad con FOR SHARE antes de ocuparla con FOR UPDATE
 
@@ -4912,4 +4912,4 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La entrega y su deshacer no seguían el orden de bloqueos del módulo (contrato, propiedad, personas, liquidación) y la conversión de errores de bloqueo estaba repartida.
 - **Corrección:** Deshacer la entrega, la prórroga, la edición del fin y la renovación toman la propiedad (`lockRentalProperty`) antes de cualquier lectura compartida; `CONTRACT_BUSY` es la contención del contrato y `LOCK_CONFLICT` la de cualquier otro recurso, con una sola conversión.
 - **Prueba de regresión:** CP-2690, CP-2691.
-- **Evidencia:** la causa se confirmó leyendo el orden de bloqueos contra el de la rama de fichas; las pruebas de dos operaciones con la propiedad retenida corrieron después de la última edición.
+- **Evidencia:** la causa se confirmó leyendo el orden de bloqueos contra el de la rama de fichas; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
