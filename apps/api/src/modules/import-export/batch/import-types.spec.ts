@@ -1,4 +1,4 @@
-import { ImportRowError, resolveRef } from './import-types';
+import { assertDeletedRefsKept, DeletedRefs, ImportRowError, resolveRef } from './import-types';
 
 describe('resolveRef', () => {
   const ctx: any = { tenantId: 't-1' };
@@ -33,5 +33,22 @@ describe('resolveRef', () => {
     expect(d.service.findFirst.mock.calls[0][0].where).not.toHaveProperty('deletedAt');
     const err = await resolveRef(db(null), 'person', ctx, 'EXT-3', 'f').catch((e) => e);
     expect(err.details[0].code).toBe('REFERENCE_NOT_FOUND');
+  });
+
+  it('CP-1770 — con deletedRefs anota lo eliminado y lo devuelve; assertDeletedRefsKept deja lo que ya estaba guardado y rechaza un vínculo nuevo', async () => {
+    const deleted: DeletedRefs = new Map();
+    const d = db({ id: 'x-1', deletedAt: new Date('2026-11-01') });
+    await expect(resolveRef(d, 'person', ctx, 'EXT-9', 'tenants[0]', deleted)).resolves.toBe('x-1');
+    expect([...deleted]).toEqual([['x-1', 'tenants[0]']]);
+    expect(() => assertDeletedRefsKept(deleted, ['x-1', null])).not.toThrow();
+    const err = (() => {
+      try {
+        assertDeletedRefsKept(deleted, []);
+      } catch (e) {
+        return e as ImportRowError;
+      }
+    })();
+    expect(err).toBeInstanceOf(ImportRowError);
+    expect(err!.details[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'tenants[0]' });
   });
 });

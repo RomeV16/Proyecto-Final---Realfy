@@ -62,13 +62,21 @@ export function dayIso(value: Date | string | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
-/** Resuelve una referencia externa dentro de la inmobiliaria; si no existe es un error de la fila. */
+/** Referencias de una fila que resolvieron a una persona o propiedad eliminada: id → campo. */
+export type DeletedRefs = Map<string, string>;
+
+/**
+ * Resuelve una referencia externa dentro de la inmobiliaria; si no existe es un error de la fila.
+ * Si es de algo eliminado, sin `deletedRefs` es `REFERENCE_INACTIVE`; con `deletedRefs`, se anota
+ * ahí y quien llama decide con {@link assertDeletedRefsKept} si es un vínculo que ya existía.
+ */
 export async function resolveRef(
   db: Db,
   model: 'person' | 'property' | 'service' | 'contract',
   ctx: ImportContext,
   externalRef: string,
   field: string,
+  deletedRefs?: DeletedRefs,
 ): Promise<string> {
   // Personas y propiedades se buscan también entre lo eliminado, para que el error sea
   // REFERENCE_INACTIVE y no REFERENCE_NOT_FOUND (ADR-0020).
@@ -85,6 +93,10 @@ export async function resolveRef(
     );
   }
   if (soft && found.deletedAt) {
+    if (deletedRefs) {
+      if (!deletedRefs.has(found.id)) deletedRefs.set(found.id, field);
+      return found.id;
+    }
     throw new ImportRowError(
       'REFERENCE_INACTIVE',
       `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted and cannot be used`,
@@ -92,6 +104,20 @@ export async function resolveRef(
     );
   }
   return found.id;
+}
+
+/**
+ * Regla de lo existente (ADR-0020): el reenvío de un registro que ya estaba cargado puede seguir
+ * apuntando a la persona o propiedad eliminada que ya tenía guardada (`saved`); solo un vínculo
+ * nuevo con algo eliminado es `REFERENCE_INACTIVE`.
+ */
+export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<string | null | undefined>): void {
+  const had = new Set([...saved].filter((id): id is string => !!id));
+  for (const [id, field] of deletedRefs) {
+    if (!had.has(id)) {
+      throw new ImportRowError('REFERENCE_INACTIVE', `The reference in ${field} is deleted and cannot be linked anew`, field);
+    }
+  }
 }
 
 /**
