@@ -413,7 +413,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-323 | La modalidad de ajuste de un contrato en curso cambiaba por PATCH, sin convenio, y el porcentaje obligatorio solo lo exigía la pantalla | Media | — | CP-2046, CP-2047, CP-2005 | — | Corregido (29 nov) |
 | DEF-324 | La edición del contrato no dejaba el antes y el después en la auditoría | Baja | — | CP-2044 | — | Corregido (29 nov) |
 | DEF-325 | La importación por lotes cambiaba alquiler, moneda, propiedad o inquilinos de contratos en curso | Media | — | CP-2062 | — | Corregido (29 nov) |
-| DEF-326 | Los envíos programados con el envío frenado por el ambiente se reintentaban a diario, guardaban correos en el error y el alta no validaba al dueño | Media | — | CP-2054, CP-2055 | — | Corregido (29 nov) |
+| DEF-326 | Los envíos programados con el envío frenado por el ambiente se reintentaban a diario, guardaban correos en el error y el alta no validaba al locador | Media | — | CP-2054, CP-2055 | — | Corregido (29 nov) |
 | DEF-327 | «Facturado» se sumaba en la moneda del pago y el panel sumaba monedas distintas | Media | — | CP-2052, CP-2059, CP-2063 | — | Corregido (29 nov) |
 | DEF-328 | Un listado filtrado mostraba la respuesta tardía sin filtro, y «Cargar más» de avisos se salteaba avisos | Media | — | CP-2053, CP-2056, CP-2057, CP-2058 | — | Corregido (29 nov) |
 | DEF-329 | Detalles de la revisión: borrador del asistente, garante del período, tope de carga masiva y textos | Baja | — | CP-2048, CP-2049, CP-2050, CP-2060, CP-2061, CP-2065, CP-2066, CP-2067 | — | Corregido (29 nov) |
@@ -4515,15 +4515,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-2062.
 - **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2062) y quedan en verde el 29 nov.
 
-## DEF-326 — Los envíos programados con el envío frenado por el ambiente se reintentaban a diario, guardaban correos en el error y el alta no validaba al dueño
+## DEF-326 — Los envíos programados con el envío frenado por el ambiente se reintentaban a diario, guardaban correos en el error y el alta no validaba al locador
 
 - **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
 - **Origen:** revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
 - **Caso que lo detecta:** CP-2054, CP-2055.
 - **Severidad:** media.
-- **Resultado obtenido:** Con `MESSAGING_MODE` apagado cada corrida generaba el archivo para nada y el envío quedaba fallido todos los días; el motivo guardado incluía direcciones de correo y mensajes crudos; editar desde la web borraba los filtros puestos por la API; un dueño dado de baja no se detectaba.
+- **Resultado obtenido:** Con `MESSAGING_MODE` apagado cada corrida generaba el archivo para nada y el envío quedaba fallido todos los días; el motivo guardado incluía direcciones de correo y mensajes crudos; editar desde la web borraba los filtros puestos por la API; un locador dado de baja no se detectaba.
 - **Causa raíz:** El envío se intentaba siempre y la falta de envío se trataba como un fallo.
-- **Corrección:** Estado «retenido»: se comprueba el modo antes de generar, no se arma el archivo y el cronograma avanza; el motivo es un código con un dato corto sin direcciones; el dueño tiene que estar vivo y ser propietario; la edición conserva los filtros ocultos.
+- **Corrección:** Estado «retenido»: se comprueba el modo antes de generar, no se arma el archivo y el cronograma avanza; el motivo es un código con un dato corto sin direcciones; el locador tiene que estar activo y figurar como propietario; la edición conserva los filtros ocultos.
 - **Prueba de regresión:** CP-2054, CP-2055.
 - **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2054, CP-2055) y quedan en verde el 29 nov.
 

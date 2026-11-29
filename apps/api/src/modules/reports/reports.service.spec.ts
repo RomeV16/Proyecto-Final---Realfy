@@ -268,7 +268,7 @@ describe('ReportsService', () => {
       expect(ars.facturado).toBe('121000.00');
       expect(usd.facturado).toBe('300.00');
       expect(usd.cobrado).toBe('0.00');
-      expect(report.totals.find((t) => t.moneda === 'USD')!.values.facturado).toBe('300.00');
+      expect(report.totals!.find((t) => t.moneda === 'USD')!.values.facturado).toBe('300.00');
     });
 
     it('ignora pagos sin propiedad asociada', async () => {

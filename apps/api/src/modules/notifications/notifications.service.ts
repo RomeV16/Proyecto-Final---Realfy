@@ -54,19 +54,23 @@ export class NotificationsService {
         }
       : { where, skip: (parsed.page - 1) * parsed.limit };
 
-    const [items, total] = await Promise.all([
+    const [found, total] = await Promise.all([
       this.prisma.client.notification.findMany({
         where: page.where,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: page.skip,
-        take: parsed.limit,
+        take: parsed.limit + 1,
       }),
       this.prisma.client.notification.count({ where }),
     ]);
+    // Se pide uno de más para saber si hay otra página sin depender del total.
+    const hasMore = found.length > parsed.limit;
+    const items = found.slice(0, parsed.limit);
 
     return {
       items,
       total,
+      hasMore,
       page: parsed.page,
       limit: parsed.limit,
       totalPages: Math.ceil(total / parsed.limit),

@@ -323,8 +323,8 @@ describe('Importación por lotes (e2e)', () => {
     const next = portfolio();
     (next.contracts[0].lessors as any[])[0].payoutPct = 50;
     (next.contracts[0].lessors as any[])[1].payoutPct = 50;
+    // El inquilino de un contrato en curso no cambia por lote (CP-2062); el garante sí.
     (next.contracts[0] as any).guarantors = [];
-    (next.contracts[0] as any).tenants = ['P-INQ-1', 'P-GAR-1'];
     const res = await post({ dryRun: false, ...next }).expect(201);
 
     const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Contract', entityId: original.id, action: 'UPDATE' } });
@@ -338,7 +338,7 @@ describe('Importación por lotes (e2e)', () => {
     const parties = byOperation['import.contract.parties.replace'];
     expect(parties.batchId).toBe(res.body.id);
     expect(parties.before.map((p: any) => p.role).sort()).toEqual(['Garante', 'Inquilino']);
-    expect(parties.after.map((p: any) => p.role).sort()).toEqual(['Inquilino', 'Inquilino']);
+    expect(parties.after.map((p: any) => p.role).sort()).toEqual(['Inquilino']);
     expect(res.body.id).not.toBe(first.body.id);
 
     // Un ensayo no deja nada: la transacción se deshace con sus filas de auditoría.

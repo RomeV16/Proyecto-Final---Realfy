@@ -4339,7 +4339,7 @@
    "errors": {
     "FILTERS_INVALID": "Falta un dato que el reporte exige",
     "REPORT_FAILED": "No se pudo generar el reporte",
-    "OWNER_NOT_AVAILABLE": "El dueño ya no está disponible como propietario",
+    "OWNER_NOT_AVAILABLE": "El locador ya no está disponible: fue dado de baja o dejó de ser locador",
     "UNKNOWN_REPORT_TYPE": "El tipo de reporte ya no existe",
     "MESSAGING_OFF": "El envío de correos está desactivado en este ambiente",
     "NOT_IN_ALLOWLIST": "El destinatario no está en la lista permitida",

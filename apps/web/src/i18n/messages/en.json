@@ -4339,7 +4339,7 @@
    "errors": {
     "FILTERS_INVALID": "The report is missing required data",
     "REPORT_FAILED": "The report could not be generated",
-    "OWNER_NOT_AVAILABLE": "The owner is no longer available as a property owner",
+    "OWNER_NOT_AVAILABLE": "The lessor is no longer available: removed or no longer a lessor",
     "UNKNOWN_REPORT_TYPE": "The report type no longer exists",
     "MESSAGING_OFF": "Email sending is turned off in this environment",
     "NOT_IN_ALLOWLIST": "The recipient is not on the allowed list",

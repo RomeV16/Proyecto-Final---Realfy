@@ -159,7 +159,7 @@ describe('ReportSchedulingSection — filtros ocultos y envíos retenidos (CP-20
       schedule({ id: 'o', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'OWNER_NOT_AVAILABLE' }),
     ];
     await open();
-    expect(await screen.findByText(/El dueño ya no está disponible como propietario/)).toBeInTheDocument();
+    expect(await screen.findByText(/El locador ya no está disponible/)).toBeInTheDocument();
   });
 });
 

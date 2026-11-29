@@ -27,6 +27,8 @@ interface Notification {
 interface PaginatedResponse<T> {
   items: T[];
   total: number;
+  /** Hay otra página después del último aviso devuelto. */
+  hasMore?: boolean;
   page: number;
   limit: number;
   totalPages: number;
@@ -123,7 +125,7 @@ export default function NotificationsPage() {
     try {
       const data = await apiClient<PaginatedResponse<Notification>>(query());
       setItems(data.items ?? []);
-      setHasMore((data.items ?? []).length >= PAGE_SIZE);
+      setHasMore(data.hasMore ?? false);
       setTotal(data.total ?? 0);
       setFailed(false);
     } catch {
@@ -149,7 +151,7 @@ export default function NotificationsPage() {
         const seen = new Set(prev.map((n) => n.id));
         return [...prev, ...(data.items ?? []).filter((n) => !seen.has(n.id))];
       });
-      setHasMore((data.items ?? []).length >= PAGE_SIZE);
+      setHasMore(data.hasMore ?? false);
       setTotal(data.total ?? 0);
     } catch {
       setMoreFailed(true);

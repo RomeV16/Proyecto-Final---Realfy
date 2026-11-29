@@ -1984,9 +1984,9 @@ exports[`Caracterización de PDF reporte commissionSummary 1`] = `
               "text": "Ana Pérez",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "03/2025",
             },
             {
               "alignment": "left",
@@ -2194,14 +2194,14 @@ exports[`Caracterización de PDF reporte morosidad 1`] = `
               "text": "Juan Gómez",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "03/2025",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "10/03/2025",
             },
             {
               "alignment": "right",
@@ -2772,9 +2772,9 @@ exports[`Caracterización de PDF reporte pipelineAnalytics 1`] = `
               "text": "0,00",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "25%",
             },
             {
               "alignment": "right",

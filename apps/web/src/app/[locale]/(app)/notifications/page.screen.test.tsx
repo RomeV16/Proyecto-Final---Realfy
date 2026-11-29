@@ -73,8 +73,10 @@ function mockApi(list: unknown[] = items, pageSize = 50) {
             (list as Array<{ id: string }>).findIndex((x) => x.id === beforeId))
         : null;
       const slice = after ? after.slice(0, pageSize) : filtered.slice((page - 1) * pageSize, page * pageSize);
+      const hasMore = after ? after.length > pageSize : page * pageSize < filtered.length;
       return Promise.resolve({
         items: slice,
+        hasMore,
         total: filtered.length,
         page,
         limit: pageSize,
@@ -111,7 +113,7 @@ describe('NotificationsPage', () => {
       notif({ id: 'n2', title: 'Caso de cobranza', entityType: 'CollectionCase', entityId: 'cc1' }),
       notif({ id: 'n3', title: 'Consulta asignada', entityType: 'Conversation', entityId: 'co1' }),
       notif({ id: 'n4', title: 'Mensaje rechazado', entityType: 'MessageOutbox', entityId: 'mo1' }),
-      notif({ id: 'n5', title: 'Sin pantalla', entityType: 'ArcaCertificate', entityId: 'x1' }),
+      notif({ id: 'n5', title: 'Sin pantalla', entityType: 'Otra', entityId: 'x1' }),
     ]);
     renderEs(<NotificationsPage />);
     await screen.findByText('Interesado nuevo');
@@ -169,7 +171,7 @@ describe('NotificationsPage', () => {
     await screen.findByText('Pago recibido');
     await user.click(screen.getByRole('button', { name: /Sin leer/ }));
     await waitFor(() => expect(screen.queryByText('Pago recibido')).not.toBeInTheDocument());
-    expect(apiClient).toHaveBeenCalledWith('/notifications?limit=50&page=1&isRead=false');
+    expect(apiClient).toHaveBeenCalledWith('/notifications?limit=50&isRead=false');
     expect(screen.getByText('Deuda vencida')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Marcar todas como leídas' }));
     expect(await screen.findByText('No quedan avisos sin leer.')).toBeInTheDocument();
@@ -202,7 +204,7 @@ describe('NotificationsPage', () => {
     const user = userEvent.setup();
     renderEs(<NotificationsPage />);
     await screen.findByText('Aviso 0');
-    await user.click(screen.getByRole('button', { name: 'Sin leer' }));
+    await user.click(screen.getByRole('button', { name: /Sin leer/ }));
     await screen.findByText('Aviso 1');
 
     // Se marcan leídos los dos que se ven; con paginación por página, "Ver más" saltearía a los siguientes.

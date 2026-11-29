@@ -356,7 +356,15 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     const locked: string[] = [];
     if (existing.propertyId !== propertyId) locked.push('propertyExternalRef');
     if (row.currency !== undefined && existing.rentCurrency !== row.currency) locked.push('currency');
-    if (new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0) locked.push('rentAmount');
+    // Un alquiler nuevo solo entra si lo explica un ajuste nuevo del historial (el último trae ese importe).
+    const lastStep = row.adjustmentsHistory?.[row.adjustmentsHistory.length - 1];
+    const explainedByHistory =
+      !!lastStep &&
+      row.adjustmentsHistory!.length > (existing.adjustments?.length ?? 0) &&
+      new Decimal(lastStep.newAmount).cmp(new Decimal(row.rentAmount)) === 0;
+    if (!explainedByHistory && new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0) {
+      locked.push('rentAmount');
+    }
     const tenants = (list: Array<{ role: string; personId: string }>) =>
       list
         .filter((p) => p.role === PersonRole.Inquilino)
