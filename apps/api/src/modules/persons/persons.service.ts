@@ -20,6 +20,7 @@ import {
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
 import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
@@ -29,6 +30,9 @@ import { ensureRole } from './person-roles.service';
 const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelationInput[] } = {
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
 };
+
+/** Campos de la persona por los que busca el listado. */
+const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
 
 @Injectable()
 export class PersonsService {
@@ -51,21 +55,21 @@ export class PersonsService {
 
     if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.fiscalCondition) where.fiscalCondition = filters.fiscalCondition;
-    if (filters.personType) where.personType = filters.personType;
     if (filters.externalRef) where.externalRef = filters.externalRef;
 
-    // Filter by role via nested roles junction
+    // Cualquiera de los roles o tipos elegidos
     if (filters.role) {
-      where.roles = { some: { role: filters.role } };
+      where.roles = { some: { role: { in: filters.role } } };
     }
+    if (filters.personType) where.personType = { in: filters.personType };
 
-    // Search by firstName, lastName, or cuit
-    if (filters.search) {
-      where.OR = [
-        { firstName: { contains: filters.search, mode: 'insensitive' } },
-        { lastName: { contains: filters.search, mode: 'insensitive' } },
-        { cuit: { contains: filters.search, mode: 'insensitive' } },
-      ];
+    // Cada palabra debe aparecer en el nombre, el apellido, el DNI, el CUIT, el email o el teléfono: así
+    // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
+    const words = searchWords(filters.search);
+    if (words.length > 0) {
+      where.AND = words.map((word) => ({
+        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+      }));
     }
 
     const skip = (filters.page - 1) * filters.limit;
@@ -77,7 +81,8 @@ export class PersonsService {
           roles: true,
           bankAccounts: BANK_ACCOUNTS_INCLUDE,
         },
-        orderBy: { [filters.sortBy]: filters.sortOrder },
+        // Con apellidos repetidos hace falta un desempate estable: sin él, las páginas se repiten o se saltean.
+        orderBy: [{ [filters.sortBy]: filters.sortOrder }, { firstName: 'asc' }, { id: 'asc' }],
         skip,
         take: filters.limit,
       }),

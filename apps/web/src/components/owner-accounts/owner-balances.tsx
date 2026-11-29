@@ -1,17 +1,20 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { apiClient } from '@/lib/api-client';
 import { Link } from '@/i18n/navigation';
 import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
+import { usePaginatedList, type Paginated } from '@/hooks/use-paginated-list';
 import { OWNER_CURRENCIES, periodOf, type OwnerBalance } from '@/lib/owner-accounts';
 import { formatPeriod } from '@/lib/format';
+import { Icon } from '@/components/ui/icon';
 import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
+import { inputStyles } from '@/components/ui/input';
+import { PaginationBar } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { BalanceAmount } from './balance-amount';
@@ -22,23 +25,16 @@ const keyOf = (b: Pick<OwnerBalance, 'personId' | 'currency'>) => `${b.personId}
 const SORTS = ['name', 'balance', 'payoutDue'] as const;
 type Sort = (typeof SORTS)[number];
 
-/** La lista en el orden elegido: por nombre, o de mayor a menor saldo o importe a pagar. */
-function sortBalances(items: readonly OwnerBalance[], sort: Sort): OwnerBalance[] {
-  const byName = (a: OwnerBalance, b: OwnerBalance) => a.name.localeCompare(b.name) || a.currency.localeCompare(b.currency);
-  if (sort === 'name') return [...items].sort(byName);
-  return [...items].sort((a, b) => Number(b[sort]) - Number(a[sort]) || byName(a, b));
-}
+const INITIAL_FILTERS = { currency: '', search: '', sortBy: '' };
+const SEARCH_FILTERS = ['search'] as const;
+const LIMIT = 20;
+
+/** Lo que devuelve `GET /owners/balances`: la página y lo que falta pagar de todo lo que coincide. */
+type BalancesPage = Paginated<OwnerBalance> & { payoutTotals?: { currency: string; total: string }[] };
 
 /** En pantallas anchas la cuenta se abre al lado de la lista; en las angostas, el enlace lleva a su página. */
 function isWide(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1280px)').matches;
-}
-
-/** Lo que falta pagar a los locadores, sumado por moneda. */
-function payoutTotals(items: readonly OwnerBalance[]): [string, number][] {
-  const totals = new Map<string, number>();
-  for (const b of items) totals.set(b.currency, (totals.get(b.currency) ?? 0) + Number(b.payoutDue));
-  return [...totals.entries()].filter(([, total]) => total > 0.004).sort(([a], [b]) => a.localeCompare(b));
 }
 
 /**
@@ -48,45 +44,38 @@ function payoutTotals(items: readonly OwnerBalance[]): [string, number][] {
  */
 export function OwnerBalances() {
   const t = useTranslations('ownerAccounts');
+  const tCommon = useTranslations('common');
   const canView = useCan('ownerAccounts.view');
-  const [currency, setCurrency] = useState('');
-  const [items, setItems] = useState<OwnerBalance[] | null>(null);
-  const [error, setError] = useState<unknown>(null);
   const [selected, setSelected] = useState<string | null>(null);
-  const [sort, setSort] = useState<Sort>('name');
 
+  const list = usePaginatedList<OwnerBalance, typeof INITIAL_FILTERS>({
+    key: 'owner-balances',
+    path: '/owners/balances',
+    limit: LIMIT,
+    initialFilters: INITIAL_FILTERS,
+    enabled: canView,
+    syncUrl: true,
+    debounce: SEARCH_FILTERS,
+  });
+  const { filters, isDirty: hasFilters } = list;
+  const items = list.items;
+  const sort = (filters.sortBy || 'name') as Sort;
+  const totals = (list.data as BalancesPage | undefined)?.payoutTotals ?? [];
+
+  // Con lugar para las dos columnas, la primera cuenta de la página queda abierta.
   useEffect(() => {
-    if (!canView) return;
-    let cancelled = false;
-    setItems(null);
-    setError(null);
-    void (async () => {
-      try {
-        const res = await apiClient<{ items: OwnerBalance[] }>(`/owners/balances${currency ? `?currency=${currency}` : ''}`);
-        if (cancelled) return;
-        const next = sortBalances(res?.items ?? [], 'name');
-        setItems(next);
-        // Con lugar para las dos columnas, la primera cuenta queda abierta.
-        setSelected((current) => {
-          if (current && next.some((b) => keyOf(b) === current)) return current;
-          return isWide() && next.length > 0 ? keyOf(next[0]) : null;
-        });
-      } catch (err) {
-        if (!cancelled) setError(err);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [canView, currency]);
+    if (list.data === undefined) return;
+    setSelected((current) => {
+      if (current && list.data!.items.some((b) => keyOf(b) === current)) return current;
+      return isWide() && list.data!.items.length > 0 ? keyOf(list.data!.items[0]) : null;
+    });
+  }, [list.data]);
 
   if (!canView) {
     return <p className="text-sm text-[var(--color-muted)]">{t('forbidden')}</p>;
   }
 
-  const active = items?.find((b) => keyOf(b) === selected) ?? null;
-  const totals = payoutTotals(items ?? []);
-  const sorted = sortBalances(items ?? [], sort);
+  const active = items.find((b) => keyOf(b) === selected) ?? null;
 
   return (
     <div className="space-y-6">
@@ -99,7 +88,7 @@ export function OwnerBalances() {
           <label htmlFor="owner-balances-currency" className="text-xs font-medium text-[var(--color-muted)]">
             {t('balances.currency')}
           </label>
-          <Select id="owner-balances-currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="w-40">
+          <Select id="owner-balances-currency" value={filters.currency} onChange={(e) => list.setFilter('currency', e.target.value)} className="w-40">
             <option value="">{t('balances.allCurrencies')}</option>
             {OWNER_CURRENCIES.map((c) => (
               <option key={c} value={c}>
@@ -110,18 +99,39 @@ export function OwnerBalances() {
         </div>
       </header>
 
-      {error != null && <ErrorNotice error={error} />}
-      {items === null && error == null && (
+      <div className="relative max-w-md">
+        <Icon
+          name="search"
+          className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-muted)]"
+          strokeWidth={1.75}
+        />
+        <input
+          id="owner-balances-search"
+          type="search"
+          aria-label={t('balances.search')}
+          value={filters.search}
+          onChange={(e) => list.setFilter('search', e.target.value)}
+          placeholder={t('balances.searchPlaceholder')}
+          className={inputStyles({ className: 'pl-10' })}
+        />
+      </div>
+
+      {list.error != null && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
+      {list.isLoading && list.error == null && (
         <div className="space-y-2" aria-busy="true">
           <Skeleton className="h-20 w-full rounded-2xl xl:w-96" />
           <Skeleton className="h-20 w-full rounded-2xl xl:w-96" />
         </div>
       )}
-      {items !== null && items.length === 0 && (
-        <EmptyState iconName="building" title={t('balances.empty.title')} subtitle={t('balances.empty.subtitle')} />
+      {list.error == null && !list.isLoading && items.length === 0 && (
+        hasFilters ? (
+          <EmptyState variant="filtered" iconName="search" title={tCommon('noResults')} subtitle={t('balances.empty.filtered')} />
+        ) : (
+          <EmptyState iconName="building" title={t('balances.empty.title')} subtitle={t('balances.empty.subtitle')} />
+        )
       )}
 
-      {items !== null && items.length > 0 && (
+      {list.error == null && !list.isLoading && items.length > 0 && (
         <div className="grid items-start gap-6 xl:grid-cols-[22rem_minmax(0,1fr)]">
           <section aria-label={t('balances.listLabel')} className="space-y-3">
             <p className="text-sm text-[var(--color-muted)]">
@@ -130,7 +140,7 @@ export function OwnerBalances() {
               ) : (
                 <>
                   {t('balances.totalDue')}{' '}
-                  {totals.map(([c, total], i) => (
+                  {totals.map(({ currency: c, total }, i) => (
                     <span key={c}>
                       {i > 0 && ' · '}
                       <MoneyText value={total} currency={c} decimals={2} className="font-medium tabular-nums text-[var(--color-text)]" />
@@ -143,7 +153,7 @@ export function OwnerBalances() {
               <label htmlFor="owner-balances-sort" className="shrink-0 text-xs font-medium text-[var(--color-muted)]">
                 {t('balances.sort')}
               </label>
-              <Select id="owner-balances-sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="min-w-0 flex-1">
+              <Select id="owner-balances-sort" value={sort} onChange={(e) => list.setFilter('sortBy', e.target.value === 'name' ? '' : e.target.value)} className="min-w-0 flex-1">
                 {SORTS.map((s) => (
                   <option key={s} value={s}>
                     {t(`balances.sortBy.${s}`)}
@@ -151,8 +161,11 @@ export function OwnerBalances() {
                 ))}
               </Select>
             </div>
-            <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-              {sorted.map((b) => {
+            <ul
+              aria-busy={list.isFetching}
+              className="divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]"
+            >
+              {items.map((b) => {
                 const key = keyOf(b);
                 const current = key === selected;
                 return (
@@ -169,8 +182,9 @@ export function OwnerBalances() {
                         <Link
                           href={`/locadores/${b.personId}?currency=${b.currency}`}
                           aria-current={current ? 'true' : undefined}
-                          onClick={(e) => {
-                            if (!isWide()) return;
+                          onClick={(e: MouseEvent<HTMLAnchorElement>) => {
+                            // Ctrl, Cmd, Mayús o clic central abren el enlace como en cualquier página.
+                            if (!isWide() || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
                             e.preventDefault();
                             setSelected(key);
                           }}
@@ -210,6 +224,7 @@ export function OwnerBalances() {
                 );
               })}
             </ul>
+            <PaginationBar page={list.page} totalPages={list.totalPages} total={list.total} limit={LIMIT} onPageChange={list.setPage} />
           </section>
 
           {active && (

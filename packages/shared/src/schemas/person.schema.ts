@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ActiveFilterSchema } from './active-filter.schema';
 import { PersonRole, FiscalCondition, PersonType, PayoutMethod, Currency } from '../enums';
+import { multiEnum } from './multi-value';
 
 // ─── CUIT/CUIL Validation ───────────────────────────────
 
@@ -80,9 +81,10 @@ export const UpdatePersonSchema = CreatePersonSchema.partial();
 
 export const PersonFilterSchema = z.object({
   search: z.string().max(300).optional(),
-  role: z.nativeEnum(PersonRole).optional(),
+  /** Uno o varios roles (repetido o separado por comas): alcanza con tener cualquiera. */
+  role: multiEnum(PersonRole),
   fiscalCondition: z.nativeEnum(FiscalCondition).optional(),
-  personType: z.nativeEnum(PersonType).optional(),
+  personType: multiEnum(PersonType),
   externalRef: externalRefSchema.optional(),
   isActive: ActiveFilterSchema,
   page: z.coerce.number().int().min(1).default(1),

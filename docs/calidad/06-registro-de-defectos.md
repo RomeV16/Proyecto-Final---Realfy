@@ -85,6 +85,15 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-184 | Contratos Vencidos, ventas abiertas y reactivaciones no se consideraban al eliminar, y varios caminos de alta (importaciones, titularidad al asignar un rol, servicios, leads y consulta pública, baja de proveedor) aceptaban lo eliminado | Alta | RF-12 | CP-1484, CP-1486 a CP-1489 | sin issue | Corregido (28 nov) |
 | DEF-185 | Los históricos dejaban de verse: selectores de reportes, rol de garante, planilla de boletas de meses pasados, y los procesos y el panel seguían tomando servicios y tickets de propiedades eliminadas | Media | — | CP-1489 | sin issue | Corregido (28 nov) |
 | DEF-186 | Un contrato en Borrador no se podía descartar desde la web y bloqueaba la baja para siempre; Ventas veía acciones de liquidación que la API rechaza | Media | — | CP-1482, CP-1483 | sin issue | Corregido (28 nov) |
+| DEF-190 | Los filtros de los listados de personas, propiedades y contratos admiten una sola opción | Media | RF-02, RF-03, RF-04 | CP-1490, CP-1493, CP-1494, CP-1496 | Sin issue | Corregido (28 nov) |
+| DEF-191 | Contratos: la fila dice «Sin locador», la búsqueda no cubre al locador ni al garante y el listado no tiene orden | Media | RF-04 | CP-1494, CP-1501 | Sin issue | Corregido (28 nov) |
+| DEF-192 | Personas: buscar un nombre completo no encuentra a nadie y no se busca por DNI, correo ni teléfono | Media | RF-02 | CP-1491, CP-1492 | Sin issue | Corregido (28 nov) |
+| DEF-193 | Locadores: los propietarios sin movimientos faltan (sobre todo con otra moneda), sin búsqueda ni paginación, y el clic con Ctrl o central se intercepta | Media | RF-14 | CP-1495, CP-1502 | Sin issue | Corregido (28 nov) |
+| DEF-194 | Listados: los filtros se pierden al volver del detalle, llegan respuestas fuera de orden y un error de carga se ve como lista vacía | Media | RF-02, RF-03, RF-04 | CP-1497, CP-1498, CP-1499, CP-1500 | Sin issue | Corregido (28 nov) |
+| DEF-195 | Personas y propiedades: con valores repetidos en el orden, la paginación repite o saltea registros | Media | RF-02, RF-03 | CP-1504 | Sin issue | Corregido (28 nov) |
+| DEF-196 | Las búsquedas de los listados no tienen tope de palabras ni de largo | Baja | RF-02, RF-03, RF-04, RF-14 | CP-1507 | Sin issue | Corregido (28 nov) |
+| DEF-197 | Propiedades: la búsqueda no parte el texto en palabras y no mira el número de la calle | Baja | RF-03 | CP-1505 | Sin issue | Corregido (28 nov) |
+| DEF-198 | La prueba de egreso de depósitos (CP-564) falla según el día del mes | Baja | Depósitos y egreso | CP-564 | Sin issue | Corregido (28 nov) |
 
 ---
 
@@ -1152,3 +1161,120 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** acción en el detalle del contrato, componente de aviso con enlaces en las fichas de persona y propiedad, y la matriz de permisos corregida.
 - **Prueba de regresión:** CP-1482 y CP-1483 en `contract-detail.discard.test.tsx`, `blocking-contracts.test.tsx`, `liquidacion-detail.screen.test.tsx` y `permissions.test.tsx`.
 - **Evidencia rojo/verde:** sin la corrección las pruebas no encuentran la acción o la encuentran para Ventas; con ella pasan.
+
+## DEF-190 — Los filtros de los listados de personas, propiedades y contratos admiten una sola opción
+
+- **Requisito afectado:** RF-02, RF-03, RF-04.
+- **Origen:** revisión de los listados y filtros pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1490.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir Personas, Propiedades o Contratos y tratar de ver a la vez, por ejemplo, propietarios e inquilinos, o contratos activos y vencidos.
+- **Resultado esperado:** poder elegir varias opciones por filtro y ver lo que cumple cualquiera de ellas.
+- **Resultado obtenido:** cada filtro acepta un único valor.
+- **Corrección:** la API acepta el parámetro repetido, separado por comas o con un valor único (`multiValue` en `packages/shared`) y filtra con `in`; la web usa un solo componente, `MultiSelectFilter`, en los tres listados.
+- **Prueba de regresión:** CP-1490, CP-1493, CP-1494 en `listados-y-filtros.e2e-spec.ts` y CP-1496 en `multi-select-filter.test.tsx`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-191 — Contratos: la fila dice «Sin locador», la búsqueda no cubre al locador ni al garante y el listado no tiene orden
+
+- **Requisito afectado:** RF-04.
+- **Origen:** revisión de los listados y filtros pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1494.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir Contratos con un contrato creado por el flujo actual y buscar por el nombre de su locador.
+- **Resultado esperado:** ver al locador en la fila, encontrar el contrato por inquilino, locador, garante o dirección en cualquier página y poder ordenar por fecha de creación, de inicio o vencimiento.
+- **Resultado obtenido:** la fila dice «Sin locador» porque los locadores están en `ContractLessor` y el listado no los trae; la búsqueda filtra en el navegador sobre un máximo de 100 contratos; el orden es siempre la fecha de creación.
+- **Corrección:** el listado incluye los locadores (solo id y nombre), `search` se resuelve en el servidor sin distinguir mayúsculas, con total y paginación correctos, y `sortBy`/`sortOrder` admiten createdAt, startDate y endDate.
+- **Prueba de regresión:** CP-1494 en `listados-y-filtros.e2e-spec.ts` y CP-1501 en `contract-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-192 — Personas: buscar un nombre completo no encuentra a nadie y no se busca por DNI, correo ni teléfono
+
+- **Requisito afectado:** RF-02.
+- **Origen:** revisión de los listados y filtros pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1491.
+- **Severidad:** media.
+- **Pasos para reproducir:** buscar «Juan Pérez» en Personas.
+- **Resultado esperado:** encontrar a la persona por nombre completo en cualquier orden, por DNI, correo o teléfono, y verlas en orden alfabético.
+- **Resultado obtenido:** la búsqueda compara el nombre y el apellido por separado con el texto entero y no mira DNI, correo ni teléfono; sin orden elegido aparecen por fecha de creación.
+- **Corrección:** cada palabra del texto debe estar en alguno de nombre, apellido, DNI, CUIT, correo o teléfono, sin distinguir mayúsculas; la pantalla ordena por apellido. Queda pendiente la búsqueda sin distinguir acentos, que necesita una extensión de Postgres (`unaccent`) y por eso no entra en esta corrección.
+- **Prueba de regresión:** CP-1491 y CP-1492 en `listados-y-filtros.e2e-spec.ts`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-193 — Locadores: los propietarios sin movimientos faltan (sobre todo con otra moneda), sin búsqueda ni paginación, y el clic con Ctrl o central se intercepta
+
+- **Requisito afectado:** RF-14.
+- **Origen:** revisión de los listados y filtros pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1495.
+- **Severidad:** media.
+- **Pasos para reproducir:** dar de alta una persona con el rol Propietario sin contratos, abrir Locadores y elegir USD; en pantalla ancha, abrir un locador con Ctrl+clic.
+- **Resultado esperado:** ver a toda persona con el rol Propietario con saldo cero, buscar por nombre, paginar y abrir el enlace en otra pestaña.
+- **Resultado obtenido:** solo aparecen quienes tienen movimientos o son locadores de un contrato, y solo en pesos si no tienen saldo; el listado trae todo junto y el clic de la fila siempre cambia la cuenta de al lado.
+- **Corrección:** `GET /owners/balances` suma a todo propietario con saldo cero (en la moneda elegida o en pesos), con `search`, `sortBy`, `page` y `limit`, y devuelve el total a pagar de todo lo filtrado; la fila deja pasar Ctrl, Cmd, Mayús y clic central.
+- **Prueba de regresión:** CP-1495 en `listados-y-filtros.e2e-spec.ts` y CP-1502 en `owner-accounts.screen.test.tsx`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-194 — Listados: los filtros se pierden al volver del detalle, llegan respuestas fuera de orden y un error de carga se ve como lista vacía
+
+- **Requisito afectado:** RF-02, RF-03, RF-04.
+- **Origen:** revisión de los listados y filtros pedida por el profesor de la tesis.
+- **Caso que lo detecta:** CP-1497.
+- **Severidad:** media.
+- **Pasos para reproducir:** filtrar Propiedades, entrar a una ficha y volver; escribir rápido una ciudad; cortar la red y abrir Contratos.
+- **Resultado esperado:** conservar filtros, búsqueda, orden y página, consultar una vez al dejar de escribir, mostrar la operación que coincide con el filtro y avisar el error con un botón para reintentar.
+- **Resultado obtenido:** se vuelve a la lista sin filtros, se hace una consulta por tecla y la última en llegar pisa a la correcta, la tarjeta muestra siempre la primera operación y el error se muestra como lista vacía.
+- **Corrección:** `usePaginatedList` guarda filtros y página en la URL (opción `syncUrl`), espera al dejar de escribir (`debounce`) y descarta respuestas de consultas viejas; Contratos y Propiedades lo usan; la tarjeta usa la operación que coincide con el filtro y `ErrorNotice` ofrece reintentar.
+- **Prueba de regresión:** CP-1497 a CP-1500 en `use-paginated-list.test.tsx`, `property-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-195 — Personas y propiedades: con valores repetidos en el orden, la paginación repite o saltea registros
+
+- **Requisito afectado:** RF-02, RF-03.
+- **Origen:** revisión independiente de los listados y filtros.
+- **Caso que lo detecta:** CP-1504.
+- **Severidad:** media.
+- **Pasos para reproducir:** ordenar Personas por apellido con varios apellidos iguales y recorrer las páginas.
+- **Resultado esperado:** cada persona aparece una sola vez a lo largo de las páginas.
+- **Resultado obtenido:** el orden por un campo repetido no es estable y una persona puede aparecer en dos páginas o en ninguna.
+- **Corrección:** el orden agrega desempates fijos (nombre e id en personas; id en propiedades y contratos).
+- **Prueba de regresión:** CP-1504 en `listados-y-filtros.e2e-spec.ts`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-196 — Las búsquedas de los listados no tienen tope de palabras ni de largo
+
+- **Requisito afectado:** RF-02, RF-03, RF-04, RF-14.
+- **Origen:** revisión independiente de los listados y filtros.
+- **Caso que lo detecta:** CP-1507.
+- **Severidad:** baja.
+- **Pasos para reproducir:** buscar un texto de decenas de palabras en Personas, Propiedades, Contratos o Locadores.
+- **Resultado esperado:** la consulta considera un máximo razonable de palabras.
+- **Resultado obtenido:** cada palabra suma una cláusula sin índice a la consulta.
+- **Corrección:** el texto se recorta a 100 caracteres y solo se usan las primeras 8 palabras (`searchWords`). Los comodines `%` y `_` se tratan como texto, como lo comprueba CP-1507.
+- **Prueba de regresión:** CP-1507 en `listados-y-filtros.e2e-spec.ts`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-197 — Propiedades: la búsqueda no parte el texto en palabras y no mira el número de la calle
+
+- **Requisito afectado:** RF-03.
+- **Origen:** revisión independiente de los listados y filtros.
+- **Caso que lo detecta:** CP-1505.
+- **Severidad:** baja.
+- **Pasos para reproducir:** buscar «Belgrano 100» en Propiedades.
+- **Resultado esperado:** encontrar la propiedad de Belgrano 100.
+- **Resultado obtenido:** el texto entero se busca como una sola frase y no se mira el número.
+- **Corrección:** cada palabra debe estar en el título, la calle, el número o la ciudad, igual que en Personas y Contratos.
+- **Prueba de regresión:** CP-1505 en `listados-y-filtros.e2e-spec.ts`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.
+
+## DEF-198 — La prueba de egreso de depósitos (CP-564) falla según el día del mes
+
+- **Requisito afectado:** Depósitos y egreso.
+- **Origen:** revisión independiente de los listados y filtros.
+- **Caso que lo detecta:** CP-564.
+- **Severidad:** baja.
+- **Pasos para reproducir:** correr `depositos.e2e-spec.ts` el 28 al 31 de un mes.
+- **Resultado esperado:** la prueba da el mismo resultado cualquier día.
+- **Resultado obtenido:** con la fecha de hoy el prorrateo del último mes (28/30 del alquiler) más el cargo supera el depósito y el saldo a favor del inquilino deja de ser cero.
+- **Corrección:** la prueba usa como fecha de egreso el primer día del mes; el código de producción no cambia.
+- **Prueba de regresión:** CP-564 en `depositos.e2e-spec.ts`.
+- **Evidencia rojo/verde:** sin registrar: la prueba se escribió junto con la corrección y todavía no hay ejecución de pipeline; verde en local el 28 de noviembre.

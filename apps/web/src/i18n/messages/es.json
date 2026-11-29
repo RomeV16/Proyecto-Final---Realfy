@@ -181,6 +181,7 @@
   "code": "Código",
   "reference": "Referencia",
   "copyReference": "Copiar referencia",
+  "retry": "Reintentar",
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
@@ -350,6 +351,11 @@
   "page": "Página",
   "of": "de",
   "noResults": "Sin resultados",
+  "multiFilter": {
+   "selected": "{count, plural, =1 {1 elegida} other {# elegidas}}",
+   "clear": "Limpiar",
+   "clearLabel": "Limpiar selección de {label}"
+  },
   "actions": "Acciones",
   "confirm": "Confirmar",
   "close": "Cerrar",
@@ -670,6 +676,8 @@
   "detailTitle": "Detalle de propiedad",
   "backToList": "Volver a propiedades",
   "filters": {
+   "search": "Buscar",
+   "searchPlaceholder": "Buscar por título, dirección o ciudad",
    "type": "Tipo",
    "typePlaceholder": "Todos los tipos",
    "operationType": "Operación",
@@ -1008,11 +1016,10 @@
   "backToList": "Volver a personas",
   "filters": {
    "search": "Buscar",
-   "searchPlaceholder": "Buscar por nombre, apellido o CUIT",
-   "role": "Rol",
+   "searchPlaceholder": "Buscar por nombre completo, DNI, CUIT, correo o teléfono",
+   "role": "Roles",
    "rolePlaceholder": "Todos los roles",
-   "clear": "Limpiar filtros",
-   "allRoles": "Todos"
+   "clear": "Limpiar filtros"
   },
   "form": {
    "personalInfo": "Nombre y contacto",
@@ -1065,7 +1072,7 @@
    "Propietario": "Propietario",
    "Inquilino": "Inquilino",
    "Garante": "Garante",
-   "Lead": "Lead",
+   "Lead": "Interesado",
    "Comprador": "Comprador",
    "Proveedor": "Proveedor",
    "add": "Agregar rol",
@@ -1162,15 +1169,6 @@
     "person": "Persona",
     "roles": "Roles",
     "contact": "Contacto"
-   },
-   "rolePlural": {
-    "Propietario": "Propietarios",
-    "Inquilino": "Inquilinos",
-    "Garante": "Garantes",
-    "Lead": "Interesados",
-    "Comprador": "Compradores",
-    "Proveedor": "Proveedores",
-    "Apoderado": "Apoderados"
    }
   }
  },
@@ -1580,7 +1578,13 @@
   },
   "list": {
    "searchLabel": "Buscar contratos",
-   "searchPlaceholder": "Buscar por inquilino, locador o dirección",
+   "searchPlaceholder": "Buscar por inquilino, locador, garante o dirección",
+   "sort": "Ordenar por",
+   "sortBy": {
+    "createdAt": "Fecha de creación",
+    "startDate": "Fecha de inicio",
+    "endDate": "Vencimiento"
+   },
    "clear": "Limpiar",
    "count": "{count, plural, =1 {1 contrato} other {# contratos}}",
    "columns": {
@@ -6816,6 +6820,8 @@
    "title": "Locadores",
    "subtitle": "El saldo de la cuenta corriente de cada locador, por moneda. Elegí uno para ver sus movimientos.",
    "listLabel": "Saldos por locador",
+   "search": "Buscar locador",
+   "searchPlaceholder": "Buscar por nombre o apellido",
    "totalDue": "Falta pagar en total:",
    "nothingDue": "No hay pagos pendientes a locadores.",
    "sort": "Ordenar por",
@@ -6837,7 +6843,8 @@
    },
    "empty": {
     "title": "Todavía no hay movimientos",
-    "subtitle": "La cuenta corriente se arma con los cobros, los pagos a locadores y los saldos iniciales."
+    "subtitle": "La cuenta corriente se arma con los cobros, los pagos a locadores y los saldos iniciales.",
+    "filtered": "No hay locadores que coincidan con la búsqueda."
    }
   },
   "ledger": {

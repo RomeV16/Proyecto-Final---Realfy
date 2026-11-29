@@ -9,7 +9,7 @@ describe('controladores de la cuenta corriente del locador', () => {
       payout: jest.fn(async () => 'payout'),
     };
     const owners = new OwnersController(ledger as any);
-    expect(await owners.balances('USD')).toBe('balances');
+    expect(await owners.balances({ currency: 'USD' })).toBe('balances');
     expect(ledger.balances).toHaveBeenCalledWith({ currency: 'USD' });
     expect(await owners.ledgerOf('p1', { currency: 'ARS' })).toBe('ledger');
     expect(ledger.ledger).toHaveBeenCalledWith('p1', { currency: 'ARS' });

@@ -11,6 +11,8 @@ interface ErrorNoticeProps {
   error: unknown;
   /** Texto propio para errores que no vienen de la API (reemplaza el genérico). */
   fallback?: string;
+  /** Si se da, el aviso ofrece un botón para volver a intentar la operación que falló. */
+  onRetry?: () => void;
   className?: string;
 }
 
@@ -22,7 +24,7 @@ interface ErrorNoticeProps {
  * El mensaje es el que devolvió la API, salvo que `errors.codes.<errorCode>`
  * tenga una versión localizada (errores genéricos como `INTERNAL_ERROR`).
  */
-export function ErrorNotice({ error, fallback, className }: ErrorNoticeProps) {
+export function ErrorNotice({ error, fallback, onRetry, className }: ErrorNoticeProps) {
   const t = useTranslations('errors');
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -61,6 +63,15 @@ export function ErrorNotice({ error, fallback, className }: ErrorNoticeProps) {
       <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
         <p>{text}</p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="rounded border border-current/30 px-2 py-0.5 text-xs font-medium hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-offset-1"
+          >
+            {t('retry')}
+          </button>
+        )}
         {api && (api.errorCode || correlationId) && (
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs opacity-80">
             {api.errorCode && (

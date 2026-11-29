@@ -7,6 +7,7 @@ const A = '00000000-0000-4000-8000-0000000000a1';
 const B = '00000000-0000-4000-8000-0000000000b1';
 const ACC = '00000000-0000-4000-8000-0000000000c1';
 const C = '00000000-0000-4000-8000-0000000000d1';
+const D = '00000000-0000-4000-8000-0000000000e1';
 
 const entry = (over: Record<string, unknown>) => ({
   tenantId: 't1',
@@ -28,12 +29,14 @@ function setup(opts: { closeDay?: number | null } = {}) {
       { id: A, firstName: 'Ana', lastName: 'Locadora' },
       { id: B, firstName: 'Beto', lastName: 'Dueño' },
       { id: C, firstName: 'Carla', lastName: 'Nueva' },
+      { id: D, firstName: 'Diego', lastName: 'Propietario' },
     ],
     properties: [{ id: 'p1', title: 'Belgrano 100' }],
     lessors: [
       { contractId: 'c1', personId: A },
       { contractId: 'c9', personId: C },
     ],
+    roles: [{ personId: D, role: 'Propietario' }],
     accounts: [{ id: 'cust-a', kind: 'Custodia', ownerPersonId: A, currency: 'USD' }],
     entries: [
       entry({ type: 'SaldoInicial', amount: '-1500.00', date: day('2026-09-30'), period: day('2026-09-01'), sourceType: 'OpeningBalance', sourceId: 'ARS', propertyId: null }),
@@ -116,9 +119,38 @@ describe('OwnerLedgerService — cuenta corriente (CP-459)', () => {
       ['Beto Dueño', 'ARS', '-300.00', '0.00', '0.00'],
       // Locadora sin movimientos: aparece en cero para cargarle el saldo inicial.
       ['Carla Nueva', 'ARS', '0.00', '0.00', '0.00'],
+      // Propietario sin contratos ni movimientos: también aparece en cero.
+      ['Diego Propietario', 'ARS', '0.00', '0.00', '0.00'],
     ]);
-    expect((await service.balances({ currency: 'EUR' })).items).toEqual([]);
-    expect((await service.balances({ currency: 'USD' })).items.map((i: any) => i.name)).toEqual(['Ana Locadora']);
+    // En otra moneda, quien no tiene movimientos aparece en cero en esa moneda.
+    expect((await service.balances({ currency: 'EUR' })).items.map((i: any) => [i.name, i.currency])).toEqual([
+      ['Ana Locadora', 'EUR'],
+      ['Carla Nueva', 'EUR'],
+      ['Diego Propietario', 'EUR'],
+    ]);
+    const usd = await service.balances({ currency: 'USD' });
+    expect(usd.items.map((i: any) => [i.name, i.balance])).toEqual([
+      ['Ana Locadora', '800.00'],
+      ['Carla Nueva', '0.00'],
+      ['Diego Propietario', '0.00'],
+    ]);
+  });
+
+  it('busca por nombre, ordena, pagina y suma lo que falta pagar de todo lo que coincide', async () => {
+    const { service } = setup();
+    const found = await service.balances({ search: 'ana LOCADORA' });
+    expect(found.items.map((i: any) => i.name)).toEqual(['Ana Locadora', 'Ana Locadora']);
+    expect(found).toMatchObject({ total: 2, page: 1, totalPages: 1 });
+    expect(found.payoutTotals).toEqual([
+      { currency: 'ARS', total: '41500.00' },
+      { currency: 'USD', total: '500.00' },
+    ]);
+    const byDue = await service.balances({ sortBy: 'payoutDue' });
+    expect(byDue.items[0]).toMatchObject({ name: 'Ana Locadora', currency: 'ARS' });
+    const page2 = await service.balances({ limit: 2, page: 2 });
+    expect(page2.items.map((i: any) => i.name)).toEqual(['Beto Dueño', 'Carla Nueva']);
+    expect(page2).toMatchObject({ total: 5, totalPages: 3, page: 2 });
+    expect((await service.balances({ search: 'nadie' })).items).toEqual([]);
   });
 });
 

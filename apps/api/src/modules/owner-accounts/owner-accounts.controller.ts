@@ -15,12 +15,12 @@ import { OwnerStatementsService } from './owner-statements.service';
 export class OwnersController {
   constructor(private readonly ledger: OwnerLedgerService) {}
 
-  /** GET /owners/balances?currency= — Saldo de cada locador por moneda, custodia y lo que falta pagarle. */
+  /** GET /owners/balances?currency=&search=&sortBy=&page=&limit= — Saldo de cada propietario por moneda, custodia y lo que falta pagarle. */
   @Roles(...BILLING_READ_ROLES)
   @ReadResource('renditions')
   @Get('balances')
-  async balances(@Query('currency') currency?: string) {
-    return this.ledger.balances({ currency });
+  async balances(@Query() query: Record<string, unknown>) {
+    return this.ledger.balances(query);
   }
 
   /** GET /owners/:personId/ledger?currency=&from=&to=&page=&limit= — Movimientos con saldo corrido. */

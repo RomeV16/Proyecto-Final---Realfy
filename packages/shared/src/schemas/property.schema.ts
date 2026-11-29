@@ -7,6 +7,7 @@ import {
   Currency,
 } from '../enums';
 import { externalRefSchema } from './person.schema';
+import { multiEnum } from './multi-value';
 
 // ─── Property CRUD ──────────────────────────────────────
 
@@ -54,9 +55,10 @@ export const UpdatePropertySchema = CreatePropertySchema.partial();
 // ─── Property Filtering ─────────────────────────────────
 
 export const PropertyFilterSchema = z.object({
-  type: z.nativeEnum(PropertyType).optional(),
-  operationType: z.nativeEnum(PropertyOperationType).optional(),
-  state: z.nativeEnum(PropertyState).optional(),
+  /** Tipo, operación y estado admiten varias opciones (repetido o separado por comas). */
+  type: multiEnum(PropertyType),
+  operationType: multiEnum(PropertyOperationType),
+  state: multiEnum(PropertyState),
   city: z.string().optional(),
   province: z.string().optional(),
   minPrice: z.number().nonnegative().optional(),

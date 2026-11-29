@@ -1,13 +1,11 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
 import {
   PropertyType,
   PropertyOperationType,
   PropertyState,
 } from '@realfy/shared';
-import { useState, useEffect, useCallback } from 'react';
 import { Link } from '@/i18n/navigation';
 import { PropertyStateBadge } from './property-state-badge';
 import { PropertyTypeBadge } from './property-type-badge';
@@ -17,9 +15,13 @@ import { CardGrid } from '@/components/ui/card-grid';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
+import { PaginationBar } from '@/components/ui/pagination';
+import { inputStyles } from '@/components/ui/input';
+import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 import { ExportButtons } from '../import/export-buttons';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { usePaginatedList } from '@/hooks/use-paginated-list';
 
 /* ──────────── Types ──────────── */
 
@@ -60,39 +62,51 @@ interface PropertyItem {
   createdAt: string;
 }
 
-interface PaginatedResponse {
-  items: PropertyItem[];
-  total: number;
-  page: number;
-  limit: number;
-  totalPages: number;
-}
-
 /* ──────────── Filters ──────────── */
 
-interface Filters {
-  type: string;
-  operationType: string;
-  state: string;
-  city: string;
-  page: number;
-}
-
-const INITIAL_FILTERS: Filters = {
+/** `type`, `operationType` y `state` guardan las opciones elegidas separadas por comas. */
+const INITIAL_FILTERS = {
+  search: '',
   type: '',
   operationType: '',
   state: '',
   city: '',
-  page: 1,
 };
+
+const TEXT_FILTERS = ['search', 'city'] as const;
 
 const LIMIT = 12;
 
+/**
+ * La operación que la tarjeta destaca: la que cumple lo filtrado (operación y estado elegidos, que la API
+ * busca sobre una misma operación); sin filtro o sin coincidencia, la primera.
+ */
+export function pickOperation(
+  operations: readonly PropertyOperation[],
+  operationTypes: readonly string[],
+  states: readonly string[],
+): PropertyOperation | undefined {
+  const match = operations.find(
+    (op) =>
+      (operationTypes.length === 0 || operationTypes.includes(op.operationType)) &&
+      (states.length === 0 || states.includes(op.state)),
+  );
+  return match ?? operations[0];
+}
+
 /* ──────────── Card ──────────── */
 
-function PropertyCard({ property }: { property: PropertyItem }) {
+function PropertyCard({
+  property,
+  operationTypes,
+  states,
+}: {
+  property: PropertyItem;
+  operationTypes: readonly string[];
+  states: readonly string[];
+}) {
   const t = useTranslations('properties');
-  const primaryOp = property.operations[0];
+  const primaryOp = pickOperation(property.operations, operationTypes, states);
   const photos = property.media || [];
   const cover =
     photos.find((m) => m.isPrimary)?.thumbnailUrl || photos[0]?.thumbnailUrl || null;
@@ -190,57 +204,21 @@ function PropertyCard({ property }: { property: PropertyItem }) {
 export function PropertyList() {
   const t = useTranslations('properties');
   const tFilters = useTranslations('properties.filters');
-  const tPagination = useTranslations('properties.pagination');
   const tCommon = useTranslations('common');
 
-  const [data, setData] = useState<PaginatedResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
+  const list = usePaginatedList<PropertyItem, typeof INITIAL_FILTERS>({
+    key: 'properties',
+    path: '/properties',
+    limit: LIMIT,
+    initialFilters: INITIAL_FILTERS,
+    syncUrl: true,
+    debounce: TEXT_FILTERS,
+  });
+  const { filters, isDirty: hasFilters, items } = list;
+  const operationTypes = parseMulti(filters.operationType);
+  const states = parseMulti(filters.state);
 
   const canCreate = useCan('properties.manage');
-
-  const fetchProperties = useCallback(async (f: Filters) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      params.set('page', String(f.page));
-      params.set('limit', String(LIMIT));
-      if (f.type) params.set('type', f.type);
-      if (f.operationType) params.set('operationType', f.operationType);
-      if (f.state) params.set('state', f.state);
-      if (f.city) params.set('city', f.city);
-
-      const res = await apiClient<PaginatedResponse>(`/properties?${params.toString()}`);
-      setData(res);
-    } catch (err) {
-      setError(err);
-      if (err instanceof ApiRequestError) {
-        console.error(`[PropertyList] fetch error: ${err.statusCode} ${err.errorCode}`);
-      }
-      setData({ items: [], total: 0, page: 1, limit: LIMIT, totalPages: 0 });
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchProperties(filters);
-  }, [filters, fetchProperties]);
-
-  function updateFilter(key: keyof Filters, value: string | number) {
-    setFilters((prev) => ({ ...prev, [key]: value, page: key === 'page' ? (value as number) : 1 }));
-  }
-
-  function clearFilters() {
-    setFilters(INITIAL_FILTERS);
-  }
-
-  const hasFilters = filters.type || filters.operationType || filters.state || filters.city;
-  const items = data?.items || [];
-  const total = data?.total || 0;
-  const totalPages = data?.totalPages || 0;
 
   return (
     <div className="space-y-6">
@@ -267,105 +245,83 @@ export function PropertyList() {
       </div>
 
       {/* Filters */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
           <div>
-            <label htmlFor="filter-type" className="block text-xs font-medium text-slate-500 mb-1">
-              {tFilters('type')}
+            <label htmlFor="filter-search" className="mb-1 block text-xs font-medium text-slate-500">
+              {tFilters('search')}
             </label>
-            <select
-              id="filter-type"
-              value={filters.type}
-              onChange={(e) => updateFilter('type', e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            >
-              <option value="">{tFilters('typePlaceholder')}</option>
-              {Object.values(PropertyType).map((pt) => (
-                <option key={pt} value={pt}>
-                  {t(`types.${pt}`)}
-                </option>
-              ))}
-            </select>
+            <input
+              id="filter-search"
+              type="search"
+              value={filters.search}
+              onChange={(e) => list.setFilter('search', e.target.value)}
+              placeholder={tFilters('searchPlaceholder')}
+              className={inputStyles()}
+            />
           </div>
-
           <div>
-            <label htmlFor="filter-opType" className="block text-xs font-medium text-slate-500 mb-1">
-              {tFilters('operationType')}
-            </label>
-            <select
-              id="filter-opType"
-              value={filters.operationType}
-              onChange={(e) => updateFilter('operationType', e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            >
-              <option value="">{tFilters('operationTypePlaceholder')}</option>
-              {Object.values(PropertyOperationType).map((ot) => (
-                <option key={ot} value={ot}>
-                  {t(`operationTypes.${ot}`)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-state" className="block text-xs font-medium text-slate-500 mb-1">
-              {tFilters('state')}
-            </label>
-            <select
-              id="filter-state"
-              value={filters.state}
-              onChange={(e) => updateFilter('state', e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            >
-              <option value="">{tFilters('statePlaceholder')}</option>
-              {Object.values(PropertyState).map((s) => (
-                <option key={s} value={s}>
-                  {t(`states.${s}`)}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label htmlFor="filter-city" className="block text-xs font-medium text-slate-500 mb-1">
+            <label htmlFor="filter-city" className="mb-1 block text-xs font-medium text-slate-500">
               {tFilters('city')}
             </label>
-            <div className="flex gap-2">
-              <input
-                id="filter-city"
-                type="text"
-                value={filters.city}
-                onChange={(e) => updateFilter('city', e.target.value)}
-                placeholder={tFilters('cityPlaceholder')}
-                className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-              />
-              {hasFilters && (
-                <button
-                  onClick={clearFilters}
-                  className="px-3 py-2 rounded-lg border border-slate-200 text-xs text-slate-500 hover:text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap"
-                  title={tFilters('clear')}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
+            <input
+              id="filter-city"
+              type="text"
+              value={filters.city}
+              onChange={(e) => list.setFilter('city', e.target.value)}
+              placeholder={tFilters('cityPlaceholder')}
+              className={inputStyles()}
+            />
           </div>
+          {hasFilters && (
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={list.reset}
+                aria-label={tFilters('clear')}
+                title={tFilters('clear')}
+                className="h-11 rounded-lg border border-slate-200 px-3 text-xs text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+              >
+                <span aria-hidden="true">✕</span>
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-x-8">
+          <MultiSelectFilter
+            label={tFilters('type')}
+            options={Object.values(PropertyType).map((pt) => ({ value: pt, label: t(`types.${pt}`) }))}
+            value={parseMulti(filters.type)}
+            onChange={(next) => list.setFilter('type', joinMulti(next))}
+          />
+          <MultiSelectFilter
+            label={tFilters('operationType')}
+            options={Object.values(PropertyOperationType).map((ot) => ({ value: ot, label: t(`operationTypes.${ot}`) }))}
+            value={operationTypes}
+            onChange={(next) => list.setFilter('operationType', joinMulti(next))}
+          />
+          <MultiSelectFilter
+            label={tFilters('state')}
+            options={Object.values(PropertyState).map((st) => ({ value: st, label: t(`states.${st}`) }))}
+            value={states}
+            onChange={(next) => list.setFilter('state', joinMulti(next))}
+          />
         </div>
       </div>
 
-      {error != null && <ErrorNotice error={error} />}
+      {list.error != null && <ErrorNotice error={list.error} onRetry={() => void list.refetch()} />}
 
       {/* Grid — owns the loading → content → empty transition */}
-      <div className={error != null ? 'hidden' : undefined}>
+      <div className={list.error != null ? 'hidden' : undefined}>
         <CardGrid
           items={items}
-          loading={loading && !data}
-          busy={loading && !!data}
+          loading={list.isLoading}
+          busy={list.isFetching && !list.isLoading}
           columns={4}
           skeletonCount={8}
           keyOf={(p) => p.id}
           renderItem={(property) => (
-            <PropertyCard property={property} />
+            <PropertyCard property={property} operationTypes={operationTypes} states={states} />
           )}
           empty={
             hasFilters ? (
@@ -376,7 +332,7 @@ export function PropertyList() {
                 subtitle={t('empty.filtered')}
                 action={
                   <button
-                    onClick={clearFilters}
+                    onClick={list.reset}
                     className="rounded-[var(--radius-lg)] border border-[var(--color-border)] px-4 py-2 text-sm text-[var(--color-text)] transition-colors hover:bg-[var(--color-bg)]"
                   >
                     {tFilters('clear')}
@@ -407,35 +363,14 @@ export function PropertyList() {
       </div>
 
       {/* Pagination */}
-      {!loading && totalPages > 1 && (
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2">
-          <p className="text-sm text-slate-500">
-            {tPagination('showing', {
-              from: (filters.page - 1) * LIMIT + 1,
-              to: Math.min(filters.page * LIMIT, total),
-              total,
-            })}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => updateFilter('page', filters.page - 1)}
-              disabled={filters.page <= 1}
-              className="px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {tPagination('prev')}
-            </button>
-            <span className="text-sm text-slate-600 tabular-nums px-2">
-              {tCommon('page')} {filters.page} {tCommon('of')} {totalPages}
-            </span>
-            <button
-              onClick={() => updateFilter('page', filters.page + 1)}
-              disabled={filters.page >= totalPages}
-              className="px-3 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {tPagination('next')}
-            </button>
-          </div>
-        </div>
+      {!list.isLoading && (
+        <PaginationBar
+          page={list.page}
+          totalPages={list.totalPages}
+          total={list.total}
+          limit={LIMIT}
+          onPageChange={list.setPage}
+        />
       )}
     </div>
   );

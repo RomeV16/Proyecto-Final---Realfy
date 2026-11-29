@@ -20,7 +20,11 @@ import {
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
+import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
+
+/** Campos de la propiedad por los que busca el listado. */
+const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
 
 @Injectable()
 export class PropertiesService {
@@ -39,19 +43,18 @@ export class PropertiesService {
 
     const where: any = {};
 
-    if (filters.type) where.type = filters.type;
+    if (filters.type) where.type = { in: filters.type };
     if (filters.externalRef) where.externalRef = filters.externalRef;
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
     if (filters.isActive !== 'all') where.isActive = filters.isActive;
-    if (filters.search) {
-      where.OR = [
-        { title: { contains: filters.search, mode: 'insensitive' } },
-        { description: { contains: filters.search, mode: 'insensitive' } },
-        { street: { contains: filters.search, mode: 'insensitive' } },
-        { city: { contains: filters.search, mode: 'insensitive' } },
-      ];
+    // Cada palabra debe estar en el título, la calle, el número o la ciudad ("Belgrano 100").
+    const words = searchWords(filters.search);
+    if (words.length > 0) {
+      where.AND = words.map((word) => ({
+        OR: PROPERTY_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+      }));
     }
 
     // Price range filter on the property's display price
@@ -74,8 +77,8 @@ export class PropertiesService {
     // Filter by operation type/state via nested operations
     if (filters.operationType || filters.state) {
       where.operations = { some: {} };
-      if (filters.operationType) where.operations.some.operationType = filters.operationType;
-      if (filters.state) where.operations.some.state = filters.state;
+      if (filters.operationType) where.operations.some.operationType = { in: filters.operationType };
+      if (filters.state) where.operations.some.state = { in: filters.state };
     }
 
     const skip = (filters.page - 1) * filters.limit;
@@ -97,7 +100,7 @@ export class PropertiesService {
             },
           },
         },
-        orderBy: { [filters.sortBy]: filters.sortOrder },
+        orderBy: [{ [filters.sortBy]: filters.sortOrder }, { id: 'asc' }],
         skip,
         take: filters.limit,
       }),
