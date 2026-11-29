@@ -169,6 +169,7 @@ export const STATUS_REGISTRY: Record<StatusDomain, Record<string, StatusEntry>> 
     'lessorInvoicing.statuses',
     {
       [LessorInvoiceStatus.Pendiente]: 'warning',
+      [LessorInvoiceStatus.EnCurso]: 'info',
       [LessorInvoiceStatus.Emitido]: 'success',
       [LessorInvoiceStatus.Fallido]: 'danger',
       [LessorInvoiceStatus.Omitido]: 'neutral',

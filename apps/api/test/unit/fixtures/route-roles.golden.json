@@ -934,6 +934,11 @@
     "Gerente",
     "Liquidaciones"
   ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.closeWithoutPayment": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.registerPayment": [
     "Admin",
     "Gerente",
@@ -943,6 +948,11 @@
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.remove": [
     "Admin",
     "Gerente"
+  ],
+  "src/modules/liquidaciones/payment-void.controller.ts#PaymentVoidController.void": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
   ],
   "src/modules/listings/listings.controller.ts#ListingsController.adCopy": null,
   "src/modules/listings/listings.controller.ts#ListingsController.findForProperty": null,
@@ -1712,6 +1722,12 @@
     "Admin",
     "Gerente",
     "Liquidaciones"
+  ],
+  "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.release": [
+    "Admin"
+  ],
+  "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.recover": [
+    "Admin"
   ],
   "src/modules/keys/keys.controller.ts#PropertyKeysController.list": [
     "Admin",

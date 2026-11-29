@@ -244,6 +244,11 @@ export class ArcaService {
     tenantId: string,
     issuerId: string,
     payload: ArcaEmitPayload,
+    /**
+     * Se espera justo antes de pedir el CAE, con el número previsto: si lanza, el CAE no se pide
+     * (plazo vencido, DEF-436; no se pudo registrar que se pide, DEF-460).
+     */
+    options: { beforeCae?: (next: { issuerId: string; cbteTipo: number; puntoDeVenta: number; numero: number }) => Promise<void> | void } = {},
   ): Promise<ArcaEmitResult> {
     const issuer = await this.resolveIssuer(tenantId, issuerId);
 
@@ -266,6 +271,7 @@ export class ArcaService {
 
     const nextNumber = (lastVoucher as number) + 1;
     const voucherData = this.buildVoucherData(issuer.cuit, payload.puntoDeVenta, payload, nextNumber);
+    await options.beforeCae?.({ issuerId, cbteTipo: payload.cbteTipo, puntoDeVenta: payload.puntoDeVenta, numero: nextNumber });
 
     const result = await this.requestLog.wrap(
       {
@@ -289,6 +295,32 @@ export class ArcaService {
   }
 
   // ─── emitNotaCredito ─────────────────────────────────────────────────────────
+
+  /**
+   * Consulta en ARCA un comprobante por su serie y número (DEF-460): su CAE y vencimiento si existe,
+   * `null` si ARCA confirma que no existe. Cualquier otro problema lanza el error.
+   */
+  async getVoucherInfo(
+    tenantId: string,
+    issuerId: string,
+    puntoDeVenta: number,
+    cbteTipo: number,
+    numero: number,
+  ): Promise<{ cae: string; caeFchVto: string } | null> {
+    const issuer = await this.resolveIssuer(tenantId, issuerId);
+    await this.taManager.ensureTA(tenantId, issuerId, 'system:emit');
+    const { afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:emit');
+    const eb: any = afip.ElectronicBilling;
+    const info = await this.requestLog.wrap(
+      { tenantId, issuerId, operation: 'getVoucherInfo', issuerCuit: issuer.cuit, requestPayload: { puntoDeVenta, cbteTipo, numero } },
+      () => eb.getVoucherInfo(numero, puntoDeVenta, cbteTipo),
+    );
+    if (!info) return null;
+    const row = info as { CodAutorizacion?: string; FchVto?: string };
+    if (!row.CodAutorizacion) return null;
+    const due = String(row.FchVto ?? '');
+    return { cae: String(row.CodAutorizacion), caeFchVto: /^\d{8}$/.test(due) ? `${due.slice(0, 4)}-${due.slice(4, 6)}-${due.slice(6)}` : due };
+  }
 
   async emitNotaCredito(
     tenantId: string,

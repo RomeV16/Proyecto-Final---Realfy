@@ -20,6 +20,7 @@ import {
   LiquidacionStatus,
   PaymentMethod,
   LineItemType,
+  todayIsoInAR,
 } from '@realfy/shared';
 
 describe('Liquidaciones (e2e)', () => {
@@ -621,9 +622,8 @@ describe('Liquidaciones (e2e)', () => {
         .expect(200);
 
       expect(res.body.status).toBe(LiquidacionStatus.Pagada);
-      expect(new Date(res.body.paidAt).toISOString().slice(0, 10)).toBe(
-        pagadoEl.toISOString().slice(0, 10),
-      );
+      // El cobro es del día de Argentina de ese instante (DEF-278).
+      expect(new Date(res.body.paidAt).toISOString().slice(0, 10)).toBe(todayIsoInAR(pagadoEl));
     });
 
     it('Invalid: Borrador → Pagada returns 400', async () => {

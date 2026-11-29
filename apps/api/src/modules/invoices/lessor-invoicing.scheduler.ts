@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AR_TIME_ZONE } from '@realfy/shared';
 import { CronBaseService } from '../../common/scheduler/cron.service';
 import { TenantCron } from '../../common/scheduler/tenant-cron';
 import { LessorInvoicingService } from './lessor-invoicing.service';
+import { PaymentInvoicingRecoveryService } from './payment-invoicing-recovery.service';
 
 /**
  * Facturación automática por cuenta del locador: cada 30 minutos pone en cola los cobros y estados
@@ -17,6 +18,7 @@ export class LessorInvoicingScheduler extends CronBaseService {
   constructor(
     private readonly lessorInvoicing: LessorInvoicingService,
     private readonly tenantCron: TenantCron,
+    @Optional() private readonly recovery?: PaymentInvoicingRecoveryService,
   ) {
     super();
   }
@@ -25,6 +27,8 @@ export class LessorInvoicingScheduler extends CronBaseService {
   async handleRun(): Promise<void> {
     await this.runGuarded(async () => {
       await this.runForAllTenants();
+      // Las emisiones sobre cobros que pidieron el CAE y no terminaron se resuelven solas (DEF-460).
+      await this.recovery?.resolveAll();
     }, 'lessor-invoices-run');
   }
 

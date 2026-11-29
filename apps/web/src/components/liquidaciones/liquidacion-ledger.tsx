@@ -9,6 +9,8 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import { formatDate, formatLocalDate, formatMoneyFixed, toUtcDay } from '@/lib/format';
+import { isPositiveAmount, subtractAmounts, sumAmounts } from '@/lib/money';
+import { today } from '@/lib/today';
 
 /* ──────────── Tipos ──────────── */
 
@@ -32,14 +34,28 @@ export interface LedgerItem {
     property?: { id: string; title: string; street?: string; number?: string | null; city?: string };
   };
   _count?: { payments: number };
+  /** Inquilino del contrato (lo arma la API). */
+  tenantName?: string | null;
+  /** Lo cobrado con cobros vigentes y el saldo, de la API (texto con 2 decimales). */
+  paidAmount?: string;
+  balance?: string;
+  /** Vencida, o enviada con el vencimiento pasado (lo decide la API con la fecha de Buenos Aires). */
+  isOverdue?: boolean;
 }
 
+/** Totales de un mes y una moneda; importes como texto con 2 decimales. */
 export interface LedgerTotals {
   currency: string;
-  issued: number;
-  collected: number;
-  pending: number;
-  overdue: number;
+  issued: string;
+  collected: string;
+  pending: string;
+  overdue: string;
+}
+
+/** Totales que devuelve `GET /liquidaciones` en `summary`: por mes (`YYYY-MM`) y moneda, sobre todo el filtro. */
+export interface PeriodSummary extends LedgerTotals {
+  period: string;
+  count: number;
 }
 
 export interface LedgerGroup {
@@ -58,13 +74,15 @@ const ATTENTION_ORDER: Attention[] = ['overdue', 'approval', 'open', 'paid', 'vo
 
 /* ──────────── Cálculo ──────────── */
 
-export function amountOf(item: LedgerItem): number {
-  const value = Number(item.totalAmount || item.total || item.subtotal || 0);
-  return Number.isFinite(value) ? value : 0;
+/** Total de la liquidación como texto con 2 decimales. */
+export function amountOf(item: LedgerItem): string {
+  return subtractAmounts(item.totalAmount || item.total || item.subtotal || 0, 0);
 }
 
 /** Qué le pide cada liquidación a quien administra: es lo que ordena y resalta las filas. */
 export function attentionOf(item: LedgerItem): Attention {
+  // Una enviada con el vencimiento pasado ya está vencida, aunque el proceso diario no la haya marcado.
+  if (item.isOverdue && item.status === LiquidacionStatus.Enviada) return 'overdue';
   switch (item.status) {
     case LiquidacionStatus.Vencida:
       return 'overdue';
@@ -87,26 +105,39 @@ function periodOf(item: LedgerItem): { year?: number; month?: number } {
   return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1 };
 }
 
-/** Totales del mes por moneda. Las anuladas no suman. */
+const byArsFirst = (a: { currency: string }, b: { currency: string }) =>
+  a.currency === 'ARS' ? -1 : b.currency === 'ARS' ? 1 : a.currency.localeCompare(b.currency);
+
+/**
+ * Totales del mes por moneda a partir de las filas, con aritmética exacta: lo cobrado incluye los
+ * cobros parciales y lo pendiente o vencido es el saldo, no el total. Las anuladas no suman. Es el
+ * respaldo cuando la API no manda `summary`.
+ */
 export function summarize(items: LedgerItem[]): LedgerTotals[] {
-  const byCurrency = new Map<string, LedgerTotals>();
+  const byCurrency = new Map<string, LedgerItem[]>();
   for (const item of items) {
-    const attention = attentionOf(item);
-    if (attention === 'void') continue;
+    if (attentionOf(item) === 'void') continue;
     const currency = item.currency || 'ARS';
-    const totals = byCurrency.get(currency) ?? { currency, issued: 0, collected: 0, pending: 0, overdue: 0 };
-    const amount = amountOf(item);
-    totals.issued += amount;
-    if (attention === 'paid') totals.collected += amount;
-    else if (attention === 'overdue') totals.overdue += amount;
-    else totals.pending += amount;
-    byCurrency.set(currency, totals);
+    byCurrency.set(currency, [...(byCurrency.get(currency) ?? []), item]);
   }
-  return [...byCurrency.values()].sort((a, b) => (a.currency === 'ARS' ? -1 : b.currency === 'ARS' ? 1 : 0));
+  return [...byCurrency.entries()]
+    .map(([currency, rows]) => {
+      const paid = rows.map((r) => (attentionOf(r) === 'paid' && r.paidAmount === undefined ? amountOf(r) : (r.paidAmount ?? '0')));
+      const balance = (r: LedgerItem) =>
+        attentionOf(r) === 'paid' ? '0' : (r.balance ?? subtractAmounts(amountOf(r), r.paidAmount ?? 0));
+      return {
+        currency,
+        issued: sumAmounts(rows.map(amountOf)),
+        collected: sumAmounts(paid),
+        overdue: sumAmounts(rows.filter((r) => attentionOf(r) === 'overdue').map(balance)),
+        pending: sumAmounts(rows.filter((r) => !['overdue', 'paid'].includes(attentionOf(r))).map(balance)),
+      };
+    })
+    .sort(byArsFirst);
 }
 
 /** Agrupa por período, del más reciente al más viejo; dentro del mes, primero lo que hay que atender. */
-export function groupByPeriod(items: LedgerItem[]): LedgerGroup[] {
+export function groupByPeriod(items: LedgerItem[], summary?: PeriodSummary[]): LedgerGroup[] {
   const groups = new Map<string, LedgerGroup>();
   for (const item of items) {
     const { year, month } = periodOf(item);
@@ -125,13 +156,18 @@ export function groupByPeriod(items: LedgerItem[]): LedgerGroup[] {
           ATTENTION_ORDER.indexOf(attentionOf(a)) - ATTENTION_ORDER.indexOf(attentionOf(b)) ||
           titleOf(a).localeCompare(titleOf(b)),
       ),
-      totals: summarize(group.items),
+      // Los totales del mes salen del servidor (todo el filtro, no la página); sin ellos, de las filas.
+      totals: summary
+        ? summary
+            .filter((t) => t.period === group.key)
+            .map(({ currency, issued, collected, pending, overdue }) => ({ currency, issued, collected, pending, overdue }))
+            .sort(byArsFirst)
+        : summarize(group.items),
     }));
 }
 
 function todayUtc(): number {
-  const now = new Date();
-  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Date.parse(`${today()}T00:00:00.000Z`);
 }
 
 /* ──────────── Encabezado del mes ──────────── */
@@ -144,8 +180,10 @@ const SEGMENTS = [
 
 function TotalsLine({ totals }: { totals: LedgerTotals }) {
   const t = useTranslations('liquidaciones.ledger');
-  const money = (value: number) => formatMoneyFixed(value, totals.currency);
-  const share = (value: number) => (totals.issued > 0 ? (value / totals.issued) * 100 : 0);
+  const money = (value: string) => formatMoneyFixed(value, totals.currency);
+  // Solo el ancho de la barra usa números: es una proporción para dibujar, no un importe.
+  const issued = Number(totals.issued);
+  const share = (value: string) => (issued > 0 ? (Number(value) / issued) * 100 : 0);
 
   return (
     <div className="space-y-2.5">
@@ -156,7 +194,7 @@ function TotalsLine({ totals }: { totals: LedgerTotals }) {
         </div>
         {SEGMENTS.map((segment) => {
           const value = totals[segment.key];
-          const quiet = value === 0;
+          const quiet = !isPositiveAmount(value);
           return (
             <div key={segment.key}>
               <dt className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-[var(--color-muted)]">
@@ -190,7 +228,7 @@ function TotalsLine({ totals }: { totals: LedgerTotals }) {
         className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-[var(--color-border)]"
       >
         {SEGMENTS.map((segment) =>
-          totals[segment.key] > 0 ? (
+          isPositiveAmount(totals[segment.key]) ? (
             <span
               key={segment.key}
               className="h-full first:rounded-l-full last:rounded-r-full"
@@ -353,7 +391,8 @@ function LedgerRow({ item, tenantName, selectable, selected, onToggle, onDownloa
 
 interface MonthProps {
   group: LedgerGroup;
-  tenantNames: Record<string, string>;
+  /** Respaldo para filas sin `tenantName`. */
+  tenantNames?: Record<string, string>;
   selectable: boolean;
   selectedIds: Set<string>;
   onToggle: (id: string) => void;
@@ -417,7 +456,7 @@ export function LedgerMonth({ group, tenantNames, selectable, selectedIds, onTog
           <LedgerRow
             key={item.id}
             item={item}
-            tenantName={item.contract?.id ? tenantNames[item.contract.id] : undefined}
+            tenantName={item.tenantName ?? (item.contract?.id ? tenantNames?.[item.contract.id] : undefined) ?? undefined}
             selectable={selectable}
             selected={selectedIds.has(item.id)}
             onToggle={() => onToggle(item.id)}

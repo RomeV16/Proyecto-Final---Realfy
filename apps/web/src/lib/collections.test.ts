@@ -52,8 +52,8 @@ describe('ayudas de cobranza', () => {
       { payoffToday: '200', currency: 'ARS' as const },
       { payoffToday: '50', currency: 'USD' as const },
     ];
-    expect(totalPayoff(items, 'ARS')).toBeCloseTo(300.5);
-    expect(totalPayoff(items, 'USD')).toBe(50);
-    expect(totalPayoff([], 'ARS')).toBe(0);
+    expect(totalPayoff(items, 'ARS')).toBe('300.50');
+    expect(totalPayoff(items, 'USD')).toBe('50.00');
+    expect(totalPayoff([], 'ARS')).toBe('0.00');
   });
 });

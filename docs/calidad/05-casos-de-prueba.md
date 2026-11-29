@@ -1645,3 +1645,139 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 | CP-2264 | Regla estricta de antigüedad | un pendiente sin marca y sin motivo de hace 3 días con el envío activo no sale; uno marcado «ahora» pero programado hace 3 días no sale; uno reciente sale; la invitación vieja sale | `messaging/outbox-dispatcher.service.spec.ts::CP-2264` | verde (29 nov) |
 | CP-2265 | Respuesta fallida con otra en cola | la consulta sigue retenida (no nula) para que al salir la otra quede respondida | `inbox/reply-hold.spec.ts::CP-2265` | verde (29 nov) |
 | CP-2266 | Respuesta a una persona eliminada | se cancela con `PERSON_DELETED` y libera la retención de su consulta | `messaging/outbox-dispatcher.service.spec.ts::CP-2266` | verde (29 nov) |
+
+
+## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
+
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1899). Origen: la revisión funcional del circuito de dinero y las tres revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1800 | Pagada por la transición genérica | desde Enviada o Vencida responde 409 `LIQUIDACION_PAID_ONLY_BY_PAYMENTS` y no cambia nada; el cobro que cubre el total la salda | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1800` | verde (29 nov) |
+| CP-1801 | Anular con cobros vigentes | transición y baja responden 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS` con el cobro y su recibo; la liquidación sigue Enviada y no hay auditoría de anulación | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1801` | verde (29 nov) |
+| CP-1802 | Anular un cobro | el cobro queda con motivo; la caja tiene el ingreso y el contramovimiento (saldo 0); cada locador suma 0; el recibo queda anulado; la liquidación vuelve a Vencida; la deuda lo cuenta; después se anula la liquidación | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1802` | verde (29 nov) |
+| CP-1803 | Roles y reglas de la anulación de un cobro | Lectura y Ventas 403; sin motivo 400; un cobro de otra liquidación 404; dos veces 409; se vuelve a cobrar con un recibo nuevo | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1803` | verde (29 nov) |
+| CP-1804 | Reintento del mismo cobro | la misma clave devuelve el mismo cobro (`idempotentReplay`); dos envíos simultáneos dejan uno; la clave en otra liquidación da 409 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1804` | verde (29 nov) |
+| CP-1805 | Acciones en lote | aprobar pasa el borrador por revisión; enviar toma la aprobada y la ya enviada vuelve con `BULK_INVALID_STATUS` | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1805` | verde (29 nov) |
+| CP-1806 | Saldo exacto y totales del libro | total 250000.30 y un pago de 100000.10 dan `balance` 150000.20, que la API acepta; `summary` por mes y moneda sobre todo el filtro con el parcial en `collected` | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1806` | verde (29 nov) |
+| CP-1807 | Deuda y morosidad por moneda | `byCurrency` separa pesos y dólares; la morosidad trae una fila por moneda | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1807` | verde (29 nov) |
+| CP-1808 | Extracto por mes | `month` filtra y pagina en el servidor; `totals` y `byMethod` del mes sin el anulado, que se lista; un mes inválido da 400 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1808` | verde (29 nov) |
+| CP-1809 | Renglón desde su liquidación | editar o quitar el renglón desde otra liquidación da 404; desde la suya, los totales cambian con el renglón | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1809` | verde (29 nov) |
+| CP-1810 | Filtro por clase de cargos | `kind=Otro` con `limit=1` trae el cargo de esa clase y `total` 1 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1810` | verde (29 nov) |
+| CP-1811 | Generar mes con contratos que fallan | `failures` con contrato, propiedad y motivo | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1811` | verde (29 nov) |
+| CP-1812 | Mes sin año | en enero, diciembre es el del año pasado y febrero el de este año | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1812` | verde (29 nov) |
+| CP-1813 | Aprobar en lote en el servicio | el borrador pasa por Revisión y Aprobada; uno con ajuste pendiente no se mueve; otro estado vuelve con su motivo; ids repetidos cuentan una vez | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1813` | verde (29 nov) |
+| CP-1820 | Sin «Marcar como pagada» | el detalle de una Enviada ofrece vencer y anular, nunca pagar | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1820` | verde (29 nov) |
+| CP-1821 | Saldo de la API en el detalle y el diálogo | se ve 150.000,20 y el monto propuesto es 150000.2 | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1821` | verde (29 nov) |
+| CP-1822 | Anular con cobros: aviso | sin llamar a la API, el aviso lista el cobro, el recibo y cómo seguir | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1822` | verde (29 nov) |
+| CP-1823 | Anular con cobros: 409 de la API | el aviso lista los cobros que devolvió la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1823` | verde (29 nov) |
+| CP-1824 | Anular un cobro desde el detalle | pide motivo, llama a la API y el cobro se ve anulado con su motivo y el saldo vuelve al total | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1824` | verde (29 nov) |
+| CP-1825 | Confirmar el envío | enviar pide confirmación y cancelar no llama a la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1825` | verde (29 nov) |
+| CP-1826 | Error de carga no es «no existe» | con un 500 se ofrece volver a intentar y se recupera | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1826` | verde (29 nov) |
+| CP-1827 | Importe de un concepto como texto | más de 2 decimales se rechaza; 1500.5 se manda como texto | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1827` | verde (29 nov) |
+| CP-1830 | Inquilino desde la fila | el libro muestra `tenantName` sin pedir contratos | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1830` | verde (29 nov) |
+| CP-1831 | Aprobar en lote desde la pantalla | el botón dice a cuántas se aplica, la confirmación dice cuántas se omiten y el resultado lista la que falló con su motivo | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1831` | verde (29 nov) |
+| CP-1832 | Lote sin filas aptas | los botones quedan deshabilitados | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1832` | verde (29 nov) |
+| CP-1833 | Generar mes con fallas | el aviso en rojo lista el contrato con su enlace y el motivo, los primeros meses sin liquidar y los ajustes pendientes | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1833` | verde (29 nov) |
+| CP-1834 | Totales del libro del servidor | el encabezado del mes muestra `summary` | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1834` | verde (29 nov) |
+| CP-1835 | Enviada con el vencimiento pasado | el libro la marca vencida, con los días de atraso, y la cuenta en *Para atender* | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1835` | verde (29 nov) |
+| CP-1840 | Aritmética de importes | 250000.30 - 100000.10 = 150000.20; sumas sin residuo | `lib/money.test.ts::CP-1840` | verde (29 nov) |
+| CP-1841 | Hoy en Buenos Aires | a las 22:30 sigue siendo hoy | `lib/money.test.ts::CP-1841` | verde (29 nov) |
+| CP-1842 | Monto del cobro como texto | el saldo 150000.20 se propone y se manda como texto | `components/liquidaciones/payment-form.test.tsx::CP-1842` | verde (29 nov) |
+| CP-1843 | Clave de idempotencia del cobro | un reintento tras un error manda la misma clave | `components/liquidaciones/payment-form.test.tsx::CP-1843` | verde (29 nov) |
+| CP-1844 | Doble envío del formulario | dos envíos seguidos mandan un solo cobro | `components/liquidaciones/payment-form.test.tsx::CP-1844` | verde (29 nov) |
+| CP-1845 | Fecha por defecto del cobro | a las 22:30 de Buenos Aires propone la fecha de hoy | `components/liquidaciones/payment-form.test.tsx::CP-1845` | verde (29 nov) |
+| CP-1846 | Pagos por mes y deuda por moneda | la pantalla pide el mes al servidor, usa sus totales, trae todas las páginas y muestra la deuda por moneda con centavos | `app/[locale]/(app)/pagos/page.screen.test.tsx::CP-1846` | verde (29 nov) |
+| CP-1847 | Selector de contratos | busca en el servidor, elige y cambia; avisa sin resultados o si falla | `components/contracts/contract-picker.test.tsx` | verde (29 nov) |
+| CP-1848 | Cobro de una cuota del depósito | el diálogo manda medio, fecha y nota; un error se muestra en el diálogo | `components/deposits/contract-deposit.test.tsx::CP-1848` | verde (29 nov) |
+| CP-1849 | Morosidad por moneda | un resumen por moneda y la deuda de cada fila en su moneda | `app/[locale]/(app)/delinquency/page.screen.test.tsx::CP-1849` | verde (29 nov) |
+| CP-1850 | Total de la cobranza | junto a «N casos» se muestra el total del servidor | `components/collections/collections-center.screen.test.tsx::CP-1850` | verde (29 nov) |
+| CP-1851 | Reintento de una regla de cargo | el segundo intento reutiliza el acuerdo creado | `components/contracts/contract-charge-rules.test.tsx::CP-1851` | verde (29 nov) |
+| CP-1852 | Conformidad del locador en el egreso | ante `LESSOR_APPROVAL_REQUIRED` pregunta y confirma con `lessorApproved` | `components/deposits/move-out-wizard.test.tsx::CP-1852` | verde (29 nov) |
+| CP-1853 | Avisos de lectura de una boleta | los códigos se muestran en palabras | `components/bill-documents/bill-documents.screen.test.tsx::CP-1853` | verde (29 nov) |
+| CP-1854 | Entrada «Cobros» del menú | Ventas no la ve; Liquidaciones y Lectura sí | `components/layout/sidebar.screen.test.tsx::CP-1854` | verde (29 nov) |
+| CP-1855 | Solo el último cobro | anular uno anterior da 409 `PAYMENT_NOT_LAST`; anulados los dos, caja, cuentas y saldo vuelven; volver a cobrar con «primero la inmobiliaria» le da la comisión a la inmobiliaria | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1855` | verde (29 nov) |
+| CP-1856 | Cobro en custodia | se anula y todo vuelve; con la custodia entregada pide confirmar con los importes y la caja cubre lo entregado; la auditoría guarda los ids y la deuda | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1856` | verde (29 nov) |
+| CP-1857 | Cobro directo del locador | sin caja; la cuenta del locador vuelve | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1857` | verde (29 nov) |
+| CP-1858 | Cobro con compensación | se revierte, la compensación queda anulada y no se compensa un cobro anulado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1858` | verde (29 nov) |
+| CP-1859 | Cobro con punitorios | sale el renglón, los punitorios vuelven a pendientes, el total vuelve y el punitorio sigue corriendo | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1859` | verde (29 nov) |
+| CP-1860 | Cobro en dólares | caja y cuenta en USD vuelven | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1860` | verde (29 nov) |
+| CP-1861 | Estado de cuenta emitido y pagado | pide confirmar; el contraasiento entra en un período posterior, sin estado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1861` | verde (29 nov) |
+| CP-1862 | Factura vigente | 409 `PAYMENT_HAS_INVOICE`; con la nota de crédito, se anula | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1862` | verde (29 nov) |
+| CP-1863 | Trabajos de facturación | uno en curso da 409; uno pendiente queda omitido; el cobro anulado no se factura a mano | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1863` | verde (29 nov) |
+| CP-1864 | Anulaciones simultáneas | una entra y otra da 409; un solo contramovimiento | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1864` | verde (29 nov) |
+| CP-1865 | Aplicación del depósito | 409 `PAYMENT_FROM_DEPOSIT` | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1865` | verde (29 nov) |
+| CP-1866 | Liquidación ya anulada | el cobro se anula, todo vuelve y la liquidación sigue anulada | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1866` | verde (29 nov) |
+| CP-1867 | Bordes del cobro | misma clave con otro contenido 409; $0 y más de 13 enteros 400; la fecha con hora es el día de Argentina | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1867` | verde (29 nov) |
+| CP-1868 | Cerrar sin cobro | con total cero queda Pagada sin recibo y con auditoría; Lectura 403; con total a cobrar 409 | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1868` | verde (29 nov) |
+| CP-1869 | Documentos y extracto | el recibo anulado no se envía; el extracto lista los anulados solo con `includeVoided`; el PDF sale | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1869` | verde (29 nov) |
+| CP-1870 | Cola de facturación | un cobro anulado no entra en la cola | `invoices/lessor-invoicing.service.spec.ts::CP-1870` | verde (29 nov) |
+| CP-1871 | Reclamo del trabajo | queda en curso; con el cobro anulado, omitido sin emitir | `invoices/lessor-invoicing.service.spec.ts::CP-1871` | verde (29 nov) |
+| CP-1872 | Comprobante sobre un cobro | bloquea y marca en curso; anulado 409; inexistente 404 | `invoices/payment-invoice-guard.spec.ts` | verde (29 nov) |
+| CP-1873 | Anular desde la pantalla | solo el último cobro ofrece anular; los demás explican por qué | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1873` | verde (29 nov) |
+| CP-1874 | Parte entregada | el diálogo muestra los importes y confirma con la deuda | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1874` | verde (29 nov) |
+| CP-1875 | Cerrar sin cobro en la pantalla | el botón aparece con total cero y confirma | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1875` | verde (29 nov) |
+| CP-1876 | Compensación anulada | se muestra anulada | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1876` | verde (29 nov) |
+| CP-1877 | Comprobante con un cobro anulado | el PDF de la liquidación (y del portal) lista solo los cobros vigentes | `liquidaciones/liquidaciones-recibo.spec.ts::CP-1877` | verde (29 nov) |
+| CP-1878 | Custodia entregada y vuelta a cobrar | entregar, anular con confirmación, cobrar de nuevo y anular: la segunda no pide confirmar, todo queda como antes del segundo cobro y la custodia no tiene dinero que no existe | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1878` | verde (29 nov) |
+| CP-1879 | Compensación desde la custodia y vuelta a cobrar | la segunda anulación no inventa una entrega | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1879` | verde (29 nov) |
+| CP-1880 | Reintento idéntico | nunca da 409, aunque pida punitorios sin nada devengado; otra cuenta, custodia, referencia, notas o punitorios sí | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1880` | verde (29 nov) |
+| CP-1881 | Cerrar sin cobro | no desde Aprobada; sí desde Vencida, marcada y sin fecha de pago; con gastos administrativos fijos se rechaza; el excedente de descuentos queda en la auditoría de la aprobación | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1881` | verde (29 nov) |
+| CP-1882 | Marca de emisión | una por emisión; con un CAE que no se guardó queda y no vence; en curso cuenta la vigente | `invoices/payment-invoice-guard.spec.ts` | verde (29 nov) |
+| CP-1883 | Aprobar en lote | si un borrador no llega a Aprobada, queda en Borrador y sin número de recibo | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1883` | verde (29 nov) |
+| CP-1884 | Cuenta que cubre lo entregado | la cuenta en la que entró el cobro, sin crear cuentas | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1884` | verde (29 nov) |
+| CP-1885 | Emisión y anulación en cada entrelazado | con barreras en ARCA, antes y después de guardar el comprobante, la anulación libre o detenida tras leer el cobro, con y sin otro cobro facturado con el mismo CAE: nunca un cobro anulado con un comprobante vigente | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-1885` | verde (29 nov) |
+| CP-1886 | Ya pagado al locador | se informa el mínimo entre su parte y lo pagado después del cobro, también en custodia | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1886` | verde (29 nov) |
+| CP-1887 | Período del contraasiento | un asiento que no entró en un estado emitido se revierte en su mismo período | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1887` | verde (29 nov) |
+| CP-1888 | Factura de la inmobiliaria sobre un cobro | con el cobro anulado 409; emitida bloquea la anulación; emisión y anulación a la vez nunca terminan las dos | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1888` | verde (29 nov) |
+| CP-1889 | Excedente de descuentos en la pantalla | el borrador lo avisa y aprobar pide confirmarlo | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1889` | verde (29 nov) |
+| CP-1890 | Cerrar sin cobro desde Aprobada | no se ofrece | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1890` | verde (29 nov) |
+| CP-1891 | Cerrada sin cobro en la historia | figura como cerrada sin cobro | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1891` | verde (29 nov) |
+| CP-1892 | Último cobro con la misma fecha | la pantalla elige el de id mayor, como la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1892` | verde (29 nov) |
+| CP-1893 | Clave de un cobro anulado | el reintento responde 409 `PAYMENT_VOIDED` y la pantalla manda una clave nueva | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1893`, `components/liquidaciones/payment-form.test.tsx::CP-1893` | verde (29 nov) |
+| CP-1894 | Lote con excedente de descuentos | no se aprueba en lote: falla con `BULK_DISCOUNT_EXCESS` y no cambia nada | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1894`, `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1894` | verde (29 nov) |
+| CP-1895 | Compensación con un lote anterior vigente | al anular el lote y después el cobro compensado, la compensación vuelve al lote vigente; caja más custodias es lo recibido menos lo entregado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1895` | verde (29 nov) |
+| CP-1896 | Propiedades de la custodia | escenarios de la revisión y 400 secuencias al azar (semilla fija): custodia nunca negativa ni distinta de lo retenido, caja más custodia = recibido menos entregado, cuenta del locador = lo debido menos lo entregado | `liquidaciones/custody-replay.spec.ts` | verde (29 nov) |
+| CP-1897 | Marca autorizada sin comprobante | bloquea; con el comprobante cargado deja de bloquear; un Admin la libera con motivo y auditoría; otros roles 403 | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1897, invoices/payment-invoicing-claims.service.spec.ts` | verde (29 nov) |
+| CP-1898 | Cuenta del cobro sin movimientos | sin comisión, lo entregado lo cubre la cuenta del cobro y no la caja; el 409 dice la cuenta y el saldo del locador | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1898` | verde (29 nov) |
+| CP-1899 | Otra factura del cobro no resuelve la marca | con F1 anulada por su nota de crédito y F2 autorizada sin guardar, la anulación responde 409; con F2 guardada (mismo CAE) pasa | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1899`, `invoices/payment-invoice-guard.spec.ts::CP-1899` | verde (29 nov) |
+
+## Emisión de comprobantes y anulación de cobros en carrera (verificación independiente)
+
+Banda CP-2500 a CP-2519 (usados todos). Origen: verificación independiente de la marca de emisión; DEF-435 a DEF-439.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2500 | Guardado protegido del comprobante | con el cobro vigente guarda y quita la marca en una transacción con la fila bloqueada; anulado, guarda marcado «requiere nota de crédito», audita y avisa | `invoices/payment-invoice-guard.spec.ts::CP-2500` | verde (29 nov) |
+| CP-2501 | Plazo total de ARCA | sin margen no se pide el CAE; sin respuesta en el plazo total la marca queda «desconocido» | `invoices/payment-invoice-guard.spec.ts::CP-2501` | verde (29 nov) |
+| CP-2502 | Fallo al marcar la autorización | se reintenta tres veces y se registra con el CAE | `invoices/payment-invoice-guard.spec.ts::CP-2502` | verde (29 nov) |
+| CP-2503 | Marca resuelta por su comprobante | coinciden CAE, tipo, punto de venta, número y cobro | `invoices/payment-invoice-guard.spec.ts::CP-2503` | verde (29 nov) |
+| CP-2504 | Otra emisión con una marca vigente | 409; una abandonada no frena | `invoices/payment-invoice-guard.spec.ts::CP-2504` | verde (29 nov) |
+| CP-2505 | Emisión que puede seguir viva | sin fin y más joven que el plazo total: no se libera a mano | `invoices/payment-invoice-guard.spec.ts::CP-2505, invoices/payment-invoicing-claims.service.spec.ts::CP-2505` | verde (29 nov) |
+| CP-2506 | Anulación primero, emisión empezando | la emisión ve el cobro anulado y responde 409 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2506` | verde (29 nov) |
+| CP-2507 | Fallo al guardar y recuperación | la anulación espera; con el comprobante recuperado la frena la factura vigente; con su nota de crédito pasa | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2507` | verde (29 nov) |
+| CP-2508 | Emisión más larga que la vigencia de la marca | la anulación pasa, el comprobante queda marcado «requiere nota de crédito», con auditoría y aviso, y la emisión responde un error | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2508` | verde (29 nov) |
+| CP-2509 | Liberación antes de guardar | la liberación y la anulación responden 409; la emisión termina | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2509` | verde (29 nov) |
+| CP-2510 | Dos emisiones a la vez | la segunda responde 409; un solo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2510` | verde (29 nov) |
+| CP-2511 | Facturación por cuenta del locador en carrera | la anulación responde 409 y el trabajo termina emitido | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2511` | verde (29 nov) |
+| CP-2512 | Nota de crédito previa con el simulador | una factura anterior del cobro con el mismo CAE no resuelve la marca de la nueva | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2512` | verde (29 nov) |
+| CP-2513 | Requiere nota de crédito en la pantalla | el listado lo marca y el detalle lo avisa | `components/invoices/invoice-list.screen.test.tsx::CP-2513, components/invoices/invoice-detail.screen.test.tsx::CP-2513` | verde (29 nov) |
+| CP-2514 | CAE tardío | ARCA responde con CAE después del plazo total: el comprobante se guarda solo, la marca se resuelve y una liberación entre el vencimiento y la respuesta se rechaza | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2514` | verde (29 nov) |
+| CP-2515 | La llamada no se abandona | a tiempo devuelve; al vencer, desconocido sin fin; el CAE tardío se guarda y se avisa; un rechazo cierra la marca; vencido el plazo no se pide el CAE; fuera de la ventana de inicio no se llama | `invoices/payment-invoice-guard.spec.ts::CP-2515` | verde (29 nov) |
+| CP-2516 | Marca «desconocido» trabada | la anulación responde su propio código, se avisa a la gerencia una sola vez y un Admin la libera | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2516, invoices/payment-invoice-guard.spec.ts::CP-2516` | verde (29 nov) |
+| CP-2517 | Nota de crédito que apaga la marca | la nota que anula por completo el comprobante apaga «requiere nota de crédito»; la auditoría lleva el usuario | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2517, invoices/payment-invoice-guard.spec.ts::CP-2517` | verde (29 nov) |
+| CP-2518 | Recuperar por el camino que revisa el cobro | lo autorizado que no se guardó se recupera desde su registro, con la fila del cobro bloqueada; otros roles 403; una segunda recuperación responde 409 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2518` | verde (29 nov) |
+| CP-2519 | Locador eliminado en la anulación | lo ya entregado a un locador eliminado se informa con su nombre, marcado, no con su id | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-2519` | verde (29 nov) |
+
+## Emisión que muere con el CAE pedido (verificación independiente)
+
+Banda CP-2630 a CP-2639 (usados CP-2630 a CP-2635). Origen: verificación de la marca de emisión con el proceso que muere; DEF-460 a DEF-462.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2630 | El pedido del CAE deja rastro | antes de pedir el CAE la marca registra el pedido con serie, número previsto y datos; sin poder escribirlo no se pide | `invoices/payment-invoice-guard.spec.ts::CP-2630` | verde (29 nov) |
+| CP-2631 | CAE pedido sin fin | nunca se da por abandonada: en curso mientras puede seguir viva, resultado desconocido y trabada tras la vida máxima, frena otra emisión | `invoices/payment-invoice-guard.spec.ts::CP-2631` | verde (29 nov) |
+| CP-2632 | Resolución automática | guarda si ARCA tiene el comprobante, cierra si confirma que no existe, sigue trabada si no se puede saber | `invoices/payment-invoice-guard.spec.ts::CP-2632` | verde (29 nov) |
+| CP-2633 | Notas de crédito parciales | «requiere nota de crédito» se apaga cuando las notas suman el total | `invoices/payment-invoice-guard.spec.ts::CP-2633` | verde (29 nov) |
+| CP-2634 | Aviso del CAE tardío que falla | el resultado de la marca no cambia | `invoices/payment-invoice-guard.spec.ts::CP-2634` | verde (29 nov) |
+| CP-2635 | El proceso muere con el CAE pedido | pasados los 15 minutos la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` y otra emisión se rechaza; al arrancar un módulo nuevo, el comprobante se guarda solo; si la emisión «muerta» igual termina, no guarda un segundo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2635` | verde (29 nov) |

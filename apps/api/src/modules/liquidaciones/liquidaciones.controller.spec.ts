@@ -190,8 +190,10 @@ describe('LiquidacionesController', () => {
 
   describe('PATCH /liquidaciones/:id/line-items/:lineItemId', () => {
     it('updates line item amount', async () => {
-      const result = await controller.updateLineItem('li-001', { amount: '6000.00' });
+      const result = await controller.updateLineItem('liq-001', 'li-001', { amount: '6000.00' });
       expect(result).toMatchObject({ amount: '6000.00' });
+      // El renglón se busca dentro de la liquidación de la URL (DEF-267).
+      expect(mocks.liquidacionesService.updateLineItem).toHaveBeenCalledWith('li-001', { amount: '6000.00' }, 'liq-001');
     });
   });
 
@@ -199,8 +201,9 @@ describe('LiquidacionesController', () => {
 
   describe('DELETE /liquidaciones/:id/line-items/:lineItemId', () => {
     it('removes line item', async () => {
-      const result = await controller.removeLineItem('li-001');
+      const result = await controller.removeLineItem('liq-001', 'li-001');
       expect(result).toMatchObject({ removed: true });
+      expect(mocks.liquidacionesService.removeLineItem).toHaveBeenCalledWith('li-001', 'liq-001');
     });
   });
 

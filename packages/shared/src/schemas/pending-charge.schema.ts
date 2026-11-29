@@ -66,6 +66,8 @@ export const PendingChargeFilterSchema = z.object({
   propertyId: z.string().uuid().optional(),
   status: z.nativeEnum(PendingChargeStatus).optional(),
   chargedTo: z.nativeEnum(ChargeTarget).optional(),
+  /** Clase del cargo (reparación, honorario, servicio…): se filtra en el servidor, no sobre la página. */
+  kind: z.nativeEnum(PendingChargeKind).optional(),
   /** YYYY-MM: cargos con ese mes de imputación o, sin él, ese mes de gasto. */
   period: period.optional(),
   requiresUpfront: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),

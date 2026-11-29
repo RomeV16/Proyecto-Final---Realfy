@@ -245,4 +245,11 @@ describe('InvoiceDetail', () => {
     const back = screen.getByRole('link');
     expect(back.getAttribute('href')).toBe('/es/invoices');
   });
+
+  it('CP-2513 (DEF-435) — el detalle avisa que el comprobante requiere su nota de crédito', async () => {
+    mockInvoice(factura({ requiresCreditNote: true }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Cliente de Prueba SA');
+    expect(screen.getByText(/emití su nota de crédito/)).toBeInTheDocument();
+  });
 });

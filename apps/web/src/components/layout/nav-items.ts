@@ -75,6 +75,7 @@ export const navSections: NavSection[] = [
   {
     key: 'money',
     items: [
+      // GET /payments y /payments/debt son de facturación y solo lectura (BILLING_READ_ROLES = payments.view).
       { key: 'pagos', href: '/pagos', icon: 'handCoins', action: 'payments.view' },
       { key: 'cash', href: '/caja', icon: 'wallet', action: 'cash.view' },
       { key: 'delinquency', href: '/delinquency', icon: 'delinquency', action: 'delinquency.view' },

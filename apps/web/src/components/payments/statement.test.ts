@@ -46,6 +46,8 @@ describe('extracto de pagos', () => {
     expect(dayKey('nada')).toBeNull();
     expect(monthKey('nada')).toBeNull();
     expect(currentMonthKey(new Date('2026-02-10T12:00:00.000Z'))).toBe('2026-02');
+    // A las 22 del último día del mes en Buenos Aires sigue siendo ese mes (DEF-278).
+    expect(currentMonthKey(new Date('2026-03-01T01:00:00.000Z'))).toBe('2026-02');
   });
 
   it('un cobro cargado el 1 (medianoche UTC) queda en ese día y en ese mes al oeste de Greenwich', () => {

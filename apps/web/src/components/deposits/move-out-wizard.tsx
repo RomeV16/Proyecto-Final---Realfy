@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { MoveOutItem } from '@realfy/shared';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { parseRate } from '@/lib/cash';
 import {
   ITEM_KINDS,
@@ -23,6 +23,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { Textarea } from '@/components/ui/textarea';
+import { today } from '@/lib/today';
 
 interface Props {
   contractId: string;
@@ -31,7 +32,6 @@ interface Props {
   onDone: () => void;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 
 type Step = 'loading' | 'date' | 'items' | 'done';
 
@@ -153,7 +153,19 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
     if (!ok) return;
     await run(async () => {
       const saved = await saveDraft();
-      const done = await apiClient<MoveOutSettlementData>(`/move-outs/${saved.id}/confirm`, { method: 'POST', body: JSON.stringify({}) });
+      const confirmMoveOut = (body: { lessorApproved?: boolean }) =>
+        apiClient<MoveOutSettlementData>(`/move-outs/${saved.id}/confirm`, { method: 'POST', body: JSON.stringify(body) });
+      let done: MoveOutSettlementData;
+      try {
+        done = await confirmMoveOut({});
+      } catch (err) {
+        // Si la inmobiliaria exige la conformidad del locador para los descuentos (DEF-264), se
+        // pregunta y se confirma con ella; antes el asistente no tenía dónde marcarla y fallaba.
+        if (!(err instanceof ApiRequestError && err.errorCode === 'LESSOR_APPROVAL_REQUIRED')) throw err;
+        const approved = await confirm({ title: t('lessorApproval.title'), body: t('lessorApproval.body'), confirmLabel: t('lessorApproval.action') });
+        if (!approved) return;
+        done = await confirmMoveOut({ lessorApproved: true });
+      }
       setSettlement(done);
       setStep('done');
       toast.success(t('confirmed'));

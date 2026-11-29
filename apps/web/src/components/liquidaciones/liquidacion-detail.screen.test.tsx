@@ -90,8 +90,8 @@ describe('LiquidacionDetail', () => {
     auth.role = 'Admin';
   });
 
-  it('muestra no encontrada si falla la carga', async () => {
-    apiClient.mockRejectedValue(new Error('boom'));
+  it('muestra no encontrada si la API responde 404', async () => {
+    apiClient.mockRejectedValue(new ApiRequestError(404, 'LIQUIDACION_NOT_FOUND', 'La liquidación ya no existe.'));
     render(wrap());
     expect(await screen.findByText('No encontramos esta liquidación')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Volver/ })).toHaveAttribute('href', '/es/liquidaciones');
@@ -365,7 +365,7 @@ describe('LiquidacionDetail', () => {
     expect(await screen.findByText('Concepto agregado')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/line-items', {
       method: 'POST',
-      body: JSON.stringify({ type: 'Extra', description: 'Cochera', amount: 2500.5 }),
+      body: JSON.stringify({ type: 'Extra', description: 'Cochera', amount: '2500.5' }),
     });
   });
 
@@ -382,7 +382,7 @@ describe('LiquidacionDetail', () => {
     expect(await screen.findByText('Concepto actualizado')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/line-items/li-2', {
       method: 'PATCH',
-      body: JSON.stringify({ type: 'Extra', description: 'Expensas extra', amount: 15000 }),
+      body: JSON.stringify({ type: 'Extra', description: 'Expensas extra', amount: '15000' }),
     });
   });
 

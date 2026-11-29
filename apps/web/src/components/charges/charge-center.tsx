@@ -46,6 +46,8 @@ export function ChargeCenter() {
       const params = new URLSearchParams({ page: String(page), limit: String(LIMIT) });
       if (status) params.set('status', status);
       if (chargedTo) params.set('chargedTo', chargedTo);
+      // La clase se filtra en el servidor (DEF-260): sobre la página dejaba afuera los cargos de las siguientes.
+      if (kind) params.set('kind', kind);
       if (period) params.set('period', period);
       if (upfrontOnly) params.set('requiresUpfront', 'true');
       setData(await apiClient<ChargesResponse>(`/charges?${params.toString()}`));
@@ -53,7 +55,7 @@ export function ChargeCenter() {
       setError(err);
       setData(null);
     }
-  }, [status, chargedTo, period, upfrontOnly, page]);
+  }, [status, chargedTo, kind, period, upfrontOnly, page]);
 
   useEffect(() => {
     if (canManage) void load();
@@ -68,7 +70,7 @@ export function ChargeCenter() {
   }
 
   const refresh = () => setVersion((v) => v + 1);
-  const visible = (data?.items ?? []).filter((row) => !kind || row.kind === kind);
+  const visible = data?.items ?? [];
   const hasFilters = status !== 'Pendiente' || !!chargedTo || !!kind || !!period || upfrontOnly;
   const filter = (apply: () => void) => {
     apply();
@@ -123,7 +125,7 @@ export function ChargeCenter() {
             <label htmlFor="charges-kind" className="text-xs font-medium text-[var(--color-muted)]">
               {t('filters.kind')}
             </label>
-            <Select id="charges-kind" value={kind} onChange={(e) => setKind(e.target.value)} className="w-52">
+            <Select id="charges-kind" value={kind} onChange={(e) => filter(() => setKind(e.target.value))} className="w-52">
               <option value="">{t('filters.allKinds')}</option>
               {CHARGE_KINDS.map((k) => (
                 <option key={k} value={k}>
@@ -174,13 +176,10 @@ export function ChargeCenter() {
           </Button>
         }
       />
-      {kind && data && data.totalPages > 1 && <p className="text-xs text-[var(--color-muted)]">{t('filters.kindPageNote')}</p>}
       <p className="text-xs text-[var(--color-muted)]">{t('lateNote')}</p>
 
       {showAdd && (
         <ChargeQuickAdd
-          contracts={targets.contracts}
-          properties={targets.properties}
           onClose={() => setShowAdd(false)}
           onSaved={refresh}
         />

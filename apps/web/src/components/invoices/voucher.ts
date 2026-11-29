@@ -19,6 +19,8 @@ export interface Voucher {
   impTrib?: string | number | null;
   currency?: string | null;
   cae?: string | null;
+  /** ARCA lo autorizó sobre un cobro que se anuló mientras tanto: hay que emitir su nota de crédito. */
+  requiresCreditNote?: boolean | null;
   caeFchVto?: string | null;
   emittedAt?: string | null;
   createdAt: string;

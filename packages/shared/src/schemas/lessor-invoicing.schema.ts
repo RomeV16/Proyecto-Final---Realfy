@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 /** Cola de emisión por cuenta del locador: pendientes y fallidas, por locador. */
 export const LessorInvoiceJobFilterSchema = z.object({
-  status: z.enum(['Pendiente', 'Emitido', 'Fallido']).optional(),
+  status: z.enum(['Pendiente', 'EnCurso', 'Emitido', 'Fallido', 'Omitido']).optional(),
   personId: z.string().uuid().optional(),
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().max(100).optional().default(20),

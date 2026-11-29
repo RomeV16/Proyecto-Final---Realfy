@@ -881,6 +881,8 @@ export enum LessorInvoiceKind {
 
 export enum LessorInvoiceStatus {
   Pendiente = 'Pendiente',
+  /** Un proceso lo reclamó y está emitiendo: el cobro no se anula mientras tanto. */
+  EnCurso = 'EnCurso',
   Emitido = 'Emitido',
   Fallido = 'Fallido',
   /** No había nada para facturar (sin importe en el alcance o sin factura que anular). */

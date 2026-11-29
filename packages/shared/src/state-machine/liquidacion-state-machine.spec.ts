@@ -2,6 +2,7 @@ import { LiquidacionStatus as S } from '../enums';
 import {
   OVERDUE_STATUSES,
   RECEIVABLE_STATUSES,
+  getManualLiquidacionTransitions,
   getValidLiquidacionTransitions,
   validateLiquidacionTransition,
 } from './liquidacion-state-machine';
@@ -101,5 +102,14 @@ describe('grupos de estados de deuda', () => {
   it('los vencibles son un subconjunto de los por cobrar', () => {
     expect([...OVERDUE_STATUSES].sort()).toEqual([S.Enviada, S.Vencida].sort());
     for (const s of OVERDUE_STATUSES) expect(RECEIVABLE_STATUSES).toContain(s);
+  });
+});
+
+describe('transiciones manuales (DEF-250)', () => {
+  it('Pagada nunca se ofrece a mano: la fija el registro de los cobros', () => {
+    for (const from of Object.values(S)) expect(getManualLiquidacionTransitions(from)).not.toContain(S.Pagada);
+    expect(getManualLiquidacionTransitions(S.Enviada)).toEqual([S.Vencida, S.Anulada]);
+    expect(getManualLiquidacionTransitions(S.Vencida)).toEqual([S.Anulada]);
+    expect(getManualLiquidacionTransitions(S.Borrador)).toEqual(getValidLiquidacionTransitions(S.Borrador));
   });
 });

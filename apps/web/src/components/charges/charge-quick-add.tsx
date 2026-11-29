@@ -13,9 +13,11 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { useChargeLessors, type ChargeContractOption, type ChargePropertyOption } from './use-charge-targets';
-
-const today = () => new Date().toISOString().slice(0, 10);
+import { useState } from 'react';
+import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
+import { useChargeLessors } from './use-charge-targets';
+import { today } from '@/lib/today';
 
 const initialValues = (contractId: string): ChargeFormValues => ({
   contractId,
@@ -34,8 +36,6 @@ const initialValues = (contractId: string): ChargeFormValues => ({
 });
 
 interface Props {
-  contracts: ChargeContractOption[];
-  properties: ChargePropertyOption[];
   /** Contrato con el que se abre el formulario (por ejemplo, desde el detalle del contrato). */
   contractId?: string;
   onClose: () => void;
@@ -43,8 +43,13 @@ interface Props {
 }
 
 /** Alta de un gasto o cargo del mes. Con cuotas se crea una por mes. */
-export function ChargeQuickAdd({ contracts, properties, contractId = '', onClose, onSaved }: Props) {
+export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
   const t = useTranslations('charges');
+  // Contrato y propiedad se eligen con búsqueda en el servidor: sin tope de 100 (DEF-259).
+  const [contract, setContract] = useState<PickerContract | null>(
+    contractId ? { id: contractId, label: t('form.thisContract'), propertyId: '' } : null,
+  );
+  const [property, setProperty] = useState<PickerProperty | null>(null);
   const tCommon = useTranslations('common');
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: chargeFormSchema,
@@ -102,31 +107,26 @@ export function ChargeQuickAdd({ contracts, properties, contractId = '', onClose
             </FormField>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <FormField label={t('form.fields.contract')} error={errors.contractId} hint={toTenant ? t('form.contractRequired') : undefined}>
-              {(c) => (
-                <Select {...c} value={values.contractId} onChange={(e) => set('contractId', e.target.value)}>
-                  <option value="">{t('form.noContract')}</option>
-                  {contracts.map((contract) => (
-                    <option key={contract.id} value={contract.id}>
-                      {contract.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
+            <ContractPicker
+              label={t('form.fields.contract')}
+              value={contract}
+              error={errors.contractId}
+              hint={toTenant ? t('form.contractRequired') : t('form.contractOptional')}
+              onChange={(picked) => {
+                setContract(picked);
+                set('contractId', picked?.id ?? '');
+              }}
+            />
             {noContract && (
-              <FormField label={t('form.fields.property')} error={errors.propertyId}>
-                {(c) => (
-                  <Select {...c} value={values.propertyId} onChange={(e) => set('propertyId', e.target.value)}>
-                    <option value="">{t('form.chooseProperty')}</option>
-                    {properties.map((property) => (
-                      <option key={property.id} value={property.id}>
-                        {property.title}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </FormField>
+              <PropertyPicker
+                label={t('form.fields.property')}
+                value={property}
+                error={errors.propertyId}
+                onChange={(picked) => {
+                  setProperty(picked);
+                  set('propertyId', picked?.id ?? '');
+                }}
+              />
             )}
           </div>
           {toLessor && (

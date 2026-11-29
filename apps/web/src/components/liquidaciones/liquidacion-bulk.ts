@@ -1,0 +1,40 @@
+import { LiquidacionStatus } from '@realfy/shared';
+
+export type BulkAction = 'approve' | 'send';
+
+/**
+ * Estados desde los que cada acción en lote se puede aplicar. Aprobar toma borradores y
+ * liquidaciones en revisión (la API pasa el borrador por revisión y lo aprueba: los dos pasos que
+ * admite la máquina de estados); enviar, solo las aprobadas. El resto de la selección se omite.
+ */
+export const BULK_SOURCE_STATUSES: Record<BulkAction, readonly LiquidacionStatus[]> = {
+  approve: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision],
+  send: [LiquidacionStatus.Aprobada],
+};
+
+/** Respuesta de `POST /liquidaciones/bulk-approve` y `bulk-send`. */
+export interface BulkResult {
+  processed: number;
+  failed: number;
+  total: number;
+  failures?: { id: string; error: string; message: string }[];
+}
+
+/** Lo que devuelve `POST /liquidaciones/generate` (lo que lee la pantalla). */
+export interface GenerationSummary {
+  created: number;
+  skipped: number;
+  outOfRange?: number;
+  notBilled?: number;
+  failed?: number;
+  adjustmentPending?: number;
+  withWarnings?: number;
+  failures?: { contractId: string; property: string | null; reason: string }[];
+  adjustments?: { pending?: { contractId?: string }[] };
+}
+
+/** Años que ofrecen el filtro del libro y el diálogo de generar: dos para atrás y el próximo. */
+export function ledgerYears(now: Date = new Date()): number[] {
+  const year = now.getFullYear();
+  return Array.from({ length: 4 }, (_, i) => year - 2 + i);
+}

@@ -277,7 +277,9 @@ export {
   UpdateLiquidacionLineItemSchema,
   TransitionLiquidacionSchema,
   CreatePaymentSchema,
+  VoidPaymentSchema,
   LiquidacionFilterSchema,
+  PaymentFilterSchema,
 } from './schemas/liquidacion.schema';
 
 // Schemas — comision por contrato
@@ -568,6 +570,7 @@ export {
   liquidacionMachine,
   validateLiquidacionTransition,
   getValidLiquidacionTransitions,
+  getManualLiquidacionTransitions,
   RECEIVABLE_STATUSES,
   OVERDUE_STATUSES,
 } from './state-machine/liquidacion-state-machine';
@@ -628,6 +631,7 @@ export {
   periodFilter,
   periodKey,
   todayInAR,
+  todayIsoInAR,
   formatDateAR,
   AR_TIME_ZONE,
   normalizeTimeZone,
@@ -674,6 +678,7 @@ export type {
 export {
   calculateLineItemsTotal,
   calculateRemainingBalance,
+  discountExcess,
   isFullyPaid,
   InvalidLineAmountError,
   defaultCommissionable,

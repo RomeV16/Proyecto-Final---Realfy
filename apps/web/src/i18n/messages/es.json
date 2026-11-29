@@ -395,7 +395,35 @@
    "LETTER_SENT_DATE_INVALID": "La fecha de envío no puede ser futura ni anterior al borrador.",
    "INVALID_PROVIDER_ACCOUNT": "El número de cuenta no tiene el formato del proveedor elegido. Revisalo tal como figura en la boleta.",
    "PROVIDER_SERVICE_TYPE_MISMATCH": "Ese proveedor no emite boletas de este tipo de servicio.",
-   "SERVICE_NOT_FOUND": "El servicio no existe o es de otra inmobiliaria."
+   "SERVICE_NOT_FOUND": "El servicio no existe o es de otra inmobiliaria.",
+   "LIQUIDACION_PAID_ONLY_BY_PAYMENTS": "Una liquidación pasa a pagada sola, cuando sus cobros cubren el total: registrá el cobro.",
+   "LIQUIDACION_HAS_ACTIVE_PAYMENTS": "La liquidación tiene cobros vigentes: anulá primero esos cobros y después la liquidación.",
+   "PAYMENT_ALREADY_VOIDED": "Ese cobro ya está anulado.",
+   "PAYMENT_VOIDED": "Ese cobro está anulado.",
+   "PAYMENT_FROM_DEPOSIT": "La aplicación del depósito no se anula. Mientras exista, los cobros anteriores de esta liquidación tampoco se pueden anular.",
+   "PAYMENT_HAS_INVOICE": "El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.",
+   "PAYMENT_REQUEST_REUSED": "Esa clave de cobro ya se usó en otra liquidación.",
+   "BULK_INVALID_STATUS": "La liquidación no está en un estado que admita esta acción.",
+   "LESSOR_APPROVAL_REQUIRED": "Los descuentos del depósito necesitan la conformidad del locador.",
+   "PAYMENT_NOT_LAST": "Solo se anula el último cobro vigente: anulá primero los cobros posteriores.",
+   "PAYMENT_INVOICE_IN_PROGRESS": "Se está emitiendo un comprobante sobre este cobro: esperá a que termine y volvé a intentar.",
+   "LESSOR_SHARE_ALREADY_DELIVERED": "La parte de este cobro ya se le entregó al locador: confirmá para que quede debiéndola.",
+   "IDEMPOTENCY_KEY_REUSED": "Esa clave de cobro ya se usó con otro importe, medio, fecha o punitorios.",
+   "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
+   "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación enviada o vencida: una aprobada se envía primero.",
+   "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro.",
+   "ALREADY_RECOVERED": "El comprobante de esa emisión ya está guardado sobre este cobro: no hay nada que recuperar.",
+   "CAE_REQUEST_NOT_RECORDED": "No se pudo registrar el pedido del CAE: no se pidió. Volvé a intentar.",
+   "ARCA_DEADLINE_PASSED": "El plazo total venció antes de pedir el CAE: no se pidió.",
+   "ARCA_RESULT_PENDING": "ARCA no respondió a tiempo: todavía no se sabe si autorizó el comprobante. El sistema lo resuelve solo; no lo vuelvas a emitir.",
+   "NO_RECOVERABLE_EMISSION": "No hay una emisión autorizada de este cobro con sus datos registrados para recuperar: verificá en ARCA.",
+   "PAYMENT_INVOICE_RESULT_UNKNOWN": "No se sabe todavía si ARCA autorizó un comprobante de este cobro: si sigue sin resolverse, verificalo en ARCA y pedí a un Admin que libere la marca.",
+   "INVOICING_CLAIM_EXPIRING": "No quedó tiempo para pedir el CAE: volvé a intentar.",
+   "PAYMENT_VOIDED_DURING_INVOICING": "ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».",
+   "NO_INVOICING_CLAIM": "El cobro no tiene ninguna emisión de comprobante marcada.",
+   "BULK_DISCOUNT_EXCESS": "Los descuentos superan el subtotal: aprobala desde el detalle, que pide confirmar que el excedente se pierde.",
+   "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "Con total cero la liquidación igual devenga algo para la inmobiliaria o los entes, que nadie pagaría: corregí los renglones o la comisión, o anulala.",
+   "AGENCY_ACCOUNT_REQUIRED": "La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una caja en esa moneda: creala y volvé a anular."
   },
   "segment": {
    "loading": "Cargando…",
@@ -1773,6 +1801,16 @@
    "closedTerm": "Contrato finalizado",
    "noAdjustment": "Sin ajuste",
    "noMoreAdjustments": "No quedan"
+  },
+  "picker": {
+   "hint": "Escribí al menos 2 letras del inquilino, el locador o la dirección.",
+   "placeholder": "Buscar contrato",
+   "searching": "Buscando…",
+   "searchError": "No se pudo buscar contratos. Volvé a intentar.",
+   "noResults": "No hay contratos que coincidan.",
+   "results": "Contratos encontrados",
+   "change": "Cambiar el contrato {name}",
+   "changeShort": "Cambiar"
   }
  },
  "liquidaciones": {
@@ -1836,13 +1874,17 @@
    "selected": "{count} seleccionadas",
    "selectAll": "Seleccionar todas",
    "deselectAll": "Deseleccionar todas",
-   "approveSelected": "Aprobar seleccionadas",
-   "sendSelected": "Enviar seleccionadas",
-   "approveSuccess": "Liquidaciones aprobadas correctamente",
-   "sendSuccess": "Liquidaciones enviadas correctamente",
    "approveError": "Error al aprobar liquidaciones",
    "sendError": "Error al enviar liquidaciones",
-   "processing": "Procesando..."
+   "processing": "Procesando...",
+   "approveSelectedCount": "{count, plural, =0 {Aprobar} one {Aprobar # liquidación} other {Aprobar # liquidaciones}}",
+   "sendSelectedCount": "{count, plural, =0 {Enviar} one {Enviar # liquidación} other {Enviar # liquidaciones}}",
+   "approveNone": "Ninguna de las seleccionadas está en borrador o en revisión.",
+   "sendNone": "Ninguna de las seleccionadas está aprobada.",
+   "approveConfirm": "{count, plural, one {Se va a aprobar # liquidación (un borrador pasa por revisión y queda aprobado).} other {Se van a aprobar # liquidaciones (los borradores pasan por revisión y quedan aprobados).}}",
+   "sendConfirm": "{count, plural, one {Se va a enviar # liquidación: se numera su recibo y se le manda por correo al inquilino.} other {Se van a enviar # liquidaciones: se numeran sus recibos y se les mandan por correo a los inquilinos.}}",
+   "approveSkipped": "{count, plural, one {# de la selección no está en borrador ni en revisión y se omite.} other {# de la selección no están en borrador ni en revisión y se omiten.}}",
+   "sendSkipped": "{count, plural, one {# de la selección no está aprobada y se omite.} other {# de la selección no están aprobadas y se omiten.}}"
   },
   "detail": {
    "title": "Detalle de la liquidación",
@@ -1873,7 +1915,8 @@
    "removeError": "Error al eliminar concepto",
    "descriptionPlaceholder": "Descripción del concepto",
    "amountPlaceholder": "0.00",
-   "selectType": "Seleccionar tipo"
+   "selectType": "Seleccionar tipo",
+   "invalidAmount": "El importe tiene que ser un número con hasta 2 decimales."
   },
   "beneficiary": {
    "Locador": "Locador",
@@ -1889,6 +1932,7 @@
   "provisional": "Provisional",
   "adjustmentPending": "Ajuste pendiente",
   "adjustmentPendingHint": "Falta aplicar el ajuste del alquiler del {date}: la liquidación salió con el alquiler anterior y no se puede aprobar. Al aplicarlo (desde Ajustes del mes, o solo cuando se publique el índice) se recalcula sola.",
+  "discountExcessHint": "Los descuentos superan el subtotal en {amount}: el total queda en cero y el excedente no se traslada a otro período.",
   "provisionalHint": "El alquiler usa un ajuste provisional; se corrige cuando se publique el índice oficial.",
   "receipt": {
    "number": "Recibo Nº {number}",
@@ -1922,12 +1966,22 @@
    "Aprobada": "Aprobar",
    "Borrador": "Volver a borrador",
    "Enviada": "Enviar",
-   "Pagada": "Marcar como pagada",
    "Vencida": "Marcar como vencida",
    "Anulada": "Anular",
    "success": "Estado actualizado correctamente",
    "error": "Error al cambiar estado",
-   "confirmAnulada": "¿Anular esta liquidación? No se puede deshacer."
+   "confirmAnulada": "¿Anular esta liquidación? No se puede deshacer.",
+   "confirmEnviada": "Enviar la liquidación le numera el recibo (el número no se reasigna) y se la manda por correo al inquilino. ¿Enviarla?",
+   "activePayments": {
+    "title": "{count, plural, one {No se puede anular: la liquidación tiene un cobro vigente.} other {No se puede anular: la liquidación tiene # cobros vigentes.}}",
+    "item": "Cobro del {date} por {amount}",
+    "receipt": "recibo {number}",
+    "howTo": "Anulá primero cada cobro desde la lista de pagos (botón «Anular cobro») y después anulá la liquidación.",
+    "dismiss": "Entendido"
+   },
+   "closeWithoutPayment": "Cerrar sin cobro",
+   "confirmApproveDiscountExcess": "Los descuentos superan el subtotal en {amount}: el total queda en cero y el excedente no se traslada a otro período ni se le devuelve al inquilino. ¿Aprobarla igual?",
+   "confirmCloseWithoutPayment": "La liquidación no tiene nada que cobrar: pasa a pagada sin cobro y sin recibo. ¿Cerrarla?"
   },
   "payments": {
    "title": "Pagos",
@@ -1961,12 +2015,35 @@
    "externalRef": "Referencia externa",
    "externalRefPlaceholder": "Nro. del sistema anterior o del banco",
    "externalRefExists": "Ya hay un pago con esa referencia externa.",
+   "previousVoided": "El cobro que se registró con este formulario se anuló: volvé a registrarlo para que cuente.",
    "receiptIssued": "Se emitió el recibo Nº {number}.",
    "printReceipt": "Imprimir recibo",
    "done": "Listo",
    "receivedByLabel": "Recibió: {who}",
    "inCustodyShort": "en custodia",
-   "printReceiptNumber": "Recibo {number}"
+   "printReceiptNumber": "Recibo {number}",
+   "void": "Anular cobro",
+   "voidSuccess": "Cobro anulado",
+   "voidedOn": "Anulado el {date}: {reason}",
+   "voidDialog": {
+    "title": "Anular cobro",
+    "summary": "Cobro del {date} por {amount}.",
+    "receipt": "Recibo {number}.",
+    "effects": "El cobro queda a la vista, anulado, y deja de contar para el saldo. La caja recibe el contramovimiento, la cuenta corriente del locador se revierte y el recibo queda anulado. No se puede deshacer.",
+    "reason": "Motivo",
+    "reasonRequired": "Escribí el motivo de la anulación.",
+    "confirm": "Anular cobro",
+    "error": "No se pudo anular el cobro.",
+    "deliveredTitle": "La parte del locador de este cobro ya se le entregó:",
+    "deliveredCustody": "{name}: {amount} entregados desde la custodia (los cubre la inmobiliaria).",
+    "deliveredPayout": "{name}: {amount} que ya cobró por otra vía (estado de cuenta, transferencia o entrega).",
+    "deliveredHint": "Si confirmás, el locador queda debiendo ese importe y entra en su próximo estado de cuenta.",
+    "deliveredBalanceAfter": "Su cuenta corriente queda en {balance}.",
+    "deliveredCover": "Lo que ya salió de la custodia lo pone la cuenta {account} ({currency}).",
+    "deliveredNoCover": "La inmobiliaria no tiene una caja en {currency} para cubrir lo que ya salió de la custodia: creala antes de anular.",
+    "confirmWithDebt": "Anular y dejar al locador debiendo"
+   },
+   "voidNotLast": "Para anular este cobro, anulá primero los cobros posteriores: el reparto de cada cobro depende de los anteriores."
   },
   "paymentMethods": {
    "Transferencia": "Transferencia bancaria",
@@ -2054,7 +2131,8 @@
    "bulkFailed": "Error en operación masiva",
    "deleteFailed": "Error al eliminar liquidación",
    "notFound": "No encontramos esta liquidación",
-   "forbidden": "No tenés permisos para esta acción"
+   "forbidden": "No tenés permisos para esta acción",
+   "retry": "Volver a intentar"
   },
   "currency": {
    "prefix": "$",
@@ -2113,7 +2191,8 @@
    "error": "No se pudo registrar la compensación",
    "listLabel": "Compensaciones del pago",
    "item": "Compensación: {from} cubre a {to} por {amount}",
-   "otherLessor": "otro locador"
+   "otherLessor": "otro locador",
+   "voided": "anulada"
   },
   "ledger": {
    "issued": "Emitido",
@@ -2145,7 +2224,20 @@
    "created": "Generada",
    "sent": "Enviada al inquilino",
    "paid": "Pagada",
+   "closedWithoutPayment": "Cerrada sin cobro",
    "pendingStep": "Pendiente"
+  },
+  "outcome": {
+   "dismiss": "Cerrar",
+   "notBilledCount": "{count, plural, one {# primer mes que no se liquida por la convención del contrato} other {# primeros meses que no se liquidan por la convención del contrato}}",
+   "adjustmentsPendingCount": "{count, plural, one {# ajuste del mes sigue pendiente} other {# ajustes del mes siguen pendientes}}",
+   "failedTitle": "{count, plural, one {Un contrato no se pudo liquidar:} other {# contratos no se pudieron liquidar:}}",
+   "contract": "Contrato",
+   "unknownReason": "sin motivo informado",
+   "approveDone": "{count, plural, =0 {No se aprobó ninguna liquidación} one {# liquidación aprobada} other {# liquidaciones aprobadas}}",
+   "sendDone": "{count, plural, =0 {No se envió ninguna liquidación} one {# liquidación enviada} other {# liquidaciones enviadas}}",
+   "failedCount": "{count, plural, one {# no se pudo} other {# no se pudieron}}",
+   "settlement": "Liquidación"
   }
  },
  "services": {
@@ -3025,6 +3117,8 @@
   "cardSubtitle": "Cuánto pesa cada factor al puntuar a un interesado."
  },
  "invoices": {
+  "requiresCreditNote": "Requiere nota de crédito",
+  "requiresCreditNoteHint": "ARCA autorizó este comprobante sobre un cobro que se anuló mientras se emitía: emití su nota de crédito.",
   "environment": {
    "testingTag": "Homologación",
    "testingBody": "Estás operando contra el ambiente de prueba de ARCA: los comprobantes y sus CAE no tienen validez fiscal.",
@@ -4812,7 +4906,8 @@
    },
    "bucketCount": "{count, plural, =0 {Sin deudores} one {# deudor} other {# deudores}}",
    "share": "{pct} % de la deuda",
-   "note": "Cada deuda cuenta en el tramo de su vencimiento impago más viejo."
+   "note": "Cada deuda cuenta en el tramo de su vencimiento impago más viejo.",
+   "titleIn": "Deuda vencida en {currency}"
   },
   "ranking": {
    "title": "Deudores",
@@ -4820,7 +4915,8 @@
    "position": "Puesto",
    "daysLabel": "{days, plural, one {día de mora} other {días de mora}}",
    "noProperty": "Sin propiedad"
-  }
+  },
+  "totalDebtIn": "Deuda vencida en {currency}"
  },
  "dataQuality": {
   "title": "Calidad de datos",
@@ -5259,7 +5355,9 @@
    "loadingDebt": "Calculando…",
    "debtError": "No se pudo calcular la deuda.",
    "settlements": "{count, plural, =0 {sin liquidaciones} one {# liquidación} other {# liquidaciones}}",
-   "goToCollections": "Ir a cobranza"
+   "goToCollections": "Ir a cobranza",
+   "noDebt": "No hay nada por cobrar.",
+   "debtIn": "Por cobrar en {currency}"
   },
   "statement": {
    "label": "Extracto de cobros",
@@ -5272,8 +5370,10 @@
    "noDetail": "Sin referencia",
    "dayTotal": "{count, plural, one {Total del día · # pago} other {Total del día · # pagos}}",
    "monthTotal": "{count, plural, one {Total del mes · # pago} other {Total del mes · # pagos}}",
-   "truncated": "El extracto cubre los últimos {shown} pagos de {total}."
-  }
+   "truncated": "El extracto cubre los últimos {shown} pagos de {total}.",
+   "voided": "Anulado"
+  },
+  "noPaymentsInMonth": "No hay cobros en este mes"
  },
  "perfil": {
   "title": "Mi perfil",
@@ -6536,8 +6636,7 @@
     "upfrontOnly": "Solo los que piden anticipo",
     "chargedTo": "A cargo de",
     "kind": "Clase",
-    "allKinds": "Todas",
-    "kindPageNote": "El filtro por clase se aplica a los renglones de esta página."
+   "allKinds": "Todas"
    },
    "columns": {
     "month": "Mes",
@@ -6638,7 +6737,9 @@
      "targetPeriod": "Imputar desde el mes",
      "installments": "Cuotas",
      "notes": "Notas"
-    }
+   },
+   "thisContract": "Este contrato",
+   "contractOptional": "Sin contrato, el cargo es de una propiedad vacía."
    },
    "errors": {
     "lessorPersonId": "Elegí un locador válido",
@@ -7399,8 +7500,6 @@
    "PesosActualizado": "Pesos actualizados al último alquiler",
    "MismaMoneda": "La misma moneda, sin actualizar"
   },
-  "collected": "Cuota cobrada",
-  "collectError": "No se pudo cobrar la cuota",
   "card": {
    "title": "Depósito en garantía",
    "loadError": "No se pudo cargar el depósito.",
@@ -7494,7 +7593,26 @@
    "doneBody": "Resultado final:",
    "pdf": "Descargar PDF",
    "pdfFailed": "No se pudo descargar el PDF",
-   "error": "No se pudo completar la acción"
+   "error": "No se pudo completar la acción",
+   "lessorApproval": {
+    "title": "Conformidad del locador",
+    "body": "La inmobiliaria pide la conformidad del locador para descontar del depósito. ¿El locador dio su conformidad a estos descuentos?",
+    "action": "Sí, confirmar con su conformidad"
+   }
+  },
+  "collectDialog": {
+   "title": "Cobrar la cuota {number} de {total} del depósito",
+   "subtitle": "Importe de la cuota: {amount}",
+   "account": "Cuenta",
+   "defaultAccount": "La de la inmobiliaria en {currency}",
+   "method": "Medio de pago",
+   "date": "Fecha de cobro",
+   "note": "Nota",
+   "dateRequired": "Indicá la fecha de cobro.",
+   "done": "Cuota cobrada",
+   "error": "No se pudo cobrar la cuota.",
+   "saving": "Cobrando…",
+   "confirm": "Cobrar"
   }
  },
  "followUps": {
@@ -7999,6 +8117,7 @@
   },
   "statuses": {
    "Pendiente": "Pendiente",
+   "EnCurso": "En curso",
    "Emitido": "Emitido",
    "Fallido": "Fallido",
    "Omitido": "Nada para facturar"
@@ -9306,7 +9425,12 @@
    "INVALID_AMOUNT": "El importe leído no es válido.",
    "PERIOD_OUT_OF_RANGE": "El período está fuera del rango esperado.",
    "DUE_DATE_INCONSISTENT": "El vencimiento no es coherente con el período.",
-   "BILL_EXISTS_DIFFERENT_AMOUNT": "Ya hay una boleta de ese servicio y período con otro importe."
+   "BILL_EXISTS_DIFFERENT_AMOUNT": "Ya hay una boleta de ese servicio y período con otro importe.",
+   "NO_AMOUNT": "No se encontró el importe en el documento.",
+   "NO_BILL_LINE": "No se encontró ningún renglón de cobro en el documento.",
+   "NO_DUE_DATE": "No se encontró el vencimiento en el documento.",
+   "NO_PERIOD": "No se encontró el período en el documento.",
+   "MULTIPLE_PERIODS": "El documento trae más de un período: revisá cuál corresponde."
   },
   "columns": {
    "received": "Recibida",

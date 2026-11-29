@@ -10,6 +10,7 @@ import {
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { daysBetween } from './daily-context';
+import { ACTIVE_PAYMENTS } from '../liquidaciones/receivables';
 
 /** Liquidaciones anuladas: no llegaron a existir como obligación de pago. */
 const VOID_LIQUIDACION_STATUS = 'Anulada';
@@ -88,7 +89,8 @@ export class ContractClosureMetricsService {
             total: true,
             status: true,
             paidAt: true,
-            payments: { select: { amount: true, paidAt: true } },
+            closedWithoutPaymentAt: true,
+            payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } },
           },
         },
         adjustments: {
@@ -114,8 +116,10 @@ export class ContractClosureMetricsService {
       contract.closedAt ??
       new Date(Math.min(contract.endDate.getTime(), contract.updatedAt.getTime()));
 
+    // Una anulada nunca fue una obligación de pago, y una cerrada sin cobro (total cero) no tuvo
+    // nada que pagar: ninguna cuenta como facturada, puntual, tardía ni pendiente.
     const liquidaciones = contract.liquidaciones.filter(
-      (l) => l.status !== VOID_LIQUIDACION_STATUS,
+      (l) => l.status !== VOID_LIQUIDACION_STATUS && !l.closedWithoutPaymentAt,
     );
     const liquidacionIds = liquidaciones.map((l) => l.id);
 

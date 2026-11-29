@@ -157,10 +157,11 @@ export class LiquidacionesController {
   @Roles(...BILLING_ROLES)
   @Patch(':id/line-items/:lineItemId')
   async updateLineItem(
+    @Param('id') id: string,
     @Param('lineItemId') lineItemId: string,
     @Body() body: Record<string, any>,
   ) {
-    return this.liquidacionesService.updateLineItem(lineItemId, body);
+    return this.liquidacionesService.updateLineItem(lineItemId, body, id);
   }
 
   /**
@@ -169,8 +170,8 @@ export class LiquidacionesController {
    */
   @Roles(...BILLING_ROLES)
   @Delete(':id/line-items/:lineItemId')
-  async removeLineItem(@Param('lineItemId') lineItemId: string) {
-    return this.liquidacionesService.removeLineItem(lineItemId);
+  async removeLineItem(@Param('id') id: string, @Param('lineItemId') lineItemId: string) {
+    return this.liquidacionesService.removeLineItem(lineItemId, id);
   }
 
   /**
@@ -185,6 +186,17 @@ export class LiquidacionesController {
     @Body() body: Record<string, any>,
   ) {
     return this.liquidacionesService.transition(id, body);
+  }
+
+  /**
+   * POST /liquidaciones/:id/close-without-payment — Cierra sin cobro una liquidación emitida con
+   * total cero, enviada o vencida (pasa a Pagada sin pago ni recibo, marcada y con auditoría).
+   */
+  @Roles(...BILLING_ROLES)
+  @Post(':id/close-without-payment')
+  @HttpCode(200)
+  async closeWithoutPayment(@Param('id') id: string) {
+    return this.liquidacionesService.closeWithoutPayment(id);
   }
 
   /**

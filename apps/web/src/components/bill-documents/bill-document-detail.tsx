@@ -54,6 +54,7 @@ function PdfViewer({ id }: { id: string }) {
 
 function ReadData({ doc }: { doc: BillDocumentDetail }) {
   const t = useTranslations('billDocuments.detail');
+  const tReasons = useTranslations('billDocuments.reasons');
   const tTypes = useTranslations('services.serviceTypes');
   const lines = doc.data?.lines ?? [];
   const warnings = doc.data?.warnings ?? [];
@@ -90,7 +91,8 @@ function ReadData({ doc }: { doc: BillDocumentDetail }) {
           <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('warnings')}</h3>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-[var(--color-muted)]">
             {warnings.map((w) => (
-              <li key={w}>{w}</li>
+              // El aviso de lectura en palabras (DEF-265); un código que la pantalla no conoce se muestra tal cual.
+              <li key={w}>{tReasons.has(w) ? tReasons(w) : w}</li>
             ))}
           </ul>
         </section>

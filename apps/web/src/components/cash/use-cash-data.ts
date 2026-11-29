@@ -36,39 +36,6 @@ export function useCashAccounts(enabled: boolean, includeInactive = false) {
   return { data, error, reload };
 }
 
-export interface ContractOption {
-  id: string;
-  label: string;
-}
-
-/** Contratos activos para elegir uno (opcional) en un movimiento o en el filtro del libro. */
-export function useContractOptions(enabled: boolean) {
-  const [contracts, setContracts] = useState<ContractOption[]>([]);
-
-  useEffect(() => {
-    if (!enabled) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await apiClient<{ items: { id: string; startDate: string; property?: { title: string } | null }[] }>(
-          '/contracts?status=Activo&limit=100',
-        );
-        if (cancelled) return;
-        setContracts(
-          (res?.items ?? []).map((c) => ({ id: c.id, label: `${c.property?.title ?? c.id} · ${c.startDate.slice(0, 7)}` })),
-        );
-      } catch {
-        if (!cancelled) setContracts([]);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
-
-  return contracts;
-}
-
 /** Texto de un error para un aviso breve: la versión traducida del código si existe, o el mensaje de la API. */
 export function useErrorText() {
   const t = useTranslations('errors');

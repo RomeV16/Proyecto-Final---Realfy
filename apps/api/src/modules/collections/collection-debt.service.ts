@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { LiquidacionStatus, Money, OVERDUE_STATUSES, formatMoneyAR, formatPeriodShortAR } from '@realfy/shared';
 import { PenaltiesService } from '../penalties/penalties.service';
-import { isOverdue, outstandingBalance } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, isOverdue, outstandingBalance } from '../liquidaciones/receivables';
 
 /** Cliente o transacción de Prisma. */
 type Db = any;
@@ -62,7 +62,7 @@ export class CollectionDebtService {
   async overdueContractIds(db: Db, today: Date): Promise<string[]> {
     const rows = await db.liquidacion.findMany({
       where: { status: { in: [...OVERDUE_STATUSES] }, dueDate: { lt: today } },
-      select: { contractId: true, total: true, status: true, dueDate: true, payments: { select: { amount: true } } },
+      select: { contractId: true, total: true, status: true, dueDate: true, payments: { where: ACTIVE_PAYMENTS, select: { amount: true } } },
     });
     const ids = new Set<string>();
     for (const row of rows as any[]) {
@@ -82,7 +82,7 @@ export class CollectionDebtService {
         status: true,
         total: true,
         currency: true,
-        payments: { select: { amount: true, paidAt: true } },
+        payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } },
         lineItems: { select: { type: true, amount: true, sourceType: true, sourceId: true } },
       },
       orderBy: [{ dueDate: 'asc' }, { id: 'asc' }],

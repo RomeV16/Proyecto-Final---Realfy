@@ -9,6 +9,7 @@ import {
   periodKey,
   periodToMonths,
   todayInAR,
+  todayIsoInAR,
 } from './index';
 
 const utc = (y: number, m: number, d: number, h = 0) => new Date(Date.UTC(y, m - 1, d, h));
@@ -135,5 +136,17 @@ describe('normalizeTimeZone', () => {
 
   it('deja pasar una zona de otro lugar', () => {
     expect(normalizeTimeZone('America/Montevideo')).toBe('America/Montevideo');
+  });
+});
+
+describe('todayIsoInAR (DEF-261)', () => {
+  it('a las 22:30 de Buenos Aires es hoy, aunque en UTC ya sea mañana', () => {
+    expect(todayIsoInAR(utc(2026, 11, 30, 1))).toBe('2026-11-29');
+    expect(todayIsoInAR(utc(2026, 11, 29, 12))).toBe('2026-11-29');
+  });
+
+  it('acepta el nombre viejo de la zona y otra zona configurada', () => {
+    expect(todayIsoInAR(utc(2026, 11, 30, 1), 'America/Buenos_Aires')).toBe('2026-11-29');
+    expect(todayIsoInAR(utc(2026, 11, 30, 1), 'UTC')).toBe('2026-11-30');
   });
 });

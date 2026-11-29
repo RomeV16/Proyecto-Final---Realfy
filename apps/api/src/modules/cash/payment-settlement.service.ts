@@ -3,9 +3,12 @@ import {
   CashCategory,
   CashDirection,
   CommissionType,
+  LineBeneficiary,
+  LineItemType,
   PaymentFlow,
   PaymentReceiver,
   SettlementError,
+  calculateCommission,
   receiptSeriesFor,
   settlePayment,
 } from '@realfy/shared';
@@ -96,6 +99,36 @@ export class PaymentSettlementService {
     private readonly audit: AuditService,
     private readonly tenantContext: TenantContextService,
   ) {}
+
+  /**
+   * Lo que una liquidación sin nada que cobrar igual le devengaría a la inmobiliaria (comisión,
+   * gastos administrativos fijos, renglones a su favor) o a los entes. Sin cobro nadie lo pagaría:
+   * «Cerrar sin cobro» la rechaza. Devuelve `null` si no devenga nada.
+   */
+  async chargesWithoutPayment(tx: Db, tenantId: string, liquidacion: any): Promise<{ agency: string; ente: string } | null> {
+    const contract = await tx.contract.findFirst({ where: { id: liquidacion.contractId }, include: { commission: true } });
+    if (!contract) return null;
+    const defaults = await this.operationalDefaults.get(tenantId, tx);
+    const lines = (liquidacion.lineItems ?? []).map((li: any) => {
+      const amount = new Decimal(li.amount.toString()).abs();
+      return { ...li, signed: li.type === LineItemType.Descuento ? amount.negated() : amount };
+    });
+    const sum = (pick: (l: any) => boolean) => lines.filter(pick).reduce((acc: Decimal, l: any) => acc.plus(l.signed), new Decimal(0));
+    const base = Decimal.max(new Decimal(0), sum((l) => l.commissionable));
+    let commission: ReturnType<typeof calculateCommission>;
+    try {
+      commission = calculateCommission(base, commissionFor(contract, liquidacion.currency, defaults));
+    } catch (error) {
+      if (error instanceof SettlementError) throw badRequest(error.code, error.message);
+      throw error;
+    }
+    const { commissionAmount, adminFeeAmount } = commission;
+    const agency = new Decimal(commissionAmount.toString())
+      .plus(adminFeeAmount.toString())
+      .plus(Decimal.max(new Decimal(0), sum((l) => l.beneficiary === LineBeneficiary.Inmobiliaria)));
+    const ente = Decimal.max(new Decimal(0), sum((l) => l.beneficiary === LineBeneficiary.Ente));
+    return agency.gt(0) || ente.gt(0) ? { agency: agency.toFixed(2), ente: ente.toFixed(2) } : null;
+  }
 
   async record(tx: Db, ctx: PaymentCashContext) {
     const { tenantId, liquidacion, payment, input } = ctx;

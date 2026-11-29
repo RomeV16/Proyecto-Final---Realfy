@@ -105,6 +105,22 @@ export function todayInAR(now: Date = new Date()): Date {
 }
 
 /**
+ * Día calendario de hoy como `YYYY-MM-DD` en la zona de la inmobiliaria (por
+ * defecto, Buenos Aires). Es el valor por defecto de los campos de fecha: la
+ * fecha UTC del navegador (`toISOString`) adelanta un día después de las 21.
+ */
+export function todayIsoInAR(now: Date = new Date(), timeZone: string = AR_TIME_ZONE): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: normalizeTimeZone(timeZone),
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+/**
  * Formatea una fecha sin hora (medianoche UTC) como dd/mm/aaaa. Usa
  * `timeZone: 'UTC'` para que el día no retroceda en una zona al oeste.
  */

@@ -200,3 +200,83 @@ describe('PaymentForm: quién recibió el cobro', () => {
     expect(await screen.findByText('Ya hay un pago con esa referencia externa.')).toBeInTheDocument();
   });
 });
+
+describe('PaymentForm: importe exacto, fecha local y reintentos (DEF-254, DEF-261, DEF-270)', () => {
+  it('CP-1842 — el monto propuesto es el saldo exacto con 2 decimales y se manda como texto', async () => {
+    apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return {};
+      if (path === '/financial-accounts') return ACCOUNTS;
+      throw new Error(`unexpected ${path}`);
+    });
+    const onSuccess = vi.fn();
+    renderEs(<PaymentForm liquidacionId="l-1" remainingBalance="150000.20" currency="ARS" onSuccess={onSuccess} onClose={vi.fn()} />);
+    const user = userEvent.setup();
+    expect(screen.getByLabelText(/Monto/)).toHaveValue(150000.2);
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    expect(postBody().amount).toBe('150000.20');
+  });
+
+  it('CP-1843 — manda una clave de idempotencia por formulario: un reintento tras un error usa la misma', async () => {
+    let calls = 0;
+    const { onSuccess, user } = setup(() => {
+      calls += 1;
+      if (calls === 1) throw new ApiRequestError(503, 'SERVICE_UNAVAILABLE', 'sin conexión');
+      return {};
+    });
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('sin conexión');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const keys = apiClient.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body).clientRequestId);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('CP-1844 — dos envíos seguidos mientras el primero está en curso mandan un solo cobro', async () => {
+    let release: (v: unknown) => void = () => {};
+    const { user } = setup(() => new Promise((resolve) => (release = resolve)));
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    const form = screen.getByLabelText(/Monto/).closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Registrar pago' })).toBeDisabled());
+    release({});
+    await waitFor(() => expect(apiClient.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1));
+  });
+
+  it('CP-1845 — la fecha por defecto es la de hoy en Buenos Aires, no la fecha UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-30T01:30:00.000Z') });
+    try {
+      apiClient.mockResolvedValue(ACCOUNTS);
+      renderEs(<PaymentForm liquidacionId="l-1" remainingBalance="1000.00" onSuccess={vi.fn()} onClose={vi.fn()} />);
+      expect(screen.getByLabelText(/Fecha de/)).toHaveValue('2026-11-29');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('CP-1893 — si el cobro de esa clave se anuló, lo explica y el próximo envío usa una clave nueva', async () => {
+    let calls = 0;
+    const { onSuccess, user } = setup(() => {
+      calls += 1;
+      if (calls === 1) throw new ApiRequestError(409, 'PAYMENT_VOIDED', 'anulado');
+      return {};
+    });
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('se anuló');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const keys = apiClient.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body).clientRequestId);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
+});

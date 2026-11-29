@@ -1,9 +1,16 @@
-/** Un inquilino en mora con su deuda vencida (`GET /penalties/delinquent-tenants`). */
+import { sumAmounts } from '@/lib/money';
+
+/**
+ * Un inquilino en mora con su deuda vencida en una moneda (`GET /penalties/delinquent-tenants`):
+ * una deuda en dólares y otra en pesos del mismo inquilino son dos filas.
+ */
 export interface DelinquentTenant {
   personId: string;
   fullName: string;
   propertyId?: string;
   propertyLabel?: string;
+  /** Moneda de la deuda; sin ella, pesos. */
+  currency?: string;
   totalDebt: string;
   totalPenalty: string;
   daysOverdueMax: number;
@@ -31,33 +38,50 @@ export function agingKeyOf(days: number): AgingKey {
 
 export interface AgingBucket {
   key: AgingKey;
-  amount: number;
+  /** Importe exacto, texto con 2 decimales. */
+  amount: string;
   count: number;
-  /** Parte del total, de 0 a 100. */
+  /** Parte del total, de 0 a 100 (solo para dibujar la barra). */
   share: number;
 }
 
 export interface AgingSummary {
-  total: number;
-  penalty: number;
+  currency: string;
+  total: string;
+  penalty: string;
   oldestDays: number;
+  debtors: number;
   buckets: AgingBucket[];
 }
 
+/** Moneda de una deuda (pesos si la API no la manda). */
+export const currencyOf = (item: DelinquentTenant) => item.currency || 'ARS';
+
 const amountOf = (value: string) => Number(value) || 0;
 
-/** Reparte la deuda de la lista en los tramos de antigüedad. */
-export function summarizeAging(items: readonly DelinquentTenant[]): AgingSummary {
-  const total = items.reduce((sum, i) => sum + amountOf(i.totalDebt), 0);
+/** Monedas con deuda, primero los pesos. */
+export function currenciesOf(items: readonly DelinquentTenant[]): string[] {
+  return [...new Set(items.map(currencyOf))].sort((a, b) => (a === 'ARS' ? -1 : b === 'ARS' ? 1 : a.localeCompare(b)));
+}
+
+/**
+ * Reparte la deuda de una moneda en los tramos de antigüedad, con sumas exactas. Nunca suma
+ * monedas distintas: hay un resumen por moneda.
+ */
+export function summarizeAging(items: readonly DelinquentTenant[], currency = 'ARS'): AgingSummary {
+  const rows = items.filter((i) => currencyOf(i) === currency);
+  const total = sumAmounts(rows.map((i) => i.totalDebt));
   const buckets = AGING_KEYS.map((key) => {
-    const inBucket = items.filter((i) => agingKeyOf(i.daysOverdueMax) === key);
-    const amount = inBucket.reduce((sum, i) => sum + amountOf(i.totalDebt), 0);
-    return { key, amount, count: inBucket.length, share: total > 0 ? (amount / total) * 100 : 0 };
+    const inBucket = rows.filter((i) => agingKeyOf(i.daysOverdueMax) === key);
+    const amount = sumAmounts(inBucket.map((i) => i.totalDebt));
+    return { key, amount, count: inBucket.length, share: Number(total) > 0 ? (Number(amount) / Number(total)) * 100 : 0 };
   });
   return {
+    currency,
     total,
-    penalty: items.reduce((sum, i) => sum + amountOf(i.totalPenalty), 0),
-    oldestDays: items.reduce((max, i) => Math.max(max, i.daysOverdueMax), 0),
+    penalty: sumAmounts(rows.map((i) => i.totalPenalty)),
+    oldestDays: rows.reduce((max, i) => Math.max(max, i.daysOverdueMax), 0),
+    debtors: rows.length,
     buckets,
   };
 }

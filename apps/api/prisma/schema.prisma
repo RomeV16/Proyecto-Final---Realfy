@@ -1502,6 +1502,8 @@ model Liquidacion {
   pdfUrl        String?
   sentAt        DateTime?
   paidAt        DateTime?
+  /// «Cerrar sin cobro»: una liquidación sin nada que cobrar quedó Pagada sin pago (no es puntual ni tardía).
+  closedWithoutPaymentAt DateTime?
   kind          LiquidacionKind   @default(Mensual)
   /// El alquiler usó un ajuste provisional (índice estimado); se corrige después.
   isProvisional Boolean           @default(false)
@@ -1585,6 +1587,17 @@ model Payment {
   externalRef      String?
   /// Reparto del cobro (settlement-engine) al momento de registrarlo.
   settlement       Json?
+  /// Clave de idempotencia del formulario: un reintento con la misma clave devuelve este cobro.
+  clientRequestId  String?
+  /// Huella del pedido normalizado: la misma clave con otro contenido no es un reintento.
+  requestHash      String?
+  /// Anulación: el cobro queda visible pero deja de contar (saldo, caja, cuenta del locador).
+  voidedAt         DateTime?
+  voidedById       String?
+  voidReason       String?
+  /// Renglón Multa que agregó un cobro con punitorios y punitorios que saldó: la anulación los revierte.
+  penaltyLineItemId String?
+  settledPenaltyIds Json?
   createdAt        DateTime        @default(now())
 
   liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
@@ -1593,11 +1606,47 @@ model Payment {
   receipt        Receipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   comprobantes   Comprobante[]
   compensations  Compensation[]
+  invoicingClaims PaymentInvoicingClaim[]
 
   @@unique([tenantId, externalRef])
+  @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([liquidacionId])
   @@map("payments")
+}
+
+/// Una emisión de comprobante sobre un cobro que está corriendo: una fila por emisión, así dos
+/// emisiones a la vez no se pisan. Mientras exista (y no haya vencido), el cobro no se anula. Si
+/// ARCA autorizó y el comprobante no se pudo guardar, la fila queda con `authorizedAt` y bloquea
+/// la anulación hasta que alguien lo resuelva.
+model PaymentInvoicingClaim {
+  id           String    @id @default(uuid())
+  tenantId     String
+  paymentId    String
+  startedAt    DateTime  @default(now())
+  authorizedAt DateTime?
+  /// Lo que respondió ARCA al autorizar: el comprobante de ESTA emisión (CAE, tipo, punto de venta y número).
+  cae          String?
+  cbteTipo     Int?
+  puntoDeVenta Int?
+  numero       Int?
+  /// El CAE ya se pidió a ARCA (se escribe antes de pedirlo). Una marca así y sin fin nunca se da
+  /// por abandonada: puede haber un comprobante en ARCA sin registrar (DEF-460).
+  caeRequestedAt DateTime?
+  /// Emisor y datos del comprobante (sin CAE ni número) para guardarlo si la emisión se resuelve sola.
+  issuerId     String?
+  draft        Json?
+  /// Fin de la emisión (bien o mal). Sin esto, la emisión puede seguir viva: no se libera a mano.
+  finishedAt   DateTime?
+  /// Cómo quedó si no se resolvió sola: `Desconocido` (ARCA no respondió a tiempo), `AutorizadoSinGuardar`
+  /// o `CobroAnulado` (el comprobante se guardó marcado «requiere nota de crédito»).
+  outcome      String?
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([paymentId])
+  @@map("payment_invoicing_claims")
 }
 
 /// Recibo de un cobro, numerado por serie con DocumentSequence.
@@ -1609,6 +1658,8 @@ model Receipt {
   issuedAt  DateTime
   amount    Decimal  @db.Decimal(15, 2)
   currency  Currency
+  /// El cobro del recibo se anuló: el número no se reasigna y el recibo se imprime como anulado.
+  voidedAt  DateTime?
   createdAt DateTime @default(now())
 
   payment Payment?
@@ -1824,6 +1875,8 @@ model Compensation {
   currency     Currency
   note         String?
   createdById  String?
+  /// El cobro se anuló: la compensación queda a la vista, anulada, con sus movimientos revertidos.
+  voidedAt     DateTime?
   createdAt    DateTime @default(now())
 
   payment    Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
@@ -3027,6 +3080,9 @@ model Comprobante {
   id                      String            @id @default(uuid())
   tenantId                String
   paymentId               String?
+  /// ARCA lo autorizó sobre un cobro que se anuló mientras tanto: hay que emitir su nota de crédito.
+  requiresCreditNote      Boolean           @default(false)
+  requiresCreditNoteReason String?
   issuerId                String
   clientRequestId         String?
   type                    ComprobanteType
@@ -3412,6 +3468,8 @@ enum LessorInvoiceKind {
 
 enum LessorInvoiceStatus {
   Pendiente
+  /// Reclamado por un proceso que está emitiendo: el cobro no se anula mientras tanto.
+  EnCurso
   Emitido
   Fallido
   /// No había nada para facturar (sin importe en el alcance o sin factura que anular).

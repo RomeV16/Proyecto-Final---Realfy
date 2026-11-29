@@ -13,7 +13,8 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useChargeTargets } from '@/components/charges/use-charge-targets';
+import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
 import { FeeDraftEditor } from './fee-draft-editor';
 import { useStaffUsers } from './use-staff-users';
 
@@ -84,7 +85,9 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
   const t = useTranslations('fees.create');
   const tFees = useTranslations('fees');
   const tCommon = useTranslations('common');
-  const targets = useChargeTargets(true);
+  // Contrato y propiedad se eligen con búsqueda en el servidor: sin tope de 100 (DEF-259).
+  const [pickedContract, setPickedContract] = useState<PickerContract | null>(null);
+  const [pickedProperty, setPickedProperty] = useState<PickerProperty | null>(null);
   const users = useStaffUsers(true);
   const [scope, setScope] = useState<Scope>({
     kind: initialKind,
@@ -166,10 +169,8 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
     }
   }
 
-  const contractOptions =
-    scope.contractId && !targets.contracts.some((c) => c.id === scope.contractId)
-      ? [{ id: scope.contractId, label: t('thisContract') }, ...targets.contracts]
-      : targets.contracts;
+  const contractValue: PickerContract | null =
+    pickedContract ?? (scope.contractId ? { id: scope.contractId, label: t('thisContract'), propertyId: '' } : null);
 
   return (
     <Dialog open onClose={onClose} busy={saving} size="lg">
@@ -190,31 +191,26 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
             )}
           </FormField>
           {rental ? (
-            <FormField label={t('contract')}>
-              {(c) => (
-                <Select {...c} value={scope.contractId} onChange={(e) => putScope({ contractId: e.target.value, contractPeriodId: '' })}>
-                  <option value="">{t('chooseContract')}</option>
-                  {contractOptions.map((contract) => (
-                    <option key={contract.id} value={contract.id}>
-                      {contract.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
+            <ContractPicker
+              label={t('contract')}
+              value={contractValue}
+              onChange={(contract) => {
+                setPickedContract(contract);
+                putScope({ contractId: contract?.id ?? '', contractPeriodId: '' });
+              }}
+            />
           ) : (
-            <FormField label={t('property')} hint={scope.kind === FeeKind.Venta ? undefined : t('propertyHint')}>
-              {(c) => (
-                <Select {...c} value={scope.propertyId} onChange={(e) => putScope({ propertyId: e.target.value })}>
-                  <option value="">{t('noProperty')}</option>
-                  {targets.properties.map((property) => (
-                    <option key={property.id} value={property.id}>
-                      {property.title}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
+            <div>
+              <PropertyPicker
+                label={t('property')}
+                value={pickedProperty}
+                onChange={(property) => {
+                  setPickedProperty(property);
+                  putScope({ propertyId: property?.id ?? '' });
+                }}
+              />
+              {scope.kind !== FeeKind.Venta && <p className="mt-1 text-xs text-[var(--color-muted)]">{t('propertyHint')}</p>}
+            </div>
           )}
           {scope.kind === FeeKind.Renovacion && scope.contractId && (
             <FormField label={t('period')} hint={periods.length === 0 ? t('noRenewals') : undefined}>
@@ -246,7 +242,6 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
           )}
         </div>
 
-        {targets.error != null && <ErrorNotice error={targets.error} fallback={t('targetsError')} />}
         {previewError != null && <ErrorNotice error={previewError} fallback={t('previewError')} />}
         {rental && !scope.contractId && <p className="text-sm text-[var(--color-muted)]">{t('pickContract')}</p>}
         {loading && !draft && <Skeleton className="h-40 w-full" />}

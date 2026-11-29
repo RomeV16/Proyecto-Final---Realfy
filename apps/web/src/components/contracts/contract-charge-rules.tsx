@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   AnnualDiscountBeneficiary,
@@ -20,6 +20,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { inputStyles } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { today } from '@/lib/today';
 
 /* ──────────── Types ──────────── */
 
@@ -66,7 +67,6 @@ interface Props {
   currency?: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 
 /** Servicios que el contrato puede trasladar: los de su propiedad y los de su edificio. */
 async function loadServices(propertyId: string): Promise<ServiceOption[]> {
@@ -272,6 +272,9 @@ function RuleEditor({
     return found;
   }
 
+  // El acuerdo CambioCargo creado en un intento anterior que falló al guardar la regla.
+  const createdAgreement = useRef<{ id: string; from: string } | null>(null);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const found = validate();
@@ -283,7 +286,12 @@ function RuleEditor({
     let agreementId: string | undefined;
     try {
       const from = parseDateInput(validFrom) as string;
-      if (needsAgreement) {
+      // Un reintento tras un fallo de la regla reutiliza el acuerdo ya creado con la misma fecha (DEF-262):
+      // antes cada intento creaba otro acuerdo y quedaban huérfanos.
+      const kept = createdAgreement.current;
+      if (needsAgreement && kept && kept.from === from) {
+        agreementId = kept.id;
+      } else if (needsAgreement) {
         const agreement = await apiClient<{ id: string }>(`/contracts/${contractId}/agreements`, {
           method: 'POST',
           body: JSON.stringify({
@@ -294,6 +302,7 @@ function RuleEditor({
           }),
         });
         agreementId = agreement.id;
+        createdAgreement.current = { id: agreement.id, from };
       }
       const percentage = splitMode === ChargeSplitMode.Porcentaje && !direct;
       await apiClient(`/contracts/${contractId}/charge-rules`, {
@@ -315,6 +324,7 @@ function RuleEditor({
           notes: needsAgreement ? undefined : notes.trim() || undefined,
         }),
       });
+      createdAgreement.current = null;
       toast.success(t('saved'));
       onSaved();
     } catch (err) {

@@ -161,4 +161,18 @@ describe('DelinquencyPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cargar la morosidad');
     expect(toast.error).not.toHaveBeenCalled();
   });
+
+  it('CP-1849 (DEF-257) — no suma monedas: un resumen por moneda y cada deuda en la suya', async () => {
+    apiClient.mockResolvedValue([
+      ...tenants,
+      { personId: 'p1', fullName: 'Luis Inventado', propertyId: 'pr1', propertyLabel: 'Depto Uno', currency: 'USD', totalDebt: '800', totalPenalty: '0', daysOverdueMax: 20 },
+    ]);
+    renderEs(<DelinquencyPage />);
+    const ars = await screen.findByRole('region', { name: 'Deuda vencida en ARS' });
+    const usd = screen.getByRole('region', { name: 'Deuda vencida en USD' });
+    expect(norm(ars.textContent)).toContain('$ 201.000,00');
+    expect(norm(ars.textContent)).not.toContain('US$');
+    expect(norm(usd.textContent)).toContain('US$ 800,00');
+    expect(norm(within(screen.getByRole('region', { name: 'Deudores' })).getAllByText(/US\$ 800,00/)[0].textContent)).toContain('US$');
+  });
 });

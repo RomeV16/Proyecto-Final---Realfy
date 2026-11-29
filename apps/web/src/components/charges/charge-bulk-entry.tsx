@@ -11,6 +11,7 @@ import { useEditableGrid, type GridColumn } from '@/hooks/use-editable-grid';
 import { Button } from '@/components/ui/button';
 import { EditableDataTable } from '@/components/ui/data-table';
 import type { ChargeContractOption } from './use-charge-targets';
+import { today } from '@/lib/today';
 
 interface RowFailure {
   rowId: string;
@@ -18,7 +19,6 @@ interface RowFailure {
   message: string;
 }
 
-const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * Carga de varios gastos a la vez, escritos o pegados desde una planilla. Cada fila es un cargo a un contrato;

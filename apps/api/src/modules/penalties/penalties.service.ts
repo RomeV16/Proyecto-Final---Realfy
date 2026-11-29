@@ -19,7 +19,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { TenantsService } from '../tenants/tenants.service';
 import { IndexDataService } from '../index-data/index-data.service';
 import { getTermsAt } from '../contracts/contract-terms';
-import { outstandingBalance } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 
 /** Cliente o transacción de Prisma (la API usa `any` en los puntos que reciben `tx`). */
 type Db = any;
@@ -190,7 +190,7 @@ export class PenaltiesService {
           total: true,
           dueDate: true,
           status: true,
-          payments: { select: { amount: true, paidAt: true } },
+          payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } },
           lineItems: { select: { type: true, amount: true, sourceType: true, sourceId: true } },
         },
       });
@@ -236,7 +236,7 @@ export class PenaltiesService {
         dueDate: true,
         status: true,
         currency: true,
-        payments: { select: { amount: true, paidAt: true } },
+        payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } },
         lineItems: { select: { type: true, amount: true, sourceType: true, sourceId: true } },
       },
     });

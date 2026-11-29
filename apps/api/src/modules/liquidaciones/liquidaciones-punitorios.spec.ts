@@ -200,6 +200,8 @@ describe('liberación de los punitorios cobrados', () => {
     const penalties = { release: jest.fn().mockResolvedValue(1) };
     const serviceBills = { release: jest.fn() };
     const tx: any = {
+      // La fila de la liquidación se bloquea antes de anular o de tocar un renglón.
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'liq-1' }]),
       liquidacion: { delete: jest.fn(), update: jest.fn(), findFirst: jest.fn().mockResolvedValue(liq) },
       liquidacionLineItem: {
         delete: jest.fn(),
@@ -208,7 +210,7 @@ describe('liberación de los punitorios cobrados', () => {
         findFirst: jest.fn().mockResolvedValue(lineItem),
       },
       penalty: { count: jest.fn().mockResolvedValue(0) },
-      payment: { count: jest.fn().mockResolvedValue(0) },
+      payment: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
     };
     const client: any = {
       liquidacion: { findFirst: jest.fn().mockResolvedValue(liq), update: jest.fn() },

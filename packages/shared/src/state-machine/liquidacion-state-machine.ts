@@ -58,6 +58,16 @@ export function getValidLiquidacionTransitions(
 }
 
 /**
+ * Destinos a los que una persona puede mover la liquidación desde la pantalla o
+ * con `POST /liquidaciones/:id/transition`. Pagada queda afuera: una liquidación
+ * solo se salda porque sus cobros vigentes cubren el total, y ese paso lo da el
+ * registro del cobro.
+ */
+export function getManualLiquidacionTransitions(from: LiquidacionStatus): LiquidacionStatus[] {
+  return getValidLiquidacionTransitions(from).filter((to) => to !== Pagada);
+}
+
+/**
  * Liquidaciones por cobrar: ya aprobadas, ni pagadas ni anuladas. Borrador y
  * Revisión todavía no se emitieron; Pagada y Anulada no dejan saldo. `Pendiente`
  * es heredado de la base pero, si existe, representa dinero esperado.

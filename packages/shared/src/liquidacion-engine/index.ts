@@ -73,6 +73,17 @@ export function calculateLineItemsTotal(items: LineItemInput[]): LineItemsTotalR
   };
 }
 
+/**
+ * Lo que los descuentos superan al subtotal, con dos decimales, o `null` si no lo superan. El total
+ * tiene piso en cero, así que ese excedente no se cobra ni se traslada a otro período: la pantalla
+ * lo avisa antes de aprobar y la aprobación lo deja en la auditoría.
+ */
+export function discountExcess(items: LineItemInput[]): string | null {
+  const { subtotal, discounts } = calculateLineItemsTotal(items);
+  const excess = discounts.minus(subtotal);
+  return excess.gt(0) ? excess.toFixed(2) : null;
+}
+
 // ─── Payment Tracking ───────────────────────────────────
 
 /**

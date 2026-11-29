@@ -12,6 +12,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { today } from '@/lib/today';
 
 const OPTIONS = Object.values(LessorDirectOwes);
 
@@ -55,7 +56,7 @@ export function ContractLessorDirectOwes({ contractId, own, onChanged }: Props) 
 
   function openDialog() {
     setValue(own ?? '');
-    setFrom(new Date().toISOString().slice(0, 10));
+    setFrom(today());
     setFromError(false);
     setSaveError(null);
     setOpen(true);

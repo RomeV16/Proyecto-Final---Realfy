@@ -10,9 +10,13 @@ import {
 
 // ─── Helpers ────────────────────────────────────────────
 
+/** Importe no negativo con hasta 13 enteros y 2 decimales (lo que entra en `Decimal(15, 2)`). */
 const decimalString = z.union([z.string(), z.number().transform(String)]).pipe(
-  z.string().regex(/^\d+(\.\d{1,2})?$/, 'Must be a valid decimal with up to 2 decimal places')
+  z.string().regex(/^\d{1,13}(\.\d{1,2})?$/, 'Must be a valid decimal with up to 13 digits and 2 decimal places')
 );
+
+/** Importe de un cobro: como `decimalString`, pero mayor que cero (un cobro de $0 no existe). */
+const paymentAmount = decimalString.refine((v) => /[1-9]/.test(v), 'A payment amount must be greater than zero');
 
 const dateString = z.string().datetime({ offset: true }).or(z.coerce.date());
 
@@ -48,7 +52,7 @@ export const TransitionLiquidacionSchema = z.object({
 
 export const CreatePaymentSchema = z
   .object({
-    amount: decimalString,
+    amount: paymentAmount,
     method: z
       .nativeEnum(PaymentMethod)
       .refine((m) => m !== PaymentMethod.AplicacionDeposito, 'The deposit application is made by the move-out settlement'),
@@ -70,13 +74,49 @@ export const CreatePaymentSchema = z
     receivedByUserId: z.string().uuid().optional(),
     /** Referencia del sistema anterior o del banco; única por inmobiliaria. */
     externalRef: z.string().trim().min(1).max(100).optional(),
+    /**
+     * Clave de idempotencia que arma el formulario una vez por cobro: un reintento con la
+     * misma clave (por ejemplo, tras una respuesta perdida) devuelve el cobro ya registrado.
+     */
+    clientRequestId: z.string().uuid().optional(),
   })
   .refine((v) => v.receivedBy !== PaymentReceiver.Locador || (!v.accountId && !v.inCustody), {
     message: 'A payment received by the lessor has no agency account nor custody',
     path: ['receivedBy'],
   });
 
+// ─── Anulación de un cobro ──────────────────────────────
+
+/** Anular un cobro: queda visible y deja de contar; el motivo es obligatorio. */
+export const VoidPaymentSchema = z
+  .object({
+    reason: z.string().trim().min(3).max(500),
+    /**
+     * Confirmación de que el locador queda debiendo la parte de este cobro que ya se le entregó
+     * (estado de cuenta pagado o custodia entregada). Sin ella, esa anulación responde 409.
+     */
+    acknowledgeLessorDebt: z.boolean().optional(),
+  })
+  .strict();
+
 // ─── Filter Schema ──────────────────────────────────────
+
+/**
+ * `GET /payments`: el extracto de un mes (`YYYY-MM`, por fecha de cobro). La página y el tamaño
+ * se leen aparte: un valor que no es número vuelve al valor por defecto en lugar de fallar.
+ */
+export const PaymentFilterSchema = z
+  .object({
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM')
+      .optional(),
+    /** Lista también los cobros anulados, marcados; los totales nunca los cuentan. */
+    includeVoided: z
+      .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
+      .optional(),
+  })
+  .passthrough();
 
 export const LiquidacionFilterSchema = z.object({
   status: z.nativeEnum(LiquidacionStatus).optional(),

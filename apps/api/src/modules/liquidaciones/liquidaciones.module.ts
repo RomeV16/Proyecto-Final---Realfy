@@ -9,14 +9,17 @@ import { ServicesModule } from '../services/services.module';
 import { PenaltiesModule } from '../penalties/penalties.module';
 import { ChargesModule } from '../charges/charges.module';
 import { CashModule } from '../cash/cash.module';
+import { PaymentVoidController } from './payment-void.controller';
+import { PaymentVoidService } from './payment-void.service';
 
 @Module({
   imports: [TenantsModule, IndexDataModule, ServicesModule, PenaltiesModule, ChargesModule, CashModule],
-  controllers: [LiquidacionesController],
+  controllers: [LiquidacionesController, PaymentVoidController],
   providers: [
     LiquidacionesService,
     PdfService,
     LiquidacionesScheduler,
+    PaymentVoidService,
   ],
   exports: [LiquidacionesService],
 })

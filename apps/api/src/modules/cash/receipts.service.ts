@@ -12,6 +12,7 @@ import {
   onBehalfOfText,
   personName,
   propertyLabel,
+  todayInAR,
 } from '@realfy/shared';
 import { PdfRendererService, pageFooter } from '../../common/pdf/pdf-renderer.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -147,6 +148,9 @@ export class ReceiptsService {
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
         { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         { text: `RECIBO DE COBRO Nº ${s.number}`, style: 'title', alignment: 'center', margin: [0, 15, 0, 15] },
+        ...(receipt.voidedAt
+          ? [{ text: `ANULADO el ${formatDateAR(todayInAR(receipt.voidedAt))}: el cobro de este recibo se anuló.`, bold: true, alignment: 'center', margin: [0, 0, 0, 15] }]
+          : []),
         {
           table: {
             widths: ['auto', '*'],
@@ -215,6 +219,8 @@ export class ReceiptsService {
       receivedBy: payment?.receivedBy ?? null,
       inCustody: payment?.inCustody ?? false,
       receivedByName: payment?.receivedByUser ? personName(payment.receivedByUser) : null,
+      // El cobro se anuló: el recibo sigue en la lista, anulado, y su número no se reasigna.
+      voidedAt: r.voidedAt ?? null,
     };
   }
 }

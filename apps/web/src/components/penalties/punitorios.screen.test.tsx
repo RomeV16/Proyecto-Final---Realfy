@@ -348,7 +348,7 @@ describe('PaymentForm con punitorios', () => {
     await user.click(screen.getByRole('button', { name: /Registrar pago|Registrar el pago/i }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());
     const body = JSON.parse(apiClient.mock.calls[0][1].body);
-    expect(body).toMatchObject({ amount: 301000, settlePenalties: true, paidAt: '2026-03-20T00:00:00.000Z' });
+    expect(body).toMatchObject({ amount: '301000.00', settlePenalties: true, paidAt: '2026-03-20T00:00:00.000Z' });
   });
 
   it('si el monto no cubre el total con punitorios lo explica', async () => {

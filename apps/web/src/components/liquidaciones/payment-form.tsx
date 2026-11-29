@@ -6,10 +6,12 @@ import { Spinner } from '@/components/ui/spinner';
 import { PaymentMethod, PaymentReceiver } from '@realfy/shared';
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { agencyAccounts, type RegisteredPayment } from '@/lib/cash';
-import { formatMoneyFixed, formatNumber } from '@/lib/format';
+import { agencyAccounts, parsePositiveAmount, type RegisteredPayment } from '@/lib/cash';
+import { formatMoneyFixed } from '@/lib/format';
+import { isPositiveAmount, newRequestId, subtractAmounts } from '@/lib/money';
 import { printReceipt } from '@/components/cash/print-receipt';
 import { useCashAccounts } from '@/components/cash/use-cash-data';
+import { today } from '@/lib/today';
 
 const FIELD =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500';
@@ -18,7 +20,8 @@ interface PaymentFormProps {
   /** Si se omite, el diálogo está abierto mientras el componente esté montado. */
   open?: boolean;
   liquidacionId: string;
-  remainingBalance: number;
+  /** Saldo pendiente como lo calcula la API (texto con 2 decimales): la pantalla no lo resta. */
+  remainingBalance: string | number;
   /** Moneda de la liquidación: las cuentas que se ofrecen son de esta moneda. */
   currency?: string;
   /** Monto y fecha propuestos (los del cálculo "pagar hoy"). */
@@ -65,11 +68,17 @@ function PaymentFormContent({
   const tCommon = useTranslations('common');
   const tCash = useTranslations('cash');
 
-  const [amount, setAmount] = useState(initialAmount ?? (remainingBalance > 0 ? String(remainingBalance) : ''));
+  // El saldo propuesto se normaliza a 2 decimales exactos (sin coma flotante): es lo que acepta la API.
+  const balance = subtractAmounts(remainingBalance, 0);
+  const [amount, setAmount] = useState(initialAmount ?? (isPositiveAmount(balance) ? balance : ''));
+  // Una clave por cobro: si la respuesta se pierde y se reintenta, la API no registra otro.
+  // Una clave por cobro: si el cobro de esa clave se anuló, la pantalla arma una nueva para registrarlo de nuevo.
+  const [clientRequestId, setClientRequestId] = useState(newRequestId);
+  const sending = useRef(false);
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
   const [notes, setNotes] = useState('');
-  const [paidAt, setPaidAt] = useState(initialPaidAt ?? new Date().toISOString().split('T')[0]);
+  const [paidAt, setPaidAt] = useState(initialPaidAt ?? today());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   // Quién recibió el cobro: vacío es según el contrato (el flujo de pago pactado).
@@ -94,10 +103,12 @@ function PaymentFormContent({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Un segundo Enter antes de que se vuelva a dibujar el botón no manda otro cobro.
+    if (sending.current) return;
     setError('');
 
-    const parsedAmount = parseFloat(amount);
-    if (!amount || isNaN(parsedAmount) || parsedAmount <= 0) {
+    const parsedAmount = parsePositiveAmount(amount);
+    if (parsedAmount === null) {
       setError(t('invalidAmount'));
       return;
     }
@@ -106,6 +117,7 @@ function PaymentFormContent({
       return;
     }
 
+    sending.current = true;
     setSubmitting(true);
     try {
       const res = await apiClient<{ registeredPayment?: RegisteredPayment } | undefined>(`/liquidaciones/${liquidacionId}/payments`, {
@@ -121,6 +133,7 @@ function PaymentFormContent({
           ...(toAgency && accountId ? { accountId } : {}),
           ...(toAgency && inCustody ? { inCustody: true } : {}),
           ...(externalRef.trim() ? { externalRef: externalRef.trim() } : {}),
+          clientRequestId,
         }),
       });
       const issued = res?.registeredPayment?.receipt;
@@ -132,15 +145,19 @@ function PaymentFormContent({
       }
     } catch (err) {
       if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_EXCEEDS_BALANCE') {
-        setError(t('exceedsBalance', { balance: formatNumber(remainingBalance) }));
+        setError(t('exceedsBalance', { balance: formatMoneyFixed(balance, currency) }));
       } else if (err instanceof ApiRequestError && err.errorCode === 'PAYOFF_REQUIRES_FULL_AMOUNT') {
         setError(t('payoffRequiresFullAmount'));
       } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_EXTERNAL_REF_EXISTS') {
         setError(t('externalRefExists'));
+      } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_VOIDED') {
+        setClientRequestId(newRequestId());
+        setError(t('previousVoided'));
       } else {
         setError(err instanceof ApiRequestError ? err.message : t('registerError'));
       }
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   }
@@ -180,7 +197,7 @@ function PaymentFormContent({
       {/* Remaining balance header */}
       <div className="shrink-0 bg-slate-50 px-6 py-4 border-b border-slate-100">
         <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{t('remainingBalance')}</p>
-        <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMoneyFixed(remainingBalance)}</p>
+        <p className="text-2xl font-bold text-slate-900 tabular-nums mt-0.5">{formatMoneyFixed(balance, currency)}</p>
       </div>
       <DialogHeader>
         <h2 className="text-lg font-semibold text-slate-900">{t('title')}</h2>

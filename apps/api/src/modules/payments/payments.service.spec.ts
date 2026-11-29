@@ -18,7 +18,7 @@ describe('PaymentsService.list', () => {
   it('devuelve la cantidad y la suma de todos los cobros, no solo de la página', async () => {
     const { service } = build();
 
-    const result = await service.list(1, 30);
+    const result = await service.list({ page: '1', limit: '30' });
 
     expect(result.total).toBe(37);
     expect(result.totalPages).toBe(2);
@@ -31,7 +31,7 @@ describe('PaymentsService.list', () => {
   it('una página o un tamaño que no son números válidos vuelven al valor por defecto', async () => {
     for (const [page, limit] of [[NaN, NaN], [0, 0], [-3, -1]]) {
       const { service, client } = build();
-      const result = await service.list(page, limit);
+      const result = await service.list({ page: String(page), limit: String(limit) });
 
       expect(client.payment.findMany.mock.calls[0][0]).toMatchObject({ skip: 0, take: 20 });
       expect(result).toMatchObject({ page: 1, limit: 20, totalPages: 2 });
@@ -40,7 +40,7 @@ describe('PaymentsService.list', () => {
 
   it('el tamaño de página tiene tope', async () => {
     const { service, client } = build();
-    await service.list(2, 5000);
+    await service.list({ page: '2', limit: '5000' });
 
     expect(client.payment.findMany.mock.calls[0][0]).toMatchObject({ skip: 200, take: 200 });
   });

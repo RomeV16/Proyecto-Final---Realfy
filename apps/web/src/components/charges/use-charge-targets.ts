@@ -9,21 +9,22 @@ export interface ChargeContractOption {
   label: string;
 }
 
-export interface ChargePropertyOption {
-  id: string;
-  title: string;
-}
-
 interface ContractItem {
   id: string;
   startDate: string;
   property?: { id: string; title: string } | null;
 }
 
-/** Contratos activos y propiedades a los que se puede cargar un gasto. */
+/** Tope de páginas de contratos activos (de a 100): 5000 contratos. */
+const MAX_CONTRACT_PAGES = 50;
+
+/**
+ * Contratos activos para la planilla de cargos, todos (página a página, sin el tope de 100 de
+ * antes): la planilla reconoce el contrato de cada renglón pegado por su nombre, así que necesita
+ * la lista entera. El alta de un cargo suelto y el de un honorario usan el selector con búsqueda.
+ */
 export function useChargeTargets(enabled = true) {
   const [contracts, setContracts] = useState<ChargeContractOption[]>([]);
-  const [properties, setProperties] = useState<ChargePropertyOption[]>([]);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
@@ -31,19 +32,22 @@ export function useChargeTargets(enabled = true) {
     let cancelled = false;
     void (async () => {
       try {
-        const [c, p] = await Promise.all([
-          apiClient<{ items: ContractItem[] }>('/contracts?status=Activo&limit=100'),
-          apiClient<{ items: ChargePropertyOption[] }>('/properties?limit=100'),
-        ]);
-        if (cancelled) return;
+        const all: ContractItem[] = [];
+        for (let page = 1; page <= MAX_CONTRACT_PAGES; page++) {
+          const res = await apiClient<{ items: ContractItem[]; totalPages?: number }>(
+            `/contracts?status=Activo&limit=100&page=${page}`,
+          );
+          if (cancelled) return;
+          all.push(...(res.items ?? []));
+          if (page >= (res.totalPages ?? 1)) break;
+        }
         setContracts(
-          c.items.map((item) => ({
+          all.map((item) => ({
             id: item.id,
             propertyId: item.property?.id ?? '',
             label: `${item.property?.title ?? item.id} · ${item.startDate.slice(0, 7)}`,
           })),
         );
-        setProperties(p.items.map((item) => ({ id: item.id, title: item.title })));
       } catch (err) {
         if (!cancelled) setError(err);
       }
@@ -53,7 +57,7 @@ export function useChargeTargets(enabled = true) {
     };
   }, [enabled]);
 
-  return { contracts, properties, error };
+  return { contracts, error };
 }
 
 export interface ChargeLessorOption {
