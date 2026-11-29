@@ -434,6 +434,14 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-454 | Aplicar un ajuste y corregir un provisorio no releían el estado después del bloqueo | Media | — | CP-2577, CP-2578 | — | Corregido (29 nov) |
 | DEF-455 | Un ajuste provisorio guardado se podía duplicar con una entrada oficial del lote | Baja | — | CP-2576 | — | Corregido (29 nov) |
 | DEF-456 | Detalles de la tercera revisión | Baja | — | CP-2587, CP-2005, CP-2068 | — | Corregido (29 nov) |
+| DEF-475 | El prorrateo del último mes solo funcionaba si ese mes no tenía liquidación | Alta | — | CP-2662, CP-2663 | — | Corregido (29 nov) |
+| DEF-476 | Una entrega cargada por error no se podía corregir | Alta | — | CP-2664 | — | Corregido (29 nov) |
+| DEF-477 | El portal dejaba de mostrar el contrato y sus liquidaciones al cerrarse | Media | — | CP-2661 | — | Corregido (29 nov) |
+| DEF-478 | Deshacer la prórroga de un contrato que ella había reactivado lo dejaba incoherente | Media | — | CP-2665 | — | Corregido (29 nov) |
+| DEF-479 | Los Vencidos importados entraban cerrados y salían de Vencimientos | Media | — | CP-2667, CP-2575 | — | Corregido (29 nov) |
+| DEF-480 | El egreso, el cargo de una reparación y el proceso de seguimientos escribían sin el bloqueo del contrato | Media | — | CP-2668, CP-2669, CP-2670, CP-2671, CP-2672, CP-2676 | — | Corregido (29 nov) |
+| DEF-481 | El panel y la lista de tickets abiertos no coincidían en la documentación ni en el enlace | Baja | — | CP-2675 | — | Corregido (29 nov) |
+| DEF-482 | Detalles de la cuarta revisión | Baja | — | CP-2660, CP-2673, CP-2674, CP-2666 | — | Corregido (29 nov) |
 
 ---
 
@@ -4783,3 +4791,99 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** 409 `CHARGE_RULE_EXISTS`; archivar un borrador no pide resumen; casos y comentarios corregidos.
 - **Prueba de regresión:** CP-2587, CP-2005, CP-2068.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-475 — El prorrateo del último mes solo funcionaba si ese mes no tenía liquidación
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2662, CP-2663.
+- **Severidad:** alta.
+- **Resultado obtenido:** La entrega rechazaba (409) cualquier fecha anterior al fin del último período emitido (el caso habitual: se emite alrededor del 20 del mes anterior), no veía el borrador del propio mes de la entrega y una generación que había leído el contrato antes de la entrega creaba el mes entero.
+- **Causa raíz:** El piso de la fecha era el fin del último período emitido, la consulta de borradores miraba solo los posteriores a la fecha y la generación no comparaba lo leído con lo que había tras el bloqueo.
+- **Corrección:** La fecha real manda: el piso pasa a ser el comienzo del último período emitido; el borrador del mes de la entrega se recalcula en la misma transacción; el mes ya emitido por el mes completo no se toca y se informa (respuesta, pantalla y auditoría); la generación relee el fin real y el estado tras el bloqueo y rearma lo que armó.
+- **Prueba de regresión:** CP-2662, CP-2663.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-476 — Una entrega cargada por error no se podía corregir
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2664.
+- **Severidad:** alta.
+- **Resultado obtenido:** No había forma de revertir la entrega, y el único atajo (una prórroga sobre el vencido) lo reactivaba con el cronograma de ajustes tomando como ancla los períodos que la entrega había salteado.
+- **Causa raíz:** La entrega no guardaba lo que salteaba ni lo que cerraba.
+- **Corrección:** «Deshacer la entrega» (gerencia, con bloqueo, auditada): la entrega guarda en su auditoría los ids del cronograma salteado y de los seguimientos cerrados y el estado anterior; deshacerla restaura todo, vuelve a ocupar la propiedad con control de superposición y rechaza si hay liquidaciones generadas después.
+- **Prueba de regresión:** CP-2664.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-477 — El portal dejaba de mostrar el contrato y sus liquidaciones al cerrarse
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2661.
+- **Severidad:** media.
+- **Resultado obtenido:** El último mes prorrateado se genera después de la entrega y el inquilino no lo veía ni lo podía pagar desde el portal (tampoco lo impago anterior).
+- **Causa raíz:** La visibilidad dependía solo de que el contrato estuviera activo.
+- **Corrección:** El portal muestra los contratos no borrador que siguen activos o tienen liquidaciones sin pagar o emitidas en los últimos 60 días.
+- **Prueba de regresión:** CP-2661.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-478 — Deshacer la prórroga de un contrato que ella había reactivado lo dejaba incoherente
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2665.
+- **Severidad:** media.
+- **Resultado obtenido:** Quedaba activo con el fin en el pasado, la propiedad ocupada, sin fecha de cierre y con el seguimiento cerrado como prorrogado: salía del radar de Vencimientos.
+- **Causa raíz:** Deshacer solo devolvía el fin real y no la reactivación ni lo que la prórroga había cerrado.
+- **Corrección:** La prórroga guarda en su auditoría si reactivó, el estado anterior y los seguimientos que cerró; deshacerla devuelve a Vencido con su fecha de cierre, libera la propiedad y reabre el seguimiento.
+- **Prueba de regresión:** CP-2665.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-479 — Los Vencidos importados entraban cerrados y salían de Vencimientos
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2667, CP-2575.
+- **Severidad:** media.
+- **Resultado obtenido:** Un contrato Vencido heredado entraba inactivo y con fecha de cierre: no aparecía en Vencimientos ni en «Vencidos sin decisión», contra lo que dice el manual.
+- **Causa raíz:** El importador trataba el Vencido como un estado cerrado más.
+- **Corrección:** Un Vencido heredado entra sin decisión (activo, sin fecha de cierre) y también se entrega; Rescindido, Renovado y Archivado entran cerrados del todo.
+- **Prueba de regresión:** CP-2667, CP-2575.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-480 — El egreso, el cargo de una reparación y el proceso de seguimientos escribían sin el bloqueo del contrato
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2668, CP-2669, CP-2670, CP-2671, CP-2672, CP-2676.
+- **Severidad:** media.
+- **Resultado obtenido:** El egreso marcaba el depósito y los cargos sin bloquear; la imputación de una reparación creaba el cargo en su propia transacción (una contención salía como 500) y el proceso de seguimientos podía abrir uno para un contrato que una entrega acababa de cerrar. Además cualquier P2028 se informaba como contrato ocupado.
+- **Causa raíz:** Faltaba el bloqueo como primer paso y el envoltorio común, y el proceso de seguimientos no comprobaba que el contrato siguiera activo.
+- **Corrección:** El egreso y la imputación toman el bloqueo primero y con el envoltorio común (409 `CONTRACT_BUSY`); el proceso relee tras el bloqueo y exige contrato activo y sin fecha de cierre; solo la contención real es `CONTRACT_BUSY`, los demás P2028 responden 503 `TRANSACTION_UNAVAILABLE`.
+- **Prueba de regresión:** CP-2668, CP-2669, CP-2670, CP-2671, CP-2672, CP-2676.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-481 — El panel y la lista de tickets abiertos no coincidían en la documentación ni en el enlace
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2675.
+- **Severidad:** baja.
+- **Resultado obtenido:** El panel excluye los tickets de propiedades eliminadas (regla de main) pero la documentación y la lista decían que eran los mismos de `/tickets?open=true`.
+- **Causa raíz:** La lista de abiertos no aplicaba el filtro de propiedades eliminadas.
+- **Corrección:** `/tickets?open=true` excluye los tickets de propiedades eliminadas y el panel enlaza a esa lista, así que los números coinciden; documentación y caso alineados.
+- **Prueba de regresión:** CP-2675.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-482 — Detalles de la cuarta revisión
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** cuarta revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2660, CP-2673, CP-2674, CP-2666.
+- **Severidad:** baja.
+- **Resultado obtenido:** Los códigos de error nuevos se mostraban en inglés, «Deshacer prórroga» mostraba un error genérico, un envío programado para un locador eliminado se podía crear y fallaba siempre, y la entrega no recordaba el depósito por devolver.
+- **Causa raíz:** Faltaban las traducciones, el motivo real, la validación al crear y el aviso del depósito.
+- **Corrección:** Todos los códigos del módulo están en `errors.codes` (es y en) con una prueba que lo exige; el motivo real se muestra al deshacer; el envío para un locador eliminado se rechaza al crearlo o se desactiva con el motivo; la entrega informa el depósito por devolver con enlace al depósito.
+- **Prueba de regresión:** CP-2660, CP-2673, CP-2674, CP-2666.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.

@@ -24,8 +24,8 @@ function sources(dir: string): string[] {
 
 describe('errors.codes cubre los códigos que emite el servidor (CP-2660)', () => {
   const emitted = new Map<string, string>();
-  for (const module of MODULES) {
-    for (const file of sources(path.join(API_MODULES, module))) {
+  for (const area of MODULES) {
+    for (const file of sources(path.join(API_MODULES, area))) {
       for (const match of readFileSync(file, 'utf8').matchAll(EMIT)) emitted.set(match[1], path.basename(file));
     }
   }

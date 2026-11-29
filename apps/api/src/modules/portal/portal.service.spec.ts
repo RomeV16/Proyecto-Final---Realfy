@@ -113,7 +113,7 @@ describe('PortalService', () => {
       expect(prisma.client.contractPerson.findMany.mock.calls[0][0].where).toEqual({
         personId: 'person-1',
         role: 'Inquilino',
-        contract: portalVisibleContract(),
+        contract: expect.objectContaining({ status: { not: 'Borrador' }, OR: expect.any(Array) }),
       });
       expect(args.where.OR).toEqual([
         { status: { in: ['Enviada', 'Vencida', 'Pagada'] } },
@@ -132,7 +132,8 @@ describe('PortalService', () => {
       expect(where.status).toEqual({ in: ['Enviada', 'Vencida', 'Pagada'] });
       expect(where.OR).toBeUndefined();
       expect(where.contract).toEqual({
-        ...portalVisibleContract(),
+        status: { not: 'Borrador' },
+        OR: expect.any(Array),
         persons: { some: { personId: 'person-1', role: 'Inquilino' } },
       });
       expect(liquidacionesService.generatePdf).not.toHaveBeenCalled();

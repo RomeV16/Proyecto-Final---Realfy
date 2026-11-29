@@ -163,7 +163,7 @@ describe('PropertyOwnerships', () => {
     await user.type(within(dialog).getByPlaceholderText('Buscar persona…'), 'Bet');
     await user.click(await within(dialog).findByRole('button', { name: /Beto Cotitular/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(await within(dialog).findByText('No existe la persona')).toBeInTheDocument();
+    expect(await within(dialog).findByText('No se encontró la persona.')).toBeInTheDocument();
   });
 
   it('quita un titular con confirmación', async () => {
