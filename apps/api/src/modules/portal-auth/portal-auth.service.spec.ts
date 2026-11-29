@@ -105,6 +105,13 @@ describe('PortalAuthService', () => {
     });
   });
 
+  describe('persona eliminada (CP-1737)', () => {
+    it('el ingreso solo busca credenciales de personas no eliminadas', async () => {
+      await service.login('a@b.com', 'x').catch(() => undefined);
+      expect(prisma.baseClient.inquilinoCredential.findMany.mock.calls[0][0].where.person.deletedAt).toBeNull();
+    });
+  });
+
   describe('correo del ingreso (CP-1665)', () => {
     it('compara sin distinguir mayúsculas ni espacios de los extremos', async () => {
       await service.login('  ANA@Test.COM ', 'x').catch(() => undefined);
@@ -181,7 +188,7 @@ describe('PortalAuthService', () => {
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
       expect(prisma.baseClient.$transaction).not.toHaveBeenCalled();
 
-      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ person: { id: 'person-1', isActive: false } }));
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ person: { id: 'person-1', isActive: false, deletedAt: new Date('2026-11-01') } }));
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
     });
 

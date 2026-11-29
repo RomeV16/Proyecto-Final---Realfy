@@ -49,7 +49,8 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
         personId: payload.sub,
         tenantId: payload.tenantId,
         isActive: true,
-        person: { isActive: true },
+        // `person` es una relación a-uno, que la eliminación lógica no filtra.
+        person: { deletedAt: null },
       },
       select: { id: true },
     });

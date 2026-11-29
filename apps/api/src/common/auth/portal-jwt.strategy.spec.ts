@@ -16,7 +16,7 @@ describe('PortalJwtStrategy.validate (CP-1664)', () => {
     const { strategy, findFirst, tenantContext } = build({ id: 'cred-1' });
     await expect(strategy.validate(payload)).resolves.toEqual({ personId: 'person-1', tenantId: 'tenant-1', type: 'portal' });
     expect(findFirst).toHaveBeenCalledWith({
-      where: { personId: 'person-1', tenantId: 'tenant-1', isActive: true, person: { isActive: true } },
+      where: { personId: 'person-1', tenantId: 'tenant-1', isActive: true, person: { deletedAt: null } },
       select: { id: true },
     });
     expect(tenantContext.setPersonId).toHaveBeenCalledWith('person-1');

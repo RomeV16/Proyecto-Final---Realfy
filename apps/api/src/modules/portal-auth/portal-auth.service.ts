@@ -53,13 +53,14 @@ export class PortalAuthService {
     this.tenantContext.setBypassTenantFilter(true);
 
     try {
-      // Find person by email with active portal credential
+      // Find person by email with active portal credential. La persona es una relación
+      // a-uno, que la eliminación lógica no filtra: se exige a mano que no esté eliminada.
       const matches = await this.prisma.baseClient.inquilinoCredential.findMany({
         where: {
           isActive: true,
           person: {
             email: sameEmail(email),
-            isActive: true,
+            deletedAt: null,
           },
         },
         include: {
@@ -173,8 +174,9 @@ export class PortalAuthService {
   }
 
   /** Una persona eliminada o una credencial dada de baja no renueva la sesión. */
-  private async assertAccessActive(stored: { personId: string; tenantId: string; person: { isActive: boolean } }) {
-    const credential = stored.person.isActive
+  private async assertAccessActive(stored: { personId: string; tenantId: string; person: { deletedAt: Date | null } }) {
+    // `person` es una relación a-uno: llega aunque la persona esté eliminada.
+    const credential = !stored.person.deletedAt
       ? await this.prisma.baseClient.inquilinoCredential.findFirst({
           where: { personId: stored.personId, tenantId: stored.tenantId, isActive: true },
           select: { id: true },
@@ -198,7 +200,7 @@ export class PortalAuthService {
     personId: string;
     tenantId: string;
     createdAt: Date;
-    person: { isActive: boolean };
+    person: { deletedAt: Date | null };
   }): Promise<PortalAuthTokens> {
     const successor = await this.prisma.baseClient.portalRefreshToken.findFirst({
       where: { personId: stored.personId, isRevoked: false, createdAt: { gt: stored.createdAt } },
@@ -261,6 +263,14 @@ export class PortalAuthService {
         throw new BadRequestException({
           error: 'INVITATION_EXPIRED',
           message: 'This invitation has expired',
+        });
+      }
+
+      // La invitación de una persona eliminada después de invitarla ya no vale.
+      if (invitation.person.deletedAt) {
+        throw new BadRequestException({
+          error: 'INVITATION_INVALID',
+          message: 'Invalid invitation token',
         });
       }
 

@@ -7,7 +7,9 @@ import {
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
+import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { MERGE_FILL_FIELDS, MERGE_RULES, type MergeRule } from './person-merge.config';
@@ -26,17 +28,17 @@ interface DiscardedRows {
   rows: unknown[];
 }
 
-const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
+const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'deletedAt', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
 
 const pick = (row: Record<string, unknown>) =>
   Object.fromEntries(SNAPSHOT_FIELDS.filter((k) => k in row).map((k) => [k, row[k]]));
 
 /**
  * Une personas repetidas: todo lo que apunta a las personas unidas pasa a la
- * conservada y las unidas quedan dadas de baja (`isActive = false`, sin CUIT,
- * con una nota que dice con quién se unieron). No se borra ninguna fila de
- * persona: la baja lógica es la que ya usa el resto de la aplicación y deja la
- * referencia (`externalRef`) de la carga original.
+ * conservada y las unidas quedan eliminadas en forma lógica (ADR-0020: `deletedAt`,
+ * `mergedIntoId` con la conservada, `isActive = false` por la escritura doble, sin
+ * CUIT y con una nota que dice con quién se unieron). No se borra ninguna fila de
+ * persona y queda la referencia (`externalRef`) de la carga original.
  *
  * Todo ocurre en una sola transacción. Si dos personas tienen una fila que no
  * se puede combinar (por ejemplo, las dos con perfil de proveedor), la unión
@@ -49,6 +51,7 @@ export class PersonMergeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenantContext: TenantContextService,
   ) {}
 
   /** Qué se movería y qué se descartaría, sin cambiar nada. */
@@ -79,12 +82,20 @@ export class PersonMergeService {
         if (donor) fill[field] = donor[field];
       }
 
-      // El CUIT es único por inmobiliaria: se libera en la unida antes de pasarlo.
+      // El CUIT es único por inmobiliaria, también entre lo eliminado: se libera en la unida
+      // antes de pasarlo (el original queda en el `before` de la auditoría).
       const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${new Date().toISOString().slice(0, 10)}`;
+      const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
         await tx.person.update({
           where: { id: m.id },
-          data: { isActive: false, cuit: null, notes: [m.notes, note].filter(Boolean).join('\n') },
+          data: {
+            ...removal,
+            mergedIntoId: keepId,
+            isActive: false,
+            cuit: null,
+            notes: [m.notes, note].filter(Boolean).join('\n'),
+          },
         });
       }
       const after = Object.keys(fill).length
@@ -111,7 +122,7 @@ export class PersonMergeService {
           entity: 'Person',
           entityId: m.id,
           before: pick(m),
-          after: { isActive: false, cuit: null, mergedInto: keepId },
+          after: { isActive: false, cuit: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
           metadata: { operation: 'persons.merge' },
         });
       }
@@ -123,12 +134,13 @@ export class PersonMergeService {
   }
 
   private async loadPeople(client: any, keepId: string, mergeIds: string[]) {
-    const people = await client.person.findMany({ where: { id: { in: [keepId, ...mergeIds] } } });
+    // También entre lo eliminado: una persona eliminada da el error claro y no un 404.
+    const people = await client.person.findMany({ where: { id: { in: [keepId, ...mergeIds] }, ...includeDeleted() } });
     const byId = new Map<string, any>(people.map((p: any) => [p.id, p]));
     if (people.length !== mergeIds.length + 1) {
       throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
     }
-    const inactive = people.filter((p: any) => !p.isActive);
+    const inactive = people.filter((p: any) => p.deletedAt != null);
     if (inactive.length) {
       throw new ConflictException({
         error: 'MERGE_CONFLICT',

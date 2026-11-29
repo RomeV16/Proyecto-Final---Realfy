@@ -5,6 +5,8 @@ describe('ProvidersService.softDelete', () => {
   function build(contracts: any[] = []) {
     const tx = {
       person: { update: jest.fn().mockResolvedValue({}) },
+      lead: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       providerProfile: { update: jest.fn().mockResolvedValue({}) },
     };
     const client = {
@@ -13,15 +15,19 @@ describe('ProvidersService.softDelete', () => {
       salesOperation: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
-    const service = new ProvidersService({ client } as any, {} as any, {} as any);
+    const service = new ProvidersService({ client } as any, { getUserId: () => 'u-1' } as any, {} as any);
     return { service, client, tx };
   }
 
-  it('CP-1487 — da de baja a un proveedor sin contratos abiertos (persona y perfil)', async () => {
+  it('CP-1735 — eliminar un proveedor es eliminar a su persona; el perfil conserva su pausa', async () => {
     const { service, tx } = build();
     await expect(service.softDelete('pv-1')).resolves.toEqual({ deleted: true });
-    expect(tx.person.update).toHaveBeenCalledWith({ where: { id: 'pv-1' }, data: { isActive: false } });
-    expect(tx.providerProfile.update).toHaveBeenCalledWith({ where: { id: 'prof-1' }, data: { isActive: false } });
+    const { where, data } = tx.person.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'pv-1' });
+    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data.deletedAt).toBeInstanceOf(Date);
+    expect(tx.lead.updateMany.mock.calls[0][0].data).toMatchObject({ deletedVia: 'pv-1', isActive: false });
+    expect(tx.providerProfile.update).not.toHaveBeenCalled();
   });
 
   it('CP-1487 — un proveedor parte de un contrato abierto no se elimina', async () => {

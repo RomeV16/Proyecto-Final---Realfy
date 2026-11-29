@@ -55,7 +55,6 @@ class DataQualityData {
   persons(): Promise<PersonRow[]> {
     return this.once('persons', async () => {
       const rows = await this.prisma.client.person.findMany({
-        where: { isActive: true },
         select: {
           id: true,
           firstName: true,
@@ -82,7 +81,7 @@ class DataQualityData {
 
   properties(): Promise<PropertyRow[]> {
     return this.once('properties', () =>
-      this.prisma.client.property.findMany({ where: { isActive: true }, select: { id: true, title: true } }),
+      this.prisma.client.property.findMany({ select: { id: true, title: true } }),
     );
   }
 

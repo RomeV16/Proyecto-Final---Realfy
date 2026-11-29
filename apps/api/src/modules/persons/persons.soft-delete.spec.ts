@@ -3,17 +3,20 @@ import { PersonsService } from './persons.service';
 
 describe('PersonsService.softDelete', () => {
   function build(contracts: any[], person: any = { id: 'p-1' }, sales = 0) {
-    const client = {
+    const client: any = {
       person: {
         findFirst: jest.fn().mockResolvedValue(person),
         update: jest.fn().mockResolvedValue({ id: 'p-1', isActive: false }),
       },
+      lead: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       contract: { findMany: jest.fn().mockResolvedValue(contracts) },
       salesOperation: { count: jest.fn().mockResolvedValue(sales) },
     };
+    client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
     const service = new PersonsService(
       { client } as any,
-      {} as any,
+      { getUserId: () => 'u-1' } as any,
       {} as any,
       {} as any,
       {} as any,
@@ -29,10 +32,20 @@ describe('PersonsService.softDelete', () => {
     property: { title },
   });
 
-  it('da de baja a una persona sin contratos abiertos', async () => {
+  it('CP-1732 — elimina a una persona sin contratos abiertos: deletedAt, autor e isActive, y arrastra sus interesados', async () => {
     const { service, client } = build([]);
     await expect(service.softDelete('p-1')).resolves.toMatchObject({ isActive: false });
-    expect(client.person.update).toHaveBeenCalledWith({ where: { id: 'p-1' }, data: { isActive: false } });
+    const { where, data } = client.person.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'p-1' });
+    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data.deletedAt).toBeInstanceOf(Date);
+    const leads = client.lead.updateMany.mock.calls[0][0];
+    expect(leads.where).toEqual({ personId: 'p-1' });
+    expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1', isActive: false });
+    expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'p-1', isRevoked: false },
+      data: { isRevoked: true },
+    });
   });
 
   it('busca contratos Activo o en Borrador donde la persona es parte o locadora vigente', async () => {

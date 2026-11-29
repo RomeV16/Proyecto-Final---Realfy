@@ -8,9 +8,10 @@ const B = '33333333-3333-4333-8333-333333333333';
 
 type Row = Record<string, any>;
 
+// El centinela de includeDeleted() no filtra: la extensión lo quita antes del motor.
 const matches = (row: Row, where: Row = {}): boolean =>
   Object.entries(where).every(([k, v]) =>
-    v && typeof v === 'object' && 'in' in v ? (v.in as unknown[]).includes(row[k]) : row[k] === v,
+    typeof v === 'symbol' ? true : v && typeof v === 'object' && 'in' in v ? (v.in as unknown[]).includes(row[k]) : row[k] === v,
   );
 
 /** Base en memoria con las operaciones que usa la unión. */
@@ -57,6 +58,7 @@ const person = (id: string, extra: Row = {}): Row => ({
   firstName: 'Ana',
   lastName: 'Sintética',
   isActive: true,
+  deletedAt: null,
   cuit: null,
   email: null,
   phone: null,
@@ -67,7 +69,7 @@ const person = (id: string, extra: Row = {}): Row => ({
 function setup(seed: Record<string, Row[]>) {
   const db = fakeDb({ person: [person(KEEP), person(A), person(B)], ...seed });
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
-  const service = new PersonMergeService({ client: db } as any, audit as any);
+  const service = new PersonMergeService({ client: db } as any, audit as any, { getUserId: () => 'u-1' } as any);
   return { db, audit, service };
 }
 
@@ -78,11 +80,11 @@ describe('PersonMergeService', () => {
     await expect(service.preview({ keepId: 'x', mergeIds: [] })).rejects.toBeInstanceOf(BadRequestException);
   });
 
-  it('404 si falta alguna persona y 409 si alguna está dada de baja', async () => {
+  it('CP-1736 — 404 si falta alguna persona y 409 si alguna está eliminada', async () => {
     const missing = setup({ person: [person(KEEP)] });
     await expect(missing.service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toBeInstanceOf(NotFoundException);
 
-    const inactive = setup({ person: [person(KEEP), person(A, { isActive: false })] });
+    const inactive = setup({ person: [person(KEEP), person(A, { isActive: false, deletedAt: new Date('2026-11-01') })] });
     await expect(inactive.service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toBeInstanceOf(ConflictException);
   });
 
@@ -138,6 +140,8 @@ describe('PersonMergeService', () => {
     expect(keep).toMatchObject({ email: 'a@ejemplo.com', cuit: '20123456786', isActive: true });
     const merged = t.person.find((r: Row) => r.id === A);
     expect(merged.isActive).toBe(false);
+    expect(merged).toMatchObject({ mergedIntoId: KEEP, deletedById: 'u-1' });
+    expect(merged.deletedAt).toBeInstanceOf(Date);
     expect(merged.cuit).toBeNull();
     expect(merged.notes).toContain('nota previa');
     expect(merged.notes).toContain(`Unida con Sintética, Ana (${KEEP})`);
@@ -163,7 +167,10 @@ describe('PersonMergeService', () => {
       after: expect.objectContaining({ email: 'a@ejemplo.com' }),
       metadata: expect.objectContaining({ operation: 'persons.merge', mergedIds: [A, B] }),
     });
-    expect(audit.record.mock.calls[1][1]).toMatchObject({ entityId: A, after: { isActive: false, cuit: null, mergedInto: KEEP } });
+    expect(audit.record.mock.calls[1][1]).toMatchObject({
+      entityId: A,
+      after: { isActive: false, cuit: null, mergedInto: KEEP, mergedIntoId: KEEP, deletedAt: merged.deletedAt },
+    });
   });
 
   it('la vista previa cuenta sin cambiar nada', async () => {
