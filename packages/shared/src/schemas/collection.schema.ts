@@ -119,6 +119,8 @@ export interface CollectionCasePage {
   page: number;
   limit: number;
   totalPages: number;
+  /** Lo adeudado hoy de todos los casos del filtro (no solo la página), por moneda; texto con 2 decimales. */
+  totals: { currency: string; payoffToday: string }[];
 }
 
 export interface CollectionCaseDetail extends CollectionCaseItem {

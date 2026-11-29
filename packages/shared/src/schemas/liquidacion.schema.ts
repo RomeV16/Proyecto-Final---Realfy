@@ -70,13 +70,40 @@ export const CreatePaymentSchema = z
     receivedByUserId: z.string().uuid().optional(),
     /** Referencia del sistema anterior o del banco; única por inmobiliaria. */
     externalRef: z.string().trim().min(1).max(100).optional(),
+    /**
+     * Clave de idempotencia que arma el formulario una vez por cobro: un reintento con la
+     * misma clave (por ejemplo, tras una respuesta perdida) devuelve el cobro ya registrado.
+     */
+    clientRequestId: z.string().uuid().optional(),
   })
   .refine((v) => v.receivedBy !== PaymentReceiver.Locador || (!v.accountId && !v.inCustody), {
     message: 'A payment received by the lessor has no agency account nor custody',
     path: ['receivedBy'],
   });
 
+// ─── Anulación de un cobro ──────────────────────────────
+
+/** Anular un cobro: queda visible y deja de contar; el motivo es obligatorio. */
+export const VoidPaymentSchema = z
+  .object({
+    reason: z.string().trim().min(3).max(500),
+  })
+  .strict();
+
 // ─── Filter Schema ──────────────────────────────────────
+
+/**
+ * `GET /payments`: el extracto de un mes (`YYYY-MM`, por fecha de cobro). La página y el tamaño
+ * se leen aparte: un valor que no es número vuelve al valor por defecto en lugar de fallar.
+ */
+export const PaymentFilterSchema = z
+  .object({
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM')
+      .optional(),
+  })
+  .passthrough();
 
 export const LiquidacionFilterSchema = z.object({
   status: z.nativeEnum(LiquidacionStatus).optional(),
