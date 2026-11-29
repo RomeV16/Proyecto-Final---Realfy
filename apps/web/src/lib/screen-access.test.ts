@@ -6,7 +6,7 @@ import { UserRole } from '@realfy/shared';
 
 vi.mock('@/lib/auth-context', () => ({ useOptionalAuth: () => ({ user: null }), useAuth: () => ({ user: null }) }));
 
-import { ACTION_ROLES, can, type Action } from './permissions';
+import { ACTION_ROLES } from './permissions';
 import { navItems } from '@/components/layout/nav-items';
 import { ROUTE_ACTIONS, canOpenRoute, requiredAction } from './route-access';
 
@@ -24,9 +24,13 @@ function apiRoles(key: string): string[] {
   return GOLDEN[full] ?? ROLES;
 }
 
+/** Roles a los que la web les abre la pantalla (menú y guardia de ruta). */
+const webRoles = (href: string) => ROLES.filter((role) => canOpenRoute(role, href));
+
 /**
  * Pantalla de la web -> ruta de la API que carga sus datos principales (la primera que pide al abrirla).
- * El menú y la guardia de ruta solo pueden mostrarla a roles que la API deja leer.
+ * El menú y la guardia de ruta solo pueden mostrarla a roles que la API deja leer, y no deben ocultarla a quien la
+ * API sí deja leer, salvo las excepciones de abajo.
  */
 const SCREEN_API: Record<string, string> = {
   '/pagos': 'payments/payments.controller.ts#PaymentsController.list',
@@ -42,8 +46,13 @@ const SCREEN_API: Record<string, string> = {
   '/reports': 'reports/reports.controller.ts#ReportsController.getReport',
   '/calidad-de-datos': 'data-quality/data-quality.controller.ts#DataQualityController.summary',
   '/ajustes': 'index-data/adjustments.controller.ts#AdjustmentsController.previewBatch',
+  '/boletas': 'services/service-bills.controller.ts#ServiceBillsController.findAll',
   '/boletas/recibidas': 'bills-intake/bills-intake.controller.ts#BillsIntakeController.list',
+  '/cargos': 'charges/charges.controller.ts#ChargesController.findAll',
+  '/pipeline': 'pipelines/pipelines.controller.ts#PipelinesController.findAll',
+  '/invoices': 'invoices/invoices.controller.ts#InvoicesController.findAll',
   '/configuracion/usuarios': 'users/users.controller.ts#UsersController.findAll',
+  '/configuracion/permisos': 'tenants/tenants.controller.ts#TenantsController.getReadPolicy',
   '/configuracion/auditoria': 'audit-logs/audit-logs.controller.ts#AuditLogsController.findAll',
   '/configuracion/plantillas-de-correo': 'email-templates/email-templates.controller.ts#EmailTemplatesController.findAll',
   '/configuracion/plantillas': 'contract-templates/contract-templates.controller.ts#ContractTemplatesController.findAll',
@@ -51,46 +60,78 @@ const SCREEN_API: Record<string, string> = {
   '/import': 'import-export/import-export.controller.ts#ImportExportController.upload',
 };
 
+/**
+ * Pantallas que la web le muestra a un rol al que la API le responde 403 en su dato principal. Hoy hay una sola y
+ * es de otra rama: la prueba falla si deja de ser cierta, para que la excepción no quede olvidada.
+ */
+const WEB_SHOWS_MORE: Record<string, { roles: string[]; reason: string }> = {
+  '/invoices': {
+    roles: ['Marketing'],
+    reason: 'el menú de Facturas solo mira la política de lectura; la rama de facturación le pone la acción invoices.view',
+  },
+};
+
+/**
+ * Pantallas que la web le oculta a un rol al que la API sí le deja leer el dato principal, porque la pantalla es
+ * una herramienta de carga o administración y no una consulta.
+ */
+const WEB_HIDES_MORE: Record<string, { roles: string[]; reason: string }> = {
+  '/boletas': {
+    roles: ['Ventas', 'Soporte', 'Marketing', 'Lectura'],
+    reason: 'es la planilla mensual de carga de boletas (serviceBills.manage); la API deja leer el listado a cualquiera',
+  },
+  '/cargos': {
+    roles: ['Ventas', 'Soporte', 'Marketing', 'Lectura'],
+    reason: 'es el centro de carga de gastos (charges.manage); la API deja leer los cargos a cualquiera',
+  },
+  '/pipeline': {
+    roles: ['Liquidaciones', 'Soporte', 'Marketing', 'Lectura'],
+    reason: 'es el tablero para mover interesados (pipeline.access); los embudos en sí los lee cualquiera',
+  },
+  '/configuracion/plantillas-de-correo': {
+    roles: ['Ventas'],
+    reason: 'es la administración de plantillas (alta, edición, baja); Ventas solo lee las activas para enviar desde la ficha',
+  },
+};
+
 describe('pantallas por rol frente a los @Roles de la API', () => {
-  it.each(Object.entries(SCREEN_API))('CP-2195 — %s solo se muestra a roles que la API deja entrar', (href, key) => {
-    const action = requiredAction(href);
-    expect(action, `la ruta ${href} no tiene acción`).not.toBeNull();
+  it.each(Object.entries(SCREEN_API))('CP-2195 — %s: la web no muestra más que la API', (href, key) => {
     const allowed = apiRoles(key);
-    for (const role of ROLES) {
-      if (can(role, action as Action)) {
-        expect(allowed, `${role} ve ${href} pero la API le responde 403`).toContain(role);
-      }
+    const extra = webRoles(href).filter((role) => !allowed.includes(role));
+    expect([...extra].sort(), `${href}: la web la muestra pero la API responde 403`).toEqual(
+      [...(WEB_SHOWS_MORE[href]?.roles ?? [])].sort(),
+    );
+  });
+
+  it.each(Object.entries(SCREEN_API))('CP-2218 — %s: la web no oculta lo que la API deja leer', (href, key) => {
+    const shown = webRoles(href);
+    const hidden = apiRoles(key).filter((role) => !shown.includes(role));
+    expect([...hidden].sort(), `${href}: la API deja leer a roles a los que la web les oculta la pantalla`).toEqual(
+      [...(WEB_HIDES_MORE[href]?.roles ?? [])].sort(),
+    );
+  });
+
+  it('cada excepción tiene su justificación y su pantalla está en la tabla', () => {
+    for (const [href, e] of [...Object.entries(WEB_SHOWS_MORE), ...Object.entries(WEB_HIDES_MORE)]) {
+      expect(SCREEN_API, `la excepción de ${href} no corresponde a una pantalla de la tabla`).toHaveProperty([href]);
+      expect(e.reason.length).toBeGreaterThan(20);
     }
   });
 
-  it('Pagos solo lo ven los roles que pueden leer cobros', () => {
+  it('CP-2195 — Pagos solo lo ven los roles que pueden leer cobros', () => {
     const expected = ROLES.filter((r) => apiRoles(SCREEN_API['/pagos']).includes(r));
-    expect(ROLES.filter((r) => canOpenRoute(r, '/pagos'))).toEqual(expected);
+    expect(webRoles('/pagos')).toEqual(expected);
     expect(canOpenRoute('Ventas', '/pagos')).toBe(false);
     expect(canOpenRoute('Soporte', '/pagos')).toBe(false);
     expect(canOpenRoute('Marketing', '/pagos')).toBe(false);
   });
 
   it('el asistente de importación solo se abre para quien la API deja cargar archivos', () => {
-    for (const role of ROLES) {
-      expect(canOpenRoute(role, '/import')).toBe(apiRoles(SCREEN_API['/import']).includes(role));
-    }
+    expect(webRoles('/import')).toEqual(ROLES.filter((r) => apiRoles(SCREEN_API['/import']).includes(r)));
   });
 
-  it('cada ítem del menú con acción tiene su pantalla comprobada o es una pantalla de datos propios', () => {
-    // Ítems con acción que no cargan una lista propia de la API (se apoyan en varias rutas o en la política de lectura).
-    const exempt = new Set([
-      '/pipeline', '/boletas', '/cargos', '/configuracion/permisos', '/vencimientos',
-    ]);
-    for (const item of navItems.filter((i) => i.action)) {
-      expect(
-        item.href in SCREEN_API || exempt.has(item.href),
-        `el ítem ${item.key} (${item.href}) no está en la tabla de pantallas`,
-      ).toBe(true);
-    }
-  });
-
-  it('un ítem sin acción solo existe si la API deja entrar a todos los roles del personal', () => {
+  it('un ítem del menú con acción o sin ella tiene su pantalla en la tabla o es de datos abiertos a todos', () => {
+    // Pantallas de datos abiertos a todos los roles del personal: la web las muestra a todos y la API las deja leer.
     const open: Record<string, string> = {
       '/contracts': 'contracts/contracts.controller.ts#ContractsController.findAll',
       '/leads': 'leads/leads.controller.ts#LeadsController.findAll',
@@ -104,9 +145,14 @@ describe('pantallas por rol frente a los @Roles de la API', () => {
       '/vencimientos': 'follow-ups/follow-ups.controller.ts#FollowUpsController.list',
       '/renditions': 'renditions/renditions.controller.ts#RenditionsController.findAll',
     };
-    for (const item of navItems.filter((i) => !i.action && i.href !== '/dashboard' && i.href !== '/invoices')) {
-      expect(item.href in open, `el ítem ${item.key} (${item.href}) no tiene su ruta de la API en la tabla`).toBe(true);
-      expect(apiRoles(open[item.href]).sort()).toEqual([...ROLES].sort());
+    for (const item of navItems) {
+      if (item.href === '/dashboard') continue;
+      const known = item.href in SCREEN_API || item.href in open;
+      expect(known, `el ítem ${item.key} (${item.href}) no está en las tablas de pantallas`).toBe(true);
+      if (item.href in open) {
+        expect(apiRoles(open[item.href]).sort()).toEqual([...ROLES].sort());
+        expect(webRoles(item.href)).toEqual(ROLES);
+      }
     }
   });
 
@@ -115,6 +161,7 @@ describe('pantallas por rol frente a los @Roles de la API', () => {
     expect(requiredAction('/boletas/recibidas')).toBe('billDocuments.view');
     expect(requiredAction('/boletas')).toBe('serviceBills.manage');
     expect(requiredAction('/boletas/2026-11')).toBe('serviceBills.manage');
+    expect(requiredAction('/configuracion/fiscal')).toBe('fiscal.configure');
     expect(requiredAction('/properties')).toBeNull();
     expect(canOpenRoute(undefined, '/pagos')).toBe(true);
   });

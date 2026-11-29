@@ -15,6 +15,7 @@ const EXTRA_ROUTES: readonly { href: string; action: Action }[] = [
   { href: '/configuracion/bandeja', action: 'inbox.configure' },
   { href: '/configuracion/tickets', action: 'tickets.categories' },
   { href: '/configuracion/importaciones', action: 'imports.manage' },
+  { href: '/configuracion/fiscal', action: 'fiscal.configure' },
 ];
 
 /** Cada ruta protegida con la acción que la habilita: el menú más las subpáginas de Configuración. */

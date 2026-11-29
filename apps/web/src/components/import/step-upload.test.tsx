@@ -4,6 +4,8 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
+import { ApiRequestError } from '@/lib/api-client';
+
 const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -34,6 +36,31 @@ describe('StepUpload', () => {
     expect(path).toBe('/import/upload');
     expect(init.method).toBe('POST');
     expect(init.body).toBeInstanceOf(FormData);
+  });
+
+  it('CP-2219 — un código de error de la subida se muestra traducido, no en inglés crudo', async () => {
+    apiClient.mockRejectedValueOnce(new ApiRequestError(400, 'EMPTY_CSV', 'The uploaded CSV file is empty or has no headers'));
+    renderEs(<StepUpload initialEntityType="person" onComplete={vi.fn()} />);
+    pick(csv());
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Subir y continuar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('El archivo CSV está vacío o no tiene encabezados.');
+    expect(screen.queryByText(/The uploaded CSV file/)).not.toBeInTheDocument();
+  });
+
+  it('un rechazo de la API sin traducción propia muestra el mensaje de la API', async () => {
+    apiClient.mockRejectedValueOnce(new ApiRequestError(403, 'IMPORT_BLOCKED', 'No podés cargar archivos'));
+    renderEs(<StepUpload initialEntityType="person" onComplete={vi.fn()} />);
+    pick(csv());
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Subir y continuar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No podés cargar archivos');
+  });
+
+  it('un fallo de red usa el mensaje genérico de la subida', async () => {
+    apiClient.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    renderEs(<StepUpload initialEntityType="person" onComplete={vi.fn()} />);
+    pick(csv());
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Subir y continuar' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Error al subir el archivo. Intentá nuevamente.');
   });
 
   it('un archivo que no es CSV se rechaza antes de subirlo, con su propio mensaje', async () => {
