@@ -1,6 +1,6 @@
 import { ImportEntity, ImportPropertySchema } from '@realfy/shared';
 import type { ImportPropertyRow } from '@realfy/shared';
-import { changedKeys, dec, Db, EntityImporter, ImportContext, ImportRowError, resolveRef, RowOutcome } from './import-types';
+import { assertRefNotDeleted, changedKeys, dec, Db, EntityImporter, ImportContext, ImportRowError, resolveRef, RowOutcome } from './import-types';
 
 /** Título legible a partir de la dirección cuando la fila no trae uno. */
 export function propertyTitle(row: ImportPropertyRow): string | undefined {
@@ -69,6 +69,7 @@ async function upsertProperty(db: Db, ctx: ImportContext, row: ImportPropertyRow
   });
 
   if (!existing) {
+    await assertRefNotDeleted(db, 'property', ctx, row.externalRef);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     const created = await db.property.create({
       data: { ...data, title: fields.title ?? row.externalRef, tenantId: ctx.tenantId, externalRef: row.externalRef },

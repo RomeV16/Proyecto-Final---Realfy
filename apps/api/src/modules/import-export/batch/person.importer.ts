@@ -2,7 +2,7 @@ import { ImportEntity, ImportPersonSchema, PersonRole, PersonType, personName } 
 import type { ImportPersonRow } from '@realfy/shared';
 import { ensureRole } from '../../persons/person-roles.service';
 import { assertCuitAvailable, isCuitConflict, cuitDigitsChanged } from '../../persons/person-write';
-import { changedKeys, Db, EntityImporter, ImportContext, ImportRowError, RowOutcome } from './import-types';
+import { assertRefNotDeleted, changedKeys, Db, EntityImporter, ImportContext, ImportRowError, RowOutcome } from './import-types';
 
 /** Campos de la persona que informa la fila; los ausentes no se tocan al actualizar. */
 export function personFields(row: ImportPersonRow) {
@@ -112,6 +112,7 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   });
 
   if (!existing) {
+    await assertRefNotDeleted(db, 'person', ctx, row.externalRef);
     await assertCuitFree(db, ctx, fields.cuit);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     const created = await db.person.create({

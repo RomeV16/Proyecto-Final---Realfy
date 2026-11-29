@@ -94,8 +94,8 @@ export class ExportService {
   // ─── Data Fetching ──────────────────────────────────
 
   private async fetchProperties(): Promise<Record<string, any>[]> {
+    // La extensión deja afuera lo eliminado (ADR-0020).
     const properties = await this.prisma.client.property.findMany({
-      where: { isActive: true },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -123,7 +123,6 @@ export class ExportService {
 
   private async fetchPersons(): Promise<Record<string, any>[]> {
     const persons = await this.prisma.client.person.findMany({
-      where: { isActive: true },
       include: { bankAccounts: { where: { isDefault: true } } },
       orderBy: { createdAt: 'desc' },
     });

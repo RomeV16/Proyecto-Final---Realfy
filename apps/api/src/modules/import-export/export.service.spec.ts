@@ -84,9 +84,8 @@ describe('ExportService', () => {
       const { buffer, fileName } = await service.exportPropertiesCsv();
       const text = buffer.toString('utf-8');
 
-      expect(prisma.client.property.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true } }),
-      );
+      // Lo eliminado lo deja afuera la extensión (ADR-0020): la consulta no filtra a mano.
+      expect((prisma.client.property.findMany as jest.Mock).mock.calls[0][0]).not.toHaveProperty('where');
       expect(text.charCodeAt(0)).toBe(0xfeff);
       expect(text).toContain('Título');
       expect(text).toContain('Casa en venta');
@@ -123,9 +122,7 @@ describe('ExportService', () => {
       const { buffer, fileName } = await service.exportPersonsCsv();
       const text = buffer.toString('utf-8');
 
-      expect(prisma.client.person.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { isActive: true } }),
-      );
+      expect((prisma.client.person.findMany as jest.Mock).mock.calls[0][0]).not.toHaveProperty('where');
       expect(text).toContain('Apellido');
       expect(text).toContain('Gomez');
       expect(fileName).toMatch(/^personas-\d{4}-\d{2}-\d{2}\.csv$/);
