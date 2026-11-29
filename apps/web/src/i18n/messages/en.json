@@ -482,7 +482,7 @@
    "PAYMENT_ALREADY_VOIDED": "That payment is already voided.",
    "PAYMENT_VOIDED": "That payment is voided.",
    "PAYMENT_FROM_DEPOSIT": "The deposit application cannot be voided. While it exists, the earlier payments of this settlement cannot be voided either.",
-   "PAYMENT_HAS_INVOICE": "The payment has an active invoice: issue the credit note first, then void the payment.",
+   "PAYMENT_HAS_INVOICE": "The payment has an active voucher (an invoice or a debit note not fully credited): first issue the credit note for what is still to be credited (\"Void voucher\"), then void the payment.",
    "PAYMENT_REQUEST_REUSED": "That payment key was already used in another settlement.",
    "BULK_INVALID_STATUS": "The settlement is not in a status that allows this action.",
    "LESSOR_APPROVAL_REQUIRED": "The deposit deductions need the lessor approval.",
@@ -2293,7 +2293,15 @@
     "deliveredBalanceAfter": "Their lessor account ends at {balance}.",
     "deliveredCover": "What already left custody is covered by the {account} account ({currency}).",
     "deliveredNoCover": "The agency has no cash account in {currency} to cover what already left custody: create it before voiding.",
-    "confirmWithDebt": "Void and leave the lessor owing"
+    "confirmWithDebt": "Void and leave the lessor owing",
+    "invoicesTitle": "The payment has active vouchers: what is still to be credited on each must be credited before voiding it.",
+    "invoicePending": "{amount} still to be credited.",
+    "invoiceCredited": "fully credited.",
+    "creditInvoice": "Void voucher",
+    "creditError": "The credit note could not be issued.",
+    "invoicesHint": "\"Void voucher\" issues the credit note for what is still to be credited. Then void the payment again.",
+    "invoicesNoPermission": "Ask someone who invoices to issue the credit note for what is still to be credited, then void the payment again.",
+    "invoicesDone": "The vouchers are already credited: you can void the payment."
    },
    "voidNotLast": "To void this payment, first void the later payments: each payment is split based on the earlier ones."
   },

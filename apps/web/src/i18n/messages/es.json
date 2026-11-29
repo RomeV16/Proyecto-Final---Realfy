@@ -482,7 +482,7 @@
    "PAYMENT_ALREADY_VOIDED": "Ese cobro ya está anulado.",
    "PAYMENT_VOIDED": "Ese cobro está anulado.",
    "PAYMENT_FROM_DEPOSIT": "La aplicación del depósito no se anula. Mientras exista, los cobros anteriores de esta liquidación tampoco se pueden anular.",
-   "PAYMENT_HAS_INVOICE": "El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.",
+   "PAYMENT_HAS_INVOICE": "El cobro tiene un comprobante vigente (una factura o una nota de débito sin acreditar del todo): emití primero la nota de crédito por lo pendiente («Anular comprobante») y después anulá el cobro.",
    "PAYMENT_REQUEST_REUSED": "Esa clave de cobro ya se usó en otra liquidación.",
    "BULK_INVALID_STATUS": "La liquidación no está en un estado que admita esta acción.",
    "LESSOR_APPROVAL_REQUIRED": "Los descuentos del depósito necesitan la conformidad del locador.",
@@ -2293,7 +2293,15 @@
     "deliveredBalanceAfter": "Su cuenta corriente queda en {balance}.",
     "deliveredCover": "Lo que ya salió de la custodia lo pone la cuenta {account} ({currency}).",
     "deliveredNoCover": "La inmobiliaria no tiene una caja en {currency} para cubrir lo que ya salió de la custodia: creala antes de anular.",
-    "confirmWithDebt": "Anular y dejar al locador debiendo"
+    "confirmWithDebt": "Anular y dejar al locador debiendo",
+    "invoicesTitle": "El cobro tiene comprobantes vigentes: antes de anularlo hay que acreditar lo pendiente de cada uno.",
+    "invoicePending": "pendiente de acreditar {amount}.",
+    "invoiceCredited": "acreditado por completo.",
+    "creditInvoice": "Anular comprobante",
+    "creditError": "No se pudo emitir la nota de crédito.",
+    "invoicesHint": "«Anular comprobante» emite la nota de crédito por lo pendiente. Después volvé a anular el cobro.",
+    "invoicesNoPermission": "Pedile a quien factura que emita la nota de crédito por lo pendiente y después volvé a anular el cobro.",
+    "invoicesDone": "Los comprobantes ya están acreditados: podés anular el cobro."
    },
    "voidNotLast": "Para anular este cobro, anulá primero los cobros posteriores: el reparto de cada cobro depende de los anteriores."
   },
