@@ -10,7 +10,7 @@
 -- una cuenta, un documento, una foto) quedó anotado con el id del padre: un DELETE en la
 -- auditoría no prueba que la fila esté eliminada.
 --
--- `isActive` no cambia, salvo en los interesados activos de una persona eliminada: siguen
+-- `isActive` no cambia, salvo en los interesados abiertos de una persona eliminada: siguen
 -- escribiéndose las dos columnas mientras dure la transición, y así la versión anterior del
 -- código ve lo mismo que la nueva si hay que volver atrás.
 
@@ -63,64 +63,67 @@ WHERE p."isActive" = false
   AND target."tenantId" = p."tenantId"
   AND target."id" <> p."id";
 
--- 2. El resto de las personas eliminadas: el DELETE más reciente con su id, si lo hay (la baja
--- desde personas o desde proveedores); si no, la última modificación de la fila.
-WITH "deletes" AS (
-  SELECT DISTINCT ON (a."tenantId", a."entityId") a."tenantId", a."entityId", a."userId", a."createdAt"
-  FROM "audit_logs" a
-  WHERE a."action" = 'DELETE' AND a."entityId" IS NOT NULL
-  ORDER BY a."tenantId", a."entityId", a."createdAt" DESC, a."id" DESC
+-- 2. El resto de las personas eliminadas: el DELETE más reciente con su id cuya fecha sea
+-- compatible con la última modificación de la fila (hasta 5 segundos después de `updatedAt`: la
+-- baja actualiza la fila y la auditoría se escribe al responder). Un DELETE posterior es el de una
+-- parte quitada después. Si no hay uno así, la última modificación de la fila.
+WITH "cand" AS (
+  SELECT x."id", x."tenantId", x."updatedAt" FROM "persons" x
+  WHERE x."isActive" = false AND x."deletedAt" IS NULL
+), "picked" AS (
+  SELECT DISTINCT ON (c."id") c."id", a."createdAt", a."userId"
+  FROM "cand" c
+  JOIN "audit_logs" a ON a."tenantId" = c."tenantId" AND a."entityId" = c."id"
+   AND a."action" = 'DELETE' AND a."createdAt" <= c."updatedAt" + interval '5 seconds'
+  ORDER BY c."id", a."createdAt" DESC, a."id" DESC
 )
 UPDATE "persons" p
-SET "deletedAt" = COALESCE(x."createdAt", p."updatedAt"),
-    "deletedById" = x."userId"
-FROM (
-  SELECT p0."id", d."createdAt", d."userId"
-  FROM "persons" p0
-  LEFT JOIN "deletes" d ON d."tenantId" = p0."tenantId" AND d."entityId" = p0."id"
-  WHERE p0."isActive" = false AND p0."deletedAt" IS NULL
-) x
-WHERE p."id" = x."id";
+SET "deletedAt" = COALESCE(d."createdAt", c."updatedAt"),
+    "deletedById" = d."userId"
+FROM "cand" c
+LEFT JOIN "picked" d ON d."id" = c."id"
+WHERE p."id" = c."id";
 
 -- 3. Propiedades eliminadas, con el mismo criterio.
-WITH "deletes" AS (
-  SELECT DISTINCT ON (a."tenantId", a."entityId") a."tenantId", a."entityId", a."userId", a."createdAt"
-  FROM "audit_logs" a
-  WHERE a."action" = 'DELETE' AND a."entityId" IS NOT NULL
-  ORDER BY a."tenantId", a."entityId", a."createdAt" DESC, a."id" DESC
+WITH "cand" AS (
+  SELECT x."id", x."tenantId", x."updatedAt" FROM "properties" x
+  WHERE x."isActive" = false AND x."deletedAt" IS NULL
+), "picked" AS (
+  SELECT DISTINCT ON (c."id") c."id", a."createdAt", a."userId"
+  FROM "cand" c
+  JOIN "audit_logs" a ON a."tenantId" = c."tenantId" AND a."entityId" = c."id"
+   AND a."action" = 'DELETE' AND a."createdAt" <= c."updatedAt" + interval '5 seconds'
+  ORDER BY c."id", a."createdAt" DESC, a."id" DESC
 )
 UPDATE "properties" pr
-SET "deletedAt" = COALESCE(x."createdAt", pr."updatedAt"),
-    "deletedById" = x."userId"
-FROM (
-  SELECT p0."id", d."createdAt", d."userId"
-  FROM "properties" p0
-  LEFT JOIN "deletes" d ON d."tenantId" = p0."tenantId" AND d."entityId" = p0."id"
-  WHERE p0."isActive" = false AND p0."deletedAt" IS NULL
-) x
-WHERE pr."id" = x."id";
+SET "deletedAt" = COALESCE(d."createdAt", c."updatedAt"),
+    "deletedById" = d."userId"
+FROM "cand" c
+LEFT JOIN "picked" d ON d."id" = c."id"
+WHERE pr."id" = c."id";
 
 -- 4. Interesados eliminados, con el mismo criterio.
-WITH "deletes" AS (
-  SELECT DISTINCT ON (a."tenantId", a."entityId") a."tenantId", a."entityId", a."userId", a."createdAt"
-  FROM "audit_logs" a
-  WHERE a."action" = 'DELETE' AND a."entityId" IS NOT NULL
-  ORDER BY a."tenantId", a."entityId", a."createdAt" DESC, a."id" DESC
+WITH "cand" AS (
+  SELECT x."id", x."tenantId", x."updatedAt" FROM "leads" x
+  WHERE x."isActive" = false AND x."deletedAt" IS NULL
+), "picked" AS (
+  SELECT DISTINCT ON (c."id") c."id", a."createdAt", a."userId"
+  FROM "cand" c
+  JOIN "audit_logs" a ON a."tenantId" = c."tenantId" AND a."entityId" = c."id"
+   AND a."action" = 'DELETE' AND a."createdAt" <= c."updatedAt" + interval '5 seconds'
+  ORDER BY c."id", a."createdAt" DESC, a."id" DESC
 )
 UPDATE "leads" l
-SET "deletedAt" = COALESCE(x."createdAt", l."updatedAt"),
-    "deletedById" = x."userId"
-FROM (
-  SELECT l0."id", d."createdAt", d."userId"
-  FROM "leads" l0
-  LEFT JOIN "deletes" d ON d."tenantId" = l0."tenantId" AND d."entityId" = l0."id"
-  WHERE l0."isActive" = false AND l0."deletedAt" IS NULL
-) x
-WHERE l."id" = x."id";
+SET "deletedAt" = COALESCE(d."createdAt", c."updatedAt"),
+    "deletedById" = d."userId"
+FROM "cand" c
+LEFT JOIN "picked" d ON d."id" = c."id"
+WHERE l."id" = c."id";
 
--- 5. Los interesados activos de una persona eliminada salen del embudo con ella: quedan
--- eliminados con la fecha y el autor de la persona y `deletedVia` = la persona, para que al
--- restaurarla vuelvan exactamente estos. `isActive = false` por la escritura doble.
+-- 5. Los interesados abiertos y activos de una persona eliminada salen del embudo con ella:
+-- quedan eliminados con la fecha y el autor de la persona y `deletedVia` = la persona, para que
+-- al restaurarla vuelvan exactamente estos. `isActive = false` por la escritura doble. Los
+-- convertidos y los perdidos son historia: no cambian, y los números del embudo tampoco.
 UPDATE "leads" l
 SET "isActive" = false,
     "deletedAt" = p."deletedAt",
@@ -130,4 +133,5 @@ FROM "persons" p
 WHERE l."personId" = p."id"
   AND l."isActive" = true
   AND l."deletedAt" IS NULL
+  AND l."status" NOT IN ('Convertido', 'Perdido')
   AND p."isActive" = false;

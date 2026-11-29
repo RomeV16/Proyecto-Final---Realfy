@@ -2,7 +2,8 @@
 -- Eliminación lógica de personas, propiedades e interesados. Lo eliminado sale del estado
 -- actual (`isActive = false`) y las dos columnas quedan coherentes; la auditoría solo da fecha
 -- y autor. Una persona activa con el DELETE de una parte suya en la auditoría sigue viva, la
--- unida queda con su destino, y los interesados activos de una persona eliminada caen con ella.
+-- unida queda con su destino, y los interesados abiertos de una persona eliminada caen con ella
+-- (los convertidos y los perdidos no). Ninguna fecha es futura ni anterior a la creación.
 -- Devuelve filas SOLO si algo salió mal.
 
 SELECT 'persona con isActive y deletedAt incoherentes' AS problema, "id" AS detalle
@@ -13,6 +14,14 @@ FROM "properties" WHERE ("isActive" = false) <> ("deletedAt" IS NOT NULL)
 UNION ALL
 SELECT 'interesado con isActive y deletedAt incoherentes', "id"
 FROM "leads" WHERE ("isActive" = false) <> ("deletedAt" IS NOT NULL)
+UNION ALL
+SELECT 'fecha de eliminación imposible', t.tabla || ' ' || t."id"
+FROM (
+  SELECT 'persons' AS tabla, "id", "deletedAt", "createdAt" FROM "persons"
+  UNION ALL SELECT 'properties', "id", "deletedAt", "createdAt" FROM "properties"
+  UNION ALL SELECT 'leads', "id", "deletedAt", "createdAt" FROM "leads"
+) t
+WHERE t."deletedAt" > now() OR t."deletedAt" < t."createdAt"
 UNION ALL
 -- Unida: tiene el registro de la unión con un destino válido de su inmobiliaria.
 SELECT 'persona unida sin mergedIntoId', p."id"
@@ -30,9 +39,13 @@ FROM "persons" p
 LEFT JOIN "persons" t ON t."id" = p."mergedIntoId"
 WHERE p."mergedIntoId" IS NOT NULL AND (t."id" IS NULL OR t."tenantId" <> p."tenantId" OR p."deletedAt" IS NULL)
 UNION ALL
-SELECT 'interesado vivo de una persona eliminada', l."id"
+SELECT 'interesado abierto vivo de una persona eliminada', l."id"
 FROM "leads" l JOIN "persons" p ON p."id" = l."personId"
-WHERE p."deletedAt" IS NOT NULL AND l."deletedAt" IS NULL
+WHERE p."deletedAt" IS NOT NULL AND l."deletedAt" IS NULL AND l."status" NOT IN ('Convertido', 'Perdido')
+UNION ALL
+SELECT 'interesado cerrado arrastrado', l."id"
+FROM "leads" l
+WHERE l."deletedVia" IS NOT NULL AND l."status" IN ('Convertido', 'Perdido')
 UNION ALL
 SELECT 'interesado arrastrado sin la fecha de su persona', l."id"
 FROM "leads" l JOIN "persons" p ON p."id" = l."deletedVia"
@@ -56,6 +69,7 @@ FROM (VALUES
   ('p14',    timestamp '2026-07-01 10:00:00', 'user-a'),
   ('p15',    timestamp '2026-08-01 16:30:00', NULL),
   ('p17',    timestamp '2026-08-03 11:00:00', NULL),
+  ('p18',    timestamp '2026-08-04 09:00:00', NULL),
   ('prop-4', timestamp '2026-05-05 10:00:00', 'user-a'),
   ('prop-5', timestamp '2026-05-20 10:00:00', NULL),
   ('lead-1', timestamp '2026-08-01 16:30:00', NULL),
@@ -77,17 +91,17 @@ UNION ALL
 SELECT 'arrastre inesperado', "id" || ': ' || coalesce("deletedVia", 'null')
 FROM "leads"
 WHERE ("id" = 'lead-1' AND "deletedVia" IS DISTINCT FROM 'p15')
-   OR ("id" IN ('lead-2', 'lead-3', 'lead-4') AND "deletedVia" IS NOT NULL)
-   OR ("id" = 'lead-3' AND ("deletedAt" IS NOT NULL OR "isActive" = false))
+   OR ("id" IN ('lead-2', 'lead-3', 'lead-4', 'lead-5') AND "deletedVia" IS NOT NULL)
+   OR ("id" IN ('lead-3', 'lead-5') AND ("deletedAt" IS NOT NULL OR "isActive" = false))
 
 -- Ninguna fila se pierde ni se duplica.
 UNION ALL
 SELECT 'conteo inesperado', c.tabla || ': esperado ' || c.esperado || ', hay ' || c.hay
 FROM (
-  SELECT 'persons' AS tabla, 19 AS esperado, (SELECT count(*) FROM "persons") AS hay
+  SELECT 'persons' AS tabla, 20 AS esperado, (SELECT count(*) FROM "persons") AS hay
   UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties")
-  UNION ALL SELECT 'leads', 4, (SELECT count(*) FROM "leads")
-  UNION ALL SELECT 'eliminadas', 5, (SELECT count(*) FROM "persons" WHERE "deletedAt" IS NOT NULL)
+  UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")
+  UNION ALL SELECT 'eliminadas', 6, (SELECT count(*) FROM "persons" WHERE "deletedAt" IS NOT NULL)
   UNION ALL SELECT 'propiedades eliminadas', 2, (SELECT count(*) FROM "properties" WHERE "deletedAt" IS NOT NULL)
   UNION ALL SELECT 'interesados eliminados', 3, (SELECT count(*) FROM "leads" WHERE "deletedAt" IS NOT NULL)
 ) c

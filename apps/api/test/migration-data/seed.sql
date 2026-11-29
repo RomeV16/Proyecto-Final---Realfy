@@ -167,36 +167,42 @@ INSERT INTO "ticket_comments" ("id", "tenantId", "ticketId", "userId", "personId
 --   p15: eliminada, con un interesado activo (cae con ella) y uno ya eliminado.
 --   p16: proveedor pausado con la persona activa: sigue viva.
 --   p17: unida con una persona de otra inmobiliaria: no se toma el destino.
-INSERT INTO "persons" ("id", "firstName", "lastName", "isActive", "cuit", "notes", "tenantId", "updatedAt") VALUES
-  ('p11', 'Persona', 'Once',      false, NULL,          NULL,                             'tenant-a', '2026-06-10 09:00:00'),
-  ('p12', 'Persona', 'Doce',      false, NULL,          NULL,                             'tenant-a', '2026-06-15 12:00:00'),
-  ('p13', 'Persona', 'Trece',     true,  '20000000131', NULL,                             'tenant-a', '2026-06-20 08:00:00'),
-  ('p14', 'Persona', 'Catorce',   false, NULL,          'Unida con Uno, Persona (p01)',   'tenant-a', '2026-07-01 10:00:00'),
-  ('p15', 'Persona', 'Quince',    false, NULL,          NULL,                             'tenant-a', '2026-08-01 16:30:00'),
-  ('p16', 'Persona', 'Dieciséis', true,  NULL,          NULL,                             'tenant-a', '2026-08-02 11:00:00'),
-  ('p17', 'Persona', 'Diecisiete', false, NULL,         'Unida con B Uno, Persona (pb1)', 'tenant-a', '2026-08-03 11:00:00');
+--   p18: eliminada sin DELETE propio, con el DELETE de una parte quitada después de la baja
+--        (posterior a su última modificación): la fecha es updatedAt, no la de la parte.
+-- `createdAt` va fijo: la fecha de la eliminación nunca puede quedar antes de la creación.
+INSERT INTO "persons" ("id", "firstName", "lastName", "isActive", "cuit", "notes", "tenantId", "createdAt", "updatedAt") VALUES
+  ('p11', 'Persona', 'Once',      false, NULL,          NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-06-10 09:00:00'),
+  ('p12', 'Persona', 'Doce',      false, NULL,          NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-06-15 12:00:00'),
+  ('p13', 'Persona', 'Trece',     true,  '20000000131', NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-06-20 08:00:00'),
+  ('p14', 'Persona', 'Catorce',   false, NULL,          'Unida con Uno, Persona (p01)',   'tenant-a', '2026-01-10 09:00:00', '2026-07-01 10:00:00'),
+  ('p15', 'Persona', 'Quince',    false, NULL,          NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-08-01 16:30:00'),
+  ('p16', 'Persona', 'Dieciséis', true,  NULL,          NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-08-02 11:00:00'),
+  ('p17', 'Persona', 'Diecisiete', false, NULL,         'Unida con B Uno, Persona (pb1)', 'tenant-a', '2026-01-10 09:00:00', '2026-08-03 11:00:00'),
+  ('p18', 'Persona', 'Dieciocho', false, NULL,          NULL,                             'tenant-a', '2026-01-10 09:00:00', '2026-08-04 09:00:00');
 
 INSERT INTO "provider_profiles" ("id", "personId", "tenantId", "rubros", "coverageZones", "isActive", "updatedAt") VALUES
   ('prv-16', 'p16', 'tenant-a', ARRAY['Plomería'], ARRAY['Ciudad de prueba'], false, '2026-08-02 11:00:00');
 
 -- prop-4: eliminada con su DELETE; prop-5: eliminada sin auditoría. prop-1 (activa) tiene el
 -- DELETE de una foto anotado con su id y sigue viva.
-INSERT INTO "properties" ("id", "title", "type", "isActive", "tenantId", "updatedAt") VALUES
-  ('prop-4', 'Local eliminado', 'Local', false, 'tenant-a', '2026-05-10 10:00:00'),
-  ('prop-5', 'Casa eliminada',  'Casa',  false, 'tenant-a', '2026-05-20 10:00:00');
+INSERT INTO "properties" ("id", "title", "type", "isActive", "tenantId", "createdAt", "updatedAt") VALUES
+  ('prop-4', 'Local eliminado', 'Local', false, 'tenant-a', '2026-01-10 09:00:00', '2026-05-10 10:00:00'),
+  ('prop-5', 'Casa eliminada',  'Casa',  false, 'tenant-a', '2026-01-10 09:00:00', '2026-05-20 10:00:00');
 
 INSERT INTO "pipelines" ("id", "tenantId", "type", "name", "updatedAt") VALUES
   ('pl-a', 'tenant-a', 'Alquiler', 'Embudo de alquiler', now());
 INSERT INTO "pipeline_stages" ("id", "pipelineId", "name", "sortOrder", "isDefault", "updatedAt") VALUES
   ('st-a1', 'pl-a', 'Nuevo', 1, true, now());
 
--- lead-1: activo de p15 (eliminada): cae con ella. lead-2: de p15, eliminado antes, con su DELETE.
+-- lead-1: abierto de p15 (eliminada): cae con ella. lead-2: de p15, eliminado antes, con su DELETE.
 -- lead-3: activo de una persona activa. lead-4: eliminado sin auditoría, de una persona activa.
-INSERT INTO "leads" ("id", "tenantId", "personId", "pipelineId", "currentStageId", "source", "isActive", "updatedAt") VALUES
-  ('lead-1', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'WebInquiry', true,  '2026-07-20 10:00:00'),
-  ('lead-2', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'PhoneCall',  false, '2026-07-16 10:00:00'),
-  ('lead-3', 'tenant-a', 'p07', 'pl-a', 'st-a1', 'WebInquiry', true,  '2026-07-21 10:00:00'),
-  ('lead-4', 'tenant-a', 'p08', 'pl-a', 'st-a1', 'Email',      false, '2026-07-22 10:00:00');
+-- lead-5: convertido de p15: es historia del embudo y sigue vivo.
+INSERT INTO "leads" ("id", "tenantId", "personId", "pipelineId", "currentStageId", "source", "status", "isActive", "createdAt", "updatedAt") VALUES
+  ('lead-1', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'WebInquiry', 'Nuevo',      true,  '2026-02-01 10:00:00', '2026-07-20 10:00:00'),
+  ('lead-2', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'PhoneCall',  'Nuevo',      false, '2026-02-01 10:00:00', '2026-07-16 10:00:00'),
+  ('lead-3', 'tenant-a', 'p07', 'pl-a', 'st-a1', 'WebInquiry', 'Nuevo',      true,  '2026-02-01 10:00:00', '2026-07-21 10:00:00'),
+  ('lead-4', 'tenant-a', 'p08', 'pl-a', 'st-a1', 'Email',      'Nuevo',      false, '2026-02-01 10:00:00', '2026-07-22 10:00:00'),
+  ('lead-5', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'WalkIn',     'Convertido', true,  '2026-02-01 10:00:00', '2026-07-23 10:00:00');
 
 INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
   ('aud-1',  'tenant-a', 'user-a', 'DELETE', 'Person',    'p11',    NULL, '2026-05-01 10:00:00'),
@@ -215,7 +221,8 @@ INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entit
      '2026-08-03 11:00:00'),
   ('aud-9',  'tenant-a', 'user-a', 'DELETE', 'Lead',      'lead-2', NULL, '2026-07-15 09:00:00'),
   ('aud-10', 'tenant-a', 'user-a', 'DELETE', 'Propertie', 'prop-4', NULL, '2026-05-05 10:00:00'),
-  ('aud-11', 'tenant-a', 'user-a', 'DELETE', 'Propertie', 'prop-1', NULL, '2026-05-06 10:00:00');
+  ('aud-11', 'tenant-a', 'user-a', 'DELETE', 'Propertie', 'prop-1', NULL, '2026-05-06 10:00:00'),
+  ('aud-12', 'tenant-a', 'user-a', 'DELETE', 'Person',    'p18',    NULL, '2026-08-20 10:00:00');
 
 COMMIT;
 
