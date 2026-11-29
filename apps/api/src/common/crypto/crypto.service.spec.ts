@@ -110,7 +110,8 @@ describe('CryptoService', () => {
 
   describe('parseCertificate', () => {
     it('extracts CN, notBefore, notAfter from a self-signed PEM fixture', () => {
-      const pemPath = path.join(FIXTURE_DIR, 'test-cert.pem');
+      // Sin la extensión .pem: un `*.pem` en un .gitignore global lo dejaría fuera de `railway up`.
+      const pemPath = path.join(FIXTURE_DIR, 'test-cert.pem.txt');
       const pem = fs.readFileSync(pemPath);
 
       const result = svc.parseCertificate(pem);
