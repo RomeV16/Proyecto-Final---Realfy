@@ -38,8 +38,8 @@ import { FileCryptoUsageError, FileIntegrityError } from './errors';
  * invalida la etiqueta aunque el parseo la acepte.
  */
 
-export const NONCE_BYTES = 12;
-export const TAG_BYTES = 16;
+const NONCE_BYTES = 12;
+const TAG_BYTES = 16;
 export const KEY_BYTES = 32;
 const ALGORITHM = 'aes-256-gcm';
 
@@ -51,18 +51,18 @@ const ALGORITHM = 'aes-256-gcm';
  */
 export const MAX_PLAINTEXT_BYTES = 15 * 1024 * 1024;
 
-export const FORMAT_V1 = 0x01;
+const FORMAT_V1 = 0x01;
 
-export const OBJECT_MAGIC = Buffer.from('RFYF', 'ascii');
-export const OBJECT_HEADER_BYTES = OBJECT_MAGIC.length + 1;
+const OBJECT_MAGIC = Buffer.from('RFYF', 'ascii');
+const OBJECT_HEADER_BYTES = OBJECT_MAGIC.length + 1;
 export const OBJECT_OVERHEAD_BYTES = OBJECT_HEADER_BYTES + NONCE_BYTES + TAG_BYTES;
 
-export const ENVELOPE_MAGIC = Buffer.from('RFYK', 'ascii');
-export const ENVELOPE_HEADER_BYTES = ENVELOPE_MAGIC.length + 1 + 2;
+const ENVELOPE_MAGIC = Buffer.from('RFYK', 'ascii');
+const ENVELOPE_HEADER_BYTES = ENVELOPE_MAGIC.length + 1 + 2;
 export const ENVELOPE_BYTES = ENVELOPE_HEADER_BYTES + NONCE_BYTES + KEY_BYTES + TAG_BYTES;
 
-export const CANARY_MAGIC = Buffer.from('RFYC', 'ascii');
-export const CANARY_HEADER_BYTES = CANARY_MAGIC.length + 1 + 2;
+const CANARY_MAGIC = Buffer.from('RFYC', 'ascii');
+const CANARY_HEADER_BYTES = CANARY_MAGIC.length + 1 + 2;
 /** Valor conocido del testigo: 32 bytes ASCII, sin nada secreto. */
 export const CANARY_PLAINTEXT = Buffer.from('realfy/key-check/v1/known-value.', 'ascii');
 export const CANARY_BYTES = CANARY_HEADER_BYTES + NONCE_BYTES + CANARY_PLAINTEXT.length + TAG_BYTES;
@@ -74,7 +74,7 @@ export const AAD_LABEL = {
   canary: 'realfy/key-check/v1',
 } as const;
 
-export const MIN_KEY_VERSION = 1;
+const MIN_KEY_VERSION = 1;
 export const MAX_KEY_VERSION = 0xffff;
 /** Largo máximo, en bytes UTF-8, de cada campo de los datos asociados. */
 export const MAX_AAD_FIELD_BYTES = 255;

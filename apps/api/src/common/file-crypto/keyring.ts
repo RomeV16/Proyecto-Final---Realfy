@@ -21,8 +21,8 @@ import {
  * clave maestra se borra de la memoria del proceso apenas se derivan.
  */
 
-export const MASTER_KEY_PREFIX = 'DATA_MASTER_KEY_';
-export const ACTIVE_VERSION_VAR = 'DATA_MASTER_KEY_ACTIVE';
+const MASTER_KEY_PREFIX = 'DATA_MASTER_KEY_';
+const ACTIVE_VERSION_VAR = 'DATA_MASTER_KEY_ACTIVE';
 
 /** Usos de las subclaves. Un uso nuevo se agrega acá, nunca reutilizando otro. */
 export type KeyUsage = 'files' | 'fields' | 'key-check';

@@ -27,13 +27,13 @@ export type KeyringState = 'ready' | 'key-missing' | 'key-invalid' | 'key-mismat
 export const BLOCKING_STATES: ReadonlySet<KeyringState> = new Set(['key-missing', 'key-invalid', 'key-mismatch']);
 
 /** Entorno del que se leen las variables; en las pruebas se reemplaza. */
-export const KEYRING_ENV = Symbol('KEYRING_ENV');
+const KEYRING_ENV = Symbol('KEYRING_ENV');
 
 /**
  * Versiones de clave maestra que todavía envuelven algún sobre guardado. La
  * provee el almacén de archivos; sin él no hay sobres y la lista es vacía.
  */
-export const KEY_VERSIONS_IN_USE = Symbol('KEY_VERSIONS_IN_USE');
+const KEY_VERSIONS_IN_USE = Symbol('KEY_VERSIONS_IN_USE');
 export type KeyVersionsInUse = () => Promise<number[]>;
 
 @Injectable()
