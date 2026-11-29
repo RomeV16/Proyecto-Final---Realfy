@@ -94,9 +94,19 @@ corrige cuando se publica el oficial.
   cambio de alquiler, y cada mes se mide contra lo que correspondía al aprobarlo,
   neto de bonificaciones, menos lo ya cobrado como diferencia de ese mes (renglones
   y cargos con su `forPeriod`). La generación bloquea el contrato y cuenta adentro,
-  así una corrección no se factura dos veces. Lo cobrado con el mecanismo anterior
-  lo reconoce la migración `20261129165910_diferencias_cobradas_antes_del_cambio`
-  (ver `docs/despliegue.md`).
+  así una corrección no se factura dos veces. Sin cobro retroactivo, a un mes le
+  corresponden solo los ajustes aplicados hasta su aprobación y la cadena de su
+  tramo: un provisorio aplicado después de aprobarlo no lo cubre (el mes sigue en
+  el tramo anterior). Los meses aprobados antes de este cambio (sin la base
+  guardada al aprobar) quedan fuera de la cuenta automática: nunca se cobra ni se
+  acredita nada solo por ellos, ni por la generación ni por un cargo de ajuste
+  tardío; se listan «a revisar a mano» con una diferencia sugerida y Admin o
+  Gerente los convierte en un cargo (con el importe que decida) o los da por
+  saldados, con motivo. Ninguna migración deduce meses de descripciones ni salda
+  nada por su cuenta: lo cobrado con el mecanismo anterior queda como está y se
+  muestra en esa revisión (ver `docs/despliegue.md`). Un mes tiene a lo sumo un
+  saldo vigente (índice único); anular un cargo de diferencia toma el bloqueo del
+  contrato y deja un saldo que, al deshacerse, reactiva el cargo.
 - **Proceso diario y aplicación masiva.** `adjustments-daily` corre a las 07:00 de
   Buenos Aires, después de la lectura de índices de las 06:00, por inmobiliaria
   (`TenantCron`): aplica los vencidos, corrige los provisorios, escribe el

@@ -1198,12 +1198,14 @@ bonificación o una rebaja que Admin o Gerente confirmó con su motivo **no vuel
 siguiente. Las dos puntas se miden netas de las bonificaciones: con una bonificación del 10 %, la
 diferencia que se cobra es la del alquiler menos ese 10 %, igual que el cargo de un ajuste que se
 aplicó tarde. Con la convención de no cobrar retroactivamente un ajuste que llegó tarde, un mes que
-ya estaba aprobado cuando se aplicó el provisorio tampoco se corrige. Un convenio cargado después de
+ya estaba aprobado cuando se aplicó el provisorio tampoco se corrige por ese provisorio: si estaba en
+el tramo de un provisorio anterior, sigue en ese tramo. Un convenio cargado después de
 aprobar un mes no genera diferencias por esta vía. Anular un cobro no cambia la cuenta: cuenta lo
 aprobado, no lo cobrado. Nada se cobra dos veces ni se pierde: si se anula la liquidación que traía
 una diferencia, o se quita ese renglón, vuelve a quedar pendiente; si se cancela el cargo de la
 diferencia de un mes, ese mes queda saldado (lo decide Admin o Gerente, con motivo, y queda como un
-saldo que se puede deshacer), y si se cobró por adelantado o en el egreso, cuenta como cobrado. Un mes **sin liquidación emitida** en el sistema (por ejemplo,
+saldo que se puede deshacer: al deshacerlo, el cargo vuelve a quedar pendiente; si el mes ya tenía un
+saldo, el sistema pide deshacer ese primero), y si se cobró por adelantado o en el egreso, cuenta como cobrado. Un mes **sin liquidación emitida** en el sistema (por ejemplo,
 anterior a la carga del contrato) no genera diferencia: espera a que se emita, o a que Admin o Gerente
 la dé por saldada, con un motivo.
 
@@ -1219,6 +1221,16 @@ aviso lo dice, aparece en la ficha del contrato cerrado, en el diálogo de resci
 liquidación de egreso, y Admin o Gerente la convierte en un **cargo al inquilino** (*Convertir en un
 cargo*, con motivo: lo toma el egreso como cualquier cargo pendiente) o la da por saldada. Los demás
 roles ven los meses, pero no deciden sobre ellos.
+
+Los meses cuya liquidación se aprobó **antes de que el sistema guardara lo que correspondía al
+aprobar** (los anteriores a este cambio) quedan fuera de esa cuenta: el sistema nunca cobra ni
+acredita nada solo por ellos. Si un ajuste los toca, aparecen en la misma pestaña, en **A revisar a
+mano**, con lo emitido, el provisorio y el definitivo, lo que el sistema generaba entonces y lo que
+correspondería hoy, los renglones y cargos de diferencia que ya hay del mecanismo anterior y una
+**diferencia sugerida**, que es solo una sugerencia (no descuenta lo que se cobró antes sin un mes).
+Admin o Gerente revisa cada mes y elige *Convertir en un cargo* (con el importe sugerido, que se
+puede cambiar, y un motivo) o *Dar por saldada* (con un motivo); el mes sale de la lista y queda
+registrado quién lo decidió, cuándo y por qué.
 
 Los renglones que trae otro módulo (una boleta, un punitorio, un cargo del centro de carga o una
 corrección) no se editan en el borrador: se quitan y se corrigen donde se originaron. En el centro

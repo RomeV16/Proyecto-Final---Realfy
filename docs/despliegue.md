@@ -1172,33 +1172,51 @@ pasos:
    borrador recalculado (`refresh-rent-lines-maintenance`) y una del total
    (`liquidacion.maintenance.recalculate-drafts`). Es idempotente: correrlo de nuevo responde
    `refreshed: 0`.
-4. **Antes de la primera generación (obligatorio), revisar `nextDifferences`.** La migración
-   `20261129165910_diferencias_cobradas_antes_del_cambio` ya dio por saldados los meses que cobró
-   el mecanismo anterior (un solo renglón por toda la corrección, con el definitivo sellado en
-   `trueUpBilledAt`) cuando la liquidación que lo trajo está emitida y vigente: motivo «cobrada antes
-   del cambio en la liquidación <id>», sin pasar del ajuste siguiente. Si esa liquidación es un
-   borrador (o está en revisión), repartió el renglón en uno por mes con su mes (así, borrarlo o
-   volver a generarlo deja los meses pendientes); si su importe se había editado y no se puede
-   repartir, lo dejó, saldó los meses («… en el borrador <id>: importe editado, revisar») y la prueba
-   lo lista. A los cargos viejos de ajuste tardío les completó el mes cuando lo dice la descripción
-   con que se dieron de alta («… no incluida en la liquidación de AAAA-MM», leída del registro de
-   auditoría si está); si no se deduce (o el mes es inválido), no adivina: el cargo queda como está y
-   la prueba lo lista. La prueba calcula como la generación (aplica en prueba el ajuste vencido del
-   mes, con su cargo tardío) y solo lista los contratos que se van a generar. Además de
-   `nextDifferences`, devuelve `toReview`: esos borradores y cargos, y las liquidaciones emitidas
-   antes del cambio en el tramo de un definitivo con el alquiler o una bonificación editados a mano
-   (la cuenta toma como base lo que generó el sistema: el provisorio si salieron con él; una rebaja
-   manual de entonces no se revierte, pero conviene confirmarlo con la inmobiliaria). Antes de migrar
-   el ambiente con clientes reales conviene revisar en una copia: borradores con un renglón de
-   corrección sin mes, cargos de ajuste tardío sin el patrón en la descripción, meses del tramo con
-   importes editados, contratos con un convenio en el mes de un provisorio y egresos pendientes con
-   cargos de diferencia. Con eso, lo esperado es que `nextDifferences` esté vacía o traiga solo meses
-   que nadie cobró todavía, y que `toReview` esté revisada. Si
-   aparece algo inesperado (un mes que la inmobiliaria ya cobró por fuera del sistema, un importe
-   que no coincide con la corrección del índice, o un contrato que no tuvo provisorio), **no se
-   genera**: se revisa el mes con la inmobiliaria en la pestaña *Ajustes* del contrato y, si ya está
-   cobrado, Admin o Gerente lo da por saldado con su motivo; recién cuando la lista es la que
-   corresponde se genera. El relleno es idempotente; correr de nuevo la migración no cambia nada.
+4. **Antes de la primera generación (obligatorio), revisar a mano los meses anteriores al cambio.**
+   Un mes cuya liquidación se aprobó antes de este despliegue no tiene guardado lo que correspondía
+   al aprobarlo (`approvedRentNet` nulo): queda **fuera de la cuenta automática**. El sistema nunca
+   cobra ni acredita solo una diferencia por él, por ningún camino (ni la generación ni el cargo de
+   un ajuste aplicado tarde), y ninguna migración lo da por saldado ni reparte o lee renglones viejos:
+   los renglones de corrección y los cargos de ajuste tardío del mecanismo anterior quedan como están
+   (un borrador o un cargo pendiente se sigue cobrando por ese documento, como antes). Por eso
+   `nextDifferences` es exactamente lo que cobraría o acreditaría la próxima generación y nunca trae
+   un mes anterior al cambio. La prueba calcula como la generación: aplica en prueba **todos** los
+   ajustes vencidos hasta el mes que se generaría, en orden y cada uno desde el alquiler que dejó el
+   anterior, con sus cargos tardíos, y solo lista los contratos activos que se van a generar (uno sin
+   índices para prever figura en `toReview` como `ADJUSTMENT_PREVIEW_FAILED`).
+
+   Los meses anteriores al cambio que un ajuste toca (en el tramo de un definitivo, o con un ajuste
+   aplicado después de emitirlos si el contrato cobra lo retroactivo) figuran en `toReview` como
+   `LEGACY_MONTH`, y en la ficha del contrato, pestaña *Ajustes*, en «A revisar a mano», con lo que
+   hay que mirar: el contrato y el mes, lo emitido, el provisorio y el definitivo, lo que el sistema
+   generaba entonces y lo que correspondería hoy, los ajustes aplicados después de emitirlo, los
+   renglones de corrección y los cargos de diferencia que ya existen y una **diferencia sugerida**
+   (lo que correspondería hoy menos lo generado entonces y lo ya cobrado con su mes). La sugerencia
+   es solo eso: no descuenta lo que el mecanismo anterior cobró sin un mes. Admin o Gerente resuelve
+   cada mes con las acciones de siempre: **convertir en un cargo** al inquilino (el importe sugerido,
+   editable, y un motivo) o **dar por saldado** con un motivo; queda quién, cuándo y por qué, y el mes
+   sale de la lista. Lista para revisar antes de generar en un ambiente con datos reales:
+
+   1. Confirmar que la migración `20261129165910_diferencias_cobradas_antes_del_cambio` (que existió
+      solo en la rama de este cambio y se quitó) no figura en `_prisma_migrations` del ambiente; si
+      figurara, no desplegar y avisar.
+   2. Restaurar una copia del ambiente, migrar ahí y correr las verificaciones de ensayo 40 y 48.
+   3. Listar los borradores y las Aprobadas con un renglón `ContractAdjustment` sin mes: se cobran
+      por su documento y figuran como «ya hay» en los meses a revisar; las Aprobadas no se anulan
+      después del despliegue.
+   4. Revisar cada `LEGACY_MONTH` con la inmobiliaria: los emitidos sin el provisorio con un cargo
+      tardío suyo (la diferencia con el definitivo se calcula a mano), los emitidos con el provisorio
+      y con un ajuste de mes menor o igual aplicado después, y los que tienen renglones o cargos
+      viejos que ya cubren todo o parte.
+   5. Revisar los contratos sin cobro retroactivo con un provisorio aplicado después de aprobar meses
+      posteriores a él: esos meses no los toca ese provisorio (siguen en el tramo anterior).
+   6. Revisar los cargos tardíos viejos sin mes que figuran en los meses a revisar.
+   7. Correr el mantenimiento en prueba: `nextDifferences` no tiene que traer ningún mes anterior al
+      cambio; revisar `toReview` con la inmobiliaria y recién entonces generar.
+
+   Si aparece algo inesperado en `nextDifferences` (un mes que la inmobiliaria ya cobró por fuera del
+   sistema, un importe que no coincide con la corrección del índice), **no se genera**: se revisa el
+   mes en la pestaña *Ajustes* y, si ya está cobrado, Admin o Gerente lo da por saldado con su motivo.
 5. **Revisar a mano las emitidas** de `emittedNotConforming` y los cargos de `manualRentCharges`
    (en el ambiente con clientes reales, antes de dar por terminado el despliegue): el
    mantenimiento no los toca. Una Aprobada anterior al despliegue que no coincide no se envía
