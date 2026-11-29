@@ -80,8 +80,17 @@ suma con otro valor del byte de formato sin migrar lo existente.
 
 Los datos asociados se codifican como una etiqueta de dominio seguida de cada
 campo, todos precedidos por su largo en dos bytes big-endian (cada campo, de 1 a
-255 bytes UTF-8). La cabecera de la estructura es uno de los campos, así que
-cambiar el byte de formato o la versión de la clave invalida la etiqueta.
+255 bytes). Los campos de texto tienen que ser ASCII imprimible (0x20 a 0x7e): una
+cadena de JavaScript con un sustituto UTF-16 suelto se codifica en UTF-8 como
+U+FFFD, y dos cadenas distintas darían los mismos bytes. La cabecera de la
+estructura es uno de los campos, así que cambiar el byte de formato o la versión
+de la clave invalida la etiqueta.
+
+El propósito (`PersonDocument`, `ContractDocument`, `PropertyPhoto`,
+`TicketPhoto`, `LibroIva`, `BillPdf`), la variante (`Original`, `Miniatura`) y el
+tipo de dueño (`Person`, `Contract`, `Property`, `Ticket`, `Tenant`,
+`BillDocument`) son listas cerradas, en el tipo y al ejecutar. Un valor nuevo se
+agrega; cambiar o quitar uno deja ilegible lo que lo usó.
 
 | Estructura | Etiqueta de dominio | Campos, en orden |
 |---|---|---|
@@ -102,58 +111,105 @@ El dueño va solo en el sobre: un cambio legítimo de dueño (hoy, la fusión de
 personas) vuelve a envolver la clave de datos con el dueño nuevo sin recifrar el
 contenido.
 
+**La inmobiliaria sale del pedido.** `FileCryptoService` toma la inmobiliaria del
+contexto del pedido en curso, el mismo que usa el filtro de Prisma, y no de un
+parámetro que el llamador podría sacar de la propia fila: así una fila de otra
+inmobiliaria no se abre ni se escribe por error. Los procesos sin pedido (un
+script de migración, un proceso programado) usan `forTenantWithoutRequest`, que
+la recibe de forma explícita. Los campos `Bytes` de Prisma llegan como
+`Uint8Array` y se aceptan sin copiar; cualquier otro tipo es un error de uso,
+distinto del error de integridad.
+
 ### Clave maestra y subclaves
 
 - `DATA_MASTER_KEY_V<n>`: cada versión, 32 bytes en base64 canónico
   (`openssl rand -base64 32`). Solo en el servicio `api`, distinta en cada
   ambiente.
 - `DATA_MASTER_KEY_ACTIVE`: la versión con que se envuelve lo nuevo.
-- Se rechaza al leer: un largo o un base64 inválidos, una clave con todos los
-  bytes iguales, dos versiones con la misma clave, una versión activa sin su
-  clave y cualquier variable `DATA_MASTER_KEY_*` que no sea `V<n>` (de 1 a 65535,
-  sin ceros a la izquierda) ni `ACTIVE`: un nombre mal escrito podría ser la
-  versión que falta.
+- Se rechaza al leer, en cualquier ambiente: un largo o un base64 inválidos, una
+  clave con todos los bytes iguales, una clave cuyos 32 bytes son todos ASCII
+  imprimible (una clave de prueba escrita a mano; una aleatoria cae ahí con
+  probabilidad menor que 10⁻¹³), la clave pública de desarrollo, dos versiones
+  con la misma clave, una versión activa sin su clave y cualquier variable
+  `DATA_MASTER_KEY_*` que no sea `V<n>` (de 1 a 65535, sin ceros a la izquierda)
+  ni `ACTIVE`: un nombre mal escrito podría ser la versión que falta. En Railway
+  se rechaza además la clave pública del CI. El mensaje dice cómo generar una
+  clave correcta.
 - De cada versión se derivan por HKDF-SHA256 (sal `realfy/keyring/v1`) subclaves
-  independientes por uso: `realfy/kek/files` para envolver claves de archivos,
-  `realfy/key-check` para el testigo y `realfy/kek/fields`, reservada para el
-  cifrado de campos de la base. Una misma clave nunca cifra cosas de naturaleza
-  distinta. La clave maestra se borra de la memoria del proceso apenas se derivan.
+  independientes por uso y por versión (`info` `<uso>/v<n>`): `realfy/kek/files`
+  para envolver claves de archivos, `realfy/key-check` para el testigo y
+  `realfy/kek/fields`, reservada para el cifrado de campos de la base. Una misma
+  clave nunca cifra cosas de naturaleza distinta, y la misma clave cargada en dos
+  versiones daría subclaves distintas.
+- **Huella pública:** los primeros 8 bytes, en hexadecimal, de HKDF-SHA256 con
+  `info` `realfy/key-id` (sin versión). Es de un solo sentido y no sirve para
+  derivar ninguna subclave. Se registra al arrancar para cada versión y se
+  compara con la de la copia en custodia antes de cifrar el primer archivo real
+  (`docs/despliegue.md`). No se publica en el chequeo de salud.
+- Los bytes decodificados de la clave maestra se borran apenas se derivan, y las
+  variables `DATA_MASTER_KEY_V<n>` se quitan de `process.env` después de leerlas,
+  así no las heredan los procesos hijos ni las ve otro código. El texto sigue en
+  el entorno con que el sistema operativo arrancó el proceso (`/proc/<pid>/environ`)
+  y en la configuración del servicio en Railway; en desarrollo, si viene de un
+  archivo `.env`, también en la copia que guarda `ConfigModule`.
 
 ### Testigo y comportamiento al arrancar
 
 El testigo de cada versión se guarda en la tabla `encryption_key_checks` (una
-fila por versión). Al arrancar, la API valida la configuración y, con la base:
+fila por versión). Al arrancar, la API valida la configuración y, con la base, en
+este orden:
 
-- si la versión activa no tiene testigo, lo crea (si dos réplicas lo intentan a
-  la vez, gana la primera y la otra lo verifica al releer);
-- cada versión configurada que tiene testigo tiene que abrirlo; una versión no
-  activa sin testigo no envolvió nada y se acepta;
-- cuando exista el almacén de archivos, además, toda versión que todavía envuelva
-  algún sobre tiene que estar configurada.
+1. cada versión configurada que tiene testigo tiene que abrirlo; una versión sin
+   testigo nunca fue la activa con esta base y no envolvió nada;
+2. si hay un proveedor del token `KEY_VERSIONS_IN_USE`, toda versión que todavía
+   envuelva algún sobre tiene que estar configurada;
+3. recién si todo lo anterior pasó y la versión activa no tiene testigo, se lo
+   guarda, se relee y se verifica el que quedó (si dos réplicas lo intentan a la
+   vez, gana la primera y la otra lo verifica).
 
-| Situación | Estado | Archivos | `/api/health` |
+Así un arranque con una configuración equivocada no deja escrito un testigo que
+la fije. El registro dice qué falló y el nombre y código del error de la base, sin
+su mensaje.
+
+**Qué está activo hoy y qué llega con el almacén de archivos.** Hoy están activos
+la validación de las variables, la verificación y creación de los testigos, la
+huella en el registro y el estado en el chequeo de salud. La comprobación de las
+versiones en uso (paso 2) está implementada y probada, pero no se hace: el token
+`KEY_VERSIONS_IN_USE` lo va a proveer el almacén de archivos, desde un módulo
+global que dependa solo de Prisma, leyendo la versión de la cabecera de cada
+sobre (bytes 5 y 6; en SQL, `get_byte(sobre, 5) * 256 + get_byte(sobre, 6)`) y
+no de una columna aparte que pueda desalinearse. Mientras no haya archivos
+cifrados no hay versiones en uso.
+
+| Situación | Estado interno | Archivos | `/api/health` |
 |---|---|---|---|
 | Clave válida que abre sus testigos | `ready` | Funcionan | 200, `files: "ready"` |
-| Producción (todo `NODE_ENV` que no sea `test` ni `development`, también sin `NODE_ENV`) sin ninguna clave | `key-missing` | 503 `FILES_KEY_UNAVAILABLE` | 503, `files: "key-missing"` |
-| Clave mal formada o configuración inválida | `key-invalid` | 503 | 503, `files: "key-invalid"` |
-| Clave que no abre su testigo | `key-mismatch` | 503 | 503, `files: "key-mismatch"` |
-| Falta la versión activa o una versión en uso | `key-missing` | 503 | 503 |
-| La base no responde al leer el testigo | `unverified` | 503, y se reintenta en la próxima operación o consulta de salud | 200, `status: "degraded"`, como con la base caída |
+| Producción (todo `NODE_ENV` que no sea `test` ni `development`, también sin `NODE_ENV`) sin ninguna clave | `key-missing` | 503 `FILES_KEY_UNAVAILABLE` | 503, `files: "unavailable"` |
+| Clave mal formada o configuración inválida | `key-invalid` | 503 | 503, `files: "unavailable"` |
+| Clave que no abre su testigo | `key-mismatch` | 503 | 503, `files: "unavailable"` |
+| Falta la versión activa o una versión en uso | `key-missing` | 503 | 503, `files: "unavailable"` |
+| Todavía sin verificar: la base no respondió al leer el testigo | `unverified` | 503, y se reintenta en la próxima operación o consulta de salud | 503, `files: "unavailable"` |
+| Ya verificada y después se cae la base | `ready` | Funcionan cuando la base vuelve | 200, `status: "degraded"`, como antes |
 | `NODE_ENV` `test` o `development`, sin ninguna variable de clave y fuera de Railway | `ready` con la clave de desarrollo | Funcionan; el registro avisa | 200 |
 
-La API no deja de arrancar: liquidaciones, cobros y todo lo demás siguen
-funcionando, y solo los archivos fallan cerrado. Como Railway exige un chequeo de
-salud correcto para pasar a un despliegue nuevo (`railway.json`), un despliegue
-sin clave o con la clave equivocada nunca reemplaza al que funciona. Salvo
-`unverified`, los estados son definitivos hasta reiniciar con otra configuración;
-con cualquier fallo se borran las subclaves.
+El chequeo de salud es público, así que solo dice `ready` o `unavailable`; el
+motivo va al registro de la API. Mientras la clave no se haya verificado del todo
+responde 503: Railway no da por sano un despliegue cuya clave no pudo
+verificarse. Eso no traba un arranque normal en que la base tarda: la API recién
+escucha después del primer intento, cada consulta de salud reintenta, y Railway
+sigue consultando hasta su plazo (300 segundos en `railway.json`).
 
-La clave de desarrollo es pública (está en el repositorio): solo se usa con
-`NODE_ENV` igual a `test` o `development`, cuando no hay ninguna variable de clave
-y no están las variables que Railway inyecta en sus servicios. En cualquier otro
-ambiente, una variable con esa misma clave se rechaza como inválida. El testigo
-también protege acá: una base de un ambiente real restaurada en una máquina de
-desarrollo no abre con la clave de desarrollo.
+La API no deja de arrancar: liquidaciones, cobros y todo lo demás siguen
+funcionando, y solo los archivos fallan cerrado. Salvo `unverified`, los estados
+son definitivos hasta reiniciar con otra configuración; con cualquier fallo se
+borran las subclaves.
+
+La clave de desarrollo es pública (está en el repositorio): solo se usa como
+valor implícito, cuando no hay ninguna variable de clave, `NODE_ENV` es `test` o
+`development` y no están las variables que Railway inyecta en sus servicios. Si
+llega desde una variable de entorno se rechaza siempre, en cualquier ambiente. El
+testigo también protege acá: una base de un ambiente real restaurada en una
+máquina de desarrollo no abre con la clave de desarrollo.
 
 ### Rotación
 
@@ -162,8 +218,10 @@ desarrollo no abre con la clave de desarrollo.
    sigue abriendo lo anterior.
 2. `rewrapEnvelope` vuelve a envolver cada clave de datos, desde la versión que
    dice su sobre hacia la activa, sin tocar el objeto del almacenamiento. Antes
-   de devolver el sobre nuevo lo abre para comprobarlo. El recorrido por lotes de
-   los archivos guardados llega con el almacén.
+   de devolver el sobre nuevo lo abre para comprobarlo. Si el sobre ya está en la
+   versión activa y el dueño no cambia, devuelve `changed: false` y no hay nada
+   que escribir. El recorrido por lotes de los archivos guardados llega con el
+   almacén.
 3. Cuando ningún sobre usa la 1, se quita `DATA_MASTER_KEY_V1`. Su testigo queda
    en la tabla y ya no se exige.
 
@@ -172,6 +230,22 @@ porque la activa es la única cuyo testigo se crea al arrancar. Así toda versi�
 que alguna vez envolvió una clave tiene su testigo, y una clave equivocada para
 cualquiera de ellas se detecta al arrancar y no al leer un archivo. Para volver a
 una versión anterior, se la activa.
+
+**Contrato de escritura.** `rewrapEnvelope` es una función pura y no escribe nada;
+quien la llama guarda el resultado así:
+
+- con `changed: false`, no escribe;
+- si no, escribe con comparar e intercambiar sobre el sobre leído
+  (`UPDATE … SET <sobre> = $nuevo WHERE id = $id AND <sobre> = $previous`) y
+  comprueba que afectó exactamente una fila; con cero filas, otro proceso cambió
+  el sobre entre la lectura y la escritura, y se vuelve a leer y a intentar,
+  nunca se pisa;
+- un cambio de dueño escribe el dueño nuevo y el sobre nuevo en la misma
+  transacción y con la misma condición.
+
+Sin eso, una rotación que leyó el sobre mientras una fusión de personas cambiaba
+el dueño guardaría un sobre para el dueño anterior, y el archivo quedaría
+ilegible.
 
 ### Tamaño
 
@@ -184,7 +258,8 @@ entero en memoria desde la subida). Un contenido mayor se rechaza con
 
 - Las claves y el contenido en claro no aparecen en registros, mensajes de error
   ni respuestas. Los mensajes de configuración nombran la variable, nunca su
-  valor, y el error de la base al leer el testigo no se copia al registro.
+  valor, y del error de la base al leer el testigo se registran solo el nombre y
+  el código.
 - Hacia afuera hay tres errores: `FILE_INTEGRITY_ERROR` (500) para todo lo que no
   verifica, sin distinguir etiqueta inválida, datos asociados distintos o clave
   equivocada (el algoritmo no permite distinguirlos y el sistema no lo intenta);
@@ -195,7 +270,8 @@ entero en memoria desde la subida). Un contenido mayor se rechaza con
 - Las claves de datos y las copias de subclaves se borran (`fill(0)`) al terminar
   cada operación, y el contenido descifrado se borra si la etiqueta no verifica.
   Es un esfuerzo razonable, no una garantía: Node puede conservar copias
-  internas que el código no controla.
+  internas que el código no controla, y el texto de la variable sigue en el
+  entorno inicial del proceso (ver «Clave maestra y subclaves»).
 - El descifrado fija el largo de la etiqueta en 16 bytes, así Node no acepta una
   etiqueta truncada.
 
@@ -210,14 +286,32 @@ probabilidad de repetir un nonce es despreciable, y la rotación renueva la clav
 ## Qué se garantiza y qué no
 
 **Se garantiza, por construcción y con pruebas, una vez que los archivos pasen por
-este cifrado:** quien tenga solo la base o sus copias, solo el almacenamiento o
-sus copias, o el repositorio, no puede leer ningún archivo cifrado. El
-almacenamiento guarda solo texto cifrado, la base guarda solo claves de datos
-envueltas, y la clave maestra no está en ninguno de esos lugares. Ningún objeto
-se puede cambiar de lugar, de registro, de dueño ni de inmobiliaria sin que la
-lectura falle.
+este cifrado**, frente a quien tenga la base o sus copias, el almacenamiento o
+sus copias, o el repositorio, y no conozca la clave maestra (que no está en
+ninguno de esos lugares):
 
-**No se garantiza:**
+- **Confidencialidad:** no puede leer el contenido de ningún archivo cifrado. El
+  almacenamiento guarda solo texto cifrado y la base solo claves de datos
+  envueltas.
+- **Autenticidad de la tupla** (inmobiliaria, archivo, dueño, propósito,
+  variante): aunque además pueda escribir en la base y en el almacenamiento, no
+  puede fabricar ni modificar un archivo, ni hacer que un objeto o un sobre se
+  lea como de otro archivo, otro dueño, otra variante, otro propósito u otra
+  inmobiliaria: la lectura falla.
+
+**No se garantiza frente a ese mismo atacante con permiso de escritura:**
+
+- **Frescura:** puede volver a poner un par objeto y sobre anterior del mismo
+  archivo (por ejemplo, de una copia vieja), y abre igual. Una prueba deja
+  constancia de ese comportamiento.
+- **Disponibilidad:** puede borrar objetos o filas, o dejar el servicio sin
+  archivos corrompiendo el testigo (la clave queda en `key-mismatch` y los
+  archivos, cerrados).
+- **Metadatos:** quedan visibles el tamaño de cada objeto (el cifrado agrega 33
+  bytes fijos) y todo lo que la fila guarde en claro: inmobiliaria, dueño, tipo,
+  fechas.
+
+**Tampoco se garantiza:**
 
 - Los datos de la ficha (DNI, CUIT, CBU) siguen en claro en la base hasta que se
   cifren los campos; los protegen los permisos, el enmascarado por rol y el
@@ -262,8 +356,12 @@ revisado, revisión de accesos y acceso de emergencia registrado.
   cerrado igual.
 - **Deshabilitar los archivos también en desarrollo y en las pruebas sin clave:**
   obligaría a configurar una clave para levantar la API localmente y para cada
-  suite. La clave de desarrollo, limitada a `test` y `development`, fuera de
-  Railway y rechazada en cualquier otro ambiente, da lo mismo sin ese costo.
+  suite. La clave de desarrollo, solo implícita, limitada a `test` y
+  `development`, fuera de Railway y rechazada siempre que llegue desde una
+  variable, da lo mismo sin ese costo.
+- **Publicar el motivo o la huella en el chequeo de salud:** es público; decirle a
+  un anónimo que la clave no coincide, o la huella de la clave, no le sirve a
+  nadie que opere el servicio y sí a quien lo sondea. Los dos van al registro.
 - **Cifrado por partes (por flujo):** con los topes actuales no hace falta; el
   byte de formato deja sumarlo después.
 
@@ -278,5 +376,7 @@ revisado, revisión de accesos y acceso de emergencia registrado.
   despliegue no reemplaza al anterior. La integración continua arranca su
   contenedor efímero con una clave pública de prueba.
 - La tabla `encryption_key_checks` no tiene `tenantId`: la clave es del ambiente.
-- El chequeo de salud suma el campo `files` con el estado, nunca con datos de la
-  clave.
+- El chequeo de salud suma el campo `files` (`ready` o `unavailable`) y responde
+  503 mientras la clave no esté verificada; el detalle queda en el registro.
+- Al cargar una clave en un ambiente con datos reales, su huella se compara con
+  la de la copia en custodia antes de cifrar el primer archivo.

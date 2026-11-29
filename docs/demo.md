@@ -351,8 +351,10 @@ control.
 Para terminar, cuatro cosas rápidas que dan contexto de ingeniería sin abrir el
 editor:
 
-- El punto de salud de la API (`/api/health`), que responde el estado del servicio
-  y de la base.
+- El punto de salud de la API (`/api/health`), que responde el estado del servicio,
+  de la base y de la clave maestra con que se cifran los archivos (`files`), sin
+  publicar nada de la clave: si falta o no es la correcta responde 503 y el
+  despliegue nuevo no reemplaza al anterior (ADR-0021).
 - La respuesta uniforme de error: forzar un error de validación y mostrar el
   cuerpo con su código y su identificador de traza (ADR-0005).
 - La integración continua: los nueve trabajos, en particular el que aplica todas

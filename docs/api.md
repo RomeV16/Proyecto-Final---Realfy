@@ -95,7 +95,7 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| GET | `/health` | Estado del servicio, de la conexión a la base y de la clave maestra de datos (`files`: `ready`, `key-missing`, `key-invalid`, `key-mismatch` o `unverified`). No se cae si la base no responde: devuelve `degraded`. Responde 503 si la clave maestra falta, es inválida o no abre su testigo (ADR-0021). | Público |
+| GET | `/health` | Estado del servicio, de la conexión a la base y de la clave maestra de datos (`files`: `ready` o `unavailable`; el motivo queda en el registro de la API). No se cae si la base no responde: devuelve `degraded`. Responde 503 mientras la clave maestra no esté verificada: falta, es inválida, no abre su testigo o todavía no se pudo verificar (ADR-0021). | Público |
 
 ## Autenticación
 

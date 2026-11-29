@@ -118,11 +118,11 @@ está en `/api/health` y no en `/health`; es lo que declara
 `healthcheckPath` en la configuración del servicio. Ese endpoint responde
 `{"status":"ok","db":"connected","files":"ready",...}` cuando la base está
 accesible y la clave maestra de datos está lista, y `"degraded"` cuando la base no
-lo está, sin caerse. Si la clave maestra de datos falta, es inválida o no es la
-que cifró lo guardado, responde **503** con `files` igual a `key-missing`,
-`key-invalid` o `key-mismatch`: la API sigue atendiendo todo lo demás, pero
-Railway no da por bueno un despliegue nuevo en ese estado (ver «Clave maestra de
-datos»).
+lo está, sin caerse. Si la clave maestra de datos falta, es inválida, no es la que
+cifró lo guardado o todavía no se pudo verificar, responde **503** con
+`"files":"unavailable"`; el motivo no se publica y queda en el registro de la API.
+La API sigue atendiendo todo lo demás, pero Railway no da por bueno un despliegue
+nuevo en ese estado (ver «Clave maestra de datos»).
 
 La API confía en el proxy de la plataforma (`trust proxy`) para leer la IP real
 del visitante; sin eso el límite de peticiones se aplicaría en conjunto a todo el
@@ -141,7 +141,7 @@ Las que hay que definir sí o sí en producción:
 | `CORS_ORIGINS` | Lista de orígenes permitidos, separados por comas. | Se permite solo `http://localhost:3000`, con lo cual el frontend desplegado queda bloqueado. |
 | `WEB_BASE_URL` | URL pública de la web, usada para armar los enlaces de invitación y de recupero de contraseña que ve el Admin. | Se usa el primer origen de `CORS_ORIGINS`; si tampoco está, `http://localhost:3000`. |
 | `NODE_ENV` | Debe ser `production`. | Se habilitan comportamientos de desarrollo. |
-| `DATA_MASTER_KEY_V1` | Clave maestra de datos, versión 1: 32 bytes en base64 (`openssl rand -base64 32`). Envuelve las claves con que se cifran los archivos (ADR-0021). Distinta en cada ambiente. | Los archivos quedan deshabilitados (503 `FILES_KEY_UNAVAILABLE`) y `/api/health` responde 503, así que el despliegue nuevo no reemplaza al anterior. El resto de la API funciona. |
+| `DATA_MASTER_KEY_V1` | Clave maestra de datos, versión 1: 32 bytes aleatorios en base64 (`openssl rand -base64 32`). Envuelve las claves con que se cifran los archivos (ADR-0021). Distinta en cada ambiente. | Los archivos quedan deshabilitados (503 `FILES_KEY_UNAVAILABLE`) y `/api/health` responde 503, así que el despliegue nuevo no reemplaza al anterior. El resto de la API funciona. |
 | `DATA_MASTER_KEY_ACTIVE` | Número de la versión con que se envuelve lo nuevo (`1` al empezar). | Igual que si faltara la clave. |
 
 Las opcionales, con su valor por defecto:
@@ -202,23 +202,64 @@ irrecuperables, también desde las copias de seguridad.**
    `"files":"ready"`. El primer arranque guarda en la tabla
    `encryption_key_checks` el testigo de la versión 1, un valor conocido cifrado
    con esa clave; desde entonces, cada arranque comprueba que la clave
-   configurada lo abre.
+   configurada lo abre. El testigo se guarda recién después de que pasaron todas
+   las demás comprobaciones.
+5. **Comparar la huella antes de cargar el primer archivo real.** El registro de
+   arranque de la API dice `Clave maestra de datos configurada: activa 1; huellas
+   v1 <huella>`. La huella son 16 caracteres hexadecimales que identifican la
+   clave sin revelar nada de ella. Calcularla desde la copia en custodia, en una
+   máquina del equipo con Node, sin dejar la clave en el historial de la terminal
+   ni en la lista de procesos (se pega la clave, Enter y Ctrl-D):
 
-La API valida la configuración al arrancar y nunca imprime la clave. Rechaza un
-valor que no sea base64 de exactamente 32 bytes, dos versiones con la misma clave,
-una versión activa sin su clave y cualquier variable `DATA_MASTER_KEY_*` que no
-sea `V<n>` ni `ACTIVE` (por ejemplo `DATA_MASTER_KEY_V1_VIEJA`): un nombre mal
-escrito podría ser la versión que falta.
+   ```bash
+   node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const k=Buffer.from(s.trim(),"base64");if(k.length!==32)throw new Error("no son 32 bytes");console.log(Buffer.from(require("crypto").hkdfSync("sha256",k,"realfy/keyring/v1","realfy/key-id",8)).toString("hex"))})'
+   ```
 
-**Qué informa `/api/health` en `files`:**
+   Si las dos huellas no son iguales, el valor cargado en Railway no es el
+   custodiado: corregir la variable (o la custodia) antes de que la inmobiliaria
+   suba ningún archivo. Con la clave mal cargada y sin archivos todavía, el
+   testigo de esa versión se puede borrar (abajo).
 
-| Valor | Qué pasa | Qué hacer |
+La API valida la configuración al arrancar y nunca imprime la clave. Rechaza, con
+un mensaje que dice cómo generar una correcta: un valor que no sea base64 de
+exactamente 32 bytes; una clave con todos los bytes iguales o cuyos 32 bytes sean
+texto ASCII (una clave escrita a mano, no aleatoria); la clave pública de
+desarrollo, venga de donde venga; en Railway, la clave pública del CI; dos
+versiones con la misma clave; una versión activa sin su clave, y cualquier
+variable `DATA_MASTER_KEY_*` que no sea `V<n>` ni `ACTIVE` (por ejemplo
+`DATA_MASTER_KEY_V1_VIEJA`): un nombre mal escrito podría ser la versión que
+falta. Después de leerlas, la API quita las variables `DATA_MASTER_KEY_V<n>` de
+`process.env`, así no las heredan los procesos hijos; el valor sigue en la
+configuración del servicio en Railway y en el entorno con que arrancó el proceso.
+
+**Qué hace `/api/health` en cada caso.** Públicamente solo dice `"files":"ready"`
+(200) o `"files":"unavailable"` (503). El motivo va al registro de la API:
+
+| Motivo en el registro | Qué pasa | Qué hacer |
 |---|---|---|
-| `ready` | Clave lista. | Nada. |
-| `key-missing` (503) | Falta la clave, falta `DATA_MASTER_KEY_ACTIVE` o falta una versión que todavía envuelve archivos. | Cargar la variable que falta. |
-| `key-invalid` (503) | La clave o un nombre de variable no tienen el formato esperado. | Revisar el registro de arranque: nombra la variable, no su valor. |
-| `key-mismatch` (503) | La clave configurada no abre su testigo: no es la que cifró lo guardado. | **No** borrar el testigo: recuperar la clave correcta de la custodia. Borrarlo solo hace que lo nuevo se cifre con una clave que no abre lo anterior. |
-| `unverified` (200, `degraded`) | La base no respondió al verificar. | Se reintenta solo en la próxima consulta. |
+| `lista` | Clave lista. | Nada. |
+| No hay clave, falta `DATA_MASTER_KEY_ACTIVE` o hay archivos envueltos con una versión no configurada | 503 | Cargar la variable que falta. |
+| La clave o un nombre de variable no tienen el formato esperado | 503 | El registro nombra la variable, no su valor, y dice cómo generar una clave. |
+| `no abre su testigo` | 503: la clave configurada no es la que cifró lo guardado. | Comparar la huella del registro con la de la custodia y cargar la clave correcta. Ver abajo cuándo se puede borrar un testigo. |
+| `No se pudo verificar el testigo (<error> <código>)` | 503 hasta completar la primera verificación; cada consulta de salud reintenta. | Si la base solo tardaba, se resuelve solo. Un código fijo (por ejemplo `P2021`, tabla inexistente) indica que faltan las migraciones. |
+
+Una vez verificada la clave, una caída posterior de la base vuelve a dar 200 con
+`"status":"degraded"`, como siempre.
+
+**Cuándo se puede borrar un testigo.** El testigo de una versión se puede borrar
+solo si esa versión nunca cifró nada; si cifró algo, borrarlo no recupera nada y
+hace que lo nuevo se cifre con una clave que no abre lo anterior. Cómo saberlo:
+
+- mientras no existe el almacén de archivos (hoy), ningún archivo usa este
+  cifrado, así que ninguna versión cifró nada;
+- con el almacén, la versión está en la cabecera de cada sobre (bytes 5 y 6). Si
+  esta consulta devuelve 0 para la versión `n`, no la usa ningún archivo:
+  `SELECT count(*) FROM <tabla de archivos> WHERE get_byte(<sobre>, 5) * 256 + get_byte(<sobre>, 6) = n;`
+  (la tabla y la columna las documenta el pedido que agrega el almacén).
+
+Entonces, con la clave correcta ya cargada:
+`DELETE FROM encryption_key_checks WHERE version = n;` y reiniciar la API, que
+vuelve a crear el testigo con la clave nueva.
 
 **Custodia:**
 
@@ -230,7 +271,7 @@ escrito podría ser la versión que falta.
   las copias externas.
 - Cada ensayo de restauración comprueba que la clave en custodia abre el testigo
   de la copia restaurada (arrancar la API de prueba con esa clave contra la copia
-  y ver `files: "ready"`).
+  y ver `files: "ready"`), y que su huella coincide con la registrada.
 
 **Si la clave se pierde** y no hay copia en custodia, los archivos cifrados con
 ella no se pueden recuperar por ningún medio: ni el equipo ni el proveedor pueden
@@ -247,28 +288,43 @@ archivos con claves de datos nuevas: volver a envolver solo protege lo que viene
 2. Cargar `DATA_MASTER_KEY_V2` y cambiar `DATA_MASTER_KEY_ACTIVE=2`, dejando
    `DATA_MASTER_KEY_V1`. Al arrancar se crea el testigo de la 2; lo nuevo se
    envuelve con la 2 y la 1 sigue abriendo lo anterior.
-3. Volver a envolver las claves de datos guardadas con la versión 2. Cada sobre
+3. Comparar en el registro la huella de la versión 2 con la de su custodia.
+4. Volver a envolver las claves de datos guardadas con la versión 2. Cada sobre
    se vuelve a envolver sin recifrar el archivo, y el sobre nuevo se comprueba
-   antes de guardarlo.
-4. Cuando ningún archivo use la versión 1, quitar `DATA_MASTER_KEY_V1` del
-   servicio. La API se niega a quedar lista si falta una versión que todavía
-   envuelve archivos, así que quitarla antes de tiempo se nota en el chequeo de
-   salud y no rompe nada. La versión 1 sigue en custodia mientras haya copias que
-   la usen.
+   antes de guardarlo. La escritura es de comparar e intercambiar sobre el sobre
+   leído, para no pisar un cambio de dueño simultáneo (ADR-0021). El recorrido
+   por lotes llega con el almacén de archivos.
+5. Cuando ningún archivo use la versión 1 (la consulta de arriba da 0), quitar
+   `DATA_MASTER_KEY_V1` del servicio. Con el almacén de archivos, la API se niega
+   a quedar lista si falta una versión que todavía envuelve archivos, así que
+   quitarla antes de tiempo se nota en el chequeo de salud y no rompe nada; hoy
+   esa comprobación todavía no está conectada porque no hay archivos cifrados. La
+   versión 1 sigue en custodia mientras haya copias que la usen.
 
 **Restaurar una copia en otro ambiente:** el testigo viaja con la base. Restaurar
 la base de `piloto` en una máquina de desarrollo o en `production` deja los
-archivos en `key-mismatch` hasta configurar la clave de `piloto`, que es lo que
-corresponde: los archivos de un ambiente no se abren con la clave de otro.
+archivos deshabilitados (el registro dice que la clave no abre su testigo) hasta
+configurar la clave de `piloto`, que es lo que corresponde: los archivos de un
+ambiente no se abren con la clave de otro.
+
+**Qué protege y qué no.** Frente a quien puede leer o escribir la base y el
+almacenamiento pero no conoce la clave: no puede leer ningún archivo cifrado ni
+hacer pasar un archivo por otro (otra inmobiliaria, otro archivo, otro dueño,
+otro propósito u otra variante). Sí puede volver a poner una versión anterior
+del mismo archivo, borrar archivos o dejar el servicio sin archivos corrompiendo
+el testigo, y ve el tamaño de cada archivo y los datos en claro de su fila. El
+detalle está en el ADR-0021.
 
 **Desarrollo y pruebas:** con `NODE_ENV` igual a `test` o `development`, sin
 ninguna variable de clave y fuera de Railway, la API usa una clave de desarrollo
 pública y lo avisa en el registro. En cualquier otro caso, incluido `NODE_ENV`
-vacío o `staging`, sin clave los archivos quedan deshabilitados, y la clave de
-desarrollo se rechaza aunque alguien la copie a una variable. Si una base local
+vacío o `staging`, sin clave los archivos quedan deshabilitados. La clave de
+desarrollo solo existe como valor implícito: si alguien la copia a una variable,
+se rechaza en cualquier ambiente. El contenedor efímero del CI usa otra clave
+pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
-(solo en desarrollo: en un ambiente real eso significa que la clave no es la
-correcta).
+(solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
+testigo»).
 
 ### Mensajería: modo de envío por ambiente
 
