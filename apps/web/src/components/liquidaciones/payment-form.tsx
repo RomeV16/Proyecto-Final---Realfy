@@ -72,7 +72,8 @@ function PaymentFormContent({
   const balance = subtractAmounts(remainingBalance, 0);
   const [amount, setAmount] = useState(initialAmount ?? (isPositiveAmount(balance) ? balance : ''));
   // Una clave por cobro: si la respuesta se pierde y se reintenta, la API no registra otro.
-  const [clientRequestId] = useState(newRequestId);
+  // Una clave por cobro: si el cobro de esa clave se anuló, la pantalla arma una nueva para registrarlo de nuevo.
+  const [clientRequestId, setClientRequestId] = useState(newRequestId);
   const sending = useRef(false);
   const [method, setMethod] = useState('');
   const [reference, setReference] = useState('');
@@ -149,6 +150,9 @@ function PaymentFormContent({
         setError(t('payoffRequiresFullAmount'));
       } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_EXTERNAL_REF_EXISTS') {
         setError(t('externalRefExists'));
+      } else if (err instanceof ApiRequestError && err.errorCode === 'PAYMENT_VOIDED') {
+        setClientRequestId(newRequestId());
+        setError(t('previousVoided'));
       } else {
         setError(err instanceof ApiRequestError ? err.message : t('registerError'));
       }

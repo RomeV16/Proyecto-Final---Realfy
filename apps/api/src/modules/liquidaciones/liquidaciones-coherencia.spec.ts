@@ -126,4 +126,23 @@ describe('Aprobar en lote (DEF-252, CP-1813, CP-1883)', () => {
     expect(result.failures).toEqual([{ id: 'l-1', error: 'ADJUSTMENT_PENDING', message: expect.stringContaining('2026-12-01') }]);
     expect(statuses['l-1']).toBe('Borrador');
   });
+
+  it('CP-1894 — con descuentos mayores que el subtotal no se aprueba en lote: falla con su motivo y no cambia nada', async () => {
+    const statuses: Record<string, string> = { 'l-1': 'Borrador' };
+    const client = txClient(statuses);
+    client.liquidacion.findFirst.mockImplementation(async ({ where }: any) => ({
+      id: where.id,
+      status: statuses[where.id],
+      lineItems: [
+        { type: 'Alquiler', amount: '100000' },
+        { type: 'Descuento', amount: '120000' },
+      ],
+    }));
+    const service = build(client);
+    const step = jest.spyOn(service as any, 'transitionInTx');
+    const result = await service.bulkApprove(['l-1']);
+    expect(result.failures).toEqual([{ id: 'l-1', error: 'BULK_DISCOUNT_EXCESS', message: expect.stringContaining('20.000,00') }]);
+    expect(step).not.toHaveBeenCalled();
+    expect(statuses['l-1']).toBe('Borrador');
+  });
 });

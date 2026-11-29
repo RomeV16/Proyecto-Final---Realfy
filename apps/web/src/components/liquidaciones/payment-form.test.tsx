@@ -260,4 +260,23 @@ describe('PaymentForm: importe exacto, fecha local y reintentos (DEF-254, DEF-26
       vi.useRealTimers();
     }
   });
+
+  it('CP-1893 — si el cobro de esa clave se anuló, lo explica y el próximo envío usa una clave nueva', async () => {
+    let calls = 0;
+    const { onSuccess, user } = setup(() => {
+      calls += 1;
+      if (calls === 1) throw new ApiRequestError(409, 'PAYMENT_VOIDED', 'anulado');
+      return {};
+    });
+    await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('se anuló');
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
+    await waitFor(() => expect(onSuccess).toHaveBeenCalled());
+    const keys = apiClient.mock.calls
+      .filter(([, init]) => init?.method === 'POST')
+      .map(([, init]) => JSON.parse(init.body).clientRequestId);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
+  });
 });

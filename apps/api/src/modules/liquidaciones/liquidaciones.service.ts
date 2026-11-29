@@ -1413,6 +1413,15 @@ export class LiquidacionesService implements OnModuleInit {
         message: 'Esa clave de cobro ya se usó en otra liquidación.',
       });
     }
+    // Un reintento con la clave de un cobro que después se anuló no es un éxito: el cobro ya no
+    // cuenta y hay que registrarlo de nuevo, con otra clave (la pantalla la genera).
+    if (prior.voidedAt) {
+      throw new ConflictException({
+        error: 'PAYMENT_VOIDED',
+        message: 'El cobro con esa clave se anuló: registralo de nuevo (con una clave nueva).',
+        paymentId: prior.id,
+      });
+    }
     // La misma clave con otro contenido no es un reintento (DEF-278): se compara la huella del pedido.
     if (prior.requestHash && prior.requestHash !== paymentRequestHash(validated)) {
       throw new ConflictException({
@@ -2091,7 +2100,10 @@ export class LiquidacionesService implements OnModuleInit {
     return this.processBulk(ids, 'approve', async (id) => {
       await this.prisma.client.$transaction(async (tx: any) => {
         await this.lockLiquidacion(tx, tenantId, id);
-        const row = await tx.liquidacion.findFirst({ where: { id }, select: { status: true } });
+        const row = await tx.liquidacion.findFirst({
+          where: { id },
+          select: { status: true, lineItems: { select: { type: true, amount: true } } },
+        });
         if (!row) {
           throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });
         }
@@ -2099,6 +2111,16 @@ export class LiquidacionesService implements OnModuleInit {
           throw new ConflictException({
             error: 'BULK_INVALID_STATUS',
             message: 'Solo se aprueban en lote los borradores y las liquidaciones en revisión.',
+          });
+        }
+        // Con descuentos mayores que el subtotal la aprobación pide confirmar que el excedente se
+        // pierde: no se aprueba en lote, se aprueba desde el detalle.
+        const excess = discountExcess(row.lineItems ?? []);
+        if (excess) {
+          throw new ConflictException({
+            error: 'BULK_DISCOUNT_EXCESS',
+            message: `Los descuentos superan el subtotal en $ ${formatMoneyAR(excess)}: aprobala desde el detalle, que pide confirmar que el excedente se pierde.`,
+            discountExcess: excess,
           });
         }
         // Borrador -> Revisión -> Aprobada en una sola transacción: si no llega a Aprobada (por
