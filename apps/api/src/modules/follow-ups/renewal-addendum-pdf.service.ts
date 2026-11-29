@@ -14,6 +14,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { badRequest, notFound } from '../cash/cash.errors';
 import { getParties } from '../contracts/contract-parties';
 import { getTermsAt } from '../contracts/contract-terms';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 const ADJUSTMENT_LABEL: Record<string, string> = {
   IPC: 'el Índice de Precios al Consumidor (IPC)',
@@ -83,7 +84,7 @@ export class RenewalAddendumPdfService {
     const buffer = await this.renderer.render({
       content: [
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
-        tenant?.cuit ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center' } : { text: '' },
+        { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         { text: 'ADENDA DE RENOVACIÓN DE CONTRATO DE LOCACIÓN', style: 'title', alignment: 'center', margin: [0, 15, 0, 15] },
         {
           text: `Entre ${lessors}, en adelante LA PARTE LOCADORA, y ${tenants}, en adelante LA PARTE LOCATARIA, respecto del inmueble ${propertyLabel(contract.property) || '—'}, cuyo contrato original rige desde el ${formatDateAR(contract.startDate)}, se acuerda:`,
@@ -130,7 +131,7 @@ export class RenewalAddendumPdfService {
           : []),
         period.signedAt ? { text: `Firmada el ${formatDateAR(period.signedAt)}.`, margin: [0, 20, 0, 0] } : { text: '' },
       ],
-      footer: pageFooter(tenant?.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     });
     return { buffer, filename: `adenda-renovacion-${seq}.pdf` };
   }

@@ -1,4 +1,4 @@
-import { isPrintableCuit } from './tenant-cuit';
+import { isPrintableCuit } from '../../common/documents/tenant-cuit';
 import {
   amountInWords,
   dateInWords,

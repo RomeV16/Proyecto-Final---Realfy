@@ -1,9 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   FiscalCondition,
+  canonicalCuit,
   formatDateAR,
   formatMoneyAR,
   formatPeriodAR,
@@ -11,6 +12,7 @@ import {
   propertyLabel,
 } from '@realfy/shared';
 import { PdfRendererService, pageFooter } from '../../common/pdf/pdf-renderer.service';
+import { isPrintableCuit } from '../../common/documents/tenant-cuit';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const QRCode = require('qrcode');
@@ -242,10 +244,18 @@ export class FiscalPdfService {
       }
     }
 
-    // Fallback: pdfmake
+    // Fallback: pdfmake. El encabezado, el pie y el QR llevan el CUIT del emisor del comprobante (el de la
+    // inmobiliaria si no hay otro); sin uno válido no se imprime un comprobante con el CUIT vacío.
+    const emitterCuit = canonicalCuit(String(issuer?.cuit ?? tenant.cuit ?? ''));
+    if (!isPrintableCuit(emitterCuit)) {
+      throw new BadRequestException({
+        error: 'FISCAL_ISSUER_CUIT_INVALID',
+        message: 'The comprobante has no valid issuer CUIT to print: load the agency CUIT in Settings or fix the issuer',
+      });
+    }
     const tenantData: TenantPdfData = {
       name: tenant.name,
-      cuit: tenant.cuit ?? '',
+      cuit: emitterCuit,
       address: (tenant as any).address ?? null,
       fiscalCondition: issuer?.fiscalCondition ?? 'ResponsableInscripto',
     };

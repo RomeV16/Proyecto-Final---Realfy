@@ -321,6 +321,14 @@ describe('ConfiguracionPage', () => {
       expect(await screen.findByText('Ese identificador ya lo usa otra inmobiliaria: elegí otro.')).toBeInTheDocument();
     });
 
+    it('CP-2254 — un CUIT cargado con el dígito verificador mal avisa que no se imprime en los documentos', async () => {
+      apiClient.mockImplementation((path: string) =>
+        path === '/tenants/me' ? Promise.resolve({ ...tenant, cuit: '30-71234567-4' }) : Promise.resolve({}),
+      );
+      renderEs(<ConfiguracionPage />);
+      expect(await screen.findByText(/no sale impreso en los documentos hasta que lo corrijas/)).toBeInTheDocument();
+    });
+
     it('CP-2176 — el CUIT se carga con o sin guiones, se valida el dígito verificador y se manda con guiones', async () => {
       apiClient.mockImplementation((path: string, init?: { method?: string; body?: string }) =>
         path === '/tenants/me'

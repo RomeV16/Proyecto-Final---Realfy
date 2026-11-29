@@ -26,7 +26,7 @@ describe('Caracterización de PDF', () => {
           currency: 'ARS',
           dueDate: '2025-03-20T12:00:00.000Z',
         },
-        { name: 'Inmobiliaria Demo', cuit: '30-11111111-1' },
+        { name: 'Inmobiliaria Demo', cuit: '30-11111111-8' },
         { property: { street: 'Calle Falsa', number: '123', floor: '2', apartment: 'B' } },
         [
           { type: 'Alquiler', description: 'Alquiler marzo', amount: '150000.5' },
@@ -83,7 +83,7 @@ describe('Caracterización de PDF', () => {
           netDeposit: '140999.75',
           notes: 'Sin novedades',
         },
-        { name: 'Inmobiliaria Demo', cuit: '30-11111111-1' },
+        { name: 'Inmobiliaria Demo', cuit: '30-11111111-8' },
       ),
     );
     expect(doc).toMatchSnapshot();
@@ -182,7 +182,7 @@ describe('Caracterización de PDF', () => {
           receptorName: 'Receptor Demo SA',
           receptorFiscalCondition: 'ConsumidorFinal',
         },
-        { name: 'Inmobiliaria Demo', cuit: '30-11111111-1', address: 'Calle 1', fiscalCondition: 'ResponsableInscripto' },
+        { name: 'Inmobiliaria Demo', cuit: '30-11111111-8', address: 'Calle 1', fiscalCondition: 'ResponsableInscripto' },
       ),
     );
     expect(doc).toMatchSnapshot();

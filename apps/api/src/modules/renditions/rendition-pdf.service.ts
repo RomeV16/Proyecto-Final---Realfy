@@ -12,6 +12,7 @@ import {
   moneyCell,
   pageFooter,
 } from '../../common/pdf/pdf-renderer.service';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 interface PdfTenant {
   name: string;
@@ -58,13 +59,7 @@ export class RenditionPdfService {
           style: 'header',
           alignment: 'center',
         },
-        tenant.cuit
-          ? {
-              text: `CUIT: ${tenant.cuit}`,
-              alignment: 'center',
-              margin: [0, 0, 0, 10],
-            }
-          : { text: '', margin: [0, 0, 0, 10] },
+        { text: cuitLine(tenant.cuit) ?? '', alignment: 'center', margin: [0, 0, 0, 10] },
 
         // Title
         {

@@ -23,7 +23,7 @@ import {
   TemplateSyntaxError,
   TEMPLATE_LIST_NAMES,
 } from '@realfy/shared';
-import { isPrintableCuit } from './tenant-cuit';
+import { isPrintableCuit } from '../../common/documents/tenant-cuit';
 import { DEFAULT_TEMPLATES } from './default-templates';
 import { parseOrThrow } from '../../common/validation/zod';
 

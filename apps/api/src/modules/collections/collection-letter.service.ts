@@ -4,6 +4,7 @@ import { PdfRendererService, pageFooter } from '../../common/pdf/pdf-renderer.se
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CollectionsService } from './collections.service';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 /**
  * PDF del borrador de la carta documento. Es un documento de trabajo: lleva la
@@ -32,7 +33,7 @@ export class CollectionLetterService {
       ...(draft ? { watermark: { text: 'BORRADOR', color: '#9ca3af', opacity: 0.18, bold: true } } : {}),
       content: [
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
-        tenant?.cuit ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center' } : { text: '' },
+        { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         { text: 'INTIMACIÓN DE PAGO', style: 'title', alignment: 'center', margin: [0, 15, 0, 4] },
         {
           text: 'Borrador para revisión: no vale como intimación hasta que lo revise un profesional y se envíe por correo certificado.',
@@ -64,7 +65,7 @@ export class CollectionLetterService {
         fields.extraText ? { text: fields.extraText, alignment: 'justify', margin: [0, 0, 0, 8] } : { text: '' },
         { text: '\n\n______________________\nFirma y aclaración', alignment: 'right', margin: [0, 30, 0, 0] },
       ],
-      footer: pageFooter(tenant?.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     });
     return { buffer, filename: `carta-documento-${actionId.slice(0, 8)}.pdf` };
   }
