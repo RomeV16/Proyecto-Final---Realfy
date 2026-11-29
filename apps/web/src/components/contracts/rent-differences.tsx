@@ -7,23 +7,33 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Spinner } from '@/components/ui/spinner';
-import { formatMoneyFixed } from '@/lib/format';
+import { formatLocalDate, formatMoneyFixed } from '@/lib/format';
 import { isPositiveAmount } from '@/lib/money';
 import { useCan } from '@/lib/permissions';
 
-/** Un mes cubierto por la corrección de un ajuste provisorio que todavía no está saldado. */
+/** Un mes cubierto por la corrección de un ajuste provisorio que no está al día. */
 export interface RentDifferenceMonth {
   /** `YYYY-MM`. */
   period: string;
-  /** `pending`: se cobra (o acredita) en la próxima liquidación; `waiting`: el mes no tiene una liquidación emitida. */
-  status: 'pending' | 'waiting';
+  /**
+   * `pending`: se cobra (o acredita) en la próxima liquidación; `waiting`: el mes no tiene una
+   * liquidación emitida; `annulled`: su liquidación se anuló después de cobrarse algo por él;
+   * `settled`: alguien lo dio por saldado.
+   */
+  status: 'pending' | 'waiting' | 'annulled' | 'settled';
   /** Lo que falta cobrar (positivo) o acreditar (negativo). */
   delta: string;
-  /** Lo que corresponde por el definitivo, neto de bonificaciones. */
+  /** Lo que corresponde hoy por el definitivo, neto de bonificaciones. */
   expected: string;
-  /** Lo emitido en la liquidación del mes, neto de bonificaciones; null si no hay. */
-  emitted: string | null;
+  /** Lo que correspondía al aprobar la liquidación del mes; null si no hay. */
+  base: string | null;
   charged: string;
+  settlement?: {
+    reason: string | null;
+    settledAt: string | null;
+    settledBy: { id: string; name: string | null } | null;
+    cancelledChargeId?: string;
+  } | null;
 }
 
 /** La corrección de un ajuste provisorio (`GET /contracts/:id/adjustments?pendingTrueUp=true`). */
@@ -36,24 +46,43 @@ export interface RentDifferenceReport {
   provisionalRent: string | null;
   officialRent: string;
   monthlyDelta: string | null;
+  /** El contrato todavía tiene una próxima liquidación donde cobrar lo pendiente. */
+  nextBillable?: boolean;
   months: RentDifferenceMonth[];
   total: string;
 }
+
+type Action = 'settle' | 'unsettle' | 'charge';
 
 /** `YYYY-MM` como `MM/YYYY`, igual que en las descripciones de los renglones. */
 const monthLabel = (period: string) => period.split('-').reverse().join('/');
 
 /**
- * Las correcciones de ajustes provisorios del contrato, mes por mes: lo que falta cobrar o acreditar
- * y los meses que esperan una liquidación emitida. Admin o Gerente puede dar por saldada la
- * diferencia de un mes, con un motivo: desde entonces ese mes no genera ni consume diferencia.
+ * Las correcciones de ajustes provisorios del contrato, mes por mes: lo que falta cobrar o acreditar,
+ * los meses que esperan una liquidación emitida, los anulados después de cobrarse algo por ellos y
+ * los saldados. Admin o Gerente puede dar por saldada la diferencia de un mes, con motivo, o, sin
+ * una próxima liquidación, convertirla en un cargo al inquilino; Admin puede deshacer un saldo.
+ * `pendingOnly` (cierre, rescisión y egreso) muestra solo lo pendiente, con sus acciones, y no
+ * muestra nada si no hay. Dentro de otro diálogo (rescisión, egreso) va con `readOnly`: lo muestra y
+ * dice dónde se resuelve, sin abrir un diálogo encima.
  */
-export function RentDifferences({ contractId, currency }: { contractId: string; currency?: string }) {
+export function RentDifferences({
+  contractId,
+  currency,
+  pendingOnly = false,
+  readOnly = false,
+}: {
+  contractId: string;
+  currency?: string;
+  pendingOnly?: boolean;
+  readOnly?: boolean;
+}) {
   const t = useTranslations('contracts.rentDifferences');
-  const canSettle = useCan('liquidaciones.settleRentDifference');
+  const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
+  const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
   const [reports, setReports] = useState<RentDifferenceReport[] | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [settling, setSettling] = useState<string | null>(null);
+  const [action, setAction] = useState<{ kind: Action; period: string } | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -75,54 +104,75 @@ export function RentDifferences({ contractId, currency }: { contractId: string; 
 
   const money = (value: string) => formatMoneyFixed(value, currency);
 
-  function open(period: string) {
-    setSettling(period);
+  function open(kind: Action, period: string) {
+    setAction({ kind, period });
     setReason('');
     setDialogError(null);
     setFeedback(null);
   }
 
-  async function settle() {
-    if (!settling) return;
+  async function submit() {
+    if (!action) return;
     setBusy(true);
     setDialogError(null);
     try {
-      const next = await apiClient<RentDifferenceReport[]>('/liquidaciones/rent-differences/settle', {
+      const next = await apiClient<RentDifferenceReport[]>(`/liquidaciones/rent-differences/${action.kind}`, {
         method: 'POST',
-        body: JSON.stringify({ contractId, period: settling, reason: reason.trim() }),
+        body: JSON.stringify({ contractId, period: action.period, reason: reason.trim() }),
       });
       setReports(Array.isArray(next) ? next : []);
-      setFeedback(t('settled', { month: monthLabel(settling) }));
-      setSettling(null);
+      setFeedback(t(`${action.kind}Done`, { month: monthLabel(action.period) }));
+      setAction(null);
     } catch (err) {
-      setDialogError(err instanceof ApiRequestError ? err.message : t('settleError'));
+      setDialogError(err instanceof ApiRequestError ? err.message : t(`${action.kind}Error`));
     } finally {
       setBusy(false);
     }
   }
 
-  if (error) return <ErrorNotice error={error} onRetry={() => void load()} />;
-  if (!reports || (reports.length === 0 && !feedback)) return null;
+  // En el cierre o dentro de otro diálogo, un error de carga no tapa lo demás: la pestaña de ajustes lo muestra.
+  if (error) return pendingOnly ? null : <ErrorNotice error={error} onRetry={() => void load()} />;
+  if (!reports) return null;
+  const shown = reports
+    .map((r) => ({ ...r, months: pendingOnly ? r.months.filter((m) => m.status === 'pending') : r.months }))
+    .filter((r) => r.months.length > 0);
+  if (shown.length === 0 && !feedback) return null;
+
+  function describe(m: RentDifferenceMonth) {
+    if (m.status === 'waiting') return t('waiting');
+    if (m.status === 'annulled') return t('annulled', { amount: money(m.charged.replace(/^-/, '')) });
+    if (m.status === 'settled') {
+      if (!m.settlement?.reason) return t('settledByCancelledCharge');
+      return t('settledBy', {
+        name: m.settlement.settledBy?.name ?? t('someone'),
+        date: m.settlement.settledAt ? formatLocalDate(m.settlement.settledAt, 'long') : '',
+        reason: m.settlement.reason,
+      });
+    }
+    return isPositiveAmount(m.delta)
+      ? t('pendingCharge', { amount: money(m.delta) })
+      : t('pendingCredit', { amount: money(m.delta.replace(/^-/, '')) });
+  }
 
   return (
     <section
-      aria-labelledby="rent-differences-title"
+      aria-labelledby={`rent-differences-title-${pendingOnly ? 'pending' : 'all'}`}
       className="space-y-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6"
     >
       <div>
-        <h2 id="rent-differences-title" className="text-sm font-semibold text-[var(--color-text)]">
-          {t('title')}
+        <h2 id={`rent-differences-title-${pendingOnly ? 'pending' : 'all'}`} className="text-sm font-semibold text-[var(--color-text)]">
+          {pendingOnly ? t('pendingTitle') : t('title')}
         </h2>
-        <p className="mt-1 text-sm text-[var(--color-muted)]">{t('intro')}</p>
+        <p className="mt-1 text-sm text-[var(--color-muted)]">{pendingOnly ? t('pendingIntro') : t('intro')}</p>
       </div>
       {feedback && (
         <p role="status" className="text-sm text-[var(--color-success)]">
           {feedback}
         </p>
       )}
-      {reports.length === 0 && <p className="text-sm text-[var(--color-muted)]">{t('none')}</p>}
+      {shown.length === 0 && <p className="text-sm text-[var(--color-muted)]">{t('none')}</p>}
 
-      {reports.map((report) => (
+      {shown.map((report) => (
         <div key={report.adjustmentId} className="space-y-2">
           <p className="text-sm text-[var(--color-text)]">
             {report.provisionalRent
@@ -133,45 +183,59 @@ export function RentDifferences({ contractId, currency }: { contractId: string; 
                 })
               : t('adjustmentWithoutProvisional', { from: monthLabel(report.effectiveFrom), official: money(report.officialRent) })}
           </p>
+          {report.nextBillable === false && report.months.some((m) => m.status === 'pending') && (
+            <p role="alert" className="text-sm text-[var(--color-warning)]">
+              {t('noNextLiquidacion')}
+            </p>
+          )}
           <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">
             {report.months.map((m) => (
               <li key={m.period} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                 <div>
                   <span className="font-medium text-[var(--color-text)]">{monthLabel(m.period)}</span>
-                  <span className="ml-2 text-[var(--color-muted)]">
-                    {m.status === 'waiting'
-                      ? t('waiting')
-                      : isPositiveAmount(m.delta)
-                        ? t('pendingCharge', { amount: money(m.delta) })
-                        : t('pendingCredit', { amount: money(m.delta.replace(/^-/, '')) })}
-                  </span>
+                  <span className="ml-2 text-[var(--color-muted)]">{describe(m)}</span>
                 </div>
-                {canSettle && (
-                  <Button size="sm" variant="secondary" onClick={() => open(m.period)}>
-                    {t('settle')}
-                  </Button>
-                )}
+                <div className="flex flex-wrap gap-2">
+                  {canSettle && m.status === 'pending' && report.nextBillable === false && (
+                    <Button size="sm" onClick={() => open('charge', m.period)}>
+                      {t('charge')}
+                    </Button>
+                  )}
+                  {canSettle && (m.status === 'pending' || m.status === 'waiting') && (
+                    <Button size="sm" variant="secondary" onClick={() => open('settle', m.period)}>
+                      {t('settle')}
+                    </Button>
+                  )}
+                  {canUnsettle && m.status === 'settled' && m.settlement?.reason && (
+                    <Button size="sm" variant="secondary" onClick={() => open('unsettle', m.period)}>
+                      {t('unsettle')}
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
         </div>
       ))}
-      {!canSettle && reports.length > 0 && <p className="text-xs text-[var(--color-muted)]">{t('settleOnlyManagers')}</p>}
+      {readOnly && shown.length > 0 && <p className="text-xs text-[var(--color-muted)]">{t('resolveInContract')}</p>}
+      {!readOnly && !canSettle && shown.some((r) => r.months.some((m) => m.status === 'pending' || m.status === 'waiting')) && (
+        <p className="text-xs text-[var(--color-muted)]">{t('settleOnlyManagers')}</p>
+      )}
 
-      <Dialog open={settling !== null} onClose={() => setSettling(null)} size="sm" busy={busy}>
+      <Dialog open={action !== null} onClose={() => setAction(null)} size="sm" busy={busy}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void settle();
+            void submit();
           }}
         >
           <DialogHeader>
             <h3 className="text-base font-semibold text-[var(--color-text)]">
-              {t('settleTitle', { month: settling ? monthLabel(settling) : '' })}
+              {action ? t(`${action.kind}Title`, { month: monthLabel(action.period) }) : ''}
             </h3>
           </DialogHeader>
           <DialogBody className="space-y-3">
-            <p className="text-sm text-[var(--color-text)]">{t('settleBody')}</p>
+            <p className="text-sm text-[var(--color-text)]">{action ? t(`${action.kind}Body`) : ''}</p>
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('reason')}
               <textarea
@@ -192,12 +256,12 @@ export function RentDifferences({ contractId, currency }: { contractId: string; 
             )}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" size="sm" onClick={() => setSettling(null)}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setAction(null)}>
               {t('cancel')}
             </Button>
             <Button type="submit" size="sm" disabled={busy || reason.trim().length < 3}>
               {busy && <Spinner className="h-3 w-3 text-white" />}
-              {t('settleSubmit')}
+              {action ? t(`${action.kind}Submit`) : ''}
             </Button>
           </DialogFooter>
         </form>

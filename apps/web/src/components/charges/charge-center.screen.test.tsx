@@ -384,6 +384,32 @@ describe('Centro de carga: alta rápida', () => {
     expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('umbral de anticipo'));
   });
 
+  it('CP-2736 — un crédito al inquilino fuera de una devolución: Liquidaciones ve el aviso; Admin carga el motivo', async () => {
+    for (const role of ['Liquidaciones', 'Admin']) {
+      auth.role = role;
+      apiClient.mockReset();
+      const view = setup({ list: [] });
+      const user = userEvent.setup();
+      await screen.findAllByText('No hay cargos pendientes');
+      await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
+      const dialog = await screen.findByRole('dialog');
+      await pick(user, dialog, 'Contrato', /Depto Sintético · 2026-01/);
+      await user.selectOptions(within(dialog).getByLabelText('Clase de gasto'), 'Otro');
+      await user.type(within(dialog).getByLabelText('Descripción'), 'Mes sin agua');
+      await user.type(within(dialog).getByLabelText('Importe'), '-20000');
+      if (role === 'Liquidaciones') {
+        expect(within(dialog).getByRole('alert')).toHaveTextContent('lo carga Admin o Gerente');
+        expect(within(dialog).queryByLabelText('Motivo del crédito')).not.toBeInTheDocument();
+      } else {
+        await user.type(within(dialog).getByLabelText('Motivo del crédito'), 'Nota de crédito por un mes sin agua');
+        await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(JSON.parse(writes()[0][1].body)).toMatchObject({ kind: 'Otro', amount: '-20000', creditReason: 'Nota de crédito por un mes sin agua' });
+      }
+      view.unmount();
+    }
+  });
+
   it('un gasto al locador de una propiedad vacía pide la propiedad, no el contrato', async () => {
     setup({ list: [] });
     const user = userEvent.setup();

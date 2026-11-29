@@ -86,6 +86,14 @@ export interface ChargeFormValues {
   targetPeriod: string;
   installments: string;
   notes: string;
+  /** Motivo de un crédito al inquilino fuera de una devolución (una nota de crédito: Admin o Gerente). */
+  creditReason?: string;
+}
+
+/** Un importe negativo al inquilino fuera de una devolución: es una nota de crédito y pide motivo. */
+export function isCreditNote(values: Pick<ChargeFormValues, 'chargedTo' | 'kind' | 'amount'>): boolean {
+  const amount = parseChargeAmount(values.amount ?? '');
+  return values.chargedTo === 'Inquilino' && values.kind !== 'Devolucion' && !!amount && amount.startsWith('-');
 }
 
 /** Un cargo a partir de los valores de un formulario o de una fila de planilla. */
@@ -106,6 +114,7 @@ export function chargeBody(values: Record<string, string>): Record<string, unkno
     targetPeriod: orNull(values.targetPeriod ?? ''),
     installments: installments === '' ? undefined : Number(installments),
     notes: orNull(values.notes ?? ''),
+    ...(orNull(values.creditReason ?? '') ? { creditReason: (values.creditReason ?? '').trim() } : {}),
   };
 }
 

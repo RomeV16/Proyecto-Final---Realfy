@@ -710,6 +710,10 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           {isAdmin && <CommissionConfig contractId={contract.id} />}
 
           {/* Resumen de gestión al cierre — lectura de Admin y Gerencia */}
+          {/* Al cerrar el contrato: lo pendiente de la corrección de un provisorio, con sus acciones. */}
+          {['Rescindido', 'Vencido', 'Archivado'].includes(contract.status) && (
+            <RentDifferences contractId={contract.id} currency={contractCurrency} pendingOnly />
+          )}
           {isAdmin && <ClosureSummary contractId={contract.id} />}
 
           {/* Metadata */}
@@ -760,6 +764,12 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
                 )
               : t('terminateConfirm')}
           </p>
+          {/* Una diferencia de alquiler pendiente no queda en silencio al rescindir. */}
+          {confirming === 'terminate' && (
+            <div className="mt-3">
+              <RentDifferences contractId={contract.id} currency={contractCurrency} pendingOnly readOnly />
+            </div>
+          )}
         </DialogBody>
         <DialogFooter>
           <Button

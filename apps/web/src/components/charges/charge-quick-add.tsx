@@ -3,7 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { ChargeTarget, PendingChargeKind } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { CHARGE_BENEFICIARIES, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, type ChargeFormValues } from '@/lib/charges';
+import { CHARGE_BENEFICIARIES, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, isCreditNote, type ChargeFormValues } from '@/lib/charges';
+import { useCan } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,7 @@ const initialValues = (contractId: string): ChargeFormValues => ({
   targetPeriod: '',
   installments: '1',
   notes: '',
+  creditReason: '',
 });
 
 interface Props {
@@ -61,6 +63,9 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
   const toTenant = values.chargedTo === ChargeTarget.Inquilino;
   const toLessor = values.chargedTo === ChargeTarget.Locador;
   const lessors = useChargeLessors(values.contractId, values.propertyId, toLessor);
+  // Un crédito al inquilino fuera de una devolución es una nota de crédito: Admin o Gerente, con motivo.
+  const creditNote = isCreditNote(values as unknown as ChargeFormValues);
+  const canCredit = useCan('charges.creditNote');
 
   const save = submit(async (body) => {
     const res = await apiClient<{ items: { requiresUpfront: boolean }[] }>('/charges', {
@@ -177,6 +182,18 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
               )}
             </FormField>
           </div>
+          {creditNote &&
+            (canCredit ? (
+              <FormField label={t('form.fields.creditReason')} hint={t('form.creditReasonHint')} error={errors.creditReason}>
+                {(c) => (
+                  <Input {...c} value={(values as unknown as ChargeFormValues).creditReason ?? ''} onChange={(e) => set('creditReason', e.target.value)} />
+                )}
+              </FormField>
+            ) : (
+              <p role="alert" className="text-sm text-[var(--color-warning)]">
+                {t('form.creditOnlyManagers')}
+              </p>
+            ))}
           <FormField label={t('form.fields.notes')} error={errors.notes}>
             {(c) => <Textarea {...c} rows={2} value={values.notes} onChange={(e) => set('notes', e.target.value)} />}
           </FormField>

@@ -260,16 +260,42 @@ describe('LiquidacionDetail', () => {
     });
 
     it('CP-1789 — con un provisorio corregido explica las dos salidas y sus consecuencias', async () => {
-      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ provisionalCorrection: true }) }));
+      mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ provisionalCorrection: true, provisionalDifference: '510.00' }) }));
       const user = await mount();
       const panel = within(section());
       expect(panel.getByText(/Restablecer cobra el importe definitivo ahora y no habrá diferencia después/)).toBeInTheDocument();
-      expect(panel.getByText(/se cobra en la primera liquidación que se genere después de emitir esta: si la del mes siguiente ya está generada, en la siguiente a esa/)).toBeInTheDocument();
+      expect(panel.getByText(/Confirmar deja este importe como la decisión sobre este mes/)).toBeInTheDocument();
       await user.click(panel.getByRole('button', { name: 'Restablecer lo calculado' }));
       expect(await screen.findByText(/Se cobra el importe definitivo del ajuste ahora y no habrá diferencia después/)).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Cancelar' }));
       await user.click(panel.getByRole('button', { name: 'Confirmar estos importes' }));
-      expect(await screen.findByText(/La diferencia con el definitivo se calcula contra ese importe/)).toBeInTheDocument();
+      expect(await screen.findByText(/Sin marcar la casilla, ese importe es la decisión sobre este mes/)).toBeInTheDocument();
+    });
+
+    it('CP-2737 — la casilla de cobrar la diferencia con el definitivo empieza desmarcada, muestra el importe y viaja solo si se marca', async () => {
+      const provisional = check({ provisionalCorrection: true, provisionalDifference: '510.00' });
+      for (const mark of [false, true]) {
+        apiClient.mockReset();
+        mockApi(
+          () => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: provisional }),
+          () => Promise.resolve(liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check({ approvable: true }) })),
+        );
+        const user = await mount();
+        await user.click(within(section()).getByRole('button', { name: 'Confirmar estos importes' }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const box = dialog.getByRole('checkbox', { name: /Cobrar la diferencia con el definitivo \(\$\s510,00\) en la próxima liquidación/ });
+        expect(box).not.toBeChecked();
+        if (mark) await user.click(box);
+        await user.type(dialog.getByLabelText('Motivo'), 'Sale con el provisorio');
+        await user.click(dialog.getByRole('button', { name: 'Confirmar' }));
+        await waitFor(() =>
+          expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/rent-lines/confirm', {
+            method: 'POST',
+            body: JSON.stringify({ reason: 'Sale con el provisorio', fingerprint: 'f'.repeat(64), collectDifference: mark }),
+          }),
+        );
+        cleanup();
+      }
     });
 
     it('CP-1796 — una aprobada antes de la comparación que no coincide solo ofrece confirmar', async () => {

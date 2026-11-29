@@ -35,6 +35,8 @@ export interface RentCheck {
   currencyMismatch?: boolean;
   /** Salió con un ajuste provisorio que después se corrigió con el oficial. */
   provisionalCorrection?: boolean;
+  /** Con un provisorio corregido: lo que el definitivo (neto) supera a lo que tiene la liquidación. */
+  provisionalDifference?: string | null;
   expected: RentEntry[];
   actual: RentEntry[];
   surplus: RentEntry[];
@@ -46,6 +48,8 @@ export interface RentCheck {
     reason: string | null;
     confirmedAt: string | null;
     confirmedBy: { id: string; name: string | null } | null;
+    /** Se pidió cobrar la diferencia con el definitivo en la próxima liquidación. */
+    collectsDifference?: boolean;
   } | null;
 }
 
@@ -145,6 +149,8 @@ export function RentCheckPanel({
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
+  // «Cobrar la diferencia con el definitivo»: desmarcada salvo que alguien la elija.
+  const [collect, setCollect] = useState(false);
   const [busy, setBusy] = useState('');
 
   if (check.conforming) return null;
@@ -205,6 +211,7 @@ export function RentCheckPanel({
         </h2>
         <p className="mt-1 text-[var(--color-text)]">{notice}</p>
         {check.provisionalCorrection && !confirmed && <p className="mt-1 text-[var(--color-text)]">{t('provisionalNotice')}</p>}
+        {confirmed?.collectsDifference && <p className="mt-1 text-[var(--color-text)]">{t('confirmedCollects')}</p>}
         {!check.contractBillsPeriod && <p className="mt-1 text-[var(--color-text)]">{t('noBilling')}</p>}
         {canRestore && !canConfirm && !confirmed && <p className="mt-1 text-[var(--color-muted)]">{t('confirmOnlyManagers')}</p>}
       </div>
@@ -245,7 +252,11 @@ export function RentCheckPanel({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void run('confirm', { reason: reason.trim(), fingerprint: check.fingerprint });
+            void run('confirm', {
+              reason: reason.trim(),
+              fingerprint: check.fingerprint,
+              ...(check.provisionalCorrection ? { collectDifference: collect } : {}),
+            });
           }}
         >
           <DialogHeader>
@@ -268,6 +279,16 @@ export function RentCheckPanel({
                 className="mt-1 block w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
               />
             </label>
+            {check.provisionalCorrection && check.provisionalDifference && Number(check.provisionalDifference) !== 0 && (
+              <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
+                <input type="checkbox" checked={collect} onChange={(e) => setCollect(e.target.checked)} className="mt-0.5" />
+                <span>
+                  {t(Number(check.provisionalDifference) > 0 ? 'collectDifference' : 'collectDifferenceCredit', {
+                    amount: money(check.provisionalDifference.replace(/^-/, '')),
+                  })}
+                </span>
+              </label>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" size="sm" onClick={() => setOpen(false)}>
