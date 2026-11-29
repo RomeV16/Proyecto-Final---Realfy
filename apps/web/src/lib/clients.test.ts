@@ -59,8 +59,12 @@ describe('cliente del portal', () => {
       writes.push(value);
     });
     setPortalTokens('acc', 'ref');
-    const mark = writes.find((w) => w.startsWith('portalAccessToken=acc'))!;
+    const mark = writes.find((w) => w.startsWith('portalSession='))!;
+    expect(mark).toContain('portalSession=1;');
     expect(mark).toContain(`max-age=${7 * 24 * 60 * 60}`);
+    // La marca no lleva el token: ninguna cookie lo contiene y la anterior se borra.
+    expect(writes.some((w) => w.includes('acc'))).toBe(false);
+    expect(writes).toContain('portalAccessToken=; path=/; max-age=0');
   });
 
   it('envía el token Bearer guardado', async () => {

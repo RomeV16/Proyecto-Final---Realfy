@@ -167,8 +167,9 @@ export class AuthController {
     const user = req.user as { userId: string };
     await this.authService.logout(user.userId);
     // Clear cookies
-    res.clearCookie('access_token', { path: '/' });
-    res.clearCookie('refresh_token', { path: '/' });
+    // Con las mismas opciones de dominio con que se crearon: si no, el navegador conserva la cookie de renovación.
+    res.clearCookie('access_token', { path: '/', domain: COOKIE_DOMAIN });
+    res.clearCookie('refresh_token', { path: '/', domain: COOKIE_DOMAIN });
     return { message: 'Logged out successfully' };
   }
 }

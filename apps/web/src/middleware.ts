@@ -78,10 +78,10 @@ export default function middleware(request: NextRequest) {
   );
   const locale = pathname.match(LOCALE_CAPTURE_RE)?.[1] || routing.defaultLocale;
 
-  // Portal route: check portalAccessToken
+  // Portal route: check the portalSession mark (an indicator without a value, never the token)
   if (isPortalPath(pathname)) {
     const portalToken =
-      request.cookies.get('portalAccessToken')?.value ||
+      request.cookies.get('portalSession')?.value ||
       request.headers.get('authorization')?.replace('Bearer ', '');
 
     if (!portalToken) {

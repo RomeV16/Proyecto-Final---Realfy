@@ -171,6 +171,26 @@ describe('AuthController', () => {
       expect(res.clearCookie).toHaveBeenCalledWith('refresh_token', expect.anything());
       expect(result).toMatchObject({ message: 'Logged out successfully' });
     });
+
+    it('CP-2234 — borra las cookies con el mismo domain con que se crearon (COOKIE_DOMAIN)', async () => {
+      const previous = process.env.COOKIE_DOMAIN;
+      process.env.COOKIE_DOMAIN = '.realfy.test';
+      try {
+        let ControllerWithDomain: typeof AuthController | undefined;
+        jest.isolateModules(() => {
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          ControllerWithDomain = require('./auth.controller').AuthController;
+        });
+        const controllerWithDomain = new ControllerWithDomain!(mocks.authService as never, mocks.passwordReset as never);
+        const res = buildMockRes();
+        await controllerWithDomain.logout(buildMockReq({ user: { userId: MOCK_USER.id } }), res);
+        expect(res.clearCookie).toHaveBeenCalledWith('access_token', { path: '/', domain: '.realfy.test' });
+        expect(res.clearCookie).toHaveBeenCalledWith('refresh_token', { path: '/', domain: '.realfy.test' });
+      } finally {
+        if (previous === undefined) delete process.env.COOKIE_DOMAIN;
+        else process.env.COOKIE_DOMAIN = previous;
+      }
+    });
   });
   // ─── Contraseña ───────────────────────────────────────────────────────────
 
