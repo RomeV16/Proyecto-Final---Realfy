@@ -76,7 +76,8 @@ describe('Honorarios del contrato', () => {
     await user.click(screen.getByRole('button', { name: 'Cargar honorario de alta' }));
     const dialog = within(screen.getByRole('dialog'));
     expect(dialog.getByLabelText('Operación')).toHaveValue('AltaAlquiler');
-    expect(dialog.getByLabelText('Contrato')).toHaveValue(CONTRACT_ID);
+    // Abre con el contrato del detalle ya elegido.
+    expect(dialog.getByText('Este contrato')).toBeInTheDocument();
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(`/fees/preview?kind=AltaAlquiler&contractId=${CONTRACT_ID}`));
     expect(await dialog.findByRole('alert')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Cancelar' }));

@@ -169,6 +169,12 @@ interface Setup {
   failPay?: boolean;
 }
 
+/** Elige en un selector con búsqueda en el servidor: escribe y toca el resultado. */
+async function pick(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, label: string | RegExp, option: RegExp) {
+  await user.type(within(scope).getByLabelText(label), 'De');
+  await user.click(await within(scope).findByRole('button', { name: option }));
+}
+
 function setup({ role = 'Admin', installments = [installmentItem()], fees = [fee()], feeDetail = fee(), commissions = [commission()], pay, failPay }: Setup = {}) {
   auth.role = role;
   apiClient.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
@@ -452,8 +458,7 @@ describe('Honorarios: alta', () => {
     const user = userEvent.setup();
     const dialog = await openCreate(user);
     expect(dialog.getByText('Elegí el contrato para calcular el honorario.')).toBeInTheDocument();
-    await waitFor(() => expect(dialog.getByRole('option', { name: /Depto Sintético · 2026-11/ })).toBeInTheDocument());
-    await user.selectOptions(dialog.getByLabelText('Contrato'), CONTRACT_ID);
+    await pick(user, screen.getByRole('dialog'), 'Contrato', /Depto Sintético · 2026-11/);
 
     await waitFor(() => expect(dialog.getByLabelText('Base')).toHaveValue('1200000.00'));
     expect(calls((p) => p.startsWith('/fees/preview?'))[0][0]).toBe(`/fees/preview?kind=AltaAlquiler&contractId=${CONTRACT_ID}`);
@@ -507,8 +512,7 @@ describe('Honorarios: alta', () => {
     const user = userEvent.setup();
     const dialog = await openCreate(user);
     await user.selectOptions(dialog.getByLabelText('Operación'), 'Renovacion');
-    await waitFor(() => expect(dialog.getByRole('option', { name: /Depto Sintético/ })).toBeInTheDocument());
-    await user.selectOptions(dialog.getByLabelText('Contrato'), CONTRACT_ID);
+    await pick(user, screen.getByRole('dialog'), 'Contrato', /Depto Sintético/);
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Período 2: 2026-11-01 a 2028-10-31' })).toBeInTheDocument());
     expect(dialog.queryByRole('option', { name: /Período 1/ })).not.toBeInTheDocument();
     await user.selectOptions(dialog.getByLabelText('Período renovado'), PERIOD_ID);
@@ -564,7 +568,7 @@ describe('Honorarios: alta', () => {
     });
     await user.selectOptions(dialog.getByLabelText('Operación'), 'Tasacion');
     expect(await dialog.findByRole('alert')).toBeInTheDocument();
-    await user.selectOptions(dialog.getByLabelText('Propiedad'), PROPERTY_ID);
+    await pick(user, screen.getByRole('dialog'), 'Propiedad', /Depto Sintético/);
     await waitFor(() => expect(calls((p) => p.startsWith('/fees/preview?')).at(-1)![0]).toBe(`/fees/preview?kind=Tasacion&propertyId=${PROPERTY_ID}`));
   });
 });

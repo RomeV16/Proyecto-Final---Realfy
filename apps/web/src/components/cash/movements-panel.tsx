@@ -17,7 +17,7 @@ import { CashCount, CashLedger } from './cash-ledger';
 import { ConversionForm } from './conversion-form';
 import { runningBalances, signedCents, toCents } from './ledger';
 import { MovementForm } from './movement-form';
-import { useContractOptions } from './use-cash-data';
+import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
 
 const LIMIT = 50;
 
@@ -42,10 +42,11 @@ function defaultAccount(accounts: readonly FinancialAccount[]): FinancialAccount
  */
 export function MovementsPanel({ accounts, ready, canManage, onChanged }: Props) {
   const t = useTranslations('cash');
-  const contracts = useContractOptions(true);
   const [chosenAccount, setChosenAccount] = useState<string | null>(null);
   const [category, setCategory] = useState('');
-  const [contractId, setContractId] = useState('');
+  // El filtro de contrato busca en el servidor: sin tope de 100 (DEF-259).
+  const [contract, setContract] = useState<PickerContract | null>(null);
+  const contractId = contract?.id ?? '';
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [page, setPage] = useState(1);
@@ -188,18 +189,13 @@ export function MovementsPanel({ accounts, ready, canManage, onChanged }: Props)
             ))}
           </Select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor="cash-filter-contract" className="text-xs font-medium text-[var(--color-muted)]">
-            {t('filters.contract')}
-          </label>
-          <Select id="cash-filter-contract" value={contractId} onChange={(e) => filter(() => setContractId(e.target.value))} className="md:w-56">
-            <option value="">{t('filters.allContracts')}</option>
-            {contracts.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}
-              </option>
-            ))}
-          </Select>
+        <div className="md:w-64">
+          <ContractPicker
+            label={t('filters.contract')}
+            value={contract}
+            status=""
+            onChange={(picked) => filter(() => setContract(picked))}
+          />
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor="cash-filter-from" className="text-xs font-medium text-[var(--color-muted)]">
@@ -262,7 +258,7 @@ export function MovementsPanel({ accounts, ready, canManage, onChanged }: Props)
       )}
 
       {form === 'movement' && (
-        <MovementForm accounts={accounts} contracts={contracts} onClose={() => setForm(null)} onSaved={saved} />
+        <MovementForm accounts={accounts} onClose={() => setForm(null)} onSaved={saved} />
       )}
       {form === 'conversion' && <ConversionForm accounts={accounts} onClose={() => setForm(null)} onSaved={saved} />}
     </section>

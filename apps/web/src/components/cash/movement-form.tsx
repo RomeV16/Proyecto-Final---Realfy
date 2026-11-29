@@ -24,11 +24,10 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { PersonPicker } from '@/components/parties/person-picker';
 import type { PartyPerson } from '@/components/parties/parties';
-import type { ContractOption } from './use-cash-data';
+import { ContractPicker, type PickerContract } from '@/components/contracts/contract-picker';
 
 interface Props {
   accounts: FinancialAccount[];
-  contracts: ContractOption[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -37,7 +36,9 @@ interface Props {
  * Movimiento cargado a mano en una cuenta de la inmobiliaria: pagos a locadores, entes y proveedores, honorarios,
  * gastos, comisiones y señas. El sentido se propone según la categoría y se puede cambiar.
  */
-export function MovementForm({ accounts, contracts, onClose, onSaved }: Props) {
+export function MovementForm({ accounts, onClose, onSaved }: Props) {
+  // El contrato se elige con búsqueda en el servidor: sin tope de 100 (DEF-259).
+  const [contract, setContract] = useState<PickerContract | null>(null);
   const t = useTranslations('cash');
   const tCommon = useTranslations('common');
   const options = agencyAccounts(accounts);
@@ -141,18 +142,15 @@ export function MovementForm({ accounts, contracts, onClose, onSaved }: Props) {
                 set('counterpartyId', p?.id ?? '');
               }}
             />
-            <FormField label={t('movements.form.contract')} error={errors.contractId}>
-              {(c) => (
-                <Select {...c} value={values.contractId} onChange={(e) => set('contractId', e.target.value)}>
-                  <option value="">{t('movements.form.noContract')}</option>
-                  {contracts.map((contract) => (
-                    <option key={contract.id} value={contract.id}>
-                      {contract.label}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </FormField>
+            <ContractPicker
+              label={t('movements.form.contract')}
+              value={contract}
+              error={errors.contractId}
+              onChange={(picked) => {
+                setContract(picked);
+                set('contractId', picked?.id ?? '');
+              }}
+            />
           </div>
           <FormField label={t('movements.form.note')} error={errors.note}>
             {(c) => <Textarea {...c} rows={2} value={values.note} onChange={(e) => set('note', e.target.value)} />}

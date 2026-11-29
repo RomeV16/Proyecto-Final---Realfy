@@ -74,6 +74,13 @@ function chargesPage(items: unknown[]) {
   return { items, total: items.length, page: 1, limit: 50, totalPages: 1 };
 }
 
+
+/** Elige en un selector con búsqueda en el servidor: escribe y toca el resultado. */
+async function pick(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, label: string | RegExp, option: RegExp) {
+  await user.type(within(scope).getByLabelText(label), 'De');
+  await user.click(await within(scope).findByRole('button', { name: option }));
+}
+
 function setup({ list = [], post, failList }: Setup = {}) {
   let current = list;
   apiClient.mockImplementation(async (path: string, init?: { method?: string; body: string }) => {
@@ -289,13 +296,11 @@ describe('Centro de carga: lista', () => {
     await user.type(screen.getByLabelText('Mes'), '2026-11');
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&period=2026-11&requiresUpfront=true'));
 
-    const requests = apiClient.mock.calls.length;
+    // La clase se filtra en el servidor (DEF-260), no sobre la página.
     await user.selectOptions(screen.getByLabelText('Clase'), 'Devolucion');
-    expect(screen.queryByText('Gasto a')).not.toBeInTheDocument();
-    expect(screen.getByText('Gasto b')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Clase'), 'Otro');
-    expect(screen.getByText('Ningún cargo coincide')).toBeInTheDocument();
-    expect(apiClient.mock.calls.length).toBe(requests);
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/charges?page=1&limit=50&kind=Devolucion&period=2026-11&requiresUpfront=true'),
+    );
   });
 
   it('la planilla numera los renglones y suma el total por moneda al pie', async () => {
@@ -356,8 +361,7 @@ describe('Centro de carga: alta rápida', () => {
     await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
     const dialog = await screen.findByRole('dialog');
 
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: /Depto Sintético · 2026-01/ })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByLabelText('Contrato'), CONTRACT_ID);
+    await pick(user, dialog, 'Contrato', /Depto Sintético · 2026-01/);
     await user.type(within(dialog).getByLabelText('Descripción'), 'Techo del baño');
     await user.type(within(dialog).getByLabelText('Importe'), '90000,5');
     await user.clear(within(dialog).getByLabelText('Cuotas'));
@@ -386,12 +390,11 @@ describe('Centro de carga: alta rápida', () => {
     await screen.findAllByText('No hay cargos pendientes');
     await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: 'Depto Sintético' })).toBeInTheDocument());
 
     await user.selectOptions(within(dialog).getByLabelText('A cargo de'), 'Locador');
     expect(within(dialog).getByText(/Se descuenta en el estado del locador/)).toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText('Clase de gasto'), 'ExpensaExtra');
-    await user.selectOptions(within(dialog).getByLabelText('Propiedad'), PROPERTY_ID);
+    await pick(user, dialog, 'Propiedad', /Depto Sintético/);
     // Por defecto es de todos los locadores; se puede elegir uno de los titulares de la propiedad.
     expect(within(dialog).getByLabelText('Locador')).toHaveValue('');
     expect(await within(dialog).findByRole('option', { name: 'Ana Titular' })).toBeInTheDocument();
@@ -418,9 +421,8 @@ describe('Centro de carga: alta rápida', () => {
     await screen.findAllByText('No hay cargos pendientes');
     await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: /Depto Sintético · 2026-01/ })).toBeInTheDocument());
     await user.selectOptions(within(dialog).getByLabelText('A cargo de'), 'Locador');
-    await user.selectOptions(within(dialog).getByLabelText('Contrato'), CONTRACT_ID);
+    await pick(user, dialog, 'Contrato', /Depto Sintético · 2026-01/);
 
     expect(await within(dialog).findByRole('option', { name: 'Luis Vigente' })).toBeInTheDocument();
     expect(within(dialog).getAllByRole('option', { name: 'Luis Vigente' })).toHaveLength(1);
@@ -459,8 +461,7 @@ describe('Centro de carga: alta rápida', () => {
     await screen.findAllByText('No hay cargos pendientes');
     await user.click(screen.getAllByRole('button', { name: 'Cargar un gasto' })[0]);
     const dialog = await screen.findByRole('dialog');
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: /Depto Sintético · 2026-01/ })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByLabelText('Contrato'), CONTRACT_ID);
+    await pick(user, dialog, 'Contrato', /Depto Sintético · 2026-01/);
     await user.type(within(dialog).getByLabelText('Descripción'), 'x');
     await user.type(within(dialog).getByLabelText('Importe'), '10');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
@@ -595,7 +596,8 @@ describe('Detalle del contrato: cargos pendientes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Cargar un gasto' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText('Contrato')).toBeInTheDocument();
+    // Abre con el contrato del detalle ya elegido.
+    expect(within(dialog).getByText('Este contrato')).toBeInTheDocument();
   });
 
   it('un rol sin permiso de carga solo lee', async () => {

@@ -9,13 +9,11 @@ import { useCan } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { ChargeQuickAdd } from './charge-quick-add';
 import { ChargeTable } from './charge-table';
-import { useChargeTargets } from './use-charge-targets';
 
 /** Cargos pendientes de un contrato, en su detalle: lo que entrará en la próxima liquidación y lo que espera anticipo. */
 export function ContractPendingCharges({ contractId }: { contractId: string }) {
   const t = useTranslations('charges');
   const canManage = useCan('charges.manage');
-  const targets = useChargeTargets(canManage);
   const [data, setData] = useState<ChargesResponse | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [version, setVersion] = useState(0);
@@ -63,8 +61,6 @@ export function ContractPendingCharges({ contractId }: { contractId: string }) {
       />
       {showAdd && (
         <ChargeQuickAdd
-          contracts={targets.contracts}
-          properties={targets.properties}
           contractId={contractId}
           onClose={() => setShowAdd(false)}
           onSaved={refresh}

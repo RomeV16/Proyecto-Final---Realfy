@@ -141,6 +141,13 @@ interface Setup {
   movementPages?: number;
 }
 
+
+/** Elige en un selector con búsqueda en el servidor: escribe y toca el resultado. */
+async function pick(user: ReturnType<typeof userEvent.setup>, scope: HTMLElement, label: string | RegExp, option: RegExp) {
+  await user.type(within(scope).getByLabelText(label), 'De');
+  await user.click(await within(scope).findByRole('button', { name: option }));
+}
+
 function setup({ write, failAccounts, failMovements, failReceipts, movementPages = 1 }: Setup = {}) {
   apiClient.mockImplementation(async (path: string, init?: { method?: string; body: string }) => {
     if (init?.method) return write ? write(path, init as { method: string; body: string }) : {};
@@ -409,7 +416,6 @@ describe('Caja: movimientos', () => {
     setup({ movementPages: 2 });
     const user = userEvent.setup();
     await screen.findAllByText('Plomero sintético');
-    await waitFor(() => expect(screen.getByRole('option', { name: /Depto Sintético · 2026-01/ })).toBeInTheDocument());
 
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith(`/cash-movements?page=2&limit=50&accountId=${CAJA}`));
@@ -417,7 +423,7 @@ describe('Caja: movimientos', () => {
     await waitFor(() => expect(nb(screen.getAllByRole('row')[1].textContent)).toContain('$ 155.000,00'));
 
     await user.selectOptions(screen.getByLabelText('Categoría'), 'Gasto');
-    await user.selectOptions(screen.getByLabelText('Contrato'), CONTRACT);
+    await pick(user, document.body, 'Contrato', /Depto Sintético · 2026-01/);
     await user.type(screen.getByLabelText('Desde'), '2026-11-01');
     await user.type(screen.getByLabelText('Hasta'), '2026-11-30');
     await waitFor(() =>
@@ -512,8 +518,7 @@ describe('Caja: movimientos', () => {
     await user.type(within(dialog).getByLabelText(/^Importe/), '15000,50');
     await user.type(within(dialog).getByLabelText('Persona (opcional)'), 'An');
     await user.click(await within(dialog).findByRole('button', { name: /Ana Ejemplo/ }));
-    await waitFor(() => expect(within(dialog).getByRole('option', { name: /Depto Sintético/ })).toBeInTheDocument());
-    await user.selectOptions(within(dialog).getByLabelText(/^Contrato/), CONTRACT);
+    await pick(user, dialog, /^Contrato/, /Depto Sintético/);
     await user.type(within(dialog).getByLabelText('Nota'), 'Honorario de gestión');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
 
