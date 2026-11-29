@@ -1775,12 +1775,12 @@ Banda CP-2630 a CP-2639 (usados CP-2630 a CP-2635). Origen: verificación de la 
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
-| CP-2630 | El pedido del CAE deja rastro | antes de pedir el CAE la marca registra el pedido con serie, número previsto y datos; sin poder escribirlo no se pide | `invoices/payment-invoice-guard.spec.ts::CP-2630` | pendiente de CI |
-| CP-2631 | CAE pedido sin fin | nunca se da por abandonada: en curso mientras puede seguir viva, resultado desconocido y trabada tras la vida máxima, frena otra emisión | `invoices/payment-invoice-guard.spec.ts::CP-2631` | pendiente de CI |
-| CP-2632 | Resolución automática | guarda si ARCA tiene el comprobante, cierra si confirma que no existe, sigue trabada si no se puede saber | `invoices/payment-invoice-guard.spec.ts::CP-2632` | pendiente de CI |
-| CP-2633 | Notas de crédito parciales | «requiere nota de crédito» se apaga cuando las notas suman el total | `invoices/payment-invoice-guard.spec.ts::CP-2633` | pendiente de CI |
-| CP-2634 | Aviso del CAE tardío que falla | el resultado de la marca no cambia | `invoices/payment-invoice-guard.spec.ts::CP-2634` | pendiente de CI |
-| CP-2635 | El proceso muere con el CAE pedido | pasados los 15 minutos la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` y otra emisión se rechaza; al arrancar un módulo nuevo, el comprobante se guarda solo; si la emisión «muerta» igual termina, no guarda un segundo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2635` | pendiente de CI |
+| CP-2630 | El pedido del CAE deja rastro | antes de pedir el CAE la marca registra el pedido con serie, número previsto y datos; sin poder escribirlo no se pide | `invoices/payment-invoice-guard.spec.ts::CP-2630` | verde (29 nov) |
+| CP-2631 | CAE pedido sin fin | nunca se da por abandonada: en curso mientras puede seguir viva, resultado desconocido y trabada tras la vida máxima, frena otra emisión | `invoices/payment-invoice-guard.spec.ts::CP-2631` | verde (29 nov) |
+| CP-2632 | Resolución automática | guarda si ARCA tiene el comprobante, cierra si confirma que no existe, sigue trabada si no se puede saber | `invoices/payment-invoice-guard.spec.ts::CP-2632` | verde (29 nov) |
+| CP-2633 | Notas de crédito parciales | «requiere nota de crédito» se apaga cuando las notas suman el total | `invoices/payment-invoice-guard.spec.ts::CP-2633` | verde (29 nov) |
+| CP-2634 | Aviso del CAE tardío que falla | el resultado de la marca no cambia | `invoices/payment-invoice-guard.spec.ts::CP-2634` | verde (29 nov) |
+| CP-2635 | El proceso muere con el CAE pedido | pasados los 15 minutos la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` y otra emisión se rechaza; al arrancar un módulo nuevo, el comprobante se guarda solo; si la emisión «muerta» igual termina, no guarda un segundo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2635` | verde (29 nov) |
 ## Fichas de propiedad, persona y proveedor (revisión funcional)
 
 Banda CP-2070 a CP-2169 (usados CP-2070 a CP-2151 y CP-2152 a CP-2169; más CP-2450 a CP-2479 en la banda CP-2450 a CP-2499). Origen: revisión funcional de las pantallas de operación; DEF-330 a DEF-346. Datos sintéticos; el resultado esperado se fijó antes de corregir. Los cuerpos que las pantallas mandan se validan contra los esquemas compartidos que usa la API (`expectValidBody`).
