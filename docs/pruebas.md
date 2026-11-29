@@ -283,6 +283,7 @@ piloto.
 | `e2e/index-data-scraper.e2e-spec.ts` | Los índices obtenidos automáticamente son visibles para la inmobiliaria y alimentan el ajuste sin carga manual. |
 | `e2e/index-data-backfill.e2e-spec.ts` | Carga del histórico de ICL y UVA de la serie de sistema por rango de fechas, con el lector del BCRA real y la red sustituida. |
 | `e2e/correlation-id.e2e-spec.ts` | Cada respuesta lleva su identificador de correlación y los errores lo incluyen en el cuerpo. |
+| `e2e/clave-maestra-de-datos.e2e-spec.ts` | Arranque con la clave maestra de datos: el testigo se guarda y la salud queda lista; otra clave contra la misma base da 503 sin cortar el resto de la API. |
 | `e2e/users-management.e2e-spec.ts` | Usuarios, invitaciones, roles, baja, cambio y recupero de contraseña. |
 | `e2e/read-policy.e2e-spec.ts` | La política de lectura por rol: qué datos sensibles ve cada rol y que falla cerrado. |
 | `e2e/persons-datos.e2e-spec.ts` | Datos de persona, cuentas bancarias y referencias externas. |

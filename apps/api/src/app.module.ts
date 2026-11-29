@@ -9,6 +9,7 @@ import { PrismaModule } from './common/prisma/prisma.module';
 import { TenantContextModule } from './common/tenant/tenant-context.module';
 import { MediaModule } from './common/media/media.module';
 import { CryptoModule } from './common/crypto/crypto.module';
+import { FileCryptoModule } from './common/file-crypto/file-crypto.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { UsersModule } from './modules/users/users.module';
@@ -94,6 +95,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     PrismaModule,
     MediaModule,
     CryptoModule,
+    FileCryptoModule,
     CommonEmailModule,
     CommonMessagingModule,
     PdfModule,

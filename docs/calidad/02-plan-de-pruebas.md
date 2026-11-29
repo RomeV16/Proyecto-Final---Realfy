@@ -61,7 +61,7 @@ stress no cuentan en la pirámide: miden capacidad, no corrección.
 | Integración | Migraciones aplicadas sobre una base vacía sin error (`prisma migrate deploy`) y `prisma migrate diff` sin diferencias |
 | Migración sobre datos | Una base vacía y la rama base disponible en el repositorio; antes de la primera migración con backfill el ensayo tiene que estar en verde |
 | Externa | Las unitarias e integración están en verde; hay salida a Internet |
-| Smoke | El despliegue respondió `200` en `/api/health` con `db: connected` |
+| Smoke | El despliegue respondió `200` en `/api/health` con `db: connected` y `files: ready` (clave maestra de datos verificada; el contenedor del CI usa una clave pública de prueba) |
 | Stress | El smoke pasó sobre la misma instancia |
 
 ### Salida (para dar por cumplido el nivel)

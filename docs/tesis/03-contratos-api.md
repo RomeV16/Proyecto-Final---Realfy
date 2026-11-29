@@ -350,4 +350,4 @@ hay —ni va a haber— contexto de sesión.
 
 ## Salud
 
-- `GET /api/health` — Estado del servicio y de la conexión a la base. Público, y no se cae si la base no responde: devuelve `degraded`.
+- `GET /api/health` — Estado del servicio, de la conexión a la base y de la clave maestra de datos (`files`: `ready` o `unavailable`, sin el motivo, que queda en el registro). Público, y no se cae si la base no responde: devuelve `degraded`. Responde 503 mientras la clave maestra no esté verificada: falta, es inválida, no es la que cifró lo guardado o todavía no se pudo verificar (ADR-0021).

@@ -3897,3 +3897,15 @@ model ConversationMessage {
   @@index([tenantId, conversationId, at])
   @@map("conversation_messages")
 }
+
+/// Testigo de cada versión de la clave maestra de datos (ADR-0021): un valor
+/// conocido cifrado con esa versión. Al arrancar, la API comprueba que la clave
+/// configurada lo abre; si no, no es la que cifró lo guardado y los archivos
+/// quedan deshabilitados. Es del ambiente, no de una inmobiliaria: no lleva tenantId.
+model EncryptionKeyCheck {
+  version   Int      @id
+  canary    Bytes
+  createdAt DateTime @default(now())
+
+  @@map("encryption_key_checks")
+}
