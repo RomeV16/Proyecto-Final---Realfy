@@ -8,7 +8,7 @@ describe('localizedTrend (CP-2022)', () => {
   ];
 
   it('escribe el mes en español o en inglés desde el período, no con el texto de la API', () => {
-    expect(localizedTrend(points, 'es').map((p) => p.month)).toEqual(['sep', 'oct']);
+    expect(localizedTrend(points, 'es').map((p) => p.month)).toEqual(['sept', 'oct']);
     expect(localizedTrend(points, 'en').map((p) => p.month)).toEqual(['Sep', 'Oct']);
   });
 

@@ -114,6 +114,7 @@ describe('ReportSchedulingSection — parámetros de cada reporte (CP-2023, CP-2
     failWrite = new ApiRequestError(400, 'VALIDATION_ERROR', 'Invalid report schedule payload');
     const user = await open();
     await user.click(await screen.findByRole('button', { name: 'Crear programación' }));
+    await user.selectOptions(screen.getByLabelText('Tipo de reporte'), 'cashFlow');
     await user.type(screen.getByLabelText('Destinatarios'), 'a@inmo.test');
     await user.click(screen.getAllByRole('button', { name: 'Crear programación' }).at(-1)!);
     // El rechazo de la API se muestra como aviso con su código, no como un texto fijo.
@@ -126,7 +127,7 @@ describe('ReportSchedulingSection — parámetros de cada reporte (CP-2023, CP-2
     const user = await open();
     await user.click(await screen.findByRole('button', { name: 'Editar' }));
     expect(screen.getByText('Se conserva el locador ya elegido; elegí otro para cambiarlo.')).toBeInTheDocument();
-    await user.click(screen.getAllByRole('button', { name: 'Editar' }).at(-1)!);
+    await user.click(screen.getAllByRole('button', { name: 'Editar' })[0]);
 
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0]).toMatchObject({ path: '/report-schedules/s-9', method: 'PATCH', body: { filters: { ownerId: 'own-1' } } });

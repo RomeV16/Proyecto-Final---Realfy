@@ -96,7 +96,7 @@ describe('DashboardService.getStats', () => {
       expect(stats.tickets.open).toBe(6);
     });
 
-    it('un ticket abierto cuenta aunque su propiedad esté dada de baja: es lo que lista /tickets?open=true', async () => {
+    it('CP-2019 — un ticket abierto cuenta aunque su propiedad esté dada de baja: es lo que lista /tickets?open=true', async () => {
       const prisma = {
         client: {
           property: { findMany: jest.fn().mockResolvedValue([]) },
@@ -142,7 +142,7 @@ describe('DashboardService.getStats', () => {
   });
 
   describe('ingresos de los últimos seis meses', () => {
-    it('cada punto lleva el período (AAAA-MM) para que la pantalla escriba el mes en su idioma', async () => {
+    it('CP-2022 — cada punto lleva el período (AAAA-MM) para que la pantalla escriba el mes en su idioma', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-27T15:00:00.000Z') });
       const stats = await build([], []).getStats();
       expect(stats.revenueTrend.map((p) => p.period)).toEqual([
@@ -162,7 +162,7 @@ describe('DashboardService.getStats', () => {
       ).getStats();
 
       expect(stats.revenueTrend.map((m) => m.month)).toEqual(['Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov']);
-      expect(stats.revenueTrend[4]).toEqual({ month: 'Oct', expected: 700000, collected: 500000 });
+      expect(stats.revenueTrend[4]).toEqual({ period: '2026-10', month: 'Oct', expected: 700000, collected: 500000 });
     });
   });
 

@@ -358,9 +358,17 @@ describe('ContractClosureService', () => {
 
     it('un contrato cerrado todavía sin resumen tampoco se cachea: la lectura siguiente ve el resumen apenas se escribe', async () => {
       const mocks = buildMocks();
+      const stored = {
+        summary: 'Resumen guardado del contrato.',
+        highlights: ['Un punto'],
+        metrics: METRICS,
+        source: 'rules' as const,
+        model: null,
+        generatedAt: new Date('2026-08-17T18:00:00.000Z'),
+      };
       mocks.prisma.client.contract.findFirst
         .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: null })
-        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: STORED });
+        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: stored });
       ({ module } = await buildService(mocks));
       const service = module.get(ContractClosureService);
 

@@ -54,12 +54,16 @@ describe('Caracterización de Excel de reportes', () => {
     const buffer = await new ReportExcelService().generateExcel({
       ...base,
       type: 'ownerStatement',
-      title: 'Estado de Cuenta del Propietario',
+      title: 'Estado de Cuenta del Locador',
       columns: [],
       rows: [
-        { periodo: '03/2025', propiedad: 'Depto Centro', cobrado: '150000.50', comision: '7500', honorarios: 'x', deducciones: '', depositoNeto: '141500.5' },
+        { periodo: '03/2025', propiedad: 'Depto Centro', moneda: 'ARS', cobrado: '150000.50', comision: '7500', honorarios: 'x', deducciones: '', depositoNeto: '141500.5' },
+        { periodo: '03/2025', propiedad: 'Depto Centro', moneda: 'USD', cobrado: '500', comision: '25', honorarios: '0', deducciones: '0', depositoNeto: '475' },
       ],
-      summary: { cobrado: '150000.50', comision: '7500.00', depositoNeto: '141500.50' },
+      totals: [
+        { moneda: 'ARS', values: { cobrado: '150000.50', comision: '7500.00', depositoNeto: '141500.50' } },
+        { moneda: 'USD', values: { cobrado: '500.00', comision: '25.00', depositoNeto: '475.00' } },
+      ],
     } as never);
     expect(await dumpWorkbook(buffer)).toMatchSnapshot();
   });

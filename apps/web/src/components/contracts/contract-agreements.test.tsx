@@ -61,6 +61,8 @@ beforeEach(() => {
     const method = init?.method ?? 'GET';
     if (method === 'GET' && path === '/contracts/c-1/terms') return Promise.resolve(TERMS);
     if (method === 'GET' && path === '/contracts/c-1/agreements') return Promise.resolve(agreements);
+    // Lo demás que lea la pantalla (las reglas de punitorios, por ejemplo) no es una escritura.
+    if (method === 'GET') return Promise.resolve({});
     writes.push({ path, method, body: init?.body ? JSON.parse(init.body) : undefined });
     return failWrite ? Promise.reject(failWrite) : Promise.resolve({});
   });

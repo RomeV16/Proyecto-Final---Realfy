@@ -52,6 +52,11 @@ function mockApi(list: unknown[] = items, pageSize = 50) {
   apiClient.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method) {
       if (path.includes('mark-all-read')) all.forEach((n) => (n.isRead = true));
+      const single = /^\/notifications\/([^/]+)\/read$/.exec(path);
+      if (single) {
+        const found = (list as Array<{ id: string; isRead: boolean }>).find((n) => n.id === single[1]);
+        if (found) found.isRead = true;
+      }
       return Promise.resolve({});
     }
     if (path === '/notifications/unread-count') {
@@ -75,7 +80,9 @@ function mockApi(list: unknown[] = items, pageSize = 50) {
 }
 
 describe('NotificationsPage', () => {
-  beforeEach(() => apiClient.mockReset());
+  beforeEach(() => {
+  apiClient.mockReset();
+});
 
   it('cuenta los avisos sin leer y arma los enlaces con prefijo de idioma', async () => {
     mockApi(items.map((n) => ({ ...n })));

@@ -218,7 +218,7 @@ describe('DashboardPage', () => {
     expect(screen.getByRole('link', { name: 'Ver todos (7)' }).getAttribute('href')).toBe('/es/tickets?status=open');
   });
 
-  it('CP-2020 — cada indicador lleva a su pantalla con el filtro con que se contó', async () => {
+  it('CP-2035 — cada indicador lleva a su pantalla con el filtro con que se contó', async () => {
     mockApi(
       stats({
         collections: { total: 1000000, pagada: 600000, pendiente: 250000, vencida: 150000, rate: 60, period: '2026-11', count: 3 },

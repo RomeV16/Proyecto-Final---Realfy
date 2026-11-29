@@ -112,18 +112,23 @@ describe('Caracterización de PDF', () => {
   const reports = [
     {
       type: 'ownerStatement',
-      title: 'Estado de Cuenta del Propietario',
-      columns: ['Período', 'Propiedad', 'Cobrado', 'Comisión', 'Honorarios', 'Deducciones', 'Depósito Neto'],
+      title: 'Estado de Cuenta del Locador',
+      columns: ['Período', 'Propiedad', 'Moneda', 'Cobrado', 'Comisión', 'Honorarios', 'Deducciones', 'Depósito Neto'],
       rows: [
-        { periodo: '03/2025', propiedad: 'Depto Centro', cobrado: '150000.00', comision: '7500.00', honorarios: '1000.00', deducciones: '0.00', depositoNeto: '141500.00' },
+        { periodo: '03/2025', propiedad: 'Depto Centro', moneda: 'ARS', cobrado: '150000.00', comision: '7500.00', honorarios: '1000.00', deducciones: '0.00', depositoNeto: '141500.00' },
+        { periodo: '03/2025', propiedad: 'Depto Centro', moneda: 'USD', cobrado: '500.00', comision: '25.00', honorarios: '0.00', deducciones: '0.00', depositoNeto: '475.00' },
       ],
-      summary: { cobrado: '150000.00', comision: '7500.00', honorarios: '1000.00', deducciones: '0.00', depositoNeto: '141500.00' },
+      totals: [
+        { moneda: 'ARS', values: { cobrado: '150000.00', comision: '7500.00', honorarios: '1000.00', deducciones: '0.00', depositoNeto: '141500.00' } },
+        { moneda: 'USD', values: { cobrado: '500.00', comision: '25.00', honorarios: '0.00', deducciones: '0.00', depositoNeto: '475.00' } },
+      ],
     },
     {
       type: 'cashFlow',
       title: 'Flujo de Caja Mensual',
-      columns: ['Mes', 'Ingresos', 'Egresos', 'Facturado', 'Saldo Neto'],
-      rows: [{ mes: 'marzo 2025', ingresos: '1000.00', egresos: '200.00', facturado: '900.00', saldoNeto: '800.00' }],
+      columns: ['Mes', 'Moneda', 'Ingresos', 'Egresos', 'Facturado', 'Saldo Neto'],
+      rows: [{ mes: 'marzo 2025', mesKey: '2025-03', moneda: 'ARS', ingresos: '1000.00', egresos: '200.00', facturado: '900.00', saldoNeto: '800.00' }],
+      totals: [{ moneda: 'ARS', values: { ingresos: '1000.00', egresos: '200.00', facturado: '900.00', saldoNeto: '800.00' } }],
     },
     {
       type: 'morosidad',
@@ -134,20 +139,20 @@ describe('Caracterización de PDF', () => {
     {
       type: 'pipelineAnalytics',
       title: 'Analítica de Pipeline',
-      columns: ['Etapa', 'Leads Actuales', 'Convertidos', 'Perdidos', 'Tasa Conversión', 'Promedio Conversión (días)'],
+      columns: ['Etapa', 'Interesados Actuales', 'Convertidos', 'Perdidos', 'Tasa Conversión', 'Promedio Conversión (días)'],
       rows: [{ etapa: 'Nuevo', leadsActuales: 3, convertidos: 1, perdidos: 0, tasaConversion: '25%', promedioConversionDias: '4.5' }],
     },
     {
       type: 'propertyProfitability',
       title: 'Rentabilidad por Propiedad',
-      columns: ['Propiedad', 'Cobrado', 'Facturado', 'Comisiones', 'Ingreso Neto'],
-      rows: [{ propiedad: 'Depto Centro', cobrado: '100.00', facturado: '90.00', comisiones: '5.00', ingresoNeto: '85.00' }],
+      columns: ['Propiedad', 'Moneda', 'Cobrado', 'Facturado', 'Comisiones', 'Ingreso Neto'],
+      rows: [{ propiedad: 'Depto Centro', moneda: 'ARS', cobrado: '100.00', facturado: '90.00', comisiones: '5.00', ingresoNeto: '85.00' }],
     },
     {
       type: 'commissionSummary',
       title: 'Resumen de Comisiones',
-      columns: ['Propiedad', 'Propietario', 'Período', 'Tipo Comisión', 'Comisión', 'Honorarios', 'Total'],
-      rows: [{ propiedad: 'Depto Centro', propietario: 'Ana Pérez', periodo: '03/2025', tipoComision: 'Porcentaje', comision: '7500.00', honorarios: '1000.00', total: '8500.00' }],
+      columns: ['Propiedad', 'Locador', 'Período', 'Tipo Comisión', 'Moneda', 'Comisión', 'Honorarios', 'Total'],
+      rows: [{ propiedad: 'Depto Centro', propietario: 'Ana Pérez', periodo: '03/2025', tipoComision: 'Porcentaje', moneda: 'ARS', comision: '7500.00', honorarios: '1000.00', total: '8500.00' }],
     },
   ];
 
