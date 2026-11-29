@@ -1,6 +1,7 @@
 import type { AuditService } from '../../../common/audit/audit.service';
 import type { ZodTypeAny, z } from 'zod';
 import type { ImportEntity, ImportErrorCode, ImportRowErrorDetail, OperationalDefaults } from '@realfy/shared';
+import { includeDeleted, onlyDeleted } from '../../../common/prisma/soft-delete';
 
 /** Cliente de Prisma o transacción. */
 export type Db = any;
@@ -61,17 +62,34 @@ export function dayIso(value: Date | string | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
-/** Resuelve una referencia externa dentro de la inmobiliaria; si no existe es un error de la fila. */
+/** Un vínculo: el id de la persona o propiedad y el papel que cumple en el registro (inquilino, locador, padre...). */
+export type RefRole = readonly [id: string | null | undefined, role: string];
+
+/** Referencias de una fila que resolvieron a algo eliminado: `rol|id` → { id, rol, campo }. */
+export type DeletedRefs = Map<string, { id: string; role: string; field: string }>;
+
+const roleKey = (id: string, role: string) => `${role}|${id}`;
+
+/**
+ * Resuelve una referencia externa dentro de la inmobiliaria; si no existe es un error de la fila.
+ * Si es de algo eliminado, sin `deleted` es `REFERENCE_INACTIVE`; con `deleted`, se anota ahí con
+ * el papel que cumple y quien llama decide con {@link assertDeletedRefsKept} si es un vínculo que
+ * ya existía.
+ */
 export async function resolveRef(
   db: Db,
   model: 'person' | 'property' | 'service' | 'contract',
   ctx: ImportContext,
   externalRef: string,
   field: string,
+  deleted?: { refs: DeletedRefs; role: string },
 ): Promise<string> {
+  // Personas y propiedades se buscan también entre lo eliminado, para que el error sea
+  // REFERENCE_INACTIVE y no REFERENCE_NOT_FOUND (ADR-0020).
+  const soft = model === 'person' || model === 'property';
   const found = await db[model].findFirst({
-    where: { tenantId: ctx.tenantId, externalRef },
-    select: { id: true, ...(model === 'person' || model === 'property' ? { isActive: true } : {}) },
+    where: { tenantId: ctx.tenantId, externalRef, ...(soft ? includeDeleted() : {}) },
+    select: { id: true, ...(soft ? { deletedAt: true } : {}) },
   });
   if (!found) {
     throw new ImportRowError(
@@ -80,7 +98,12 @@ export async function resolveRef(
       field,
     );
   }
-  if ((model === 'person' || model === 'property') && found.isActive === false) {
+  if (soft && found.deletedAt) {
+    if (deleted) {
+      const key = roleKey(found.id, deleted.role);
+      if (!deleted.refs.has(key)) deleted.refs.set(key, { id: found.id, role: deleted.role, field });
+      return found.id;
+    }
     throw new ImportRowError(
       'REFERENCE_INACTIVE',
       `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted and cannot be used`,
@@ -88,6 +111,45 @@ export async function resolveRef(
     );
   }
   return found.id;
+}
+
+/**
+ * Regla de lo existente (ADR-0020): el reenvío de un registro que ya estaba cargado puede seguir
+ * apuntando a la persona o propiedad eliminada que ya tenía guardada en el mismo papel (`saved`,
+ * pares de id y papel); solo un vínculo nuevo con algo eliminado, o el mismo en otro papel, es
+ * `REFERENCE_INACTIVE`.
+ */
+export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<RefRole>): void {
+  const had = new Set([...saved].filter(([id]) => !!id).map(([id, role]) => roleKey(id as string, role)));
+  for (const [key, { field }] of deletedRefs) {
+    if (!had.has(key)) {
+      throw new ImportRowError('REFERENCE_INACTIVE', `The reference in ${field} is deleted and cannot be linked anew`, field);
+    }
+  }
+}
+
+/**
+ * Antes de dar de alta por `externalRef`: si la referencia es de una persona o propiedad
+ * eliminada, la fila es un error (`EXTERNAL_REF_DELETED`). La referencia sigue siendo única
+ * entre lo eliminado (ADR-0020), y lo que corresponde es restaurar esa fila, no crear otra.
+ */
+export async function assertRefNotDeleted(
+  db: Db,
+  model: 'person' | 'property',
+  ctx: ImportContext,
+  externalRef: string,
+): Promise<void> {
+  const deleted = await db[model].findFirst({
+    where: { tenantId: ctx.tenantId, externalRef, ...onlyDeleted() },
+    select: { id: true },
+  });
+  if (deleted) {
+    throw new ImportRowError(
+      'EXTERNAL_REF_DELETED',
+      `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted (${deleted.id}): restore it instead of importing it again`,
+      'externalRef',
+    );
+  }
 }
 
 /** Claves de `desired` (ignorando `undefined`) cuyo valor difiere del guardado según `same`. */

@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   ContractStatus,
   AdjustmentPeriod,
@@ -225,6 +226,30 @@ describe('Contract activation (e2e)', () => {
         .expect(200);
       expect(detail.body.status).toBe(ContractStatus.Borrador);
       expect(await rentalState(user.accessToken, propertyId)).toBe(PropertyState.Disponible);
+    });
+
+    it('CP-1768 — un borrador con un inquilino, un garante o un locador vigente eliminados después no se activa y cada grupo dice qué reemplazar', async () => {
+      const user = await admin('cp1768');
+      const token = user.accessToken;
+      const propertyId = await createProperty(token);
+      const owner = await createPerson(token, PersonRole.Propietario, 'cp1768-o@activation.test');
+      const tenant = await createPerson(token, PersonRole.Inquilino, 'cp1768-t@activation.test');
+      const guarantor = await createPerson(token, PersonRole.Garante, 'cp1768-g@activation.test');
+      const contractId = await createDraft(token, propertyId, [
+        { personId: owner, role: PersonRole.Propietario },
+        { personId: tenant, role: PersonRole.Inquilino },
+        { personId: guarantor, role: PersonRole.Garante },
+      ]);
+      for (const id of [owner, tenant, guarantor]) {
+        await rawPrisma().person.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+      }
+      const res = await http().post(`/api/contracts/${contractId}/activate`).set('Authorization', `Bearer ${token}`).expect(400);
+      expect(res.body.error).toBe('CONTRACT_NOT_ACTIVATABLE');
+      const byCode = Object.fromEntries(res.body.problems.map((p: any) => [p.code, p]));
+      expect(byCode.PARTY_INACTIVE.personIds.sort()).toEqual([tenant, guarantor].sort());
+      expect(byCode.LESSOR_INACTIVE.personIds).toEqual([owner]);
+      const detail = await http().get(`/api/contracts/${contractId}`).set('Authorization', `Bearer ${token}`).expect(200);
+      expect(detail.body.status).toBe(ContractStatus.Borrador);
     });
 
     it('informa a la vez que faltan locadores e inquilino', async () => {

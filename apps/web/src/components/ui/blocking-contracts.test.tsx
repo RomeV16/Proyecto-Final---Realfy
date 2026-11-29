@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { screen } from '@testing-library/react';
 import { ApiRequestError } from '@/lib/api-client';
 import { renderEs } from '../index-data/test-utils';
-import { BlockingContracts, DeleteBlockedNotice, blockingContractsOf } from './blocking-contracts';
+import { BlockingContracts, BlockingItems, DeleteBlockedNotice, blockingContractsOf, blockingItemsOf } from './blocking-contracts';
 
 const contracts = [
   { id: 'c-1', status: 'Borrador', property: 'Depto Centro', startDate: '2026-01-01', endDate: '2028-01-01' },
@@ -51,5 +51,32 @@ describe('BlockingContracts / DeleteBlockedNotice', () => {
     renderEs(<DeleteBlockedNotice error={new Error('boom')} fallback="No se pudo eliminar" />);
     expect(screen.getByRole('alert')).toHaveTextContent('No se pudo eliminar');
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+});
+
+describe('BlockingItems (CP-1773)', () => {
+  const blocked = (items: unknown) =>
+    new ApiRequestError(409, 'PERSON_HAS_UNPAID_LIQUIDACIONES', 'No se puede eliminar', { items });
+
+  it('lee lo que impide la baja y descarta lo que no tiene un enlace interno', () => {
+    const err = blocked([
+      { id: 'l-1', label: '2026-03 (Vencida)', href: '/liquidaciones/l-1' },
+      { id: 'x', label: 'x', href: 'https://afuera' },
+      null,
+    ]);
+    expect(blockingItemsOf(err).map((i) => i.id)).toEqual(['l-1']);
+    expect(blockingItemsOf(new Error('boom'))).toEqual([]);
+    expect(blockingItemsOf(new ApiRequestError(409, 'X', 'x', { items: 'no' }))).toEqual([]);
+  });
+
+  it('el aviso de la baja muestra el texto del código y un enlace por cada cosa', () => {
+    renderEs(<DeleteBlockedNotice error={blocked([{ id: 'l-1', label: '2026-03 (Vencida)', href: '/liquidaciones/l-1' }])} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('liquidaciones impagas como inquilina');
+    expect(screen.getByRole('link', { name: '2026-03 (Vencida)' }).getAttribute('href')).toBe('/es/liquidaciones/l-1');
+  });
+
+  it('sin nada que mostrar no dibuja la lista', () => {
+    const { container } = renderEs(<BlockingItems items={[]} />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

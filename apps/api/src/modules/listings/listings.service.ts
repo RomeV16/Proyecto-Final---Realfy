@@ -19,6 +19,8 @@ import {
   type PublicationSettings,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -93,11 +95,13 @@ export class ListingsService {
 
   // ─── Avisos de una propiedad ────────────────────────
 
-  private async loadProperty(propertyId: string) {
+  /** Los avisos de una propiedad eliminada se siguen viendo; publicarla o armarle un texto, no. */
+  private async loadProperty(propertyId: string, { write = false } = {}) {
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
       select: {
         id: true,
+        deletedAt: true,
         type: true,
         description: true,
         street: true,
@@ -123,6 +127,7 @@ export class ListingsService {
     if (!property) {
       throw new NotFoundException({ error: 'PROPERTY_NOT_FOUND', message: 'Property not found' });
     }
+    if (write) assertNotDeleted(property, 'property');
     return property;
   }
 
@@ -169,7 +174,7 @@ export class ListingsService {
     const userId = this.tenantContext.getUserId() ?? null;
     const settings = await this.getSettings();
     const portals = new Map(portalCatalog(settings).map((p) => [p.key, p]));
-    const property = await this.loadProperty(propertyId);
+    const property = await this.loadProperty(propertyId, { write: true });
     const operations = new Map(property.operations.map((o) => [o.operationType as string, o]));
     const now = new Date();
 
@@ -244,7 +249,7 @@ export class ListingsService {
     if (!portal) {
       throw new BadRequestException({ error: 'PORTAL_UNKNOWN', message: `Unknown portal: ${parsed.portal}` });
     }
-    const property = await this.loadProperty(propertyId);
+    const property = await this.loadProperty(propertyId, { write: true });
     const operation = parsed.operation
       ? property.operations.find((o) => o.operationType === parsed.operation)
       : (property.operations.find((o) => o.state === PropertyState.Disponible) ?? property.operations[0]);
@@ -302,12 +307,12 @@ export class ListingsService {
         status: true,
         expiresAt: true,
         externalUrl: true,
-        property: { select: { title: true, isActive: true } },
+        property: { select: { title: true, deletedAt: true } },
       },
       take: 2000,
     });
     const available = await this.prisma.client.propertyOperation.findMany({
-      where: { state: PropertyState.Disponible, property: { isActive: true } },
+      where: { state: PropertyState.Disponible, property: { deletedAt: null } },
       select: {
         propertyId: true,
         operationType: true,
@@ -393,9 +398,9 @@ export class ListingsService {
     };
   }
 
-  /** Un aviso publicado de una operación que ya no está disponible (alquilada, vendida, archivada...) o de una propiedad dada de baja. */
-  private mustBePaused(r: { operationState: string | null; property: { isActive: boolean } }): boolean {
-    return !r.property.isActive || r.operationState === null || !PUBLISHABLE_STATES.includes(r.operationState);
+  /** Un aviso publicado de una operación que ya no está disponible (alquilada, vendida, archivada...) o de una propiedad eliminada. */
+  private mustBePaused(r: { operationState: string | null; property: { deletedAt: Date | null } }): boolean {
+    return r.property.deletedAt != null || r.operationState === null || !PUBLISHABLE_STATES.includes(r.operationState);
   }
 
   /** Pasa a Pausado los avisos publicados que ya no corresponden. */

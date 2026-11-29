@@ -16,6 +16,8 @@ import {
   type InboxSettings,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -327,14 +329,19 @@ export class InboxService {
     const db = this.prisma.client;
     const data: Record<string, unknown> = {};
     if (input.personId !== undefined) {
-      if (input.personId && !(await db.person.findFirst({ where: { id: input.personId }, select: { id: true } }))) {
-        throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+      // Vincular una conversación es un vínculo nuevo: 404 si no existe, 409 si está eliminado.
+      if (input.personId) {
+        const person = await db.person.findFirst({ where: { id: input.personId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
+        if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+        assertNotDeleted(person, 'person');
       }
       data.personId = input.personId;
     }
     if (input.leadId !== undefined) {
-      if (input.leadId && !(await db.lead.findFirst({ where: { id: input.leadId }, select: { id: true } }))) {
-        throw new NotFoundException({ error: 'LEAD_NOT_FOUND', message: 'Lead not found' });
+      if (input.leadId) {
+        const lead = await db.lead.findFirst({ where: { id: input.leadId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
+        if (!lead) throw new NotFoundException({ error: 'LEAD_NOT_FOUND', message: 'Lead not found' });
+        assertNotDeleted(lead, 'lead');
       }
       data.leadId = input.leadId;
     }
@@ -351,11 +358,12 @@ export class InboxService {
     const db = this.prisma.client;
     const found =
       type === 'Property'
-        ? await db.property.findFirst({ where: { id: relatedId }, select: { id: true } })
+        ? await db.property.findFirst({ where: { id: relatedId, ...includeDeleted() }, select: { id: true, deletedAt: true } })
         : await db.contract.findFirst({ where: { id: relatedId }, select: { id: true } });
     if (!found) {
       throw new NotFoundException({ error: `${type.toUpperCase()}_NOT_FOUND`, message: `${type} not found` });
     }
+    if (type === 'Property') assertNotDeleted(found as { id: string; deletedAt: Date | null }, 'property');
   }
 
   // ─── Registrar llamada ────────────────────────────────

@@ -7,10 +7,21 @@ import {
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
+import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
-import { MERGE_FILL_FIELDS, MERGE_RULES, type MergeRule } from './person-merge.config';
+import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
+import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
+
+/**
+ * Las filas eliminadas de la persona unida también pasan a la conservada (un interesado
+ * eliminado sigue siendo historia de quien queda): en los modelos con eliminación lógica la
+ * regla mira también lo eliminado.
+ */
+const withDeleted = (rule: MergeRule) =>
+  SOFT_DELETE_MODELS.has(MERGE_MODELS[rule.delegate] as never) ? includeDeleted() : {};
 
 /** Lo que el plan decidió hacer con las filas de una regla. */
 interface RuleOutcome {
@@ -26,17 +37,17 @@ interface DiscardedRows {
   rows: unknown[];
 }
 
-const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
+const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'deletedAt', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
 
 const pick = (row: Record<string, unknown>) =>
   Object.fromEntries(SNAPSHOT_FIELDS.filter((k) => k in row).map((k) => [k, row[k]]));
 
 /**
  * Une personas repetidas: todo lo que apunta a las personas unidas pasa a la
- * conservada y las unidas quedan dadas de baja (`isActive = false`, sin CUIT,
- * con una nota que dice con quién se unieron). No se borra ninguna fila de
- * persona: la baja lógica es la que ya usa el resto de la aplicación y deja la
- * referencia (`externalRef`) de la carga original.
+ * conservada y las unidas quedan eliminadas en forma lógica (ADR-0020: `deletedAt`,
+ * `mergedIntoId` con la conservada, `isActive = false` por la escritura doble, sin
+ * CUIT y con una nota que dice con quién se unieron). No se borra ninguna fila de
+ * persona y queda la referencia (`externalRef`) de la carga original.
  *
  * Todo ocurre en una sola transacción. Si dos personas tienen una fila que no
  * se puede combinar (por ejemplo, las dos con perfil de proveedor), la unión
@@ -49,6 +60,7 @@ export class PersonMergeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly tenantContext: TenantContextService,
   ) {}
 
   /** Qué se movería y qué se descartaría, sin cambiar nada. */
@@ -71,6 +83,7 @@ export class PersonMergeService {
       const discardedRows: DiscardedRows[] = [];
       await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes, discardedRows);
       for (const o of outcomes) await this.apply(tx, o, keepId, mergeIds, discardedRows);
+      await this.repointPeriodGuarantors(tx, keepId, mergeIds);
 
       const fill: Record<string, unknown> = {};
       for (const field of MERGE_FILL_FIELDS) {
@@ -79,12 +92,20 @@ export class PersonMergeService {
         if (donor) fill[field] = donor[field];
       }
 
-      // El CUIT es único por inmobiliaria: se libera en la unida antes de pasarlo.
+      // El CUIT es único por inmobiliaria, también entre lo eliminado: se libera en la unida
+      // antes de pasarlo (el original queda en el `before` de la auditoría).
       const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${new Date().toISOString().slice(0, 10)}`;
+      const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
         await tx.person.update({
           where: { id: m.id },
-          data: { isActive: false, cuit: null, notes: [m.notes, note].filter(Boolean).join('\n') },
+          data: {
+            ...removal,
+            mergedIntoId: keepId,
+            isActive: false,
+            cuit: null,
+            notes: [m.notes, note].filter(Boolean).join('\n'),
+          },
         });
       }
       const after = Object.keys(fill).length
@@ -111,7 +132,7 @@ export class PersonMergeService {
           entity: 'Person',
           entityId: m.id,
           before: pick(m),
-          after: { isActive: false, cuit: null, mergedInto: keepId },
+          after: { isActive: false, cuit: null, mergedInto: keepId, mergedIntoId: keepId, deletedAt: removal.deletedAt },
           metadata: { operation: 'persons.merge' },
         });
       }
@@ -123,17 +144,18 @@ export class PersonMergeService {
   }
 
   private async loadPeople(client: any, keepId: string, mergeIds: string[]) {
-    const people = await client.person.findMany({ where: { id: { in: [keepId, ...mergeIds] } } });
+    // También entre lo eliminado: una persona eliminada da el error claro y no un 404.
+    const people = await client.person.findMany({ where: { id: { in: [keepId, ...mergeIds] }, ...includeDeleted() } });
     const byId = new Map<string, any>(people.map((p: any) => [p.id, p]));
     if (people.length !== mergeIds.length + 1) {
       throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
     }
-    const inactive = people.filter((p: any) => !p.isActive);
+    const inactive = people.filter((p: any) => p.deletedAt != null);
     if (inactive.length) {
       throw new ConflictException({
         error: 'MERGE_CONFLICT',
         message: 'Inactive persons cannot be merged',
-        conflicts: inactive.map((p: any) => ({ entity: 'Person', field: 'isActive', count: 1 })),
+        conflicts: inactive.map(() => ({ entity: 'Person', field: 'deletedAt', count: 1 })),
       });
     }
     return { keep: byId.get(keepId), merged: mergeIds.map((id) => byId.get(id)) };
@@ -171,6 +193,8 @@ export class PersonMergeService {
       if (moved) items.push({ entity: o.rule.delegate, field: o.rule.field, count: moved });
       if (dropped) discarded.push({ entity: o.rule.delegate, field: o.rule.field, count: dropped });
     }
+    const guarantorPeriods = await client.contractPeriod.count({ where: { guarantorPersonIds: { hasSome: mergeIds } } });
+    if (guarantorPeriods) items.push({ entity: 'contractPeriod', field: 'guarantorPersonIds', count: guarantorPeriods });
     if (accountDiscards.length) {
       const idx = items.findIndex((i) => i.entity === 'personBankAccount');
       if (idx >= 0) {
@@ -185,7 +209,7 @@ export class PersonMergeService {
   private async planRule(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
-      const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds } }, select: { id: true } });
+      const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) }, select: { id: true } });
       return { rule, moveIds: rows.map((r: any) => r.id), discardIds: [], conflicts: 0 };
     }
 
@@ -215,7 +239,7 @@ export class PersonMergeService {
     const { rule } = o;
     if (rule.kind === 'repoint') {
       await tx[rule.delegate].updateMany({
-        where: { [rule.field]: { in: mergeIds } },
+        where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) },
         data: { [rule.field]: keepId },
       });
       return;
@@ -227,6 +251,22 @@ export class PersonMergeService {
     }
     if (o.moveIds.length) {
       await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds } }, data: { [rule.field]: keepId } });
+    }
+  }
+
+  /**
+   * Los garantes que reafirmaron un período de renovación se guardan como lista de ids, no como
+   * relación: se reemplaza cada unida por la conservada, sin repetirla.
+   */
+  private async repointPeriodGuarantors(tx: any, keepId: string, mergeIds: string[]) {
+    const periods: { id: string; guarantorPersonIds: string[] }[] = await tx.contractPeriod.findMany({
+      where: { guarantorPersonIds: { hasSome: mergeIds } },
+      select: { id: true, guarantorPersonIds: true },
+    });
+    const merged = new Set(mergeIds);
+    for (const p of periods) {
+      const next = [...new Set(p.guarantorPersonIds.map((id) => (merged.has(id) ? keepId : id)))];
+      await tx.contractPeriod.update({ where: { id: p.id }, data: { guarantorPersonIds: next } });
     }
   }
 

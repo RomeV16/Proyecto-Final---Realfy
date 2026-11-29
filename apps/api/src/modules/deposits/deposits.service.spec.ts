@@ -23,7 +23,10 @@ function build(over: { existing?: any; contract?: any; person?: any } = {}) {
       ),
       update: jest.fn(),
     },
-    person: { findFirst: jest.fn().mockResolvedValue(over.person === undefined ? { id: PERSON } : over.person) },
+    person: {
+      findFirst: jest.fn().mockResolvedValue(over.person === undefined ? { id: PERSON } : over.person),
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     contractDeposit: {
       findFirst: jest.fn().mockResolvedValue(over.existing ?? null),
       create: jest.fn().mockResolvedValue({ id: 'd1' }),

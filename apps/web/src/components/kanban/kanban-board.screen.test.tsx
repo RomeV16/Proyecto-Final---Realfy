@@ -93,6 +93,16 @@ describe('KanbanBoard', () => {
     expect(screen.queryByText(/\d+d en etapa/)).not.toBeInTheDocument();
   });
 
+  it('CP-1763 — la tarjeta marca la propiedad de interés eliminada', async () => {
+    mockApi([lead('a', { property: { id: 'p-1', title: 'Casa de interés', deletedAt: '2026-11-20T00:00:00.000Z' } }), lead('b', { property: { id: 'p-2', title: 'Depto vivo' } })]);
+    renderEsWithQuery(<KanbanBoard />);
+    await screen.findByRole('heading', { name: 'Consulta nueva' });
+    expect(screen.getAllByText('Casa de interés (eliminado)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Depto vivo').length).toBeGreaterThan(0);
+    // El tablero ya no manda el parámetro anterior.
+    expect(apiClient.mock.calls.some(([path]) => String(path).includes('isActive'))).toBe(false);
+  });
+
   it('un embudo sin leads lo dice arriba del tablero', async () => {
     mockApi([]);
     renderEsWithQuery(<KanbanBoard />);

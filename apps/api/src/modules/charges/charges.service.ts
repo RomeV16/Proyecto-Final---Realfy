@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import {
   AgencyExpenseSchema,
   BulkPendingChargesSchema,
@@ -136,8 +137,14 @@ export class ChargesService {
     const tenantId = this.tenantContext.getTenantId()!;
     const { propertyId, contract } = await this.resolveScope(input);
     if (input.lessorPersonId) {
-      const person = await this.prisma.client.person.findFirst({ where: { id: input.lessorPersonId } });
+      // Con contrato, o derivado de un registro que ya existe (la imputación de una reparación), el
+      // cargo se acepta aunque el locador se haya eliminado después; sin eso es un vínculo nuevo.
+      const person = await this.prisma.client.person.findFirst({
+        where: { id: input.lessorPersonId, ...includeDeleted() },
+        select: { id: true, deletedAt: true },
+      });
       if (!person) throw notFound('PERSON_NOT_FOUND', 'Lessor person not found');
+      if (!contract && !(input as { sourceType?: string | null }).sourceType) assertNotDeleted(person, 'person');
     }
 
     const kind = input.kind as PendingChargeKind;
@@ -541,7 +548,7 @@ export class ChargesService {
     }
     const propertyId: string = contract?.propertyId ?? input.propertyId!;
     if (!contract) {
-      const property = await this.prisma.client.property.findFirst({ where: { id: propertyId }, select: { id: true } });
+      const property = await this.prisma.client.property.findFirst({ where: { id: propertyId, ...includeDeleted() }, select: { id: true } });
       if (!property) throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
     }
     return { propertyId, contract };

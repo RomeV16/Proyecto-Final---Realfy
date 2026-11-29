@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertChangedPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { Prisma } from '@prisma/client';
 import {
   CreateSalesOperationSchema,
@@ -315,7 +316,8 @@ export class SalesService {
 
   private async lockProperty(tx: Db, tenantId: string, propertyId: string) {
     const rows: { id: string }[] = await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM properties WHERE id = ${propertyId} AND "tenantId" = ${tenantId} FOR UPDATE`,
+      Prisma.sql`-- incluye eliminados: bloqueo por id; lo eliminado lo rechaza assertPropertyActive.
+        SELECT id FROM properties WHERE id = ${propertyId} AND "tenantId" = ${tenantId} FOR UPDATE`,
     );
     if (rows.length === 0) throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
   }
@@ -323,9 +325,10 @@ export class SalesService {
   private async assertPeople(tx: Db, personIds: string[], alreadyParties: Set<string> = new Set()) {
     const unique = [...new Set(personIds)];
     if (!unique.length) return;
-    const found = await tx.person.count({ where: { id: { in: unique } } });
+    // Las partes que ya estaban pueden haberse eliminado después: cuentan como existentes.
+    const found = await tx.person.count({ where: { id: { in: unique }, ...includeDeleted() } });
     if (found !== unique.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
-    await assertPersonsActive(tx, unique.filter((id) => !alreadyParties.has(id)));
+    await assertChangedPersonsActive(tx, alreadyParties, unique);
   }
 
   private async assertUser(tx: Db, userId?: string | null) {

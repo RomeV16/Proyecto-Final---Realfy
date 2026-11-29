@@ -6,6 +6,7 @@ import {
   teardownTestApp,
   registerUser,
 } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   AdjustmentPeriod,
@@ -401,12 +402,12 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     expect([pr.status, pr.body.error]).toEqual([409, 'PROPERTY_HAS_OPEN_SALES']);
 
     // La parte existente se da de baja por fuera (datos viejos): editar la operación no falla por ella.
-    await prisma.baseClient.person.update({ where: { id: vendedor.id }, data: { isActive: false } });
+    await rawPrisma().person.update({ where: { id: vendedor.id }, data: { isActive: false, deletedAt: new Date() } });
     const mismaParte = { parties: [{ role: 'Vendedor', personId: vendedor.id, sharePct: '100' }] };
     await http().put(`/api/sales-operations/${venta.id}/parties`).set(auth(token)).send(mismaParte).expect(200);
 
     const eliminado = await persona(token, 'Comprador eliminado');
-    await prisma.baseClient.person.update({ where: { id: eliminado.id }, data: { isActive: false } });
+    await rawPrisma().person.update({ where: { id: eliminado.id }, data: { isActive: false, deletedAt: new Date() } });
     const nueva = await http()
       .put(`/api/sales-operations/${venta.id}/parties`)
       .set(auth(token))
@@ -525,7 +526,10 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
       (await http().get('/api/dashboard/stats').set(auth(token)).expect(200)).body;
     expect(JSON.stringify(await abiertos())).toContain('Gotera');
 
-    await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(200);
+    // Un reclamo abierto bloquea una baja nueva (CP-1775): la propiedad queda eliminada como la
+    // convierte el despliegue, con el reclamo de antes todavía abierto.
+    expect((await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(409)).body.error).toBe('PROPERTY_HAS_OPEN_TICKETS');
+    await rawPrisma().property.update({ where: { id: property.id }, data: { isActive: false, deletedAt: new Date() } });
 
     const mayo = await http().get('/api/service-bills/sheet?period=2026-05').set(auth(token)).expect(200);
     expect(JSON.stringify(mayo.body)).toContain(servicio.id);

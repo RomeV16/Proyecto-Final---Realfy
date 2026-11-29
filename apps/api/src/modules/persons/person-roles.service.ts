@@ -1,4 +1,5 @@
 import { PersonRole } from '@realfy/shared';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 
 /** Lo mínimo que `ensureRole` necesita de un cliente de Prisma o de una transacción. */
 interface RoleClient {
@@ -21,8 +22,11 @@ export async function ensureRole(
   role: PersonRole,
   extra: { guarantorForPersonId?: string | null } = {},
 ) {
+  // También una persona eliminada: reenviar un conjunto (los locadores de un contrato) que
+  // conserva su fila no es un vínculo nuevo, y el rol ya lo tenía. Los vínculos nuevos se
+  // validan antes con assertPersonsActive.
   const person = await tx.person.findFirst({
-    where: { id: personId },
+    where: { id: personId, ...includeDeleted() },
     select: { tenantId: true },
   });
   if (!person) throw new Error(`ensureRole: person ${personId} not found`);

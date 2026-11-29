@@ -19,12 +19,14 @@ import { SalesDepositsSection } from './sales-deposits-section';
 import { SalesDocsSection } from './sales-docs-section';
 import { SalesFeeSection } from './sales-fee-section';
 import { SalesPartiesDialog } from './sales-parties-dialog';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 
 const OPEN = ['Captacion', 'Publicada', 'Reservada', 'SenaRecibida', 'Boleto'];
 
 /** Una operación de venta: etapa y cambios de etapa, partes, reservas y señas, documentación y honorario. */
 export function SalesDetail({ id }: { id: string }) {
   const t = useTranslations('sales');
+  const deletedLabel = useDeletedLabel();
   const canView = useCan('sales.view');
   const canManage = useCan('sales.manage');
   const canMoney = useCan('sales.money');
@@ -60,7 +62,7 @@ export function SalesDetail({ id }: { id: string }) {
           {t('detail.back')}
         </Link>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-[var(--color-text)]">{placeOf(op.property)}</h1>
+          <h1 className="text-2xl font-semibold text-[var(--color-text)]">{deletedLabel(placeOf(op.property), op.property.deletedAt)}</h1>
           <StatusBadge domain="venta" status={op.status} size="md" />
           {op.exclusive && <span className="text-sm text-[var(--color-muted)]">{t('exclusive')}</span>}
         </div>
@@ -102,7 +104,7 @@ export function SalesDetail({ id }: { id: string }) {
           {(['Vendedor', 'Comprador'] as const).map((role) => (
             <div key={role}>
               <dt className="text-xs text-[var(--color-muted)]">{t(`parties.roles.${role}`)}</dt>
-              <dd className="font-medium text-[var(--color-text)]">{partiesOf(op, role) || t('parties.none')}</dd>
+              <dd className="font-medium text-[var(--color-text)]">{partiesOf(op, role, deletedLabel) || t('parties.none')}</dd>
             </div>
           ))}
         </dl>

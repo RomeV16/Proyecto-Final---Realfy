@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ActiveFilterSchema } from './active-filter.schema';
+import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
 import { PersonRole, FiscalCondition, PersonType, PayoutMethod, Currency } from '../enums';
 import { multiEnum } from './multi-value';
 
@@ -110,14 +110,14 @@ export const PersonFilterSchema = z.object({
   fiscalCondition: z.nativeEnum(FiscalCondition).optional(),
   personType: multiEnum(PersonType),
   externalRef: externalRefSchema.optional(),
-  isActive: ActiveFilterSchema,
+  ...deletedFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   sortBy: z
     .enum(['createdAt', 'updatedAt', 'firstName', 'lastName'])
     .default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
-});
+}).transform(resolveDeletedFilter);
 
 // ─── Role Assignment ────────────────────────────────────
 

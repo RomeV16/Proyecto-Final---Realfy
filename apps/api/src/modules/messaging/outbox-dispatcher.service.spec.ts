@@ -35,11 +35,14 @@ function message(over: Row = {}): Row {
   };
 }
 
-function build(opts: { env?: Record<string, string>; rows?: Row[]; consents?: Row[]; window?: { fromHour: number; untilHour: number } } = {}) {
+function build(
+  opts: { env?: Record<string, string>; rows?: Row[]; consents?: Row[]; window?: { fromHour: number; untilHour: number }; deletedPeople?: string[] } = {},
+) {
   const rows = opts.rows ?? [message()];
   const consents = opts.consents ?? [];
   const statements: Row[] = [{ id: 's-1', status: 'Emitido', sentAt: null }];
   const client: any = {
+    person: { findMany: jest.fn(async () => (opts.deletedPeople ?? []).map((id) => ({ id }))) },
     messageOutbox: {
       findMany: jest.fn(async () => rows.filter((r) => r.status === 'Pending')),
       update: jest.fn(async ({ where, data }: any) => Object.assign(rows.find((r) => r.id === where.id)!, data)),
@@ -107,6 +110,16 @@ describe('OutboxDispatcherService', () => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
   afterEach(() => jest.restoreAllMocks());
+
+  it('CP-1779 — un mensaje pendiente para una persona eliminada no sale: queda cancelado con el motivo, y los demás siguen', async () => {
+    const rows = [message(), message({ id: 'm-2', personId: 'p-2', to: 'otra@example.com', idempotencyKey: 'k2' })];
+    const { dispatcher, email, client } = build({ rows, deletedPeople: ['p-1'] });
+    const s = await dispatcher.dispatchTenant('t-1', NOON);
+    expect(s).toMatchObject({ sent: 1, blocked: 1 });
+    expect(rows[0]).toMatchObject({ status: 'Cancelled', statusReason: 'PERSON_DELETED', nextAttemptAt: null });
+    expect(email.sent.map((m) => m.to)).toEqual(['otra@example.com']);
+    expect(client.person.findMany.mock.calls[0][0].where.id).toEqual({ in: ['p-1', 'p-2'] });
+  });
 
   describe('modo del ambiente', () => {
     it('off (por defecto): no manda nada y deja el motivo a la vista', async () => {

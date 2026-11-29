@@ -140,10 +140,19 @@ export function buildFees(world: FeeWorld = {}) {
       findMany: jest.fn(async () => lessors),
       findFirst: jest.fn(async ({ where }: any) => lessors.find((l) => l.contractId === where.contractId && l.personId === where.personId) ?? null),
     },
-    property: { findFirst: jest.fn(async ({ where }: any) => (where.id === PROPERTY_ID ? (world.property ?? { id: PROPERTY_ID, type: 'Casa' }) : null)) },
+    property: {
+      findFirst: jest.fn(async ({ where }: any) => (where.id === PROPERTY_ID ? (world.property ?? { id: PROPERTY_ID, type: 'Casa' }) : null)),
+      findMany: jest.fn(async () => []),
+    },
     propertyValuation: { findFirst: jest.fn(async ({ where }: any) => (world.valuation && where.id === world.valuation.id ? world.valuation : null)) },
     propertyOwnership: { findMany: jest.fn(async () => world.owners ?? []) },
-    person: { count: jest.fn(async ({ where }: any) => where.id.in.filter((id: string) => persons.has(id)).length) },
+    person: {
+      count: jest.fn(async ({ where }: any) => where.id.in.filter((id: string) => persons.has(id)).length),
+      // Ninguna persona del mundo de prueba está eliminada (assertPersonsActive no encuentra nada).
+      findMany: jest.fn(async () => []),
+    },
+    contractPerson: { findMany: jest.fn(async () => []) },
+    salesParty: { findMany: jest.fn(async () => []) },
     user: { count: jest.fn(async ({ where }: any) => where.id.in.filter((id: string) => users.has(id)).length) },
     ownerLedgerEntry: { createMany: jest.fn(async ({ data }: any) => (ledger.push(...data), { count: data.length })) },
     receipt: { create: jest.fn(async ({ data }: any) => (receipts.push({ id: `rec-${receipts.length + 1}`, ...data }), receipts.at(-1))) },

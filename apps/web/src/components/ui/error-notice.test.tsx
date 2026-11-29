@@ -27,6 +27,19 @@ describe('ErrorNotice', () => {
     expect(alert).toHaveTextContent('Referencia: corr-abc-123');
   });
 
+  it('CP-1740 — el alta con el CUIT o la referencia de un eliminado muestra el texto localizado', () => {
+    const cuit = new ApiRequestError(409, 'PERSON_CUIT_BELONGS_TO_DELETED', 'A deleted record already uses that cuit', {
+      message: 'A deleted record already uses that cuit',
+      personId: 'pe-9',
+    });
+    const { unmount } = renderEs(<ErrorNotice error={cuit} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Ya existe una persona eliminada con ese CUIT');
+    unmount();
+    const ref = new ApiRequestError(409, 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED', 'x', { message: 'x' });
+    renderEs(<ErrorNotice error={ref} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Ya existe una propiedad eliminada con esa referencia externa');
+  });
+
   it('copia la referencia al portapapeles y lo avisa un momento', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

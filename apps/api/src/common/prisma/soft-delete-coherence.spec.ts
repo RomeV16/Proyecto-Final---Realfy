@@ -1,0 +1,56 @@
+import { Logger } from '@nestjs/common';
+import { repairSoftDeleteCoherence, SoftDeleteCoherenceService } from './soft-delete-coherence';
+
+/** Cliente simulado: guarda el texto de cada sentencia y devuelve la cantidad pedida. */
+function fakeClient(counts: number[]) {
+  const sql: string[] = [];
+  const tx = {
+    $executeRaw: jest.fn(async (q: { strings?: readonly string[]; sql?: string }) => {
+      sql.push((q.strings ?? [q.sql ?? '']).join('?'));
+      return counts[sql.length - 1] ?? 0;
+    }),
+  };
+  const client = { $transaction: jest.fn(async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx)) };
+  return { client, sql, tx };
+}
+
+describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
+  it('repara en una transacción las tres tablas y el arrastre, con el criterio de la migración', async () => {
+    const { client, sql } = fakeClient([2, 1, 3, 4]);
+    const fixed = await repairSoftDeleteCoherence(client as any);
+    expect(client.$transaction).toHaveBeenCalledTimes(1);
+    expect(fixed).toEqual({ persons: 2, properties: 1, leads: 3, dragged: 4 });
+    for (const [i, table] of ['persons', 'properties', 'leads'].entries()) {
+      expect(sql[i]).toContain(`UPDATE "${table}" SET "deletedAt" = "updatedAt"`);
+      expect(sql[i]).toContain(`"isActive" = false AND "deletedAt" IS NULL`);
+    }
+    // Solo los interesados abiertos y vivos de una persona eliminada caen con ella.
+    expect(sql[3]).toContain(`"deletedVia" = p."id"`);
+    expect(sql[3]).toContain(`l."status" NOT IN ('Convertido', 'Perdido')`);
+    expect(sql[3]).toContain(`l."deletedAt" IS NULL`);
+  });
+
+  it('sin filas incoherentes no escribe nada en el registro', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { client } = fakeClient([0, 0, 0, 0]);
+    await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('con filas reparadas deja solo los conteos, sin datos de personas', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const { client } = fakeClient([1, 0, 2, 1]);
+    await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
+    expect(warn).toHaveBeenCalledWith('Soft delete coherence repaired: persons=1 properties=0 leads=2 draggedLeads=1');
+    warn.mockRestore();
+  });
+
+  it('un error no impide el arranque: queda en el registro', async () => {
+    const error = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const client = { $transaction: jest.fn().mockRejectedValue(new Error('sin base')) };
+    await expect(new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('Soft delete coherence check failed: sin base');
+    error.mockRestore();
+  });
+});

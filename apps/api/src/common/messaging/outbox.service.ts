@@ -10,6 +10,8 @@ import {
 import { latestConsent, type Db } from './consent-policy';
 import { MessagingConfigService } from './messaging-config.service';
 import type { MessageVars } from './message-templates';
+import { includeDeleted } from '../prisma/soft-delete';
+import { assertNotDeleted } from '../errors/assert-active';
 
 export interface EnqueueInput {
   channel: MessageChannel;
@@ -107,13 +109,15 @@ export class OutboxService {
   /**
    * Canal para avisarle algo a una persona de la cartera: WhatsApp si tiene
    * teléfono y dio el alta; si no, mail si tiene y no pidió la baja. Null si
-   * no hay forma de avisarle.
+   * no hay forma de avisarle. A una persona eliminada no se le escribe: tampoco
+   * hay canal (los envíos automáticos la saltean y dejan constancia).
    */
   async pickChannel(
     db: Db,
-    person: { id: string; email?: string | null; phone?: string | null },
+    person: { id: string; email?: string | null; phone?: string | null; deletedAt?: Date | null },
     templateKey: MessageTemplateKey,
   ): Promise<MessageChannel | null> {
+    if (person.deletedAt) return null;
     const channels = MESSAGE_TEMPLATES[templateKey].channels;
     const phone = normalizeAddress(MessageChannel.WhatsApp, person.phone);
     if (channels.includes(MessageChannel.WhatsApp) && phone) {
@@ -132,9 +136,11 @@ export class OutboxService {
     let raw = input.to ?? null;
     if (!raw && input.personId) {
       const person = await db.person.findFirst({
-        where: { id: input.personId },
-        select: { email: true, phone: true },
+        where: { id: input.personId, ...includeDeleted() },
+        select: { id: true, email: true, phone: true, deletedAt: true },
       });
+      // A una persona eliminada no se le escribe: el error lo dice, en lugar de «sin dirección».
+      assertNotDeleted(person, 'person');
       raw = input.channel === MessageChannel.Email ? person?.email : person?.phone;
     }
     const address = normalizeAddress(input.channel, raw);

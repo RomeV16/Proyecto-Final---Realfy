@@ -3,12 +3,14 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
+import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from '../persons/person-write';
+import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import { PersonBankAccountsService } from '../persons/person-bank-accounts.service';
 import {
   CreateProviderSchema,
@@ -18,6 +20,13 @@ import {
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
+import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { softDeletePerson } from '../persons/person-removal';
+
+/** La referencia externa de una persona eliminada: 409 con su id (ADR-0020). */
+const DELETED_OWNER_CODES = { externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
 
 @Injectable()
 export class ProvidersService {
@@ -82,6 +91,7 @@ export class ProvidersService {
         };
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
@@ -97,8 +107,9 @@ export class ProvidersService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(ProviderFilterSchema, query, 'Invalid filter parameters');
 
-    const { page, limit, ...where } = filters;
+    const { page, limit, deleted, ...where } = filters;
     const skip = (page - 1) * limit;
+    assertDeletedFilterAllowed(deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
 
     // Build where clause: persons that have a providerProfile
     const profileWhere: any = {};
@@ -118,16 +129,14 @@ export class ProvidersService {
       profileWhere.isActive = where.isActive;
     }
 
-    // Build final where — use `isNot: null` only when no other profile filters
-    const prismaWhere: any = {};
+    // Build final where — use `isNot: null` only when no other profile filters.
+    // `isActive` se refiere al perfil (pausado o activo); la persona eliminada solo se lista con `deleted`.
+    const prismaWhere: any = { ...deletedWhere(deleted) };
     if (Object.keys(profileWhere).length > 0) {
       prismaWhere.providerProfile = { is: profileWhere };
     } else {
       prismaWhere.providerProfile = { isNot: null };
     }
-
-    // `isActive` se refiere al perfil (pausado o activo); la persona dada de baja no se lista nunca.
-    prismaWhere.isActive = true;
 
     // Text search on person firstName, lastName
     if (where.search) {
@@ -152,7 +161,7 @@ export class ProvidersService {
     ]);
 
     return {
-      data,
+      data: deleted === 'exclude' ? data : await withDeletedBy(this.prisma.client, data),
       meta: {
         total,
         page,
@@ -164,11 +173,13 @@ export class ProvidersService {
 
   // ─── Detail ───────────────────────────────────────────
 
+  /** La ficha también existe para un proveedor eliminado; `deletedAt` y `deletedBy` lo marcan. */
   async findOne(id: string) {
     const person = await this.prisma.client.person.findFirst({
       where: {
         id,
         providerProfile: { isNot: null },
+        ...includeDeleted(),
       },
       include: {
         providerProfile: true,
@@ -183,7 +194,8 @@ export class ProvidersService {
       });
     }
 
-    return person;
+    const [marked] = await withDeletedBy(this.prisma.client, [person]);
+    return marked;
   }
 
   // ─── Update ───────────────────────────────────────────
@@ -196,6 +208,7 @@ export class ProvidersService {
       where: {
         id,
         providerProfile: { isNot: null },
+        ...includeDeleted(),
       },
       include: { providerProfile: true },
     });
@@ -206,6 +219,8 @@ export class ProvidersService {
         message: `Provider ${id} not found`,
       });
     }
+    // Un proveedor eliminado se ve en su ficha pero no se edita (tampoco su pausa).
+    assertNotDeleted(existing, 'person');
 
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
     const { rubros, coverageZones, notes, isActive, ...personData } = validated;
@@ -243,6 +258,7 @@ export class ProvidersService {
         return { ...person, providerProfile: profile };
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
@@ -273,18 +289,14 @@ export class ProvidersService {
       });
     }
 
-    await assertPersonRemovable(this.prisma.client, id);
-
-    // Soft-delete both person and profile
+    // Eliminar un proveedor es eliminar a su persona (con sus interesados). El perfil no se
+    // toca: su `isActive` es solo la pausa, y al restaurarlo vuelve como estaba. La
+    // comprobación y la baja van en la misma transacción.
+    const userId = this.tenantContext.getUserId();
     await this.prisma.client.$transaction(async (tx: any) => {
-      await tx.person.update({
-        where: { id },
-        data: { isActive: false },
-      });
-      await tx.providerProfile.update({
-        where: { id: existing.providerProfile!.id },
-        data: { isActive: false },
-      });
+      await lockForRemoval(tx, 'persons', existing.tenantId, id);
+      await assertPersonRemovable(tx, id);
+      return softDeletePerson(tx, id, userId);
     });
 
     this.logger.log(`Provider soft-deleted: personId=${id}`);
@@ -320,7 +332,6 @@ export class ProvidersService {
        proveedor y sin forma de asignar. */
     const providers = await this.prisma.client.person.findMany({
       where: {
-        isActive: true,
         providerProfile: { is: { isActive: true } },
       },
       include: {

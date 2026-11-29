@@ -23,6 +23,8 @@ import Decimal from 'decimal.js';
 import { randomUUID } from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertChangedPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -170,7 +172,7 @@ export class FeesService {
    */
   async createInTx(tx: Db, tenantId: string, input: CreateFeeInput): Promise<string[]> {
     const scope = await this.resolveScope(tx, input);
-    await this.assertPeople(tx, input);
+    await this.assertPeople(tx, input, scope);
     const defaults = await this.operationalDefaults.get(tenantId, tx);
     const staffBase = defaults.fees.staffCommissionBase as StaffCommissionBase;
 
@@ -351,20 +353,46 @@ export class FeesService {
       if (!operation) throw notFound('SALES_OPERATION_NOT_FOUND', 'Sales operation not found');
       propertyId = propertyId ?? operation.propertyId;
     }
-    if (propertyId && !(await tx.property.findFirst({ where: { id: propertyId }, select: { id: true } }))) {
+    // La propiedad de un contrato, una venta o una tasación que ya existen se acepta aunque se haya
+    // eliminado después; una propiedad elegida directamente es un vínculo nuevo y tiene que estar viva.
+    if (propertyId && !(await tx.property.findFirst({ where: { id: propertyId, ...includeDeleted() }, select: { id: true } }))) {
       throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
+    }
+    if (input.propertyId && propertyId === input.propertyId && !contractId && !salesOpId && !input.valuationId) {
+      await assertPropertyActive(tx, propertyId);
     }
     return { contractId, contractPeriodId: input.contractPeriodId ?? null, propertyId, salesOpId };
   }
 
-  /** Quienes pagan y quienes cobran comisión existen en la inmobiliaria. */
-  private async assertPeople(tx: Db, input: { payers?: { personId: string }[]; staff?: { userId?: string | null; personId?: string | null }[] }) {
+  /**
+   * Quienes pagan y quienes cobran comisión existen en la inmobiliaria. Las partes del contrato o
+   * de la venta del honorario se aceptan aunque se hayan eliminado después (se le cobra a quien ya
+   * era parte); cualquier otra persona es un vínculo nuevo y tiene que estar viva.
+   */
+  private async assertPeople(
+    tx: Db,
+    input: { payers?: { personId: string }[]; staff?: { userId?: string | null; personId?: string | null }[] },
+    scope: { contractId?: string | null; salesOpId?: string | null } = {},
+  ) {
     const personIds = [
       ...new Set([...(input.payers ?? []).map((p) => p.personId), ...(input.staff ?? []).flatMap((s) => (s.personId ? [s.personId] : []))]),
     ];
     if (personIds.length) {
-      const found = await tx.person.count({ where: { id: { in: personIds } } });
+      const found = await tx.person.count({ where: { id: { in: personIds }, ...includeDeleted() } });
       if (found !== personIds.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+      const parties = new Set<string>();
+      if (scope.contractId) {
+        const [persons, lessors] = await Promise.all([
+          tx.contractPerson.findMany({ where: { contractId: scope.contractId }, select: { personId: true } }),
+          tx.contractLessor.findMany({ where: { contractId: scope.contractId }, select: { personId: true } }),
+        ]);
+        for (const p of [...persons, ...lessors]) parties.add(p.personId);
+      }
+      if (scope.salesOpId) {
+        const salesParties = await tx.salesParty.findMany({ where: { salesOpId: scope.salesOpId }, select: { personId: true } });
+        for (const p of salesParties) parties.add(p.personId);
+      }
+      await assertChangedPersonsActive(tx, parties, personIds);
     }
     const userIds = [...new Set((input.staff ?? []).flatMap((s) => (s.userId ? [s.userId] : [])))];
     if (userIds.length) {

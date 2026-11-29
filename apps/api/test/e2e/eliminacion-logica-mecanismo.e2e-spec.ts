@@ -7,11 +7,11 @@ import type { TenantContextService } from '../../src/common/tenant/tenant-contex
 import { rawPrisma } from '../helpers/raw-prisma';
 
 /**
- * Mecanismo de eliminación lógica contra el motor real (ADR-0020). La lista de
- * modelos todavía está vacía y ningún modelo tiene `deletedAt`: estas pruebas
- * fijan que montar la extensión no cambia ningún resultado, cómo viaja el
- * centinela de `includeDeleted()` por el cliente real y que el motor acepta las
- * formas de escritura anidada que la extensión produce.
+ * Mecanismo de eliminación lógica contra el motor real (ADR-0020). Estas pruebas
+ * fijan que montar la extensión no cambia ningún resultado mientras nada esté
+ * eliminado, cómo viaja el centinela de `includeDeleted()` por el cliente real y
+ * que el motor acepta las formas de escritura anidada que la extensión produce.
+ * Lo que pasa con filas eliminadas de verdad lo prueba `eliminacion-logica.e2e-spec.ts`.
  */
 describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
   const plain = rawPrisma();
@@ -61,7 +61,7 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
       orderBy: { firstName: 'asc' },
     });
 
-  it('con la lista vacía, el cliente base y el de la aplicación devuelven lo mismo que un cliente sin extensiones', async () => {
+  it('sin filas eliminadas, el cliente base y el de la aplicación devuelven lo mismo que un cliente sin extensiones', async () => {
     // Mismo `omit` que PrismaService: lo único distinto es la falta de extensiones.
     const bare = new PrismaClient({ omit: { person: { bankName: true, cbu: true, bankAlias: true } } });
     const expected = await query(bare);
@@ -114,10 +114,10 @@ describe('CP-1576: eliminación lógica, mecanismo sobre la base real', () => {
     });
 
     it('la extensión lo quita antes del motor: la consulta corre aunque el modelo no tenga deletedAt', async () => {
-      // Person todavía no tiene columna: si el centinela o un deletedAt llegaran al motor, la consulta fallaría.
-      const base = createBaseClient(new Set(['Person']));
+      // PersonDocument no tiene columna: si el centinela o un deletedAt llegaran al motor, la consulta fallaría.
+      const base = createBaseClient(new Set(['PersonDocument']));
       const client = createTenantClient(base, context);
-      const rows = await client.person.findMany({ where: { tenantId, ...includeDeleted() }, select: { id: true } });
+      const rows = await client.personDocument.findMany({ where: { tenantId, ...includeDeleted() }, select: { id: true } });
       expect(rows).toHaveLength(2);
       await base.$disconnect();
     });

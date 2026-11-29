@@ -5,6 +5,21 @@
 Aceptado. El mecanismo entra con la lista de modelos vacía; cada modelo se suma
 con sus columnas en un pedido posterior, sin volver a tocar el mecanismo.
 
+Avance: persona, propiedad e interesado ya están en la lista (con proveedor, que
+es su persona). Mientras dure la transición se escribe también `isActive = false`
+al eliminar, para que la versión anterior del código vea lo mismo si hay que
+volver atrás; los datos existentes se migraron desde `isActive` (lo eliminado lo
+decide el estado actual, y la auditoría solo aporta fecha y autor), y la API repara al
+arrancar las filas que una versión anterior eliminó solo con `isActive`.
+
+Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
+existe (un contrato, una cuenta corriente, un honorario, un documento) usa
+`includeDeleted()`, porque lo eliminado sigue existiendo para su historia; la
+comprobación de que no esté eliminado (409 `PERSON_INACTIVE`, `PROPERTY_INACTIVE`,
+`LEAD_INACTIVE`) se aplica solo a los vínculos nuevos y a las escrituras sobre la propia
+fila eliminada; y los listados para elegir algo nuevo excluyen lo eliminado, que es el
+comportamiento por defecto de la extensión.
+
 ## Fecha
 
 2026-11-28.
@@ -210,7 +225,5 @@ de producción nunca borra en duro un modelo de la lista y no tiene ese cliente.
     también las filas eliminadas;
   - las cascadas desde un padre que se borra en duro solo se admiten desde los padres
     exceptuados (`Tenant`, `Contract`).
-- La supresión física a pedido del titular (Ley 25.326, art. 16) queda fuera de la
-  aplicación: si se aprueba, es un procedimiento de operación auditado.
 - La supresión física a pedido del titular (Ley 25.326, art. 16) queda fuera de la
   aplicación: si se aprueba, es un procedimiento de operación auditado.

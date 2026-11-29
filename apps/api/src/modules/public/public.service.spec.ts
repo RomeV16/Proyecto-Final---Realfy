@@ -57,7 +57,8 @@ describe('PublicService (micrositio)', () => {
 
       const where = baseClient.property.findMany.mock.calls[0][0].where;
       expect(where.tenantId).toBe(TENANT);
-      expect(where.isActive).toBe(true);
+      // Lo eliminado lo deja afuera la extensión, montada también sobre baseClient (ADR-0020).
+      expect(where).not.toHaveProperty('isActive');
       expect(where.operations.some.OR).toEqual([
         {
           operationType: 'Alquiler',

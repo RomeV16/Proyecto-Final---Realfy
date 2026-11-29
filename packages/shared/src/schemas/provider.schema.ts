@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CreatePersonSchema } from './person.schema';
+import { DeletedFilterSchema } from './deleted-filter.schema';
 
 // ─── Provider Profile CRUD ──────────────────────────────
 
@@ -46,8 +47,10 @@ export const UpdateProviderSchema = providerPersonFields
 export const ProviderFilterSchema = z.object({
   rubro: z.string().optional(),
   zone: z.string().optional(),
-  /** Del perfil de proveedor (pausado o activo); la persona dada de baja nunca se lista. */
+  /** Del perfil de proveedor (pausado o activo). */
   isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
+  /** La persona eliminada solo se lista si se pide (`include` u `only`). */
+  deleted: DeletedFilterSchema,
   search: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),

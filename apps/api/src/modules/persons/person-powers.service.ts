@@ -14,6 +14,8 @@ import {
   UpdatePowerOfAttorneySchema,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { ensureRole } from './person-roles.service';
@@ -40,11 +42,16 @@ export class PersonPowersService {
     private readonly tenantContext: TenantContextService,
   ) {}
 
-  private async assertPerson(id: string, error = 'PERSON_NOT_FOUND') {
-    const person = await this.prisma.client.person.findFirst({ where: { id } });
+  /**
+   * La ficha de una persona eliminada sigue listando sus poderes; darle uno nuevo, como
+   * poderdante o como apoderada, es un vínculo nuevo y da 409.
+   */
+  private async assertPerson(id: string, error = 'PERSON_NOT_FOUND', { write = false } = {}) {
+    const person = await this.prisma.client.person.findFirst({ where: { id, ...includeDeleted() } });
     if (!person) {
       throw new NotFoundException({ error, message: 'Person not found' });
     }
+    if (write) assertNotDeleted(person, 'person');
     return person;
   }
 
@@ -80,14 +87,14 @@ export class PersonPowersService {
 
   async create(principalId: string, data: unknown) {
     const validated: any = parseOrThrow(CreatePowerOfAttorneySchema, data, 'Invalid power data');
-    await this.assertPerson(principalId);
+    await this.assertPerson(principalId, 'PERSON_NOT_FOUND', { write: true });
     if (validated.agentId === principalId) {
       throw new BadRequestException({
         error: 'POWER_SELF',
         message: 'A person cannot hold a power of attorney from themselves',
       });
     }
-    await this.assertPerson(validated.agentId, 'AGENT_NOT_FOUND');
+    await this.assertPerson(validated.agentId, 'AGENT_NOT_FOUND', { write: true });
 
     let defaultFrom = new Date();
     if (validated.contractId) {
@@ -104,7 +111,7 @@ export class PersonPowersService {
     }
     if (validated.propertyId) {
       const property = await this.prisma.client.property.findFirst({
-        where: { id: validated.propertyId },
+        where: { id: validated.propertyId, ...includeDeleted() },
       });
       if (!property) {
         throw new BadRequestException({
@@ -112,6 +119,7 @@ export class PersonPowersService {
           message: `Property ${validated.propertyId} not found`,
         });
       }
+      assertNotDeleted(property, 'property');
     }
 
     const tenantId = this.tenantContext.getTenantId()!;

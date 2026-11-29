@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { assertPersonsActive } from '../../common/errors/assert-active';
+import { assertChangedPersonsActive, assertPersonsActive } from '../../common/errors/assert-active';
 import {
   ContractStatus,
   CreateContractLessorSchema,
@@ -125,15 +125,14 @@ export class ContractLessorsService {
           message: 'validTo must be after validFrom',
         });
       }
+      // Solo se revisa al cobrador que se cambia: el resto ya estaba en el contrato. Va antes
+      // que el resto de las reglas, para que una persona eliminada dé su 409 claro.
+      await assertChangedPersonsActive(tx, [current.personId, current.payeePersonId], [next.payeePersonId]);
       await assertLessorRefs(tx, next, {
         contractId,
         propertyId: contract.propertyId,
         at: validFrom,
       });
-      // Solo se revisa al cobrador que se cambia: el resto ya estaba en el contrato.
-      if (validated.payeePersonId && validated.payeePersonId !== current.payeePersonId) {
-        await assertPersonsActive(tx, [validated.payeePersonId]);
-      }
       await tx.contractLessor.update({
         where: { id: lessorId },
         data: {
@@ -195,6 +194,11 @@ export class ContractLessorsService {
 
       for (const row of validated.lessors) {
         const validFrom = row.validFrom ? new Date(row.validFrom) : contract.startDate;
+        // Una fila nueva, o una existente cuyo locador o cobrador cambia, es un vínculo nuevo:
+        // la persona nueva tiene que estar viva. Lo que la fila ya tenía se conserva. Va antes
+        // que el resto de las reglas, para que una persona eliminada dé su 409 claro.
+        const saved = row.id ? before.find((b: { id: string }) => b.id === row.id) : undefined;
+        await assertChangedPersonsActive(tx, saved ? [saved.personId, saved.payeePersonId] : [], [row.personId, row.payeePersonId]);
         await assertLessorRefs(tx, row, {
           contractId,
           propertyId: contract.propertyId,
@@ -213,7 +217,6 @@ export class ContractLessorsService {
         if (row.id) {
           await tx.contractLessor.update({ where: { id: row.id }, data: fields });
         } else {
-          await assertPersonsActive(tx, [row.personId, row.payeePersonId]);
           await tx.contractLessor.create({ data: { tenantId, contractId, ...fields } });
         }
         await ensureRole(tx, row.personId, PersonRole.Propietario);

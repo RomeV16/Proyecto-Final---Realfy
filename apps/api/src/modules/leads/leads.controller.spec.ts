@@ -59,18 +59,18 @@ describe('LeadsController', () => {
       expect(result).toMatchObject({ items: [MOCK_LEAD], total: 1 });
     });
 
-    it('coerces isActive string "true" to boolean', async () => {
+    it('CP-1734 — translates the legacy isActive into deleted', async () => {
       await controller.findAll({ isActive: 'true' });
-      expect(mocks.leadsService.findAll).toHaveBeenCalledWith(
-        expect.objectContaining({ isActive: true }),
-      );
+      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'exclude' });
+      await controller.findAll({ isActive: 'false' });
+      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'only' });
+      await controller.findAll({ isActive: 'all', page: '2' });
+      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'include', page: '2' });
     });
 
-    it('coerces isActive string "false" to boolean false', async () => {
-      await controller.findAll({ isActive: 'false' });
-      expect(mocks.leadsService.findAll).toHaveBeenCalledWith(
-        expect.objectContaining({ isActive: false }),
-      );
+    it('an explicit deleted wins over isActive', async () => {
+      await controller.findAll({ isActive: 'false', deleted: 'include' });
+      expect(mocks.leadsService.findAll).toHaveBeenLastCalledWith({ deleted: 'include' });
     });
   });
 

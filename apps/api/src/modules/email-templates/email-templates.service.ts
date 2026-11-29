@@ -5,6 +5,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
 import {
@@ -265,7 +267,7 @@ export class EmailTemplatesService {
 
     // Fetch lead with full relations
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
       include: {
         person: true,
         pipeline: true,
@@ -283,6 +285,10 @@ export class EmailTemplatesService {
         message: 'Lead not found',
       });
     }
+
+    // A un interesado eliminado, o de una persona eliminada, no se le escribe: 409 claro.
+    assertNotDeleted(lead, 'lead');
+    assertNotDeleted(lead.person, 'person');
 
     // Verify lead's person has an email
     if (!lead.person.email) {

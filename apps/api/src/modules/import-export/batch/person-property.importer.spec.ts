@@ -50,10 +50,11 @@ describe('accountKey', () => {
 });
 
 describe('personImporter.upsert (reglas de idempotencia)', () => {
-  function fakeDb(existing: any | null) {
+  function fakeDb(existing: any | null, deleted: { id: string } | null = null) {
     return {
       person: {
         findFirst: jest.fn().mockImplementation(async (args: any) => {
+          if (args.where?.deletedAt?.not === null) return deleted;
           if (args.select) return { tenantId: 't1' };
           return existing;
         }),
@@ -88,6 +89,14 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     expect(db.person.create.mock.calls[0][0].data).toMatchObject({ tenantId: 't1', externalRef: 'P', lastName: 'Paz' });
     expect(db.personBankAccount.create.mock.calls[0][0].data).toMatchObject({ isDefault: true, holder: 'Ana Paz' });
     expect(db.personRoleAssignment.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it('CP-1738 — la referencia de una persona eliminada es EXTERNAL_REF_DELETED y no crea otra', async () => {
+    const db = fakeDb(null, { id: 'p-baja' });
+    const err = await personImporter.upsert(db, ctx, input()).catch((e) => e);
+    expect(err.details[0]).toMatchObject({ code: 'EXTERNAL_REF_DELETED', field: 'externalRef' });
+    expect(err.details[0].message).toContain('p-baja');
+    expect(db.person.create).not.toHaveBeenCalled();
   });
 
   it('los mismos datos son SinCambios y no escriben', async () => {
@@ -179,10 +188,12 @@ describe('propertyImporter.upsert', () => {
     ownerships: [{ personId: 'own1', sharePct: '100' }],
     ...extra,
   });
-  function fakeDb(existing: any | null, people: Record<string, string> = { O1: 'own1' }) {
+  function fakeDb(existing: any | null, people: Record<string, string> = { O1: 'own1' }, deleted: { id: string } | null = null) {
     return {
       property: {
-        findFirst: jest.fn().mockImplementation(async (args: any) => (args.include ? existing : { id: 'parent' })),
+        findFirst: jest.fn().mockImplementation(async (args: any) =>
+          args.where?.deletedAt?.not === null ? deleted : args.include ? existing : { id: 'parent' },
+        ),
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'new', ...data })),
         update: jest.fn().mockResolvedValue({}),
       },
@@ -203,6 +214,13 @@ describe('propertyImporter.upsert', () => {
     expect(db.property.create.mock.calls[0][0].data.title).toBe('Calle 1');
     await propertyImporter.upsert(db, ctx, parseProperty({ externalRef: 'SIN-DIR', type: 'Lote' }));
     expect(db.property.create.mock.calls[1][0].data.title).toBe('SIN-DIR');
+  });
+
+  it('CP-1738 — la referencia de una propiedad eliminada es EXTERNAL_REF_DELETED y no crea otra', async () => {
+    const db = fakeDb(null, undefined, { id: 'pr-baja' });
+    const err = await propertyImporter.upsert(db, ctx, input()).catch((e) => e);
+    expect(err.details[0]).toMatchObject({ code: 'EXTERNAL_REF_DELETED', field: 'externalRef' });
+    expect(db.property.create).not.toHaveBeenCalled();
   });
 
   it('igual: SinCambios', async () => {

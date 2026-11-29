@@ -120,7 +120,7 @@ describe('InboxIngestService: abrir una consulta', () => {
       user: { id: 'u-ventas' },
     });
     await service.receive(TENANT, wa({ personId: 'p-1' }));
-    expect(client.lead.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { personId: 'p-1', isActive: true } }));
+    expect(client.lead.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { personId: 'p-1' } }));
     expect(tx.conversation.create.mock.calls[0][0].data).toMatchObject({
       personId: 'p-1',
       leadId: 'lead-1',

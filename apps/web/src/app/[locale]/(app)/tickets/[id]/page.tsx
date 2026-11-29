@@ -16,6 +16,7 @@ import { useCan } from '@/lib/permissions';
 import { RepairSection } from '@/components/tickets/repair-section';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import type { RepairTicket } from '@/lib/ticket-repairs';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 
 /* ──────────── Types ──────────── */
 
@@ -24,6 +25,7 @@ interface Party {
   firstName: string;
   lastName: string;
   email?: string;
+  deletedAt?: string | null;
 }
 
 interface Attachment {
@@ -54,7 +56,7 @@ interface TicketDetail {
   updatedAt: string;
   resolvedAt?: string | null;
   closedAt?: string | null;
-  property?: { id: string; title: string; street?: string; number?: string; city?: string } | null;
+  property?: { id: string; title: string; street?: string; number?: string; city?: string; deletedAt?: string | null } | null;
   category?: { id: string; name: string } | null;
   createdBy?: Party | null;
   createdByPerson?: Party | null;
@@ -136,6 +138,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 export default function TicketDetailPage() {
   const t = useTranslations('tickets');
+  const deletedLabel = useDeletedLabel();
   const tRoles = useTranslations('users.roles');
   const tErrors = useTranslations('errors');
   const params = useParams();
@@ -410,7 +413,7 @@ export default function TicketDetailPage() {
   }
 
   const propertyLabel = ticket.property
-    ? [ticket.property.title, ticket.property.street, ticket.property.city].filter(Boolean).join(' · ')
+    ? [deletedLabel(ticket.property.title, ticket.property.deletedAt), ticket.property.street, ticket.property.city].filter(Boolean).join(' · ')
     : '—';
 
   const isClosed = ([TicketStatus.Resuelto, TicketStatus.Cerrado, TicketStatus.Cancelado] as string[]).includes(
@@ -628,7 +631,7 @@ export default function TicketDetailPage() {
           {ticket.provider ? (
             <div className="space-y-1">
               <p className="text-sm font-medium text-[var(--color-text)]">
-                {partyName(ticket.provider)}
+                {deletedLabel(partyName(ticket.provider), ticket.provider.deletedAt)}
               </p>
               <p className="micro text-[var(--color-muted)]">{t('provider.assigned')}</p>
               {ticket.providerNotes && (

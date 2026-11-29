@@ -391,3 +391,39 @@ describe('PropertyDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'Agregar titular' })).not.toBeInTheDocument();
   });
 });
+
+describe('PropertyDetailPage eliminada (CP-1759, CP-1773)', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    push.mockReset();
+    auth.role = 'Admin';
+  });
+
+  it('una propiedad eliminada muestra el aviso, la marca y no ofrece editar ni eliminar', async () => {
+    mockApi(() => property({ deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Gerente Prueba' } }));
+    await renderPage();
+    expect(screen.getByText('Registro eliminado: se muestra solo para consulta y no se puede modificar.')).toBeInTheDocument();
+    expect(screen.getByText(/por Gerente Prueba/)).toBeInTheDocument();
+    expect(screen.getByText('Eliminada')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
+  });
+
+  it('una baja bloqueada por tickets abiertos muestra el texto del código y el enlace a cada ticket', async () => {
+    mockApi(
+      () => property(),
+      () => {
+        throw new ApiRequestError(409, 'PROPERTY_HAS_OPEN_TICKETS', 'x', {
+          items: [{ entity: 'Ticket', id: 't-1', label: 'Gotera', href: '/tickets/t-1' }],
+        });
+      },
+    );
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText(/la propiedad tiene tickets abiertos/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Gotera' }).getAttribute('href')).toBe('/es/tickets/t-1');
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('link', { name: 'Gotera' })).not.toBeInTheDocument();
+  });
+});

@@ -1,19 +1,22 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PersonsService } from './persons.service';
+import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
 describe('PersonsService.softDelete', () => {
   function build(contracts: any[], person: any = { id: 'p-1' }, sales = 0) {
-    const client = {
+    const client: any = {
       person: {
         findFirst: jest.fn().mockResolvedValue(person),
         update: jest.fn().mockResolvedValue({ id: 'p-1', isActive: false }),
       },
-      contract: { findMany: jest.fn().mockResolvedValue(contracts) },
-      salesOperation: { count: jest.fn().mockResolvedValue(sales) },
+      lead: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      ...removalMocks({ contracts, sales }),
     };
+    client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
     const service = new PersonsService(
       { client } as any,
-      {} as any,
+      { getUserId: () => 'u-1' } as any,
       {} as any,
       {} as any,
       {} as any,
@@ -29,10 +32,23 @@ describe('PersonsService.softDelete', () => {
     property: { title },
   });
 
-  it('da de baja a una persona sin contratos abiertos', async () => {
+  it('CP-1732 — elimina a una persona sin contratos abiertos: deletedAt, autor e isActive, y arrastra sus interesados', async () => {
     const { service, client } = build([]);
     await expect(service.softDelete('p-1')).resolves.toMatchObject({ isActive: false });
-    expect(client.person.update).toHaveBeenCalledWith({ where: { id: 'p-1' }, data: { isActive: false } });
+    const { where, data } = client.person.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'p-1' });
+    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data.deletedAt).toBeInstanceOf(Date);
+    const leads = client.lead.updateMany.mock.calls[0][0];
+    expect(leads.where).toEqual({ personId: 'p-1', status: { notIn: ['Convertido', 'Perdido'] } });
+    expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1', isActive: false });
+    // CP-1778: la baja empieza bloqueando la fila de la persona, con su inmobiliaria.
+    expect(client.$queryRaw.mock.calls[0][0].sql).toMatch(/FROM persons WHERE id = \? AND "tenantId" = \? FOR UPDATE/);
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.contract.findMany.mock.invocationCallOrder[0]);
+    expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'p-1', isRevoked: false },
+      data: { isRevoked: true },
+    });
   });
 
   it('busca contratos Activo o en Borrador donde la persona es parte o locadora vigente', async () => {
@@ -41,7 +57,10 @@ describe('PersonsService.softDelete', () => {
     const where = client.contract.findMany.mock.calls[0][0].where;
     expect(where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
     expect(where.OR[0]).toEqual({ persons: { some: { personId: 'p-1' } } });
-    expect(where.OR[1].lessors.some.personId).toBe('p-1');
+    expect(where.OR[1].periods.some.guarantorPersonIds).toEqual({ has: 'p-1' });
+    expect(where.OR[2].lessors.some.personId).toBe('p-1');
+    // CP-1773: el cobrador vigente también.
+    expect(where.OR[3].lessors.some.payeePersonId).toBe('p-1');
   });
 
   it('responde 409 y nombra el contrato si es parte de uno abierto', async () => {
@@ -68,7 +87,7 @@ describe('PersonsService.softDelete', () => {
     const { service, client } = build([], { id: 'p-1' }, 1);
     const err = await service.softDelete('p-1').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PERSON_HAS_OPEN_SALES' });
-    expect(client.salesOperation.count.mock.calls[0][0].where.parties).toEqual({ some: { personId: 'p-1' } });
+    expect(client.salesOperation.findMany.mock.calls[0][0].where.parties).toEqual({ some: { personId: 'p-1' } });
     expect(client.person.update).not.toHaveBeenCalled();
   });
 

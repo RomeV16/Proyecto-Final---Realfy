@@ -98,6 +98,15 @@ un delegado guardado en una variable o desestructurado, `$queryRawUnsafe` con un
 variable, `Prisma.raw`), `delete-policy.spec.ts` falla en lugar de dejarla pasar;
 cada caso legítimo se justifica en su lista de excepciones.
 
+Contra la base real, `e2e/eliminacion-logica.e2e-spec.ts` prueba los modelos que ya
+están en la lista (persona, propiedad, interesado y, a través de su persona, el
+proveedor) con sus columnas: qué desaparece de listados, búsqueda, panel y portal
+público; qué sigue en las fichas históricas con `deletedAt`; el parámetro `deleted`
+con sus roles y la equivalencia del `isActive` anterior; el alta bloqueada por el CUIT
+o la referencia de un eliminado; los interesados que caen con su persona; la unión;
+el portal; y que `delete`, `deleteMany` y `findUnique` o `update` por clave única se
+comportan como dice el ADR en el cliente de la aplicación y en `baseClient`.
+
 Con la lista vacía varias comprobaciones no encuentran nada que revisar, así que
 cada una tiene además un caso con entradas sintéticas que la hace fallar. Agregar
 un modelo a `SOFT_DELETE_MODELS` sin sus columnas, con un endpoint `pending`, con
@@ -304,6 +313,7 @@ piloto.
 | `e2e/import-batches.e2e-spec.ts` | Importación por lotes desde el sistema anterior: ensayo sin escritura, idempotencia y registro por fila. |
 | `e2e/import-batches-cronograma.e2e-spec.ts` | Cronograma de ajustes de los contratos importados: período según la fecha, períodos vencidos aplicables y reenvío del lote. |
 | `e2e/data-quality.e2e-spec.ts` | Panel de calidad de datos y unión auditada de personas. |
+| `e2e/eliminacion-logica.e2e-spec.ts` | Eliminación lógica de personas, propiedades, interesados y proveedores: listados, históricos, roles, alta bloqueada, arrastre de interesados, unión, portal y borrado físico rechazado. |
 | `e2e/vencimientos.e2e-spec.ts` | Semáforo y seguimientos, prórroga de palabra y renovación. |
 | `e2e/depositos.e2e-spec.ts` | Depósitos con sus cuotas y liquidación de egreso. |
 | `e2e/honorarios.e2e-spec.ts` | Honorarios de alta, renovación, venta y tasación, cuotas y comisiones del personal. |

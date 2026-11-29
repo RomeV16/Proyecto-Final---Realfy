@@ -135,4 +135,9 @@ describe('OutboxService.pickChannel', () => {
   it('sin mail ni teléfono no hay canal', async () => {
     expect(await service().pickChannel(memoryDb(), { id: 'p2' }, 'ticket_comment')).toBeNull();
   });
+
+  it('CP-1766 — a una persona eliminada no se le escribe: no hay canal aunque tenga alta de WhatsApp y mail', async () => {
+    const db = memoryDb({}, [{ personId: 'p1', channel: 'WhatsApp', status: 'OptIn', at: at('2026-10-01') }]);
+    expect(await service().pickChannel(db, { ...person, deletedAt: at('2026-11-01') }, 'payment_reminder_1')).toBeNull();
+  });
 });

@@ -6,7 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
@@ -108,9 +109,10 @@ export class TicketsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const userId = this.tenantContext.getUserId()!;
 
-    // Verify property exists and belongs to tenant
+    // Verify property exists and belongs to tenant (también entre lo eliminado: así el error
+    // es PROPERTY_INACTIVE y no un 404)
     const property = await this.prisma.client.property.findUnique({
-      where: { id: validated.propertyId },
+      where: { id: validated.propertyId, ...includeDeleted() },
       select: { id: true },
     });
     if (!property) {
@@ -168,7 +170,7 @@ export class TicketsService {
         visibleToTenant: validated.visibleToTenant,
       },
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
@@ -318,7 +320,7 @@ export class TicketsService {
       closed: [{ updatedAt: 'desc' }, { id: 'asc' }],
     };
     const include = {
-      property: { select: { id: true, title: true, street: true, number: true, city: true } },
+      property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
       category: { select: { id: true, name: true, color: true, icon: true } },
       createdBy: { select: { id: true, firstName: true, lastName: true } },
       assignedTo: { select: { id: true, firstName: true, lastName: true } },
@@ -369,7 +371,7 @@ export class TicketsService {
     const ticket = await this.prisma.client.ticket.findUnique({
       where: { id },
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
@@ -393,17 +395,17 @@ export class TicketsService {
           },
         },
         provider: {
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, deletedAt: true },
         },
         preauthorizedBy: {
-          select: { id: true, firstName: true, lastName: true },
+          select: { id: true, firstName: true, lastName: true, deletedAt: true },
         },
         contract: { select: { id: true, status: true } },
         quotes: {
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
           include: {
-            provider: { select: { id: true, firstName: true, lastName: true } },
-            approvedBy: { select: { id: true, firstName: true, lastName: true } },
+            provider: { select: { id: true, firstName: true, lastName: true, deletedAt: true } },
+            approvedBy: { select: { id: true, firstName: true, lastName: true, deletedAt: true } },
           },
         },
       },
@@ -471,7 +473,7 @@ export class TicketsService {
       where: { id },
       data: updateData,
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
@@ -559,7 +561,7 @@ export class TicketsService {
       where: { id },
       data: updateData,
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
@@ -777,8 +779,8 @@ export class TicketsService {
       where: {
         id: validated.providerId,
         tenantId: ticket.tenantId,
-        isActive: true,
         providerProfile: { isNot: null },
+        ...includeDeleted(),
       },
       include: { providerProfile: true },
     });
@@ -788,6 +790,8 @@ export class TicketsService {
         message: `Provider ${validated.providerId} not found`,
       });
     }
+    // Asignar un proveedor es un vínculo nuevo: uno eliminado da 409 claro.
+    assertNotDeleted(provider, 'person');
 
     // Validate state transition to ProveedorAsignado
     const currentStatus = ticket.status as TicketStatus;
@@ -804,7 +808,7 @@ export class TicketsService {
         providerNotes: validated.providerNotes ?? null,
       },
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },
@@ -850,7 +854,7 @@ export class TicketsService {
       where: { id: ticketId },
       data: validated,
       include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true } },
+        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
         category: true,
         createdBy: {
           select: { id: true, firstName: true, lastName: true, email: true },

@@ -172,7 +172,7 @@ export class InboxIngestService {
     if (leadId) return this.prisma.client.lead.findFirst({ where: { id: leadId }, select });
     if (!personId) return null;
     return this.prisma.client.lead.findFirst({
-      where: { personId, isActive: true },
+      where: { personId },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       select,
     });
@@ -252,6 +252,7 @@ export class InboxIngestService {
     const rows: { id: string; phone: string | null; phone2: string | null }[] = await this.prisma.baseClient.$queryRaw`
       SELECT "id", "phone", "phone2" FROM "persons"
       WHERE "tenantId" = ${tenantId}
+        AND "deletedAt" IS NULL
         AND (regexp_replace(coalesce("phone", ''), '\\D', '', 'g') LIKE ${tail}
           OR regexp_replace(coalesce("phone2", ''), '\\D', '', 'g') LIKE ${tail})
       ORDER BY "id"`;

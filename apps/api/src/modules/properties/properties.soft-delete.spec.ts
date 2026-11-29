@@ -1,19 +1,19 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PropertiesService } from './properties.service';
+import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
 describe('PropertiesService.softDelete', () => {
   function build(contracts: any[], property: any = { id: 'pr-1' }, sales = 0) {
     const tx = {
+      ...removalMocks({ contracts, sales }),
       service: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       property: { update: jest.fn().mockResolvedValue({ id: 'pr-1', isActive: false }) },
     };
     const client = {
       property: { findFirst: jest.fn().mockResolvedValue(property), update: tx.property.update },
-      contract: { findMany: jest.fn().mockResolvedValue(contracts) },
-      salesOperation: { count: jest.fn().mockResolvedValue(sales) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
-    const service = new PropertiesService({ client } as any, {} as any, {} as any);
+    const service = new PropertiesService({ client } as any, { getUserId: () => 'u-1' } as any, {} as any);
     return { service, client, tx };
   }
 
@@ -24,19 +24,22 @@ describe('PropertiesService.softDelete', () => {
     endDate: new Date('2028-01-01T00:00:00Z'),
   });
 
-  it('da de baja la propiedad sin tocar el estado de sus servicios', async () => {
+  it('CP-1733 — elimina la propiedad (deletedAt, autor e isActive) sin tocar el estado de sus servicios', async () => {
     const { service, tx } = build([]);
     await expect(service.softDelete('pr-1')).resolves.toMatchObject({ isActive: false });
-    expect(tx.property.update).toHaveBeenCalledWith({ where: { id: 'pr-1' }, data: { isActive: false } });
+    const { where, data } = tx.property.update.mock.calls[0][0];
+    expect(where).toEqual({ id: 'pr-1' });
+    expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
+    expect(data.deletedAt).toBeInstanceOf(Date);
     expect(tx.service.updateMany).not.toHaveBeenCalled();
   });
 
   it('bloquea la baja con contratos Activo o en Borrador', async () => {
-    const { service, client, tx } = build([contrato('Borrador')]);
+    const { service, tx } = build([contrato('Borrador')]);
     const err = await service.softDelete('pr-1').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_ACTIVE_CONTRACTS', activeContracts: 1 });
-    expect(client.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
+    expect(tx.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
     expect(tx.property.update).not.toHaveBeenCalled();
   });
 

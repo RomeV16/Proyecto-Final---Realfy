@@ -15,6 +15,8 @@ import {
 } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertPersonsActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
@@ -76,13 +78,17 @@ export class DepositsService {
     return this.prisma.client.$transaction(async (tx: Db) => {
       const contract = await this.findContract(tx, contractId);
       if (input.heldByPersonId) {
-        const person = await tx.person.findFirst({ where: { id: input.heldByPersonId }, select: { id: true } });
+        const person = await tx.person.findFirst({ where: { id: input.heldByPersonId, ...includeDeleted() }, select: { id: true } });
         if (!person) throw badRequest('HOLDER_NOT_FOUND', 'The person who holds the deposit does not exist');
       }
       const existing = await tx.contractDeposit.findFirst({
         where: { contractId },
         include: { installmentRows: true },
       });
+      // Editar un depósito cuyo tenedor se eliminó después no lo exige vivo; un tenedor nuevo, sí.
+      if (input.heldByPersonId && input.heldByPersonId !== existing?.heldByPersonId) {
+        await assertPersonsActive(tx, [input.heldByPersonId]);
+      }
       if (existing?.status === DepositStatus.Devuelto) {
         throw conflict('DEPOSIT_REFUNDED', 'The deposit was already refunded');
       }

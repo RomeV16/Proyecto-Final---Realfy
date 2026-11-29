@@ -27,6 +27,7 @@ import { useCan } from '@/lib/permissions';
 import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { printReceipt } from '@/components/cash/print-receipt';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 
 /* ──────────── Types ──────────── */
 
@@ -77,8 +78,8 @@ interface LiquidacionData {
   warnings?: { code: string; adjustmentDate?: string }[];
   contract?: {
     id: string;
-    property?: { id: string; title: string; street?: string; number?: string | null; city?: string };
-    persons?: { role: string; person?: { firstName?: string; lastName?: string } | null }[];
+    property?: { id: string; title: string; street?: string; number?: string | null; city?: string; deletedAt?: string | null };
+    persons?: { role: string; person?: { firstName?: string; lastName?: string; deletedAt?: string | null } | null }[];
     lessors?: { personId: string; person?: { firstName: string; lastName: string } | null }[];
   };
   lineItems: LineItem[];
@@ -135,6 +136,7 @@ function PaymentReceiptButton({ receipt }: { receipt: NonNullable<Payment['recei
 
 export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const t = useTranslations('liquidaciones');
+  const deletedLabel = useDeletedLabel();
   const tDetail = useTranslations('liquidaciones.detail');
   const tDoc = useTranslations('liquidaciones.document');
   const tLineItems = useTranslations('liquidaciones.lineItems');
@@ -324,7 +326,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const address = property ? [[property.street, property.number].filter(Boolean).join(' '), property.city].filter(Boolean).join(', ') : '';
   const tenantNames = (data.contract?.persons ?? [])
     .filter((p) => p.role === 'Inquilino' && p.person)
-    .map((p) => `${p.person?.firstName ?? ''} ${p.person?.lastName ?? ''}`.trim())
+    .map((p) => deletedLabel(`${p.person?.firstName ?? ''} ${p.person?.lastName ?? ''}`.trim(), p.person?.deletedAt))
     .filter(Boolean);
   const money = (value: string | number) => formatMoneyFixed(value, data.currency);
   const lineItems = data.lineItems || [];
@@ -416,7 +418,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
         <dl className="grid gap-4 border-b border-[var(--color-border)] px-5 py-4 sm:grid-cols-3 sm:px-8">
           <div className="min-w-0">
             <dt className={LABEL}>{tDetail('property')}</dt>
-            <dd className="mt-0.5 text-sm font-medium text-[var(--color-text)]">{property?.title ?? t('card.noProperty')}</dd>
+            <dd className="mt-0.5 text-sm font-medium text-[var(--color-text)]">{property ? deletedLabel(property.title, property.deletedAt) : t('card.noProperty')}</dd>
             {address && <dd className="text-xs text-[var(--color-muted)]">{address}</dd>}
             {data.contract && (
               <dd className="mt-1">

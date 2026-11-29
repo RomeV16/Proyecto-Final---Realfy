@@ -298,7 +298,7 @@ describe('ListingsService', () => {
         status: 'Publicado',
         expiresAt: null,
         externalUrl: null,
-        property: { title: `Prop ${id}`, isActive: true },
+        property: { title: `Prop ${id}`, deletedAt: null },
         ...over,
       });
       h.client.propertyListing.findMany.mockResolvedValue([
@@ -307,7 +307,7 @@ describe('ListingsService', () => {
         listing('lejos', { expiresAt: FUTURE }),
         listing('vencido', { expiresAt: PAST }),
         listing('alquilado', {}),
-        listing('baja', { property: { title: 'Prop baja', isActive: false } }),
+        listing('baja', { property: { title: 'Prop baja', deletedAt: new Date('2026-11-01') } }),
         listing('stored', { status: 'Vencido' }),
       ]);
       h.client.propertyOperation.findMany.mockImplementation(async (args: { where: Record<string, unknown> }) => {

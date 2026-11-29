@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { UserRole, todayInAR } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { SalesScheduler } from '../../src/modules/sales/sales.scheduler';
 import {
   cleanDatabase,
@@ -185,6 +186,16 @@ describe('Ventas y llaves (e2e)', () => {
   });
 
   describe('reservas y señas', () => {
+    it('CP-1757: una seña con un pagador eliminado da 409 claro, no 404', async () => {
+      const { token } = await agency('v-eliminado');
+      const s = await sale(token, 'v-eliminado');
+      const otro = await person(token, 'v-eliminado-o@ven.test');
+      await rawPrisma().person.update({ where: { id: otro }, data: { isActive: false, deletedAt: new Date() } });
+      const res = await addDeposit(token, s.id, { kind: 'Reserva', amount: '2000', payerPersonId: otro }, 409);
+      expect(res.body.error).toBe('PERSON_INACTIVE');
+      await addDeposit(token, s.id, { kind: 'Reserva', amount: '2000', payerPersonId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11' }, 404);
+    });
+
     it('CP-704: el dinero que guarda la inmobiliaria entra a su caja como seña y se recibe una sola vez', async () => {
       const { token } = await agency('v704');
       const s = await sale(token, 'v704');

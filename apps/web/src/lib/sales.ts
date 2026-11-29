@@ -6,6 +6,8 @@ export interface PersonRef {
   id: string;
   firstName: string;
   lastName: string;
+  /** Eliminada (ADR-0020): sigue en la operación, marcada. */
+  deletedAt?: string | null;
 }
 
 export interface SalesParty {
@@ -64,7 +66,7 @@ export interface SalesOperation {
   escrituraDate: string | null;
   cancelReason: string | null;
   notes: string | null;
-  property: { id: string; title: string; type: string; street: string | null; number: string | null; city: string | null };
+  property: { id: string; title: string; type: string; street: string | null; number: string | null; city: string | null; deletedAt?: string | null };
   parties: SalesParty[];
   deposits: SalesDeposit[];
   docs: SalesDocCheck[];
@@ -156,10 +158,22 @@ export function placeOf(p: { title: string; street?: string | null; number?: str
   return street ? `${p.title} · ${street}` : p.title;
 }
 
-/** Quienes figuran de un lado de la operación, con su parte si no es el 100 %. */
-export function partiesOf(op: Pick<SalesOperation, 'parties'>, role: string): string {
+/**
+ * Quienes figuran de un lado de la operación, con su parte si no es el 100 %. Con `mark`, el
+ * nombre de una parte eliminada lleva su marca.
+ */
+export function partiesOf(
+  op: Pick<SalesOperation, 'parties'>,
+  role: string,
+  mark: (label: string, deletedAt?: string | null) => string = (label) => label,
+): string {
   const side = op.parties.filter((p) => p.role === role);
-  return side.map((p) => (side.length > 1 ? `${personName(p.person)} (${Number(p.sharePct)} %)` : personName(p.person))).join(', ');
+  return side
+    .map((p) => {
+      const name = mark(personName(p.person), p.person.deletedAt);
+      return side.length > 1 ? `${name} (${Number(p.sharePct)} %)` : name;
+    })
+    .join(', ');
 }
 
 /** Cuenta atrás de una fecha de vencimiento: días que faltan (negativo si ya pasó). */

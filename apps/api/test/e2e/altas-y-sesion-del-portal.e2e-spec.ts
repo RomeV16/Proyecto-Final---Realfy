@@ -12,6 +12,7 @@ import {
   portalLogin,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
 import { CommonEmailService } from '../../src/common/email/common-email.service';
 import {
@@ -593,9 +594,10 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
 
     it('CP-1664: una persona eliminada o una credencial borrada también cortan el pedido siguiente', async () => {
       const s = await conContrato('baja-persona');
-      await prisma.baseClient.person.update({ where: { id: s.inquilino.id }, data: { isActive: false } });
+      // Eliminada en forma lógica (ADR-0020): `deletedAt`, con `isActive` por la escritura doble.
+      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: false, deletedAt: new Date() } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(401);
-      await prisma.baseClient.person.update({ where: { id: s.inquilino.id }, data: { isActive: true } });
+      await rawPrisma().person.update({ where: { id: s.inquilino.id }, data: { isActive: true, deletedAt: null } });
       await http().get('/api/portal/contract').set(as(s.tokens.accessToken)).expect(200);
 
       await prisma.baseClient.inquilinoCredential.delete({ where: { personId: s.inquilino.id } });

@@ -15,6 +15,7 @@ import {
 import type { ChargeRuleInput, ChargeSplitResult, LiquidationExtraLine, ServiceBillRowInput } from '@realfy/shared';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { monthStart, pickRuleAt } from './charge-rule-dates';
@@ -116,7 +117,7 @@ export class ServiceBillsService {
       // Se omiten los servicios pausados y los de una propiedad dada de baja, salvo en los meses en que
       // ya tienen boleta: el historial no desaparece.
       where: {
-        OR: [{ isActive: true, property: { isActive: true } }, { bills: { some: { period: month } } }],
+        OR: [{ isActive: true, property: { deletedAt: null } }, { bills: { some: { period: month } } }],
         ...(propertyId && { propertyId }),
       },
       include: {
@@ -131,9 +132,20 @@ export class ServiceBillsService {
       orderBy: [{ propertyId: 'asc' }, { serviceType: 'asc' }],
       take: 1000,
     });
-    // Las unidades de cada edificio: el consumo de la boleta se carga por unidad.
+    // Las unidades de cada edificio: el consumo de la boleta se carga por unidad. Una unidad
+    // eliminada no se ofrece para cargar consumos nuevos, pero sigue en el mes cuya boleta ya
+    // tiene su consumo (si no, al guardar otra vez la boleta se perdería).
+    const billed = new Set<string>(
+      services.flatMap((s: any) =>
+        s.bills.flatMap((b: any) => (Array.isArray(b.unitConsumptions) ? b.unitConsumptions.map((u: any) => u.propertyId) : [])),
+      ),
+    );
     const children = await this.prisma.client.property.findMany({
-      where: { parentPropertyId: { in: services.map((s: any) => s.propertyId) } },
+      where: {
+        parentPropertyId: { in: services.map((s: any) => s.propertyId) },
+        AND: [{ OR: [{ deletedAt: null }, { id: { in: [...billed] } }] }],
+        ...includeDeleted(),
+      },
       select: { id: true, title: true, parentPropertyId: true },
       orderBy: { title: 'asc' },
     });
@@ -240,8 +252,9 @@ export class ServiceBillsService {
     units: { propertyId: string }[] | null | undefined,
   ) {
     if (!units || units.length === 0) return;
+    // También las unidades eliminadas: corregir una boleta que ya tenía su consumo no es un vínculo nuevo.
     const valid = await db.property.findMany({
-      where: { OR: [{ id: service.propertyId }, { parentPropertyId: service.propertyId }] },
+      where: { OR: [{ id: service.propertyId }, { parentPropertyId: service.propertyId }], ...includeDeleted() },
       select: { id: true },
     });
     const ids = new Set<string>(valid.map((p: { id: string }) => p.id));

@@ -9,6 +9,8 @@ import {
   todayInAR,
 } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
 import {
   cleanDatabase,
@@ -477,6 +479,28 @@ describe('Vencimientos (e2e)', () => {
       await renew(token, contractId, { start: iso(inDays(400)), end: iso(inDays(900)), rent: '1' }).expect(409);
     });
 
+    it('CP-1758: la adenda de una renovación nombra al garante aunque se haya eliminado, y el garante de una renovación vigente no se elimina', async () => {
+      const { token } = await agency('pdf-garante');
+      const guarantor = await person(token, PersonRole.Garante, 'pdfg-g@venc.test');
+      const contractId = await activeContract(token, 'pdfg', 10, [{ personId: guarantor, role: PersonRole.Garante }]);
+      await renew(token, contractId, {
+        start: iso(inDays(11)),
+        end: iso(inDays(11 + 365)),
+        rent: '120000',
+        guarantorPersonIds: [guarantor],
+      }).expect(201);
+      // Aunque deje de ser parte del contrato, el garante de la renovación vigente sigue bloqueando su baja.
+      await rawPrisma().contractPerson.deleteMany({ where: { contractId, personId: guarantor } });
+      const blocked = await http().delete(`/api/persons/${guarantor}`).set(auth(token)).expect(409);
+      expect(blocked.body.error).toBe('PERSON_HAS_OPEN_CONTRACTS');
+
+      await rawPrisma().person.update({ where: { id: guarantor }, data: { isActive: false, deletedAt: new Date() } });
+      const render = jest.spyOn(app.get(PdfRendererService), 'render');
+      await http().get(`/api/contracts/${contractId}/periods/2/addendum`).set(auth(token)).expect(200);
+      expect(JSON.stringify(render.mock.calls[0][0])).toContain('Garante Sintético');
+      render.mockRestore();
+    });
+
     it('CP-484: genera la adenda corta en PDF solo de un período de renovación', async () => {
       const { token } = await agency('pdf');
       const contractId = await activeContract(token, 'pdf', 10);
@@ -549,6 +573,45 @@ describe('Vencimientos (e2e)', () => {
       expect(entry.changes.before.status).toBe('Vencido');
       expect(entry.changes.after.status).toBe('Activo');
       expect(entry.changes.reactivated).toBe(true);
+    });
+
+    it('CP-1769: la prórroga y la renovación de un vencido no miran al locador que ya salió y eliminado; sí al vigente', async () => {
+      const { token, admin } = await agency('vhist');
+      const tenantId = admin.user.tenantId as string;
+      const eliminar = (id: string) =>
+        rawPrisma().person.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+      // Un locador que cedió su parte hace un año (vigencia cerrada) y después se eliminó.
+      const withFormer = async (prefix: string) => {
+        const id = await expiredContract(token, prefix, -40);
+        const contract = await contractOf(token, id);
+        const former = await person(token, PersonRole.Propietario, `${prefix}-ex@venc.test`);
+        // El actual entra cuando sale el anterior: el reparto suma 100 % en cada fecha.
+        await prisma.baseClient.contractLessor.updateMany({ where: { contractId: id }, data: { validFrom: inDays(-400) } });
+        await prisma.baseClient.contractLessor.create({
+          data: {
+            tenantId,
+            contractId: id,
+            personId: former,
+            payoutPct: '100',
+            validFrom: new Date(contract.startDate),
+            validTo: inDays(-400),
+          },
+        });
+        await eliminar(former);
+        return { id, contract };
+      };
+
+      const a = await withFormer('vhist-a');
+      await http().post(`/api/contracts/${a.id}/oral-extension`).set(auth(token)).send({ until: iso(inDays(120)), note: 'Sigue' }).expect(201);
+      const b = await withFormer('vhist-b');
+      await http().post(`/api/contracts/${b.id}/renew`).set(auth(token)).send({ start: iso(inDays(-39)), end: iso(inDays(-39 + 365)), rent: '150000' }).expect(201);
+
+      // El locador vigente eliminado sí bloquea.
+      const c = await withFormer('vhist-c');
+      const current = c.contract.lessors.find((l: any) => !l.validTo).personId;
+      await eliminar(current);
+      const res = await http().post(`/api/contracts/${c.id}/oral-extension`).set(auth(token)).send({ until: iso(inDays(120)), note: 'Sigue' }).expect(409);
+      expect(res.body).toMatchObject({ error: 'PERSON_INACTIVE', personIds: [current] });
     });
 
     it('CP-492: la renovación reactiva el vencido y un rescindido sigue sin poder renovarse', async () => {

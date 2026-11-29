@@ -7,6 +7,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { Reveal } from '@/components/ui/reveal';
 import { formatLocalDate } from '@/lib/format';
+import { DeletedNotice } from '@/components/ui/deleted-notice';
 
 /* ──────────── Types ──────────── */
 
@@ -26,6 +27,9 @@ interface ProviderDetail {
   phone?: string | null;
   notes?: string | null;
   isActive: boolean;
+  /** Proveedor eliminado (ADR-0020): la ficha se ve, solo para consulta. */
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
   providerProfile: ProviderProfile | null;
   createdAt: string;
   updatedAt: string;
@@ -93,7 +97,9 @@ export default function ProviderDetailPage() {
   }
 
   const profile = provider.providerProfile;
-  const isActive = profile ? profile.isActive : provider.isActive;
+  const deleted = !!provider.deletedAt;
+  // Eliminado no es pausado: el perfil conserva su pausa, pero la marca es la de la eliminación.
+  const isActive = !deleted && (profile ? profile.isActive : provider.isActive);
   const notes = profile?.notes || provider.notes;
   const fullName = `${provider.firstName} ${provider.lastName}`;
   const initials = `${provider.firstName.charAt(0)}${provider.lastName.charAt(0)}`;
@@ -115,6 +121,7 @@ export default function ProviderDetailPage() {
       </div>
 
       <Reveal className="w-full max-w-2xl space-y-6">
+        <DeletedNotice deletedAt={provider.deletedAt} deletedBy={provider.deletedBy} />
         {/* Summary card */}
         <div className="card-lux p-6">
           <div className="flex items-start gap-4">
@@ -132,19 +139,23 @@ export default function ProviderDetailPage() {
                   }`}
                 >
                   <span className={`h-1.5 w-1.5 rounded-full ${isActive ? 'bg-emerald-500' : 'bg-[var(--color-muted)]'}`} />
-                  {isActive ? tDetail('active') : tDetail('inactive')}
+                  {deleted ? tDetail('deleted') : isActive ? tDetail('active') : tDetail('inactive')}
                 </span>
               </div>
 
               <div className="flex flex-col gap-1 text-sm">
-                {provider.email ? (
+                {provider.email && deleted ? (
+                  <span className="text-[var(--color-text)]">{provider.email}</span>
+                ) : provider.email ? (
                   <a href={`mailto:${provider.email}`} className="text-[var(--color-text)] hover:text-brand-600 transition-colors">
                     {provider.email}
                   </a>
                 ) : (
                   <span className="text-[var(--color-muted)]">{t('card.noEmail')}</span>
                 )}
-                {provider.phone ? (
+                {provider.phone && deleted ? (
+                  <span className="text-[var(--color-text)]">{provider.phone}</span>
+                ) : provider.phone ? (
                   <a href={`tel:${provider.phone}`} className="text-[var(--color-text)] hover:text-brand-600 transition-colors">
                     {provider.phone}
                   </a>

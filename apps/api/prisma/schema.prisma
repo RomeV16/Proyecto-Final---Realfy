@@ -535,10 +535,14 @@ model Property {
   parentPropertyId String?
   externalRef      String?
 
-  isActive  Boolean  @default(true)
-  tenantId  String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  /// Escritura doble con `deletedAt` mientras dure la transición (ADR-0020): `false` = eliminada.
+  isActive    Boolean   @default(true)
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt   DateTime?
+  deletedById String?
+  tenantId    String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   tenant       Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   parent       Property?              @relation("edificio", fields: [parentPropertyId], references: [id], onDelete: SetNull)
@@ -569,6 +573,7 @@ model Property {
   @@index([tenantId])
   @@index([tenantId, type])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@index([parentPropertyId])
   @@map("properties")
 }
@@ -682,7 +687,13 @@ model Person {
   /// @deprecated Reemplazada por PersonBankAccount; se elimina en la próxima versión.
   bankAlias       String?
   notes           String?
+  /// Escritura doble con `deletedAt` mientras dure la transición (ADR-0020): `false` = eliminada.
   isActive        Boolean          @default(true)
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt       DateTime?
+  deletedById     String?
+  /// Persona con la que se unió, si se eliminó por una unión de duplicados.
+  mergedIntoId    String?
   tenantId        String
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
@@ -740,6 +751,7 @@ model Person {
   @@unique([tenantId, externalRef])
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@index([tenantId, firstName, lastName])
   @@map("persons")
 }
@@ -877,7 +889,13 @@ model Lead {
   lostAt           DateTime?
   lastContactAt    DateTime?
   staleDays        Int?
+  /// Escritura doble con `deletedAt` mientras dure la transición (ADR-0020): `false` = eliminado.
   isActive         Boolean    @default(true)
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt        DateTime?
+  deletedById      String?
+  /// Id de la persona cuya eliminación arrastró a este interesado: al restaurarla vuelve con ella.
+  deletedVia       String?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -896,6 +914,7 @@ model Lead {
   @@index([tenantId, assignedToUserId])
   @@index([tenantId, source])
   @@index([tenantId, currentStageId])
+  @@index([tenantId, deletedAt])
   @@map("leads")
 }
 

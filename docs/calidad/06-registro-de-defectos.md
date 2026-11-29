@@ -128,6 +128,16 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-225 | La extensión de un documento de persona salía del nombre que manda el usuario: un PDF llamado `a./properties/x` producía una clave dentro de la lectura anónima del bucket | Alta | — | CP-1630, CP-1631, CP-1641 | sin issue | Corregido (29 nov) |
 | DEF-226 | El tipo de un archivo subido se tomaba del `Content-Type` declarado: un PDF o HTML declarado como imagen terminaba en un 500 de `sharp` y el tipo guardado en la base era el declarado | Media | — | CP-1632 a CP-1635, CP-1643 a CP-1649 | sin issue | Corregido (29 nov) |
 | DEF-227 | La documentación decía que las URL de lectura de los archivos se firman y vencen; solo las boletas usan URL firmada | Media | — | — | sin issue | Corregido (29 nov) |
+| DEF-240 | Los interesados de una persona eliminada siguen en el embudo | Media | — | CP-1732, CP-1744 | — | Corregido (29 nov) |
+| DEF-241 | Dar de alta una persona o propiedad con el CUIT o la referencia de una eliminada da un error genérico de clave única | Media | — | CP-1740, CP-1743 | — | Corregido (29 nov) |
+| DEF-242 | Eliminar un proveedor también lo pausa, y después no se distingue un proveedor pausado de uno eliminado | Media | — | CP-1735, CP-1745 | — | Corregido (29 nov); los datos anteriores quedan pausados |
+| DEF-243 | El importador actualiza en silencio a una persona o propiedad eliminada con la misma referencia | Media | — | CP-1738, CP-1743 | — | Corregido (29 nov) |
+| DEF-244 | Con la eliminación lógica, las operaciones sobre registros que ya existen dan 404 o 500 cuando su persona o propiedad se eliminó después | Alta | — | CP-1753 a CP-1764 | — | Corregido (29 nov) |
+| DEF-245 | A una persona eliminada se le escribe, o el envío automático falla entero | Alta | — | CP-1765, CP-1766, CP-1779 | — | Corregido (29 nov) |
+| DEF-246 | Vínculos nuevos con lo eliminado que pasan sin el 409 | Media | — | CP-1767, CP-1768, CP-1774 | — | Corregido (29 nov) |
+| DEF-247 | Operar sobre lo que ya existe queda bloqueado por algo eliminado que es historia | Media | — | CP-1769, CP-1770, CP-1771 | — | Corregido (29 nov) |
+| DEF-248 | La unión de personas no reemplaza a la unida en los garantes de los períodos de renovación | Baja | — | CP-1772 | — | Corregido (29 nov) |
+| DEF-249 | Se puede eliminar una persona o una propiedad con operación en curso, y las fichas eliminadas siguen ofreciendo acciones | Media | — | CP-1773, CP-1775, CP-1776, CP-1777, CP-1778 | — | Corregido (29 nov) |
 
 ---
 
@@ -1736,3 +1746,123 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** textos corregidos con el estado real, la política de lectura anónima del bucket y cómo aplicarla; en los documentos históricos, una nota fechada.
 - **Prueba de regresión:** no aplica (documentación).
 - **Evidencia rojo/verde:** no aplica.
+
+## DEF-240 — Los interesados de una persona eliminada siguen en el embudo
+
+- **Requisito afectado:** lo eliminado no aparece en la operación diaria y se puede recuperar.
+- **Origen:** revisión de la eliminación lógica (ADR-0020).
+- **Caso que lo detecta:** CP-1744.
+- **Severidad:** media. Ventas veía en el embudo, y contaba en sus reportes, interesados de alguien que ya no estaba.
+- **Resultado esperado:** al eliminar a la persona caen sus interesados vivos, marcados para volver con ella.
+- **Resultado obtenido:** quedaban activos.
+- **Corrección:** la eliminación de una persona (también la de un proveedor) elimina sus interesados vivos con `deletedVia` = la persona, en la misma transacción. La migración aplica lo mismo a los datos existentes.
+- **Prueba de regresión:** CP-1732 y CP-1744.
+- **Evidencia rojo/verde:** CP-1744 es un caso nuevo; contra el código anterior el interesado seguía con `isActive` verdadero; verde el 29 nov.
+
+## DEF-241 — Dar de alta una persona o propiedad con el CUIT o la referencia de una eliminada da un error genérico de clave única
+
+- **Requisito afectado:** no cargar dos fichas de la misma persona.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1743.
+- **Severidad:** media. El error no decía que el dueño del CUIT estaba eliminado ni cuál era.
+- **Resultado esperado:** 409 con un código propio y el id de la eliminada, para restaurarla en lugar de duplicarla.
+- **Resultado obtenido:** 409 genérico de clave única (CUIT) o `EXTERNAL_REF_TAKEN` (referencia).
+- **Corrección:** ante la violación del índice único, el servicio busca al dueño entre lo eliminado y responde `PERSON_CUIT_BELONGS_TO_DELETED`, `PERSON_EXTERNAL_REF_BELONGS_TO_DELETED` o `PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED` con su id; la web muestra el texto.
+- **Prueba de regresión:** CP-1740 y CP-1743.
+- **Evidencia rojo/verde:** CP-1743 falla contra el código anterior (código de error distinto) y pasa con la corrección.
+
+## DEF-242 — Eliminar un proveedor también lo pausa, y después no se distingue un proveedor pausado de uno eliminado
+
+- **Requisito afectado:** restaurar lo eliminado tal como estaba.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1745.
+- **Severidad:** media. Al eliminar se apagaban la persona y el perfil, así que al restaurarlo no se sabría si estaba pausado antes.
+- **Resultado esperado:** eliminar el proveedor es eliminar a su persona; la pausa del perfil queda como estaba.
+- **Resultado obtenido:** el perfil quedaba con `isActive` falso.
+- **Corrección:** la baja del proveedor usa la misma eliminación que la persona y no toca el perfil. Los proveedores eliminados antes de este cambio quedan pausados (no hay forma de saber cómo estaban): es lo más seguro, no reciben reclamos sin que alguien lo decida.
+- **Prueba de regresión:** CP-1735 y CP-1745.
+- **Evidencia rojo/verde:** CP-1735 falla contra el código anterior (actualizaba el perfil) y pasa con la corrección.
+
+## DEF-243 — El importador actualiza en silencio a una persona o propiedad eliminada con la misma referencia
+
+- **Requisito afectado:** trazabilidad de las cargas masivas; lo eliminado no se usa.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1743.
+- **Severidad:** media. Un lote con la referencia de una persona eliminada la modificaba y la informaba como «Actualizado», sin que volviera a verse.
+- **Resultado esperado:** error de la fila, sin escribir.
+- **Resultado obtenido:** la fila eliminada se actualizaba.
+- **Corrección:** la búsqueda por referencia ya no encuentra lo eliminado, y antes de dar de alta se comprueba si la referencia es de una eliminada: la fila responde `EXTERNAL_REF_DELETED`.
+- **Prueba de regresión:** CP-1738 y CP-1743.
+- **Evidencia rojo/verde:** CP-1738 y CP-1743 son casos nuevos; contra el código anterior la fila salía «Actualizado»; verde el 29 nov.
+
+## DEF-244 — Con la eliminación lógica, las operaciones sobre registros que ya existen dan 404 o 500 cuando su persona o propiedad se eliminó después
+
+- **Requisito afectado:** lo eliminado sigue existiendo para su historia: se cobra, se paga, se rinde, se corrige y se muestra.
+- **Origen:** revisión independiente del cambio que suma persona, propiedad e interesado a la eliminación lógica.
+- **Caso que lo detecta:** CP-1753 a CP-1764.
+- **Severidad:** alta. La migración convierte en eliminadas, el día del despliegue, a todas las filas históricas con `isActive = false`, así que las fallas aparecían enseguida y tocaban dinero.
+- **Resultado esperado:** las lecturas y las operaciones sobre lo que ya existe incluyen lo eliminado, marcado; solo los vínculos nuevos lo rechazan, con 409 claro.
+- **Resultado obtenido:** reenviar los locadores de un contrato con un locador eliminado daba 500; la cuenta corriente, el saldo inicial y el pago del locador eliminado daban 404 y su fila de saldos salía sin nombre; la compensación, el cargo al locador, la imputación de una reparación, el honorario, el depósito y la seña daban 404; la adenda omitía al garante eliminado; las fichas de un interesado o una persona eliminados no cargaban; una etapa con solo interesados eliminados no se podía borrar desde la pantalla; la unión dejaba los interesados eliminados en la persona unida.
+- **Corrección:** las búsquedas de existencia por id de esos caminos usan `includeDeleted()` y las respuestas traen `deletedAt`; `assertPersonsActive`, `assertPropertyActive` y `assertNotDeleted` quedan para los vínculos nuevos y las escrituras sobre la propia fila eliminada; las etapas informan `deletedLeadCount`; la unión mueve también lo eliminado; la API repara al arrancar lo que una versión anterior eliminó solo con `isActive`.
+- **Prueba de regresión:** CP-1753 a CP-1764 y CP-1508 (que ahora comprueba el nombre del locador).
+- **Evidencia rojo/verde:** los casos son nuevos; contra el código anterior de la rama fallan con los códigos descritos (500, 404 o el conteo sin los eliminados); verde el 29 nov.
+
+## DEF-245 — A una persona eliminada se le escribe, o el envío automático falla entero
+
+- **Requisito afectado:** a una persona eliminada no se le escribe: los envíos automáticos la saltean, dejan constancia y siguen con los demás.
+- **Origen:** segunda revisión independiente del cambio de eliminación lógica de personas, propiedades e interesados.
+- **Caso que lo detecta:** CP-1765, CP-1766, CP-1779.
+- **Severidad:** alta.
+- **Resultado esperado:** a una persona eliminada no se le escribe: los envíos automáticos la saltean, dejan constancia y siguen con los demás.
+- **Resultado obtenido:** la cobranza encolaba el recordatorio sin dirección y el control de la bandeja de salida respondía 409 por la inquilina eliminada: la transacción del caso se revertía todos los días, los co-inquilinos no recibían el aviso y el caso no llegaba a la carta documento. El mail de la liquidación, que pasa la dirección, sí le salía a un inquilino eliminado, y un mensaje encolado antes de la baja salía igual al despacharse.
+- **Corrección:** `pickChannel` no da canal a una persona eliminada; la cobranza la saltea con una acción «sin contacto» por persona y día y sigue con el resto; el mail de la liquidación no se encola para un inquilino eliminado; el despacho cancela con `PERSON_DELETED` el mensaje pendiente de una persona eliminada.
+- **Prueba de regresión:** CP-1765, CP-1766, CP-1779.
+- **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.
+
+## DEF-246 — Vínculos nuevos con lo eliminado que pasan sin el 409
+
+- **Requisito afectado:** un vínculo nuevo con una persona o propiedad eliminada da 409 claro.
+- **Origen:** segunda revisión independiente del cambio de eliminación lógica de personas, propiedades e interesados.
+- **Caso que lo detecta:** CP-1767, CP-1768, CP-1774.
+- **Severidad:** media.
+- **Resultado esperado:** un vínculo nuevo con una persona o propiedad eliminada da 409 claro.
+- **Resultado obtenido:** una fila existente de `PUT /contracts/:id/lessors` con otra persona eliminada la vinculaba sin control; activar un borrador solo miraba la propiedad, así que se activaba con inquilinos, garantes o locadores eliminados; el portal creaba reclamos sobre una propiedad eliminada.
+- **Corrección:** `changedIds` y `assertChangedPersonsActive` validan solo lo que cambia respecto de lo guardado, en locadores, partes de venta y pagadores de honorarios; la activación informa `PARTY_INACTIVE` y `LESSOR_INACTIVE`; el reclamo del portal llama a `assertPropertyActive`.
+- **Prueba de regresión:** CP-1767, CP-1768, CP-1774.
+- **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.
+
+## DEF-247 — Operar sobre lo que ya existe queda bloqueado por algo eliminado que es historia
+
+- **Requisito afectado:** lo eliminado que ya estaba en el registro no impide seguir operando sobre él.
+- **Origen:** segunda revisión independiente del cambio de eliminación lógica de personas, propiedades e interesados.
+- **Caso que lo detecta:** CP-1769, CP-1770, CP-1771.
+- **Severidad:** media.
+- **Resultado esperado:** lo eliminado que ya estaba en el registro no impide seguir operando sobre él.
+- **Resultado obtenido:** un locador que ya había salido (vigencia cerrada) y se eliminó bloqueaba la prórroga y la renovación del contrato vencido; el reenvío de un contrato ya cargado con una referencia eliminada daba `REFERENCE_INACTIVE`; la facturación automática de un locador eliminado no se podía apagar.
+- **Corrección:** la reactivación mira solo los locadores y cobradores vigentes; el importador acepta lo eliminado que el registro ya tenía guardado y rechaza solo el vínculo nuevo; la configuración de facturación de un locador eliminado se puede apagar o achicar.
+- **Prueba de regresión:** CP-1769, CP-1770, CP-1771.
+- **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.
+
+## DEF-248 — La unión de personas no reemplaza a la unida en los garantes de los períodos de renovación
+
+- **Requisito afectado:** después de una unión nada apunta a la persona unida.
+- **Origen:** segunda revisión independiente del cambio de eliminación lógica de personas, propiedades e interesados.
+- **Caso que lo detecta:** CP-1772.
+- **Severidad:** baja.
+- **Resultado esperado:** después de una unión nada apunta a la persona unida.
+- **Resultado obtenido:** `ContractPeriod.guarantorPersonIds` es una lista de ids, no una relación, y la unión no la tocaba.
+- **Corrección:** la unión reemplaza a cada unida por la conservada en esas listas, sin repetirla, y la vista previa lo cuenta.
+- **Prueba de regresión:** CP-1772.
+- **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.
+
+## DEF-249 — Se puede eliminar una persona o una propiedad con operación en curso, y las fichas eliminadas siguen ofreciendo acciones
+
+- **Requisito afectado:** una baja nueva no deja colgado nada en curso; la ficha de lo eliminado es solo de consulta y los históricos lo marcan.
+- **Origen:** segunda revisión independiente del cambio de eliminación lógica de personas, propiedades e interesados.
+- **Caso que lo detecta:** CP-1773, CP-1775, CP-1776, CP-1777, CP-1778.
+- **Severidad:** media.
+- **Resultado esperado:** una baja nueva no deja colgado nada en curso; la ficha de lo eliminado es solo de consulta y los históricos lo marcan.
+- **Resultado obtenido:** la baja de persona solo miraba contratos y ventas, y corría fuera de su transacción: se podía eliminar a un cobrador, a un locador con saldo, a un inquilino con deuda de un contrato cerrado, al tenedor de un depósito, a quien tiene llaves, a un proveedor con trabajo abierto, a un emisor con facturación automática o a un apoderado; la de propiedad no miraba tickets ni llaves. Una baja y un vínculo nuevo simultáneos podían quedar los dos. La ficha de propiedad mostraba «Inactiva» con sus acciones y la de proveedor «Activo»; contrato, liquidación, ticket, venta y caja no marcaban a la parte eliminada.
+- **Corrección:** la baja empieza bloqueando su fila (FOR UPDATE) y los controles de vínculo nuevo dentro de una transacción la leen con FOR SHARE; `assertPersonRemovable` y `assertPropertyRemovable` corren dentro de la transacción de la baja con los bloqueos nuevos (409 con el detalle y un enlace a cada cosa, que la web muestra); rigen para las bajas nuevas, no para la migración ni la reparación al arrancar. Las fichas de propiedad y proveedor muestran el aviso y quitan las acciones; las pantallas de historia marcan «(eliminado)».
+- **Prueba de regresión:** CP-1773, CP-1775, CP-1776, CP-1777, CP-1778.
+- **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.

@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { UserRole } from '@realfy/shared';
 
 const CBU_A = '0000000000000000000001';
@@ -226,6 +227,42 @@ describe('Importación por lotes (e2e)', () => {
 
     const old = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-OLD' } });
     expect(old.status).toBe('Vencido');
+  });
+
+  it('CP-1770 — reenviar un contrato ya cargado cuya inquilina, locador o propiedad se eliminó después opera sobre lo existente; un vínculo nuevo con lo eliminado es REFERENCE_INACTIVE', async () => {
+    await post({ dryRun: false, ...portfolio() }).expect(201);
+    const eliminar = (model: 'person' | 'property', externalRef: string) =>
+      (rawPrisma() as any)[model].updateMany({ where: { externalRef }, data: { isActive: false, deletedAt: new Date() } });
+    await eliminar('person', 'P-INQ-1');
+    await eliminar('person', 'P-LOC-2');
+    await eliminar('property', 'U-1');
+
+    const contracts = portfolio().contracts;
+    const again = await post({ dryRun: false, contracts }).expect(201);
+    expect(rowFor(again, 'C-1').errors ?? []).toEqual([]);
+    expect(counts(again, 'Contrato').SinCambios).toBe(2);
+    // Un cambio real sobre el contrato existente también pasa.
+    const changed = await post({ dryRun: false, contracts: [{ ...contracts[0], notes: 'Reenviado con una nota' }] }).expect(201);
+    expect(counts(changed, 'Contrato').Actualizado).toBe(1);
+
+    // Contrato nuevo con la inquilina eliminada, o el existente con un garante nuevo eliminado: no.
+    await eliminar('person', 'P-GAR-1');
+    const nuevo = { ...contracts[1], externalRef: 'C-NUEVO', startDate: '2021-01-01', endDate: '2021-12-31' };
+    const conGarante = { ...contracts[1], guarantors: ['P-GAR-1'] };
+    const rejected = await post({ dryRun: false, contracts: [nuevo, conGarante] }).expect(201);
+    expect(rowFor(rejected, 'C-NUEVO').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'propertyExternalRef' });
+    expect(rowFor(rejected, 'C-OLD').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'guarantors[0]' });
+
+    // La fila del locador eliminado ya cerrada no se revive como vigente; y la inquilina eliminada
+    // no pasa a garante del mismo contrato (se compara el papel, no solo la persona).
+    const c1 = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
+    const leo = await rawPrisma().person.findFirstOrThrow({ where: { externalRef: 'P-LOC-2' } });
+    await prisma.baseClient.contractLessor.updateMany({ where: { contractId: c1.id, personId: leo.id }, data: { validTo: new Date('2025-06-30') } });
+    const revive = await post({ dryRun: false, contracts: [contracts[0]] }).expect(201);
+    expect(rowFor(revive, 'C-1').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'lessors[1].personExternalRef' });
+    await prisma.baseClient.contractLessor.updateMany({ where: { contractId: c1.id, personId: leo.id }, data: { validTo: null } });
+    const otroPapel = await post({ dryRun: false, contracts: [{ ...contracts[0], guarantors: ['P-INQ-1'] }] }).expect(201);
+    expect(rowFor(otroPapel, 'C-1').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'guarantors[0]' });
   });
 
   it('volver a correr el mismo lote deja todo SinCambios', async () => {

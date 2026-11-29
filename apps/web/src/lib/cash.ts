@@ -22,6 +22,8 @@ export interface PersonRef {
   id: string;
   firstName: string;
   lastName: string;
+  /** Eliminada (ADR-0020): sigue en el movimiento, marcada. */
+  deletedAt?: string | null;
 }
 
 /** Una cuenta de la inmobiliaria con su saldo. */

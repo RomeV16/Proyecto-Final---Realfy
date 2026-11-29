@@ -1,3 +1,4 @@
+import { withDeletedParam } from '@realfy/shared';
 import {
   Controller,
   Get,
@@ -41,11 +42,8 @@ export class PropertiesController {
         coerced[field] = Number(coerced[field]);
       }
     }
-    // `all` pasa tal cual: lo interpreta el esquema del filtro.
-    if (coerced.isActive !== undefined && coerced.isActive !== 'all') {
-      coerced.isActive = coerced.isActive === 'true' || coerced.isActive === true;
-    }
-    return this.propertiesService.findAll(coerced);
+    // `isActive` es el parámetro anterior: equivale a `deleted` durante una versión (docs/api.md).
+    return this.propertiesService.findAll(withDeletedParam(coerced));
   }
 
   /**

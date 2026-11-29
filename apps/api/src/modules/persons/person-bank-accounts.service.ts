@@ -1,5 +1,7 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   CreatePersonBankAccountSchema,
@@ -24,11 +26,13 @@ export class PersonBankAccountsService {
     private readonly tenantContext: TenantContextService,
   ) {}
 
-  private async assertPerson(personId: string) {
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId } });
+  /** La ficha de una persona eliminada sigue mostrando sus cuentas; cambiarlas no (409). */
+  private async assertPerson(personId: string, { write = false } = {}) {
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() } });
     if (!person) {
       throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
     }
+    if (write) assertNotDeleted(person, 'person');
     return person;
   }
 
@@ -55,7 +59,7 @@ export class PersonBankAccountsService {
 
   async create(personId: string, data: unknown) {
     const validated = parseOrThrow(CreatePersonBankAccountSchema, data, 'Invalid bank account data');
-    const person = await this.assertPerson(personId);
+    const person = await this.assertPerson(personId, { write: true });
     const tenantId = this.tenantContext.getTenantId()!;
 
     const sameCurrency = await this.prisma.client.personBankAccount.count({
@@ -94,7 +98,7 @@ export class PersonBankAccountsService {
 
   async update(personId: string, accountId: string, data: unknown) {
     const validated = parseOrThrow(UpdatePersonBankAccountSchema, data, 'Invalid bank account data');
-    await this.assertPerson(personId);
+    await this.assertPerson(personId, { write: true });
     const account = await this.findAccount(personId, accountId);
 
     if (validated.isDefault === false && account.isDefault) {
@@ -119,7 +123,7 @@ export class PersonBankAccountsService {
   }
 
   async remove(personId: string, accountId: string) {
-    await this.assertPerson(personId);
+    await this.assertPerson(personId, { write: true });
     const account = await this.findAccount(personId, accountId);
 
     if (account.isDefault) {

@@ -23,7 +23,8 @@ export interface KanbanLead {
   createdAt: string;
   updatedAt: string;
   lastContactAt?: string | null;
-  property?: { title?: string } | null;
+  /** La propiedad de interés; si se eliminó, el interés sigue vivo y la tarjeta la marca. */
+  property?: { title?: string; deletedAt?: string | null } | null;
   budget?: string | number | null;
   budgetCurrency?: string | null;
 }
@@ -62,6 +63,7 @@ function formatBudget(value: string | number | null | undefined, currency?: stri
  */
 export function KanbanCard({ id, index, column, lead, staleDays }: KanbanCardProps) {
   const t = useTranslations('kanban.card');
+  const tCommon = useTranslations('common');
   const tSources = useTranslations('leads.sources');
   const elapsed = useElapsedText();
 
@@ -74,7 +76,9 @@ export function KanbanCard({ id, index, column, lead, staleDays }: KanbanCardPro
   });
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
-  const propertyName = lead.property?.title || t('noProperty');
+  const propertyName = lead.property?.title
+    ? `${lead.property.title}${lead.property.deletedAt ? ` ${tCommon('deletedSuffix')}` : ''}`
+    : t('noProperty');
   const budgetLabel = formatBudget(lead.budget, lead.budgetCurrency);
 
   // Sin contacto: compara lastContactAt (o updatedAt) contra el staleDays de la etapa.

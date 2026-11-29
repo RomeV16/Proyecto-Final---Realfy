@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -22,13 +22,20 @@ import {
   UserRole,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { SALES_ROLES } from '../../common/auth/role-groups';
 
-/** Standard includes for lead queries — person, pipeline, currentStage, assignedToUser. */
+/**
+ * Standard includes for lead queries — person, pipeline, currentStage, property, assignedToUser.
+ * La propiedad es una relación a-uno: llega aunque esté eliminada, con `deletedAt` para marcarla
+ * (el interés es de la persona y sigue vivo).
+ */
 const LEAD_INCLUDES = {
   person: true,
   pipeline: true,
   currentStage: true,
+  property: { select: { id: true, title: true, deletedAt: true } },
   assignedToUser: {
     select: { id: true, firstName: true, lastName: true, email: true, role: true },
   },
@@ -48,14 +55,15 @@ export class LeadsService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(LeadFilterSchema, query, 'Invalid filter parameters');
 
-    const where: any = {};
+    // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), SALES_ROLES);
+    const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.pipelineId) where.pipelineId = filters.pipelineId;
     if (filters.currentStageId) where.currentStageId = filters.currentStageId;
     if (filters.assignedToUserId) where.assignedToUserId = filters.assignedToUserId;
     if (filters.source) where.source = filters.source;
     if (filters.status) where.status = filters.status;
-    if (filters.isActive !== 'all') where.isActive = filters.isActive;
 
     // Search across person firstName, lastName, and lead notes
     if (filters.search) {
@@ -80,7 +88,7 @@ export class LeadsService {
     ]);
 
     return {
-      items,
+      items: filters.deleted === 'exclude' ? items : await withDeletedBy(this.prisma.client, items),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -90,9 +98,10 @@ export class LeadsService {
 
   // ─── Get Single Lead ──────────────────────────────────
 
+  /** La ficha también existe para un interesado eliminado; `deletedAt` y `deletedBy` lo marcan. */
   async findOne(id: string) {
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: LEAD_INCLUDES,
     });
 
@@ -103,7 +112,8 @@ export class LeadsService {
       });
     }
 
-    return lead;
+    const [marked] = await withDeletedBy(this.prisma.client, [lead]);
+    return marked;
   }
 
   // ─── Create Lead (with person auto-creation + round-robin) ─
@@ -116,9 +126,10 @@ export class LeadsService {
     // Resolve the person — find existing or auto-create
     let personId: string;
     if (validated.personId) {
-      // Verify person exists in this tenant
+      // Verify person exists in this tenant (también entre lo eliminado: así el error es
+      // PERSON_INACTIVE y no un 404).
       const person = await this.prisma.client.person.findFirst({
-        where: { id: validated.personId },
+        where: { id: validated.personId, ...includeDeleted() },
       });
       if (!person) {
         throw new NotFoundException({
@@ -212,7 +223,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(UpdateLeadSchema, data, 'Invalid lead data');
 
     const existing = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -221,6 +232,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(existing, 'lead');
 
     if (validated.propertyId && validated.propertyId !== existing.propertyId) {
       await assertPropertyActive(this.prisma.client, validated.propertyId);
@@ -247,7 +259,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(MoveLeadStageSchema, data, 'Invalid stage data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: { pipeline: { include: { stages: true } } },
     });
 
@@ -257,6 +269,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     // Validate that the new stage belongs to the same pipeline
     const stageInPipeline = lead.pipeline.stages.some(
@@ -293,7 +306,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(AssignLeadSchema, data, 'Invalid assignment data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -302,6 +315,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     await this.assertAssignable(validated.assignedToUserId, lead.tenantId);
 
@@ -327,7 +341,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(ConvertLeadSchema, data, 'Invalid conversion data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -336,6 +350,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     if (lead.status === LeadStatus.Convertido) {
       throw new ConflictException({
@@ -383,7 +398,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(LoseLeadSchema, data, 'Invalid lost data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -392,6 +407,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     if (lead.status === LeadStatus.Perdido) {
       throw new ConflictException({
@@ -440,9 +456,10 @@ export class LeadsService {
       });
     }
 
-    const deleted = await this.prisma.client.lead.update({
+    // `isActive = false` por la escritura doble de la transición (ADR-0020).
+    await this.prisma.client.lead.update({
       where: { id },
-      data: { isActive: false },
+      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
     });
 
     this.logger.log(`Lead soft-deleted`, {
@@ -495,9 +512,10 @@ export class LeadsService {
     }
 
     if (orConditions.length > 0) {
-      // Una persona dada de baja (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
+      // Una persona eliminada (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
+      // La extensión ya la deja afuera.
       const existing = await this.prisma.client.person.findFirst({
-        where: { isActive: true, OR: orConditions },
+        where: { OR: orConditions },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
@@ -559,7 +577,6 @@ export class LeadsService {
           where: {
             assignedToUserId: user.id,
             status: { in: [LeadStatus.Nuevo, LeadStatus.Contactado, LeadStatus.Calificado] },
-            isActive: true,
           },
         });
         return { userId: user.id, count };

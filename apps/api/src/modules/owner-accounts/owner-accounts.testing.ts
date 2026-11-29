@@ -13,6 +13,8 @@ function matches(row: Row, where: Row | undefined): boolean {
     if (key === 'OR') return (cond as Row[]).some((c) => matches(row, c));
     if (key === 'AND') return (cond as Row[]).every((c) => matches(row, c));
     const actual = row[key];
+    // El centinela de includeDeleted() no filtra: la extensión lo quita antes del motor.
+    if (typeof cond === 'symbol') return true;
     if (cond === null) return actual === null || actual === undefined;
     if (cond instanceof Date || typeof cond !== 'object') return value(actual) === value(cond);
     const c = cond as Row;

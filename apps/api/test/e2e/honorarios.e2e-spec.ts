@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -374,5 +375,30 @@ describe('Honorarios (e2e)', () => {
       [tenantPerson, 'MontoFijo', '96000', renewal.period.id, 'Honorarios pactados en la renovación'],
     ]);
     expect(fees[0].installmentRows.map((i: any) => [i.dueDate.slice(0, 10), i.dueAmount])).toEqual([['2028-03-01', '96000.00']]);
+  });
+
+  it('CP-1756 — un honorario sobre un contrato cerrado cuya propiedad y cuyo pagador se eliminaron se carga; un pagador ajeno eliminado, no', async () => {
+    const { token } = await agency('hon-eliminados');
+    const { contract, tenantPerson, propertyId } = await rental(token);
+    await rawPrisma().contract.update({ where: { id: contract.id }, data: { status: 'Rescindido', isActive: false } });
+    await rawPrisma().person.update({ where: { id: tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    const body = {
+      kind: 'AltaAlquiler',
+      contractId: contract.id,
+      basis: 'TotalContrato',
+      baseAmount: '1200000',
+      pct: '5',
+      currency: 'ARS',
+      installments: 1,
+      firstDueDate: '2026-03-01',
+    };
+    const fee = (await post(token, '/fees', { ...body, payers: [{ role: 'Inquilino', personId: tenantPerson }] }).expect(201)).body.items[0];
+    expect(fee.property.deletedAt).toEqual(expect.any(String));
+    expect(fee.payer.deletedAt).toEqual(expect.any(String));
+    const outsider = (await post(token, '/persons', { firstName: 'Otra', lastName: 'Persona' }).expect(201)).body.id;
+    await rawPrisma().person.update({ where: { id: outsider }, data: { isActive: false, deletedAt: new Date() } });
+    const ajeno = await post(token, '/fees', { ...body, payers: [{ role: 'Inquilino', personId: outsider }] });
+    expect([ajeno.status, ajeno.body.error]).toEqual([409, 'PERSON_INACTIVE']);
   });
 });

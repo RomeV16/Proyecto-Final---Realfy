@@ -17,6 +17,7 @@ import type { StatementResult } from '@realfy/shared';
 import Decimal from 'decimal.js';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -32,7 +33,7 @@ import { OwnerStatementPdfService } from './owner-statement-pdf.service';
 type Db = any;
 
 const ISSUED: string[] = [OwnerStatementStatus.Emitido, OwnerStatementStatus.Enviado];
-const PERSON = { select: { id: true, firstName: true, lastName: true, cuit: true, dni: true } } as const;
+const PERSON = { select: { id: true, firstName: true, lastName: true, cuit: true, dni: true, deletedAt: true } } as const;
 
 const notFound = (error: string, message: string) => new NotFoundException({ error, message });
 const conflict = (error: string, message: string) => new ConflictException({ error, message });
@@ -412,8 +413,9 @@ export class OwnerStatementsService {
       p.entries.filter((e) => e.personId === input.personId && e.currency === input.currency),
     );
     if (raw.length === 0) return [];
+    // Etiquetas de un estado de cuenta: también la de una propiedad eliminada (es historia).
     const properties: any[] = await db.property.findMany({
-      where: { id: { in: [...new Set(raw.map((e) => e.propertyId).filter(Boolean))] } },
+      where: { id: { in: [...new Set(raw.map((e) => e.propertyId).filter(Boolean))] }, ...includeDeleted() },
       select: PROPERTY_LABEL,
     });
     return raw.map((e, i) => ({
@@ -510,7 +512,7 @@ export class OwnerStatementsService {
     return {
       id: s.id,
       personId: s.personId,
-      person: { id: s.person?.id ?? s.personId, name: personName(s.person), cuit: s.person?.cuit ?? null, dni: s.person?.dni ?? null },
+      person: { id: s.person?.id ?? s.personId, name: personName(s.person), cuit: s.person?.cuit ?? null, dni: s.person?.dni ?? null, deletedAt: s.person?.deletedAt ?? null },
       period: s.period,
       currency: s.currency,
       status: s.status,

@@ -69,7 +69,7 @@ export class NotificationSchedulerService extends CronBaseService {
         const services = await this.prisma.client.service.findMany({
           where: {
             isActive: true,
-            property: { isActive: true },
+            property: { deletedAt: null },
           },
           include: { property: { select: { title: true } } },
         });
@@ -281,7 +281,6 @@ export class NotificationSchedulerService extends CronBaseService {
         // Find leads whose current stage has a staleDays threshold configured
         const leads = await this.prisma.client.lead.findMany({
           where: {
-            isActive: true,
             status: { notIn: ['Convertido', 'Perdido'] },
             currentStage: { staleDays: { not: null } },
           },

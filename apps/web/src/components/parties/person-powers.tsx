@@ -134,7 +134,7 @@ function PowerDialog({
           ).then((r) =>
             r.items.map((c) => ({ id: c.id, label: `${c.property?.title ?? c.id.slice(0, 8)} · ${dayOf(c.startDate)}` })),
           )
-        : apiClient<{ items: { id: string; title: string }[] }>('/properties?limit=100&isActive=true').then((r) =>
+        : apiClient<{ items: { id: string; title: string }[] }>('/properties?limit=100').then((r) =>
             r.items.map((p) => ({ id: p.id, label: p.title })),
           );
     load

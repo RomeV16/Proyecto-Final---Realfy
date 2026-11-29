@@ -70,7 +70,8 @@ export class PublicService {
     const empty = { items: [], total: 0, page: filters.page, limit: filters.limit };
     if (!published) return empty;
 
-    const where: any = { tenantId, isActive: true, ...published.propertyWhere };
+    // `baseClient` también lleva la eliminación lógica: lo eliminado no se publica (ADR-0020).
+    const where: any = { tenantId, ...published.propertyWhere };
     if (filters.type) where.type = filters.type;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
 
@@ -113,7 +114,7 @@ export class PublicService {
     const published = await this._publishedOperations(tenantId, {});
     if (!published) return { items: [] };
     const rows = await this.prisma.baseClient.property.findMany({
-      where: { tenantId, isActive: true, ...published.propertyWhere },
+      where: { tenantId, ...published.propertyWhere },
       select: { id: true, updatedAt: true },
       orderBy: { id: 'asc' },
       take: 5000,
@@ -128,7 +129,7 @@ export class PublicService {
     const published = await this._publishedOperations(tenantId, {});
     const property = published
       ? await this.prisma.baseClient.property.findFirst({
-          where: { id: propertyId, tenantId, isActive: true, ...published.propertyWhere },
+          where: { id: propertyId, tenantId, ...published.propertyWhere },
           select: {
             ...PROPERTY_LIST_SELECT,
             ...(exposure.showStreet ? { street: true, number: true } : {}),
@@ -202,7 +203,7 @@ export class PublicService {
       const published = await this._publishedOperations(tenantId, {});
       if (published) {
         property = await this.prisma.baseClient.property.findFirst({
-          where: { id: validated.propertyId, tenantId, isActive: true, ...published.propertyWhere },
+          where: { id: validated.propertyId, tenantId, ...published.propertyWhere },
           select: {
             id: true,
             operations: {
@@ -412,8 +413,9 @@ export class PublicService {
 
     if (orConditions.length > 0) {
       const existing = await this.prisma.baseClient.person.findFirst({
-        // Una persona dada de baja (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
-        where: { tenantId, isActive: true, OR: orConditions },
+        // Una persona eliminada (p. ej. tras unir duplicados) no se reutiliza: se crea una nueva.
+        // La extensión, montada también en `baseClient`, ya la deja afuera.
+        where: { tenantId, OR: orConditions },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true },
       });
@@ -453,7 +455,6 @@ export class PublicService {
             tenantId,
             assignedToUserId: user.id,
             status: { in: [LeadStatus.Nuevo, LeadStatus.Contactado, LeadStatus.Calificado] },
-            isActive: true,
           },
         });
         return { userId: user.id, count };

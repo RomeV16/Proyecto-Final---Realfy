@@ -22,6 +22,8 @@ import Decimal from 'decimal.js';
 import { randomUUID } from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -49,7 +51,8 @@ export interface MovementInput {
 /** Origen del asiento de apertura de una cuenta (uno por cuenta). */
 const OPENING_SOURCE = 'OpeningBalance';
 
-const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true } } as const;
+// `deletedAt`: la contraparte eliminada se sigue mostrando, marcada (ADR-0020).
+const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true, deletedAt: true } } as const;
 const ACCOUNT_SELECT = { select: { id: true, name: true, kind: true, currency: true, ownerPersonId: true } } as const;
 
 /**
@@ -117,8 +120,13 @@ export class CashService {
     const input = parseOrThrow(CreateFinancialAccountSchema, data, 'Invalid account data');
     const tenantId = this.tenantContext.getTenantId()!;
     if (input.ownerPersonId) {
-      const owner = await this.prisma.client.person.findFirst({ where: { id: input.ownerPersonId }, select: { id: true } });
+      const owner = await this.prisma.client.person.findFirst({
+        where: { id: input.ownerPersonId, ...includeDeleted() },
+        select: { id: true, deletedAt: true },
+      });
       if (!owner) throw notFound('PERSON_NOT_FOUND', 'Custody owner not found');
+      // Abrir una custodia es un vínculo nuevo: no para una persona eliminada.
+      assertNotDeleted(owner, 'person');
     }
     try {
       return await this.prisma.client.$transaction(async (tx: Db) => {
@@ -457,7 +465,11 @@ export class CashService {
       }
       return existing;
     }
-    const owner = await tx.person.findFirst({ where: { id: ownerPersonId }, select: { firstName: true, lastName: true } });
+    // La custodia que se abre al pagarle o cobrarle a un locador lleva su nombre, aunque esté eliminado.
+    const owner = await tx.person.findFirst({
+      where: { id: ownerPersonId, ...includeDeleted() },
+      select: { firstName: true, lastName: true },
+    });
     return tx.financialAccount.create({
       data: {
         tenantId,
@@ -510,7 +522,11 @@ export class CashService {
 
   private async assertRefs(counterpartyId?: string | null, contractId?: string | null) {
     if (counterpartyId) {
-      const person = await this.prisma.client.person.findFirst({ where: { id: counterpartyId }, select: { id: true } });
+      // Un movimiento con una contraparte eliminada salda su historia (cobrarle, pagarle): se acepta.
+      const person = await this.prisma.client.person.findFirst({
+        where: { id: counterpartyId, ...includeDeleted() },
+        select: { id: true },
+      });
       if (!person) throw notFound('PERSON_NOT_FOUND', 'Counterparty not found');
     }
     if (contractId) {

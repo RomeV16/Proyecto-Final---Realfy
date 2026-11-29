@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -29,8 +29,13 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
+import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
+import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { softDeletePerson } from './person-removal';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
-import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
+import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { ensureRole } from './person-roles.service';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
@@ -38,6 +43,12 @@ import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUn
 const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelationInput[] } = {
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
 };
+
+/** Campo único → 409 cuando el valor es de una persona eliminada (ADR-0020). */
+const DELETED_OWNER_CODES = {
+  cuit: 'PERSON_CUIT_BELONGS_TO_DELETED',
+  externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED',
+} as const;
 
 /** Campos de la persona por los que busca el listado. */
 const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
@@ -59,9 +70,10 @@ export class PersonsService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(PersonFilterSchema, query, 'Invalid filter parameters');
 
-    const where: any = {};
+    // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    const where: any = { ...deletedWhere(filters.deleted) };
 
-    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     if (filters.fiscalCondition) where.fiscalCondition = filters.fiscalCondition;
     if (filters.externalRef) where.externalRef = filters.externalRef;
 
@@ -98,7 +110,7 @@ export class PersonsService {
     ]);
 
     return {
-      items,
+      items: filters.deleted === 'exclude' ? items : await withDeletedBy(this.prisma.client, items),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -108,9 +120,13 @@ export class PersonsService {
 
   // ─── Detail ─────────────────────────────────────────
 
+  /**
+   * La ficha también existe para una persona eliminada: los históricos (contratos,
+   * liquidaciones, ventas) enlazan a ella. `deletedAt` y `deletedBy` la marcan.
+   */
   async findOne(id: string) {
     const person = await this.prisma.client.person.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: {
         roles: true,
         documents: { orderBy: { uploadedAt: 'desc' } },
@@ -125,7 +141,8 @@ export class PersonsService {
       });
     }
 
-    return person;
+    const [marked] = await withDeletedBy(this.prisma.client, [person]);
+    return marked;
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -159,6 +176,7 @@ export class PersonsService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
@@ -175,7 +193,7 @@ export class PersonsService {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
 
     const existing = await this.prisma.client.person.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -184,6 +202,9 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+
+    // Una persona eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
+    assertNotDeleted(existing, 'person');
 
     const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
     const wanted = pickPersonFields(body);
@@ -202,6 +223,7 @@ export class PersonsService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
@@ -240,14 +262,15 @@ export class PersonsService {
       });
     }
 
-    await assertPersonRemovable(this.prisma.client, id);
-
-    const deleted = await this.prisma.client.person.update({
-      where: { id },
-      data: { isActive: false },
+    // La comprobación y la baja van en la misma transacción.
+    const userId = this.tenantContext.getUserId();
+    const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', existing.tenantId, id);
+      await assertPersonRemovable(tx, id);
+      return softDeletePerson(tx, id, userId);
     });
 
-    this.logger.log(`Person soft-deleted: personId=${id}`);
+    this.logger.log(`Person soft-deleted: personId=${id} leadsDeleted=${leadsDeleted}`);
 
     return deleted;
   }
@@ -259,7 +282,7 @@ export class PersonsService {
 
     // Check person exists
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -268,6 +291,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     // Check if role already assigned (unique constraint would catch it, but give a better error)
     const existing = await this.prisma.client.personRoleAssignment.findFirst({
@@ -290,7 +314,8 @@ export class PersonsService {
         guarantorForPersonId: validated.guarantorForPersonId ?? null,
       });
       if (validated.role === PersonRole.Propietario && validated.propertyId) {
-        const property = await tx.property.findFirst({ where: { id: validated.propertyId } });
+        // También entre lo eliminado: así el error es PROPERTY_INACTIVE y no un 404.
+        const property = await tx.property.findFirst({ where: { id: validated.propertyId, ...includeDeleted() } });
         if (!property) {
           throw new BadRequestException({
             error: 'PROPERTY_NOT_FOUND',
@@ -344,7 +369,7 @@ export class PersonsService {
   ) {
     // Check person exists
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -353,6 +378,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     const tenantId = this.tenantContext.getTenantId()!;
     const docId = crypto.randomUUID();
@@ -460,7 +486,7 @@ export class PersonsService {
    */
   async createPortalInvitation(personId: string) {
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -469,6 +495,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     if (!person.email) {
       throw new BadRequestException({

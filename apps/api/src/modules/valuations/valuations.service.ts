@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   CreateValuationSchema,
@@ -77,7 +79,7 @@ export class ValuationsService {
         propertyId,
       }, 'Invalid valuation data');
 
-    await this.ensurePropertyExists(propertyId);
+    await this.ensurePropertyExists(propertyId, { write: true });
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -171,7 +173,7 @@ export class ValuationsService {
    */
   async findComparables(propertyId: string) {
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -185,7 +187,6 @@ export class ValuationsService {
     const where: any = {
       id: { not: propertyId },
       type: property.type,
-      isActive: true,
     };
 
     if (property.city) {
@@ -225,9 +226,10 @@ export class ValuationsService {
 
   // ─── Helpers ────────────────────────────────────────
 
-  private async ensurePropertyExists(propertyId: string) {
+  /** La ficha de una propiedad eliminada sigue mostrando sus tasaciones; cargarle una nueva o cambiarla, no. */
+  private async ensurePropertyExists(propertyId: string, { write = false } = {}) {
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -236,6 +238,7 @@ export class ValuationsService {
         message: 'Property not found',
       });
     }
+    if (write) assertNotDeleted(property, 'property');
 
     return property;
   }

@@ -1,3 +1,4 @@
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 import { PersonRole } from '@realfy/shared';
 import { ensureRole } from './person-roles.service';
 
@@ -14,8 +15,9 @@ describe('ensureRole', () => {
 
     await ensureRole(client, 'p1', PersonRole.Apoderado);
 
+    // También una persona eliminada: el reenvío de un conjunto que la conserva no es un vínculo nuevo.
     expect(client.person.findFirst).toHaveBeenCalledWith({
-      where: { id: 'p1' },
+      where: { id: 'p1', deletedAt: INCLUDE_DELETED },
       select: { tenantId: true },
     });
     expect(client.personRoleAssignment.upsert).toHaveBeenCalledWith({

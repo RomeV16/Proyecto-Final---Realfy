@@ -21,6 +21,8 @@ interface PipelineStage {
   isDefault: boolean;
   /** Interesados que tiene hoy la etapa. */
   _count?: { leads: number };
+  /** Interesados eliminados que siguen en la etapa (no se ven en el embudo). */
+  deletedLeadCount?: number;
 }
 
 interface Pipeline {
@@ -783,6 +785,7 @@ export default function PipelineSettingsPage() {
                 id: deleteTarget.id,
                 name: deleteTarget.name,
                 leadCount: sortedStages.find((st) => st.id === deleteTarget.id)?._count?.leads ?? 0,
+                deletedLeadCount: sortedStages.find((st) => st.id === deleteTarget.id)?.deletedLeadCount ?? 0,
               }
             : null
         }

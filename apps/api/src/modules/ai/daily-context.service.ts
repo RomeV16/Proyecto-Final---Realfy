@@ -130,7 +130,7 @@ export class DailyContextService {
         take: QUERY_LIMIT,
       }),
       this.prisma.client.lead.findMany({
-        where: { isActive: true, status: { notIn: CLOSED_LEAD_STATUSES as any } },
+        where: { status: { notIn: CLOSED_LEAD_STATUSES as any } },
         select: {
           id: true,
           status: true,

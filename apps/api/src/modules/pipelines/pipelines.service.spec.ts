@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PipelinesService } from './pipelines.service';
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 
 const PIPELINE = 'pipe-1';
 const STAGE = '11111111-1111-4111-8111-111111111111';
@@ -39,7 +40,10 @@ function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolea
         return Promise.resolve(target && where.id === TARGET ? { id: TARGET, pipelineId: PIPELINE } : null);
       }),
     },
-    lead: { count: jest.fn().mockResolvedValue(leads) },
+    lead: {
+      count: jest.fn().mockResolvedValue(leads),
+      groupBy: jest.fn().mockResolvedValue([{ currentStageId: 'a', _count: { _all: 2 } }]),
+    },
     $transaction: jest.fn((fn: any) => fn(tx)),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
@@ -63,8 +67,9 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
         deleted: true,
         movedLeads: 2,
       });
+      // También los interesados eliminados: si no, la clave foránea frenaría el borrado de la etapa.
       expect(tx.lead.updateMany).toHaveBeenCalledWith({
-        where: { currentStageId: STAGE },
+        where: { currentStageId: STAGE, deletedAt: INCLUDE_DELETED },
         data: { currentStageId: TARGET },
       });
       expect(tx.pipelineStage.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { sortOrder: 0 } });
@@ -192,5 +197,34 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
       tx.pipeline.delete.mockRejectedValue(new Error('boom'));
       await expect(service.remove(PIPELINE)).rejects.toThrow('boom');
     });
+  });
+});
+
+describe('CP-1760: conteo de interesados eliminados por etapa', () => {
+  it('findAll y findOne suman deletedLeadCount con una sola consulta por lo eliminado', async () => {
+    const { service, client } = build();
+    client.pipeline.findMany = jest.fn().mockResolvedValue([
+      { id: PIPELINE, stages: [{ id: 'a', _count: { leads: 0 } }, { id: 'b', _count: { leads: 1 } }] },
+    ]);
+    const [pipeline] = await service.findAll();
+    expect(pipeline.stages.map((s: any) => [s.id, s._count.leads, s.deletedLeadCount])).toEqual([
+      ['a', 0, 2],
+      ['b', 1, 0],
+    ]);
+    expect(client.lead.groupBy).toHaveBeenCalledWith({
+      by: ['currentStageId'],
+      where: { currentStageId: { in: ['a', 'b'] }, deletedAt: { not: null } },
+      _count: { _all: true },
+    });
+    client.pipeline.findFirst.mockResolvedValue({ id: PIPELINE, stages: [{ id: 'a', _count: { leads: 0 } }] });
+    const one = await service.findOne(PIPELINE);
+    expect(one.stages[0].deletedLeadCount).toBe(2);
+  });
+
+  it('sin etapas no consulta', async () => {
+    const { service, client } = build();
+    client.pipeline.findMany = jest.fn().mockResolvedValue([{ id: PIPELINE, stages: [] }]);
+    await service.findAll();
+    expect(client.lead.groupBy).not.toHaveBeenCalled();
   });
 });

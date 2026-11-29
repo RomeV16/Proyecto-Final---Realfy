@@ -43,7 +43,7 @@ export class BillFetchService {
       const fetcher = this.registry.get(providerKey);
       if (!fetcher) continue;
       const services = await this.prisma.client.service.findMany({
-        where: { isActive: true, property: { isActive: true }, providerKey, accountNumber: { not: null } },
+        where: { isActive: true, property: { deletedAt: null }, providerKey, accountNumber: { not: null } },
         select: { id: true, propertyId: true, providerKey: true, accountNumber: true },
         orderBy: { id: 'asc' },
         take: MAX_SERVICES_PER_PROVIDER,

@@ -604,7 +604,7 @@ export class LiquidacionesService implements OnModuleInit {
               property: true,
               persons: {
                 where: { role: 'Inquilino' },
-                select: { role: true, person: { select: { id: true, firstName: true, lastName: true } } },
+                select: { role: true, person: { select: { id: true, firstName: true, lastName: true, deletedAt: true } } },
               },
             },
           },
@@ -1682,6 +1682,14 @@ export class LiquidacionesService implements OnModuleInit {
   private async sendPdfEmail(liquidacion: any) {
     try {
       const inquilino = liquidacion.contract ? getParty<any>(liquidacion.contract, 'Inquilino') : undefined;
+      // A una persona eliminada no se le escribe (ADR-0020): la transición sigue y queda en el registro.
+      if (inquilino?.person?.deletedAt) {
+        this.logger.log('Inquilino deleted — skipping email', {
+          liquidacionId: liquidacion.id,
+          contractId: liquidacion.contractId,
+        });
+        return;
+      }
       if (!inquilino?.person?.email) {
         this.logger.warn('No inquilino email found — skipping email', {
           liquidacionId: liquidacion.id,

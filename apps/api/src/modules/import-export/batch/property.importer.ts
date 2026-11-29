@@ -1,6 +1,18 @@
 import { ImportEntity, ImportPropertySchema } from '@realfy/shared';
 import type { ImportPropertyRow } from '@realfy/shared';
-import { changedKeys, dec, Db, EntityImporter, ImportContext, ImportRowError, resolveRef, RowOutcome } from './import-types';
+import {
+  assertDeletedRefsKept,
+  assertRefNotDeleted,
+  changedKeys,
+  dec,
+  Db,
+  DeletedRefs,
+  EntityImporter,
+  ImportContext,
+  ImportRowError,
+  resolveRef,
+  RowOutcome,
+} from './import-types';
 
 /** Título legible a partir de la dirección cuando la fila no trae uno. */
 export function propertyTitle(row: ImportPropertyRow): string | undefined {
@@ -35,13 +47,16 @@ async function syncOwners(
   existing: any[],
 ): Promise<boolean> {
   const desired = new Map<string, string | null>();
+  const deleted: DeletedRefs = new Map();
   for (const [i, o] of owners.entries()) {
-    const personId = await resolveRef(db, 'person', ctx, o.personExternalRef, `owners[${i}].personExternalRef`);
+    const personId = await resolveRef(db, 'person', ctx, o.personExternalRef, `owners[${i}].personExternalRef`, { refs: deleted, role: 'Titular' });
     if (desired.has(personId)) {
       throw new ImportRowError('VALIDATION_ERROR', `Owner "${o.personExternalRef}" is repeated`, `owners[${i}]`);
     }
     desired.set(personId, dec(o.sharePct, 4));
   }
+  // Un titular eliminado que ya figuraba se conserva; uno nuevo eliminado no se agrega.
+  assertDeletedRefsKept(deleted, existing.map((e) => [e.personId, 'Titular'] as const));
 
   const same =
     existing.length === desired.size &&
@@ -58,8 +73,9 @@ async function syncOwners(
 }
 
 async function upsertProperty(db: Db, ctx: ImportContext, row: ImportPropertyRow): Promise<RowOutcome> {
+  const deletedParent: DeletedRefs = new Map();
   const parentId = row.parentExternalRef
-    ? await resolveRef(db, 'property', ctx, row.parentExternalRef, 'parentExternalRef')
+    ? await resolveRef(db, 'property', ctx, row.parentExternalRef, 'parentExternalRef', { refs: deletedParent, role: 'Padre' })
     : undefined;
   const fields = { ...propertyFields(row), parentPropertyId: parentId };
 
@@ -67,8 +83,10 @@ async function upsertProperty(db: Db, ctx: ImportContext, row: ImportPropertyRow
     where: { tenantId: ctx.tenantId, externalRef: row.externalRef },
     include: { ownerships: true },
   });
+  assertDeletedRefsKept(deletedParent, [[existing?.parentPropertyId, 'Padre']]);
 
   if (!existing) {
+    await assertRefNotDeleted(db, 'property', ctx, row.externalRef);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     const created = await db.property.create({
       data: { ...data, title: fields.title ?? row.externalRef, tenantId: ctx.tenantId, externalRef: row.externalRef },

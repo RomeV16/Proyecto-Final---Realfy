@@ -6,7 +6,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
-import { BlockingContracts, blockingContractsOf, type BlockingContract } from '@/components/ui/blocking-contracts';
+import {
+  BlockingContracts,
+  BlockingItems,
+  blockingContractsOf,
+  blockingItemsOf,
+  type BlockingContract,
+  type BlockingItem,
+} from '@/components/ui/blocking-contracts';
+import { DeletedNotice } from '@/components/ui/deleted-notice';
 import {
   PropertyOperationType,
   PropertyState,
@@ -98,6 +106,9 @@ interface PropertyDetail {
   currency?: string;
   amenities?: string[];
   isActive: boolean;
+  /** Propiedad eliminada (ADR-0020): la ficha se ve, solo para consulta. */
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
   /** Edificio al que pertenece la unidad. */
   parentPropertyId?: string | null;
   operations: PropertyOperation[];
@@ -118,6 +129,8 @@ interface PropertyPersonRole {
     lastName: string;
     email?: string | null;
     phone?: string | null;
+    /** Titular o inquilino eliminado: sigue en la ficha, marcado. */
+    deletedAt?: string | null;
   };
 }
 
@@ -323,8 +336,8 @@ function DetailView({
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
               <PropertyTypeBadge type={property.type} />
               {primaryOp && <PropertyStateBadge state={primaryOp.state} />}
-              <Badge variant={property.isActive ? 'success' : 'neutral'} dot>
-                {property.isActive ? t('detail.active') : t('detail.inactive')}
+              <Badge variant={property.deletedAt ? 'neutral' : 'success'} dot>
+                {property.deletedAt ? t('detail.deletedBadge') : t('detail.active')}
               </Badge>
             </div>
 
@@ -528,14 +541,15 @@ function DetailView({
             ) : (
               <div className="space-y-3">
                 {personRoles.map((pr) => {
-                  const fullName = `${pr.person.firstName} ${pr.person.lastName}`;
+                  const name = `${pr.person.firstName} ${pr.person.lastName}`;
+                  const fullName = pr.person.deletedAt ? `${name} ${tCommon('deletedSuffix')}` : name;
                   const href = `/persons/${pr.person.id}`;
                   return (
                     <EntityRow
                       key={pr.id}
                       href={href}
                       label={fullName}
-                      leading={<Avatar name={fullName} seed={pr.person.id} size="md" />}
+                      leading={<Avatar name={name} seed={pr.person.id} size="md" />}
                       title={fullName}
                       meta={
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -626,6 +640,8 @@ export default function PropertyDetailPage() {
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [blockingContracts, setBlockingContracts] = useState<BlockingContract[]>([]);
+  const [blockingItems, setBlockingItems] = useState<BlockingItem[]>([]);
+  const tErrors = useTranslations('errors');
 
   const canEdit = useCan('properties.manage');
   const queryClient = useQueryClient();
@@ -651,16 +667,22 @@ export default function PropertyDetailPage() {
   async function handleDelete() {
     setDeleteError(null);
     setBlockingContracts([]);
+    setBlockingItems([]);
     try {
       await apiClient(`/properties/${propertyId}`, { method: 'DELETE' });
       await queryClient.invalidateQueries({ queryKey: ['properties'] });
       router.push(listHref);
     } catch (err) {
-      setBlockingContracts(blockingContractsOf(err));
+      const contracts = blockingContractsOf(err);
+      setBlockingContracts(contracts);
+      setBlockingItems(contracts.length === 0 ? blockingItemsOf(err) : []);
+      const code = err instanceof ApiRequestError ? err.errorCode : '';
       setDeleteError(
-        err instanceof ApiRequestError && err.errorCode === 'PROPERTY_HAS_ACTIVE_CONTRACTS'
+        code === 'PROPERTY_HAS_ACTIVE_CONTRACTS'
           ? t('detail.deleteHasActiveContracts')
-          : t('detail.deleteError'),
+          : code && tErrors.has(`codes.${code}`)
+            ? tErrors(`codes.${code}`)
+            : t('detail.deleteError'),
       );
     }
   }
@@ -734,6 +756,7 @@ export default function PropertyDetailPage() {
           <div className="min-w-0 flex-1 text-sm text-[color-mix(in_oklab,var(--color-danger)_78%,var(--color-text))]">
             <p>{deleteError ?? t('detail.deleteConfirm')}</p>
             <BlockingContracts contracts={blockingContracts} className="mt-2" />
+            <BlockingItems items={blockingItems} className="mt-2" />
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
             {!deleteError && (
@@ -752,6 +775,7 @@ export default function PropertyDetailPage() {
                 setDeleteConfirm(false);
                 setDeleteError(null);
                 setBlockingContracts([]);
+                setBlockingItems([]);
               }}
               className={cn(BUTTON_BASE, BUTTON_GHOST, 'bg-[var(--color-surface)]')}
             >
@@ -761,7 +785,9 @@ export default function PropertyDetailPage() {
         </div>
       )}
 
-      {editing ? (
+      <DeletedNotice deletedAt={property.deletedAt} deletedBy={property.deletedBy} />
+
+      {editing && !property.deletedAt ? (
         <PropertyForm
           mode="edit"
           propertyId={property.id}
@@ -777,8 +803,8 @@ export default function PropertyDetailPage() {
           property={property}
           onEdit={() => setEditing(true)}
           onDelete={() => setDeleteConfirm(true)}
-          canEdit={canEdit}
-          canDelete={canDelete}
+          canEdit={canEdit && !property.deletedAt}
+          canDelete={canDelete && !property.deletedAt}
         />
       )}
     </div>

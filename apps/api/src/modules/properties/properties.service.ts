@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   BadRequestException,
-  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -15,13 +14,19 @@ import {
   CreatePropertyOperationSchema,
   TransitionPropertyStateSchema,
   PropertyState,
-  ContractStatus,
-  OPEN_SALES_STATUSES,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
-import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
+import { rethrowExternalRefConflict, rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
+import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertPropertyRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
+
+/** Campo único → 409 cuando el valor es de una propiedad eliminada (ADR-0020). */
+const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
 
 /** Campos de la propiedad por los que busca el listado. */
 const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
@@ -41,14 +46,15 @@ export class PropertiesService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(PropertyFilterSchema, query, 'Invalid filter parameters');
 
-    const where: any = {};
+    // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.type) where.type = { in: filters.type };
     if (filters.externalRef) where.externalRef = filters.externalRef;
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
-    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     // Cada palabra debe estar en el título, la calle, el número o la ciudad ("Belgrano 100").
     const words = searchWords(filters.search);
     if (words.length > 0) {
@@ -95,7 +101,7 @@ export class PropertiesService {
           personRoles: {
             include: {
               person: {
-                select: { id: true, firstName: true, lastName: true },
+                select: { id: true, firstName: true, lastName: true, deletedAt: true },
               },
             },
           },
@@ -108,7 +114,7 @@ export class PropertiesService {
     ]);
 
     return {
-      items,
+      items: filters.deleted === 'exclude' ? items : await withDeletedBy(this.prisma.client, items),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -118,9 +124,13 @@ export class PropertiesService {
 
   // ─── Detail ─────────────────────────────────────────
 
+  /**
+   * La ficha también existe para una propiedad eliminada: los contratos, tickets y
+   * liquidaciones enlazan a ella. `deletedAt` y `deletedBy` la marcan.
+   */
   async findOne(id: string) {
     const property = await this.prisma.client.property.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: {
         operations: true,
         media: { orderBy: { sortOrder: 'asc' } },
@@ -134,6 +144,7 @@ export class PropertiesService {
                 lastName: true,
                 email: true,
                 phone: true,
+                deletedAt: true,
               },
             },
           },
@@ -148,7 +159,8 @@ export class PropertiesService {
       });
     }
 
-    return property;
+    const [marked] = await withDeletedBy(this.prisma.client, [property]);
+    return marked;
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -173,6 +185,7 @@ export class PropertiesService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.property, validated, DELETED_OWNER_CODES, 'propertyId');
       rethrowExternalRefConflict(err, 'property');
     }
 
@@ -197,7 +210,7 @@ export class PropertiesService {
    * filtro de tenant devuelve null para el de otra), no puede ser la propia
    * propiedad y no puede formar un ciclo (un edificio dentro de su unidad).
    */
-  private async assertValidParent(propertyId: string | null, parentId?: string | null) {
+  private async assertValidParent(propertyId: string | null, parentId?: string | null, currentParentId?: string | null) {
     if (!parentId) return;
     if (propertyId && parentId === propertyId) {
       throw new BadRequestException({
@@ -205,13 +218,15 @@ export class PropertiesService {
         message: 'A property cannot be its own parent',
       });
     }
-    const parent = await this.prisma.client.property.findFirst({ where: { id: parentId } });
+    const parent = await this.prisma.client.property.findFirst({ where: { id: parentId, ...includeDeleted() } });
     if (!parent) {
       throw new NotFoundException({
         error: 'PARENT_PROPERTY_NOT_FOUND',
         message: 'Parent property not found',
       });
     }
+    // Un edificio eliminado no recibe unidades nuevas; la unidad que ya colgaba de él no cambia.
+    if (parent.id !== currentParentId) assertNotDeleted(parent, 'property');
     // Recorre la cadena de ancestros del padre buscando esta propiedad.
     let cursor: string | null = parent.parentPropertyId;
     for (let depth = 0; propertyId && cursor && depth < 50; depth++) {
@@ -221,7 +236,8 @@ export class PropertiesService {
           message: 'The parent property is already inside this property',
         });
       }
-      const next = await this.prisma.client.property.findFirst({ where: { id: cursor } });
+      // Los ancestros eliminados también cuentan: un ciclo a través de ellos sigue siendo un ciclo.
+      const next = await this.prisma.client.property.findFirst({ where: { id: cursor, ...includeDeleted() } });
       cursor = next?.parentPropertyId ?? null;
     }
   }
@@ -233,7 +249,7 @@ export class PropertiesService {
 
     // Fetch existing to check existence and compare price
     const existing = await this.prisma.client.property.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -243,8 +259,11 @@ export class PropertiesService {
       });
     }
 
+    // Una propiedad eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
+    assertNotDeleted(existing, 'property');
+
     if (validated.parentPropertyId !== undefined) {
-      await this.assertValidParent(id, validated.parentPropertyId);
+      await this.assertValidParent(id, validated.parentPropertyId, existing.parentPropertyId);
     }
 
     let updated;
@@ -258,6 +277,7 @@ export class PropertiesService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.property, validated, DELETED_OWNER_CODES, 'propertyId');
       rethrowExternalRefConflict(err, 'property');
     }
 
@@ -302,51 +322,17 @@ export class PropertiesService {
       });
     }
 
-    const openContracts = await this.prisma.client.contract.findMany({
-      where: {
-        propertyId: id,
-        status: { in: [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido] },
-      },
-      select: { id: true, status: true, startDate: true, endDate: true },
-      orderBy: { startDate: 'asc' },
-      take: 5,
-    });
-
-    if (openContracts.length > 0) {
-      const named = openContracts
-        .map(
-          (c: any) =>
-            `${c.status}, ${c.startDate.toISOString().slice(0, 10)} a ${c.endDate.toISOString().slice(0, 10)}`,
-        )
-        .join('; ');
-      throw new ConflictException({
-        error: 'PROPERTY_HAS_ACTIVE_CONTRACTS',
-        message: `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos o en Borrador (${named}). Resolvelos primero.`,
-        activeContracts: openContracts.length,
-        contracts: openContracts.map((c: any) => ({
-          id: c.id,
-          status: c.status,
-          startDate: c.startDate.toISOString().slice(0, 10),
-          endDate: c.endDate.toISOString().slice(0, 10),
-        })),
-      });
-    }
-
-    const openSales = await this.prisma.client.salesOperation.count({
-      where: { propertyId: id, status: { in: [...OPEN_SALES_STATUSES] } },
-    });
-    if (openSales > 0) {
-      throw new ConflictException({
-        error: 'PROPERTY_HAS_OPEN_SALES',
-        message: 'No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.',
-      });
-    }
-
     // Los servicios conservan su estado: los procesos que los toman ignoran los de una
-    // propiedad dada de baja, y así se distingue un servicio pausado a mano de uno de una baja.
-    return this.prisma.client.property.update({
-      where: { id },
-      data: { isActive: false },
+    // propiedad eliminada, y así se distingue un servicio pausado a mano de uno de una baja.
+    // `isActive = false` por la escritura doble de la transición (ADR-0020). La comprobación y la
+    // baja van en la misma transacción.
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'properties', existing.tenantId, id);
+      await assertPropertyRemovable(tx, id);
+      return tx.property.update({
+        where: { id },
+        data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+      });
     });
   }
 
@@ -360,7 +346,7 @@ export class PropertiesService {
 
     // Check property exists
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -369,6 +355,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     // Check uniqueness — the schema has @@unique([propertyId, operationType])
     const existing = await this.prisma.client.propertyOperation.findFirst({
@@ -423,6 +410,10 @@ export class PropertiesService {
       });
     }
 
+    // Cambiar el estado de una operación (ponerla Disponible, por ejemplo) es una escritura sobre la
+    // propiedad: no sobre una eliminada.
+    await assertPropertyActive(this.prisma.client, propertyId);
+
     const fromState = operation.state as PropertyState;
     const toState = validated.toState as PropertyState;
 
@@ -447,7 +438,7 @@ export class PropertiesService {
   ) {
     // Check property exists first
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -456,6 +447,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -524,7 +516,7 @@ export class PropertiesService {
 
     // Verify property exists
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -533,6 +525,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     // Update sort order for each media record
     const updates = mediaIds.map((id, index) =>

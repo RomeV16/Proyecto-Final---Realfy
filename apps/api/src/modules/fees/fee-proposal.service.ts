@@ -20,6 +20,7 @@ import {
 } from '@realfy/shared';
 import type { OperationalDefaults } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -171,7 +172,8 @@ export class FeeProposalService {
   /** Venta: cada parte paga su porcentaje sobre el valor real (construido o lote). */
   private async sale(input: { propertyId?: string; saleAsset?: SaleAsset; baseAmount?: string; currency?: Currency }, defaults: OperationalDefaults) {
     const property = input.propertyId
-      ? await this.prisma.client.property.findFirst({ where: { id: input.propertyId }, select: { id: true, type: true } })
+      ? // La propuesta solo calcula: también para la propiedad de una operación cuya propiedad se eliminó.
+        await this.prisma.client.property.findFirst({ where: { id: input.propertyId, ...includeDeleted() }, select: { id: true, type: true } })
       : null;
     if (input.propertyId && !property) throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
     const saleAsset = input.saleAsset ?? (property && LOT_TYPES.has(property.type) ? SaleAsset.Lote : SaleAsset.Construido);

@@ -644,7 +644,6 @@ export class ReportsService {
             leads: {
               where: {
                 tenantId,
-                isActive: true,
                 ...(filters.from || filters.to
                   ? {
                       createdAt: {

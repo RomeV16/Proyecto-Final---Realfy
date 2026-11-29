@@ -15,6 +15,7 @@ import {
   TicketPriority,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { assertPropertyActive } from '../../common/errors/assert-active';
 
 /** Nombre de quien escribió o atiende: nada más (sin mail ni teléfono). */
 const NAME_ONLY = { select: { id: true, firstName: true, lastName: true } } as const;
@@ -197,6 +198,8 @@ export class PortalTicketsService {
         message: 'You do not have access to this property',
       });
     }
+    // Un reclamo nuevo sobre una propiedad eliminada es un vínculo nuevo: 409 (ADR-0020).
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
 
     const tenantId = this.tenantContext.getTenantId()!;
 

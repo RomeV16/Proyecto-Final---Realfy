@@ -187,7 +187,6 @@ export function KanbanBoard() {
         const params = new URLSearchParams({
           pipelineId: selectedPipelineId,
           limit: '500',
-          isActive: 'true',
         });
         const data = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
         if (cancelled) return;
@@ -484,10 +483,13 @@ export function KanbanBoard() {
 
 function MobileLeadCard({ lead, tSources, staleDays }: { lead: KanbanLead; tSources: any; staleDays?: number | null }) {
   const t = useTranslations('kanban.card');
+  const tCommon = useTranslations('common');
   const elapsed = useElapsedText();
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
-  const propertyName = lead.property?.title || t('noProperty');
+  const propertyName = lead.property?.title
+    ? `${lead.property.title}${lead.property.deletedAt ? ` ${tCommon('deletedSuffix')}` : ''}`
+    : t('noProperty');
 
   const contactDays = daysAgo(lead.lastContactAt ?? lead.updatedAt);
   const isStale = staleDays != null && contactDays > staleDays;

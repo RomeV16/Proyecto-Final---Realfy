@@ -163,6 +163,18 @@ describe('Locadores: saldos', () => {
     expect(apiClient).toHaveBeenCalledWith('/owners/balances?page=1&limit=20');
   });
 
+  it('un locador eliminado con saldo sigue en la lista, con su nombre y la marca (CP-1754)', async () => {
+    mockApi();
+    const base = apiClient.getMockImplementation()!;
+    apiClient.mockImplementation(async (path: string, init?: any) =>
+      path.startsWith('/owners/balances')
+        ? balancesPage(path, [{ ...BALANCES[1], deletedAt: '2026-11-20T00:00:00.000Z' }])
+        : base(path, init),
+    );
+    renderEs(<OwnerBalances />);
+    expect((await screen.findAllByRole('link', { name: 'Beto Dueño (eliminado)' })).length).toBeGreaterThan(0);
+  });
+
   it('filtra por moneda', async () => {
     mockApi();
     const user = userEvent.setup();
