@@ -5,7 +5,7 @@ let portalAccessTokenMem: string | null = null;
 
 // Token management — stored in memory + localStorage for persistence
 export function getPortalAccessToken(): string | null {
-  if (portalAccessTokenMem) return portalAccessTokenMem;
+  // Lo guardado manda sobre la memoria: otra pestaña pudo renovar la sesión y el token de ésta quedó viejo.
   if (typeof window !== 'undefined') {
     portalAccessTokenMem = localStorage.getItem('portalAccessToken');
   }

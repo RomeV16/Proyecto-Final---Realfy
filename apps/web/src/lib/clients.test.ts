@@ -92,6 +92,33 @@ describe('cliente del portal', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('CP-1676: si otra pestaña ya renovó la sesión, el pedido se reintenta con el token guardado sin renovar otra vez', async () => {
+    setPortalTokens('old', 'ref');
+    fetchMock
+      .mockImplementationOnce(async () => {
+        // Mientras este pedido viaja, otra pestaña rota el par y lo guarda.
+        localStorage.setItem('portalAccessToken', 'new');
+        localStorage.setItem('portalRefreshToken', 'ref2');
+        return unauthorized();
+      })
+      .mockResolvedValueOnce(ok({ fine: true }));
+    await expect(portalApiClient('/portal/liquidaciones')).resolves.toEqual({ fine: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.some(([url]) => /\/portal\/auth\/refresh$/.test(url))).toBe(false);
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer old');
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer new');
+    expect(localStorage.getItem('portalRefreshToken')).toBe('ref2');
+  });
+
+  it('CP-1676: el token del portal se lee de lo guardado, que otra pestaña pudo cambiar', () => {
+    setPortalTokens('mio', 'ref');
+    localStorage.setItem('portalAccessToken', 'de-otra-pestana');
+    expect(getPortalAccessToken()).toBe('de-otra-pestana');
+    localStorage.removeItem('portalAccessToken');
+    expect(getPortalAccessToken()).toBeNull();
+  });
+
   it('sin refresh token cierra la sesión del portal', async () => {
     fetchMock.mockResolvedValueOnce(unauthorized());
     await portalApiClient('/portal/me').catch(() => undefined);

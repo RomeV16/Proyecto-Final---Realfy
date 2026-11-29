@@ -43,6 +43,17 @@ const PORTAL_VISIBLE_LIQUIDACIONES: Prisma.LiquidacionWhereInput = {
   ],
 };
 
+/**
+ * Del comprobante en PDF se entregan solo las vigentes: una anulada se sigue listando como anulada, pero
+ * su PDF saldría igual que el de una válida (`generatePdf` no marca el estado), así que responde 404.
+ */
+const PORTAL_PDF_LIQUIDACIONES: Prisma.LiquidacionWhereInput = {
+  status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida, LiquidacionStatus.Pagada] },
+};
+
+/** Contratos que el inquilino ve: los activos y no en borrador. Lo usan el contrato y sus liquidaciones. */
+const PORTAL_VISIBLE_CONTRACT: Prisma.ContractWhereInput = { isActive: true, status: { not: 'Borrador' } };
+
 @Injectable()
 export class PortalService {
   private readonly logger = new Logger(PortalService.name);
@@ -147,6 +158,7 @@ export class PortalService {
       where: {
         personId,
         role: 'Inquilino',
+        contract: PORTAL_VISIBLE_CONTRACT,
       },
       select: { contractId: true },
     });
@@ -197,8 +209,8 @@ export class PortalService {
     const liquidacion = await this.prisma.client.liquidacion.findFirst({
       where: {
         id: liquidacionId,
-        ...PORTAL_VISIBLE_LIQUIDACIONES,
-        contract: { persons: { some: { personId, role: 'Inquilino' } } },
+        ...PORTAL_PDF_LIQUIDACIONES,
+        contract: { ...PORTAL_VISIBLE_CONTRACT, persons: { some: { personId, role: 'Inquilino' } } },
       },
       select: { id: true },
     });
