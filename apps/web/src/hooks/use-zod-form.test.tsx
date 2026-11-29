@@ -143,9 +143,19 @@ describe('useZodForm', () => {
         </form>
       );
     }
-    render(<Harness />);
-    await userEvent.click(screen.getByText('Enviar'));
-    await vi.waitFor(() => expect(screen.getByLabelText('name')).toHaveFocus());
+    // El hook enfoca en el siguiente cuadro de animación: con ese temporizador simulado
+    // el foco no depende de la carga de la máquina.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    try {
+      render(<Harness />);
+      await userEvent.setup({ delay: null }).click(screen.getByText('Enviar'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      expect(screen.getByLabelText('name')).toHaveFocus();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
