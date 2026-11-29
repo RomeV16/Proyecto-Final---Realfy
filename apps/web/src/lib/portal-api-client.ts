@@ -34,7 +34,6 @@ export function setPortalTokens(access: string, refresh: string) {
     // (7 días), para que una pantalla inactiva no se redirija al ingreso mientras el cliente todavía puede renovar.
     document.cookie = `${PORTAL_SESSION_COOKIE}=1; path=/; max-age=${PORTAL_SESSION_MARK_SECONDS}; SameSite=Lax`;
     // La versión anterior guardaba una copia del token en esta cookie: se borra.
-    document.cookie = `${PORTAL_SESSION_COOKIE}=; path=/; max-age=0`;
     document.cookie = 'portalAccessToken=; path=/; max-age=0';
   }
 }
@@ -45,6 +44,7 @@ export function clearPortalTokens() {
     localStorage.removeItem('portalAccessToken');
     localStorage.removeItem('portalRefreshToken');
     localStorage.removeItem('portalPerson');
+    document.cookie = `${PORTAL_SESSION_COOKIE}=; path=/; max-age=0`;
     document.cookie = 'portalAccessToken=; path=/; max-age=0';
   }
 }
