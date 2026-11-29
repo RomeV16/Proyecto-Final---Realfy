@@ -279,7 +279,7 @@ describe('Centro de carga (e2e)', () => {
 
     // Un renglón de parte de boleta arrastra el renglón de excedente: los dos quedan en la auditoría.
     const part = '11111111-1111-4111-8111-111111111111';
-    const base = { tenantId, liquidacionId: nov.id, type: 'Servicio', currency: 'ARS', sortOrder: 90, commissionable: false, beneficiary: 'Locador', sourceId: part };
+    const base = { tenantId, liquidacionId: nov.id, type: 'Servicio', currency: 'ARS', sortOrder: 90, commissionable: false, beneficiary: 'Locador', sourceId: part } as const;
     const main = await prisma.baseClient.liquidacionLineItem.create({ data: { ...base, description: 'Gas 10/2026', amount: '1500', sourceType: 'ServiceBillAllocation' } });
     const surplus = await prisma.baseClient.liquidacionLineItem.create({ data: { ...base, description: 'Gas 10/2026 (diferencia)', amount: '-150', sourceType: 'ServiceBillAllocationSurplus' } });
     await http().delete(`/api/liquidaciones/${nov.id}/line-items/${main.id}`).set(auth(token)).expect(200);
