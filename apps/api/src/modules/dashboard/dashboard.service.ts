@@ -900,7 +900,7 @@ export class DashboardService {
       groups.set(key, group);
     }
     const byIssuer = [...groups.values()]
-      .sort((a, b) => a.issuerId.localeCompare(b.issuerId) || a.currency.localeCompare(b.currency) || a.environment.localeCompare(b.environment))
+      .sort((a, b) => byCode(a.issuerId, b.issuerId) || byCode(a.currency, b.currency) || byCode(a.environment, b.environment))
       .map((group) => {
         const info = issuerMap.get(group.issuerId) ?? { cuit: '', businessName: '' };
         return {
