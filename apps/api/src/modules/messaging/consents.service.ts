@@ -9,6 +9,7 @@ import {
   type PersonConsents,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import type { Db } from '../../common/messaging/consent-policy';
@@ -108,9 +109,13 @@ export class ConsentsService {
     );
   }
 
+  /**
+   * También una persona eliminada: su ficha muestra el historial de consentimiento, y una baja que
+   * pida después se tiene que poder registrar (los mensajes a una persona eliminada ya no salen).
+   */
   private async requirePerson(personId: string) {
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
       select: { id: true, email: true, phone: true },
     });
     if (!person) {

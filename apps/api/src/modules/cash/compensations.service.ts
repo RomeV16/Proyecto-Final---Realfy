@@ -14,6 +14,7 @@ import {
 import Decimal from 'decimal.js';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -64,8 +65,9 @@ export class CompensationsService {
         include: { liquidacion: { include: { contract: { include: { lessors: true } } } }, compensations: true },
       });
       if (!payment) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+      // Compensa sobre un pago que ya existe: el locador puede haberse eliminado después.
       const from = await tx.person.findFirst({
-        where: { id: input.fromLessorId },
+        where: { id: input.fromLessorId, ...includeDeleted() },
         select: { id: true, _count: { select: { lessorships: true } } },
       });
       if (!from) throw notFound('PERSON_NOT_FOUND', 'Lessor not found');

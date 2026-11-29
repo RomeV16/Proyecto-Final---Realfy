@@ -2,8 +2,9 @@ import { ConflictException } from '@nestjs/common';
 import { ContractStatus, OPEN_SALES_STATUSES } from '@realfy/shared';
 
 /**
- * Una persona que es parte (locador, inquilino o garante) de un contrato
- * Activo, Vencido o en Borrador, o de una venta abierta, no se puede dar de baja: primero hay que resolverlos.
+ * Una persona que es parte (locador, inquilino o garante, también el garante de una
+ * renovación vigente) de un contrato Activo, Vencido o en Borrador, o de una venta abierta,
+ * no se puede eliminar: primero hay que resolverlos.
  */
 export async function assertPersonRemovable(client: any, personId: string): Promise<void> {
   const now = new Date();
@@ -13,6 +14,8 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
       status: { in: open },
       OR: [
         { persons: { some: { personId } } },
+        // Garante que reafirmó la garantía en una renovación todavía vigente.
+        { periods: { some: { guarantorPersonIds: { has: personId }, endDate: { gt: now } } } },
         {
           lessors: {
             some: { personId, OR: [{ validTo: null }, { validTo: { gt: now } }] },

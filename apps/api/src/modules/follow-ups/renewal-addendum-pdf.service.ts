@@ -9,6 +9,7 @@ import {
 } from '@realfy/shared';
 import { PdfRendererService, pageFooter } from '../../common/pdf/pdf-renderer.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { badRequest, notFound } from '../cash/cash.errors';
 import { getParties } from '../contracts/contract-parties';
@@ -67,7 +68,8 @@ export class RenewalAddendumPdfService {
     const terms: any = await getTermsAt(this.prisma.client, contract, period.startDate);
     const tenant: any = await this.prisma.client.tenant.findFirst({ where: { id: this.tenantContext.getTenantId()! } });
     const guarantors: any[] = period.guarantorPersonIds.length
-      ? await this.prisma.client.person.findMany({ where: { id: { in: period.guarantorPersonIds } } })
+      ? // Documento histórico: el garante sale aunque se haya eliminado después.
+        await this.prisma.client.person.findMany({ where: { id: { in: period.guarantorPersonIds }, ...includeDeleted() } })
       : [];
 
     const rent = period.initialRent.toString();

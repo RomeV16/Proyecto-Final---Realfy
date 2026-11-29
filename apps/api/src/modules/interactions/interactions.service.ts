@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   CreateInteractionSchema,
@@ -30,7 +32,7 @@ export class InteractionsService {
 
     // Verify lead exists in tenant
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -39,6 +41,8 @@ export class InteractionsService {
         message: 'Lead not found',
       });
     }
+    // La ficha de un interesado eliminado muestra su historia, pero no se le suma nada.
+    assertNotDeleted(lead, 'lead');
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -85,7 +89,7 @@ export class InteractionsService {
 
     // Verify lead exists in tenant
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -128,7 +132,7 @@ export class InteractionsService {
 
     // Verify lead exists in tenant
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -137,6 +141,9 @@ export class InteractionsService {
         message: 'Lead not found',
       });
     }
+    // La ficha de un interesado eliminado muestra su historia, pero no se le suma nada.
+    assertNotDeleted(lead, 'lead');
+    await assertPropertyActive(this.prisma.client, validated.propertyId);
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -187,7 +194,7 @@ export class InteractionsService {
 
     // Verify lead exists in tenant
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -233,7 +240,7 @@ export class InteractionsService {
 
     // Verify lead exists in tenant
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id: leadId },
+      where: { id: leadId, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -242,6 +249,8 @@ export class InteractionsService {
         message: 'Lead not found',
       });
     }
+    // La ficha de un interesado eliminado muestra su historia, pero no se le suma nada.
+    assertNotDeleted(lead, 'lead');
 
     // Verify visit exists and belongs to this lead
     const visit = await this.prisma.client.leadVisit.findFirst({

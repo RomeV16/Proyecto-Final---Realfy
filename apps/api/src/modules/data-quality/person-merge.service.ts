@@ -12,7 +12,16 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
-import { MERGE_FILL_FIELDS, MERGE_RULES, type MergeRule } from './person-merge.config';
+import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
+import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
+
+/**
+ * Las filas eliminadas de la persona unida también pasan a la conservada (un interesado
+ * eliminado sigue siendo historia de quien queda): en los modelos con eliminación lógica la
+ * regla mira también lo eliminado.
+ */
+const withDeleted = (rule: MergeRule) =>
+  SOFT_DELETE_MODELS.has(MERGE_MODELS[rule.delegate] as never) ? includeDeleted() : {};
 
 /** Lo que el plan decidió hacer con las filas de una regla. */
 interface RuleOutcome {
@@ -145,7 +154,7 @@ export class PersonMergeService {
       throw new ConflictException({
         error: 'MERGE_CONFLICT',
         message: 'Inactive persons cannot be merged',
-        conflicts: inactive.map((p: any) => ({ entity: 'Person', field: 'isActive', count: 1 })),
+        conflicts: inactive.map(() => ({ entity: 'Person', field: 'deletedAt', count: 1 })),
       });
     }
     return { keep: byId.get(keepId), merged: mergeIds.map((id) => byId.get(id)) };
@@ -197,7 +206,7 @@ export class PersonMergeService {
   private async planRule(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
-      const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds } }, select: { id: true } });
+      const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) }, select: { id: true } });
       return { rule, moveIds: rows.map((r: any) => r.id), discardIds: [], conflicts: 0 };
     }
 
@@ -227,7 +236,7 @@ export class PersonMergeService {
     const { rule } = o;
     if (rule.kind === 'repoint') {
       await tx[rule.delegate].updateMany({
-        where: { [rule.field]: { in: mergeIds } },
+        where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) },
         data: { [rule.field]: keepId },
       });
       return;

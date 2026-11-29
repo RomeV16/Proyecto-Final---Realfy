@@ -25,6 +25,7 @@ import { rethrowExternalRefConflict, rethrowIfDeletedOwnerConflict } from '../..
 import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 
 /** Campo único → 409 cuando el valor es de una propiedad eliminada (ADR-0020). */
 const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
@@ -102,7 +103,7 @@ export class PropertiesService {
           personRoles: {
             include: {
               person: {
-                select: { id: true, firstName: true, lastName: true },
+                select: { id: true, firstName: true, lastName: true, deletedAt: true },
               },
             },
           },
@@ -145,6 +146,7 @@ export class PropertiesService {
                 lastName: true,
                 email: true,
                 phone: true,
+                deletedAt: true,
               },
             },
           },
@@ -210,7 +212,7 @@ export class PropertiesService {
    * filtro de tenant devuelve null para el de otra), no puede ser la propia
    * propiedad y no puede formar un ciclo (un edificio dentro de su unidad).
    */
-  private async assertValidParent(propertyId: string | null, parentId?: string | null) {
+  private async assertValidParent(propertyId: string | null, parentId?: string | null, currentParentId?: string | null) {
     if (!parentId) return;
     if (propertyId && parentId === propertyId) {
       throw new BadRequestException({
@@ -218,13 +220,15 @@ export class PropertiesService {
         message: 'A property cannot be its own parent',
       });
     }
-    const parent = await this.prisma.client.property.findFirst({ where: { id: parentId } });
+    const parent = await this.prisma.client.property.findFirst({ where: { id: parentId, ...includeDeleted() } });
     if (!parent) {
       throw new NotFoundException({
         error: 'PARENT_PROPERTY_NOT_FOUND',
         message: 'Parent property not found',
       });
     }
+    // Un edificio eliminado no recibe unidades nuevas; la unidad que ya colgaba de él no cambia.
+    if (parent.id !== currentParentId) assertNotDeleted(parent, 'property');
     // Recorre la cadena de ancestros del padre buscando esta propiedad.
     let cursor: string | null = parent.parentPropertyId;
     for (let depth = 0; propertyId && cursor && depth < 50; depth++) {
@@ -247,7 +251,7 @@ export class PropertiesService {
 
     // Fetch existing to check existence and compare price
     const existing = await this.prisma.client.property.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -257,8 +261,11 @@ export class PropertiesService {
       });
     }
 
+    // Una propiedad eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
+    assertNotDeleted(existing, 'property');
+
     if (validated.parentPropertyId !== undefined) {
-      await this.assertValidParent(id, validated.parentPropertyId);
+      await this.assertValidParent(id, validated.parentPropertyId, existing.parentPropertyId);
     }
 
     let updated;
@@ -376,7 +383,7 @@ export class PropertiesService {
 
     // Check property exists
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -385,6 +392,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     // Check uniqueness — the schema has @@unique([propertyId, operationType])
     const existing = await this.prisma.client.propertyOperation.findFirst({
@@ -439,6 +447,10 @@ export class PropertiesService {
       });
     }
 
+    // Cambiar el estado de una operación (ponerla Disponible, por ejemplo) es una escritura sobre la
+    // propiedad: no sobre una eliminada.
+    await assertPropertyActive(this.prisma.client, propertyId);
+
     const fromState = operation.state as PropertyState;
     const toState = validated.toState as PropertyState;
 
@@ -463,7 +475,7 @@ export class PropertiesService {
   ) {
     // Check property exists first
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -472,6 +484,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -540,7 +553,7 @@ export class PropertiesService {
 
     // Verify property exists
     const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId },
+      where: { id: propertyId, ...includeDeleted() },
     });
 
     if (!property) {
@@ -549,6 +562,7 @@ export class PropertiesService {
         message: 'Property not found',
       });
     }
+    assertNotDeleted(property, 'property');
 
     // Update sort order for each media record
     const updates = mediaIds.map((id, index) =>

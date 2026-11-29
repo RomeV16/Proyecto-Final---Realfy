@@ -5,6 +5,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import {
   UpdateScoreConfigSchema,
   UpsertTenantScoreSchema,
@@ -105,7 +107,7 @@ export class ScoringService {
 
     // Verify person exists in this tenant
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId, tenantId },
+      where: { id: personId, tenantId, ...includeDeleted() },
     });
     if (!person) {
       throw new NotFoundException({
@@ -113,6 +115,8 @@ export class ScoringService {
         message: `Person ${personId} not found`,
       });
     }
+    // La ficha de una persona eliminada muestra su puntaje, pero no se lo cambia.
+    assertNotDeleted(person, 'person');
 
     // Fetch config to compute weighted average
     const config = await this.getConfig();

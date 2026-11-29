@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -193,7 +193,7 @@ export class PersonsService {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
 
     const existing = await this.prisma.client.person.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -202,6 +202,9 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+
+    // Una persona eliminada se ve en su ficha pero no se edita: 409 claro en lugar de 404.
+    assertNotDeleted(existing, 'person');
 
     const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
     const wanted = pickPersonFields(body);
@@ -278,7 +281,7 @@ export class PersonsService {
 
     // Check person exists
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -287,6 +290,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     // Check if role already assigned (unique constraint would catch it, but give a better error)
     const existing = await this.prisma.client.personRoleAssignment.findFirst({
@@ -364,7 +368,7 @@ export class PersonsService {
   ) {
     // Check person exists
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -373,6 +377,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     const tenantId = this.tenantContext.getTenantId()!;
     const docId = crypto.randomUUID();
@@ -480,7 +485,7 @@ export class PersonsService {
    */
   async createPortalInvitation(personId: string) {
     const person = await this.prisma.client.person.findFirst({
-      where: { id: personId },
+      where: { id: personId, ...includeDeleted() },
     });
 
     if (!person) {
@@ -489,6 +494,7 @@ export class PersonsService {
         message: 'Person not found',
       });
     }
+    assertNotDeleted(person, 'person');
 
     if (!person.email) {
       throw new BadRequestException({

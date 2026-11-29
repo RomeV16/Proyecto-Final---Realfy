@@ -40,7 +40,7 @@ describe('PersonsService.softDelete', () => {
     expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
     expect(data.deletedAt).toBeInstanceOf(Date);
     const leads = client.lead.updateMany.mock.calls[0][0];
-    expect(leads.where).toEqual({ personId: 'p-1' });
+    expect(leads.where).toEqual({ personId: 'p-1', status: { notIn: ['Convertido', 'Perdido'] } });
     expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1', isActive: false });
     expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
       where: { personId: 'p-1', isRevoked: false },
@@ -54,7 +54,8 @@ describe('PersonsService.softDelete', () => {
     const where = client.contract.findMany.mock.calls[0][0].where;
     expect(where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
     expect(where.OR[0]).toEqual({ persons: { some: { personId: 'p-1' } } });
-    expect(where.OR[1].lessors.some.personId).toBe('p-1');
+    expect(where.OR[1].periods.some.guarantorPersonIds).toEqual({ has: 'p-1' });
+    expect(where.OR[2].lessors.some.personId).toBe('p-1');
   });
 
   it('responde 409 y nombra el contrato si es parte de uno abierto', async () => {

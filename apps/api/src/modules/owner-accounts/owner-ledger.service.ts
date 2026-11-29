@@ -19,6 +19,7 @@ import Decimal from 'decimal.js';
 import { randomUUID } from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { searchWords } from '../../common/validation/search-words';
@@ -29,7 +30,8 @@ import { byLedgerOrder, postPayout, writeEntries } from './ledger-posting';
 
 type Db = any;
 
-const PERSON = { select: { id: true, firstName: true, lastName: true } } as const;
+/** `deletedAt` marca a un locador eliminado: su cuenta corriente sigue viéndose, ajustándose y pagándose. */
+const PERSON = { select: { id: true, firstName: true, lastName: true, deletedAt: true } } as const;
 const ISSUED = [OwnerStatementStatus.Emitido, OwnerStatementStatus.Enviado];
 /** Campos de la unidad con que se arma su nombre. */
 export const PROPERTY_LABEL = { id: true, title: true, street: true, number: true, floor: true, apartment: true } as const;
@@ -112,7 +114,7 @@ export class OwnerLedgerService {
     const currencies = await this.currenciesOf(personId);
     const custody = await this.custodyBalance(personId, filters.currency);
     return {
-      person: { id: person.id, name: personName(person) },
+      person: { id: person.id, name: personName(person), deletedAt: person.deletedAt },
       currency: filters.currency,
       currencies,
       opening: opening.toFixed(2),
@@ -152,7 +154,17 @@ export class OwnerLedgerService {
     const zeroCurrency = filters.currency ?? 'ARS';
     const known = new Set(sums.filter((s) => s.currency === zeroCurrency).map((s) => s.personId));
     const hasEntries = new Set(sums.map((s) => s.personId));
+    // Las filas en cero son para elegir a quién cargarle algo: no se suman las de un locador eliminado.
+    const deletedLessors = new Set(
+      (
+        await this.prisma.client.person.findMany({
+          where: { id: { in: lessors.map((x) => x.personId) }, ...onlyDeleted() },
+          select: { id: true },
+        })
+      ).map((p: { id: string }) => p.id),
+    );
     for (const personId of new Set([...lessors, ...owners].map((x) => x.personId))) {
+      if (deletedLessors.has(personId)) continue;
       // Sin moneda elegida, quien ya tiene movimientos en otra moneda no suma una fila de pesos vacía.
       if (known.has(personId) || (!filters.currency && hasEntries.has(personId))) continue;
       sums.push({ personId, currency: zeroCurrency, _sum: { amount: 0 }, _max: { date: null } });
@@ -160,7 +172,8 @@ export class OwnerLedgerService {
     if (sums.length === 0) return this.balancesPage([], filters, []);
     const personIds = [...new Set(sums.map((s) => s.personId))];
     const [persons, custodies, statements] = await Promise.all([
-      this.prisma.client.person.findMany({ where: { id: { in: personIds } }, ...PERSON }),
+      // Con saldo o movimientos, también el eliminado: su fila lleva nombre y marca.
+      this.prisma.client.person.findMany({ where: { id: { in: personIds }, ...includeDeleted() }, ...PERSON }),
       this.prisma.client.financialAccount.findMany({
         where: { kind: FinancialAccountKind.Custodia, ownerPersonId: { in: personIds } },
         select: { id: true, ownerPersonId: true, currency: true },
@@ -184,6 +197,7 @@ export class OwnerLedgerService {
         return {
           personId: s.personId,
           name: personName(byId.get(s.personId) as any),
+          deletedAt: (byId.get(s.personId) as any)?.deletedAt ?? null,
           currency: s.currency,
           balance: balance.toFixed(2),
           custody: custodyBalance.toFixed(2),
@@ -331,14 +345,15 @@ export class OwnerLedgerService {
       return {
         movement,
         entry: entry ? { ...entry, amount: new Decimal(String(entry.amount)).toFixed(2) } : null,
-        person: { id: person.id, name: personName(person) },
+        person: { id: person.id, name: personName(person), deletedAt: person.deletedAt },
         balance: new Decimal(String(balance._sum.amount ?? 0)).toFixed(2),
       };
     });
   }
 
   private async requirePerson(personId: string) {
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId }, ...PERSON });
+    // La cuenta corriente de un locador eliminado sigue existiendo: se ve, se ajusta y se paga.
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() }, ...PERSON });
     if (!person) throw notFound('PERSON_NOT_FOUND', 'Lessor not found');
     return person;
   }

@@ -25,6 +25,8 @@ import {
 import type { EmitInvoiceDto, InvoicingSettings, LessorInvoicingOverride } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -172,7 +174,7 @@ export class LessorInvoicingService {
   /** Alta (o reactivación) del emisor delegado de un locador con los datos de la persona. */
   async createIssuer(personId: string, body: unknown) {
     const data = parseOrThrow(LessorIssuerCreateSchema, body ?? {}, 'Invalid issuer data');
-    const person = await this.requirePerson(personId);
+    const person = await this.requirePerson(personId, { write: true });
     if (!person.cuit) throw badRequest('PERSON_CUIT_REQUIRED', 'The lessor needs a CUIT to invoice on their behalf');
     if (!person.fiscalCondition) {
       throw badRequest('PERSON_FISCAL_CONDITION_REQUIRED', 'The lessor needs a tax condition to invoice on their behalf');
@@ -201,7 +203,7 @@ export class LessorInvoicingService {
   /** Guarda lo que define el locador (cada campo vacío vuelve al valor de la inmobiliaria). */
   async saveSettings(personId: string, body: unknown) {
     const input = parseOrThrow(LessorInvoicingOverrideSchema, body ?? {}, 'Invalid invoicing settings');
-    await this.requirePerson(personId);
+    await this.requirePerson(personId, { write: true });
     const issuer = await this.findIssuer(personId);
     if (!issuer) throw conflict('LESSOR_ISSUER_REQUIRED', 'Create the delegated issuer of the lessor first');
     const agency = (await this.operationalDefaults.get(this.tenantId)).invoicing;
@@ -693,9 +695,14 @@ export class LessorInvoicingService {
     return [...new Set<string>(rows.map((r: { personId: string }) => r.personId))];
   }
 
-  private async requirePerson(personId: string) {
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId, tenantId: this.tenantId } });
+  /**
+   * La configuración de facturación de un locador eliminado se sigue viendo (y sus comprobantes se
+   * siguen emitiendo por lo que ya cobró); darle un emisor nuevo o cambiar su configuración, no.
+   */
+  private async requirePerson(personId: string, { write = false } = {}) {
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, tenantId: this.tenantId, ...includeDeleted() } });
     if (!person) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+    if (write) assertNotDeleted(person, 'person');
     return person;
   }
 

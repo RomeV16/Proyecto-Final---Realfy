@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -202,6 +203,7 @@ export class ProvidersService {
       where: {
         id,
         providerProfile: { isNot: null },
+        ...includeDeleted(),
       },
       include: { providerProfile: true },
     });
@@ -212,6 +214,8 @@ export class ProvidersService {
         message: `Provider ${id} not found`,
       });
     }
+    // Un proveedor eliminado se ve en su ficha pero no se edita (tampoco su pausa).
+    assertNotDeleted(existing, 'person');
 
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
     const { rubros, coverageZones, notes, isActive, ...personData } = validated;

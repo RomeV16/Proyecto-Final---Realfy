@@ -19,6 +19,8 @@ import {
 } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertPersonsActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
@@ -379,10 +381,12 @@ export class SalesDepositsService {
     return deposit;
   }
 
+  /** Quien paga o guarda una seña nueva existe (404) y no está eliminado (409 claro). */
   private async assertPeople(tx: Db, ids: Array<string | null | undefined>) {
     const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     if (!unique.length) return;
-    const found = await tx.person.count({ where: { id: { in: unique } } });
+    const found = await tx.person.count({ where: { id: { in: unique }, ...includeDeleted() } });
     if (found !== unique.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+    await assertPersonsActive(tx, unique);
   }
 }

@@ -36,6 +36,27 @@ export async function assertPersonsActive(
   }
 }
 
+const DELETED_ERRORS = {
+  person: { error: 'PERSON_INACTIVE', message: 'La persona está eliminada y no se puede usar.', key: 'personId' },
+  property: { error: 'PROPERTY_INACTIVE', message: 'La propiedad está eliminada y no se puede usar.', key: 'propertyId' },
+  lead: { error: 'LEAD_INACTIVE', message: 'El interesado está eliminado y no se puede modificar.', key: 'leadId' },
+} as const;
+
+/**
+ * Para una fila ya leída con `includeDeleted()`: si está eliminada, 409 con el código de
+ * su tipo. Va en las escrituras sobre la propia persona, propiedad o interesado (editar,
+ * sumarle una cuenta, una visita, una foto) y en los vínculos nuevos; las lecturas y las
+ * operaciones sobre registros que ya existen no la llaman.
+ */
+export function assertNotDeleted(
+  row: { id: string; deletedAt?: Date | null } | null | undefined,
+  kind: keyof typeof DELETED_ERRORS,
+): void {
+  if (!row?.deletedAt) return;
+  const e = DELETED_ERRORS[kind];
+  throw new ConflictException({ error: e.error, message: e.message, [e.key]: row.id });
+}
+
 /** Igual que {@link assertPersonsActive}, para una propiedad eliminada. */
 export async function assertPropertyActive(
   client: PropertyClient,

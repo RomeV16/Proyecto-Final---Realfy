@@ -54,7 +54,7 @@ describe('personImporter.upsert (reglas de idempotencia)', () => {
     return {
       person: {
         findFirst: jest.fn().mockImplementation(async (args: any) => {
-          if (args.where?.deletedAt) return deleted;
+          if (args.where?.deletedAt?.not === null) return deleted;
           if (args.select) return { tenantId: 't1' };
           return existing;
         }),
@@ -192,7 +192,7 @@ describe('propertyImporter.upsert', () => {
     return {
       property: {
         findFirst: jest.fn().mockImplementation(async (args: any) =>
-          args.where?.deletedAt ? deleted : args.include ? existing : { id: 'parent' },
+          args.where?.deletedAt?.not === null ? deleted : args.include ? existing : { id: 'parent' },
         ),
         create: jest.fn().mockImplementation(async ({ data }: any) => ({ id: 'new', ...data })),
         update: jest.fn().mockResolvedValue({}),

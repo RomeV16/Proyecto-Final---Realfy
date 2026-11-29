@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -780,6 +780,7 @@ export class TicketsService {
         id: validated.providerId,
         tenantId: ticket.tenantId,
         providerProfile: { isNot: null },
+        ...includeDeleted(),
       },
       include: { providerProfile: true },
     });
@@ -789,6 +790,8 @@ export class TicketsService {
         message: `Provider ${validated.providerId} not found`,
       });
     }
+    // Asignar un proveedor es un vínculo nuevo: uno eliminado da 409 claro.
+    assertNotDeleted(provider, 'person');
 
     // Validate state transition to ProveedorAsignado
     const currentStatus = ticket.status as TicketStatus;

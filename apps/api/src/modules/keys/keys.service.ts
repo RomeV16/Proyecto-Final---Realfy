@@ -11,6 +11,8 @@ import {
 } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
+import { assertNotDeleted } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
@@ -55,7 +57,7 @@ export class KeysService {
 
   /** Juegos de una propiedad con quién los tiene y las últimas salidas. */
   async listByProperty(propertyId: string) {
-    await this.assertProperty(this.prisma.client, propertyId);
+    await this.assertProperty(this.prisma.client, propertyId, { write: false });
     const today = todayInAR();
     const sets: any[] = await this.prisma.client.keySet.findMany({
       where: { propertyId },
@@ -103,7 +105,7 @@ export class KeysService {
     const tenantId = this.tenantContext.getTenantId()!;
     const today = todayInAR();
     const id = await this.prisma.client.$transaction(async (tx: Db) => {
-      await this.assertProperty(tx, propertyId);
+      await this.assertProperty(tx, propertyId, { write: true });
       await this.assertHolder(tx, input);
       const set = await tx.keySet.create({
         data: {
@@ -265,14 +267,19 @@ export class KeysService {
     if (rows.length === 0) throw notFound('KEY_SET_NOT_FOUND', 'Key set not found');
   }
 
-  private async assertProperty(db: Db, propertyId: string) {
-    const property = await db.property.findFirst({ where: { id: propertyId }, select: { id: true } });
+  /** Las llaves de una propiedad eliminada se siguen listando; un juego nuevo para ella, no. */
+  private async assertProperty(db: Db, propertyId: string, { write }: { write: boolean }) {
+    const property = await db.property.findFirst({ where: { id: propertyId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
     if (!property) throw notFound('PROPERTY_NOT_FOUND', 'Property not found');
+    if (write) assertNotDeleted(property, 'property');
   }
 
   private async assertHolder(tx: Db, v: { holderPersonId?: string | null; holderUserId?: string | null }) {
-    if (v.holderPersonId && !(await tx.person.findFirst({ where: { id: v.holderPersonId }, select: { id: true } }))) {
-      throw notFound('PERSON_NOT_FOUND', 'Person not found');
+    // Entregarle llaves a alguien es un vínculo nuevo: 404 si no existe, 409 si está eliminado.
+    if (v.holderPersonId) {
+      const holder = await tx.person.findFirst({ where: { id: v.holderPersonId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
+      if (!holder) throw notFound('PERSON_NOT_FOUND', 'Person not found');
+      assertNotDeleted(holder, 'person');
     }
     if (v.holderUserId && !(await tx.user.findFirst({ where: { id: v.holderUserId }, select: { id: true } }))) {
       throw notFound('USER_NOT_FOUND', 'User not found');

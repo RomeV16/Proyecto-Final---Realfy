@@ -5,7 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
@@ -26,11 +26,16 @@ import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete'
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { SALES_ROLES } from '../../common/auth/role-groups';
 
-/** Standard includes for lead queries — person, pipeline, currentStage, assignedToUser. */
+/**
+ * Standard includes for lead queries — person, pipeline, currentStage, property, assignedToUser.
+ * La propiedad es una relación a-uno: llega aunque esté eliminada, con `deletedAt` para marcarla
+ * (el interés es de la persona y sigue vivo).
+ */
 const LEAD_INCLUDES = {
   person: true,
   pipeline: true,
   currentStage: true,
+  property: { select: { id: true, title: true, deletedAt: true } },
   assignedToUser: {
     select: { id: true, firstName: true, lastName: true, email: true, role: true },
   },
@@ -218,7 +223,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(UpdateLeadSchema, data, 'Invalid lead data');
 
     const existing = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!existing) {
@@ -227,6 +232,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(existing, 'lead');
 
     if (validated.propertyId && validated.propertyId !== existing.propertyId) {
       await assertPropertyActive(this.prisma.client, validated.propertyId);
@@ -253,7 +259,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(MoveLeadStageSchema, data, 'Invalid stage data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: { pipeline: { include: { stages: true } } },
     });
 
@@ -263,6 +269,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     // Validate that the new stage belongs to the same pipeline
     const stageInPipeline = lead.pipeline.stages.some(
@@ -299,7 +306,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(AssignLeadSchema, data, 'Invalid assignment data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -308,6 +315,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     await this.assertAssignable(validated.assignedToUserId, lead.tenantId);
 
@@ -333,7 +341,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(ConvertLeadSchema, data, 'Invalid conversion data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -342,6 +350,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     if (lead.status === LeadStatus.Convertido) {
       throw new ConflictException({
@@ -389,7 +398,7 @@ export class LeadsService {
     const validated: any = parseOrThrow(LoseLeadSchema, data, 'Invalid lost data');
 
     const lead = await this.prisma.client.lead.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
     });
 
     if (!lead) {
@@ -398,6 +407,7 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+    assertNotDeleted(lead, 'lead');
 
     if (lead.status === LeadStatus.Perdido) {
       throw new ConflictException({

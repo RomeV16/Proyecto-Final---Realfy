@@ -20,7 +20,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { AuditService } from '../../common/audit/audit.service';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 
 /** Cuántos interesados hay por etapa, para que la pantalla avise antes de borrar. */
 const STAGES_WITH_LEAD_COUNT = {
@@ -29,6 +29,26 @@ const STAGES_WITH_LEAD_COUNT = {
 } as const;
 
 const interesados = (count: number) => (count === 1 ? '1 interesado' : `${count} interesados`);
+
+/**
+ * Suma a cada etapa `deletedLeadCount`, los interesados eliminados que siguen en ella. `_count.leads`
+ * cuenta solo los vivos (la extensión lo filtra), pero una etapa con eliminados no se puede borrar
+ * sin elegir a dónde moverlos: la pantalla necesita los dos números para explicarlo.
+ */
+async function withDeletedLeadCounts(client: any, pipelines: any[]) {
+  const stageIds = pipelines.flatMap((p) => (p.stages ?? []).map((s: { id: string }) => s.id));
+  if (stageIds.length === 0) return pipelines;
+  const rows: Array<{ currentStageId: string; _count: { _all: number } }> = await client.lead.groupBy({
+    by: ['currentStageId'],
+    where: { currentStageId: { in: stageIds }, ...onlyDeleted() },
+    _count: { _all: true },
+  });
+  const deleted = new Map(rows.map((r) => [r.currentStageId, r._count._all]));
+  return pipelines.map((p) => ({
+    ...p,
+    stages: (p.stages ?? []).map((s: { id: string }) => ({ ...s, deletedLeadCount: deleted.get(s.id) ?? 0 })),
+  }));
+}
 
 /** Bloquea el embudo hasta el fin de la transacción: dos cambios de etapas del mismo embudo no se pisan. */
 async function lockPipeline(tx: any, pipelineId: string) {
@@ -116,7 +136,7 @@ export class PipelinesService {
       orderBy: { createdAt: 'asc' },
     });
 
-    return pipelines;
+    return withDeletedLeadCounts(this.prisma.client, pipelines);
   }
 
   // ─── Get Single Pipeline ──────────────────────────────
@@ -134,7 +154,8 @@ export class PipelinesService {
       });
     }
 
-    return pipeline;
+    const [counted] = await withDeletedLeadCounts(this.prisma.client, [pipeline]);
+    return counted;
   }
 
   // ─── Create Pipeline ─────────────────────────────────
