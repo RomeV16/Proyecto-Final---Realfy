@@ -141,7 +141,7 @@ describe('Vencimiento del contrato', () => {
     setup();
     await user.click(await screen.findByRole('button', { name: 'Abrir' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText('Checklist')).toBeInTheDocument();
+    expect(dialog.getByText('Lista de pasos')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'Cerrar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

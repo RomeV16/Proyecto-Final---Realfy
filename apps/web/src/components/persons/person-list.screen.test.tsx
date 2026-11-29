@@ -143,7 +143,7 @@ describe('PersonList', () => {
     await user.type(screen.getByLabelText('Buscar'), 'Inv');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('search=Inv')));
     await user.click(screen.getByRole('button', { name: 'Garante' }));
-    await user.click(screen.getByRole('button', { name: 'Propietario' }));
+    await user.click(screen.getByRole('button', { name: 'Titular' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('role=Propietario%2CGarante')),
     );

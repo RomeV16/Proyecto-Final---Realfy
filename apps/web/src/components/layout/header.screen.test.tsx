@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { NextIntlClientProvider } from 'next-intl';
+import en from '@/i18n/messages/en.json';
 import { renderEs } from '../index-data/test-utils';
 
 const { auth, nav } = vi.hoisted(() => ({
@@ -113,6 +115,27 @@ describe('Header', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
       unmount();
     }
+  });
+
+  it('CP-1555: en inglés las migas y el título usan los rótulos del menú', () => {
+    nav.path = '/en/configuracion/valores-por-defecto';
+    const { unmount } = render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <Header onMenuToggle={() => {}} />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getAllByText('Settings').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Defaults').length).toBeGreaterThan(0);
+    expect(document.title).toBe('Defaults · Realfy');
+    unmount();
+
+    nav.path = '/en/estados-de-cuenta';
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <Header onMenuToggle={() => {}} />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getAllByText('Lessor statements').length).toBeGreaterThan(0);
   });
 
   it('pone el nombre de la pantalla en el título de la pestaña', () => {

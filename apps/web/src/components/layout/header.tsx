@@ -1,12 +1,12 @@
 'use client';
 
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Link, usePathname, useRouter } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { useState, useRef, useEffect } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { useDocumentTitle } from '@/lib/use-document-title';
-import { SEGMENT_LABELS } from './segment-labels';
+import { SEGMENT_KEYS } from './segment-labels';
 
 interface HeaderProps {
   onMenuToggle: () => void;
@@ -29,7 +29,6 @@ function parseSegments(pathname: string): string[] {
 
 export function Header({ onMenuToggle }: HeaderProps) {
   const t = useTranslations();
-  const locale = useLocale();
   const { user, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
@@ -73,13 +72,15 @@ export function Header({ onMenuToggle }: HeaderProps) {
     ? `${user.firstName?.[0] ?? ''}${user.lastName?.[0] ?? ''}`.toUpperCase()
     : '';
 
-  // es-AR falls back to 'es' label map
-  const labelMap = SEGMENT_LABELS[locale] ?? SEGMENT_LABELS['es'];
+  const segmentLabel = (seg: string): string | undefined => {
+    const key = SEGMENT_KEYS[seg];
+    return key ? t(`nav.${key}`) : undefined;
+  };
 
   // Breadcrumb logic — drop record-id segments so detail pages never show a
   // raw id (e.g. /contracts/<uuid> shows just "Contratos"). Un segmento sin
   // etiqueta que trae dígitos es un identificador (uuid, cuid o número).
-  const isIdSegment = (s: string) => !(s in labelMap) && /\d/.test(s);
+  const isIdSegment = (s: string) => !(s in SEGMENT_KEYS) && /\d/.test(s);
   const allSegments = parseSegments(pathname);
 
   // Cada miga enlaza a su ruta real, con los identificadores intermedios.
@@ -87,7 +88,7 @@ export function Header({ onMenuToggle }: HeaderProps) {
     .map((seg, i) => ({
       seg,
       href: `/${allSegments.slice(0, i + 1).join('/')}`,
-      label: labelMap[seg] ?? toTitleCase(seg),
+      label: segmentLabel(seg) ?? toTitleCase(seg),
     }))
     .filter((crumb) => !isIdSegment(crumb.seg));
 

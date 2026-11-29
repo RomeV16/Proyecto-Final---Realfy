@@ -20,12 +20,12 @@ Separa lo que el sistema hace hoy, verificado contra el código, de lo que está
 | Persona (inquilino, locador, garante, proveedor, interesado) | Nombre y apellido, correo, dos teléfonos, CUIT o CUIL, condición fiscal, tipo de persona, documento, domicilio, estado civil, nacionalidad, forma de cobro, cuentas bancarias (banco, CBU, alias y titular), referencia del sistema anterior, notas, roles asignados y archivos adjuntos (por ejemplo documentación de una persona) | Modelo `Person`, `PersonBankAccount`, `PersonRoleAssignment`, `PersonDocument` |
 | Usuario interno | Correo, nombre y apellido, rol, fecha del último ingreso y contraseña, que se guarda solo como valor derivado (hash) | Modelo `User` |
 | Credencial del portal del inquilino | Contraseña como hash, sesiones y tokens de renovación | `InquilinoCredential`, `PortalRefreshToken` |
-| Interesado (lead) | La persona asociada, la propiedad de interés, presupuesto, origen, notas e interacciones. Una consulta enviada desde el portal público de la inmobiliaria crea el interesado sin intervención | `Lead`, `LeadInteraction`, `LeadVisit` |
+| Interesado | La persona asociada, la propiedad de interés, presupuesto, origen, notas e interacciones. Una consulta enviada desde el portal público de la inmobiliaria crea el interesado sin intervención | `Lead`, `LeadInteraction`, `LeadVisit` |
 | Contrato y garantía | Partes del contrato, montos, fechas y la garantía (tipo, emisor, número de póliza, monto) | `Contract`, `ContractPerson`, `ContractGuarantee` |
 | Cobros | Liquidaciones, pagos y comprobantes fiscales, con el documento fiscal del receptor | `Liquidacion`, `Payment`, `Comprobante` |
 | Auditoría | Usuario, acción, entidad, cambios, dirección de red y agente de navegador de cada operación sensible | `AuditLog` |
 | Mensajería | Mensajes salientes (canal, dirección de destino, plantilla, variables del texto, estado de entrega y documento relacionado; el enlace de un solo uso de una invitación se oculta y se borra al terminar), consentimiento por canal (alta o baja, origen, fecha, dirección y quién lo registró) y mensajes de WhatsApp recibidos (número, texto y fecha) | `MessageOutbox`, `ContactConsent`, `InboundMessage` |
-| Bandeja de consultas | Consultas de clientes y de interesados que escriben por WhatsApp, mail, el formulario del micrositio o teléfono: canal, dirección (teléfono o mail), nombre que dio, asunto, el texto de cada mensaje y de cada respuesta, quién la atendió, el estado y los plazos, y a qué persona, propiedad o contrato se vinculó. Lo ven Admin, Gerente, Ventas, Marketing y Soporte; el texto de los adjuntos no se guarda | `Conversation`, `ConversationMessage` |
+| Bandeja de consultas | Consultas de clientes y de interesados que escriben por WhatsApp, correo, el formulario del micrositio o teléfono: canal, dirección (teléfono o correo), nombre que dio, asunto, el texto de cada mensaje y de cada respuesta, quién la atendió, el estado y los plazos, y a qué persona, propiedad o contrato se vinculó. Lo ven Admin, Gerente, Ventas, Marketing y Soporte; el texto de los adjuntos no se guarda | `Conversation`, `ConversationMessage` |
 
 ### Lo que expone el sitio público
 
@@ -40,18 +40,18 @@ persona puede leer. Su alcance está acotado por diseño y por pruebas:
 | Ciudad y provincia | Sí |
 | Calle y altura | No, salvo que la inmobiliaria desactive *Ocultar la dirección exacta* (por defecto está activada). Piso y departamento nunca |
 | Coordenadas | No, salvo que la inmobiliaria active *Mostrar un mapa*; en ese caso se devuelven redondeadas a unos 100 metros, nunca el punto exacto |
-| Propietarios, titulares, inquilinos, garantes, contratos, notas internas, importes de contratos | Nunca. La consulta no los selecciona |
+| Titulares, inquilinos, garantes, contratos, notas internas, importes de contratos | Nunca. La consulta no los selecciona |
 | Datos de la inmobiliaria | Nombre, provincia, logo y colores de marca. No el CUIT ni los datos de facturación |
 
-La descripción de una propiedad es texto libre y la carga el personal: la regla
+La descripción de una propiedad es texto libre y la carga el equipo: la regla
 de uso es no escribir allí datos de contacto ni de terceros. El aviso para copiar
-a otros portales quita mails, teléfonos y links de ese texto, pero el micrositio
+a otros portales quita correos, teléfonos y links de ese texto, pero el micrositio
 muestra la descripción tal como está cargada.
 
 **Consulta del formulario.** La persona que escribe en el formulario entrega su
 nombre, apellido, correo o teléfono y un mensaje. Esos datos crean (o reutilizan,
 si el correo o el teléfono ya existían) una persona con rol *interesado* y un
-lead de la propia inmobiliaria; no salen a ningún tercero. El formulario está
+interesado de la propia inmobiliaria; no salen a ningún tercero. El formulario está
 protegido con un campo señuelo contra programas automáticos y un límite de 10
 consultas por minuto por conexión, y la API valida todo lo que recibe con
 esquemas estrictos. El texto se muestra siempre escapado en el panel, nunca como
@@ -85,10 +85,10 @@ La base legal depende del dato:
 
 La mensajería saliente (ADR-0013) aplica estas reglas antes de mandar cada mensaje:
 
-- La baja se respeta siempre, por cualquier canal. Una persona pide la baja de WhatsApp respondiendo BAJA o STOP; marcar un mail como spam es una baja del mail. La inmobiliaria también la registra a mano desde la ficha de la persona.
+- La baja se respeta siempre, por cualquier canal. Una persona pide la baja de WhatsApp respondiendo BAJA o STOP; marcar un correo como spam es una baja del correo. La inmobiliaria también la registra a mano desde la ficha de la persona.
 - La respuesta a quien escribió primero no necesita el alta. La autorrespuesta y las respuestas de la bandeja de consultas salen a quien inició la conversación (en WhatsApp, solo con texto libre dentro de las 24 horas de su mensaje); la baja se respeta igual: con una baja registrada no sale ninguna.
 - WhatsApp necesita un alta explícita. Antes del primer mensaje alguien de la inmobiliaria registra el alta en la ficha, con una nota de dónde quedó (por ejemplo, una cláusula firmada en el contrato o un pedido por escrito). Sin alta, el mensaje queda bloqueado y no sale.
-- El mail con documentos del contrato (recibos, liquidaciones, estados de cuenta) se basa en la ejecución del contrato: sale a la dirección que la persona dio mientras no haya pedido la baja.
+- El correo con documentos del contrato (recibos, liquidaciones, estados de cuenta) se basa en la ejecución del contrato: sale a la dirección que la persona dio mientras no haya pedido la baja.
 - Historial. Cada alta o baja es un registro nuevo con la fecha, el origen, la dirección a la que aplica y quién lo cargó; vale el último. Sirve como prueba de cuándo se dio el consentimiento y cuándo se retiró. Una baja de un número que no es de ninguna persona cargada también se guarda y se respeta.
 - Ningún mensaje sale sin aprobación del responsable. El ambiente decide si se envía (`MESSAGING_MODE`): `off` por defecto, `allowlist` para probar con direcciones del equipo, `live` solo cuando el dueño de la inmobiliaria lo aprueba. El ambiente `piloto` queda en `off` o `allowlist` hasta esa aprobación.
 - Horario. Los mensajes a la cartera salen de 9 a 20 h de Buenos Aires (configurable en los valores por defecto).
@@ -107,10 +107,10 @@ Es un límite declarado, que la política de lectura por rol permite reducir sin
 
 | Recurso | Datos | Efecto de restringirlo a un rol |
 |---|---|---|
-| `persons.bankAccounts` | CBU, alias y banco de personas y propietarios | El rol recibe 403 `READ_FORBIDDEN` al pedir las cuentas y ve `null` en fichas y contratos |
+| `persons.bankAccounts` | CBU, alias y banco de personas y titulares | El rol recibe 403 `READ_FORBIDDEN` al pedir las cuentas y ve `null` en fichas y contratos |
 | `persons.document` | DNI y CUIT de las personas | El rol ve la persona con esos campos ocultos (`null`); no se rechaza la lectura |
 | `contracts.commission` | Comisión de la inmobiliaria en cada contrato | 403 al pedirla; `null` dentro del contrato |
-| `renditions` | Lo que se paga a cada propietario | 403 `READ_FORBIDDEN` |
+| `renditions` | Lo que se paga a cada locador | 403 `READ_FORBIDDEN` |
 | `reports.financial` | Estados de cuenta, flujo de caja, rentabilidad | 403 `READ_FORBIDDEN` |
 | `invoices` | Comprobantes emitidos | 403 `READ_FORBIDDEN` |
 | `audit` | Registro de quién cambió qué | 403 `READ_FORBIDDEN` |
@@ -138,7 +138,7 @@ Para restringirlos, el Admin entra a Configuración → Permisos, destilda los r
 | Acceso (artículo 14) | Saber qué datos hay sobre uno | La inmobiliaria consulta la ficha de la persona, sus contratos y el historial, y entrega la información; el plazo legal es de diez días corridos |
 | Rectificación (artículo 16) | Corregir datos inexactos | La inmobiliaria edita la ficha; el cambio queda en el registro de auditoría; el plazo legal es de cinco días hábiles |
 | Supresión (artículo 16) | Eliminar datos que no corresponde conservar | Baja lógica de la persona; la supresión física procede cuando no hay contratos ni comprobantes que la referencien o cuando la ley deja de exigir su conservación |
-| Oposición y baja de comunicaciones | No recibir mensajes | Respondiendo BAJA o STOP a un WhatsApp, marcando un mail como spam o pidiéndoselo a la inmobiliaria, que registra la baja en la ficha de la persona. Desde ese momento no sale ningún mensaje por ese canal |
+| Oposición y baja de comunicaciones | No recibir mensajes | Respondiendo BAJA o STOP a un WhatsApp, marcando un correo como spam o pidiéndoselo a la inmobiliaria, que registra la baja en la ficha de la persona. Desde ese momento no sale ningún mensaje por ese canal |
 
 Los pedidos llegan a la inmobiliaria, que es la responsable de la base, y el equipo la asiste técnicamente. Los plazos y la forma de atenderlos se confirman con el abogado (pendiente).
 
@@ -171,7 +171,7 @@ La tesis y este repositorio son públicos. Reglas:
 |---|---|---|
 | Modelo de lenguaje (módulo `ai`) | Para el panel de prioridades: un identificador opaco por ítem (`C1`, `R2`…), el tipo de ítem, su estado, importes y moneda, días de atraso o para vencer y horas fuera de plazo, si tiene responsable y la prioridad declarada. Para el resumen de cierre de contrato: métricas agregadas del contrato (tipo, fechas, cantidades de liquidaciones y pagos, puntualidad, montos y punitorios). No se envían nombres, documentos, correos, teléfonos, domicilios, identificadores internos ni títulos de propiedades: los tipos de datos del contexto que se arma para el modelo no tienen campos para ellos, y la identificación real no sale del servidor | Funciona hoy. El proveedor y el modelo se configuran por variable de entorno; con la credencial vacía el cliente queda deshabilitado y las funciones resuelven por reglas y plantillas. En el ambiente `piloto` se decide con la inmobiliaria si se habilita |
 | ARCA | Para emitir un comprobante: datos del emisor, tipo de comprobante, importes y el documento fiscal del receptor (CUIT, o cero para consumidor final), con el certificado del emisor | Funciona en homologación y, por cuenta del locador, con su delegación (ítem 38, ADR-0017): el comprobante lleva el CUIT, la razón social y la condición del locador. No se guarda ningún certificado ni clave del locador: se factura con el certificado de la inmobiliaria, cifrado como hasta ahora. Qué se factura y con qué IVA requiere validación del contador |
-| Resend (correo) | Dirección del destinatario y el contenido del mensaje con sus adjuntos (recibos, estados de cuenta, liquidaciones, avisos al personal, invitaciones). Sin credencial no se envía ningún correo | Funciona a través de la bandeja de salida y respeta el modo del ambiente y la baja. Necesario en `piloto` para invitaciones y estados de cuenta; el dominio de envío está verificado en Resend desde el 3 de noviembre de 2026 (ver `despliegue.md`) |
+| Resend (correo) | Dirección del destinatario y el contenido del mensaje con sus adjuntos (recibos, estados de cuenta, liquidaciones, avisos al equipo, invitaciones). Sin credencial no se envía ningún correo | Funciona a través de la bandeja de salida y respeta el modo del ambiente y la baja. Necesario en `piloto` para invitaciones y estados de cuenta; el dominio de envío está verificado en Resend desde el 3 de noviembre de 2026 (ver `despliegue.md`) |
 | WhatsApp (API oficial de la plataforma de mensajería) | Número de teléfono, parámetros de plantillas de utilidad (nombre de pila, número e importe del recibo, período y saldo del estado de cuenta, título y estado de un reclamo, nombre de la inmobiliaria) y el PDF adjunto. Recibe los estados de entrega y las respuestas de la persona | Implementado en el ítem 43, sin credenciales cargadas: solo con alta explícita y respetando la baja. La cuenta de empresa, el número nuevo y las plantillas están pendientes de alta en Meta |
 | BCRA e INDEC | Solo se descargan series públicas de índices; no se envía ningún dato personal | Funciona hoy |
 | Almacenamiento de objetos (compatible con S3) | Fotos de propiedades y adjuntos de personas y contratos | Funciona hoy, con el ambiente de almacenamiento propio de cada ambiente |

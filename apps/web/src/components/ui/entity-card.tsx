@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/cn';
@@ -64,6 +65,7 @@ export function EntityCard({
   className,
   children,
 }: EntityCardProps) {
+  const tCommon = useTranslations('common');
   return (
     <article
       className={cn(
@@ -89,7 +91,7 @@ export function EntityCard({
         <Link
           href={href}
           className="absolute inset-0 z-[1] rounded-[inherit]"
-          aria-label={label || 'Ver detalle'}
+          aria-label={label || tCommon('viewDetail')}
         />
       )}
     </article>
@@ -423,6 +425,7 @@ export function EntityRow({
   alert,
   className,
 }: EntityRowProps) {
+  const tCommon = useTranslations('common');
   return (
     <article
       className={cn(
@@ -468,7 +471,7 @@ export function EntityRow({
         <Link
           href={href}
           className="absolute inset-0 z-[1] rounded-[inherit]"
-          aria-label={label || 'Ver detalle'}
+          aria-label={label || tCommon('viewDetail')}
         />
       )}
     </article>

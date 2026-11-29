@@ -117,7 +117,7 @@ describe('Boletas del mes', () => {
     expect(apiClient).toHaveBeenCalledWith(expect.stringMatching(/^\/service-bills\/sheet\?period=\d{4}-\d{2}$/));
 
     expect(screen.getByText('Inmobiliaria (50 % al inquilino)')).toBeInTheDocument();
-    expect(screen.getByText(/Propietario \(2.500,00 fijo, anual\)|Propietario \(\$\s?2\.500,00 fijo, anual\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Locador \(2.500,00 fijo, anual\)|Locador \(\$\s?2\.500,00 fijo, anual\)/)).toBeInTheDocument();
     expect(screen.getByText('Inquilino (paga directo)')).toBeInTheDocument();
     expect(screen.getByText('Inmobiliaria (por consumo)')).toBeInTheDocument();
     expect(screen.getByText('Sin regla en el contrato')).toBeInTheDocument();

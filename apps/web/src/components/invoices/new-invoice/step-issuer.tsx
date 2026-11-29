@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { ArcaIssuerDTO, ArcaPdvDTO, ParamCacheItem } from '@/lib/schemas/invoices';
@@ -18,18 +18,19 @@ const TIPOS_BY_FC: Record<string, number[]> = {
 
 /* ── Fallback static tipo list ── */
 
+/** Código ARCA → clave del nombre del comprobante, relativa a `invoices`. */
 const TIPOS_STATIC: Record<number, string> = {
-  1: 'Factura A', 2: 'Nota de Débito A', 3: 'Nota de Crédito A',
-  4: 'Recibo A', 6: 'Factura B', 7: 'Nota de Débito B',
-  8: 'Nota de Crédito B', 9: 'Recibo B', 11: 'Factura C',
-  12: 'Nota de Débito C', 13: 'Nota de Crédito C', 15: 'Recibo C',
-  51: 'Factura M',
+  1: 'typesLong.FacturaA', 2: 'typesLong.NotaDebitoA', 3: 'typesLong.NotaCreditoA',
+  4: 'newInvoice.step1.tipos.ReciboA', 6: 'typesLong.FacturaB', 7: 'typesLong.NotaDebitoB',
+  8: 'typesLong.NotaCreditoB', 9: 'newInvoice.step1.tipos.ReciboB', 11: 'typesLong.FacturaC',
+  12: 'typesLong.NotaDebitoC', 13: 'typesLong.NotaCreditoC', 15: 'newInvoice.step1.tipos.ReciboC',
 };
 
+/** Código de concepto de ARCA → clave del rótulo, relativa a `step1.conceptos`. */
 const CONCEPTOS = [
-  { id: 1, desc: 'Productos' },
-  { id: 2, desc: 'Servicios' },
-  { id: 3, desc: 'Productos y Servicios' },
+  { id: 1, key: 'products' },
+  { id: 2, key: 'services' },
+  { id: 3, key: 'productsAndServices' },
 ];
 
 export interface StepIssuerData {
@@ -50,6 +51,10 @@ interface Props {
 export function StepIssuer({ value, onChange, onNext }: Props) {
   const t = useTranslations('invoices.newInvoice.step1');
   const tFc = useTranslations('persons.fiscalConditions');
+  const tInv = useTranslations('invoices');
+  // En español se muestra la descripción oficial que manda ARCA; en inglés, la traducción por código.
+  const preferArca = useLocale() === 'es';
+  const tDelegation = useTranslations('invoices.fiscal.issuers.delegation');
 
   const [issuers, setIssuers] = useState<ArcaIssuerDTO[]>([]);
   const [pdvList, setPdvList] = useState<ArcaPdvDTO[]>([]);
@@ -98,8 +103,10 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
     : [];
 
   const tipoOptions: ParamCacheItem[] = tiposCbte.length > 0
-    ? tiposCbte.filter((t) => allowedTipos.includes(t.id))
-    : allowedTipos.map((id) => ({ id, desc: TIPOS_STATIC[id] ?? `Tipo ${id}` }));
+    ? tiposCbte
+        .filter((tipo) => allowedTipos.includes(tipo.id))
+        .map((tipo) => ({ ...tipo, desc: !preferArca && TIPOS_STATIC[tipo.id] ? tInv(TIPOS_STATIC[tipo.id]) : tipo.desc }))
+    : allowedTipos.map((id) => ({ id, desc: TIPOS_STATIC[id] ? tInv(TIPOS_STATIC[id]) : t('tipoFallback', { id }) }));
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -150,14 +157,14 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
               <option value="">{t('issuerPlaceholder')}</option>
               {issuers.map((iss) => (
                 <option key={iss.id} value={iss.id}>
-                  {iss.businessName}{iss.isSelf ? ' (Mi inmobiliaria)' : ''} — {iss.cuit}
+                  {iss.businessName}{iss.isSelf ? ` (${t('self')})` : ''} — {iss.cuit}
                 </option>
               ))}
             </select>
           )}
           {selectedIssuer && (
             <p className="text-xs text-slate-400 mt-1">
-              {tFc(selectedIssuer.fiscalCondition)} · Delegación: {selectedIssuer.delegationStatus}
+              {tFc(selectedIssuer.fiscalCondition)} · {t('delegation', { status: tDelegation(selectedIssuer.delegationStatus) })}
             </p>
           )}
         </div>
@@ -216,7 +223,7 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
           >
             {CONCEPTOS.map((c) => (
-              <option key={c.id} value={c.id}>{c.desc}</option>
+              <option key={c.id} value={c.id}>{t(`conceptos.${c.key}`)}</option>
             ))}
           </select>
         </div>

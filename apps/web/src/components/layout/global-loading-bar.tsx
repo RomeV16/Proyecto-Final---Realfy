@@ -1,5 +1,6 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { internalNavTarget, navProgress, usePendingPath } from './nav-progress';
@@ -18,6 +19,7 @@ type Phase = 'idle' | 'armed' | 'running' | 'finishing';
  * en un enlace interno y termina cuando cambia la ruta. Se monta una vez en el layout del panel.
  */
 export function GlobalLoadingBar() {
+  const t = useTranslations('common');
   const pathname = usePathname();
   const pending = usePendingPath() !== null;
   const [phase, setPhase] = useState<Phase>('idle');
@@ -68,7 +70,7 @@ export function GlobalLoadingBar() {
   return (
     <div
       role="progressbar"
-      aria-label="Cargando página"
+      aria-label={t('loadingPage')}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={width}

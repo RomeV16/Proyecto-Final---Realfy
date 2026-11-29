@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { ParamCacheItem } from '@/lib/schemas/invoices';
 import { formatMoneyFixed } from '@/lib/format';
@@ -31,8 +31,8 @@ export interface StepItemsData {
 /* ── AFIP alícuotas IVA (static fallback) ── */
 
 const ALICUOTAS_STATIC: ParamCacheItem[] = [
-  { id: 1, desc: 'No Gravado (0%)' },
-  { id: 2, desc: 'Exento (0%)' },
+  { id: 1, desc: '' }, // rótulo traducido: `step3.alicuotaNoGravado`
+  { id: 2, desc: '' }, // rótulo traducido: `step3.alicuotaExento`
   { id: 3, desc: '0%' },
   { id: 4, desc: '10.5%' },
   { id: 5, desc: '21%' },
@@ -63,9 +63,17 @@ const EMPTY_ITEM: LineItem = { descripcion: '', cantidad: 1, precioUnitario: 0, 
 
 export function StepItems({ value, onChange, onNext, onBack, alicuotaOptions }: Props) {
   const t = useTranslations('invoices.newInvoice.step3');
+  const preferArca = useLocale() === 'es';
   const [showManual, setShowManual] = useState(false);
 
-  const alicuotas = alicuotaOptions.length > 0 ? alicuotaOptions : ALICUOTAS_STATIC;
+  const alicuotas =
+    alicuotaOptions.length > 0
+      ? alicuotaOptions.map((a) =>
+          preferArca ? a : a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
+        )
+      : ALICUOTAS_STATIC.map((a) =>
+          a.id === 1 ? { ...a, desc: t('alicuotaNoGravado') } : a.id === 2 ? { ...a, desc: t('alicuotaExento') } : a,
+        );
 
   // Compute totals from items
   const computed = useMemo(() => {

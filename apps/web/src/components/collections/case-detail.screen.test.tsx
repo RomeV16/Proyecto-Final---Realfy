@@ -144,7 +144,7 @@ describe('Cobranza: detalle del caso', () => {
     expect(within(timeline).getByText('Entregado')).toBeInTheDocument();
     expect(within(timeline).getByText('Habló por teléfono')).toBeInTheDocument();
     expect(within(timeline).getByText('Por Rosa Demo')).toBeInTheDocument();
-    expect(within(timeline).getByText('No se pudo avisar: la persona no tiene un mail o un WhatsApp con alta registrada.')).toBeInTheDocument();
+    expect(within(timeline).getByText('No se pudo avisar: la persona no tiene un correo o un WhatsApp con alta registrada.')).toBeInTheDocument();
     expect(within(timeline).getByText('Borrador preparado')).toBeInTheDocument();
   });
 

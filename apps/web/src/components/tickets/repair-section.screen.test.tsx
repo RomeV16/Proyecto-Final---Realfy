@@ -134,7 +134,7 @@ describe('RepairStepper', () => {
 
   it('una incidencia cancelada no avanza', () => {
     renderEs(<RepairStepper status="Cancelado" />);
-    expect(screen.getByRole('status')).toHaveTextContent('La incidencia se canceló');
+    expect(screen.getByRole('status')).toHaveTextContent('El ticket se canceló');
     expect(screen.queryByRole('listitem')).toBeNull();
   });
 });

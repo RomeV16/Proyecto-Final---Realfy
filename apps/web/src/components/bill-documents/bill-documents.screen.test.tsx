@@ -94,7 +94,7 @@ describe('BillDocumentsScreen', () => {
     expect(items).toHaveLength(2);
     expect(items[1]).toHaveAttribute('href', expect.stringContaining('/boletas/recibidas/d2'));
     expect(items[1]).toHaveTextContent('a@demo.com');
-    expect(items[1]).toHaveTextContent('Mail');
+    expect(items[1]).toHaveTextContent('Correo');
     expect(items[1]).toHaveTextContent('2 boletas');
     expect(items[0]).toHaveTextContent('Requiere revisión');
     expect(within(items[0]).getByText('Confianza de la lectura: 55 %')).toBeInTheDocument();

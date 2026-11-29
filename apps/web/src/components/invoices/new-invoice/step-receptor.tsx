@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { apiClient } from '@/lib/api-client';
 import type { ParamCacheItem, PadronResult } from '@/lib/schemas/invoices';
@@ -13,11 +13,15 @@ export interface StepReceptorData {
   domicilio: string;
 }
 
+/** Tipos de documento de ARCA; `key` es la clave del rótulo en `step2.docTipos`. */
 const DOC_TIPOS_STATIC = [
-  { id: 80, desc: 'CUIT' },
-  { id: 96, desc: 'DNI' },
-  { id: 99, desc: 'Consumidor Final' },
+  { id: 80, key: 'CUIT' },
+  { id: 96, key: 'DNI' },
+  { id: 99, key: 'ConsumidorFinal' },
 ];
+
+/** Códigos de condición frente al IVA que ARCA informa para el receptor. */
+const IVA_FALLBACK_IDS = [1, 4, 5, 6, 7, 8, 9, 10, 13, 15, 16];
 
 interface Props {
   value: StepReceptorData;
@@ -29,6 +33,8 @@ interface Props {
 
 export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOptions }: Props) {
   const t = useTranslations('invoices.newInvoice.step2');
+  // En español se muestra la descripción oficial que manda ARCA; en inglés, la traducción por código.
+  const preferArca = useLocale() === 'es';
   const [mode, setMode] = useState<'manual' | 'contact'>('manual');
   const [padronLoading, setPadronLoading] = useState(false);
   const [padronError, setPadronError] = useState('');
@@ -52,18 +58,11 @@ export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOpti
   }
 
   const ivaOptions: ParamCacheItem[] = condicionIvaOptions.length > 0
-    ? condicionIvaOptions
-    : [
-        { id: 1, desc: 'IVA Responsable Inscripto' },
-        { id: 4, desc: 'IVA Sujeto Exento' },
-        { id: 5, desc: 'Consumidor Final' },
-        { id: 6, desc: 'Responsable Monotributo' },
-        { id: 7, desc: 'Sujeto No Categorizado' },
-        { id: 9, desc: 'IVA Liberado – Ley Nº 19.640' },
-        { id: 10, desc: 'IVA Responsable Inscripto – Agente de Percepción' },
-        { id: 13, desc: 'Pequeño Contribuyente Eventual' },
-        { id: 16, desc: 'Eventual Responsable Inscripto' },
-      ];
+    ? condicionIvaOptions.map((opt) => ({
+        ...opt,
+        desc: !preferArca && IVA_FALLBACK_IDS.includes(opt.id) ? t(`condicionIvaOpciones.${opt.id}`) : opt.desc,
+      }))
+    : IVA_FALLBACK_IDS.map((id) => ({ id, desc: t(`condicionIvaOpciones.${id}`) }));
 
   const isValid = value.docNro && value.razonSocial && value.condicionIvaReceptorId > 0;
 
@@ -112,7 +111,7 @@ export function StepReceptor({ value, onChange, onNext, onBack, condicionIvaOpti
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
             >
               {DOC_TIPOS_STATIC.map((d) => (
-                <option key={d.id} value={d.id}>{d.desc}</option>
+                <option key={d.id} value={d.id}>{t(`docTipos.${d.key}`)}</option>
               ))}
             </select>
           </div>

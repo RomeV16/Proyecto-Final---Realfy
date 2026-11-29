@@ -240,19 +240,19 @@ describe('Seguimiento (cajón)', () => {
 
   it('muestra el checklist con los pasos traducidos y el avance', async () => {
     const { dialog } = await open();
-    expect(dialog.getByText('Checklist')).toBeInTheDocument();
-    expect(dialog.getByLabelText('Visita y estado de la unidad')).not.toBeChecked();
+    expect(dialog.getByText('Lista de pasos')).toBeInTheDocument();
+    expect(dialog.getByLabelText('Visita y estado de la propiedad')).not.toBeChecked();
     expect(dialog.getByLabelText('Precio nuevo acordado')).toBeInTheDocument();
     expect(dialog.getByRole('link', { name: 'Ver el contrato' })).toHaveAttribute('href', '/contracts/c-a');
   });
 
   it('marca un paso y refleja el avance en la lista', async () => {
     const { user, dialog } = await open();
-    await user.click(dialog.getByLabelText('Visita y estado de la unidad'));
+    await user.click(dialog.getByLabelText('Visita y estado de la propiedad'));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe('/follow-ups/a/tasks/t1');
     expect(JSON.parse(writes()[0][1].body)).toEqual({ done: true });
-    await waitFor(() => expect(dialog.getByLabelText('Visita y estado de la unidad')).toBeChecked());
+    await waitFor(() => expect(dialog.getByLabelText('Visita y estado de la propiedad')).toBeChecked());
     expect((await screen.findAllByText('1/2')).length).toBeGreaterThan(0);
   });
 
@@ -308,7 +308,7 @@ describe('Seguimiento (cajón)', () => {
     await screen.findAllByText('Depto Sintético');
     await user.click(openButton('Depto Sintético'));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByLabelText('Visita y estado de la unidad')).toBeDisabled();
+    expect(dialog.getByLabelText('Visita y estado de la propiedad')).toBeDisabled();
     expect(dialog.getByLabelText('Responsable')).toBeDisabled();
     expect(dialog.getByLabelText('Resultado')).toBeDisabled();
   });

@@ -195,33 +195,33 @@ describe('LeadList', () => {
     expect(screen.getAllByTitle('Marcar como perdido')).toHaveLength(3);
   });
 
-  it.each(['Admin', 'Gerente', 'Ventas'])('%s ve Nuevo lead', async (role) => {
+  it.each(['Admin', 'Gerente', 'Ventas'])('%s ve Nuevo interesado', async (role) => {
     auth.role = role;
     mockApi();
     await renderList();
-    expect(screen.getByRole('button', { name: /Nuevo lead/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Nuevo interesado/ })).toBeInTheDocument();
   });
 
-  it.each(['Lectura', 'Soporte', 'Liquidaciones'])('%s no ve Nuevo lead', async (role) => {
+  it.each(['Lectura', 'Soporte', 'Liquidaciones'])('%s no ve Nuevo interesado', async (role) => {
     auth.role = role;
     mockApi();
     await renderList();
-    expect(screen.queryByRole('button', { name: /Nuevo lead/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Nuevo interesado/ })).not.toBeInTheDocument();
   });
 
   it('el vacío ofrece crear solo a quien puede', async () => {
     mockApi({ leads: () => page({ items: [], total: 0, totalPages: 0 }) });
     renderEs(<LeadList />);
-    expect(await screen.findByText('No hay leads')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: /Nuevo lead/ }).length).toBe(2);
+    expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Nuevo interesado/ }).length).toBe(2);
   });
 
   it('el vacío de un rol de lectura no ofrece crear', async () => {
     auth.role = 'Lectura';
     mockApi({ leads: () => page({ items: [], total: 0, totalPages: 0 }) });
     renderEs(<LeadList />);
-    expect(await screen.findByText('No hay leads')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Nuevo lead/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Nuevo interesado/ })).not.toBeInTheDocument();
   });
 
   it('las pestañas de estado y los filtros arman la consulta', async () => {
@@ -236,7 +236,7 @@ describe('LeadList', () => {
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('status=Perdido')));
     await user.click(screen.getByRole('button', { name: 'Todos' }));
 
-    await user.type(screen.getByPlaceholderText('Nombre, email o teléfono…'), 'Inv');
+    await user.type(screen.getByPlaceholderText('Nombre, correo o teléfono…'), 'Inv');
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('search=Inv')));
 
     const [pipeline, stage, source, assignee] = screen.getAllByRole('combobox');
@@ -259,12 +259,12 @@ describe('LeadList', () => {
   it('sin resultados con filtros muestra el vacío filtrado y limpia', async () => {
     mockApi({ leads: () => page({ items: [], total: 0, totalPages: 0 }) });
     renderEs(<LeadList />);
-    await screen.findByText('No hay leads');
+    await screen.findByText('No hay interesados');
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Perdidos' }));
     expect(await screen.findByText('Sin resultados')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: 'Limpiar filtros' })[0]);
-    expect(await screen.findByText('No hay leads')).toBeInTheDocument();
+    expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
   });
 
   it('la pestaña Activos pide sin estado y muestra solo los leads en curso', async () => {
@@ -323,7 +323,7 @@ describe('LeadList', () => {
       },
     });
     renderEs(<LeadList />);
-    expect(await screen.findByText('No hay leads')).toBeInTheDocument();
+    expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
     spy.mockRestore();
   });
 
@@ -355,14 +355,14 @@ describe('LeadList', () => {
   it('crea un lead con pipeline preseleccionado y etapa inicial', async () => {
     mockApi();
     const user = await renderList();
-    await user.click(screen.getByRole('button', { name: /Nuevo lead/ }));
-    const dialogTitle = await screen.findByRole('heading', { name: 'Nuevo lead' });
+    await user.click(screen.getByRole('button', { name: /Nuevo interesado/ }));
+    const dialogTitle = await screen.findByRole('heading', { name: 'Nuevo interesado' });
     const form = dialogTitle.closest('div')!.parentElement!;
     const scope = within(form as HTMLElement);
     await user.type(scope.getByPlaceholderText('Ej: María'), 'Nora');
     await user.type(scope.getByPlaceholderText('Ej: García'), 'Simulada');
-    await user.click(scope.getByRole('button', { name: 'Crear lead' }));
-    expect(await screen.findByText('Se requiere al menos email o teléfono')).toBeInTheDocument();
+    await user.click(scope.getByRole('button', { name: 'Crear interesado' }));
+    expect(await screen.findByText('Se requiere al menos un correo o un teléfono')).toBeInTheDocument();
     await user.type(scope.getByPlaceholderText('Ej: maria@ejemplo.com'), 'nora@prueba.test');
     await user.type(scope.getByPlaceholderText('Ej: +54 11 4567-8900'), '1155550000');
     const combos = scope.getAllByRole('combobox');
@@ -371,8 +371,8 @@ describe('LeadList', () => {
     await user.selectOptions(combos[3], 'p-1');
     expect(within(combos[4]).queryByRole('option', { name: /Rita Imaginada/ })).not.toBeInTheDocument();
     await user.selectOptions(combos[4], 'u2');
-    await user.type(scope.getByPlaceholderText('Observaciones sobre el lead…'), 'Nota');
-    await user.click(scope.getByRole('button', { name: 'Crear lead' }));
+    await user.type(scope.getByPlaceholderText('Observaciones sobre el interesado…'), 'Nota');
+    await user.click(scope.getByRole('button', { name: 'Crear interesado' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
         '/leads',
@@ -392,7 +392,7 @@ describe('LeadList', () => {
       assignedToUserId: 'u2',
       notes: 'Nota',
     });
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Nuevo lead' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Nuevo interesado' })).not.toBeInTheDocument());
   });
 
   it('un error al crear muestra el mensaje de la API o el genérico y se puede cancelar', async () => {
@@ -403,25 +403,25 @@ describe('LeadList', () => {
       },
     });
     const user = await renderList();
-    await user.click(screen.getByRole('button', { name: /Nuevo lead/ }));
+    await user.click(screen.getByRole('button', { name: /Nuevo interesado/ }));
     await user.type(screen.getByPlaceholderText('Ej: María'), 'Nora');
     await user.type(screen.getByPlaceholderText('Ej: García'), 'Simulada');
     await user.type(screen.getByPlaceholderText('Ej: maria@ejemplo.com'), 'nora@prueba.test');
-    await user.click(screen.getByRole('button', { name: 'Crear lead' }));
+    await user.click(screen.getByRole('button', { name: 'Crear interesado' }));
     expect(await screen.findByText('Lead duplicado')).toBeInTheDocument();
     fail = new Error('x');
-    await user.click(screen.getByRole('button', { name: 'Crear lead' }));
-    expect(await screen.findByText('No se pudo crear el lead')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Crear interesado' }));
+    expect(await screen.findByText('No se pudo crear el interesado')).toBeInTheDocument();
     const cancel = screen.getAllByRole('button', { name: 'Cancelar' }).at(-1)!;
     await user.click(cancel);
-    expect(screen.queryByRole('heading', { name: 'Nuevo lead' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Nuevo interesado' })).not.toBeInTheDocument();
   });
 
   it('reasigna un lead eligiendo un usuario asignable', async () => {
     mockApi();
     const user = await renderList();
     await user.click(screen.getAllByTitle('Reasignar')[0]);
-    await screen.findByRole('heading', { name: 'Reasignar lead' });
+    await screen.findByRole('heading', { name: 'Reasignar interesado' });
     expect(screen.getByRole('button', { name: 'Confirmar' })).toBeDisabled();
     const select = screen.getAllByRole('combobox').at(-1)!;
     expect(within(select).queryByRole('option', { name: /Rita Imaginada/ })).not.toBeInTheDocument();
@@ -433,14 +433,14 @@ describe('LeadList', () => {
         expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ assignedToUserId: 'u2' }) }),
       ),
     );
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Reasignar lead' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Reasignar interesado' })).not.toBeInTheDocument());
   });
 
   it('convierte un lead como comprador', async () => {
     mockApi();
     const user = await renderList();
     await user.click(screen.getAllByTitle('Convertir')[0]);
-    await screen.findByRole('heading', { name: 'Convertir lead' });
+    await screen.findByRole('heading', { name: 'Convertir interesado' });
     await user.click(screen.getByLabelText('Comprador'));
     await user.click(screen.getAllByRole('button', { name: 'Convertir' }).at(-1)!);
     await waitFor(() =>
@@ -455,7 +455,7 @@ describe('LeadList', () => {
     mockApi();
     const user = await renderList();
     await user.click(screen.getAllByTitle('Marcar como perdido')[0]);
-    await screen.findByRole('heading', { name: 'Marcar lead como perdido' });
+    await screen.findByRole('heading', { name: 'Marcar interesado como perdido' });
     const confirm = screen.getAllByRole('button', { name: 'Marcar como perdido' }).at(-1)!;
     expect(confirm).toBeDisabled();
     await user.type(screen.getByPlaceholderText('Explicá el motivo…'), 'Eligió otra');
@@ -496,9 +496,9 @@ describe('LeadList', () => {
     await user.click(screen.getAllByTitle('Convertir')[0]);
     await user.click(screen.getAllByRole('button', { name: 'Convertir' }).at(-1)!);
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/leads/a/convert', expect.anything()));
-    expect(screen.getByRole('heading', { name: 'Convertir lead' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Convertir interesado' })).toBeInTheDocument();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Convertir lead' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Convertir interesado' })).not.toBeInTheDocument());
   });
 });

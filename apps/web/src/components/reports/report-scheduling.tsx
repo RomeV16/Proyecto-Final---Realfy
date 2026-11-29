@@ -256,7 +256,7 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
                   label={t('recipients')}
                   value={formRecipients}
                   onChange={(e) => setFormRecipients(e.target.value)}
-                  placeholder="cobranzas@inmobiliaria.com, gerencia@inmobiliaria.com"
+                  placeholder={t('recipientsPlaceholder')}
                 />
 
                 {/* Active toggle — only meaningful when editing an existing schedule */}

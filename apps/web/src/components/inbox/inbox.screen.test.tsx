@@ -282,7 +282,7 @@ describe('Bandeja de consultas: hilo', () => {
     expect(screen.queryByRole('button', { name: 'Tomar' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Persona: Iris Demo' })).toHaveAttribute('href', '/persons/p1');
     expect(screen.getByRole('link', { name: 'Ver propiedad' })).toHaveAttribute('href', '/properties/pr1');
-    expect(screen.getByRole('link', { name: 'Ver interés' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver interesado' })).toBeInTheDocument();
   });
 
   it('un contrato vinculado lleva a su ficha; sin vínculos lo dice; y se vuelve a la lista', async () => {

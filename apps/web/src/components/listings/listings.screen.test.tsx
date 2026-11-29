@@ -213,7 +213,7 @@ describe('Aviso para copiar', () => {
     expect(await screen.findByText('Departamento 2 ambientes en alquiler - Córdoba')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/properties/p1/ad-copy?portal=zonaprop&operation=Alquiler');
     expect(screen.getByText(/46 de 70 caracteres/)).toBeInTheDocument();
-    expect(screen.getByText('Se quitaron teléfonos, mails o links del texto libre de la ficha.')).toBeInTheDocument();
+    expect(screen.getByText('Se quitaron teléfonos, correos o enlaces del texto libre de la ficha.')).toBeInTheDocument();
     expect(screen.getAllByRole('img').map((i) => i.getAttribute('alt'))).toEqual(['Foto 1', 'Foto 2']);
   });
 
