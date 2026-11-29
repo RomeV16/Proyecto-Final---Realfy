@@ -20,7 +20,7 @@ import {
 } from '@realfy/shared';
 
 /**
- * Segunda revisión de la corrección de contratos (CP-2351 a CP-2380): el PATCH solo archiva, la prórroga solo por su
+ * Segunda revisión de la corrección de contratos (CP-2351 a CP-2376): el PATCH solo archiva, la prórroga solo por su
  * acción, el bloqueo del contrato como primer paso de cada escritura (con el cruce forzado: una transacción abierta
  * retiene el `FOR UPDATE`, el pedido lanzado tiene que ESPERAR) y las piezas derivadas del borrador.
  */
@@ -219,7 +219,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
     it('CP-2354 — la prórroga de un contrato vencido controla la superposición con otro alquiler de la propiedad', async () => {
       const ctx = await context('vencido');
       const old = await create(ctx, { status: ContractStatus.Activo, startDate: '2025-01-01', endDate: '2026-01-01' });
-      // Pasó a vencido (lo fija el proceso de vencimientos): libera la propiedad y se activa otro contrato.
+      // Un contrato vencido (dato heredado de una importación: ningún proceso lo pone) libera la propiedad y se activa otro contrato.
       await prisma.baseClient.contract.update({ where: { id: old.id }, data: { status: 'Vencido', isActive: false } });
       await prisma.baseClient.propertyOperation.updateMany({ where: { propertyId: ctx.property.id }, data: { state: 'Disponible' } });
       await create(ctx, { status: ContractStatus.Activo, startDate: '2026-02-01', endDate: '2028-02-01' });

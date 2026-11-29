@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import {
   Injectable,
   Logger,
@@ -273,10 +274,14 @@ export class LiquidacionesService implements OnModuleInit {
     // contrato que ya no está Activo solo liquida hasta su fin real).
     const contracts = await this.prisma.client.contract.findMany({
       where: {
-        isActive: true,
         status: { not: ContractStatus.Borrador },
         startDate: { lte: monthEnd },
-        OR: [{ status: ContractStatus.Activo }, { actualEndDate: { gte: period } }],
+        OR: [
+          { isActive: true, status: ContractStatus.Activo },
+          { isActive: true, actualEndDate: { gte: period } },
+          // Con la entrega registrada el contrato queda Vencido e inactivo, pero su último mes se liquida hasta la entrega.
+          { status: ContractStatus.Vencido, actualEndDate: { gte: period } },
+        ],
       },
       include: {
         property: true,
@@ -419,7 +424,16 @@ export class LiquidacionesService implements OnModuleInit {
     const warningDetails = await this.generationWarnings(contract, period, String(rentPart.rent.monthlyAmount));
 
     try {
-      const created = await this.prisma.client.$transaction(async (tx: any) => {
+      const created = await runLocked(this.prisma, async (tx: any) => {
+        // El contrato se bloquea primero y se relee: una entrega o una rescisión que ganó el bloqueo se respeta.
+        const locked = await lockContract(tx, tenantId, contract.id);
+        if (
+          !locked ||
+          [ContractStatus.Rescindido, ContractStatus.Renovado, ContractStatus.Archivado].includes(locked.status) ||
+          (locked.actualEndDate && locked.actualEndDate.getTime() < period.getTime())
+        ) {
+          return null;
+        }
         const row = await tx.liquidacion.create({
         data: {
           tenantId,
@@ -471,6 +485,7 @@ export class LiquidacionesService implements OnModuleInit {
         );
         return row;
       });
+      if (!created) return { contractId: contract.id, status: 'out_of_range', reason: 'AfterEnd' };
       return { contractId: contract.id, status: 'created', liquidacionId: created?.id, warningDetails };
     } catch (error) {
       // Dos generaciones simultáneas: la otra ganó el unique (contrato, período).

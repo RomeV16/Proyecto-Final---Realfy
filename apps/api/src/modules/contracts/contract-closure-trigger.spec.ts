@@ -96,18 +96,6 @@ describe('ContractsService — disparo del resumen de cierre', () => {
       expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
     });
 
-    it('cierra el contrato por update sin esperar el resumen', async () => {
-      const mocks = withHangingGeneration();
-      const built = await buildService(mocks);
-      module = built.module;
-
-      mocks.prisma.client.contract.findFirst.mockResolvedValue({ ...ACTIVE_CONTRACT, status: 'Borrador' });
-      await expect(
-        built.service.update(CONTRACT_ID, { status: 'Archivado' }),
-      ).resolves.toBeDefined();
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
-    });
-
     it('no propaga la falla de la generacion al cierre', async () => {
       const mocks = buildMocks();
       mocks.closureSummaries.generateOnClosure.mockRejectedValue(
@@ -153,7 +141,7 @@ describe('ContractsService — disparo del resumen de cierre', () => {
   });
 
   describe('update', () => {
-    it('resume la gestion cuando un borrador se archiva', async () => {
+    it('archivar un borrador no pide el resumen de cierre: no hay gestión que resumir', async () => {
       const mocks = buildMocks();
       mocks.prisma.client.contract.findFirst.mockResolvedValue({ ...ACTIVE_CONTRACT, status: 'Borrador' });
       const built = await buildService(mocks);
@@ -161,10 +149,7 @@ describe('ContractsService — disparo del resumen de cierre', () => {
 
       await built.service.update(CONTRACT_ID, { status: 'Archivado' });
 
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalledWith(
-        TENANT_ID,
-        CONTRACT_ID,
-      );
+      expect(mocks.closureSummaries.generateOnClosure).not.toHaveBeenCalled();
     });
 
     it('el PATCH no cierra a mano: Vencido y Renovado se rechazan, y rescindir va por terminate', async () => {

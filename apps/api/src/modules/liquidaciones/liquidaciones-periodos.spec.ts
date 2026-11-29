@@ -48,6 +48,8 @@ describe('LiquidacionesService: períodos independientes de la zona horaria', ()
         count: jest.fn().mockResolvedValue(0),
       },
     };
+    client.$queryRaw = jest.fn().mockResolvedValue([]);
+    client.contract.findFirst = jest.fn(async () => ({ id: 'c-1', status: 'Activo', actualEndDate: null }));
     client.$transaction = (fn: (tx: any) => unknown) => fn(client);
     const tenantContext = { getTenantId: jest.fn().mockReturnValue('tenant-1') };
     service = new LiquidacionesService(

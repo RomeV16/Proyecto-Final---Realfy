@@ -50,14 +50,21 @@ function makeService(prisma: any, defaults = { expiryLight: t }) {
 }
 
 describe('FollowUpsService.openDueFollowUps', () => {
-  const contract = (id: string, end: Date, actual: Date | null = null) => ({ id, endDate: end, actualEndDate: actual });
+  const contract = (id: string, end: Date, actual: Date | null = null) => ({ id, status: 'Activo', endDate: end, actualEndDate: actual });
 
   async function run(contracts: any[], existing: any[], createImpl?: jest.Mock) {
     const create = createImpl ?? jest.fn().mockResolvedValue({});
+    // El seguimiento se abre con el contrato bloqueado y releído (FOR UPDATE).
+    const tx: any = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      contract: { findFirst: jest.fn(async ({ where }: any) => contracts.find((c: any) => c.id === where.id) ?? null) },
+      contractFollowUp: { create },
+    };
     const prisma = {
       client: {
         contract: { findMany: jest.fn().mockResolvedValue(contracts) },
         contractFollowUp: { findMany: jest.fn().mockResolvedValue(existing), create },
+        $transaction: jest.fn((fn: any) => fn(tx)),
       },
     };
     const { service, cls, tenantContext } = makeService(prisma);

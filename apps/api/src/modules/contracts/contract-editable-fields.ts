@@ -139,15 +139,26 @@ export function assertFieldsEditable(status: string, changed: readonly string[])
  * transacción lo retiene más de 15 s no se espera sin fin: se responde 409 para reintentar.
  */
 export async function lockContract(tx: any, tenantId: string, id: string, include?: Record<string, unknown>) {
-  await tx.$queryRaw(Prisma.sql`SELECT set_config('lock_timeout', '15s', true)`);
+  await tx.$queryRaw(Prisma.sql`SELECT set_config('lock_timeout', ${`${lockTimeoutMs()}ms`}, true)`);
   await tx.$queryRaw(Prisma.sql`SELECT id FROM contracts WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
   return tx.contract.findFirst({ where: { id }, ...(include ? { include } : {}) });
 }
 
-/** Un interbloqueo o un tiempo de espera de bloqueo se responde 409 (reintentar), nunca 500. */
-export function rethrowLockContention(err: unknown): never {
+/** Cuánto espera un pedido el bloqueo del contrato (15 s; `CONTRACT_LOCK_TIMEOUT_MS` lo acorta en las pruebas). */
+export function lockTimeoutMs(): number {
+  const configured = Number(process.env.CONTRACT_LOCK_TIMEOUT_MS);
+  return Number.isFinite(configured) && configured > 0 ? configured : 15_000;
+}
+
+/** El error es de contención: interbloqueo, tiempo de espera del bloqueo o de la transacción misma. */
+export function isLockContention(err: unknown): boolean {
   const text = `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''} ${(err as any)?.message ?? ''}`;
-  if (/40P01|55P03|P2034|deadlock detected|lock timeout|could not obtain lock/i.test(text)) {
+  return /40P01|55P03|P2034|P2028|deadlock detected|lock timeout|could not obtain lock|Transaction already closed|timeout for this transaction/i.test(text);
+}
+
+/** Un interbloqueo o un tiempo de espera (del bloqueo o de la transacción) se responde 409 (reintentar), nunca 500. */
+export function rethrowLockContention(err: unknown): never {
+  if (isLockContention(err)) {
     throw new ConflictException({
       error: 'CONTRACT_BUSY',
       message: 'The contract is being changed by another request: try again',

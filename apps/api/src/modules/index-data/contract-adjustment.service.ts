@@ -1,4 +1,4 @@
-import { lockContract } from '../contracts/contract-editable-fields';
+import { assertContractOpen, lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -645,9 +645,19 @@ export class ContractAdjustmentService {
     const appliedPeriod = schedule.nextAdjustmentDate.toISOString().slice(0, 7);
     let outcome!: AdjustmentApplied;
 
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       // El contrato se bloquea primero (el mismo orden que la edición): una edición del fin o una rescisión a la vez esperan.
-      await lockContract(tx, context.tenantId, schedule.contract?.id ?? schedule.contractId);
+      const locked = await lockContract(tx, context.tenantId, schedule.contract?.id ?? schedule.contractId);
+      // Y después se relee todo lo que la lectura previa pudo dejar viejo: un contrato cerrado no recibe ajustes, y un
+      // cronograma que otra acción salteó o aplicó tampoco se aplica de nuevo.
+      if (locked) assertContractOpen(locked.status);
+      const freshSchedule = await tx.adjustmentSchedule.findUnique({ where: { id: schedule.id }, select: { status: true } });
+      if (!freshSchedule || freshSchedule.status !== ScheduleStatus.Pending) {
+        throw new ConflictException({
+          error: 'SCHEDULE_NOT_PENDING',
+          message: `The schedule entry is ${freshSchedule?.status ?? 'gone'}: it is not applied`,
+        });
+      }
       // Se relee el contrato: si el barrido se pone al día con dos ajustes del
       // mismo contrato, el segundo parte del alquiler que dejó el primero y no
       // del leído antes de empezar (DEF-08).

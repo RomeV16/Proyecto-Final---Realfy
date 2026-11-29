@@ -54,6 +54,7 @@ import {
   assertFieldsEditable,
   changedFieldsOf,
   dataToWrite,
+  isLockContention,
   lockContract,
   rethrowLockContention,
 } from './contract-editable-fields';
@@ -583,8 +584,9 @@ export class ContractsService {
         { timeout: 30_000 },
       )
       .catch((err: unknown) => {
-        rethrowExternalRefConflict(err, 'contract');
-        return rethrowLockContention(err);
+        // Primero la contención (se responde 409 para reintentar); lo demás, a la conversión de la referencia externa.
+        if (isLockContention(err)) rethrowLockContention(err);
+        return rethrowExternalRefConflict(err, 'contract');
       });
 
     if (justClosed) {
@@ -689,6 +691,23 @@ export class ContractsService {
     const feeFields = ['rentAmount', 'startDate', 'endDate'].filter((f) => changed.includes(f));
     if (draft && feeFields.length > 0) await this.assertNoFees(tx, id, feeFields);
     if (draft && startChanged) {
+      // Una regla de cargos que arrancaba con el contrato no puede pasar a un inicio donde el mismo servicio ya tiene otra.
+      const moving = await tx.contractChargeRule.findMany({
+        where: { contractId: id, validFrom: existing.startDate },
+        select: { serviceId: true },
+      });
+      if (moving.length > 0) {
+        const clashRule = await tx.contractChargeRule.findFirst({
+          where: { contractId: id, validFrom: newStart, serviceId: { in: moving.map((r: { serviceId: string }) => r.serviceId) } },
+          select: { id: true },
+        });
+        if (clashRule) {
+          throw new ConflictException({
+            error: 'CHARGE_RULE_EXISTS',
+            message: 'A charge rule of the same service already starts on the new start date',
+          });
+        }
+      }
       // Otra versión de reglas con ese inicio chocaría con la clave única de las versiones.
       const clash = await tx.contractTermsVersion.findFirst({
         where: { contractId: id, validFrom: newStart, NOT: { validFrom: existing.startDate } },
@@ -728,7 +747,8 @@ export class ContractsService {
     }
     // Archivar cierra el contrato: queda inactivo y con su fecha de cierre.
     const archiving = statusChanges;
-    const justClosed = archiving && !isClosedStatus(status);
+    // Archivar un borrador no es cerrar una gestión: no hay nada que resumir.
+    const justClosed = archiving && !isClosedStatus(status) && !draft;
     if (archiving) {
       data.isActive = false;
       if (!existing.closedAt) data.closedAt = new Date();
@@ -882,7 +902,7 @@ export class ContractsService {
   }
 
   /** Quita los ajustes calculados sin aplicar y los cronogramas calculados que quedan fuera del nuevo plazo. */
-  private async dropAdjustmentsBeyond(tx: any, contractId: string, end: Date): Promise<void> {
+  async dropAdjustmentsBeyond(tx: any, contractId: string, end: Date): Promise<void> {
     await tx.contractAdjustment.deleteMany({
       where: { contractId, appliedAt: null, adjustmentDate: { gt: end } },
     });
@@ -900,7 +920,7 @@ export class ContractsService {
   }
 
   /** Los seguimientos abiertos (de renovación o de devolución) siguen al fin efectivo nuevo: no se abre otro. */
-  private async moveOpenFollowUps(tx: any, contractId: string, to: Date): Promise<boolean> {
+  async moveOpenFollowUps(tx: any, contractId: string, to: Date): Promise<boolean> {
     const day = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
     const open = await tx.contractFollowUp.findMany({ where: { contractId, status: 'Abierto' } });
     let moved = false;
@@ -1469,7 +1489,7 @@ export class ContractsService {
   }
 
   /** Libera la operación de alquiler al dejar de estar activo (ver `releaseRentalOperation`). */
-  private async releaseProperty(
+  async releaseProperty(
     tx: any,
     contract: { id: string; propertyId: string; contractType: string },
   ): Promise<void> {
@@ -1489,7 +1509,7 @@ export class ContractsService {
    * registra sus propias fallas, y si el resumen no queda escrito la ficha del
    * contrato ofrece generarlo.
    */
-  private summarizeClosure(tenantId: string, contractId: string): void {
+  summarizeClosure(tenantId: string, contractId: string): void {
     // El estado ya cambió: lo que la ficha leyó antes ("contrato abierto") deja de valer
     // ahora, no cuando termine de redactarse el resumen.
     this.closureSummaries.bust(tenantId, contractId);

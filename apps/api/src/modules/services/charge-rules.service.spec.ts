@@ -52,6 +52,7 @@ function build(
     },
     serviceBillAllocation: { count: jest.fn().mockResolvedValue(opts.used ?? 0) },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const bills = { reallocateService: jest.fn().mockResolvedValue(0) };
   const service = new ChargeRulesService(

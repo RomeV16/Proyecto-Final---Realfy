@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   FollowUpFilterSchema,
@@ -191,16 +192,28 @@ export class FollowUpsService {
       const dueDate = dateOnly(getEffectiveEndDate(contract));
       if (seen.has(`${contract.id}|${dueDate.toISOString().slice(0, 10)}`)) continue;
       try {
-        await this.prisma.client.contractFollowUp.create({
-          data: {
-            tenantId,
-            contractId: contract.id,
-            kind: FollowUpKind.Renovacion,
-            dueDate,
-            tasks: { create: this.taskRows(tenantId, FollowUpKind.Renovacion) },
-          },
+        const opened = await runLocked(this.prisma, async (tx: any) => {
+          // Con el contrato bloqueado se relee: si una entrega, una rescisión o una prórroga ganó el bloqueo, ya no corresponde.
+          const locked = await lockContract(tx, tenantId, contract.id);
+          if (
+            !locked ||
+            !['Activo', 'Vencido'].includes(locked.status) ||
+            dateOnly(getEffectiveEndDate(locked)).getTime() !== dueDate.getTime()
+          ) {
+            return false;
+          }
+          await tx.contractFollowUp.create({
+            data: {
+              tenantId,
+              contractId: contract.id,
+              kind: FollowUpKind.Renovacion,
+              dueDate,
+              tasks: { create: this.taskRows(tenantId, FollowUpKind.Renovacion) },
+            },
+          });
+          return true;
         });
-        created++;
+        if (opened) created++;
       } catch (err) {
         // Otro proceso lo abrió entre la lectura y el alta: la clave única lo frena.
         if ((err as { code?: string }).code !== 'P2002') throw err;
@@ -262,7 +275,14 @@ export class FollowUpsService {
     }
 
     try {
-      await this.prisma.client.$transaction(async (tx: any) => {
+      await runLocked(this.prisma, async (tx: any) => {
+        // El contrato se bloquea primero y el seguimiento se relee: otra acción sobre el contrato a la vez se ve o espera.
+        await lockContract(tx, tenantId, current.contractId);
+        const fresh = await tx.contractFollowUp.findUnique({ where: { id }, select: { status: true } });
+        if (!fresh) throw notFound('FOLLOW_UP_NOT_FOUND', 'Follow-up not found');
+        if (switchingKind && fresh.status === FollowUpStatus.Cerrado) {
+          throw conflict('FOLLOW_UP_CLOSED', 'A closed follow-up cannot change its kind');
+        }
         let tasksBefore: unknown[] | undefined;
         let tasksAfter: unknown[] | undefined;
         if (switchingKind) {

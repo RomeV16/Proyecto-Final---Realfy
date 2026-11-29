@@ -283,7 +283,8 @@ describe('AdjustmentTrueUpService', () => {
       contractTermsVersion: { findFirst: jest.fn(async () => null) },
       contractAdjustment: {
         create: jest.fn(async ({ data }: any) => ({ id: 'adj-f', ...data })),
-        findFirst: jest.fn(async () => opts.later ?? null),
+        // `trueUpOfId`: la consulta de si el provisorio ya tiene su corrección; el resto, el ajuste posterior.
+        findFirst: jest.fn(async (args: any) => (args?.where?.trueUpOfId ? null : (opts.later ?? null))),
       },
     };
     const prisma: any = {

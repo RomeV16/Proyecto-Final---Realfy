@@ -12,6 +12,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { dayOnly, dayStart, insertRuleVersion, pickRuleAt, serviceAppliesToContract } from './charge-rule-dates';
 import { ServiceBillsService } from './service-bills.service';
+import { assertContractOpen, lockContract, runLocked } from '../contracts/contract-editable-fields';
 
 type Db = any;
 
@@ -78,21 +79,26 @@ export class ChargeRulesService {
 
   async create(contractId: string, data: unknown) {
     const input = parseOrThrow(CreateChargeRuleSchema, data, 'Invalid charge rule data');
-    const contract = await this.requireContract(contractId);
     const tenantId = this.tenantContext.getTenantId()!;
     const validFrom = dayStart(input.validFrom);
 
-    const service = await this.prisma.client.service.findFirst({ where: { id: input.serviceId } });
-    if (!service) throw notFound('SERVICE_NOT_FOUND', 'Service not found');
-    if (!serviceAppliesToContract(service, contract)) {
-      throw badRequest('SERVICE_NOT_APPLICABLE', 'The service belongs to another property');
-    }
-    if (validFrom.getTime() < dayOnly(contract.startDate).getTime()) {
-      throw badRequest('CHARGE_RULE_BEFORE_START', 'validFrom must not be before the contract start date');
-    }
-    await this.assertAgreement(contractId, contract.status, validFrom, input.agreementId ?? null);
+    const id = await runLocked(this.prisma, async (tx: Db) => {
+      // El contrato se bloquea primero y se relee: un PATCH de propiedad o de plazo a la vez se ve o espera.
+      const contract = await lockContract(tx, tenantId, contractId, {
+        property: { select: { id: true, parentPropertyId: true } },
+      });
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
+      const service = await tx.service.findFirst({ where: { id: input.serviceId } });
+      if (!service) throw notFound('SERVICE_NOT_FOUND', 'Service not found');
+      if (!serviceAppliesToContract(service, contract)) {
+        throw badRequest('SERVICE_NOT_APPLICABLE', 'The service belongs to another property');
+      }
+      if (validFrom.getTime() < dayOnly(contract.startDate).getTime()) {
+        throw badRequest('CHARGE_RULE_BEFORE_START', 'validFrom must not be before the contract start date');
+      }
+      await this.assertAgreement(contractId, contract.status, validFrom, input.agreementId ?? null);
 
-    const id = await this.prisma.client.$transaction(async (tx: Db) => {
       const ruleId = await insertRuleVersion(tx, {
         tenantId,
         contractId,
@@ -133,32 +139,36 @@ export class ChargeRulesService {
    */
   async update(contractId: string, ruleId: string, data: unknown) {
     const input = parseOrThrow(UpdateChargeRuleSchema, data, 'Invalid charge rule data');
-    const contract = await this.requireContract(contractId);
-    const rule = await this.prisma.client.contractChargeRule.findFirst({ where: { id: ruleId, contractId } });
-    if (!rule) throw notFound('CHARGE_RULE_NOT_FOUND', 'Charge rule not found');
+    const tenantId = this.tenantContext.getTenantId()!;
 
-    if (contract.status !== ContractStatus.Borrador && !rule.agreementId) {
-      throw conflict(
-        'CHARGE_RULE_REQUIRES_AGREEMENT',
-        'This rule is part of the signed contract: register an agreement and create a new version',
-      );
-    }
-    const used = await this.prisma.client.serviceBillAllocation.count({ where: { ruleId, billedAt: { not: null } } });
-    if (used > 0) {
-      throw conflict('CHARGE_RULE_IN_USE', 'The rule was already used in a liquidación: create a new version');
-    }
+    await runLocked(this.prisma, async (tx: Db) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
+      const rule = await tx.contractChargeRule.findFirst({ where: { id: ruleId, contractId } });
+      if (!rule) throw notFound('CHARGE_RULE_NOT_FOUND', 'Charge rule not found');
 
-    const splitMode = input.splitMode ?? rule.splitMode;
-    const fixedAmount = input.fixedAmount !== undefined ? input.fixedAmount : rule.fixedAmount?.toString() ?? null;
-    if (splitMode === ChargeSplitMode.Fijo && (fixedAmount == null || Number(fixedAmount) <= 0)) {
-      throw badRequest('VALIDATION_ERROR', 'fixedAmount is required for Fijo');
-    }
-    const validTo = input.validTo !== undefined ? (input.validTo ? dayStart(input.validTo) : null) : rule.validTo;
-    if (validTo && validTo.getTime() < rule.validFrom.getTime()) {
-      throw badRequest('VALIDATION_ERROR', 'validTo must not be before validFrom');
-    }
+      if (contract.status !== ContractStatus.Borrador && !rule.agreementId) {
+        throw conflict(
+          'CHARGE_RULE_REQUIRES_AGREEMENT',
+          'This rule is part of the signed contract: register an agreement and create a new version',
+        );
+      }
+      const used = await tx.serviceBillAllocation.count({ where: { ruleId, billedAt: { not: null } } });
+      if (used > 0) {
+        throw conflict('CHARGE_RULE_IN_USE', 'The rule was already used in a liquidación: create a new version');
+      }
 
-    await this.prisma.client.$transaction(async (tx: Db) => {
+      const splitMode = input.splitMode ?? rule.splitMode;
+      const fixedAmount = input.fixedAmount !== undefined ? input.fixedAmount : rule.fixedAmount?.toString() ?? null;
+      if (splitMode === ChargeSplitMode.Fijo && (fixedAmount == null || Number(fixedAmount) <= 0)) {
+        throw badRequest('VALIDATION_ERROR', 'fixedAmount is required for Fijo');
+      }
+      const validTo = input.validTo !== undefined ? (input.validTo ? dayStart(input.validTo) : null) : rule.validTo;
+      if (validTo && validTo.getTime() < rule.validFrom.getTime()) {
+        throw badRequest('VALIDATION_ERROR', 'validTo must not be before validFrom');
+      }
+
       await tx.contractChargeRule.update({
         where: { id: ruleId },
         data: {

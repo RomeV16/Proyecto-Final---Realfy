@@ -76,7 +76,7 @@ function harness(opts: {
   const tx: any = {
     $queryRaw: jest.fn(async () => []),
     contract: { findUnique: jest.fn(), findFirst: jest.fn(async () => null), update: jest.fn() },
-    adjustmentSchedule: { findFirst: jest.fn(async () => null), update: jest.fn() },
+    adjustmentSchedule: { findFirst: jest.fn(async () => null), findUnique: jest.fn(async () => ({ status: 'Pending' })), update: jest.fn() },
     contractAdjustment: {
       create: jest.fn(async ({ data }: any) => ({ id: 'adj-1', ...data })),
       findFirst: jest.fn(async () => null),

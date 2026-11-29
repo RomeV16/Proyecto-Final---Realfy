@@ -1,3 +1,4 @@
+import { assertContractOpen, lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { AuditService } from '../../common/audit/audit.service';
 import { auditJson } from '../cash/cash.errors';
@@ -37,39 +38,40 @@ export class RenditionsService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Verify contract exists and belongs to this tenant
-    const contract = await this.prisma.client.contract.findFirst({
-      where: { id: contractId, tenantId },
-    });
-
-    if (!contract) {
-      throw new NotFoundException({
-        error: 'CONTRACT_NOT_FOUND',
-        message: 'Contract not found',
+    // El contrato se bloquea primero y su estado se revalida: un contrato cerrado no cambia su comisión, y una edición
+    // de moneda a la vez se ve o espera.
+    const commission = await runLocked(this.prisma, async (tx: any) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) {
+        throw new NotFoundException({
+          error: 'CONTRACT_NOT_FOUND',
+          message: 'Contract not found',
+        });
+      }
+      assertContractOpen(contract.status);
+      return tx.contractCommission.upsert({
+        where: { contractId },
+        create: {
+          tenantId,
+          contractId,
+          type: validated.type,
+          percentage: validated.percentage ?? null,
+          fixedAmount: validated.fixedAmount ?? null,
+          adminFee: validated.adminFee ?? null,
+          repairMgmtFeePct: validated.repairMgmtFeePct ?? null,
+          currency: validated.currency ?? contract.rentCurrency,
+          notes: validated.notes ?? null,
+        },
+        update: {
+          type: validated.type,
+          percentage: validated.percentage ?? null,
+          fixedAmount: validated.fixedAmount ?? null,
+          adminFee: validated.adminFee ?? null,
+          repairMgmtFeePct: validated.repairMgmtFeePct ?? null,
+          currency: validated.currency ?? contract.rentCurrency,
+          notes: validated.notes ?? null,
+        },
       });
-    }
-
-    const commission = await this.prisma.client.contractCommission.upsert({
-      where: { contractId },
-      create: {
-        tenantId,
-        contractId,
-        type: validated.type,
-        percentage: validated.percentage ?? null,
-        fixedAmount: validated.fixedAmount ?? null,
-        adminFee: validated.adminFee ?? null,
-        repairMgmtFeePct: validated.repairMgmtFeePct ?? null,
-        currency: validated.currency ?? contract.rentCurrency,
-        notes: validated.notes ?? null,
-      },
-      update: {
-        type: validated.type,
-        percentage: validated.percentage ?? null,
-        fixedAmount: validated.fixedAmount ?? null,
-        adminFee: validated.adminFee ?? null,
-        repairMgmtFeePct: validated.repairMgmtFeePct ?? null,
-        currency: validated.currency ?? contract.rentCurrency,
-        notes: validated.notes ?? null,
-      },
     });
 
     this.logger.log('Commission configured', {
@@ -106,7 +108,9 @@ export class RenditionsService {
       });
     }
 
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
+      const locked = await lockContract(tx, tenantId, contractId);
+      if (locked) assertContractOpen(locked.status);
       const current = await tx.contractCommission.findFirst({ where: { id: commission.id } });
       if (!current) {
         throw new NotFoundException({

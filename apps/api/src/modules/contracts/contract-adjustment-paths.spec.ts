@@ -102,6 +102,7 @@ function build(contract: any, series: Series, previous: any = null) {
     contract: { findUnique: jest.fn(async () => contract), findFirst: jest.fn(async () => contract), update: jest.fn() },
     adjustmentSchedule: {
       findFirst: jest.fn(async (args: any) => (args?.where?.id ? schedule : previous)),
+      findUnique: jest.fn(async () => ({ status: 'Pending' })),
       update: jest.fn(),
     },
     contractAdjustment: {
