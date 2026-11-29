@@ -1,4 +1,11 @@
 import { ContractHandoverService } from './contract-handover.service';
+import { occupyRentalOperation } from '../contracts/property-occupancy';
+
+// La ocupación de la propiedad (también la del alquiler temporario) es de la rama de fichas: acá solo se comprueba cómo se la llama.
+jest.mock('../contracts/property-occupancy', () => ({
+  occupiesRentalOperation: () => true,
+  occupyRentalOperation: jest.fn().mockResolvedValue({ outcome: 'moved' }),
+}));
 
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d));
 
@@ -58,6 +65,7 @@ function build(over: Over = {}) {
   const contracts = {
     releaseProperty: jest.fn(),
     occupyProperty: jest.fn(),
+    lockRentalProperty: jest.fn(),
     assertNoOverlap: jest.fn(),
     summarizeClosure: jest.fn(),
     findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
@@ -171,7 +179,8 @@ describe('ContractHandoverService — deshacer la entrega (CP-2664)', () => {
     });
     expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['s1', 's2'] }, status: 'Skipped' }, data: { status: 'Pending' } });
     expect(followUps.reopen).toHaveBeenCalledWith(tx, ['f1']);
-    expect(contracts.occupyProperty).toHaveBeenCalled();
+    expect(contracts.lockRentalProperty).toHaveBeenCalledWith(tx, 'p1', 'Alquiler');
+    expect(occupyRentalOperation).toHaveBeenCalledWith(tx, 't1', 'p1', 'Alquiler');
     expect(liquidaciones.recalculateDraftRent).toHaveBeenCalledWith(tx, 't1', 'c1', utc(2026, 11, 1), 'handover-undo');
     expect(audit.record.mock.calls[0][1].metadata).toMatchObject({ operation: 'handover-undo', scheduleRestored: 2, followUpsReopened: 1 });
   });
