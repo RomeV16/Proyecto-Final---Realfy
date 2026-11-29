@@ -1,4 +1,4 @@
-import { Money } from '@realfy/shared';
+import { Money, round2 } from '@realfy/shared';
 
 /**
  * La diferencia de alquiler que falta cobrar (o acreditar) por cada mes cubierto por la corrección
@@ -70,7 +70,8 @@ export function rentDifferences(months: MonthDifferenceInput[]): MonthDifference
     const view = { period: m.period, expected: expected.toFixed(2), base: base ? base.toFixed(2) : null };
     if (m.settled) return { ...view, status: 'settled', amount: '0.00' };
     if (!base) return { ...view, status: m.annulled ? 'annulled' : 'waiting', amount: '0.00' };
-    const amount = expected.minus(base).minus(m.charged);
+    // A centavos: una diferencia menor a medio centavo no es una diferencia.
+    const amount = round2(expected.minus(base).minus(m.charged));
     return { ...view, status: amount.isZero() ? 'balanced' : 'pending', amount: amount.toFixed(2) };
   });
 }

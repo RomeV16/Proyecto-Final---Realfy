@@ -6,7 +6,7 @@
 
 SELECT 'renglón con un mes de diferencia que no se calculó' AS problema, li."id" AS detalle
 FROM "liquidacion_line_items" li
-WHERE li."forPeriod" IS NOT NULL AND li."id" NOT LIKE 'li-dif-%'
+WHERE li."forPeriod" IS NOT NULL AND li."id" NOT LIKE 'li-dif-%' AND li."liquidacionId" <> 'liq-dif-borr'
 
 UNION ALL
 SELECT 'cargo con un mes de diferencia que no se calculó', pc."id"
@@ -17,4 +17,4 @@ UNION ALL
 SELECT 'diferencia dada por saldada sin que nadie la decida', s."id"
 FROM "rent_difference_settlements" s
 WHERE s."reason" NOT LIKE 'cobrada antes del cambio en la liquidación %'
-  AND s."reason" NOT LIKE 'cargo de ajuste tardío anterior al cambio sin mes identificable (%)';
+  AND s."reason" NOT LIKE 'cobrada antes del cambio en el borrador %';

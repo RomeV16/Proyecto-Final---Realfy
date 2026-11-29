@@ -277,11 +277,13 @@ export interface RentState {
   /** La moneda del contrato ya no es la de la liquidación: no se compara, se vuelve a generar. */
   currencyMismatch: boolean;
   /**
-   * La liquidación salió con un ajuste provisorio que después se corrigió con el oficial: lo que
+   * La liquidación salió con un ajuste provisorio y el mes está en el tramo de su definitivo: lo que
    * corresponde hoy es el definitivo. Restablecer cobra el definitivo ahora y no queda diferencia;
-   * confirmar deja el provisorio y la diferencia se cobra el mes siguiente.
+   * confirmar deja el importe como decisión del mes, salvo que se pida cobrar la diferencia.
    */
   provisionalCorrection: boolean;
+  /** Con un provisorio corregido: lo que correspondía con el provisorio (neto), base de esa diferencia. */
+  provisionalNet: string | null;
 }
 
 /** El estado de un borrador frente a lo que corresponde por contrato. */
@@ -292,6 +294,7 @@ export function rentStateOf(input: {
   contractBillsPeriod: boolean;
   currencyMismatch?: boolean;
   provisionalCorrection?: boolean;
+  provisionalNet?: string | null;
 }): RentState {
   const actual = actualEntries(input.lines, input.period);
   const others = input.lines.filter((l) => !isRentLine(l));
@@ -305,6 +308,7 @@ export function rentStateOf(input: {
     contractBillsPeriod: input.contractBillsPeriod,
     currencyMismatch: input.currencyMismatch ?? false,
     provisionalCorrection: input.provisionalCorrection ?? false,
+    provisionalNet: input.provisionalNet ?? null,
   };
 }
 
@@ -352,8 +356,9 @@ export function rentCheckView(
     contractBillsPeriod: state.contractBillsPeriod,
     currencyMismatch: state.currencyMismatch,
     provisionalCorrection: state.provisionalCorrection,
-    /** Con un provisorio corregido: lo que el definitivo (neto) supera a lo que tiene la liquidación. */
-    provisionalDifference: state.provisionalCorrection ? netOf(state.expected).minus(netOf(state.actual)).toFixed(2) : null,
+    /** Con un provisorio corregido: el definitivo menos el provisorio (neto), lo que cobra la casilla. */
+    provisionalDifference:
+      state.provisionalCorrection && state.provisionalNet !== null ? netOf(state.expected).minus(state.provisionalNet).toFixed(2) : null,
     expected: state.expected,
     actual: state.actual,
     surplus: state.comparison.surplus,

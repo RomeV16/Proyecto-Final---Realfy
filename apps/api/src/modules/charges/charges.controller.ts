@@ -56,13 +56,16 @@ export class ChargesController {
     return this.charges.update(id, body);
   }
 
-  /** POST /charges/:id/cancel — Anula un cargo Pendiente. Admin, Gerente, Liquidaciones. */
+  /**
+   * POST /charges/:id/cancel — Anula un cargo Pendiente. Admin, Gerente, Liquidaciones; uno de
+   * diferencia de alquiler, solo Admin o Gerente con `{ reason }` (queda como saldo del mes).
+   */
   @Roles(...BILLING_ROLES)
   @AuditOperation('pending-charge-cancel')
   @Post(':id/cancel')
   @HttpCode(200)
-  async cancel(@Param('id') id: string) {
-    return this.charges.cancel(id);
+  async cancel(@Param('id') id: string, @Body() body: unknown) {
+    return this.charges.cancel(id, body);
   }
 
   /**

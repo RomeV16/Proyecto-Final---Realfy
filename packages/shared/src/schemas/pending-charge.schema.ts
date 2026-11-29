@@ -55,6 +55,9 @@ export const CreatePendingChargeSchema = z
     path: ['contractId'],
   });
 
+/** Anular un cargo de diferencia de alquiler: es un saldo del mes, con su motivo. */
+export const CancelDifferenceChargeSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
+
 export const BulkPendingChargesSchema = z
   .object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(200) })
   .strict();

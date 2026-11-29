@@ -331,6 +331,7 @@ export {
   BulkPendingChargesSchema,
   UpdatePendingChargeSchema,
   PendingChargeFilterSchema,
+  CancelDifferenceChargeSchema,
   SYSTEM_ONLY_CHARGE_KINDS,
 } from './schemas/pending-charge.schema';
 export type { CreatePendingChargeInput, UpdatePendingChargeInput } from './schemas/pending-charge.schema';

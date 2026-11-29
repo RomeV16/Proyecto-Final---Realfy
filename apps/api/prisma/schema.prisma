@@ -2482,6 +2482,8 @@ model PendingCharge {
   sourceId             String?
   /// Mes (primer día) cuya diferencia de alquiler cobra este cargo (la de un ajuste aplicado tarde).
   forPeriod            DateTime?
+  /// Motivo de un crédito al inquilino fuera de una devolución (una nota de crédito).
+  creditReason         String?
   notes                String?
   createdById          String?
   createdAt            DateTime            @default(now())
@@ -4156,10 +4158,16 @@ model RentDifferenceSettlement {
   reason      String
   settledById String?
   createdAt   DateTime @default(now())
+  /// Cargo de diferencia cuya anulación dejó el mes saldado (la anulación queda como saldo, que se puede deshacer).
+  pendingChargeId String?
+  /// Saldo deshecho (borrado lógico): quién, cuándo y por qué. Un mes tiene a lo sumo un saldo vigente.
+  revokedAt       DateTime?
+  revokedById     String?
+  revokeReason    String?
 
   contract Contract @relation(fields: [contractId], references: [id], onDelete: Restrict)
 
-  @@unique([contractId, period])
+  @@index([contractId, period])
   @@index([tenantId])
   @@map("rent_difference_settlements")
 }

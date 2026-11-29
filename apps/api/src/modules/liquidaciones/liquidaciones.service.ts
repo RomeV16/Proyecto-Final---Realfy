@@ -296,6 +296,57 @@ const GENERATION_INCLUDE = {
   termsVersions: { orderBy: { validFrom: 'asc' } },
   adjustments: { where: { appliedAt: { not: null } }, orderBy: { adjustmentDate: 'asc' } },
 } as const;
+/** Cargos de diferencia que cuentan como cobrados: pendientes, cobrados por adelantado o imputados (en una liquidación o en el egreso). */
+const CHARGED_STATUSES = new Set<string>([PendingChargeStatus.Pendiente, PendingChargeStatus.CobradoAnticipado, PendingChargeStatus.Imputado]);
+
+const appliedBy = (a: { appliedAt: Date | null }, at: Date | null) => !at || (!!a.appliedAt && new Date(a.appliedAt).getTime() <= at.getTime());
+
+/**
+ * La corrección que rige un mes: el definitivo cuyo provisorio es el último cambio de alquiler hasta
+ * ese mes. Cambian el alquiler los ajustes aplicados (no los definitivos) y los convenios que lo
+ * fijan; un convenio del mismo mes que el provisorio lo pisa. Vistos como se aprobó el mes: un ajuste
+ * o un convenio cargados después de aprobarlo no le cambian la corrección (sí un provisorio que ya
+ * tiene su definitivo). Sin liquidación aprobada, se mira todo. Null si ningún definitivo rige el mes.
+ */
+export function coveringFinal(adjustments: any[], terms: any[], period: Date, approvedAt: Date | null) {
+  const finalOf = new Map<string, any>(adjustments.filter((a) => a.trueUpOfId).map((a) => [a.trueUpOfId as string, a]));
+  let latest: { at: number; rank: number; adjustment?: any } | null = null;
+  const consider = (at: number, rank: number, adjustment?: any) => {
+    if (!latest || at > latest.at || (at === latest.at && rank >= latest.rank)) latest = { at, rank, adjustment };
+  };
+  for (const a of adjustments) {
+    if (a.trueUpOfId) continue;
+    const at = monthOf(new Date(a.adjustmentDate)).getTime();
+    if (at > period.getTime()) continue;
+    const corrected = a.isProvisional && finalOf.has(a.id);
+    if (!corrected && !appliedBy(a, approvedAt)) continue;
+    consider(at, 0, a);
+  }
+  for (const t of terms) {
+    if (t.rentOverride == null) continue;
+    const at = monthOf(new Date(t.validFrom)).getTime();
+    if (at > period.getTime()) continue;
+    if (approvedAt && new Date(t.createdAt).getTime() > approvedAt.getTime()) continue;
+    consider(at, 1);
+  }
+  const found = latest as { adjustment?: any } | null;
+  const provisional = found?.adjustment;
+  if (!provisional?.isProvisional) return null;
+  const final = finalOf.get(provisional.id);
+  return final ? { final, provisional } : null;
+}
+
+/** Los ajustes de un mes como se aprobó: los aplicados hasta entonces y la cadena provisorio-definitivo. */
+function adjustmentsAsApproved(adjustments: any[], approvedAt: Date | null) {
+  return adjustments.filter((a) => a.isProvisional || a.trueUpOfId || appliedBy(a, approvedAt));
+}
+
+/** Las versiones de reglas con que se aprobó un mes (un convenio posterior no cuenta), o todas si no hay. */
+function termsAsOf(terms: any[], approvedAt: Date | null, period: Date) {
+  if (!approvedAt) return terms;
+  const asOf = terms.filter((t) => new Date(t.createdAt).getTime() <= approvedAt.getTime());
+  return asOf.length > 0 && pickTermsAt<any>(asOf, period) ? asOf : terms;
+}
 
 @Injectable()
 export class LiquidacionesService implements OnModuleInit {
@@ -1951,84 +2002,100 @@ export class LiquidacionesService implements OnModuleInit {
    * mes y si se dio por saldado. Sin cobro retroactivo de lo emitido, un mes aprobado antes de que se
    * aplicara el provisorio no se corrige. `rentDifferences` decide lo que falta (función pura).
    */
-  private async rentDifferenceMonths(contract: any, upTo: Date, defaults: OperationalDefaults, db: any = this.prisma.client) {
-    const adjustments: any[] = await db.contractAdjustment.findMany({
-      where: { contractId: contract.id, appliedAt: { not: null } },
-      orderBy: [{ adjustmentDate: 'asc' }, { periodNumber: 'asc' }],
-    });
+  private async rentDifferenceMonths(
+    contract: any,
+    upTo: Date,
+    defaults: OperationalDefaults,
+    db: any = this.prisma.client,
+    preview: any[] = [],
+    previewCharges: any[] = [],
+  ) {
+    const adjustments: any[] = [
+      ...(await db.contractAdjustment.findMany({
+        where: { contractId: contract.id, appliedAt: { not: null } },
+        orderBy: [{ adjustmentDate: 'asc' }, { periodNumber: 'asc' }],
+      })),
+      // La prueba del mantenimiento suma los ajustes vencidos que la generación aplicaría antes.
+      ...preview,
+    ];
     const finals = adjustments.filter((a) => a.trueUpOfId);
     if (finals.length === 0) return [];
-    const from = monthOf(finals[0].adjustmentDate);
+    const from = monthOf(finals.map((f) => f.adjustmentDate).reduce((a, b) => (b < a ? b : a)));
     if (from.getTime() >= upTo.getTime()) return [];
     const range = { gte: from, lt: upTo };
     const [liqs, lines, charges, settlements] = await Promise.all([
       db.liquidacion.findMany({ where: { contractId: contract.id, period: range }, include: { lineItems: true } }),
       db.liquidacionLineItem.findMany({
-        where: { forPeriod: range, liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada } } },
+        where: {
+          forPeriod: range,
+          sourceType: 'ContractAdjustment',
+          liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada } },
+        },
       }),
-      db.pendingCharge.findMany({ where: { contractId: contract.id, forPeriod: range } }),
-      db.rentDifferenceSettlement.findMany({ where: { contractId: contract.id, period: range } }),
+      db.pendingCharge.findMany({ where: { contractId: contract.id, forPeriod: range } }).then((rows: any[]) => [...rows, ...previewCharges]),
+      db.rentDifferenceSettlement.findMany({ where: { contractId: contract.id, period: range }, orderBy: { createdAt: 'asc' } }),
     ]);
     const same = (a: Date | null, b: Date) => !!a && a.getTime() === b.getTime();
     const signed = (l: { type: string; amount: unknown }) => new Money(String(l.amount)).times(l.type === LineItemType.Descuento ? -1 : 1);
     const terms: any[] = contract.termsVersions ?? [];
     const months = [];
-    for (const final of finals) {
-      const start = monthOf(final.adjustmentDate);
-      // El siguiente cambio de alquiler termina la cobertura del definitivo.
-      const next = [
-        ...adjustments.filter((a) => !a.trueUpOfId && a.id !== final.trueUpOfId).map((a) => monthOf(a.adjustmentDate)),
-        ...terms.filter((t) => t.rentOverride != null).map((t) => monthOf(t.validFrom)),
-      ].filter((d) => d.getTime() > start.getTime());
-      const end = new Date(Math.min(upTo.getTime(), ...next.map((d) => d.getTime())));
-      const provisional = adjustments.find((a) => a.id === final.trueUpOfId);
-      for (let p = start; p.getTime() < end.getTime(); p = addMonthsClamped(p, 1)) {
-        const own = liqs.find((l: any) => same(l.period, p));
-        const liq = own && !UNBILLED_STATUSES.has(own.status) ? own : null;
-        const approvedAt: Date | null = liq ? (liq.approvedAt ?? liq.sentAt ?? liq.createdAt) : null;
-        const rulesAt = pickTermsAt<any>(terms, p);
-        if (liq && provisional?.appliedAt && approvedAt && approvedAt.getTime() < provisional.appliedAt.getTime()) {
-          // Emitido antes del provisorio: sin cobro retroactivo de lo emitido, ese mes no se corrige.
-          if (resolveRule(defaults, rulesAt, 'lateAdjustmentBilling') !== LateAdjustmentBilling.Retroactivo) continue;
-        }
-        // Las reglas con que se aprobó el mes: un convenio cargado después no cambia lo que corresponde.
-        const asApproved = approvedAt ? terms.filter((t) => new Date(t.createdAt).getTime() <= approvedAt.getTime()) : terms;
-        const forMonth = asApproved.length > 0 && pickTermsAt<any>(asApproved, p) ? { ...contract, termsVersions: asApproved } : contract;
-        // Un mes ya emitido se cuenta aunque el contrato haya terminado después (rescindido o vencido);
-        // uno sin liquidación solo espera si el contrato todavía lo factura.
-        const billing = liq ? { ...forMonth, status: ContractStatus.Activo } : forMonth;
-        const built = buildLiquidation(await this.rentInput(billing, p, defaults, db));
-        if (built.skipped) continue;
-        const expected = {
-          rent: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.Rent || l.rentOrigin === RentLineOrigin.DeferredFirstMonth).map((l) => l.amount)).toFixed(2),
-          discounts: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.ContractDiscount).map((l) => l.amount)).toFixed(2),
-        };
-        const base = liq ? (liq.approvedRentNet != null ? new Money(String(liq.approvedRentNet)) : this.ownRentNet(liq.lineItems)) : null;
-        const monthCharges = charges.filter((c: any) => same(c.forPeriod, p));
-        const charged = [
-          ...lines.filter((l: any) => same(l.forPeriod, p)).map(signed),
-          ...monthCharges
-            .filter((c: any) => c.status === PendingChargeStatus.Pendiente || c.status === PendingChargeStatus.CobradoAnticipado)
-            .map((c: any) => new Money(String(c.amount))),
-        ].reduce((acc, v) => acc.plus(v), new Money(0));
-        const settlement = settlements.find((x: any) => same(x.period, p)) ?? null;
-        // Un cargo de diferencia de ese mes que alguien anuló es una decisión: el mes queda saldado.
-        const cancelled = monthCharges.find((c: any) => c.status === PendingChargeStatus.Anulado) ?? null;
-        months.push({
-          adjustment: final,
-          liquidacionId: (liq ?? own)?.id ?? null,
-          settlement,
-          cancelledChargeId: settlement ? null : (cancelled?.id ?? null),
-          input: {
-            period: periodKey(p),
-            expected,
-            base: base ? base.toFixed(2) : null,
-            charged: charged.toFixed(2),
-            settled: !!settlement || !!cancelled,
-            annulled: !liq && own?.status === LiquidacionStatus.Anulada,
-          },
-        });
+    for (let p = from; p.getTime() < upTo.getTime(); p = addMonthsClamped(p, 1)) {
+      const own = liqs.find((l: any) => same(l.period, p));
+      const liq = own && !UNBILLED_STATUSES.has(own.status) ? own : null;
+      const approvedAt: Date | null = liq ? (liq.approvedAt ?? liq.sentAt ?? liq.createdAt) : null;
+      // La corrección que rige el mes, vista como se aprobó (un ajuste aplicado después no la corta).
+      const cover = coveringFinal(adjustments, terms, p, approvedAt);
+      if (!cover) continue;
+      const retro = resolveRule(defaults, pickTermsAt<any>(terms, p), 'lateAdjustmentBilling') === LateAdjustmentBilling.Retroactivo;
+      // Emitido antes del provisorio: sin cobro retroactivo de lo emitido, ese mes no se corrige.
+      if (liq && !retro && approvedAt && cover.provisional.appliedAt && approvedAt.getTime() < cover.provisional.appliedAt.getTime()) continue;
+      const asApproved = termsAsOf(terms, approvedAt, p);
+      // Con cobro retroactivo, lo que corresponde es el contrato de hoy (lo que un ajuste tardío ya cobró
+      // como cargo de ese mes se descuenta como cobrado); sin él, los ajustes posteriores a la
+      // aprobación no cuentan para ese mes.
+      const visible = retro ? adjustments : adjustmentsAsApproved(adjustments, approvedAt);
+      // Un mes ya emitido se cuenta aunque el contrato haya terminado después (rescindido o vencido);
+      // uno sin liquidación solo espera si el contrato todavía lo factura.
+      const forMonth = { ...contract, termsVersions: asApproved, adjustments: visible, ...(liq ? { status: ContractStatus.Activo } : {}) };
+      const built = buildLiquidation(await this.rentInput(forMonth, p, defaults, db));
+      if (built.skipped) continue;
+      const expected = {
+        rent: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.Rent || l.rentOrigin === RentLineOrigin.DeferredFirstMonth).map((l) => l.amount)).toFixed(2),
+        discounts: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.ContractDiscount).map((l) => l.amount)).toFixed(2),
+      };
+      let base: Money | null = null;
+      if (liq && liq.approvedRentNet != null) base = new Money(String(liq.approvedRentNet));
+      else if (liq) {
+        // Aprobada antes de guardar su base: lo que generó el sistema para el mes, no lo editado. Si salió
+        // con el provisorio, el provisorio; si no, esta cuenta no la corrige.
+        if (!liq.isProvisional) continue;
+        base = await this.netOf({ ...forMonth, adjustments: visible.filter((a) => a.id !== cover.final.id) }, p, defaults, db);
       }
+      const monthCharges = charges.filter((c: any) => same(c.forPeriod, p));
+      const charged = [
+        ...lines.filter((l: any) => same(l.forPeriod, p)).map(signed),
+        ...monthCharges.filter((c: any) => CHARGED_STATUSES.has(c.status)).map((c: any) => new Money(String(c.amount))),
+      ].reduce((acc, v) => acc.plus(v), new Money(0));
+      const history = settlements.filter((x: any) => same(x.period, p));
+      const settlement = history.find((x: any) => !x.revokedAt) ?? null;
+      // Un cargo de diferencia anulado antes de que la anulación quedara como saldo (sin fila que lo nombre).
+      const legacyCancelled =
+        monthCharges.find((c: any) => c.status === PendingChargeStatus.Anulado && !history.some((x: any) => x.pendingChargeId === c.id)) ?? null;
+      months.push({
+        adjustment: cover.final,
+        liquidacionId: (liq ?? own)?.id ?? null,
+        settlement,
+        history,
+        cancelledChargeId: settlement ? null : (legacyCancelled?.id ?? null),
+        input: {
+          period: periodKey(p),
+          expected,
+          base: base ? base.toFixed(2) : null,
+          charged: charged.toFixed(2),
+          settled: !!settlement || !!legacyCancelled,
+          annulled: !liq && own?.status === LiquidacionStatus.Anulada,
+        },
+      });
     }
     const outcome = rentDifferences(months.map((m) => m.input));
     return months.map((m, i) => ({
@@ -2037,8 +2104,17 @@ export class LiquidacionesService implements OnModuleInit {
       adjustment: m.adjustment,
       liquidacionId: m.liquidacionId,
       settlement: m.settlement,
+      history: m.history,
       cancelledChargeId: m.cancelledChargeId,
     }));
+  }
+
+  /** Alquiler menos bonificaciones de las reglas que el generador armaría para el contrato dado. */
+  private async netOf(contract: any, period: Date, defaults: OperationalDefaults, db: any): Promise<Money> {
+    const built = buildLiquidation(await this.rentInput(contract, period, defaults, db));
+    if (built.skipped) return new Money(0);
+    const sum = (origins: RentLineOrigin[]) => sumMoney(built.lines.filter((l) => l.rentOrigin && origins.includes(l.rentOrigin)).map((l) => l.amount));
+    return sum([RentLineOrigin.Rent, RentLineOrigin.DeferredFirstMonth]).minus(sum([RentLineOrigin.ContractDiscount]));
   }
 
   /** Alquiler menos bonificaciones de los renglones propios del mes (los que no son diferencias de otro). */
@@ -2093,14 +2169,21 @@ export class LiquidacionesService implements OnModuleInit {
     }
     const until = addMonthsClamped(asked, 1);
     const months = (await this.rentDifferenceMonths(contract, until, defaults, db)).filter(
-      (m) => m.status === 'pending' || m.status === 'waiting' || m.status === 'settled' || (m.status === 'annulled' && !new Money(m.charged).isZero()),
+      (m) =>
+        m.status === 'pending' ||
+        m.status === 'waiting' ||
+        m.status === 'settled' ||
+        (m.status === 'annulled' && !new Money(m.charged).isZero()),
     );
     if (months.length === 0) return [];
     const finals = [...new Map(months.map((m) => [m.adjustment.id, m.adjustment])).values()];
     const [provisionals, nextBillable, users] = await Promise.all([
       db.contractAdjustment.findMany({ where: { id: { in: finals.map((f: any) => f.trueUpOfId) } } }),
       this.hasNextLiquidacion(contract, defaults, db),
-      this.namesOf(months.flatMap((m) => (m.settlement?.settledById ? [m.settlement.settledById as string] : [])), db),
+      this.namesOf(
+        months.flatMap((m) => m.history.flatMap((x: any) => [x.settledById, x.revokedById].filter(Boolean) as string[])),
+        db,
+      ),
     ]);
     return finals.flatMap((final: any) => {
       const own = months.filter((m) => m.adjustment.id === final.id);
@@ -2131,10 +2214,22 @@ export class LiquidacionesService implements OnModuleInit {
                   reason: m.settlement.reason,
                   settledAt: m.settlement.createdAt,
                   settledBy: m.settlement.settledById ? { id: m.settlement.settledById, name: users.get(m.settlement.settledById) ?? null } : null,
+                  ...(m.settlement.pendingChargeId ? { cancelledChargeId: m.settlement.pendingChargeId } : {}),
                 }
               : m.cancelledChargeId
                 ? { reason: null, cancelledChargeId: m.cancelledChargeId, settledAt: null, settledBy: null }
                 : null,
+            // Los saldos deshechos del mes: quién lo saldó y quién lo deshizo, cuándo y por qué.
+            history: m.history
+              .filter((x: any) => x.revokedAt)
+              .map((x: any) => ({
+                reason: x.reason,
+                settledAt: x.createdAt,
+                settledBy: x.settledById ? { id: x.settledById, name: users.get(x.settledById) ?? null } : null,
+                revokedAt: x.revokedAt,
+                revokedBy: x.revokedById ? { id: x.revokedById, name: users.get(x.revokedById) ?? null } : null,
+                revokeReason: x.revokeReason,
+              })),
           })),
           total: pending.reduce((acc, m) => acc.plus(m.amount), new Money(0)).toFixed(2),
         },
@@ -2223,23 +2318,30 @@ export class LiquidacionesService implements OnModuleInit {
     return this.reportAfter(input.contractId, input.period);
   }
 
-  /** «Deshacer el saldo» de un mes, con motivo y auditado: solo Admin. El mes vuelve a la cuenta. */
+  /**
+   * «Deshacer el saldo» de un mes, con motivo y auditado: solo Admin. El saldo no se borra: queda
+   * deshecho (quién, cuándo y por qué) en el historial del mes, y el mes vuelve a la cuenta.
+   */
   async unsettleRentDifference(data: unknown) {
     const input: { contractId: string; period: string; reason: string } = parseOrThrow(SettleRentDifferenceSchema, data, 'Invalid settlement');
     await this.prisma.client.$transaction(async (tx: any) => {
       await this.lockContract(tx, this.tenantContext.getTenantId()!, input.contractId);
       const row = await tx.rentDifferenceSettlement.findFirst({
-        where: { contractId: input.contractId, period: new Date(`${input.period}-01T00:00:00.000Z`) },
+        where: { contractId: input.contractId, period: new Date(`${input.period}-01T00:00:00.000Z`), revokedAt: null },
       });
       if (!row) {
         throw new ConflictException({ error: 'NOT_SETTLED', message: `El mes ${input.period} no está saldado.` });
       }
-      await tx.rentDifferenceSettlement.delete({ where: { id: row.id } });
+      const revoked = await tx.rentDifferenceSettlement.update({
+        where: { id: row.id },
+        data: { revokedAt: new Date(), revokedById: this.tenantContext.getUserId() ?? null, revokeReason: input.reason },
+      });
       await this.audit.record(tx, {
-        action: 'DELETE',
+        action: 'UPDATE',
         entity: 'RentDifferenceSettlement',
         entityId: row.id,
         before: auditJson(row),
+        after: auditJson(revoked),
         metadata: { operation: 'liquidacion.rent-difference.unsettle', reason: input.reason },
       });
     });
@@ -2318,15 +2420,24 @@ export class LiquidacionesService implements OnModuleInit {
       where: { trueUpOfId: { not: null }, appliedAt: { not: null } },
       select: { contractId: true },
     });
-    const out = [];
+    const items = [];
+    const toReview: { kind: string; contractId: string | null; id: string; period: string | null; detail: string }[] = [];
     for (const contractId of [...new Set(finals.map((f) => f.contractId))]) {
-      const contract = await this.loadContractForRent(contractId);
-      if (!contract) continue;
+      const loaded = await this.loadContractForRent(contractId);
+      if (!loaded) continue;
       const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
       const next = last ? addMonthsClamped(last.period, 1) : monthOf(todayInAR());
-      for (const m of await this.rentDifferenceMonths(contract, next, defaults)) {
+      // Como la generación: antes de liquidar aplica el ajuste vencido hasta el fin del mes (acá, en
+      // prueba: se calcula y no se escribe), con el cargo tardío de lo emitido que dejaría.
+      const preview = await this.previewDueAdjustment(loaded, next, defaults);
+      if (preview.failed) toReview.push({ kind: 'ADJUSTMENT_PREVIEW_FAILED', contractId, id: contractId, period: periodKey(next), detail: preview.failed });
+      const contract = preview.adjustment ? { ...loaded, adjustments: [...(loaded.adjustments ?? []), preview.adjustment] } : loaded;
+      // Solo los contratos que la próxima generación liquida.
+      if (buildLiquidation(await this.rentInput(contract, next, defaults)).skipped) continue;
+      const months = await this.rentDifferenceMonths(contract, next, defaults, this.prisma.client, preview.adjustment ? [preview.adjustment] : [], preview.charges);
+      for (const m of months) {
         if (m.status !== 'pending') continue;
-        out.push({
+        items.push({
           contractId,
           billedIn: periodKey(next),
           period: m.period,
@@ -2339,7 +2450,81 @@ export class LiquidacionesService implements OnModuleInit {
         });
       }
     }
-    return out;
+    toReview.push(...(await this.rentDifferencesToReview()));
+    return { items, toReview };
+  }
+
+  /** El ajuste vencido que la generación de `next` aplicaría antes de liquidar, calculado sin escribir. */
+  private async previewDueAdjustment(contract: any, next: Date, defaults: OperationalDefaults): Promise<{ adjustment?: any; charges: any[]; failed?: string }> {
+    const schedule = await this.prisma.client.adjustmentSchedule.findFirst({
+      where: { contractId: contract.id, status: ScheduleStatus.Pending, nextAdjustmentDate: { lte: lastInstantOfMonth(next) } },
+      orderBy: { nextAdjustmentDate: 'asc' },
+    });
+    if (!schedule) return { charges: [] };
+    let projected;
+    try {
+      projected = await this.adjustments.preview(contract.id);
+    } catch (error) {
+      return { charges: [], failed: (error as Error).message };
+    }
+    const adjustment = {
+      id: `prueba-${schedule.id}`,
+      contractId: contract.id,
+      periodNumber: schedule.periodNumber,
+      adjustmentDate: schedule.nextAdjustmentDate,
+      previousAmount: projected.currentRent.toString(),
+      newAmount: projected.projectedRent.toString(),
+      isProvisional: projected.isProvisional,
+      trueUpOfId: null,
+      appliedAt: new Date(),
+    };
+    const terms = pickTermsAt<any>(contract.termsVersions ?? [], schedule.nextAdjustmentDate);
+    if (resolveRule(defaults, terms, 'lateAdjustmentBilling') !== LateAdjustmentBilling.Retroactivo) return { adjustment, charges: [] };
+    const withIt = { ...contract, rentAmount: adjustment.newAmount, adjustments: [...(contract.adjustments ?? []), adjustment] };
+    const emitted = await this.prisma.client.liquidacion.findMany({
+      where: { contractId: contract.id, period: { gte: monthOf(schedule.nextAdjustmentDate) }, status: { notIn: [...UNBILLED_STATUSES] as LiquidacionStatus[] } },
+      select: { id: true, period: true },
+    });
+    const charges = [];
+    for (const liq of emitted) {
+      const delta = await this.lateDelta(liq, withIt, contract, defaults);
+      if (delta && !delta.isZero()) charges.push({ id: `prueba-${liq.id}`, forPeriod: liq.period, amount: delta.toFixed(2), status: PendingChargeStatus.Pendiente });
+    }
+    return { adjustment, charges };
+  }
+
+  /**
+   * Lo que la prueba del mantenimiento pide revisar a mano antes de generar: correcciones del
+   * mecanismo anterior que estaban en un borrador con el importe editado (se saldaron sin poder
+   * repartirlas por mes), cargos de ajuste tardío del mecanismo anterior sin un mes que se pueda
+   * deducir, y liquidaciones emitidas antes del cambio en el tramo de un definitivo con el alquiler o
+   * una bonificación editados a mano (la cuenta toma como base lo que generó el sistema).
+   */
+  private async rentDifferencesToReview() {
+    const [drafts, charges, edited] = await Promise.all([
+      this.prisma.client.rentDifferenceSettlement.findMany({
+        where: { revokedAt: null, reason: { startsWith: 'cobrada antes del cambio en el borrador' } },
+        select: { id: true, contractId: true, period: true, reason: true },
+      }),
+      this.prisma.client.pendingCharge.findMany({
+        where: { kind: PendingChargeKind.AjusteRetroactivo, sourceType: 'ContractAdjustment', forPeriod: null, status: { not: PendingChargeStatus.Anulado } },
+        select: { id: true, contractId: true, description: true, amount: true },
+      }),
+      this.prisma.client.liquidacion.findMany({
+        where: {
+          approvedRentNet: null,
+          status: { notIn: [...UNBILLED_STATUSES] as LiquidacionStatus[] },
+          contract: { adjustments: { some: { trueUpOfId: { not: null }, appliedAt: { not: null } } } },
+          lineItems: { some: { sourceType: MANUAL_SOURCE, type: { in: [LineItemType.Alquiler, LineItemType.Descuento, LineItemType.Ajuste] } } },
+        },
+        select: { id: true, contractId: true, period: true },
+      }),
+    ]);
+    return [
+      ...drafts.map((d: any) => ({ kind: 'LEGACY_DRAFT_CORRECTION_EDITED', contractId: d.contractId, id: d.id, period: periodKey(d.period), detail: d.reason })),
+      ...charges.map((c: any) => ({ kind: 'LEGACY_LATE_CHARGE_WITHOUT_MONTH', contractId: c.contractId, id: c.id, period: null, detail: `${c.description} (${String(c.amount)})` })),
+      ...edited.map((l: any) => ({ kind: 'LEGACY_EMITTED_EDITED', contractId: l.contractId, id: l.id, period: periodKey(l.period), detail: 'emitida antes del cambio con el alquiler o una bonificación editados a mano' })),
+    ];
   }
 
   /**
@@ -2518,7 +2703,7 @@ export class LiquidacionesService implements OnModuleInit {
     const emittedNotConforming = await this.emittedNotConforming();
     const manualRentCharges = await this.manualRentCharges();
     // Lo que la próxima generación cobraría como corrección de un provisorio: se revisa antes de generar.
-    const nextDifferences = await this.nextRentDifferences();
+    const { items: nextDifferences, toReview } = await this.nextRentDifferences();
     const count = (result: RefreshResult) => results.filter((r) => r.result === result).length;
     const summary = {
       dryRun,
@@ -2539,7 +2724,7 @@ export class LiquidacionesService implements OnModuleInit {
       });
     }
     this.logger.log('Drafts recalculated', { ...summary, emittedNotConforming: emittedNotConforming.length });
-    return { ...summary, results, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences };
+    return { ...summary, results, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences, toReview };
   }
 
   /**
@@ -2736,19 +2921,8 @@ export class LiquidacionesService implements OnModuleInit {
    * no la lleva otra vez. El cargo dice de qué mes es la diferencia. Devuelve si dejó un cargo.
    */
   private async chargeLateDifference(event: AdjustmentAppliedEvent, liq: { id: string; period: Date }, contract: any, without: any, defaults: OperationalDefaults) {
-    const alreadyAdjusted = await this.prisma.client.$transaction(async (tx: any) => {
-      await this.lockLiquidacion(tx, event.tenantId, liq.id);
-      const fresh = await tx.liquidacion.findFirst({
-        where: { id: liq.id },
-        include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
-      });
-      if (!fresh) return true;
-      const { state } = await this.rentStateFrom(fresh, fresh.lineItems, contract, defaults, tx);
-      return fresh.expectedRentHash === expectedHash(state.expected) || state.comparison.conforming;
-    });
-    if (alreadyAdjusted) return false;
-    const delta = (await this.rentNet(contract, liq.period, defaults)).minus(await this.rentNet(without, liq.period, defaults));
-    if (delta.isZero()) return false;
+    const delta = await this.lateDelta(liq, contract, without, defaults, event.tenantId);
+    if (!delta || delta.isZero()) return false;
     const id = await this.charges.recordAdjustmentDifference({
       tenantId: event.tenantId,
       contract,
@@ -2758,6 +2932,28 @@ export class LiquidacionesService implements OnModuleInit {
       forPeriod: liq.period,
     });
     return !!id;
+  }
+
+  /**
+   * La diferencia de un ajuste para una liquidación emitida, o null si ya salió con el alquiler ajustado
+   * (porque se recalculó o se restableció antes de aprobarse). Con `lockTenantId`, con la fila
+   * bloqueada (el cobro); sin él, solo lee (la prueba del mantenimiento).
+   */
+  private async lateDelta(liq: { id: string; period: Date }, contract: any, without: any, defaults: OperationalDefaults, lockTenantId?: string) {
+    const read = async (db: any) => {
+      if (lockTenantId) await this.lockLiquidacion(db, lockTenantId, liq.id);
+      const fresh = await db.liquidacion.findFirst({ where: { id: liq.id }, include: { lineItems: { orderBy: { sortOrder: 'asc' } } } });
+      if (!fresh) return { adjusted: true, approvedAt: null };
+      const { state } = await this.rentStateFrom(fresh, fresh.lineItems, contract, defaults, db);
+      const adjusted = fresh.expectedRentHash === expectedHash(state.expected) || state.comparison.conforming;
+      return { adjusted, approvedAt: (fresh.approvedAt ?? fresh.sentAt ?? fresh.createdAt ?? null) as Date | null };
+    };
+    const { adjusted, approvedAt } = lockTenantId ? await this.prisma.client.$transaction(read) : await read(this.prisma.client);
+    if (adjusted) return null;
+    // Con las reglas con que se aprobó el mes: un convenio retroactivo cargado después no cambia la
+    // diferencia del ajuste (ni le invierte el signo).
+    const asApproved = (c: any) => ({ ...c, termsVersions: termsAsOf(c.termsVersions ?? [], approvedAt, liq.period) });
+    return (await this.rentNet(asApproved(contract), liq.period, defaults)).minus(await this.rentNet(asApproved(without), liq.period, defaults));
   }
 
   /** Alquiler neto del período (alquiler menos bonificaciones de las reglas), o 0 si el contrato no rige. */
@@ -2952,13 +3148,20 @@ export class LiquidacionesService implements OnModuleInit {
     const built = result && !result.skipped ? result : null;
     const expected = built ? expectedEntries(built.lines, liquidacion.period, contract.rentCurrency) : [];
     const currencyMismatch = !!contract && !!liquidacion.currency && contract.rentCurrency !== liquidacion.currency;
+    // Un provisorio corregido: la liquidación salió con el provisorio y el mes está en el tramo de su
+    // definitivo (un convenio que cambió el alquiler no lo es).
+    const cover = built && liquidacion.isProvisional ? coveringFinal(contract.adjustments ?? [], contract.termsVersions ?? [], liquidacion.period, null) : null;
+    const provisionalNet = cover
+      ? (await this.netOf({ ...contract, adjustments: (contract.adjustments ?? []).filter((a: any) => a.id !== cover.final.id) }, liquidacion.period, defaults, db)).toFixed(2)
+      : null;
     const state = rentStateOf({
       period: liquidacion.period,
       lines,
       expected,
       contractBillsPeriod: !!built,
       currencyMismatch,
-      provisionalCorrection: !!built && !!liquidacion.isProvisional && !built.isProvisional,
+      provisionalCorrection: !!cover,
+      provisionalNet,
     });
     return { built, state };
   }
@@ -3077,7 +3280,8 @@ export class LiquidacionesService implements OnModuleInit {
     const collects = !state.comparison.conforming && !!fresh.rentConfirmationCollectsDifference && state.provisionalCorrection;
     return {
       approvedLinesHash: linesHash(lines),
-      approvedRentNet: (collects ? netOf(state.actual) : netOf(state.expected)).toFixed(2),
+      // Con la casilla, la base es lo que correspondía con el provisorio: queda pendiente solo esa diferencia.
+      approvedRentNet: collects && state.provisionalNet !== null ? state.provisionalNet : netOf(state.expected).toFixed(2),
       approvedAt: new Date(),
     };
   }

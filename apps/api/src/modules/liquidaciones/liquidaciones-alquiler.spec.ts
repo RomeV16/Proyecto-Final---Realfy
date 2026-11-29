@@ -364,7 +364,10 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
 
   function world(dec: { status: string; rent: string } | null, extra: { lines?: any[]; charges?: any[]; settlements?: any[] } = {}) {
     const db = fakeDb({
-      liquidaciones: dec ? [{ id: 'dec', period: DEC, status: dec.status, dueDate: day('2026-12-10') }] : [],
+      // Aprobada con su base guardada (lo que correspondía al aprobar), después del provisorio.
+      liquidaciones: dec
+        ? [{ id: 'dec', period: DEC, status: dec.status, dueDate: day('2026-12-10'), approvedRentNet: dec.rent, approvedAt: day('2026-12-05') }]
+        : [],
       lines: [...(dec ? [generatedRent('r-dec', dec.rent, { liquidacionId: 'dec' })] : []), ...(extra.lines ?? [])],
       contract,
       adjustments: [provisional, definitive],
@@ -381,9 +384,20 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
       expect.objectContaining({ type: 'AjusteRetroactivo', amount: '510.00', sourceId: 'adj-f', forPeriod: DEC, description: 'Corrección del ajuste provisorio de 12/2026' }),
     ]);
     expect(await linesFor(world({ status: 'Pagada', rent: '105060' }))).toEqual([]);
-    // Un importe propio confirmado: la diferencia es contra ese importe; uno mayor sale como crédito.
+    // Con otra base guardada al aprobar, la diferencia es contra esa base; una mayor sale como crédito.
     expect((await linesFor(world({ status: 'Enviada', rent: '104800' })))[0]).toMatchObject({ amount: '260.00' });
     expect((await linesFor(world({ status: 'Enviada', rent: '106000' })))[0]).toMatchObject({ type: 'Descuento', amount: '940.00' });
+  });
+
+  it('CP-2745 — una liquidación aprobada antes del cambio (sin base) toma lo que generó el sistema: el provisorio, o nada', async () => {
+    const legacy = (isProvisional: boolean, rent: string) => {
+      const w = world({ status: 'Enviada', rent });
+      Object.assign(w.db.liquidaciones[0], { approvedRentNet: null, approvedAt: null, isProvisional });
+      return w;
+    };
+    // Rebajada a mano a 100.000 antes del cambio: la base es el provisorio y la rebaja no se revierte.
+    expect(await linesFor(legacy(true, '100000'))).toEqual([expect.objectContaining({ amount: '510.00' })]);
+    expect(await linesFor(legacy(false, '100000'))).toEqual([]);
   });
 
   it('CP-2400 — un mes sin liquidación emitida espera; lo ya cobrado o saldado no se vuelve a cobrar', async () => {
