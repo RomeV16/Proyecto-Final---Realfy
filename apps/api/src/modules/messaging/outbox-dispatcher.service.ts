@@ -98,7 +98,12 @@ export class OutboxDispatcherService extends CronBaseService {
     await this.failStale(now);
 
     if (this.config.mode === 'off') {
-      // Los encolados antes de apagar el modo también muestran por qué no salen.
+      // Los encolados antes de apagar el modo también muestran por qué no salen, y quedan marcados desde cuándo
+      // están retenidos (la marca no se pisa: el vencimiento se cuenta desde ahí aunque después los frene otro motivo).
+      await this.prisma.client.messageOutbox.updateMany({
+        where: { status: MessageStatus.Pending, firstHeldAt: null },
+        data: { firstHeldAt: now },
+      });
       const { count } = await this.prisma.client.messageOutbox.updateMany({
         where: { status: MessageStatus.Pending, OR: [{ statusReason: null }, { statusReason: { not: 'MESSAGING_OFF' } }] },
         data: { statusReason: 'MESSAGING_OFF' },
@@ -157,24 +162,27 @@ export class OutboxDispatcherService extends CronBaseService {
   }
 
   /**
-   * `true` si el mensaje estaba retenido por el envío apagado y es más viejo que el máximo. Quedan afuera los que
-   * llevan un enlace de un solo uso (invitaciones, recupero de contraseña): tienen su propio vencimiento y no pasan
-   * por esta retención.
+   * `true` si el mensaje estuvo retenido (por el envío apagado o por cualquier otro motivo) y desde su primera
+   * retención pasó más que el máximo; uno programado a futuro cuenta desde su hora programada. La marca
+   * `firstHeldAt` no se pisa, así que otro motivo posterior (proveedor sin configurar, horario, reintentos) no
+   * reinicia ni saltea el plazo. Quedan afuera los mensajes con un enlace de un solo uso (invitaciones): tienen su
+   * propio vencimiento.
    */
   private isStaleHeldMessage(message: any, now: Date): boolean {
-    if (message.statusReason !== 'MESSAGING_OFF') return false;
+    if (!message.firstHeldAt) return false;
     const secrets = MESSAGE_TEMPLATES[message.templateKey as MessageTemplateKey]?.secretVars ?? [];
     if (secrets.length > 0) return false;
-    return now.getTime() - new Date(message.scheduledAt).getTime() > this.config.maxPendingAgeMs;
+    const since = Math.max(new Date(message.firstHeldAt).getTime(), new Date(message.scheduledAt).getTime());
+    return now.getTime() - since > this.config.maxPendingAgeMs;
   }
 
-  /** Estado final «vencido sin enviar»: queda a la vista en la cola para reenviarlo a mano y libera la consulta. */
+  /** Estado final «vencido sin enviar» (`EXPIRED_WHILE_OFF` si lo retenía el envío apagado, `EXPIRED_HELD` si otro motivo): queda a la vista en la cola para reenviarlo a mano y libera la consulta. */
   private async expire(message: any): Promise<void> {
     const { count } = await this.prisma.client.messageOutbox.updateMany({
       where: { id: message.id, status: MessageStatus.Pending },
       data: {
         status: MessageStatus.Expired,
-        statusReason: 'EXPIRED_WHILE_OFF',
+        statusReason: message.statusReason === 'MESSAGING_OFF' ? 'EXPIRED_WHILE_OFF' : 'EXPIRED_HELD',
         nextAttemptAt: null,
         vars: redactMessageVars(message.templateKey, message.vars),
       },
@@ -188,7 +196,7 @@ export class OutboxDispatcherService extends CronBaseService {
     await notifyManagement(this.prisma, this.notifications, tenantId, {
       type: 'SystemAlert',
       title: 'Mensajes vencidos sin enviar',
-      message: `${count} mensaje(s) llevaban más tiempo retenidos que el máximo cuando se encendió el envío y no se mandaron. Revisalos en la cola de mensajes y reenvialos a mano si corresponde.`,
+      message: `${count} mensaje(s) llevaban más tiempo retenidos que el máximo y no se mandaron. Revisalos en la cola de mensajes y reenvialos a mano si corresponde.`,
       entityType: 'Messaging',
       entityId: `expired-${now.toISOString().slice(0, 10)}`,
     });
@@ -201,7 +209,10 @@ export class OutboxDispatcherService extends CronBaseService {
   private async dispatchOne(message: any, window: SendingWindow, now: Date): Promise<keyof DispatchSummary> {
     const db = this.prisma.client;
     const hold = (statusReason: string, nextAttemptAt: Date | null = null) =>
-      db.messageOutbox.update({ where: { id: message.id }, data: { statusReason, nextAttemptAt } });
+      db.messageOutbox.update({
+        where: { id: message.id },
+        data: { statusReason, nextAttemptAt, firstHeldAt: message.firstHeldAt ?? now },
+      });
     const block = async (statusReason: string) => {
       await db.messageOutbox.update({ where: { id: message.id }, data: { status: MessageStatus.Blocked, statusReason } });
       await releaseReplyHold(db, message.id);
@@ -280,7 +291,12 @@ export class OutboxDispatcherService extends CronBaseService {
       const wait = BACKOFF_MINUTES[Math.min(attempts, BACKOFF_MINUTES.length) - 1];
       await db.messageOutbox.update({
         where: { id: message.id },
-        data: { status: MessageStatus.Pending, error: result.error, nextAttemptAt: new Date(now.getTime() + wait * 60_000) },
+        data: {
+          status: MessageStatus.Pending,
+          error: result.error,
+          nextAttemptAt: new Date(now.getTime() + wait * 60_000),
+          firstHeldAt: message.firstHeldAt ?? now,
+        },
       });
       return 'retried';
     }

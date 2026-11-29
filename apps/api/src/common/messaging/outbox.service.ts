@@ -80,6 +80,7 @@ export class OutboxService {
           vars: input.vars,
           status: MessageStatus.Pending,
           statusReason,
+          firstHeldAt: statusReason ? new Date() : null,
           relatedType: input.relatedType ?? null,
           relatedId: input.relatedId ?? null,
           idempotencyKey: input.idempotencyKey,

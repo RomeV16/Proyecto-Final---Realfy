@@ -89,6 +89,7 @@ export class OutboxAdminService {
       data: {
         status: MessageStatus.Pending,
         statusReason: this.config.mode === 'off' ? 'MESSAGING_OFF' : null,
+        firstHeldAt: this.config.mode === 'off' ? new Date() : null,
         error: null,
         attempts: 0,
         nextAttemptAt: null,

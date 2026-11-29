@@ -3496,6 +3496,8 @@ model MessageOutbox {
   status          MessageStatus  @default(Pending)
   /// Por qué sigue pendiente o quedó bloqueado (MESSAGING_OFF, PROVIDER_NOT_CONFIGURED, QUIET_HOURS, NOT_IN_ALLOWLIST, OPTED_OUT, NO_OPT_IN).
   statusReason    String?
+  /// Cuándo quedó retenido por primera vez (envío apagado, proveedor sin configurar, horario, reintento). No se pisa: el máximo de antigüedad se cuenta desde acá, sea cual sea el motivo actual.
+  firstHeldAt     DateTime?
   providerMsgId   String?        @unique
   error           String?
   attempts        Int            @default(0)

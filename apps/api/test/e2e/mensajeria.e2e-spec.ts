@@ -10,6 +10,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
 import {
   UserRole,
   PersonRole,
@@ -361,6 +362,7 @@ describe('Mensajería saliente (e2e)', () => {
           status: 'Pending',
           statusReason: 'MESSAGING_OFF',
           scheduledAt,
+          firstHeldAt: scheduledAt,
           idempotencyKey: `exp-${key}`,
           ...over,
         } as any,
@@ -408,5 +410,55 @@ describe('Mensajería saliente (e2e)', () => {
     });
     process.env.MESSAGING_MODE = 'live';
     expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 0 });
+  });
+
+  it('CP-2258 — retenido con el envío apagado y luego por falta de proveedor: días después, al configurarlo, no sale; el reciente sí', async () => {
+    const { token, tenantId } = await agency('msg-prov');
+    const day = 24 * 60 * 60 * 1000;
+    const row = (key: string, scheduledAt: Date) =>
+      prisma.baseClient.messageOutbox.create({
+        data: {
+          tenantId,
+          channel: 'Email',
+          to: `${key}@correo.test`,
+          templateKey: 'receipt',
+          vars: { name: 'Iris', number: '00000001', amount: 'ARS 1,00', concept: 'alquiler', agency: 'Inmo' },
+          status: 'Pending',
+          statusReason: 'MESSAGING_OFF',
+          scheduledAt,
+          idempotencyKey: `prov-${key}`,
+        } as any,
+      });
+    const old = await row('viejo', new Date(Date.now() - 60 * 60 * 1000));
+    // Apagado: la vuelta marca desde cuándo está retenido.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.firstHeldAt).not.toBeNull();
+
+    // Se enciende el envío SIN proveedor configurado: queda retenido por el otro motivo y la marca no se pisa.
+    const providers = app.get<MessageProvider[]>(MESSAGE_PROVIDERS) as any[];
+    const email = providers.find((p) => p.channel === 'Email');
+    email.configured = false;
+    process.env.MESSAGING_MODE = 'live';
+    try {
+      await runNow(token);
+      const held = await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } });
+      expect(held).toMatchObject({ status: 'Pending', statusReason: 'PROVIDER_NOT_CONFIGURED' });
+      const mark = held?.firstHeldAt;
+      expect(mark).not.toBeNull();
+
+      // Pasan 3 días (se corren las fechas hacia atrás) y se configura el proveedor.
+      const back = (d: Date | null) => (d ? new Date(d.getTime() - 3 * day) : d);
+      await prisma.baseClient.messageOutbox.update({
+        where: { id: old.id },
+        data: { scheduledAt: back(held!.scheduledAt)!, firstHeldAt: back(mark!)!, createdAt: back(held!.createdAt)!, nextAttemptAt: null },
+      });
+      email.configured = true;
+      const recent = await row('reciente', new Date());
+      expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 1 });
+      expect(await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } })).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_HELD', sentAt: null });
+      expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: recent.id } }))?.status).toBe('Sent');
+    } finally {
+      email.configured = true;
+    }
   });
 });

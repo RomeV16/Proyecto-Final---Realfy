@@ -54,6 +54,7 @@ function build(
           if (where.status?.in && !where.status.in.includes(r.status)) continue;
           if (where.updatedAt && !(r.updatedAt < where.updatedAt.lt)) continue;
           if (where.OR && r.statusReason === 'MESSAGING_OFF') continue;
+          if (where.firstHeldAt === null && r.firstHeldAt) continue;
           const { attempts, ...rest } = data;
           Object.assign(r, rest);
           if (attempts?.increment) r.attempts += attempts.increment;
@@ -345,16 +346,17 @@ describe('OutboxDispatcherService', () => {
       process.env.NODE_ENV = previous;
     }
   });
-  describe('mensajes viejos retenidos por el envío apagado', () => {
+  describe('mensajes viejos retenidos', () => {
     const DAYS_3 = new Date(NOON.getTime() - 3 * 24 * 60 * 60 * 1000);
     const HOUR_1 = new Date(NOON.getTime() - 60 * 60 * 1000);
+    const held = (over: Row = {}) => message({ scheduledAt: DAYS_3, firstHeldAt: DAYS_3, statusReason: 'MESSAGING_OFF', ...over });
 
     it('CP-2237 — al encender el envío sale el reciente y el de hace 3 días pasa a «Expired» sin salir', async () => {
       const { dispatcher, rows, email } = build({
         env: { MESSAGING_MODE: 'live' },
         rows: [
-          message({ id: 'viejo', scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-viejo' }),
-          message({ id: 'reciente', scheduledAt: HOUR_1, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-reciente' }),
+          held({ id: 'viejo', idempotencyKey: 'k-viejo' }),
+          held({ id: 'reciente', scheduledAt: HOUR_1, firstHeldAt: HOUR_1, idempotencyKey: 'k-reciente' }),
         ],
       });
       const summary = await dispatcher.dispatchTenant('t-1', NOON);
@@ -364,8 +366,62 @@ describe('OutboxDispatcherService', () => {
       expect(rows.find((r) => r.id === 'reciente')).toMatchObject({ status: 'Sent' });
     });
 
+    it('CP-2255 — la marca de la primera retención no se pisa: uno retenido por el envío apagado que luego frena otro motivo sigue venciendo', async () => {
+      // Se enciende el envío SIN proveedor configurado: queda retenido por PROVIDER_NOT_CONFIGURED, con la marca de antes.
+      const recent = held({ id: 'a', scheduledAt: HOUR_1, firstHeldAt: HOUR_1 });
+      const first = build({ env: { MESSAGING_MODE: 'live' }, rows: [recent] });
+      first.email.configured = false;
+      await first.dispatcher.dispatchTenant('t-1', NOON);
+      expect(first.rows[0]).toMatchObject({ status: 'Pending', statusReason: 'PROVIDER_NOT_CONFIGURED' });
+      expect(first.rows[0].firstHeldAt).toEqual(HOUR_1);
+
+      // Tres días después se configura el proveedor: no sale, vence.
+      const later = new Date(NOON.getTime() + 3 * 24 * 60 * 60 * 1000);
+      first.rows[0].nextAttemptAt = null;
+      first.email.configured = true;
+      const summary = await first.dispatcher.dispatchTenant('t-1', later);
+      expect(summary).toMatchObject({ sent: 0, expired: 1 });
+      expect(first.email.sent).toHaveLength(0);
+      expect(first.rows[0]).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_HELD' });
+    });
+
+    it('CP-2256 — tope general: ningún pendiente retenido por cualquier motivo sale pasado el máximo desde su primera retención', async () => {
+      for (const statusReason of ['PROVIDER_NOT_CONFIGURED', 'QUIET_HOURS', null]) {
+        const { dispatcher, email, rows } = build({ rows: [held({ statusReason })] });
+        expect((await dispatcher.dispatchTenant('t-1', NOON)).expired).toBe(1);
+        expect(email.sent).toHaveLength(0);
+        expect(rows[0].status).toBe('Expired');
+      }
+    });
+
+    it('CP-2256 — la primera retención se marca al retener (proveedor, horario, reintento) y no se pisa; un mensaje nunca retenido sale', async () => {
+      const noProvider = build({ rows: [message()] });
+      noProvider.email.configured = false;
+      await noProvider.dispatcher.dispatchTenant('t-1', NOON);
+      expect(noProvider.rows[0].firstHeldAt).toEqual(NOON);
+      noProvider.rows[0].nextAttemptAt = null;
+      await noProvider.dispatcher.dispatchTenant('t-1', new Date(NOON.getTime() + 60_000));
+      expect(noProvider.rows[0].firstHeldAt).toEqual(NOON);
+
+      const fresh = build({ rows: [message({ scheduledAt: DAYS_3 })] });
+      expect((await fresh.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+    });
+
+    it('CP-2256 — un mensaje programado a futuro cuenta desde su hora programada, no desde su retención', async () => {
+      const { dispatcher, email } = build({ rows: [held({ scheduledAt: HOUR_1, statusReason: 'QUIET_HOURS' })] });
+      expect((await dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+      expect(email.sent).toHaveLength(1);
+    });
+
+    it('con el envío apagado cada pendiente queda marcado con su primera retención', async () => {
+      const { dispatcher, rows } = build({ env: {}, rows: [message()] });
+      await dispatcher.dispatchTenant('t-1', NOON);
+      expect(rows[0]).toMatchObject({ statusReason: 'MESSAGING_OFF', firstHeldAt: NOON });
+    });
+
     it('el máximo es configurable (MESSAGING_MAX_PENDING_HOURS) y vale 24 horas por defecto', async () => {
-      const row = () => message({ id: 'x', scheduledAt: new Date(NOON.getTime() - 5 * 60 * 60 * 1000), statusReason: 'MESSAGING_OFF' });
+      const five = new Date(NOON.getTime() - 5 * 60 * 60 * 1000);
+      const row = () => held({ id: 'x', scheduledAt: five, firstHeldAt: five });
       const strict = build({ env: { MESSAGING_MODE: 'live', MESSAGING_MAX_PENDING_HOURS: '4' }, rows: [row()] });
       expect((await strict.dispatcher.dispatchTenant('t-1', NOON)).expired).toBe(1);
       const lenient = build({ env: { MESSAGING_MODE: 'live' }, rows: [row()] });
@@ -374,15 +430,9 @@ describe('OutboxDispatcherService', () => {
       expect((await invalid.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
     });
 
-    it('un mensaje viejo que no estaba retenido por el envío apagado no vence', async () => {
-      const { dispatcher, email } = build({ rows: [message({ scheduledAt: DAYS_3, statusReason: 'QUIET_HOURS' })] });
-      expect((await dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
-      expect(email.sent).toHaveLength(1);
-    });
-
     it('las invitaciones y demás mensajes con enlace de un solo uso no pasan por esta retención', async () => {
       const { dispatcher, email } = build({
-        rows: [message({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' }, scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF' })],
+        rows: [held({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' } })],
       });
       const summary = await dispatcher.dispatchTenant('t-1', NOON);
       expect(summary.expired).toBe(0);
@@ -390,9 +440,7 @@ describe('OutboxDispatcherService', () => {
     });
 
     it('CP-2238 — al vencer una respuesta de la bandeja se libera la retención de su consulta y no cumple el plazo', async () => {
-      const { dispatcher, client, rows } = build({
-        rows: [message({ id: 'm-reply', templateKey: 'inbox_message', scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-r' })],
-      });
+      const { dispatcher, client, rows } = build({ rows: [held({ id: 'm-reply', templateKey: 'inbox_message', idempotencyKey: 'k-r' })] });
       await dispatcher.dispatchTenant('t-1', NOON);
       expect(rows[0].status).toBe('Expired');
       expect(client.conversation.updateMany).toHaveBeenCalledWith({
