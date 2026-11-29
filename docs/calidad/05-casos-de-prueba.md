@@ -1783,7 +1783,7 @@ Banda CP-2630 a CP-2639 (usados CP-2630 a CP-2635). Origen: verificación de la 
 | CP-2635 | El proceso muere con el CAE pedido | pasados los 15 minutos la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` y otra emisión se rechaza; al arrancar un módulo nuevo, el comprobante se guarda solo; si la emisión «muerta» igual termina, no guarda un segundo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2635` | verde (29 nov) |
 ## Fichas de propiedad, persona y proveedor (revisión funcional)
 
-Banda CP-2070 a CP-2169 (usados CP-2070 a CP-2151 y CP-2152 a CP-2169; más CP-2450 a CP-2478 en la banda CP-2450 a CP-2499). Origen: revisión funcional de las pantallas de operación; DEF-330 a DEF-346. Datos sintéticos; el resultado esperado se fijó antes de corregir. Los cuerpos que las pantallas mandan se validan contra los esquemas compartidos que usa la API (`expectValidBody`).
+Banda CP-2070 a CP-2169 (usados CP-2070 a CP-2151 y CP-2152 a CP-2169; más CP-2450 a CP-2479 en la banda CP-2450 a CP-2499). Origen: revisión funcional de las pantallas de operación; DEF-330 a DEF-346. Datos sintéticos; el resultado esperado se fijó antes de corregir. Los cuerpos que las pantallas mandan se validan contra los esquemas compartidos que usa la API (`expectValidBody`).
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1892,3 +1892,4 @@ Banda CP-2070 a CP-2169 (usados CP-2070 a CP-2151 y CP-2152 a CP-2169; más CP-2
 | CP-2476 | Venta escriturada con la operación de venta archivada | no cambia el estado, pero igual pausa los avisos y deja la auditoría con el resultado `unreachable` | `sales/sales.service.spec.ts::CP-2476` | verde (29 nov) |
 | CP-2477 | Quitar cualquier rol bloquea antes la fila de la persona | el bloqueo de la persona va antes del borrado del rol, para que una quita simultánea de Proveedor recalcule sus roles con esta ya confirmada | `persons/persons.role-removal.spec.ts::CP-2477` | verde (29 nov) |
 | CP-2478 | Dos quitas simultáneas de los dos últimos roles | con una barrera que cruza los pedidos, la persona nunca queda eliminada ni hay 5xx: una quita pasa y la otra recibe 409 `LAST_ROLE_USE_PERSON_REMOVAL` (queda Proveedor), o pasan las dos y la persona sigue viva sin roles | `e2e/fichas-estados-y-fotos.e2e-spec.ts::CP-2478` | verde (29 nov) |
+| CP-2479 | El alta de proveedor y la guardia de rutas | `/providers/new` exige `providers.manage` (Admin, Gerente y Ventas, como la API) y el listado y la ficha siguen abiertos al personal | `apps/web/src/lib/screen-access.test.ts::CP-2479` | pendiente de corrida |
