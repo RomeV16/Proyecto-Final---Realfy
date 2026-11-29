@@ -394,7 +394,7 @@ describe('PersonDetailPage', () => {
     await renderPage();
     const options = within(screen.getByLabelText('Agregar rol')).getAllByRole('option').map((o) => o.textContent);
     expect(options).not.toContain('Proveedor');
-    expect(options).toContain('Propietario');
+    expect(options).toContain('Titular');
     expect(screen.getByRole('link', { name: 'Nuevo proveedor' })).toHaveAttribute('href', '/es/providers/new');
   });
 

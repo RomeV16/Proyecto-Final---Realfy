@@ -366,8 +366,9 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       });
     };
 
-    it('CP-2462 — quitar el rol Proveedor desde la ficha de la persona pasa por la misma baja: bloqueos y auditoría', async () => {
+    it('CP-2462 — quitar el rol Proveedor (con otros roles) desde la ficha de la persona pasa por la misma baja: bloqueos, auditoría y perfil con su propia baja', async () => {
       const provider = await createProvider();
+      await post(`/persons/${provider.id}/roles`, { role: PersonRole.Propietario }).expect(201);
       const ticket = await ticketFor(provider, 'ProveedorAsignado', provider.id);
       const detail = (await get(`/persons/${provider.id}`).expect(200)).body;
       const role = detail.roles.find((r: any) => r.role === PersonRole.Proveedor);
@@ -375,9 +376,32 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       expect(blocked.body.error).toBe('PROVIDER_HAS_OPEN_WORK');
       await rawPrisma().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
       await http().delete(`/api/persons/${provider.id}/roles/${role.id}`).set(auth()).expect(200);
-      const rows = await rawPrisma().auditLog.findMany({ where: { entityId: provider.id, action: 'DELETE' } });
+      const rows = await rawPrisma().auditLog.findMany({ where: { action: 'DELETE' } });
       expect(rows.some((r) => (r.changes as any)?.operation === 'provider-delete')).toBe(true);
       expect((await get('/providers').expect(200)).body.data).toHaveLength(0);
+      // La persona sigue viva y el perfil quedó con su propia marca de eliminación.
+      expect((await get(`/persons/${provider.id}`).expect(200)).body.deletedAt ?? null).toBeNull();
+      const profile = await rawPrisma().providerProfile.findFirstOrThrow({ where: { personId: provider.id } });
+      expect(profile.deletedAt).not.toBeNull();
+    });
+
+    it('CP-2472 — si Proveedor es el único rol, quitarlo responde 409 LAST_ROLE_USE_PERSON_REMOVAL y la persona y su perfil siguen intactos', async () => {
+      const provider = await createProvider();
+      const detail = (await get(`/persons/${provider.id}`).expect(200)).body;
+      const role = detail.roles.find((r: any) => r.role === PersonRole.Proveedor);
+      const res = await http().delete(`/api/persons/${provider.id}/roles/${role.id}`).set(auth()).expect(409);
+      expect(res.body.error).toBe('LAST_ROLE_USE_PERSON_REMOVAL');
+      expect((await get(`/persons/${provider.id}`).expect(200)).body.roles).toHaveLength(1);
+      expect((await get('/providers').expect(200)).body.data).toHaveLength(1);
+    });
+
+    it('CP-2473 — un rol Proveedor sin perfil se quita sin más y queda auditado', async () => {
+      const person = (await post('/persons', { firstName: 'Sin', lastName: 'Perfil' }).expect(201)).body;
+      const role = (await post(`/persons/${person.id}/roles`, { role: PersonRole.Proveedor }).expect(201)).body;
+      await http().delete(`/api/persons/${person.id}/roles/${role.id}`).set(auth()).expect(200);
+      expect((await get(`/persons/${person.id}`).expect(200)).body.roles).toHaveLength(0);
+      const rows = await rawPrisma().auditLog.findMany({ where: { action: 'DELETE', entityId: role.id } });
+      expect(rows.some((r) => (r.changes as any)?.operation === 'provider-role-without-profile')).toBe(true);
     });
 
     it('CP-2463 — no se asigna un ticket a un proveedor pausado (404) ni eliminado (409)', async () => {
