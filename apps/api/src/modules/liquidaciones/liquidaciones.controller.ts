@@ -108,6 +108,16 @@ export class LiquidacionesController {
   }
 
   /**
+   * GET /liquidaciones/rent-differences/review?contractId= — Los meses del contrato aprobados antes del
+   * cambio que un ajuste toca: fuera de la cuenta automática, con una diferencia sugerida, para
+   * resolverlos a mano (convertir en cargo o dar por saldado).
+   */
+  @Get('rent-differences/review')
+  async rentDifferenceReview(@Query('contractId') contractId: string) {
+    return this.liquidacionesService.rentDifferenceReview(contractId);
+  }
+
+  /**
    * POST /liquidaciones/rent-differences/unsettle — Deshace el saldo de un mes, con motivo
    * (`{ contractId, period, reason }`): el mes vuelve a la cuenta. Solo Admin.
    */

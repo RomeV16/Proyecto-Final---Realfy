@@ -30,6 +30,7 @@ import {
 } from '@realfy/shared';
 import type { CreatePendingChargeInput, LiquidationExtraLine } from '@realfy/shared';
 import { randomUUID } from 'crypto';
+import { Prisma } from '@prisma/client';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -350,6 +351,12 @@ export class ChargesService {
     const { reason } = parseOrThrow(CancelDifferenceChargeSchema, data ?? {}, 'Invalid cancellation');
     if (current.status !== PendingChargeStatus.Pendiente) throw conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`);
     return this.prisma.client.$transaction(async (tx: Db) => {
+      // Con el contrato bloqueado, como las demás decisiones sobre la diferencia de un mes.
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM contracts WHERE id = ${current.contractId} AND "tenantId" = ${this.tenantContext.getTenantId()!} FOR UPDATE`);
+      const live = await tx.rentDifferenceSettlement.findFirst({ where: { contractId: current.contractId, period: current.forPeriod, revokedAt: null } });
+      if (live) {
+        throw conflict('MONTH_ALREADY_SETTLED', 'That month already has a live settlement: undo it before cancelling another difference charge of the month');
+      }
       const result = await tx.pendingCharge.updateMany({ where: { id, status: PendingChargeStatus.Pendiente }, data: { status: PendingChargeStatus.Anulado } });
       if (result.count !== 1) throw conflict('CHARGE_NOT_CANCELLABLE', 'The charge changed while it was being updated');
       const settlement = await tx.rentDifferenceSettlement.create({
@@ -360,6 +367,7 @@ export class ChargesService {
           reason: `Cargo de la diferencia anulado: ${reason}`,
           settledById: this.tenantContext.getUserId() ?? null,
           pendingChargeId: id,
+          active: true,
         },
       });
       const row = await tx.pendingCharge.findFirst({ where: { id }, include: INCLUDE });

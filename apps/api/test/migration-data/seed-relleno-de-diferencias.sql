@@ -1,6 +1,7 @@
--- Tercera semilla: diferencias de alquiler cobradas con el mecanismo anterior a la cuenta mes por mes
--- (un solo renglón por la corrección de un provisorio y cargos de ajuste tardío sin mes). Se carga
--- sobre el esquema anterior a esa cuenta; la verificación 45 comprueba el relleno.
+-- Tercera semilla: diferencias de alquiler del mecanismo anterior a la cuenta mes por mes (un solo
+-- renglón por la corrección de un provisorio y cargos de ajuste tardío sin mes). Se carga sobre el
+-- esquema anterior a esa cuenta; las migraciones posteriores no los tocan (las verificaciones 39 y 40
+-- lo comprueban): los meses aprobados antes del cambio se revisan a mano.
 -- esquema: 20261129154500_eliminacion_logica_perfil_proveedor
 
 BEGIN;
@@ -35,17 +36,12 @@ INSERT INTO "liquidacion_line_items" ("id", "tenantId", "liquidacionId", "type",
   ('li-dif-5', 'tenant-a', 'liq-dif-borr2', 'AjusteRetroactivo', 'Corrección de ajuste provisorio (2026-12 a 2027-02)', 5000.00, true, 'Locador', 'ContractAdjustment', 'adj-dif-final-2', 2);
 
 -- Cargos de ajuste tardío sin mes: con el mes en la descripción (uno pendiente y uno imputado, con su
--- renglón); uno cuya descripción no lo dice; uno cuya descripción se editó pero la de su alta (en la
--- auditoría) sí lo dice; y uno con un mes inválido.
+-- renglón), uno cuya descripción no lo dice, uno con la descripción editada y uno con un mes inválido.
 INSERT INTO "pending_charges" ("id", "tenantId", "propertyId", "contractId", "chargedTo", "kind", "description", "amount", "incurredAt", "status", "imputedLiquidacionId", "sourceType", "sourceId", "createdAt", "updatedAt") VALUES
   ('pc-dif-1', 'tenant-a', 'prop-3', 'con-3', 'Inquilino', 'AjusteRetroactivo', 'diferencia del ajuste del 01/08/2026 no incluida en la liquidación de 2026-09', 2000.00, '2026-10-15', 'Pendiente', NULL,          'ContractAdjustment', 'adj-dif-final', '2026-10-15', now()),
   ('pc-dif-2', 'tenant-a', 'prop-3', 'con-3', 'Inquilino', 'AjusteRetroactivo', 'diferencia del ajuste del 01/08/2026 no incluida en la liquidación de 2026-10', 2000.00, '2026-10-15', 'Imputado',  'liq-dif-nov', 'ContractAdjustment', 'adj-dif-final', '2026-10-15', now()),
   ('pc-dif-3', 'tenant-a', 'prop-3', 'con-3', 'Inquilino', 'AjusteRetroactivo', 'diferencia de un ajuste cargada a mano', 1500.00, '2026-12-05', 'Pendiente', NULL, 'ContractAdjustment', 'adj-dif-final', '2026-12-05', now()),
   ('pc-dif-4', 'tenant-a', 'prop-3', 'con-3', 'Inquilino', 'AjusteRetroactivo', 'Diferencia de septiembre (corregida)', 2000.00, '2026-10-15', 'Pendiente', NULL, 'ContractAdjustment', 'adj-dif-final', '2026-10-15', now()),
   ('pc-dif-5', 'tenant-a', 'prop-3', 'con-3', 'Inquilino', 'AjusteRetroactivo', 'diferencia del ajuste del 01/08/2026 no incluida en la liquidación de 2026-13', 700.00, '2026-10-15', 'Pendiente', NULL, 'ContractAdjustment', 'adj-dif-final', '2026-10-15', now());
-
-INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
-  ('aud-dif-1', 'tenant-a', 'user-a', 'CREATE', 'PendingCharge', 'pc-dif-4',
-   '{"after": {"id": "pc-dif-4", "description": "diferencia del ajuste del 01/08/2026 no incluida en la liquidación de 2026-09"}}', '2026-10-15 10:00:00');
 
 COMMIT;

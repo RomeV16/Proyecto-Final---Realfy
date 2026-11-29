@@ -4164,9 +4164,13 @@ model RentDifferenceSettlement {
   revokedAt       DateTime?
   revokedById     String?
   revokeReason    String?
+  /// `true` mientras el saldo está vigente y nulo al deshacerlo: el índice único de abajo deja a lo
+  /// sumo un saldo vigente por mes (los deshechos, con nulo, no chocan).
+  active          Boolean?
 
   contract Contract @relation(fields: [contractId], references: [id], onDelete: Restrict)
 
+  @@unique([contractId, period, active])
   @@index([contractId, period])
   @@index([tenantId])
   @@map("rent_difference_settlements")

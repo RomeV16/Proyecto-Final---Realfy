@@ -654,6 +654,43 @@ export class ContractAdjustmentService {
     };
   }
 
+  /**
+   * Todos los ajustes vencidos de un contrato hasta `until`, calculados en orden como los aplicaría
+   * la generación (cada uno parte del alquiler que dejó el anterior), sin escribir nada. Lo usa la
+   * prueba del mantenimiento para mostrar lo que cobraría la próxima generación. Sin los índices que
+   * necesita, lanza como el cálculo real.
+   */
+  async previewDueSchedules(contractId: string, until: Date) {
+    const contract = await this.prisma.client.contract.findFirst({ where: { id: contractId } });
+    if (!contract) return [];
+    const schedules = await this.prisma.client.adjustmentSchedule.findMany({
+      where: { contractId, status: ScheduleStatus.Pending, nextAdjustmentDate: { lte: until } },
+      orderBy: { nextAdjustmentDate: 'asc' },
+    });
+    if (schedules.length === 0) return [];
+    const allowProvisional = await this.isProvisionalAllowed(contract.tenantId);
+    let current: any = contract;
+    const out = [];
+    for (const schedule of schedules) {
+      const window = await resolveAdjustmentWindow(this.prisma.client, current, schedule.nextAdjustmentDate);
+      const loaded = await this.loadParams(current, window, { tenantId: contract.tenantId, allowProvisional });
+      const result = calculateAdjustment(loaded.params);
+      out.push({
+        id: `prueba-${schedule.id}`,
+        contractId,
+        periodNumber: schedule.periodNumber,
+        adjustmentDate: schedule.nextAdjustmentDate,
+        previousAmount: new Decimal(current.rentAmount.toString()).toFixed(2),
+        newAmount: result.newRent.toFixed(2),
+        isProvisional: loaded.isProvisional,
+        trueUpOfId: null,
+        appliedAt: new Date(),
+      });
+      current = { ...current, rentAmount: result.newRent.toFixed(2) };
+    }
+    return out;
+  }
+
   // ─── Aplicar un cronograma ─────────────────────────────────────────────────
 
   /**

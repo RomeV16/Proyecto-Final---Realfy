@@ -84,6 +84,19 @@ export const SettleRentDifferenceSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+/**
+ * Convertir en un cargo al inquilino la diferencia de un mes: el de la cuenta (su importe lo calcula
+ * la cuenta) o uno anterior al cambio que está para revisar a mano (el importe lo decide la persona;
+ * la sugerencia es solo una sugerencia).
+ */
+export const ChargeRentDifferenceSchema = SettleRentDifferenceSchema.extend({
+  amount: z
+    .union([z.string(), z.number().transform(String)])
+    .pipe(z.string().regex(/^-?\d+(\.\d{1,2})?$/, 'Must be a decimal with up to 2 places'))
+    .refine((v) => Number(v) !== 0, 'Amount must not be zero')
+    .optional(),
+});
+
 // ─── Payment Schema ─────────────────────────────────────
 
 export const CreatePaymentSchema = z

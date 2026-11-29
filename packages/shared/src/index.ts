@@ -286,6 +286,7 @@ export {
   ConfirmRentLinesSchema,
   RecalculateDraftsSchema,
   SettleRentDifferenceSchema,
+  ChargeRentDifferenceSchema,
   CreatePaymentSchema,
   VoidPaymentSchema,
   LiquidacionFilterSchema,
