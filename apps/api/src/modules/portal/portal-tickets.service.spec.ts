@@ -229,7 +229,7 @@ describe('PortalTicketsService', () => {
       prisma.client.ticketComment.create.mockResolvedValue({ id: 'cm1' });
       media.processAndUpload.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
 
-      await service.createTicket(body, {} as Express.Multer.File);
+      await service.createTicket(body, { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]) } as Express.Multer.File);
 
       expect(prisma.client.ticketComment.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ internalNote: false }) }),
@@ -262,7 +262,7 @@ describe('PortalTicketsService', () => {
       media.processAndUpload.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
       prisma.client.ticketAttachment.create.mockResolvedValue({ id: 'a1' });
 
-      const res = await service.addComment('t1', { content: 'hola' }, {} as Express.Multer.File);
+      const res = await service.addComment('t1', { content: 'hola' }, { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]) } as Express.Multer.File);
 
       expect(prisma.client.ticketComment.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ internalNote: false, personId: 'person-1' }) }),
