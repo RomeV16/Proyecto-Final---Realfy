@@ -20,7 +20,7 @@ import {
   formatDocNumber,
   fullyCredited,
   isCreditNote,
-  isInvoice,
+  isCreditable,
   voucherCode,
   voucherLetter,
   voucherNumber,
@@ -176,7 +176,7 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {back}
         <div className="flex flex-wrap items-center gap-2">
-          {isInvoice(data.type) && canEmit && !fullyCredited(data) && data.origin !== 'externo' && (
+          {isCreditable(data.type) && canEmit && !fullyCredited(data) && data.origin !== 'externo' && (
             <Link
               href={`/invoices/${invoiceId}/nc`}
               className="inline-flex h-9 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-sunken)]"
