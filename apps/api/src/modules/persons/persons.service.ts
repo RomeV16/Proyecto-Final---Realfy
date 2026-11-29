@@ -364,6 +364,7 @@ export class PersonsService {
       if (!profileAlive) {
         // Rol suelto, sin perfil vivo (dato anterior o rol agregado a mano): solo se quita el rol, con auditoría.
         await this.prisma.client.$transaction(async (tx: any) => {
+          await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
           await tx.personRoleAssignment.delete({ where: { id: roleId } });
           await this.audit.record(tx, {
             action: 'DELETE',
@@ -376,25 +377,22 @@ export class PersonsService {
         });
         return { deleted: true };
       }
-      if ((person?.roles.length ?? 0) <= 1) {
-        // Con Proveedor como único rol, la baja sería la de la persona entera: eso se pide a propósito.
-        throw new ConflictException({
-          error: 'LAST_ROLE_USE_PERSON_REMOVAL',
-          message:
-            'Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.',
-        });
-      }
       await removeProvider(
         this.prisma,
         this.audit,
         { tenantId: this.tenantContext.getTenantId()!, userId: this.tenantContext.getUserId() },
         personId,
+        // Desde la ficha de la persona nunca se elimina a la persona: con Proveedor como único rol, 409.
+        { profileOnly: true },
       );
       return { deleted: true };
     }
 
-    await this.prisma.client.personRoleAssignment.delete({
-      where: { id: roleId },
+    // Quitar cualquier otro rol también bloquea antes la fila de la persona: una quita simultánea de Proveedor
+    // recalcula sus roles con esta ya confirmada.
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
+      await tx.personRoleAssignment.delete({ where: { id: roleId } });
     });
 
     this.logger.log(

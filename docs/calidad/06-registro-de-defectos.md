@@ -303,7 +303,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Severidad:** media.
 - **Resultado esperado:** ver el caso.
 - **Resultado obtenido:** unas 90 filas de `05-casos-de-prueba.md` decían «verde (29 nov)» sin que se hubiera repetido el vitest completo ni 12 de las 13 suites e2e después de los últimos arreglos.
-- **Corrección:** ninguna fila se marca verde sin una corrida completa posterior a la última edición; las filas nuevas figuran como «pendiente de corrida» hasta ese momento.
+- **Corrección:** ninguna fila se marca verde sin una corrida completa posterior a la última edición; las filas nuevas se marcan verdes recién después de esa corrida.
 - **Prueba de regresión:** todas las de la banda.
 - **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 

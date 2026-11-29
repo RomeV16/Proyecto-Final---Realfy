@@ -4,6 +4,8 @@ import { PersonsService } from './persons.service';
 describe('PersonsService.removeRole: el rol Proveedor', () => {
   function build(person: any) {
     const client: any = {
+      // El bloqueo de la fila de la persona (`lockForRemoval`).
+      $queryRaw: jest.fn().mockResolvedValue([]),
       personRoleAssignment: {
         findFirst: jest.fn().mockResolvedValue({ id: 'r-1', personId: 'p-1', role: 'Proveedor' }),
         delete: jest.fn().mockResolvedValue({}),
@@ -27,7 +29,9 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     const err = await service.removeRole('p-1', 'r-1').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'LAST_ROLE_USE_PERSON_REMOVAL' });
-    expect(client.$transaction).not.toHaveBeenCalled();
+    // El 409 sale dentro de la transacción, con la persona ya bloqueada y sus roles recalculados.
+    expect(client.$queryRaw).toHaveBeenCalled();
+    expect(client.providerProfile.update).not.toHaveBeenCalled();
     expect(client.person.update).not.toHaveBeenCalled();
     expect(client.personRoleAssignment.delete).not.toHaveBeenCalled();
     expect(audit.record).not.toHaveBeenCalled();
@@ -37,6 +41,7 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
     for (const providerProfile of [null, { id: 'prof-1', deletedAt: new Date('2026-11-01T00:00:00Z') }]) {
       const { service, client, audit } = build({ id: 'p-1', providerProfile, roles: [{ role: 'Proveedor' }, { role: 'Propietario' }] });
       await expect(service.removeRole('p-1', 'r-1')).resolves.toEqual({ deleted: true });
+      expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.delete.mock.invocationCallOrder[0]);
       expect(client.personRoleAssignment.delete).toHaveBeenCalledWith({ where: { id: 'r-1' } });
       expect(client.person.update).not.toHaveBeenCalled();
       expect(audit.record).toHaveBeenCalledWith(
@@ -49,5 +54,13 @@ describe('PersonsService.removeRole: el rol Proveedor', () => {
         }),
       );
     }
+  });
+
+  it('CP-2477 — quitar cualquier otro rol bloquea antes la fila de la persona y recién después borra', async () => {
+    const { service, client } = build({ id: 'p-1', providerProfile: { id: 'prof-1', deletedAt: null }, roles: [{ role: 'Proveedor' }, { role: 'Propietario' }] });
+    client.personRoleAssignment.findFirst.mockResolvedValue({ id: 'r-2', personId: 'p-1', role: 'Propietario' });
+    await expect(service.removeRole('p-1', 'r-2')).resolves.toEqual({ deleted: true });
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.personRoleAssignment.delete.mock.invocationCallOrder[0]);
+    expect(client.personRoleAssignment.delete).toHaveBeenCalledWith({ where: { id: 'r-2' } });
   });
 });

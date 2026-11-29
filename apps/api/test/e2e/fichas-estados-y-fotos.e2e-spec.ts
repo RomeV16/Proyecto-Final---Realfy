@@ -6,6 +6,7 @@ import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { MediaService } from '../../src/common/media/media.service';
 import { PropertiesService } from '../../src/modules/properties/properties.service';
 import { ContractsService } from '../../src/modules/contracts/contracts.service';
+import * as removable from '../../src/common/errors/assert-person-removable';
 import {
   AdjustmentPeriod,
   AdjustmentType,
@@ -81,6 +82,12 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
     jest.spyOn(ContractsService.prototype as any, 'lockRentalProperty').mockImplementation(async function (this: unknown, ...args: unknown[]) {
       await gate.pass();
       return rentalLock.apply(this, args);
+    });
+    // Y al bloquear la fila de una persona para quitarle un rol o darla de baja: dos quitas a la vez llegan juntas.
+    const realLockForRemoval = removable.lockForRemoval;
+    jest.spyOn(removable, 'lockForRemoval').mockImplementation(async (...args: Parameters<typeof realLockForRemoval>) => {
+      await gate.pass();
+      return realLockForRemoval(...args);
     });
     const normalize = proto.normalizeGallery;
     jest.spyOn(proto, 'normalizeGallery').mockImplementation(async function (this: unknown, ...args: unknown[]) {
@@ -393,6 +400,40 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       expect(res.body.error).toBe('LAST_ROLE_USE_PERSON_REMOVAL');
       expect((await get(`/persons/${provider.id}`).expect(200)).body.roles).toHaveLength(1);
       expect((await get('/providers').expect(200)).body.data).toHaveLength(1);
+    });
+
+    it('CP-2478 — dos quitas simultáneas de los dos últimos roles (Propietario y Proveedor) nunca dejan a la persona eliminada', async () => {
+      const provider = await createProvider();
+      await post(`/persons/${provider.id}/roles`, { role: PersonRole.Propietario }).expect(201);
+      const detail = (await get(`/persons/${provider.id}`).expect(200)).body;
+      const roleOf = (name: PersonRole) => detail.roles.find((r: any) => r.role === name).id as string;
+      gate.arm(2);
+      let results: Array<{ status: number; body: any }>;
+      try {
+        results = await Promise.all(
+          [PersonRole.Propietario, PersonRole.Proveedor].map((role) =>
+            http().delete(`/api/persons/${provider.id}/roles/${roleOf(role)}`).set(auth()),
+          ),
+        );
+      } finally {
+        gate.disarm();
+      }
+      expect(results.map((r) => r.status).filter((st) => st >= 500)).toEqual([]);
+      const person = await rawPrisma().person.findUniqueOrThrow({ where: { id: provider.id } });
+      expect(person.deletedAt).toBeNull();
+      expect(person.isActive).toBe(true);
+      const left = await rawPrisma().personRoleAssignment.findMany({ where: { personId: provider.id } });
+      const rejected = results.filter((r) => r.status === 409);
+      if (rejected.length > 0) {
+        // La quita de Proveedor vio que solo quedaba ese rol: 409 y exactamente un rol.
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0].body.error).toBe('LAST_ROLE_USE_PERSON_REMOVAL');
+        expect(left.map((r) => r.role)).toEqual([PersonRole.Proveedor]);
+      } else {
+        // Se quitó primero Proveedor y después Propietario: la persona sigue viva y sin roles.
+        expect(results.map((r) => r.status)).toEqual([200, 200]);
+        expect(left).toHaveLength(0);
+      }
     });
 
     it('CP-2473 — un rol Proveedor sin perfil se quita sin más y queda auditado', async () => {

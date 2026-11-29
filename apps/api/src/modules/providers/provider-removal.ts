@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PersonRole } from '@realfy/shared';
 import {
   assertPersonRemovable,
@@ -54,12 +54,17 @@ function providerRoleAndProfile() {
  *   y deja de figurar como proveedor. Los contratos de la persona no lo impiden; el trabajo abierto sí.
  *
  * Volver a darlo de alta (por CUIT) reactiva el perfil.
+ *
+ * `profileOnly` (quitar el chip Proveedor desde la ficha de la persona) nunca elimina a la persona: los roles se
+ * recalculan acá, dentro de la transacción y con la persona ya bloqueada, y si solo queda Proveedor responde 409
+ * `LAST_ROLE_USE_PERSON_REMOVAL`. Así una quita simultánea de otro rol no la convierte en la baja de la persona.
  */
 export async function removeProvider(
   prisma: PrismaService,
   audit: AuditService,
   ids: { tenantId: string; userId: string | null | undefined },
   personId: string,
+  options: { profileOnly?: boolean } = {},
 ) {
   return prisma.client.$transaction(async (tx: any) => {
     await lockForRemoval(tx, 'persons', ids.tenantId, personId);
@@ -72,6 +77,13 @@ export async function removeProvider(
     }
 
     const wholePerson = existing.roles.every((r: { role: string }) => r.role === PersonRole.Proveedor);
+    if (wholePerson && options.profileOnly) {
+      throw new ConflictException({
+        error: 'LAST_ROLE_USE_PERSON_REMOVAL',
+        message:
+          'Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.',
+      });
+    }
 
     if (wholePerson) {
       await assertPersonRemovable(tx, personId);
