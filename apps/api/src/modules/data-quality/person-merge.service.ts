@@ -32,6 +32,11 @@ interface RuleOutcome {
   conflicts: number;
   /** Perfil de proveedor eliminado de la persona conservada que se reactiva con los datos del perfil vivo de una unida. */
   revive?: { keepProfileId: string; fromId: string };
+  /**
+   * La conservada tiene un acceso al portal DESACTIVADO y una unida el único activo: el acceso activo pasa a la conservada
+   * (su fila toma la contraseña y el estado del activo) y el de la unida queda desactivado con ella. Nada se borra.
+   */
+  credentialTransfer?: { keepCredentialId: string; fromId: string };
 }
 
 /** Filas completas que la unión borró por estar repetidas. */
@@ -203,7 +208,7 @@ export class PersonMergeService {
     const items: MergePersonsPlanItem[] = [];
     const discarded: MergePersonsPlanItem[] = [];
     for (const o of outcomes) {
-      const moved = o.moveIds.length + (o.revive ? 1 : 0);
+      const moved = o.moveIds.length + (o.revive ? 1 : 0) + (o.credentialTransfer ? 1 : 0);
       const dropped = o.discardIds.length;
       if (moved) items.push({ entity: o.rule.delegate, field: o.rule.field, count: moved });
       if (dropped) discarded.push({ entity: o.rule.delegate, field: o.rule.field, count: dropped });
@@ -260,8 +265,9 @@ export class PersonMergeService {
    */
   /**
    * El acceso al portal es uno por persona. Uno desactivado de una persona unida no choca: queda con ella (que queda eliminada),
-   * nada se borra. Si la conservada no tiene acceso, pasa el activo de la unida (o, sin activos, el primero). Solo dos accesos
-   * activos (o uno activo en la unida y cualquiera en la conservada) son un choque: se desactiva uno antes de unir.
+   * nada se borra. Si la conservada no tiene acceso, pasa el activo de la unida (o, sin activos, el primero); si tiene uno
+   * desactivado, el único activo de las unidas pasa a ella (`credentialTransfer`). Solo dos accesos ACTIVOS son un choque: se
+   * desactiva uno antes de unir.
    */
   private async planPortalCredential(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     const rows: { id: string; personId: string; isActive: boolean }[] = await client.inquilinoCredential.findMany({
@@ -272,8 +278,15 @@ export class PersonMergeService {
     const outcome: RuleOutcome = { rule, moveIds: [], discardIds: [], conflicts: 0 };
     const others = rows.filter((r) => r.personId !== keepId);
     const active = others.filter((r) => r.isActive);
-    if (rows.some((r) => r.personId === keepId)) {
+    const keepRow = rows.find((r) => r.personId === keepId);
+    if (keepRow?.isActive) {
       outcome.conflicts = active.length;
+      return outcome;
+    }
+    if (keepRow) {
+      const [from, ...rest] = active;
+      outcome.conflicts = rest.length;
+      if (from) outcome.credentialTransfer = { keepCredentialId: keepRow.id, fromId: from.id };
       return outcome;
     }
     const [first, ...rest] = active.length > 0 ? active : others.slice(0, 1);
@@ -311,6 +324,17 @@ export class PersonMergeService {
         data: { [rule.field]: keepId },
       });
       return;
+    }
+    if (o.credentialTransfer) {
+      const from = await tx.inquilinoCredential.findFirst({ where: { id: o.credentialTransfer.fromId } });
+      const kept = await tx.inquilinoCredential.findFirst({ where: { id: o.credentialTransfer.keepCredentialId } });
+      // El estado anterior del acceso de la conservada queda en la auditoría (sin la contraseña).
+      discardedRows.push({ entity: 'inquilinoCredential', rows: [{ ...kept, passwordHash: undefined }] });
+      await tx.inquilinoCredential.update({
+        where: { id: o.credentialTransfer.keepCredentialId },
+        data: { passwordHash: from.passwordHash, isActive: true, lastLoginAt: from.lastLoginAt ?? null },
+      });
+      await tx.inquilinoCredential.update({ where: { id: from.id }, data: { isActive: false } });
     }
     if (o.revive) {
       const from = await tx.providerProfile.findFirst({ where: { id: o.revive.fromId } });

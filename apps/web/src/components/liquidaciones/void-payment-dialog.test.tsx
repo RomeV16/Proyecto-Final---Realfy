@@ -24,7 +24,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 import { ApiRequestError } from '@/lib/api-client';
 import { VoidPaymentDialog } from './void-payment-dialog';
 
-const nb = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
+const nb = (s: string | null) => (s ?? '').replace(/[\u00A0\u202F]/g, ' ');
 
 const HAS_INVOICE = new ApiRequestError(409, 'PAYMENT_HAS_INVOICE', 'El cobro tiene un comprobante vigente', {
   error: 'PAYMENT_HAS_INVOICE',

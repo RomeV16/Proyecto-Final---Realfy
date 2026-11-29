@@ -312,6 +312,36 @@ describe('PersonMergeService', () => {
     expect(err.getResponse()).toMatchObject({ error: 'MERGE_CONFLICT' });
   });
 
+  it('CP-2905 — la conservada con acceso DESACTIVADO y la unida con el único activo: no choca, el activo pasa a la conservada', async () => {
+    const lastLoginAt = new Date('2026-11-20T10:00:00Z');
+    const { db, service, audit } = setup({
+      inquilinoCredential: [
+        { id: 'ic1', personId: KEEP, isActive: false, passwordHash: 'vieja', lastLoginAt: null },
+        { id: 'ic2', personId: A, isActive: true, passwordHash: 'vigente', lastLoginAt },
+      ],
+    });
+    const plan = await service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(plan.items).toEqual(expect.arrayContaining([{ entity: 'inquilinoCredential', field: 'personId', count: 1 }]));
+    expect(db.tables.inquilinoCredential).toEqual([
+      expect.objectContaining({ id: 'ic1', personId: KEEP, isActive: true, passwordHash: 'vigente', lastLoginAt }),
+      expect.objectContaining({ id: 'ic2', personId: A, isActive: false }),
+    ]);
+    // La auditoría guarda cómo estaba el acceso de la conservada, sin la contraseña.
+    const row = audit.record.mock.calls.find(([, input]: any[]) => input.entityId === KEEP)?.[1];
+    expect(JSON.stringify(row?.metadata?.discardedRows)).toContain('ic1');
+    expect(JSON.stringify(row?.metadata?.discardedRows)).not.toContain('vieja');
+
+    // Con dos unidas activas, una sola pasa: la otra es un choque.
+    const two = setup({
+      inquilinoCredential: [
+        { id: 'ic1', personId: KEEP, isActive: false },
+        { id: 'ic2', personId: A, isActive: true },
+        { id: 'ic3', personId: B, isActive: true },
+      ],
+    });
+    expect((await two.service.merge({ keepId: KEEP, mergeIds: [A, B] }).catch((e) => e)).getResponse()).toMatchObject({ error: 'MERGE_PORTAL_CREDENTIALS' });
+  });
+
   it('409 si las dos tienen una rendición del mismo contrato y período', async () => {
     const { service } = setup({
       ownerRendicion: [
