@@ -153,15 +153,18 @@ export interface BuiltLiquidation {
 
 export type BuilderResult = BuiltLiquidation | { skipped: LiquidationSkipReason };
 
-/** "Cobrado por cuenta y orden de A, B y C." (vacío si no hay locadores). */
-export function onBehalfOfText(names: string[]): string {
+/**
+ * "Cobrado por cuenta y orden de A, B y C." (vacío si no hay locadores). `verb` es «Cobrado» cuando ya se cobró todo
+ * y «A cobrar» cuando falta cobrar.
+ */
+export function onBehalfOfText(names: string[], verb: 'Cobrado' | 'A cobrar' = 'Cobrado'): string {
   const clean = names.map((n) => n.trim()).filter(Boolean);
   if (clean.length === 0) return '';
   const list =
     clean.length === 1
       ? clean[0]
       : `${clean.slice(0, -1).join(', ')} y ${clean[clean.length - 1]}`;
-  return `Cobrado por cuenta y orden de ${list}.`;
+  return `${verb} por cuenta y orden de ${list}.`;
 }
 
 function monthLabel(period: Date): string {

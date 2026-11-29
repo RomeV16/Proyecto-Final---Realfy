@@ -43,7 +43,6 @@ import {
   addMonthsClamped,
   amountInWords,
   periodKey,
-  onBehalfOfText,
   formatDateAR,
   formatMoneyAR,
   MessageChannel,
@@ -1484,11 +1483,14 @@ export class LiquidacionesService implements OnModuleInit {
 
   async generatePdf(id: string): Promise<Buffer> {
     const liquidacion = await this.findOne(id);
-    return this.renderReceipt(liquidacion);
+    return this.renderLiquidacion(liquidacion);
   }
 
-  /** PDF del recibo: número, monto en letras, "por cuenta y orden" y renglones por destino. */
-  private async renderReceipt(liquidacion: any): Promise<Buffer> {
+  /**
+   * PDF de la liquidación (nunca un recibo: el recibo es el de cada cobro): número y estado, total en letras,
+   * "por cuenta y orden", renglones por destino y, si hay cobros vigentes, cada cobro con su recibo y el saldo.
+   */
+  private async renderLiquidacion(liquidacion: any): Promise<Buffer> {
     const tenantId = this.tenantContext.getTenantId()!;
     const tenant = await this.prisma.client.tenant.findFirst({
       where: { id: tenantId },
@@ -1498,7 +1500,9 @@ export class LiquidacionesService implements OnModuleInit {
       .filter((l: any) => isLessorActiveAt(l, lessorsDateFor(liquidacion.period, liquidacion.contract?.startDate)))
       .map((l: any) => personName(l.person));
 
-    return this.pdfService.generateReceipt(
+    // Solo los cobros vigentes: un cobro anulado no figura en el documento (DEF-277).
+    const vigentes: any[] = activePayments(liquidacion.payments ?? []);
+    return this.pdfService.generateLiquidacion(
       {
         id: liquidacion.id,
         period: liquidacion.period,
@@ -1508,9 +1512,12 @@ export class LiquidacionesService implements OnModuleInit {
         dueDate: liquidacion.dueDate,
         kind: liquidacion.kind,
         isProvisional: liquidacion.isProvisional,
-        receiptNumber: liquidacion.receiptNumber ?? null,
+        status: liquidacion.status,
+        liquidacionNumber: liquidacion.receiptNumber ?? null,
+        closedWithoutPayment: Boolean(liquidacion.closedWithoutPaymentAt),
         amountInWords: amountInWords(liquidacion.total.toString(), liquidacion.currency),
-        onBehalfOf: onBehalfOfText(lessorNames),
+        balance: outstandingBalance({ total: liquidacion.total.toString(), payments: vigentes }).toFixed(2),
+        lessorNames,
       },
       {
         name: tenant?.name ?? 'Inmobiliaria',
@@ -1525,12 +1532,12 @@ export class LiquidacionesService implements OnModuleInit {
         beneficiary: li.beneficiary,
         commissionable: li.commissionable,
       })),
-      // Solo los cobros vigentes: un cobro anulado no figura en el comprobante (DEF-277).
-      activePayments(liquidacion.payments ?? []).map((p: any) => ({
+      vigentes.map((p: any) => ({
         method: p.method,
         amount: p.amount.toString(),
         paidAt: p.paidAt,
         reference: p.reference,
+        receiptLabel: p.receipt?.label ?? null,
       })),
     );
   }

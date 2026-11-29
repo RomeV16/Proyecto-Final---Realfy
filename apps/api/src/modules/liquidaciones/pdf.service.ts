@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  Money,
   formatDateAR,
   formatPeriodAR,
+  onBehalfOfText,
   propertyLabel,
   type PropertyLabelInput,
 } from '@realfy/shared';
@@ -13,6 +15,7 @@ import {
   pageFooter,
 } from '../../common/pdf/pdf-renderer.service';
 import { cuitLine } from '../../common/documents/tenant-cuit';
+import { outstandingBalance } from './receivables';
 
 interface PdfLineItem {
   type: string;
@@ -28,6 +31,8 @@ interface PdfPayment {
   amount: string | number;
   paidAt: Date | string;
   reference?: string | null;
+  /** Número del recibo de este cobro (su serie propia); vacío si el cobro no emitió recibo. */
+  receiptLabel?: string | null;
 }
 
 interface PdfTenant {
@@ -49,12 +54,38 @@ interface PdfLiquidacion {
   dueDate: Date | string;
   kind?: string | null;
   isProvisional?: boolean | null;
-  /** Número de recibo con ceros ("00000042"); null si todavía no se aprobó. Solo se imprime si hay cobros vigentes. */
-  receiptNumber?: string | null;
+  status?: string | null;
+  /** Número de la liquidación con ceros ("00000042"); null si todavía no se aprobó. */
+  liquidacionNumber?: string | null;
+  /** Cerrada sin cobro: no tenía nada que cobrar y se saldó sin cobro. */
+  closedWithoutPayment?: boolean | null;
+  /** Total en letras. */
   amountInWords?: string | null;
-  /** "Cobrado por cuenta y orden de ..."; vacío si no hay locadores cargados. */
-  onBehalfOf?: string | null;
+  /** Saldo pendiente; sin dato se calcula del total y los cobros. */
+  balance?: string | number | null;
+  /** Locadores vigentes: "por cuenta y orden de ..."; vacío si no hay ninguno cargado. */
+  lessorNames?: string[];
 }
+
+const STATUS_LABELS: Record<string, string> = {
+  Borrador: 'Borrador',
+  Revision: 'En revisión',
+  Aprobada: 'Aprobada',
+  Pendiente: 'Pendiente',
+  Enviada: 'Enviada',
+  Pagada: 'Pagada',
+  Vencida: 'Vencida',
+  Anulada: 'Anulada',
+};
+
+/** Nombre legible del medio de un cobro (el del enum no se imprime). */
+const METHOD_LABELS: Record<string, string> = {
+  Transferencia: 'Transferencia bancaria',
+  Efectivo: 'Efectivo',
+  MercadoPago: 'MercadoPago',
+  Cheque: 'Cheque',
+  AplicacionDeposito: 'Aplicación del depósito',
+};
 
 /** Orden y título de los grupos de renglones según a quién le corresponden. */
 const BENEFICIARY_GROUPS: { key: string; title: string }[] = [
@@ -70,9 +101,10 @@ export class PdfService {
   constructor(private readonly renderer: PdfRendererService) {}
 
   /**
-   * PDF de la liquidación: recibo numerado si tiene cobros vigentes, liquidación sin número si no.
+   * PDF de la liquidación. Siempre es «LIQUIDACIÓN» (con su número y su estado); el recibo es el de cada cobro y sale
+   * por su cuenta. `payments` son solo los cobros vigentes: con ellos la liquidación lista los cobros y el saldo.
    */
-  async generateReceipt(
+  async generateLiquidacion(
     liquidacion: PdfLiquidacion,
     tenant: PdfTenant,
     contract: PdfContract,
@@ -81,6 +113,11 @@ export class PdfService {
   ): Promise<Buffer> {
     const monthYear = formatPeriodAR(liquidacion.period);
     const propertyAddress = propertyLabel(contract?.property) || '—';
+    const balance = liquidacion.balance ?? outstandingBalance({ total: liquidacion.total, payments }).toFixed(2);
+    const settled = payments.length > 0 && new Money(balance).isZero();
+    const lessors = liquidacion.lessorNames ?? [];
+    // «Cobrado» solo cuando el saldo es cero por cobros; sin eso es lo que se va a cobrar; cerrada sin cobro no dice nada.
+    const onBehalfOf = liquidacion.closedWithoutPayment ? '' : onBehalfOfText(lessors, settled ? 'Cobrado' : 'A cobrar');
 
     const docDefinition: any = {
       content: [
@@ -92,13 +129,20 @@ export class PdfService {
         },
         { text: cuitLine(tenant.cuit) ?? '', alignment: 'center', margin: [0, 0, 0, 10] },
         {
-          // Solo un documento con cobros vigentes es un recibo: sin cobros (o con todos anulados, o
-          // cerrada sin cobro) es la liquidación y no lleva número de recibo.
-          text: liquidacion.receiptNumber && payments.length > 0 ? `RECIBO Nº ${liquidacion.receiptNumber}` : 'LIQUIDACIÓN',
+          text: 'LIQUIDACIÓN',
           style: 'title',
           alignment: 'center',
           margin: [0, 10, 0, 5],
         },
+        ...(liquidacion.liquidacionNumber
+          ? [{ text: `Liquidación Nº ${liquidacion.liquidacionNumber}`, alignment: 'center', margin: [0, 0, 0, 3] }]
+          : []),
+        ...(liquidacion.status && STATUS_LABELS[liquidacion.status]
+          ? [{ text: `Estado: ${STATUS_LABELS[liquidacion.status]}`, alignment: 'center', margin: [0, 0, 0, 3] }]
+          : []),
+        ...(liquidacion.closedWithoutPayment
+          ? [{ text: 'Cerrada sin cobro', bold: true, alignment: 'center', margin: [0, 0, 0, 5] }]
+          : []),
         ...(liquidacion.isProvisional || liquidacion.kind === 'PagoACuenta'
           ? [
               {
@@ -199,39 +243,47 @@ export class PdfService {
           margin: [0, 0, 0, 15],
         },
         ...(liquidacion.amountInWords
-          ? [{ text: `Son: ${liquidacion.amountInWords}.`, italics: true, margin: [0, 0, 0, 5] as [number, number, number, number] }]
-          : []),
-        ...(liquidacion.onBehalfOf
-          ? [{ text: liquidacion.onBehalfOf, margin: [0, 0, 0, 10] as [number, number, number, number] }]
+          ? [{ text: `Total: ${liquidacion.amountInWords}.`, italics: true, margin: [0, 0, 0, 5] as [number, number, number, number] }]
           : []),
 
-        // Payments section (if any)
+        // Cobros vigentes y saldo (cada cobro tiene su propio recibo)
         ...(payments.length > 0
           ? [
-              { text: 'Pagos registrados', style: 'subheader', margin: [0, 10, 0, 5] as [number, number, number, number] },
+              { text: 'Cobros registrados', style: 'subheader', margin: [0, 10, 0, 5] as [number, number, number, number] },
               {
                 table: {
                   headerRows: 1,
-                  widths: ['auto', '*', 'auto', 'auto'],
+                  widths: ['auto', '*', '*', 'auto', 'auto'],
                   body: [
                     [
-                      headerCell('Método'),
-                      headerCell('Referencia'),
                       headerCell('Fecha'),
-                      headerCell('Monto', { alignment: 'right' }),
+                      headerCell('Medio'),
+                      headerCell('Referencia'),
+                      headerCell('Importe', { alignment: 'right' }),
+                      headerCell('Recibo Nº'),
                     ],
                     ...payments.map((p) => [
-                      p.method,
-                      p.reference ?? '—',
                       dateCell(p.paidAt),
+                      METHOD_LABELS[p.method] ?? p.method,
+                      p.reference ?? '—',
                       moneyCell(p.amount),
+                      p.receiptLabel ?? '—',
                     ]),
                   ],
                 },
+                margin: [0, 0, 0, 5] as [number, number, number, number],
+              },
+              {
+                columns: [
+                  { text: '', width: '*' },
+                  { text: 'Saldo pendiente:', bold: true, width: 'auto', margin: [0, 0, 8, 0] as [number, number, number, number] },
+                  { ...moneyCell(balance, { bold: true }), width: 'auto' },
+                ],
                 margin: [0, 0, 0, 10] as [number, number, number, number],
               },
             ]
           : []),
+        ...(onBehalfOf ? [{ text: onBehalfOf, margin: [0, 0, 0, 10] as [number, number, number, number] }] : []),
       ],
 
       // Footer
@@ -252,7 +304,7 @@ export class PdfService {
 
 /**
  * Agrupa los renglones por destino. Si todos van al locador (liquidación
- * simple) no se imprimen títulos de grupo, para que el recibo se vea como siempre.
+ * simple) no se imprimen títulos de grupo.
  */
 function groupedLines(lineItems: PdfLineItem[]): { title: string | null; items: PdfLineItem[] }[] {
   const keyOf = (li: PdfLineItem) => li.beneficiary ?? 'Locador';
