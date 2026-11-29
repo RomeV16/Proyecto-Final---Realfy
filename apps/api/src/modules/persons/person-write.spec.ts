@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { assertCuitAvailable, pickPersonFields, PERSON_WRITABLE_FIELDS, rethrowPersonConflict } from './person-write';
+import { assertCuitAvailable, isCuitConflict, pickPersonFields, PERSON_WRITABLE_FIELDS, rethrowPersonConflict } from './person-write';
 
 describe('pickPersonFields (CP-1668)', () => {
   it('pasa solo las columnas permitidas y descarta relaciones y campos ajenos', () => {
@@ -51,6 +51,17 @@ describe('assertCuitAvailable (CP-1654)', () => {
     const err = await assertCuitAvailable(db([{ id: 'p9' }]), 't1', '20123456786').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'PERSON_CUIT_EXISTS', personId: 'p9' });
+  });
+
+  it('CP-1751 — si el dueño del CUIT está eliminado, 409 PERSON_CUIT_BELONGS_TO_DELETED con su id; la consulta lo incluye', async () => {
+    const client = db([{ id: 'p-baja', deletedAt: new Date('2026-11-01') } as any]);
+    const err = await assertCuitAvailable(client, 't1', '20-12345678-6').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', personId: 'p-baja' });
+    expect(isCuitConflict(err)).toBe(true);
+    const sql = client.$queryRaw.mock.calls[0][0].sql;
+    expect(sql).toContain('-- incluye eliminados:');
+    // Con un dueño vivo y otro eliminado del mismo número, gana el vivo.
+    expect(sql).toContain('ORDER BY ("deletedAt" IS NOT NULL), id');
   });
 });
 

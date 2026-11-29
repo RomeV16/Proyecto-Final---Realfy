@@ -55,11 +55,20 @@ export function cuitDigitsChanged(current: string | null | undefined, next: stri
   return (current ? cuitDigits(current) : '') !== (next ? cuitDigits(next) : '');
 }
 
+const cuitOfDeleted = (personId: string) =>
+  new ConflictException({
+    error: 'PERSON_CUIT_BELONGS_TO_DELETED',
+    message: 'A deleted person already uses that CUIT/CUIL: restore it instead of creating a duplicate',
+    personId,
+  });
+
 /**
  * Rechaza el CUIT que otra persona de la inmobiliaria ya tiene. Compara los 11
  * dígitos, así que alcanza al mismo número escrito con o sin guiones aunque lo
  * guardado todavía no esté en la forma única. Cuenta también a las personas
- * dadas de baja: el índice único `(tenantId, cuit)` las incluye.
+ * eliminadas (ADR-0020): el índice único `(tenantId, cuit)` las incluye y no se carga
+ * un duplicado. Si el dueño está vivo responde `PERSON_CUIT_EXISTS`; si está eliminado,
+ * `PERSON_CUIT_BELONGS_TO_DELETED` con su id, para ofrecer restaurarlo.
  */
 export async function assertCuitAvailable(
   db: RawClient,
@@ -72,14 +81,16 @@ export async function assertCuitAvailable(
   // Una ficha con un CUIT repetido de antes se puede seguir editando: solo se controla si los dígitos cambian.
   if (exceptPersonId && !cuitDigitsChanged(currentCuit, cuit)) return;
   const digits = cuitDigits(cuit);
-  const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT id FROM persons
+  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
+    -- incluye eliminados: el CUIT es único también entre lo eliminado; el vivo tiene prioridad.
+    SELECT id, "deletedAt" FROM persons
     WHERE "tenantId" = ${tenantId}
       AND cuit IS NOT NULL
       AND regexp_replace(cuit, '[^0-9]', '', 'g') = ${digits}
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
+    ORDER BY ("deletedAt" IS NOT NULL), id
     LIMIT 1`);
-  if (rows.length > 0) throw cuitTaken(rows[0].id);
+  if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
 /**
@@ -95,7 +106,7 @@ export function withoutUnchangedCuit<T extends { cuit?: string | null }>(data: T
 /** True si el error es el de un CUIT que otra persona ya tiene (el control previo o el índice único). */
 export function isCuitConflict(err: unknown): boolean {
   const e = err as { code?: string; meta?: { target?: unknown }; response?: { error?: string } };
-  if (e?.response?.error === 'PERSON_CUIT_EXISTS') return true;
+  if (e?.response?.error === 'PERSON_CUIT_EXISTS' || e?.response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED') return true;
   const target = e?.meta?.target;
   const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
   return e?.code === 'P2002' && targets.some((t) => t.includes('cuit'));

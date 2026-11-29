@@ -99,7 +99,14 @@ async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefin
   try {
     await assertCuitAvailable(db, ctx.tenantId, cuit, exceptPersonId, current);
   } catch (err) {
-    if (isCuitConflict(err)) throw new ImportRowError('DUPLICATE_KEY', 'Another person already has that CUIT/CUIL', 'cuit');
+    if (isCuitConflict(err)) {
+      const deleted = (err as { response?: { error?: string } }).response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED';
+      throw new ImportRowError(
+        'DUPLICATE_KEY',
+        deleted ? 'A deleted person already has that CUIT/CUIL: restore it instead of importing it again' : 'Another person already has that CUIT/CUIL',
+        'cuit',
+      );
+    }
     throw err;
   }
 }

@@ -10,6 +10,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from '../persons/person-write';
+import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import { PersonBankAccountsService } from '../persons/person-bank-accounts.service';
 import {
   CreateProviderSchema,
@@ -23,6 +24,9 @@ import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from '../persons/person-removal';
+
+/** La referencia externa de una persona eliminada: 409 con su id (ADR-0020). */
+const DELETED_OWNER_CODES = { externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
 
 @Injectable()
 export class ProvidersService {
@@ -87,6 +91,7 @@ export class ProvidersService {
         };
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
@@ -253,6 +258,7 @@ export class ProvidersService {
         return { ...person, providerProfile: profile };
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, personFields, DELETED_OWNER_CODES, 'personId');
       rethrowPersonConflict(err, 'person');
     }
 
