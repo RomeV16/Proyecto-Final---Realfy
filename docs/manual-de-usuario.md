@@ -621,13 +621,26 @@ pasa solo a vencido); la prórroga de palabra se registra con la acción *Prórr
 tarjeta *Vencimiento* (ver más abajo).
 
 **Registrar entrega o rescindir.** Son dos cierres distintos. *Registrar entrega* (Admin y Gerente) es el cierre
-normal cuando el inquilino se fue y devolvió la propiedad: se elige la fecha de entrega (no puede ser futura ni
-anterior al fin del último período liquidado), esa fecha queda como fin real, el último mes se liquida
-prorrateado hasta ella, el contrato pasa a *Vencido* con su fecha de cierre y el resumen de cierre, los seguimientos
-abiertos se cierran como devueltos y la propiedad queda libre. Si hay liquidaciones en borrador posteriores a la
-fecha, hay que borrarlas antes. *Rescindir* es terminar antes de plazo por una decisión de las partes, con su
-motivo. Una prórroga de palabra cargada por error se deshace con *Deshacer la prórroga* (solo si no hay
-liquidaciones más allá del fin anterior).
+normal cuando el inquilino se fue y devolvió la propiedad: se elige la fecha real de entrega (no puede ser futura ni
+anterior al comienzo del último período emitido), esa fecha queda como fin real, el contrato pasa a *Vencido* con su
+fecha de cierre y el resumen de cierre, los seguimientos abiertos se cierran como devueltos y la propiedad queda libre.
+El último mes se liquida prorrateado hasta la fecha: si ya hay una liquidación en borrador de ese mes, la entrega la
+recalcula en el momento; si hay borradores de meses posteriores, hay que borrarlos antes. Si la liquidación del mes
+de la entrega ya se emitió por el mes completo, la entrega se registra igual y esa liquidación no se toca: la pantalla
+lo avisa y, si corresponde devolver días, se registra el crédito en el egreso del depósito o se anula y se vuelve a
+emitir esa liquidación. Si el contrato tiene un depósito por devolver, la pantalla lo recuerda con un enlace al
+depósito, donde se hace el egreso. La entrega vale desde un contrato activo y también desde un *Vencido sin
+decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un Vencido que ya tiene su fecha de cierre
+no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
+contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
+ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
+*Rescindir* es terminar antes de plazo por una decisión de las partes, con su motivo. Una prórroga de palabra
+cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
+si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de
+cierre, la propiedad queda libre y el seguimiento que cerró se reabre. Un contrato que pasó su fin pactado sigue
+*Activo* y se sigue liquidando hasta que se registre la entrega, se prorrogue o se renueve. Cuando el contrato ya
+está cerrado, el inquilino lo sigue viendo en el portal mientras tenga liquidaciones sin pagar o emitidas en los
+últimos 60 días, para ver y pagar el último mes.
 
 ### Seguir los vencimientos, prorrogar de palabra y renovar un contrato
 
