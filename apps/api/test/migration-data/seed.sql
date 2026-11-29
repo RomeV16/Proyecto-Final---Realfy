@@ -8,7 +8,8 @@
 -- secuencias), nada proviene de una persona o una inmobiliaria real.
 --
 -- Inmobiliaria A (tenant-a): 10 personas con distintas combinaciones de datos
--- bancarios, 3 propiedades, 4 contratos con partes y garantes (uno con tres propietarios, uno sin propietario), liquidaciones,
+-- bancarios (y 7 más dadas de baja o activas para la eliminación lógica), 3 propiedades
+-- (y 2 dadas de baja), interesados, registros de auditoría, 4 contratos con partes y garantes (uno con tres propietarios, uno sin propietario), liquidaciones,
 -- pagos y un comprobante. Inmobiliaria B (tenant-b): lo mínimo para comprobar
 -- que ninguna migración mezcla datos entre inmobiliarias.
 --
@@ -154,6 +155,67 @@ INSERT INTO "ticket_comments" ("id", "tenantId", "ticketId", "userId", "personId
   ('tcm-1', 'tenant-a', 'tkt-1', 'user-a', NULL,  'Comentario del personal',  now()),
   ('tcm-2', 'tenant-a', 'tkt-1', NULL,     'p01', 'Comentario del inquilino', now()),
   ('tcm-3', 'tenant-a', 'tkt-1', NULL,     NULL,  'Comentario huérfano',      now());
+
+-- Bajas lógicas con `isActive = false`, antes de `deletedAt`. Lo eliminado lo decide el estado
+-- actual; la auditoría solo da la fecha y el autor. En los registros viejos, el DELETE de una
+-- parte (un rol, un documento, una foto) quedó anotado con el id del padre.
+--   p11: eliminada, con su DELETE y uno anterior de una parte (se toma el más reciente).
+--   p12: eliminada sin auditoría (toma updatedAt); la otra inmobiliaria tiene un DELETE con el
+--        mismo id, que no cuenta.
+--   p13: activa con el DELETE de una parte suya: sigue viva.
+--   p14: unida con p01 (registro persons.merge), con un DELETE anterior de una parte.
+--   p15: eliminada, con un interesado activo (cae con ella) y uno ya eliminado.
+--   p16: proveedor pausado con la persona activa: sigue viva.
+--   p17: unida con una persona de otra inmobiliaria: no se toma el destino.
+INSERT INTO "persons" ("id", "firstName", "lastName", "isActive", "cuit", "notes", "tenantId", "updatedAt") VALUES
+  ('p11', 'Persona', 'Once',      false, NULL,          NULL,                             'tenant-a', '2026-06-10 09:00:00'),
+  ('p12', 'Persona', 'Doce',      false, NULL,          NULL,                             'tenant-a', '2026-06-15 12:00:00'),
+  ('p13', 'Persona', 'Trece',     true,  '20000000131', NULL,                             'tenant-a', '2026-06-20 08:00:00'),
+  ('p14', 'Persona', 'Catorce',   false, NULL,          'Unida con Uno, Persona (p01)',   'tenant-a', '2026-07-01 10:00:00'),
+  ('p15', 'Persona', 'Quince',    false, NULL,          NULL,                             'tenant-a', '2026-08-01 16:30:00'),
+  ('p16', 'Persona', 'Dieciséis', true,  NULL,          NULL,                             'tenant-a', '2026-08-02 11:00:00'),
+  ('p17', 'Persona', 'Diecisiete', false, NULL,         'Unida con B Uno, Persona (pb1)', 'tenant-a', '2026-08-03 11:00:00');
+
+INSERT INTO "provider_profiles" ("id", "personId", "tenantId", "rubros", "coverageZones", "isActive", "updatedAt") VALUES
+  ('prv-16', 'p16', 'tenant-a', ARRAY['Plomería'], ARRAY['Ciudad de prueba'], false, '2026-08-02 11:00:00');
+
+-- prop-4: eliminada con su DELETE; prop-5: eliminada sin auditoría. prop-1 (activa) tiene el
+-- DELETE de una foto anotado con su id y sigue viva.
+INSERT INTO "properties" ("id", "title", "type", "isActive", "tenantId", "updatedAt") VALUES
+  ('prop-4', 'Local eliminado', 'Local', false, 'tenant-a', '2026-05-10 10:00:00'),
+  ('prop-5', 'Casa eliminada',  'Casa',  false, 'tenant-a', '2026-05-20 10:00:00');
+
+INSERT INTO "pipelines" ("id", "tenantId", "type", "name", "updatedAt") VALUES
+  ('pl-a', 'tenant-a', 'Alquiler', 'Embudo de alquiler', now());
+INSERT INTO "pipeline_stages" ("id", "pipelineId", "name", "sortOrder", "isDefault", "updatedAt") VALUES
+  ('st-a1', 'pl-a', 'Nuevo', 1, true, now());
+
+-- lead-1: activo de p15 (eliminada): cae con ella. lead-2: de p15, eliminado antes, con su DELETE.
+-- lead-3: activo de una persona activa. lead-4: eliminado sin auditoría, de una persona activa.
+INSERT INTO "leads" ("id", "tenantId", "personId", "pipelineId", "currentStageId", "source", "isActive", "updatedAt") VALUES
+  ('lead-1', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'WebInquiry', true,  '2026-07-20 10:00:00'),
+  ('lead-2', 'tenant-a', 'p15', 'pl-a', 'st-a1', 'PhoneCall',  false, '2026-07-16 10:00:00'),
+  ('lead-3', 'tenant-a', 'p07', 'pl-a', 'st-a1', 'WebInquiry', true,  '2026-07-21 10:00:00'),
+  ('lead-4', 'tenant-a', 'p08', 'pl-a', 'st-a1', 'Email',      false, '2026-07-22 10:00:00');
+
+INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
+  ('aud-1',  'tenant-a', 'user-a', 'DELETE', 'Person',    'p11',    NULL, '2026-05-01 10:00:00'),
+  ('aud-2',  'tenant-a', 'user-a', 'DELETE', 'Person',    'p11',    NULL, '2026-06-01 10:00:00'),
+  ('aud-3',  'tenant-b', 'user-b', 'DELETE', 'Person',    'p12',    NULL, '2026-09-01 10:00:00'),
+  ('aud-4',  'tenant-a', 'user-a', 'DELETE', 'Person',    'p13',    NULL, '2026-06-20 08:00:00'),
+  ('aud-5',  'tenant-a', 'user-a', 'DELETE', 'Person',    'p14',    NULL, '2026-06-25 10:00:00'),
+  ('aud-6',  'tenant-a', 'user-a', 'UPDATE', 'Person',    'p14',
+     '{"operation": "persons.merge", "before": {"id": "p14", "isActive": true}, "after": {"isActive": false, "cuit": null, "mergedInto": "p01"}}',
+     '2026-07-01 10:00:00'),
+  ('aud-7',  'tenant-a', 'user-a', 'UPDATE', 'Person',    'p01',
+     '{"operation": "persons.merge", "mergedIds": ["p14"], "before": {"id": "p01"}, "after": {"id": "p01"}}',
+     '2026-07-01 10:00:00'),
+  ('aud-8',  'tenant-a', 'user-a', 'UPDATE', 'Person',    'p17',
+     '{"operation": "persons.merge", "after": {"isActive": false, "cuit": null, "mergedInto": "pb1"}}',
+     '2026-08-03 11:00:00'),
+  ('aud-9',  'tenant-a', 'user-a', 'DELETE', 'Lead',      'lead-2', NULL, '2026-07-15 09:00:00'),
+  ('aud-10', 'tenant-a', 'user-a', 'DELETE', 'Propertie', 'prop-4', NULL, '2026-05-05 10:00:00'),
+  ('aud-11', 'tenant-a', 'user-a', 'DELETE', 'Propertie', 'prop-1', NULL, '2026-05-06 10:00:00');
 
 COMMIT;
 
