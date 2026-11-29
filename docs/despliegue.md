@@ -451,13 +451,21 @@ envuelta que existe es la del certificado (que no abre la clave: CP-1951). La mi
 ese certificado queda inutilizable (`keyReadable: false`, 422 `CERT_KEY_UNREADABLE` al pedir un ticket) hasta reemplazarlo
 desde Configuración fiscal. La pantalla de configuración fiscal y el panel lo avisan. **Ojo:** en esa misma época la
 auditoría no tapaba la clave privada, así que una subida de entonces pudo dejarla en texto plano en `audit_logs`. Por eso,
-con cada inmobiliaria que tenga un certificado, en este orden:
+en este orden:
 
-1. **Buscar la clave en la auditoría** con la consulta de solo lectura de «Depuración de la bitácora» (abajo).
-2. **Si aparece una fila de un certificado emitido por ARCA:** **no volver a subir el mismo certificado** (su clave ya está
-   expuesta, también en el WAL y en las copias de respaldo). Revocarlo en ARCA, generar una clave y un certificado nuevos,
-   subir el nuevo desde Configuración fiscal y después depurar la fila (abajo).
-3. **Si no aparece** (o lo que aparece es un certificado de prueba): volver a subir el certificado y su clave.
+1. **Buscar en la auditoría** con la consulta de solo lectura de «Depuración de la bitácora» (abajo). Recorre TODA la
+   tabla, no solo las inmobiliarias que hoy tienen certificado, y no imprime ningún contenido: por cada fila da su id, la
+   inmobiliaria, la fecha y qué aparece en ella (`tiene_clave`, `tiene_certificado`).
+2. **Recorrer cada fila que devuelva**, también las de inmobiliarias que ya reemplazaron o borraron su certificado:
+   - **Con `tiene_clave` (aparece `keyPem` sin tapar o un bloque `PRIVATE KEY`):** la clave privada está expuesta, también en
+     el WAL y en las copias de respaldo. Si ese certificado lo emitió ARCA (abajo), **revocarlo en ARCA aunque ya no esté en
+     uso**, y si es el que la inmobiliaria tiene hoy, **no volver a subir el mismo**: generar una clave y un certificado
+     nuevos y subir el nuevo desde Configuración fiscal. Si la fila no trae el certificado para mirarlo, se trata como
+     emitido por ARCA salvo que el archivo `.crt` de la inmobiliaria de esa fecha muestre que era uno de prueba.
+   - **Solo con `tiene_certificado` (sin la clave):** el certificado es público; no hace falta revocar nada por esa fila.
+3. **Depurar TODAS las filas** que devolvió la búsqueda, las de los dos casos (abajo), y repetir la búsqueda: tiene que dar 0.
+4. **Volver a subir el certificado y su clave** de cada inmobiliaria con `keyReadable: false` cuya clave no apareció en el
+   paso 2 (o cuyo certificado era de prueba).
 
 **Cómo saber si un certificado lo emitió ARCA**, mirando solo datos públicos (emisor y sujeto), sin imprimir la clave:
 
@@ -470,8 +478,8 @@ con cada inmobiliaria que tenga un certificado, en este orden:
 
 Lo emitió ARCA si el emisor es la autoridad de ARCA (AFIP): `O=AFIP` con `CN=Computadores Test` en homologación o
 `CN=Computadores` en producción, y el sujeto lleva `serialNumber=CUIT <cuit del emisor>`. Uno de prueba es autofirmado
-(emisor igual al sujeto, por ejemplo el de demo, `CN=valdomero-homo`, `CA:TRUE`): no hace falta revocarlo, se depura la fila y
-se vuelve a subir.
+(emisor igual al sujeto, por ejemplo el de demo, `CN=valdomero-homo`, `CA:TRUE`): no hace falta revocarlo, pero su fila se
+depura igual.
 
 - *Antes de desplegar* (solo lectura; dice qué certificados habrá que reemplazar o volver a subir):
 
@@ -480,7 +488,7 @@ se vuelve a subir.
   ```
 
   Todos los que existan antes de este cambio quedan para reemplazar: tener a mano el certificado y su clave (los archivos
-  `.crt` y `.key` que se generaron para ARCA), o lo necesario para generar uno nuevo si el paso 1 encuentra la clave.
+  `.crt` y `.key` que se generaron para ARCA), o lo necesario para generar uno nuevo si el paso 2 encuentra su clave.
 - *Después de desplegar* (solo lectura), los que siguen sin poder usarse:
 
   ```sql
@@ -488,7 +496,7 @@ se vuelve a subir.
   ```
 
   Y por HTTP, con un usuario Admin de la inmobiliaria: `GET /api/invoices/certificate` (o `GET /api/invoices/environment`,
-  que puede leer quien ve facturas) tiene que decir `"keyReadable": true`. Con `false`, seguir los pasos 1 a 3 y repetir la
+  que puede leer quien ve facturas) tiene que decir `"keyReadable": true`. Con `false`, seguir los pasos 1 a 4 y repetir la
   llamada.
 
 **Notas de débito anteriores sin cobro** (migración `20261129224300_nota_de_debito_con_el_cobro_de_su_comprobante`). Una nota
@@ -509,10 +517,15 @@ WHERE nd."cbteTipo" IN (2, 7, 12) AND nd."paymentId" IS NULL AND nd."cbtesAsoc" 
 ```
 
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
-`POST /invoices/certificate` en `changes`. Búsqueda, solo lectura:
+`POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
+qué campo aparece), sobre todas las inmobiliarias:
 
 ```sql
-SELECT id, "tenantId", "userId", action, entity, "entityId", "createdAt"
+SELECT id, "tenantId", "userId", action, entity, "entityId", "createdAt",
+  ( changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+    OR (jsonb_path_exists(changes, '$.**.keyPem') AND NOT changes @? '$.**.keyPem ? (@ == "[REDACTED]")') ) AS tiene_clave,
+  ( changes::text LIKE '%-----BEGIN CERTIFICATE-----%'
+    OR (jsonb_path_exists(changes, '$.**.certPem') AND NOT changes @? '$.**.certPem ? (@ == "[REDACTED]")') ) AS tiene_certificado
 FROM audit_logs
 WHERE changes IS NOT NULL
   AND ( changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
@@ -536,8 +549,9 @@ WHERE changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 COMMIT;
 ```
 
-Si la búsqueda devuelve alguna fila en `piloto` o producción, la clave sigue en el WAL y en las copias de respaldo
-(incluida la copia externa diaria): hay que **revocar el certificado en ARCA y emitir uno nuevo**; depurar no alcanza.
+Si la búsqueda devuelve en `piloto` o producción alguna fila con `tiene_clave`, esa clave sigue en el WAL y en las copias
+de respaldo (incluida la copia externa diaria): si su certificado lo emitió ARCA hay que **revocarlo en ARCA y emitir uno
+nuevo**, aunque ya no esté en uso; depurar no alcanza. Una fila que solo trae el certificado se depura y nada más.
 `arca_request_logs` no guarda el ticket ni la clave.
 
 **Emisión real.** `ARCA_PRODUCTION_ENABLED` está apagado por defecto. Se enciende solo después de completar la lista de
