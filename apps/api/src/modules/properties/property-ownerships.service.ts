@@ -1,5 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { CreatePropertyOwnershipSchema, PersonRole } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -20,8 +21,9 @@ export class PropertyOwnershipsService {
     private readonly tenantContext: TenantContextService,
   ) {}
 
+  /** También una propiedad eliminada: su ficha histórica lista sus titulares, y el alta da PROPERTY_INACTIVE. */
   private async assertProperty(id: string) {
-    const property = await this.prisma.client.property.findFirst({ where: { id } });
+    const property = await this.prisma.client.property.findFirst({ where: { id, ...includeDeleted() } });
     if (!property) {
       throw new NotFoundException({ error: 'PROPERTY_NOT_FOUND', message: 'Property not found' });
     }
@@ -41,7 +43,7 @@ export class PropertyOwnershipsService {
     await this.assertProperty(propertyId);
     const tenantId = this.tenantContext.getTenantId()!;
 
-    const person = await this.prisma.client.person.findFirst({ where: { id: validated.personId } });
+    const person = await this.prisma.client.person.findFirst({ where: { id: validated.personId, ...includeDeleted() } });
     if (!person) {
       throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
     }

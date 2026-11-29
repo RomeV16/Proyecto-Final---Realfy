@@ -21,7 +21,13 @@ import {
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
-import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
+import { rethrowExternalRefConflict, rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
+import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+
+/** Campo único → 409 cuando el valor es de una propiedad eliminada (ADR-0020). */
+const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
 
 /** Campos de la propiedad por los que busca el listado. */
 const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
@@ -41,14 +47,15 @@ export class PropertiesService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(PropertyFilterSchema, query, 'Invalid filter parameters');
 
-    const where: any = {};
+    // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.type) where.type = { in: filters.type };
     if (filters.externalRef) where.externalRef = filters.externalRef;
     if (filters.parentPropertyId) where.parentPropertyId = filters.parentPropertyId;
     if (filters.city) where.city = { contains: filters.city, mode: 'insensitive' };
     if (filters.province) where.province = filters.province;
-    if (filters.isActive !== 'all') where.isActive = filters.isActive;
     // Cada palabra debe estar en el título, la calle, el número o la ciudad ("Belgrano 100").
     const words = searchWords(filters.search);
     if (words.length > 0) {
@@ -108,7 +115,7 @@ export class PropertiesService {
     ]);
 
     return {
-      items,
+      items: filters.deleted === 'exclude' ? items : await withDeletedBy(this.prisma.client, items),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -118,9 +125,13 @@ export class PropertiesService {
 
   // ─── Detail ─────────────────────────────────────────
 
+  /**
+   * La ficha también existe para una propiedad eliminada: los contratos, tickets y
+   * liquidaciones enlazan a ella. `deletedAt` y `deletedBy` la marcan.
+   */
   async findOne(id: string) {
     const property = await this.prisma.client.property.findFirst({
-      where: { id },
+      where: { id, ...includeDeleted() },
       include: {
         operations: true,
         media: { orderBy: { sortOrder: 'asc' } },
@@ -148,7 +159,8 @@ export class PropertiesService {
       });
     }
 
-    return property;
+    const [marked] = await withDeletedBy(this.prisma.client, [property]);
+    return marked;
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -173,6 +185,7 @@ export class PropertiesService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.property, validated, DELETED_OWNER_CODES, 'propertyId');
       rethrowExternalRefConflict(err, 'property');
     }
 
@@ -221,7 +234,8 @@ export class PropertiesService {
           message: 'The parent property is already inside this property',
         });
       }
-      const next = await this.prisma.client.property.findFirst({ where: { id: cursor } });
+      // Los ancestros eliminados también cuentan: un ciclo a través de ellos sigue siendo un ciclo.
+      const next = await this.prisma.client.property.findFirst({ where: { id: cursor, ...includeDeleted() } });
       cursor = next?.parentPropertyId ?? null;
     }
   }
@@ -258,6 +272,7 @@ export class PropertiesService {
         },
       });
     } catch (err) {
+      await rethrowIfDeletedOwnerConflict(err, this.prisma.client.property, validated, DELETED_OWNER_CODES, 'propertyId');
       rethrowExternalRefConflict(err, 'property');
     }
 
@@ -343,10 +358,11 @@ export class PropertiesService {
     }
 
     // Los servicios conservan su estado: los procesos que los toman ignoran los de una
-    // propiedad dada de baja, y así se distingue un servicio pausado a mano de uno de una baja.
+    // propiedad eliminada, y así se distingue un servicio pausado a mano de uno de una baja.
+    // `isActive = false` por la escritura doble de la transición (ADR-0020).
     return this.prisma.client.property.update({
       where: { id },
-      data: { isActive: false },
+      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
     });
   }
 

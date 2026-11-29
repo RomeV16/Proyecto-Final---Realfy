@@ -20,6 +20,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { AuditService } from '../../common/audit/audit.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 
 /** Cuántos interesados hay por etapa, para que la pantalla avise antes de borrar. */
 const STAGES_WITH_LEAD_COUNT = {
@@ -224,7 +225,7 @@ export class PipelinesService {
       });
     }
 
-    const leadCount = await this.prisma.client.lead.count({ where: { pipelineId: id } });
+    const leadCount = await this.prisma.client.lead.count({ where: { pipelineId: id, ...includeDeleted() } });
     if (leadCount > 0) throw pipelineHasLeads(leadCount);
 
     try {
@@ -236,7 +237,7 @@ export class PipelinesService {
       // Un interesado que entró después del conteo: la clave foránea lo frena.
       if (err?.code === 'P2003') {
         throw pipelineHasLeads(
-          await this.prisma.client.lead.count({ where: { pipelineId: id } }),
+          await this.prisma.client.lead.count({ where: { pipelineId: id, ...includeDeleted() } }),
         );
       }
       throw err;
@@ -372,7 +373,7 @@ export class PipelinesService {
       });
     }
 
-    const leadCount = await this.prisma.client.lead.count({ where: { currentStageId: stageId } });
+    const leadCount = await this.prisma.client.lead.count({ where: { currentStageId: stageId, ...includeDeleted() } });
 
     if (moveLeadsTo && moveLeadsTo === stageId) {
       throw new BadRequestException({
@@ -400,10 +401,12 @@ export class PipelinesService {
         let leadIds: string[] = [];
         if (moveLeadsTo) {
           leadIds = (
-            await tx.lead.findMany({ where: { currentStageId: stageId }, select: { id: true } })
+            await tx.lead.findMany({ where: { currentStageId: stageId, ...includeDeleted() }, select: { id: true } })
           ).map((l: { id: string }) => l.id);
+          // Se mueven también los eliminados: la etapa no se puede borrar mientras alguno la
+          // referencie, y al restaurarlos vuelven en la etapa nueva.
           const result = await tx.lead.updateMany({
-            where: { currentStageId: stageId },
+            where: { currentStageId: stageId, ...includeDeleted() },
             data: { currentStageId: moveLeadsTo },
           });
           count = result.count;
@@ -459,7 +462,7 @@ export class PipelinesService {
           if (!target) throw targetStageNotFound();
         }
         throw stageHasLeads(
-          await this.prisma.client.lead.count({ where: { currentStageId: stageId } }),
+          await this.prisma.client.lead.count({ where: { currentStageId: stageId, ...includeDeleted() } }),
         );
       }
       throw err;

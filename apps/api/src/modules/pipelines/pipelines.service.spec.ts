@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { PipelinesService } from './pipelines.service';
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 
 const PIPELINE = 'pipe-1';
 const STAGE = '11111111-1111-4111-8111-111111111111';
@@ -63,8 +64,9 @@ describe('CP-1602: PipelinesService borra sin perder interesados', () => {
         deleted: true,
         movedLeads: 2,
       });
+      // También los interesados eliminados: si no, la clave foránea frenaría el borrado de la etapa.
       expect(tx.lead.updateMany).toHaveBeenCalledWith({
-        where: { currentStageId: STAGE },
+        where: { currentStageId: STAGE, deletedAt: INCLUDE_DELETED },
         data: { currentStageId: TARGET },
       });
       expect(tx.pipelineStage.update).toHaveBeenCalledWith({ where: { id: 'a' }, data: { sortOrder: 0 } });
