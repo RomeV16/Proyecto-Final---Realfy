@@ -1,4 +1,4 @@
--- migracion: 20261129223700_alquiler_conforme_al_contrato
+-- migracion: 20261129230100_alquiler_conforme_al_contrato
 -- El alquiler del borrador frente al contrato: las columnas nuevas nacen vacías. Un borrador que
 -- ya existe no trae una huella, una confirmación ni una naturaleza que nadie calculó (se compara
 -- como cualquier otro y sus renglones se reconocen por cómo los dejaba el generador), y sus

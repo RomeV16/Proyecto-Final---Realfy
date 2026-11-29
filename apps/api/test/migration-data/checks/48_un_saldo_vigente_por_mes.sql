@@ -1,4 +1,4 @@
--- migracion: 20261129224100_un_saldo_vigente_por_mes
+-- migracion: 20261129230500_un_saldo_vigente_por_mes
 -- Un saldo vigente por mes: ningún saldo nace sin decidir, la marca de vigente coincide con
 -- `revokedAt` (con su restricción) y el índice único (contrato, mes, vigente) existe. Los datos del mecanismo anterior de
 -- la semilla siguen como estaban (sin mes y sin saldos).
