@@ -67,9 +67,9 @@ function uploadWithProgress(
         } catch {
           /* ignore parse errors, fall back to statusText */
         }
-        reject(
-          new ApiRequestError(xhr.status, String(body.error ?? ''), String(body.message || xhr.statusText), body),
-        );
+        const code = typeof body.error === 'string' ? body.error : '';
+        const text = typeof body.message === 'string' && body.message ? body.message : xhr.statusText;
+        reject(new ApiRequestError(xhr.status, code, text, body));
       }
     };
     xhr.onerror = () => reject(new Error('Network error'));

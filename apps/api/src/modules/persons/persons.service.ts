@@ -439,7 +439,7 @@ export class PersonsService {
     }
     keys.add(doc.mimeType.startsWith('image/') ? `${docPrefix}/original.jpg` : `${docPrefix}.pdf`);
     if (doc.mimeType.startsWith('image/')) keys.add(`${docPrefix}/thumb.jpg`);
-    for (const key of keys) await this.s3.delete(key);
+    await Promise.all([...keys].map((key) => this.s3.delete(key)));
 
     await this.prisma.client.personDocument.delete({
       where: { id: docId },

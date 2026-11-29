@@ -38,7 +38,7 @@ const MIME_TYPES: Record<DetectedFileType, string> = {
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** Como los lectores de PDF: la firma puede no estar en el primer byte. */
 const PDF_SCAN_BYTES = 1024;
-const HEIC_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'];
+const HEIC_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1']);
 
 const ascii = (content: Buffer, from: number, to: number): string => content.subarray(from, to).toString('latin1');
 
@@ -73,7 +73,7 @@ export function detectFileType(content: Buffer | undefined | null): DetectedFile
 export function isHeic(content: Buffer | undefined | null): boolean {
   if (!content) return false;
   const brands = isoBrands(content);
-  return brands.length > 0 && brands[0] !== 'avif' && brands[0] !== 'avis' && brands.some((b) => HEIC_BRANDS.includes(b));
+  return brands.length > 0 && brands[0] !== 'avif' && brands[0] !== 'avis' && brands.some((b) => HEIC_BRANDS.has(b));
 }
 
 export const extensionFor = (type: DetectedFileType): string => EXTENSIONS[type];
@@ -108,7 +108,7 @@ export function assertAllowedContent(
  * Caracteres que no se muestran o que cambian cómo se lee un nombre: controles C0 y C1,
  * marcas y aislamientos de dirección, y los de ancho cero.
  */
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
 /**
  * Nombre original saneado solo para mostrar: sin ruta, sin caracteres de control ni de
