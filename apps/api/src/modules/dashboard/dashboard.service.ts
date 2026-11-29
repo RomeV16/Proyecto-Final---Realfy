@@ -93,7 +93,7 @@ function foreignCurrencyFigures(
   const overdue = receivables.filter((l) => isOverdue(l, today));
   const pendingCurrent = receivables.filter((l) => !isOverdue(l, today) && periodKey(l.period) === curKey);
   const pagada = sumMoney(
-    liquidaciones.filter((l) => l.status === 'Pagada' && periodKey(l.period) === curKey).map((l) => l.total.toString()),
+    liquidaciones.filter((l) => isCollected(l) && periodKey(l.period) === curKey).map((l) => l.total.toString()),
   ).toNumber();
   const pendiente = sumOutstanding(pendingCurrent).toNumber();
   const vencida = sumOutstanding(overdue).toNumber();
@@ -114,6 +114,9 @@ function foreignCurrencyFigures(
     pendingLiquidaciones: receivables.length,
   };
 }
+
+/** Cobrada: `Pagada` y no cerrada sin cobro (una liquidación que se dio por cerrada sin que se cobrara no suma como cobrada). */
+const isCollected = (l: { status: unknown; closedWithoutPaymentAt?: Date | null }) => l.status === 'Pagada' && !l.closedWithoutPaymentAt;
 
 @Injectable()
 export class DashboardService {
@@ -165,6 +168,8 @@ export class DashboardService {
           total: true,
           currency: true,
           status: true,
+          // Una liquidación cerrada sin cobro figura Pagada pero no se cobró: no cuenta como cobrada.
+          closedWithoutPaymentAt: true,
           payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
           contract: { select: { property: { select: { title: true } } } },
         },
@@ -298,7 +303,7 @@ export class DashboardService {
     // pagada: cobrado en el ciclo actual (liquidaciones Pagada de este período)
     const pagadaMoney = sumMoney(
       liquidaciones
-        .filter((l) => l.status === 'Pagada' && periodKey(l.period) === curKey)
+        .filter((l) => isCollected(l) && periodKey(l.period) === curKey)
         .map((l) => l.total.toString()),
     );
     const pagada = pagadaMoney.toNumber();
@@ -339,7 +344,7 @@ export class DashboardService {
       );
       const expected = sumMoney(ofMonth.map((l) => l.total.toString())).toNumber();
       const collected = sumMoney(
-        ofMonth.filter((l) => l.status === 'Pagada').map((l) => l.total.toString()),
+        ofMonth.filter((l) => isCollected(l)).map((l) => l.total.toString()),
       ).toNumber();
       revenueTrend.push({
         // `period` (AAAA-MM) permite escribir el mes en el idioma de la pantalla; `month` queda por compatibilidad.

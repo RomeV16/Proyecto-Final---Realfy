@@ -17,7 +17,7 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { formatMoneyRounded, formatMoneyCompact, formatDate, formatLocalDate, formatPercent } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
-import { todayIso } from '@/lib/today';
+import { today as todayInBA } from '@/lib/today';
 import { localizedTrend } from '@/lib/revenue-trend';
 import { RECEIVABLE_STATUSES } from '@realfy/shared';
 
@@ -273,9 +273,9 @@ export default function DashboardPage() {
     ? `/liquidaciones?status=Pagada&month=${cycleMonthNumber}&year=${cycleYear}`
     : '/liquidaciones?status=Pagada';
   const receivableHref = `/liquidaciones?status=${RECEIVABLE_STATUSES.join(',')}`;
-  const windowEnd = new Date(`${todayIso()}T00:00:00Z`);
+  const windowEnd = new Date(`${todayInBA()}T00:00:00Z`);
   windowEnd.setUTCDate(windowEnd.getUTCDate() + 90);
-  const expiringHref = `/contracts?status=Activo&endDateFrom=${todayIso()}&endDateTo=${windowEnd.toISOString().slice(0, 10)}`;
+  const expiringHref = `/contracts?status=Activo&endDateFrom=${todayInBA()}&endDateTo=${windowEnd.toISOString().slice(0, 10)}`;
 
   const statusLabel: Record<string, string> = {
     Vencida: tp('status.overdue'),

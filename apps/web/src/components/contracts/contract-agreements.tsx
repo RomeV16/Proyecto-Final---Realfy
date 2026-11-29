@@ -12,7 +12,7 @@ import {
 } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
-import { todayIso } from '@/lib/today';
+import { today } from '@/lib/today';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -68,7 +68,7 @@ const day = (value?: string | null) => (value ? value.slice(0, 10) : '');
 function initial(agreement?: AgreementRow | null): FormState {
   return {
     kind: agreement?.kind ?? ContractAgreementKind.CambioRegla,
-    effectiveFrom: agreement ? day(agreement.effectiveFrom) : todayIso(),
+    effectiveFrom: agreement ? day(agreement.effectiveFrom) : today(),
     effectiveTo: day(agreement?.effectiveTo),
     documentUrl: agreement?.documentUrl ?? '',
     notes: agreement?.notes ?? '',

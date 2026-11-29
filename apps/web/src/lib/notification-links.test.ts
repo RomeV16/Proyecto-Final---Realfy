@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { notificationHref } from './notification-links';
-import { todayIso } from './today';
+import { today as todayIso } from './today';
 
 describe('notificationHref (CP-2016)', () => {
   it.each([

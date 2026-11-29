@@ -1859,6 +1859,14 @@ export class LiquidacionesService implements OnModuleInit {
     if (!contract) return out;
     const defaults = await this.operationalDefaults.get(tenantId);
     for (const draft of drafts) {
+      // Orden de bloqueos: contrato (ya tomado por quien llama) y después la liquidación; si otra operación la pasó de
+      // estado mientras tanto, ya no se edita.
+      await this.lockLiquidacion(tx, tenantId, draft.id);
+      const current = await tx.liquidacion.findFirst({ where: { id: draft.id }, select: { status: true } });
+      if (!current || ![LiquidacionStatus.Borrador, LiquidacionStatus.Revision].includes(current.status)) {
+        out.kept.push(periodKey(draft.period));
+        continue;
+      }
       const built = buildLiquidation(await this.rentInput(contract, draft.period, defaults));
       const manualRent = draft.lineItems.some((l: any) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE);
       if (built.skipped || manualRent) {

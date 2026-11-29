@@ -6,6 +6,8 @@ import { can, type Action } from '@/lib/permissions';
  * Los permisos son los de `ACTION_ROLES`, que siguen los `@Roles` de la API.
  */
 const EXTRA_ROUTES: readonly { href: string; action: Action }[] = [
+  // El alta de contratos pide los mismos roles que `POST /contracts`; la edición (`/contracts/:id/edit`) lo comprueba en su pantalla.
+  { href: '/contracts/new', action: 'contracts.manage' },
   { href: '/configuracion/valores-por-defecto', action: 'operationalDefaults.manage' },
   { href: '/configuracion/indices', action: 'settings.manage' },
   { href: '/configuracion/plantillas', action: 'settings.manage' },
