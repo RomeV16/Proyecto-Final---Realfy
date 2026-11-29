@@ -13,6 +13,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
 import { pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { assertPersonsActive } from '../../common/errors/assert-active';
 
 /** Tiempo en que un token recién rotado sigue valiendo para una segunda pestaña que todavía tenía el anterior. */
 export const PORTAL_REFRESH_GRACE_MS = 10_000;
@@ -278,6 +279,10 @@ export class PortalAuthService {
 
       // Create or update credential + accept invitation in a transaction
       const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
+        // La persona se bloquea y se mira acá adentro: una baja que corre a la vez espera o se ve, y nunca queda una
+        // credencial activa de una persona eliminada.
+        await assertPersonsActive(tx, [invitation.personId]);
+
         // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos.
         const claimed = await tx.portalInvitation.updateMany({
           where: { id: invitation.id, acceptedAt: null },
