@@ -27,7 +27,7 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
       const body = await health.check(res);
       expect(res.status).toHaveBeenCalledWith(503);
       expect(body).toMatchObject({ status: 'degraded', db: 'connected', files: 'unavailable' });
-      expect(Object.keys(body).sort()).toEqual(['db', 'files', 'status', 'timestamp']);
+      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'status', 'timestamp']);
       expect(JSON.stringify(body)).not.toContain(state);
     },
   );

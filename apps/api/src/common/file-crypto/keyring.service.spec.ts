@@ -77,7 +77,7 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       await start(keyEnv({ 1: KEY_V1 }, 1), store);
       const { service } = await start(keyEnv({ 1: KEY_V1, 2: KEY_V2 }, 2), store);
       expect(service.state).toBe('ready');
-      expect([...store.rows.keys()].sort()).toEqual([1, 2]);
+      expect([...store.rows.keys()].sort((a, b) => a - b)).toEqual([1, 2]);
     });
 
     it('una versión no activa y sin testigo se acepta: todavía no envolvió nada', async () => {

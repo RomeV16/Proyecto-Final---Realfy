@@ -83,8 +83,8 @@ describe('cifrado de sobre de archivos', () => {
     ])('contenido %s', (_label, size) => {
       const plaintext = Buffer.alloc(size, 0x5a);
       const sealed = sealFile(plaintext, ctxA, v1);
-      expect(sealed.object.length).toBe(size + OBJECT_OVERHEAD_BYTES);
-      expect(sealed.envelope.length).toBe(ENVELOPE_BYTES);
+      expect(sealed.object).toHaveLength(size + OBJECT_OVERHEAD_BYTES);
+      expect(sealed.envelope).toHaveLength(ENVELOPE_BYTES);
       expect(envelopeKeyVersion(sealed.envelope)).toBe(1);
       expect(openFile(sealed.object, sealed.envelope, ctxA, v1)).toEqual(plaintext);
     });
@@ -111,7 +111,7 @@ describe('cifrado de sobre de archivos', () => {
     it('en el tope exacto cifra, y un byte más se rechaza antes de cifrar', () => {
       const atLimit = Buffer.alloc(MAX_PLAINTEXT_BYTES, 1);
       const sealed = sealFile(atLimit, ctxA, v1);
-      expect(openFile(sealed.object, sealed.envelope, ctxA, v1).length).toBe(MAX_PLAINTEXT_BYTES);
+      expect(openFile(sealed.object, sealed.envelope, ctxA, v1)).toHaveLength(MAX_PLAINTEXT_BYTES);
       const err = catchError(() => sealFile(Buffer.alloc(MAX_PLAINTEXT_BYTES + 1), ctxA, v1));
       expect(err).toBeInstanceOf(FileTooLargeError);
       expect((err as FileTooLargeError).getStatus()).toBe(413);
@@ -433,7 +433,7 @@ describe('cifrado de sobre de archivos', () => {
       rewrapEnvelope(sealed.envelope, ctxA, spy);
       rewrapEnvelope(sealed.envelope, ctxA, spy, { owner: { ownerType: 'Person', ownerId: 'otra' } });
       // Sellar: envolver. Abrir: desenvolver. Sin cambios: desenvolver. Otro dueño: desenvolver, envolver y verificar.
-      expect(handed.length).toBe(6);
+      expect(handed).toHaveLength(6);
       for (const key of handed) expect(key.equals(Buffer.alloc(32))).toBe(true);
     });
   });

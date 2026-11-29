@@ -71,7 +71,7 @@ describe('formato del cifrado de sobre', () => {
       expect(() => encodeAad('l', [''])).toThrow(FileCryptoUsageError);
       expect(() => encodeAad('', ['x'])).toThrow(FileCryptoUsageError);
       expect(() => encodeAad('l', ['x'.repeat(MAX_AAD_FIELD_BYTES + 1)])).toThrow(FileCryptoUsageError);
-      expect(encodeAad('l', ['x'.repeat(MAX_AAD_FIELD_BYTES)]).length).toBe(2 + 1 + 2 + MAX_AAD_FIELD_BYTES);
+      expect(encodeAad('l', ['x'.repeat(MAX_AAD_FIELD_BYTES)])).toHaveLength(2 + 1 + 2 + MAX_AAD_FIELD_BYTES);
     });
 
     it('los campos de texto son ASCII imprimible: sustitutos sueltos, no ASCII y controles se rechazan', () => {
@@ -92,10 +92,10 @@ describe('formato del cifrado de sobre', () => {
 
     it('acepta el mínimo (contenido vacío) y separa sus partes', () => {
       const parsed = parseObject(minimal);
-      expect(parsed.header.length).toBe(5);
-      expect(parsed.nonce.length).toBe(12);
-      expect(parsed.ciphertext.length).toBe(0);
-      expect(parsed.tag.length).toBe(16);
+      expect(parsed.header).toHaveLength(5);
+      expect(parsed.nonce).toHaveLength(12);
+      expect(parsed.ciphertext).toHaveLength(0);
+      expect(parsed.tag).toHaveLength(16);
     });
 
     it('rechaza un objeto truncado, sin marca, de otro formato o de más del tope', () => {
@@ -117,7 +117,7 @@ describe('formato del cifrado de sobre', () => {
       const view = new Uint8Array(backing, 4, minimal.length);
       view.set(minimal);
       const parsed = parseObject(view);
-      expect(parsed.ciphertext.length).toBe(0);
+      expect(parsed.ciphertext).toHaveLength(0);
       expect(parsed.header.buffer).toBe(backing);
       expect(asBytes(view, 'x').byteOffset).toBe(4);
       expect(asBytes(minimal, 'x')).toBe(minimal);

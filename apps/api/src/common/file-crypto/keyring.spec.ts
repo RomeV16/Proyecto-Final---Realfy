@@ -215,7 +215,7 @@ describe('clave maestra versionada', () => {
     it('cada testigo mide 67 bytes, tiene nonce propio y abre con su versión', () => {
       const a = sealCanary(keyring, 1);
       const b = sealCanary(keyring, 1);
-      expect(a.length).toBe(CANARY_BYTES);
+      expect(a).toHaveLength(CANARY_BYTES);
       expect(a.equals(b)).toBe(false);
       expect(canaryMatches(keyring, 1, a)).toBe(true);
       expect(canaryMatches(keyring, 2, sealCanary(keyring, 2))).toBe(true);

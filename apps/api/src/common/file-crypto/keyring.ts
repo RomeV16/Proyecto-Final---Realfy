@@ -176,54 +176,87 @@ function decodeMasterKey(name: string, raw: string, onRailway: boolean): Buffer 
  * tiene que ser `V<n>` o `ACTIVE`; un nombre mal escrito es un error y no se
  * ignora, porque podría ser la versión que falta.
  */
-export function loadKeyring(env: NodeJS.ProcessEnv): KeyringLoad {
-  /** Fuera de `test` y `development` (también sin `NODE_ENV`) rige lo de producción. */
-  const strict = !DEVELOPMENT_ENVS.has(env.NODE_ENV ?? '');
-  const onRailway = RAILWAY_MARKERS.some((marker) => !!env[marker]);
-  const masters = new Map<number, Buffer>();
-  const fail = (reason: KeyringLoadFailure, detail: string): KeyringLoad => {
-    wipeAll(masters.values());
-    return { ok: false, reason, detail };
-  };
+/** Variables leídas: claves decodificadas por versión y el texto de la versión activa. */
+interface KeyVariables {
+  masters: Map<number, Buffer>;
+  activeRaw: string | undefined;
+}
 
+type Failure = Extract<KeyringLoad, { ok: false }>;
+
+function failure(reason: KeyringLoadFailure, detail: string, masters?: Map<number, Buffer>): Failure {
+  if (masters) wipeAll(masters.values());
+  return { ok: false, reason, detail };
+}
+
+/** Agrega una versión al mapa o devuelve por qué no sirve. Un valor vacío es como no tenerla. */
+function addVersion(masters: Map<number, Buffer>, name: string, value: string, onRailway: boolean): string | undefined {
+  const match = VERSION_SUFFIX.exec(name.slice(MASTER_KEY_PREFIX.length));
+  if (!match || Number(match[1]) > MAX_KEY_VERSION) {
+    return `${name} no es un nombre válido: se espera ${MASTER_KEY_PREFIX}V<n> con n entre 1 y ${MAX_KEY_VERSION}`;
+  }
+  if (!value) return undefined;
+  const decoded = decodeMasterKey(name, value, onRailway);
+  if (typeof decoded === 'string') return decoded;
+  for (const [other, existing] of masters) {
+    if (sameBytes(existing, decoded)) {
+      decoded.fill(0);
+      return `${name} repite la clave de la versión ${other}`;
+    }
+  }
+  masters.set(Number(match[1]), decoded);
+  return undefined;
+}
+
+/** Recorre las variables del prefijo, en orden alfabético para que el primer error sea siempre el mismo. */
+function readVariables(env: NodeJS.ProcessEnv, onRailway: boolean): KeyVariables | Failure {
+  const masters = new Map<number, Buffer>();
   let activeRaw: string | undefined;
-  for (const name of Object.keys(env).sort()) {
-    if (!name.startsWith(MASTER_KEY_PREFIX)) continue;
+  const names = Object.keys(env)
+    .filter((name) => name.startsWith(MASTER_KEY_PREFIX))
+    .sort((a, b) => a.localeCompare(b));
+  for (const name of names) {
     const value = (env[name] ?? '').trim();
     if (name === ACTIVE_VERSION_VAR) {
       activeRaw = value || undefined;
       continue;
     }
-    const match = VERSION_SUFFIX.exec(name.slice(MASTER_KEY_PREFIX.length));
-    if (!match || Number(match[1]) > MAX_KEY_VERSION) {
-      return fail('key-invalid', `${name} no es un nombre válido: se espera ${MASTER_KEY_PREFIX}V<n> con n entre 1 y ${MAX_KEY_VERSION}`);
-    }
-    if (!value) continue;
-    const decoded = decodeMasterKey(name, value, onRailway);
-    if (typeof decoded === 'string') return fail('key-invalid', decoded);
-    for (const [other, existing] of masters) {
-      if (sameBytes(existing, decoded)) {
-        decoded.fill(0);
-        return fail('key-invalid', `${name} repite la clave de la versión ${other}`);
-      }
-    }
-    masters.set(Number(match[1]), decoded);
+    const problem = addVersion(masters, name, value, onRailway);
+    if (problem) return failure('key-invalid', problem, masters);
   }
+  return { masters, activeRaw };
+}
 
-  let development = false;
-  if (masters.size === 0 && activeRaw === undefined) {
-    if (strict || onRailway) return fail('key-missing', `no hay ninguna ${MASTER_KEY_PREFIX}V<n> configurada`);
+/**
+ * Lee y valida la configuración de claves. No consulta la base: el testigo lo
+ * verifica `KeyringService`. Toda variable que empiece con `DATA_MASTER_KEY_`
+ * tiene que ser `V<n>` o `ACTIVE`; un nombre mal escrito es un error y no se
+ * ignora, porque podría ser la versión que falta.
+ */
+export function loadKeyring(env: NodeJS.ProcessEnv): KeyringLoad {
+  /** Fuera de `test` y `development` (también sin `NODE_ENV`) rige lo de producción. */
+  const strict = !DEVELOPMENT_ENVS.has(env.NODE_ENV ?? '');
+  const onRailway = RAILWAY_MARKERS.some((marker) => !!env[marker]);
+  const read = readVariables(env, onRailway);
+  if ('ok' in read) return read;
+  const { masters } = read;
+  let { activeRaw } = read;
+
+  const development = masters.size === 0 && activeRaw === undefined;
+  if (development) {
+    if (strict || onRailway) return failure('key-missing', `no hay ninguna ${MASTER_KEY_PREFIX}V<n> configurada`);
     masters.set(1, Buffer.from(DEVELOPMENT_MASTER_KEY));
     activeRaw = '1';
-    development = true;
   } else if (masters.size === 0) {
-    return fail('key-missing', `${ACTIVE_VERSION_VAR} está definida pero no hay ninguna clave configurada`);
+    return failure('key-missing', `${ACTIVE_VERSION_VAR} está definida pero no hay ninguna clave configurada`);
   } else if (activeRaw === undefined) {
-    return fail('key-missing', `falta ${ACTIVE_VERSION_VAR}`);
+    return failure('key-missing', `falta ${ACTIVE_VERSION_VAR}`, masters);
   }
-  if (!ACTIVE_VALUE.test(activeRaw)) return fail('key-invalid', `${ACTIVE_VERSION_VAR} no es un número de versión`);
+  if (!ACTIVE_VALUE.test(activeRaw)) return failure('key-invalid', `${ACTIVE_VERSION_VAR} no es un número de versión`, masters);
   const active = Number(activeRaw);
-  if (!masters.has(active)) return fail('key-missing', `${ACTIVE_VERSION_VAR}=${active} no tiene su ${MASTER_KEY_PREFIX}V${active}`);
+  if (!masters.has(active)) {
+    return failure('key-missing', `${ACTIVE_VERSION_VAR}=${active} no tiene su ${MASTER_KEY_PREFIX}V${active}`, masters);
+  }
 
   const keyring = new Keyring(masters, active);
   wipeAll(masters.values());
