@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
@@ -211,8 +212,11 @@ describe('Panel de calidad de datos (e2e)', () => {
 
     const after = await db().person.findUnique({ where: { id: keep.id } });
     expect(after).toMatchObject({ isActive: true, cuit: '20-12345678-6', email: 'ana@ejemplo.test', payoutMethod: 'Transferencia' });
-    const gone = await db().person.findUnique({ where: { id: dup.id } });
-    expect(gone).toMatchObject({ isActive: false, cuit: null });
+    // La unida queda eliminada en forma lógica: no se lee con el cliente de la aplicación.
+    expect(await db().person.findUnique({ where: { id: dup.id } })).toBeNull();
+    const gone = await rawPrisma().person.findUnique({ where: { id: dup.id } });
+    expect(gone).toMatchObject({ isActive: false, cuit: null, mergedIntoId: keep.id });
+    expect(gone!.deletedAt).not.toBeNull();
     expect(gone!.notes).toContain(keep.id);
     expect(await db().contractLessor.count({ where: { personId: keep.id } })).toBe(1);
     expect(await db().propertyOwnership.count({ where: { personId: keep.id } })).toBe(1);

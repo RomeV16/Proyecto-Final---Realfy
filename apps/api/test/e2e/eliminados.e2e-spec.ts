@@ -6,6 +6,7 @@ import {
   teardownTestApp,
   registerUser,
 } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   AdjustmentPeriod,
@@ -401,12 +402,12 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     expect([pr.status, pr.body.error]).toEqual([409, 'PROPERTY_HAS_OPEN_SALES']);
 
     // La parte existente se da de baja por fuera (datos viejos): editar la operación no falla por ella.
-    await prisma.baseClient.person.update({ where: { id: vendedor.id }, data: { isActive: false } });
+    await rawPrisma().person.update({ where: { id: vendedor.id }, data: { isActive: false, deletedAt: new Date() } });
     const mismaParte = { parties: [{ role: 'Vendedor', personId: vendedor.id, sharePct: '100' }] };
     await http().put(`/api/sales-operations/${venta.id}/parties`).set(auth(token)).send(mismaParte).expect(200);
 
     const eliminado = await persona(token, 'Comprador eliminado');
-    await prisma.baseClient.person.update({ where: { id: eliminado.id }, data: { isActive: false } });
+    await rawPrisma().person.update({ where: { id: eliminado.id }, data: { isActive: false, deletedAt: new Date() } });
     const nueva = await http()
       .put(`/api/sales-operations/${venta.id}/parties`)
       .set(auth(token))

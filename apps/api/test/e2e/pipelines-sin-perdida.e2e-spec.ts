@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole, LeadSource, InteractionType, PipelineType } from '@realfy/shared';
 
@@ -247,7 +248,7 @@ describe('Etapas y embudos sin pérdida de interesados (e2e)', () => {
 
     it('CP-1597b: un interesado eliminado (inactivo) también impide borrar el embudo', async () => {
       const { admin, pipeline, lead } = await setup();
-      await prisma.baseClient.lead.update({ where: { id: lead.id }, data: { isActive: false } });
+      await rawPrisma().lead.update({ where: { id: lead.id }, data: { isActive: false, deletedAt: new Date() } });
       const res = await request(app.getHttpServer())
         .delete(`/api/pipelines/${pipeline.id}`)
         .set(auth(admin.accessToken))

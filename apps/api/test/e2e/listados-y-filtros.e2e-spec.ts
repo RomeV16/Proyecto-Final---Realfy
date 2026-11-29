@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   PersonRole,
@@ -163,7 +164,8 @@ describe('Listados y filtros (e2e)', () => {
     const list = (await get(token, '/contracts').expect(200)).body;
     const withLessors = list.items.find((c: any) => c.id === c1);
     expect(withLessors.lessors.map((l: any) => l.person.lastName)).toEqual(['Dueña']);
-    expect(Object.keys(withLessors.lessors[0].person).sort()).toEqual(['firstName', 'id', 'lastName']);
+    // `deletedAt` marca en la ficha a un locador eliminado (ADR-0020).
+    expect(Object.keys(withLessors.lessors[0].person).sort()).toEqual(['deletedAt', 'firstName', 'id', 'lastName']);
 
     expect(ids(await get(token, '/contracts?status=Activo,Vencido').expect(200))).toEqual([c1, c2].sort());
     expect(ids(await get(token, '/contracts?status=Vencido').expect(200))).toEqual([c2]);
@@ -286,8 +288,8 @@ describe('Listados y filtros (e2e)', () => {
     const activo = await person(token, { firstName: 'Activa', lastName: 'Propietaria' }, [PersonRole.Propietario]);
     const baja = await person(token, { firstName: 'Baja', lastName: 'Propietaria' }, [PersonRole.Propietario]);
     const conSaldo = await person(token, { firstName: 'Saldo', lastName: 'Propietaria' }, [PersonRole.Propietario]);
-    await prisma.baseClient.person.updateMany({ where: { id: { in: [baja, conSaldo] } }, data: { isActive: false } });
-    const tenantId = (await prisma.baseClient.person.findUniqueOrThrow({ where: { id: conSaldo } })).tenantId;
+    await rawPrisma().person.updateMany({ where: { id: { in: [baja, conSaldo] } }, data: { isActive: false, deletedAt: new Date() } });
+    const tenantId = (await rawPrisma().person.findUniqueOrThrow({ where: { id: conSaldo } })).tenantId;
     await prisma.baseClient.ownerLedgerEntry.create({
       data: {
         tenantId,

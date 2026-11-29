@@ -231,7 +231,7 @@ describe('Providers (e2e)', () => {
 
       expect(deleteRes.body.deleted).toBe(true);
 
-      // Verify profile is deactivated by checking the list with isActive filter
+      // The deleted person is not listed with any profile filter (the profile itself stays as it was)
       const activeList = await request(app.getHttpServer())
         .get('/api/providers')
         .query({ isActive: 'true' })
