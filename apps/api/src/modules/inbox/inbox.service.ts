@@ -274,7 +274,8 @@ export class InboxService {
         await tx.conversation.update({
           where: { id },
           data: {
-            firstResponseAt: conv.firstResponseAt ?? now,
+            // Con el envío apagado el mensaje no salió: no cuenta como respuesta; lo marca el despacho al enviarlo.
+            firstResponseAt: conv.firstResponseAt ?? (enqueued.statusReason === 'MESSAGING_OFF' ? null : now),
             lastMessageAt: now,
             unread: 0,
             status: MANUAL_REPLY_STATUSES.includes(conv.status) ? ConversationStatus.Esperando : conv.status,

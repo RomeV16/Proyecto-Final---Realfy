@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { EmailTemplatesService } from './email-templates.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -15,6 +15,10 @@ function createMockPrismaService() {
         update: jest.fn(),
         delete: jest.fn(),
       },
+      lead: { findFirst: jest.fn() },
+      propertyOperation: { findFirst: jest.fn() },
+      leadInteraction: { create: jest.fn() },
+      $transaction: jest.fn(),
     },
   } as unknown as PrismaService;
 }
@@ -23,13 +27,14 @@ function createMockTenantContext() {
   return {
     getTenantId: jest.fn(),
     getUserId: jest.fn(),
+    getUserRole: jest.fn().mockReturnValue('Admin'),
   } as unknown as TenantContextService;
 }
 
 function createMockEmailService() {
   return {
     isConfigured: jest.fn().mockReturnValue(true),
-    sendEmail: jest.fn(),
+    send: jest.fn(),
   } as unknown as CommonEmailService;
 }
 
@@ -116,6 +121,28 @@ describe('EmailTemplatesService', () => {
       });
     });
 
+    it('CP-2179 — quien solo envía (Ventas) recibe únicamente las plantillas activas', async () => {
+      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+      (prisma.client.emailTemplate.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.client.emailTemplate.count as jest.Mock).mockResolvedValue(0);
+
+      await service.findAll({ isActive: 'false' });
+
+      const call = (prisma.client.emailTemplate.findMany as jest.Mock).mock.calls[0][0];
+      expect(call.where.isActive).toBe(true);
+    });
+
+    it('Marketing y la gestión pueden pedir también las inactivas', async () => {
+      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Marketing');
+      (prisma.client.emailTemplate.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.client.emailTemplate.count as jest.Mock).mockResolvedValue(0);
+
+      await service.findAll({ isActive: 'false' });
+
+      const call = (prisma.client.emailTemplate.findMany as jest.Mock).mock.calls[0][0];
+      expect(call.where.isActive).toBe(false);
+    });
+
     it('builds a search OR filter when search is provided', async () => {
       (prisma.client.emailTemplate.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.emailTemplate.count as jest.Mock).mockResolvedValue(0);
@@ -184,6 +211,80 @@ describe('EmailTemplatesService', () => {
 
       expect(result.subject).toBe('Hola Ana');
       expect(result.body).toBe('Bienvenido Ana');
+    });
+  });
+
+  describe('sendEmail', () => {
+    const LEAD_ID = '11111111-1111-4111-8111-111111111111';
+    const TEMPLATE_ID = '22222222-2222-4222-8222-222222222222';
+    const body = (to = 'ana@correo.test') => ({ templateId: TEMPLATE_ID, leadId: LEAD_ID, to });
+
+    beforeEach(() => {
+      (tenantContext.getUserId as jest.Mock).mockReturnValue('user-1');
+      (prisma.client.emailTemplate.findFirst as jest.Mock).mockResolvedValue({
+        id: TEMPLATE_ID,
+        name: 'Seguimiento',
+        subject: 'Hola {{nombre}}',
+        body: '<p>Hola</p>',
+      });
+      (prisma.client.lead.findFirst as jest.Mock).mockResolvedValue({
+        id: LEAD_ID,
+        person: { firstName: 'Ana', lastName: 'Pérez', email: 'ana@correo.test' },
+        property: null,
+        pipeline: { name: 'Embudo' },
+        currentStage: { name: 'Consulta' },
+        assignedToUser: null,
+      });
+    });
+
+    it('CP-2180 — con el envío apagado en el servidor responde 409 MESSAGING_OFF y no registra una interacción', async () => {
+      (emailService.send as jest.Mock).mockResolvedValue({ status: 'skipped', reason: 'MESSAGING_OFF' });
+
+      const err = await service.sendEmail(LEAD_ID, body()).catch((e) => e);
+
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err.getResponse()).toMatchObject({ error: 'MESSAGING_OFF' });
+      expect(prisma.client.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('una dirección fuera de la lista permitida se informa aparte', async () => {
+      (emailService.send as jest.Mock).mockResolvedValue({ status: 'skipped', reason: 'NOT_IN_ALLOWLIST' });
+
+      const err = await service.sendEmail(LEAD_ID, body()).catch((e) => e);
+
+      expect(err.getResponse()).toMatchObject({ error: 'MESSAGING_NOT_ALLOWED' });
+    });
+
+    it('un rechazo del proveedor es EMAIL_SEND_FAILED', async () => {
+      (emailService.send as jest.Mock).mockResolvedValue({ status: 'failed', error: 'boom' });
+
+      const err = await service.sendEmail(LEAD_ID, body()).catch((e) => e);
+
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({ error: 'EMAIL_SEND_FAILED' });
+    });
+
+    it('CP-2214 — el destinatario tiene que ser el correo del interesado', async () => {
+      const err = await service.sendEmail(LEAD_ID, body('otra@correo.test')).catch((e) => e);
+
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({ error: 'RECIPIENT_NOT_LEAD_EMAIL' });
+      expect(emailService.send).not.toHaveBeenCalled();
+    });
+
+    it('si salió, registra la interacción y actualiza el último contacto', async () => {
+      (emailService.send as jest.Mock).mockResolvedValue({ status: 'sent', id: 'r-1' });
+      (prisma.client.$transaction as jest.Mock).mockImplementation(async (fn: any) =>
+        fn({
+          leadInteraction: { create: jest.fn().mockResolvedValue({ id: 'i-1' }) },
+          lead: { update: jest.fn() },
+        }),
+      );
+
+      const result: any = await service.sendEmail(LEAD_ID, body('ANA@correo.test'));
+
+      expect(result).toBeDefined();
+      expect(prisma.client.$transaction).toHaveBeenCalledTimes(1);
     });
   });
 });

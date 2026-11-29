@@ -69,6 +69,8 @@ function build(
           .sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null,
       ),
     },
+    conversationMessage: { findFirst: jest.fn(async ({ where }: any) => (where.outboxMessageId === 'm-reply' ? { conversationId: 'conv-1' } : null)) },
+    conversation: { updateMany: jest.fn(async () => ({ count: 1 })) },
     ownerStatement: {
       updateMany: jest.fn(async ({ where, data }: any) => {
         const s = statements.find((x) => x.id === where.id && x.status === where.status);
@@ -288,6 +290,18 @@ describe('OutboxDispatcherService', () => {
     attachments.kindFor.mockReturnValue('OwnerStatement');
     await dispatcher.dispatchTenant('t-1', NOON);
     expect(statements[0]).toMatchObject({ status: 'Enviado', sentAt: NOON });
+  });
+
+  it('CP-2197 — la respuesta de una consulta de la bandeja cumple el plazo de primera respuesta recién cuando el mensaje sale', async () => {
+    const { dispatcher, client } = build({ rows: [message({ id: 'm-reply', templateKey: 'inbox_message', relatedType: 'Conversation', relatedId: 'conv-1', idempotencyKey: 'k-reply' })] });
+    await dispatcher.dispatchTenant('t-1', NOON);
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'conv-1', firstResponseAt: null }, data: { firstResponseAt: NOON } });
+  });
+
+  it('un mensaje que no es una respuesta de la bandeja no toca el plazo de ninguna consulta', async () => {
+    const { dispatcher, client } = build();
+    await dispatcher.dispatchTenant('t-1', NOON);
+    expect(client.conversation.updateMany).not.toHaveBeenCalled();
   });
 
   it('sin mensajes pendientes no consulta los valores por defecto', async () => {

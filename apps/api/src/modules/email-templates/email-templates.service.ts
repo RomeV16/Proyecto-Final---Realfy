@@ -3,6 +3,7 @@ import {
   Logger,
   BadRequestException,
   NotFoundException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
@@ -21,6 +22,7 @@ import {
 } from '@realfy/shared';
 import { renderTemplate, extractVariableNames } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { MARKETING_ROLES } from '../../common/auth/role-groups';
 
 /**
  * Checks if a Prisma error is a unique constraint violation (P2002).
@@ -99,6 +101,11 @@ export class EmailTemplatesService {
 
     if (filters.isActive !== undefined) {
       where.isActive = filters.isActive;
+    }
+    // Quien solo envía (Ventas) lee las plantillas activas; administrar es de Marketing y gestión.
+    const role = this.tenantContext.getUserRole();
+    if (!role || !(MARKETING_ROLES as readonly string[]).includes(role)) {
+      where.isActive = true;
     }
 
     if (filters.search) {
@@ -348,17 +355,34 @@ export class EmailTemplatesService {
     const renderedBody = renderTemplate(finalBody, mergedVariables);
 
     const to = validated.to;
+    if (to.trim().toLowerCase() !== lead.person.email.trim().toLowerCase()) {
+      throw new BadRequestException({
+        error: 'RECIPIENT_NOT_LEAD_EMAIL',
+        message: "The recipient must be the lead's contact email",
+      });
+    }
     const tenantId = this.tenantContext.getTenantId()!;
     const userId = this.tenantContext.getUserId() ?? null;
 
     // Send email via Resend
-    const result = await this.emailService.sendEmail({
+    const outcome = await this.emailService.send({
       to,
       subject: renderedSubject,
       html: renderedBody,
     });
 
-    if (!result) {
+    if (outcome.status === 'skipped' && outcome.reason) {
+      this.logger.warn('Email held by the messaging mode', { templateId: template.id, leadId, reason: outcome.reason, tenantId });
+      throw new ConflictException({
+        error: outcome.reason === 'MESSAGING_OFF' ? 'MESSAGING_OFF' : 'MESSAGING_NOT_ALLOWED',
+        message:
+          outcome.reason === 'MESSAGING_OFF'
+            ? 'Messaging is turned off on this server: the email was not sent'
+            : 'This address is not in the allowed list of this environment: the email was not sent',
+      });
+    }
+
+    if (outcome.status !== 'sent') {
       this.logger.error('Email send failed', {
         templateId: template.id,
         leadId,
@@ -370,6 +394,7 @@ export class EmailTemplatesService {
         message: 'Failed to send email. Please try again later.',
       });
     }
+    const result = { id: outcome.id };
 
     // Auto-create Email interaction and update lastContactAt in a transaction
     const [interaction] = await this.prisma.client.$transaction(async (tx: any) => {

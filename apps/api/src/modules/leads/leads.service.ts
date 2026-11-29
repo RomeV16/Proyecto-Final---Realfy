@@ -50,6 +50,18 @@ export class LeadsService {
     private readonly tenantContext: TenantContextService,
   ) {}
 
+  // ─── Assignable users ─────────────────────────────────
+
+  /** Activos a quienes se puede asignar un interesado: id, nombre y rol (los roles comerciales). */
+  async listAssignableUsers() {
+    const tenantId = this.tenantContext.getTenantId()!;
+    return this.prisma.client.user.findMany({
+      where: { tenantId, isActive: true, role: { in: [...SALES_ROLES] } },
+      select: { id: true, firstName: true, lastName: true, role: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+    });
+  }
+
   // ─── List Leads (with filters + pagination) ───────────
 
   async findAll(query: unknown) {
@@ -63,7 +75,7 @@ export class LeadsService {
     if (filters.currentStageId) where.currentStageId = filters.currentStageId;
     if (filters.assignedToUserId) where.assignedToUserId = filters.assignedToUserId;
     if (filters.source) where.source = filters.source;
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
 
     // Search across person firstName, lastName, and lead notes
     if (filters.search) {
@@ -270,6 +282,13 @@ export class LeadsService {
       });
     }
     assertNotDeleted(lead, 'lead');
+
+    if (lead.status === LeadStatus.Convertido || lead.status === LeadStatus.Perdido) {
+      throw new ConflictException({
+        error: 'LEAD_NOT_OPEN',
+        message: 'A converted or lost lead can not change stage',
+      });
+    }
 
     // Validate that the new stage belongs to the same pipeline
     const stageInPipeline = lead.pipeline.stages.some(

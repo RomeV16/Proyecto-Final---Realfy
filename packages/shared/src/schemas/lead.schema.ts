@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
 import { LeadSource, LeadStatus, Currency, PersonRole } from '../enums';
+import { multiEnum } from './multi-value';
+
+/** Presupuesto: número o texto decimal con hasta dos decimales, mayor que cero. */
+const budgetInput = z.union([
+  z.number().positive(),
+  z.string().regex(/^\d+(\.\d{1,2})?$/, 'Budget must be a decimal with up to 2 places').refine((v) => Number(v) > 0, 'Budget must be positive'),
+]);
 
 // ─── Lead CRUD ──────────────────────────────────────────
 
@@ -19,7 +26,7 @@ export const CreateLeadSchema = z.object({
   assignedToUserId: z.string().uuid().optional(), // omit for round-robin auto-assignment
   source: z.nativeEnum(LeadSource),
   notes: z.string().max(5000).optional(),
-  budget: z.number().positive().optional(),
+  budget: budgetInput.optional(),
   budgetCurrency: z.nativeEnum(Currency).optional(),
 }).refine(
   (data) => data.personId || (data.firstName && data.lastName && (data.email || data.phone)),
@@ -31,7 +38,7 @@ export const CreateLeadSchema = z.object({
 
 export const UpdateLeadSchema = z.object({
   notes: z.string().max(5000).optional(),
-  budget: z.number().positive().nullable().optional(),
+  budget: budgetInput.nullable().optional(),
   budgetCurrency: z.nativeEnum(Currency).optional(),
   propertyId: z.string().uuid().nullable().optional(),
   source: z.nativeEnum(LeadSource).optional(),
@@ -68,7 +75,7 @@ export const LeadFilterSchema = z.object({
   currentStageId: z.string().uuid().optional(),
   assignedToUserId: z.string().uuid().optional(),
   source: z.nativeEnum(LeadSource).optional(),
-  status: z.nativeEnum(LeadStatus).optional(),
+  status: multiEnum(LeadStatus),
   search: z.string().max(200).optional(),
   ...deletedFilterFields,
   page: z.coerce.number().int().min(1).default(1),

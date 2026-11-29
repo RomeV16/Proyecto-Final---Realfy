@@ -17,6 +17,17 @@ import { AUDIT_MASKABLE_RESOURCES, maskAuditChanges } from '../../common/audit/a
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
 
+const AUDIT_ACTIONS = ['CREATE', 'UPDATE', 'DELETE'] as const;
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Una fecha sola (`2026-11-29`) abarca el día argentino completo; un instante se usa tal cual. */
+function boundary(value: string, edge: 'start' | 'end'): Date {
+  if (!DATE_ONLY_RE.test(value)) return new Date(value);
+  return new Date(edge === 'start' ? `${value}T00:00:00.000-03:00` : `${value}T23:59:59.999-03:00`);
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Controller('audit-logs')
 export class AuditLogsController {
   private readonly logger = new Logger(AuditLogsController.name);
@@ -39,6 +50,8 @@ export class AuditLogsController {
   async findAll(
     @Req() req: { user?: { role?: string; tenantId?: string } },
     @Query('entity') entity?: string | string[],
+    @Query('action') action?: string,
+    @Query('userId') userId?: string,
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('page') page?: string,
@@ -49,6 +62,17 @@ export class AuditLogsController {
         error: 'VALIDATION_ERROR',
         message: 'entity debe ser un solo nombre de entidad',
       });
+    }
+    if (action !== undefined && !(AUDIT_ACTIONS as readonly string[]).includes(action)) {
+      throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'action must be CREATE, UPDATE or DELETE' });
+    }
+    if (userId !== undefined && !UUID_RE.test(userId)) {
+      throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'userId must be a UUID' });
+    }
+    for (const [name, value] of [['from', from], ['to', to]] as const) {
+      if (value && Number.isNaN(new Date(value).getTime())) {
+        throw new BadRequestException({ error: 'VALIDATION_ERROR', message: `${name} must be a valid date` });
+      }
     }
     const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit || '20', 10) || 20));
@@ -62,13 +86,16 @@ export class AuditLogsController {
       where.entity = names.length > 1 ? { in: names } : entity;
     }
 
+    if (action) where.action = action;
+    if (userId) where.userId = userId;
+
     if (from || to) {
       where.createdAt = {};
       if (from) {
-        where.createdAt.gte = new Date(from);
+        where.createdAt.gte = boundary(from, 'start');
       }
       if (to) {
-        where.createdAt.lte = new Date(to);
+        where.createdAt.lte = boundary(to, 'end');
       }
     }
 
@@ -101,6 +128,18 @@ export class AuditLogsController {
       limit: limitNum,
       totalPages: Math.ceil(total / limitNum),
     };
+  }
+
+  /**
+   * GET /audit-logs/entities — Nombres de entidad con registros en la auditoría de la
+   * inmobiliaria (para el filtro de la pantalla).
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @ReadResource('audit')
+  @Get('entities')
+  async entities() {
+    const rows = await this.prisma.client.auditLog.groupBy({ by: ['entity'], orderBy: { entity: 'asc' } });
+    return rows.map((r: { entity: string }) => r.entity);
   }
 
   /** Recursos sensibles que el rol de quien consulta no puede leer; si la política no carga, falla cerrado. */

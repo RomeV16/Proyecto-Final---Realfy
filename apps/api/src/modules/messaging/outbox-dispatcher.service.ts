@@ -257,6 +257,17 @@ export class OutboxDispatcherService extends CronBaseService {
    * aceptó el mensaje, no al encolarlo (la lección de DEF-24).
    */
   private async afterSent(message: any, now: Date): Promise<void> {
+    // La respuesta de una consulta de la bandeja cumple el plazo de primera respuesta recién al salir.
+    const reply = await this.prisma.client.conversationMessage.findFirst({
+      where: { outboxMessageId: message.id },
+      select: { conversationId: true },
+    });
+    if (reply) {
+      await this.prisma.client.conversation.updateMany({
+        where: { id: reply.conversationId, firstResponseAt: null },
+        data: { firstResponseAt: now },
+      });
+    }
     if (message.relatedType !== 'OwnerStatement' || !message.relatedId) return;
     await this.prisma.client.ownerStatement.updateMany({
       where: { id: message.relatedId, status: OwnerStatementStatus.Emitido },
