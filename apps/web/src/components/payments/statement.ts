@@ -8,6 +8,19 @@ export interface PaymentRow {
   reference?: string | null;
   liquidacion?: { period?: string | null; contract?: { id: string } | null } | null;
   account?: { id: string; name: string } | null;
+  /** Propiedad e inquilino del contrato (los arma la API). */
+  property?: string | null;
+  tenantName?: string | null;
+  /** Cobro anulado: se lista tachado y no suma. */
+  voidedAt?: string | null;
+}
+
+/** Lo cobrado en una moneda por un medio de pago, como lo devuelve la API (`byMethod`). */
+export interface MethodTotal {
+  currency: string;
+  method: string;
+  amount: string;
+  count: number;
 }
 
 export interface CurrencyTotal {
@@ -82,10 +95,11 @@ export function paymentsOfMonth(payments: readonly PaymentRow[], month: string):
   return payments.filter((p) => monthKey(p.paidAt) === month);
 }
 
-/** Total y cantidad por moneda; primero la moneda con más cobros. */
+/** Total y cantidad por moneda; primero la moneda con más cobros. Los anulados no suman. */
 export function totalsByCurrency(items: readonly PaymentRow[]): CurrencyTotal[] {
   const byCurrency = new Map<string, { cents: number; count: number }>();
   for (const p of items) {
+    if (p.voidedAt) continue;
     const entry = byCurrency.get(p.currency) ?? { cents: 0, count: 0 };
     entry.cents += toCents(p.amount);
     entry.count += 1;
@@ -96,12 +110,12 @@ export function totalsByCurrency(items: readonly PaymentRow[]): CurrencyTotal[] 
     .sort((a, b) => b.count - a.count || a.currency.localeCompare(b.currency));
 }
 
-/** Lo cobrado en una moneda repartido por medio de pago, de mayor a menor. */
+/** Lo cobrado en una moneda repartido por medio de pago, de mayor a menor. Los anulados no suman. */
 export function methodBreakdown(items: readonly PaymentRow[], currency: string): MethodShare[] {
   const byMethod = new Map<string, { cents: number; count: number }>();
   let total = 0;
   for (const p of items) {
-    if (p.currency !== currency) continue;
+    if (p.currency !== currency || p.voidedAt) continue;
     const cents = toCents(p.amount);
     const entry = byMethod.get(p.method) ?? { cents: 0, count: 0 };
     entry.cents += cents;
@@ -117,6 +131,30 @@ export function methodBreakdown(items: readonly PaymentRow[], currency: string):
       share: total > 0 ? (cents / total) * 100 : 0,
     }))
     .sort((a, b) => Number(b.amount) - Number(a.amount));
+}
+
+/**
+ * El reparto por medio de pago de una moneda a partir de los totales del período que calculó la
+ * API (todo el mes, no la página), con la parte de cada medio sobre el total de la moneda.
+ */
+export function methodSharesOf(byMethod: readonly MethodTotal[], currency: string): MethodShare[] {
+  const rows = byMethod.filter((m) => m.currency === currency);
+  const total = rows.reduce((acc, m) => acc + toCents(m.amount), 0);
+  return rows
+    .map((m) => ({
+      method: m.method,
+      amount: fromCents(toCents(m.amount)),
+      count: m.count,
+      share: total > 0 ? (toCents(m.amount) / total) * 100 : 0,
+    }))
+    .sort((a, b) => toCents(b.amount) - toCents(a.amount));
+}
+
+/** El mes anterior o siguiente de `YYYY-MM`. */
+export function shiftMonth(month: string, step: -1 | 1): string {
+  const [year, m] = month.split('-').map(Number);
+  const date = new Date(Date.UTC(year, m - 1 + step, 1));
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}`;
 }
 
 /** Los cobros agrupados por día, del más reciente al más viejo, con el total de cada día. */

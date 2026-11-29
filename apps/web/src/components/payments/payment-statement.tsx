@@ -8,8 +8,10 @@ import { Icon } from '@/components/ui/icon';
 import {
   groupByDay,
   methodBreakdown,
+  methodSharesOf,
   totalsByCurrency,
   type CurrencyTotal,
+  type MethodTotal,
   type PaymentRow,
 } from './statement';
 
@@ -99,14 +101,21 @@ export function MonthNav({ month, isCurrent, onOlder, onNewer }: MonthNavProps) 
 
 /* ──────────── Resumen del mes ──────────── */
 
+/** Deuda por cobrar (`GET /payments/debt`): por moneda, sin sumar monedas distintas. */
 export interface DebtSummary {
-  pendiente: { count: number; monto: number };
-  vencida: { count: number; monto: number };
+  byCurrency: {
+    currency: string;
+    pendiente: { count: number; monto: string };
+    vencida: { count: number; monto: string };
+  }[];
 }
 
 interface SummaryProps {
   /** Cobros del mes elegido. */
   items: PaymentRow[];
+  /** Totales del mes que calcula la API (todo el mes, no la página); sin ellos, de los cobros cargados. */
+  totals?: CurrencyTotal[];
+  byMethod?: MethodTotal[];
   debt: DebtSummary | null;
   debtLoading: boolean;
 }
@@ -116,14 +125,14 @@ function Eyebrow({ children }: { children: ReactNode }) {
 }
 
 /** Cabecera del extracto: lo cobrado en el mes, su reparto por medio de pago y lo que falta cobrar. */
-export function PaymentSummary({ items, debt, debtLoading }: SummaryProps) {
+export function PaymentSummary({ items, totals: serverTotals, byMethod, debt, debtLoading }: SummaryProps) {
   const t = useTranslations('payments');
   const locale = useLocale();
   const label = useMethodLabel();
-  const totals = totalsByCurrency(items);
+  const totals = serverTotals ?? totalsByCurrency(items);
   const main: CurrencyTotal = totals[0] ?? { currency: 'ARS', amount: '0.00', count: 0 };
   const others = totals.slice(1);
-  const methods = methodBreakdown(items, main.currency);
+  const methods = byMethod ? methodSharesOf(byMethod, main.currency) : methodBreakdown(items, main.currency);
   const money = (value: string | number, currency = 'ARS', decimals = 2) => formatMoney(value, currency, { decimals, locale });
 
   return (
@@ -188,20 +197,30 @@ export function PaymentSummary({ items, debt, debtLoading }: SummaryProps) {
           <p className="mt-3 text-sm text-[var(--color-muted)]">{t('summary.loadingDebt')}</p>
         ) : debt === null ? (
           <p className="mt-3 text-sm text-[var(--color-muted)]">{t('summary.debtError')}</p>
+        ) : debt.byCurrency.length === 0 ? (
+          <p className="mt-3 text-sm text-[var(--color-muted)]">{t('summary.noDebt')}</p>
         ) : (
-          <dl className="mt-3 space-y-2.5">
-            <DebtLine
-              label={t('overdueDebt')}
-              amount={money(debt.vencida.monto, 'ARS', 0)}
-              hint={t('summary.settlements', { count: debt.vencida.count })}
-              tone={debt.vencida.count > 0 ? 'color-mix(in oklab, var(--color-danger) 80%, var(--color-text))' : undefined}
-            />
-            <DebtLine
-              label={t('pendingDebt')}
-              amount={money(debt.pendiente.monto, 'ARS', 0)}
-              hint={t('summary.settlements', { count: debt.pendiente.count })}
-            />
-          </dl>
+          // Una sección por moneda: una deuda en dólares no se suma a una en pesos.
+          <div className="mt-3 space-y-3">
+            {debt.byCurrency.map((d) => (
+              <dl key={d.currency} className="space-y-2.5" aria-label={t('summary.debtIn', { currency: d.currency })}>
+                {debt.byCurrency.length > 1 && (
+                  <p className="text-[11px] font-medium uppercase tracking-wider text-[var(--color-muted)]">{d.currency}</p>
+                )}
+                <DebtLine
+                  label={t('overdueDebt')}
+                  amount={money(d.vencida.monto, d.currency)}
+                  hint={t('summary.settlements', { count: d.vencida.count })}
+                  tone={d.vencida.count > 0 ? 'color-mix(in oklab, var(--color-danger) 80%, var(--color-text))' : undefined}
+                />
+                <DebtLine
+                  label={t('pendingDebt')}
+                  amount={money(d.pendiente.monto, d.currency)}
+                  hint={t('summary.settlements', { count: d.pendiente.count })}
+                />
+              </dl>
+            ))}
+          </div>
         )}
         <Link
           href="/cobranza"
@@ -238,8 +257,12 @@ export interface ContractLabel {
 
 interface StatementProps {
   items: PaymentRow[];
-  /** Propiedad e inquilino de cada contrato, para nombrar el cobro. */
-  contracts: Record<string, ContractLabel>;
+  /** Respaldo para nombrar el cobro cuando la API no trae la propiedad y el inquilino. */
+  contracts?: Record<string, ContractLabel>;
+  /** Total del mes de la API (todo el mes); sin él, la suma de los cobros cargados. */
+  monthTotals?: CurrencyTotal[];
+  /** Cantidad de cobros vigentes del mes según la API. */
+  monthCount?: number;
   /** Acción por cobro (por ejemplo, abrir su facturación). */
   renderAction?: (payment: PaymentRow) => ReactNode;
 }
@@ -250,11 +273,12 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * Extracto de cobros de un mes, como un resumen bancario: una línea de tiempo con un bloque por día, cada cobro
  * en su renglón con el medio de pago y el importe alineado, el total de cada día y el total del mes al pie.
  */
-export function PaymentStatement({ items, contracts, renderAction }: StatementProps) {
+export function PaymentStatement({ items, contracts = {}, monthTotals: serverTotals, monthCount, renderAction }: StatementProps) {
   const t = useTranslations('payments');
   const locale = useLocale();
   const days = groupByDay(items);
-  const monthTotals = totalsByCurrency(items);
+  const monthTotals = serverTotals ?? totalsByCurrency(items);
+  const activeCount = monthCount ?? items.filter((p) => !p.voidedAt).length;
   const money = (value: string, currency: string) => formatMoney(value, currency, { decimals: 2, locale });
 
   return (
@@ -285,7 +309,12 @@ export function PaymentStatement({ items, contracts, renderAction }: StatementPr
                 />
                 <ul className="divide-y divide-dashed divide-[var(--color-border)]">
                   {day.items.map((p) => {
-                    const contract = p.liquidacion?.contract?.id ? contracts[p.liquidacion.contract.id] : undefined;
+                    const fallback = p.liquidacion?.contract?.id ? contracts[p.liquidacion.contract.id] : undefined;
+                    const contract =
+                      p.property || p.tenantName
+                        ? { property: p.property ?? '', tenant: p.tenantName ?? '' }
+                        : fallback;
+                    const voided = Boolean(p.voidedAt);
                     const period = p.liquidacion?.period ? formatPeriod(p.liquidacion.period, undefined, locale) : null;
                     const concept = period ? t('statement.rentOf', { period: locale === 'es' ? period.toLowerCase() : period }) : t('statement.noPeriod');
                     return (
@@ -304,8 +333,11 @@ export function PaymentStatement({ items, contracts, renderAction }: StatementPr
                         <div className="col-start-1 row-start-2 md:col-start-auto md:row-start-auto">
                           <MethodTag method={p.method} />
                         </div>
-                        <p className="col-start-2 row-start-1 text-right font-mono text-sm font-medium text-[var(--color-text)] tabular-nums md:col-start-auto md:row-start-auto">
+                        <p
+                          className={`col-start-2 row-start-1 text-right font-mono text-sm font-medium text-[var(--color-text)] tabular-nums md:col-start-auto md:row-start-auto${voided ? ' line-through opacity-60' : ''}`}
+                        >
                           {money(p.amount, p.currency)}
+                          {voided && <span className="ml-1.5 text-[11px] font-sans font-medium no-underline">{t('statement.voided')}</span>}
                         </p>
                         {renderAction && (
                           <div className="col-start-2 row-start-2 justify-self-end md:col-start-auto md:row-start-auto">
@@ -317,7 +349,9 @@ export function PaymentStatement({ items, contracts, renderAction }: StatementPr
                   })}
                 </ul>
                 <div className="flex flex-wrap items-baseline justify-end gap-x-4 gap-y-0.5 border-t border-[var(--color-border)] bg-[color-mix(in_oklab,var(--color-surface-sunken)_60%,var(--color-surface))] px-4 py-2 md:px-5">
-                  <span className="text-xs text-[var(--color-muted)]">{t('statement.dayTotal', { count: day.items.length })}</span>
+                  <span className="text-xs text-[var(--color-muted)]">
+                    {t('statement.dayTotal', { count: day.items.filter((p) => !p.voidedAt).length })}
+                  </span>
                   {day.totals.map((total) => (
                     <span key={total.currency} className="font-mono text-[13px] font-medium text-[var(--color-text)] tabular-nums">
                       {money(total.amount, total.currency)}
@@ -330,7 +364,7 @@ export function PaymentStatement({ items, contracts, renderAction }: StatementPr
         })}
       </ol>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 py-3.5 md:px-5">
-        <span className="text-sm font-medium text-[var(--color-text)]">{t('statement.monthTotal', { count: items.length })}</span>
+        <span className="text-sm font-medium text-[var(--color-text)]">{t('statement.monthTotal', { count: activeCount })}</span>
         <span className="flex flex-wrap items-baseline justify-end gap-x-4">
           {monthTotals.map((total) => (
             <span key={total.currency} className="font-mono text-base font-semibold text-[var(--color-text)] tabular-nums">

@@ -45,6 +45,12 @@ describe('registro de navegación', () => {
     expect(soporte).not.toContain('admin');
     expect(visibleNavSections('Admin').map((s) => s.key)).toEqual(navSections.map((s) => s.key));
   });
+
+  it('CP-1854 (DEF-271) — «Cobros» solo se ofrece a los roles que la API deja leer los cobros', () => {
+    const keys = (role: string) => visibleNavSections(role).flatMap((s) => s.items.map((i) => i.key));
+    for (const role of ['Ventas', 'Soporte', 'Marketing']) expect(keys(role)).not.toContain('pagos');
+    for (const role of ['Admin', 'Gerente', 'Liquidaciones', 'Lectura']) expect(keys(role)).toContain('pagos');
+  });
 });
 
 describe('Sidebar', () => {

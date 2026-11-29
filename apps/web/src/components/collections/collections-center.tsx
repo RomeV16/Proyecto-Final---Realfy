@@ -49,7 +49,13 @@ export function CollectionsCenter() {
   }
 
   const { filters } = list;
-  const currencies = [...new Set(list.items.map((i) => i.currency))].sort((a, b) => a.localeCompare(b));
+  // Lo adeudado de todos los casos del filtro, por moneda: lo calcula la API (DEF-260), no la suma de la página.
+  const serverTotals = (list.data as { totals?: { currency: string; payoffToday: string }[] } | undefined)?.totals;
+  const totals =
+    serverTotals ??
+    [...new Set(list.items.map((i) => i.currency))]
+      .sort((a, b) => a.localeCompare(b))
+      .map((currency) => ({ currency, payoffToday: totalPayoff(list.items, currency) }));
   // Solo se afirma que está apagada cuando la configuración lo dice; si no se pudo leer, no se avisa nada.
   const automationOff = defaults.data?.collections?.enabled === false;
   const empty = !list.isLoading && list.error == null && list.items.length === 0;
@@ -170,10 +176,10 @@ export function CollectionsCenter() {
           <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
             <p className="text-sm text-[var(--color-muted)]">
               {t('summary', { count: list.total })}
-              {currencies.map((c) => (
-                <span key={c}>
+              {totals.map((c) => (
+                <span key={c.currency}>
                   {' · '}
-                  <MoneyText value={totalPayoff(list.items, c)} currency={c} decimals={2} className="font-medium text-[var(--color-text)]" />
+                  <MoneyText value={c.payoffToday} currency={c.currency} decimals={2} className="font-medium text-[var(--color-text)]" />
                 </span>
               ))}
             </p>

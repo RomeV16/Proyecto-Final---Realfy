@@ -1,4 +1,5 @@
 import { CollectionActionKind, CollectionActionStatus, CollectionStage } from '@realfy/shared';
+import { sumAmounts } from './money';
 
 /**
  * Ayudas de la cobranza escalonada para la web: etapas y filtros del listado,
@@ -47,7 +48,7 @@ export function overdueTone(days: number): 'warning' | 'danger' | 'neutral' {
   return days > 0 ? 'warning' : 'neutral';
 }
 
-/** Total adeudado hoy de una lista de casos de la misma moneda (para el resumen de la pantalla). */
-export function totalPayoff(items: readonly { payoffToday: string; currency: string }[], currency: string): number {
-  return items.filter((i) => i.currency === currency).reduce((sum, i) => sum + Number(i.payoffToday), 0);
+/** Total adeudado hoy de una lista de casos de la misma moneda, exacto (texto con 2 decimales). */
+export function totalPayoff(items: readonly { payoffToday: string; currency: string }[], currency: string): string {
+  return sumAmounts(items.filter((i) => i.currency === currency).map((i) => i.payoffToday));
 }

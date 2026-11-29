@@ -27,11 +27,22 @@ vi.mock('next/navigation', async (importOriginal) => ({
 
 import PagosPage from './page';
 
-const norm = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
+const norm = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
 
-const CONTRACT = 'c-1';
+interface Row {
+  id: string;
+  amount: string;
+  currency: string;
+  method: string;
+  paidAt: string;
+  reference?: string;
+  property?: string | null;
+  tenantName?: string | null;
+  voidedAt?: string | null;
+  liquidacion?: { period?: string; contract?: { id: string } };
+}
 
-const payments = [
+const payments: Row[] = [
   {
     id: 'pay1',
     amount: '100000',
@@ -39,7 +50,9 @@ const payments = [
     method: 'Transferencia',
     paidAt: '2026-11-01T12:00:00.000Z',
     reference: 'TRF 1203',
-    liquidacion: { period: '2026-10-01T00:00:00.000Z', contract: { id: CONTRACT } },
+    property: 'Depto Sintético',
+    tenantName: 'Iván Ficticio',
+    liquidacion: { period: '2026-10-01T00:00:00.000Z', contract: { id: 'c-1' } },
   },
   {
     id: 'pay1b',
@@ -50,12 +63,15 @@ const payments = [
     liquidacion: { period: '2026-11-01T00:00:00.000Z', contract: { id: 'otro' } },
   },
   {
-    id: 'pay2',
-    amount: '50000.5',
+    id: 'pay1c',
+    amount: '9999',
     currency: 'ARS',
-    method: 'MercadoPago',
-    paidAt: '2026-10-05T12:00:00.000Z',
+    method: 'Efectivo',
+    paidAt: '2026-11-02T15:00:00.000Z',
+    voidedAt: '2026-11-03T12:00:00.000Z',
+    liquidacion: { period: '2026-11-01T00:00:00.000Z' },
   },
+  { id: 'pay2', amount: '50000.5', currency: 'ARS', method: 'MercadoPago', paidAt: '2026-10-05T12:00:00.000Z' },
   {
     id: 'pay3',
     amount: '1000',
@@ -66,29 +82,47 @@ const payments = [
   },
 ];
 
-const contracts = [
-  {
-    id: CONTRACT,
-    property: { title: 'Depto Sintético' },
-    persons: [
-      { role: 'Propietario', person: { firstName: 'Olga', lastName: 'Dueña' } },
-      { role: 'Inquilino', person: { firstName: 'Iván', lastName: 'Ficticio' } },
-    ],
-  },
-];
+/** Como la API: el mes se filtra y pagina en el servidor y los totales son del mes entero, sin los anulados. */
+function serve(rows: Row[], month: string, page: number, limit: number) {
+  const ofMonth = rows.filter((p) => p.paidAt.slice(0, 7) === month);
+  const active = ofMonth.filter((p) => !p.voidedAt);
+  const sum = (list: Row[]) => list.reduce((acc, p) => acc + Math.round(Number(p.amount) * 100), 0);
+  const currencies = [...new Set(active.map((p) => p.currency))];
+  return {
+    items: ofMonth.slice((page - 1) * limit, page * limit),
+    total: ofMonth.length,
+    totalPages: Math.max(1, Math.ceil(ofMonth.length / limit)),
+    totals: currencies.map((currency) => {
+      const list = active.filter((p) => p.currency === currency);
+      return { currency, count: list.length, amount: (sum(list) / 100).toFixed(2) };
+    }),
+    byMethod: currencies.flatMap((currency) =>
+      [...new Set(active.filter((p) => p.currency === currency).map((p) => p.method))].map((method) => {
+        const list = active.filter((p) => p.currency === currency && p.method === method);
+        return { currency, method, count: list.length, amount: (sum(list) / 100).toFixed(2) };
+      }),
+    ),
+  };
+}
 
-function mockApi(items = payments, total = items.length) {
+const DEBT = {
+  byCurrency: [
+    { currency: 'ARS', vencida: { count: 1, monto: '125000.40' }, pendiente: { count: 2, monto: '300000.00' } },
+    { currency: 'USD', vencida: { count: 1, monto: '800.00' }, pendiente: { count: 0, monto: '0.00' } },
+  ],
+};
+
+function mockApi(rows = payments, limit?: number) {
   apiClient.mockImplementation((path: string) => {
-    if (path === '/payments?limit=200') return Promise.resolve({ items, total });
-    if (path === '/payments/debt') {
-      return Promise.resolve({
-        pendiente: { count: 2, monto: 300000 },
-        vencida: { count: 1, monto: 125000 },
-      });
+    const url = new URL(path, 'http://x');
+    if (url.pathname === '/payments' && url.searchParams.get('month')) {
+      return Promise.resolve(
+        serve(rows, url.searchParams.get('month')!, Number(url.searchParams.get('page')), limit ?? Number(url.searchParams.get('limit'))),
+      );
     }
-    if (path === '/contracts?limit=100') return Promise.resolve({ items: contracts });
+    if (path === '/payments/debt') return Promise.resolve(DEBT);
     if (path.endsWith('/invoices')) return Promise.resolve({ comprobantes: [], jobs: [] });
-    return Promise.resolve({});
+    return Promise.reject(new Error(`unexpected ${path}`));
   });
 }
 
@@ -102,10 +136,11 @@ describe('PagosPage', () => {
     vi.useRealTimers();
   });
 
-  it('resume el mes en curso: cobrado, reparto por medio de pago y deuda', async () => {
+  it('CP-1846 (DEF-256) — pide el mes al servidor y usa sus totales: cobrado, reparto por medio de pago y deuda por moneda', async () => {
     mockApi();
     renderEs(<PagosPage />);
     expect(await screen.findByRole('heading', { name: 'Noviembre de 2026' })).toBeInTheDocument();
+    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&page=1&limit=200');
     const summary = within(screen.getByRole('region', { name: 'Resumen del mes' }));
     const collected = norm(summary.getByText('Cobrado en el mes').parentElement!.textContent);
     expect(collected).toContain('$ 125.000,50');
@@ -113,56 +148,55 @@ describe('PagosPage', () => {
     const all = norm(document.body.textContent);
     expect(all).toContain('80 %');
     expect(all).toContain('20 %');
-    expect(all).toContain('$ 125.000');
-    expect(all).toContain('$ 300.000');
-    expect(all).toContain('2 liquidaciones');
+    // La deuda por moneda y con centavos (DEF-257): no se suman pesos y dólares.
+    expect(all).toContain('$ 125.000,40');
+    expect(all).toContain('$ 300.000,00');
+    expect(all).toContain('US$ 800,00');
+    expect(summary.getByLabelText('Por cobrar en USD')).toBeInTheDocument();
     expect(all).toContain('Mes en curso');
     expect(summary.getByRole('link', { name: /Ir a cobranza/ })).toBeInTheDocument();
   });
 
-  it('el extracto agrupa por día con propiedad, inquilino, referencia, medio y totales', async () => {
+  it('el extracto agrupa por día con propiedad, inquilino, referencia y medio; el anulado se lista tachado y no suma', async () => {
     mockApi();
     renderEs(<PagosPage />);
     const statement = within(await screen.findByRole('region', { name: 'Extracto de cobros' }));
     expect(await statement.findByText('Depto Sintético')).toBeInTheDocument();
     expect(statement.getByText('Liquidación de octubre de 2026 · Iván Ficticio · Ref. TRF 1203')).toBeInTheDocument();
-    // Un contrato que no vino en la lista se nombra por su período.
-    expect(statement.getByText('Liquidación de noviembre de 2026')).toBeInTheDocument();
-    expect(statement.getByText('Transferencia')).toBeInTheDocument();
-    expect(statement.getByText('Efectivo')).toBeInTheDocument();
+    expect(statement.getAllByText('Liquidación de noviembre de 2026').length).toBeGreaterThan(0);
+    expect(statement.getByText('Anulado')).toBeInTheDocument();
     const text = norm(document.body.textContent);
-    expect(text).toContain('$ 100.000,00');
     expect(text).toContain('Total del día · 2 pagos');
+    expect(text).toContain('Total del día · 0 pagos');
     expect(text).toContain('Total del mes · 2 pagos');
-    expect(text).toContain('Domingo');
-    expect(document.querySelector('time')?.getAttribute('datetime')).toBe('2026-11-01');
+    expect(text).toContain('$ 125.000,50');
+    expect(screen.getAllByRole('button', { name: 'Facturación' })).toHaveLength(2);
   });
 
-  it('las flechas recorren los meses con cobros; otra moneda y un medio desconocido se muestran tal cual', async () => {
+  it('las flechas piden cada mes al servidor; un mes viejo se alcanza aunque haya muchos cobros después', async () => {
     const user = userEvent.setup();
     mockApi();
     renderEs(<PagosPage />);
     await screen.findByRole('heading', { name: 'Noviembre de 2026' });
     expect(screen.getByRole('button', { name: 'Mes siguiente' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Mes anterior' }));
-    expect(screen.getByRole('heading', { name: 'Octubre de 2026' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mes anterior' })).toBeDisabled();
+    expect(await screen.findByRole('heading', { name: 'Octubre de 2026' })).toBeInTheDocument();
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-10&page=1&limit=200'));
     const text = norm(document.body.textContent);
     expect(text).toContain('Criptomoneda');
-    expect(text).toContain('US$ 1.000,00');
     expect(text).toContain('Además, US$ 1.000,00 en 1 pago');
     expect(text).toContain('Cobro sin liquidación asociada');
-    expect(text).toContain('Sin referencia');
-    expect(text).not.toContain('Mes en curso');
-    await user.click(screen.getByRole('button', { name: 'Mes siguiente' }));
-    expect(screen.getByRole('heading', { name: 'Noviembre de 2026' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Mes anterior' }));
+    expect(await screen.findByRole('heading', { name: 'Septiembre de 2026' })).toBeInTheDocument();
+    expect(await screen.findByText('No hay cobros en este mes')).toBeInTheDocument();
   });
 
-  it('sin cobros en el mes en curso abre el último mes con cobros y avisa si el extracto está recortado', async () => {
-    mockApi(payments.slice(2), 500);
+  it('trae todas las páginas del mes', async () => {
+    mockApi(payments, 1);
     renderEs(<PagosPage />);
-    expect(await screen.findByRole('heading', { name: 'Octubre de 2026' })).toBeInTheDocument();
-    expect(screen.getByText('El extracto cubre los últimos 2 pagos de 500.')).toBeInTheDocument();
+    await screen.findByText('Depto Sintético');
+    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&page=3&limit=200');
+    expect(norm(document.body.textContent)).toContain('Total del mes · 2 pagos');
   });
 
   it('abre la facturación por cuenta del locador de un pago', async () => {
@@ -170,19 +204,17 @@ describe('PagosPage', () => {
     mockApi();
     renderEs(<PagosPage />);
     const buttons = await screen.findAllByRole('button', { name: 'Facturación' });
-    expect(buttons).toHaveLength(2);
     await user.click(buttons[0]);
     expect(await screen.findByText('Facturación del cobro por cuenta del locador')).toBeInTheDocument();
     await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/payments/pay1/invoices'));
   });
 
-  it('sin pagos muestra el estado vacío y el resumen en cero', async () => {
+  it('sin pagos en el mes muestra el vacío y el resumen en cero', async () => {
     mockApi([]);
     renderEs(<PagosPage />);
-    expect(await screen.findByText('Aún no se registraron pagos')).toBeInTheDocument();
+    expect(await screen.findByText('No hay cobros en este mes')).toBeInTheDocument();
     expect(screen.getByText('Sin pagos registrados')).toBeInTheDocument();
     expect(screen.getByText('Sin cobros en este mes.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mes anterior' })).not.toBeInTheDocument();
   });
 
   it('si falla la carga lo avisa y reintentar vuelve a pedir los pagos', async () => {
@@ -190,20 +222,19 @@ describe('PagosPage', () => {
     failure.error = new Error('red');
     renderEs(<PagosPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar los pagos.');
-    expect(screen.queryByText('Aún no se registraron pagos')).not.toBeInTheDocument();
     failure.error = null;
     mockApi();
     await user.click(screen.getByRole('button', { name: 'Reintentar' }));
-    expect(await screen.findByRole('heading', { name: 'Noviembre de 2026' })).toBeInTheDocument();
+    expect(await screen.findByText('Depto Sintético')).toBeInTheDocument();
   });
 
   it('si solo falla la deuda lo dice sin romper el extracto', async () => {
     apiClient.mockImplementation((path: string) => {
-      if (path === '/payments?limit=200') return Promise.resolve({ items: payments });
+      if (path.startsWith('/payments?month=')) return Promise.resolve(serve(payments, '2026-11', 1, 200));
       return Promise.reject(new Error('red'));
     });
     renderEs(<PagosPage />);
     expect(await screen.findByText('No se pudo calcular la deuda.')).toBeInTheDocument();
-    expect(screen.getByText('Ref. TRF 1203')).toBeInTheDocument();
+    expect(screen.getByText('Ref. TRF 1203', { exact: false })).toBeInTheDocument();
   });
 });

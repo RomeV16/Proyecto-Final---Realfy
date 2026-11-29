@@ -126,6 +126,31 @@ describe('Cobranza: listado de casos', () => {
     expect(screen.getByText(/408\.000,00/)).toBeInTheDocument();
   });
 
+  it('CP-1850 (DEF-260) — el total junto a «N casos» es el del servidor (todas las páginas), no el de la página', async () => {
+    apiClient.mockImplementation(async (path: string) => {
+      if (path.startsWith('/collection-cases?')) {
+        return {
+          items: ITEMS,
+          total: 120,
+          page: 1,
+          limit: 50,
+          totalPages: 3,
+          totals: [
+            { currency: 'ARS', payoffToday: '9876543.21' },
+            { currency: 'USD', payoffToday: '1500.00' },
+          ],
+        };
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+    renderEsWithQuery(<CollectionsPage />);
+    await screen.findAllByText('Calle Demo 742');
+    expect(screen.getByText(/120 casos · se debe hoy/)).toBeInTheDocument();
+    expect(screen.getByText(/9\.876\.543,21/)).toBeInTheDocument();
+    expect(screen.getAllByText(/US\$\s?1\.500,00/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/408\.000,00/)).not.toBeInTheDocument();
+  });
+
   it('filtra por etapa, mora mínima y responsable', async () => {
     mockApi();
     const user = userEvent.setup();

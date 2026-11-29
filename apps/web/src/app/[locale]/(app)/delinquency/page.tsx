@@ -10,7 +10,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCan } from '@/lib/permissions';
-import { rankDebtors, summarizeAging, type DelinquentTenant } from '@/components/delinquency/aging';
+import { currenciesOf, rankDebtors, summarizeAging, type DelinquentTenant } from '@/components/delinquency/aging';
 import { AgingSummary } from '@/components/delinquency/aging-summary';
 import { DebtorRanking } from '@/components/delinquency/debtor-ranking';
 
@@ -51,6 +51,8 @@ export default function DelinquencyPage() {
   }
 
   const ranked = rankDebtors(items);
+  // Un resumen por moneda: una deuda en dólares no se suma a una en pesos.
+  const currencies = currenciesOf(ranked);
 
   return (
     <div className="space-y-6">
@@ -98,7 +100,10 @@ export default function DelinquencyPage() {
 
       {!loading && error == null && ranked.length > 0 && (
         <>
-          <AgingSummary summary={summarizeAging(ranked)} debtors={ranked.length} />
+          {currencies.map((currency) => {
+            const summary = summarizeAging(ranked, currency);
+            return <AgingSummary key={currency} summary={summary} debtors={summary.debtors} showCurrency={currencies.length > 1} />;
+          })}
           <DebtorRanking items={ranked} />
         </>
       )}
