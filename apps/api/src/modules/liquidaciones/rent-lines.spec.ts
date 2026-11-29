@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { LineItemType, RentLineOrigin } from '@realfy/shared';
 import {
   LINE_TYPE_CLASS,
@@ -80,8 +80,10 @@ describe('la clasificación de los renglones', () => {
       join(shared, 'pending-charge'),
       join(shared, 'charge-split'),
     ];
+    // La anulación de un cobro escribe movimientos de caja y de la cuenta del locador, no renglones.
+    const notLineWriters = new Set(['payment-void.service.ts']);
     const written = new Set<string>();
-    for (const file of roots.flatMap(sources)) {
+    for (const file of roots.flatMap(sources).filter((f) => !notLineWriters.has(basename(f)))) {
       const text = readFileSync(file, 'utf8');
       for (const m of text.matchAll(/sourceType\s*(?::|===|!==|=)\s*'([A-Za-z]+)'/g)) written.add(m[1]);
     }
