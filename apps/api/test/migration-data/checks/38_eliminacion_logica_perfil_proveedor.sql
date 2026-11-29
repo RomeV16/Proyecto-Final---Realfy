@@ -1,4 +1,4 @@
--- migracion: 20261129130000_eliminacion_logica_perfil_proveedor
+-- migracion: 20261129154500_eliminacion_logica_perfil_proveedor
 -- Eliminación lógica del perfil de proveedor. Los perfiles existentes quedan vivos: ninguno con
 -- marca de eliminación, ni con autor sin fecha.
 -- Devuelve filas SOLO si algo salió mal.
