@@ -937,7 +937,7 @@ también Soporte y Lectura.
 En el detalle de cada contrato está la tarjeta **Depósito en garantía**.
 
 1. **Cargar el depósito** (Admin y Gerente). Indicá el importe y la moneda, quién lo guarda (el locador, o la inmobiliaria; si es dinero de un locador que la inmobiliaria guarda, elegí al locador y queda en su custodia), en cuántas cuotas se paga y cómo se devuelve: *pesos actualizados al último alquiler* (solo para depósitos en pesos) o *la misma moneda* (por ejemplo, un depósito en dólares se devuelve en dólares). Completá el plazo de devolución en días corridos desde el egreso y las cuotas de la devolución. Mientras no se cobre ninguna cuota podés cambiar todo; después, el importe, la moneda, las cuotas y quién lo guarda quedan fijos.
-2. **Cobrar las cuotas** (Admin, Gerente y Liquidaciones). Cada cuota tiene su botón **Cobrar**. Si el depósito lo guarda la inmobiliaria, el dinero entra a la caja o, con un locador dueño, a la custodia de ese locador; si lo guarda el locador, solo se anota.
+2. **Cobrar las cuotas** (Admin, Gerente y Liquidaciones). Cada cuota tiene su botón **Cobrar**, que pide el medio de pago, la cuenta (sin elegir, la de la inmobiliaria en la moneda del depósito), la fecha de cobro (de fábrica, hoy) y una nota; si algo falla, el diálogo muestra el motivo. Si el depósito lo guarda la inmobiliaria, el dinero entra a la caja o, con un locador dueño, a la custodia de ese locador; si lo guarda el locador, solo se anota.
 3. **Liquidación de egreso** (botón en la tarjeta, Admin y Gerente; el seguimiento de una devolución en Vencimientos tiene un enlace directo). Elegí la fecha de egreso. El sistema trae lo que el inquilino debe a esa fecha: alquileres sin cobrar, punitorios, servicios sin facturar, cargos y reparaciones pendientes. Destildá lo que no corresponde, corregí los importes y agregá los descuentos a mano (pintura, faltantes, llaves). El alquiler del último mes (del día 1 al día de egreso, con el prorrateo del contrato) aparece solo y lo podés corregir. Abajo ves el total adeudado, el depósito disponible y lo que se devuelve o se cobra. Con **Guardar borrador** podés seguir después; **Confirmar liquidación** pide una confirmación y no se puede deshacer: aplica el depósito como pagos a las liquidaciones abiertas (quedan pagadas, con su recibo y con la cuenta corriente del locador acreditada; las liquidaciones tienen que estar enviadas), devuelve el resto del depósito, imputa los cargos, deja como cargo pendiente lo que el inquilino todavía debe y tilda el paso «Devolución del depósito» del seguimiento. Después descargá el PDF para firmar.
 
 El importe del depósito se carga al crear el contrato y después se cambia solo en esta tarjeta, no en la edición del contrato. Si la inmobiliaria activó la conformidad del locador (Valores por defecto), los descuentos y las reparaciones no se confirman sin ella. Si un renglón está en otra moneda que el depósito, la pantalla pide el tipo de cambio.
@@ -956,7 +956,9 @@ mes*. Elegido el período, crea las liquidaciones de los contratos que rigen ese
 mes, informa cuántas generó, cuántas omitió porque ya existían y cuántos
 contratos quedaron fuera por no regir (todavía no empezaron o ya terminaron)
 y cuántos primeros meses quedaron sin liquidar porque el contrato los cobra al firmar o
-con el mes siguiente.
+con el mes siguiente. Si algún contrato no se pudo liquidar, el aviso queda en rojo y
+lista cada uno (la propiedad, con el enlace al contrato) con el motivo: ese contrato
+quedó sin liquidación del mes y hay que revisarlo.
 Está disponible para Admin, Gerente y Liquidaciones.
 
 Antes de armar el mes, el sistema aplica los ajustes de alquiler que vencen dentro
@@ -1013,8 +1015,11 @@ y, después, cambian por acuerdo con fecha. Las liquidaciones ya generadas no se
 tocan.
 
 El listado es un libro por mes. Cada mes tiene su encabezado con cuatro totales
-(*Emitido*, *Cobrado*, *Pendiente* y *Vencido*) y una barra que muestra qué parte
-de lo emitido ya se cobró; debajo, un renglón por liquidación con la propiedad y el
+(*Emitido*, *Cobrado*, *Pendiente* y *Vencido*) por moneda y una barra que muestra qué
+parte de lo emitido ya se cobró. Los totales son de todo el mes (aunque el listado
+tenga varias páginas) y *Cobrado* incluye los pagos parciales: *Pendiente* y *Vencido*
+son lo que falta cobrar. Una liquidación enviada cuyo vencimiento ya pasó cuenta como
+vencida aunque todavía no se haya marcado; debajo, un renglón por liquidación con la propiedad y el
 inquilino, el vencimiento (y cuándo se cobró o hace cuánto venció), el estado, el
 importe y la descarga del PDF. Arriba se filtra por estado, mes y año, y *Para
 atender* lleva directo a las vencidas y a las que están sin aprobar.
@@ -1024,8 +1029,29 @@ Pagada; puede quedar Vencida o Anulada. En el detalle (`/liquidaciones/[id]`) se
 ven los conceptos (alquiler, ajuste, extras, descuentos, punitorios) con el subtotal y
 el total, los pagos con el saldo pendiente y el seguimiento (generada, enviada al
 inquilino, pagada); antes de aprobar se agregan, editan o quitan los conceptos que
-hagan falta. Aprobar y enviar en lote desde el listado, marcando las liquidaciones
-o con *Seleccionar todas* las del mes, es una acción reservada a Admin y Gerente.
+hagan falta. *Enviar* pide confirmación: numera el recibo y le manda la liquidación
+por correo al inquilino.
+
+**Pagada no se marca a mano.** No hay un botón para marcarla: una liquidación
+queda Pagada sola cuando los cobros registrados cubren el total, con la fecha del
+último cobro. Para saldarla, se registra el cobro (ver *Registrar un pago*); si el
+dinero se recibió antes en otro sistema, se registra igual el cobro con su fecha
+real y la referencia externa.
+
+**Anular una liquidación con cobros.** Una liquidación enviada o vencida con cobros
+vigentes no se anula: *Anular* muestra cuáles son esos cobros (fecha, importe y
+recibo) y pide anular primero cada uno desde la lista de pagos (*Anular cobro*).
+Sin cobros vigentes, *Anular* pide confirmación, libera lo que la liquidación había
+tomado (cargos, boletas, punitorios) y queda registrado.
+
+**Acciones en lote.** Aprobar y enviar en lote desde el listado, marcando las
+liquidaciones o con *Seleccionar todas* las del mes, es una acción reservada a Admin y
+Gerente. Cada botón dice a cuántas de la selección se aplica: *Aprobar* toma los
+borradores (pasan por revisión y quedan aprobados en un paso) y las que están en
+revisión; *Enviar*, solo las aprobadas; el resto de la selección se omite. Antes de
+hacerlo se confirma cuántas son y cuántas se omiten. El resultado dice cuántas
+salieron y, de las que no, cuál (con el enlace) y por qué; por ejemplo, un borrador
+con un ajuste pendiente no se aprueba.
 
 Cada renglón muestra a quién le corresponde (locador, inmobiliaria o ente o
 proveedor) y si es comisionable: la comisión solo corre sobre el alquiler, sus
@@ -1047,10 +1073,26 @@ cargaron, sin correrse un día.
 ### Registrar un pago
 
 El pago se registra contra la liquidación, no como un movimiento suelto. En el
-detalle de la liquidación, *Registrar pago* pide la fecha, el monto, el medio
+detalle de la liquidación, *Registrar pago* pide la fecha (de fábrica, la de hoy en la
+hora de Buenos Aires), el monto (propone el saldo exacto, con sus centavos), el medio
 (transferencia, efectivo, Mercado Pago o cheque), una referencia y observaciones.
 El sistema imputa el monto y recalcula el saldo pendiente; si el pago es parcial,
-la liquidación queda con su saldo a la vista.
+la liquidación queda con su saldo a la vista. Mientras se envía, el botón queda
+bloqueado; si la conexión se corta y se vuelve a enviar el mismo formulario, el
+sistema reconoce el reintento y no registra el cobro dos veces.
+
+**Anular un cobro.** Un cobro mal cargado o que no se acreditó (por ejemplo, un cheque
+rechazado) se anula desde la lista de pagos de la liquidación con *Anular cobro*, que
+pide el motivo. Nada se borra: el cobro queda a la vista, tachado, con la fecha y el
+motivo de la anulación, y deja de contar para el saldo. En el mismo paso, la caja
+recibe el contramovimiento (con la fecha de hoy, en la misma cuenta), la cuenta
+corriente de cada locador se revierte (si su estado de cuenta ya se emitió, la
+reversión entra en el próximo) y el recibo queda anulado; si la liquidación estaba
+pagada, vuelve a Enviada o a Vencida según su vencimiento. Lo hacen los mismos roles
+que registran cobros (Admin, Gerente y Liquidaciones). No se anula desde acá: la
+aplicación del depósito (se revierte desde la liquidación de egreso), un cobro con
+una factura vigente (primero se emite la nota de crédito) ni uno cuya parte en
+custodia ya se le entregó al locador.
 
 **Quién recibió el cobro.** El mismo formulario pregunta quién recibió el dinero. Sin
 elegir, rige el flujo de pago del contrato (*Reglas vigentes*): *Todo al locador* lo
@@ -1087,9 +1129,11 @@ cobro con reparto deja además sus asientos en la cuenta corriente de cada locad
 (ver *Cuenta corriente del locador*).
 
 **Pagos** (`/pagos`, con el título *Pagos y deuda*) es el extracto de cobros de un
-mes, que se cambia con las flechas. El resumen de arriba muestra lo cobrado en el
-mes, el reparto por medio de pago y *Por cobrar hoy* (deuda vencida y deuda
-pendiente, con el enlace *Ir a cobranza*). Debajo, los cobros se agrupan por día:
+mes, que se cambia con las flechas (cualquier mes, aunque sea viejo). El resumen de
+arriba muestra lo cobrado en el mes, el reparto por medio de pago y *Por cobrar hoy*
+(deuda vencida y deuda pendiente, una por moneda: una deuda en dólares no se suma a
+una en pesos), con el enlace *Ir a cobranza*. Los cobros anulados se listan tachados
+y no suman. Debajo, los cobros se agrupan por día:
 cada uno con la propiedad, la liquidación a la que corresponde, el inquilino, la
 referencia, el medio y el importe, el total de cada día y el total del mes al pie.
 Es una pantalla de consulta; el registro siempre ocurre en la liquidación.
@@ -1161,9 +1205,10 @@ corre por su cuenta según la configuración de la inmobiliaria. **Morosidad**
 (`/delinquency`) muestra la deuda vencida total, los punitorios acumulados y la
 deuda repartida en cuatro tramos de antigüedad (1 a 30 días, 31 a 60, 61 a 90 y más
 de 90), con el importe y la cantidad de deudores de cada uno; cada deuda cuenta en
-el tramo de su vencimiento impago más viejo. Debajo, *Deudores* lista a los
-inquilinos del más atrasado al menos atrasado, con los días de mora, la propiedad,
-los punitorios y la deuda. *Ir a cobranza* lleva a la gestión de cada caso. La
+el tramo de su vencimiento impago más viejo. Con deudas en más de una moneda hay un
+resumen por moneda: una deuda en dólares no se suma a una en pesos. Debajo, *Deudores*
+lista a los inquilinos del más atrasado al menos atrasado, con los días de mora, la
+propiedad, los punitorios y la deuda en su moneda. *Ir a cobranza* lleva a la gestión de cada caso. La
 pantalla es de Admin y Gerente; la condonación de un punitorio, que también es de
 Admin y Gerente, se hace desde la liquidación o el contrato (ver «Punitorios»).
 

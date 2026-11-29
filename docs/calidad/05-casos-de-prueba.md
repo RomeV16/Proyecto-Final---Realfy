@@ -1645,3 +1645,54 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 | CP-2264 | Regla estricta de antigüedad | un pendiente sin marca y sin motivo de hace 3 días con el envío activo no sale; uno marcado «ahora» pero programado hace 3 días no sale; uno reciente sale; la invitación vieja sale | `messaging/outbox-dispatcher.service.spec.ts::CP-2264` | verde (29 nov) |
 | CP-2265 | Respuesta fallida con otra en cola | la consulta sigue retenida (no nula) para que al salir la otra quede respondida | `inbox/reply-hold.spec.ts::CP-2265` | verde (29 nov) |
 | CP-2266 | Respuesta a una persona eliminada | se cancela con `PERSON_DELETED` y libera la retención de su consulta | `messaging/outbox-dispatcher.service.spec.ts::CP-2266` | verde (29 nov) |
+
+
+## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
+
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1854). Origen: el revisión funcional del circuito de dinero; DEF-250 a DEF-272. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1800 | Pagada por la transición genérica | desde Enviada o Vencida responde 409 `LIQUIDACION_PAID_ONLY_BY_PAYMENTS` y no cambia nada; el cobro que cubre el total la salda | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1800` | verde (29 nov) |
+| CP-1801 | Anular con cobros vigentes | transición y baja responden 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS` con el cobro y su recibo; la liquidación sigue Enviada y no hay auditoría de anulación | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1801` | verde (29 nov) |
+| CP-1802 | Anular un cobro | el cobro queda con motivo; la caja tiene el ingreso y el contramovimiento (saldo 0); cada locador suma 0; el recibo queda anulado; la liquidación vuelve a Vencida; la deuda lo cuenta; después se anula la liquidación | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1802` | verde (29 nov) |
+| CP-1803 | Roles y reglas de la anulación de un cobro | Lectura y Ventas 403; sin motivo 400; un cobro de otra liquidación 404; dos veces 409; se vuelve a cobrar con un recibo nuevo | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1803` | verde (29 nov) |
+| CP-1804 | Reintento del mismo cobro | la misma clave devuelve el mismo cobro (`idempotentReplay`); dos envíos simultáneos dejan uno; la clave en otra liquidación da 409 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1804` | verde (29 nov) |
+| CP-1805 | Acciones en lote | aprobar pasa el borrador por revisión; enviar toma la aprobada y la ya enviada vuelve con `BULK_INVALID_STATUS` | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1805` | verde (29 nov) |
+| CP-1806 | Saldo exacto y totales del libro | total 250000.30 y un pago de 100000.10 dan `balance` 150000.20, que la API acepta; `summary` por mes y moneda sobre todo el filtro con el parcial en `collected` | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1806` | verde (29 nov) |
+| CP-1807 | Deuda y morosidad por moneda | `byCurrency` separa pesos y dólares; la morosidad trae una fila por moneda | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1807` | verde (29 nov) |
+| CP-1808 | Extracto por mes | `month` filtra y pagina en el servidor; `totals` y `byMethod` del mes sin el anulado, que se lista; un mes inválido da 400 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1808` | verde (29 nov) |
+| CP-1809 | Renglón desde su liquidación | editar o quitar el renglón desde otra liquidación da 404; desde la suya, los totales cambian con el renglón | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1809` | verde (29 nov) |
+| CP-1810 | Filtro por clase de cargos | `kind=Otro` con `limit=1` trae el cargo de esa clase y `total` 1 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts::CP-1810` | verde (29 nov) |
+| CP-1811 | Generar mes con contratos que fallan | `failures` con contrato, propiedad y motivo | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1811` | verde (29 nov) |
+| CP-1812 | Mes sin año | en enero, diciembre es el del año pasado y febrero el de este año | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1812` | verde (29 nov) |
+| CP-1813 | Aprobar en lote en el servicio | el borrador pasa por Revisión y Aprobada; uno con ajuste pendiente no se mueve; otro estado vuelve con su motivo; ids repetidos cuentan una vez | `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1813` | verde (29 nov) |
+| CP-1820 | Sin «Marcar como pagada» | el detalle de una Enviada ofrece vencer y anular, nunca pagar | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1820` | verde (29 nov) |
+| CP-1821 | Saldo de la API en el detalle y el diálogo | se ve 150.000,20 y el monto propuesto es 150000.2 | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1821` | verde (29 nov) |
+| CP-1822 | Anular con cobros: aviso | sin llamar a la API, el aviso lista el cobro, el recibo y cómo seguir | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1822` | verde (29 nov) |
+| CP-1823 | Anular con cobros: 409 de la API | el aviso lista los cobros que devolvió la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1823` | verde (29 nov) |
+| CP-1824 | Anular un cobro desde el detalle | pide motivo, llama a la API y el cobro se ve anulado con su motivo y el saldo vuelve al total | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1824` | verde (29 nov) |
+| CP-1825 | Confirmar el envío | enviar pide confirmación y cancelar no llama a la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1825` | verde (29 nov) |
+| CP-1826 | Error de carga no es «no existe» | con un 500 se ofrece volver a intentar y se recupera | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1826` | verde (29 nov) |
+| CP-1827 | Importe de un concepto como texto | más de 2 decimales se rechaza; 1500.5 se manda como texto | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1827` | verde (29 nov) |
+| CP-1830 | Inquilino desde la fila | el libro muestra `tenantName` sin pedir contratos | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1830` | verde (29 nov) |
+| CP-1831 | Aprobar en lote desde la pantalla | el botón dice a cuántas se aplica, la confirmación dice cuántas se omiten y el resultado lista la que falló con su motivo | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1831` | verde (29 nov) |
+| CP-1832 | Lote sin filas aptas | los botones quedan deshabilitados | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1832` | verde (29 nov) |
+| CP-1833 | Generar mes con fallas | el aviso en rojo lista el contrato con su enlace y el motivo, los primeros meses sin liquidar y los ajustes pendientes | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1833` | verde (29 nov) |
+| CP-1834 | Totales del libro del servidor | el encabezado del mes muestra `summary` | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1834` | verde (29 nov) |
+| CP-1835 | Enviada con el vencimiento pasado | el libro la marca vencida, con los días de atraso, y la cuenta en *Para atender* | `components/liquidaciones/liquidacion-list.lote.screen.test.tsx::CP-1835` | verde (29 nov) |
+| CP-1840 | Aritmética de importes | 250000.30 - 100000.10 = 150000.20; sumas sin residuo | `lib/money.test.ts::CP-1840` | verde (29 nov) |
+| CP-1841 | Hoy en Buenos Aires | a las 22:30 sigue siendo hoy | `lib/money.test.ts::CP-1841` | verde (29 nov) |
+| CP-1842 | Monto del cobro como texto | el saldo 150000.20 se propone y se manda como texto | `components/liquidaciones/payment-form.test.tsx::CP-1842` | verde (29 nov) |
+| CP-1843 | Clave de idempotencia del cobro | un reintento tras un error manda la misma clave | `components/liquidaciones/payment-form.test.tsx::CP-1843` | verde (29 nov) |
+| CP-1844 | Doble envío del formulario | dos envíos seguidos mandan un solo cobro | `components/liquidaciones/payment-form.test.tsx::CP-1844` | verde (29 nov) |
+| CP-1845 | Fecha por defecto del cobro | a las 22:30 de Buenos Aires propone la fecha de hoy | `components/liquidaciones/payment-form.test.tsx::CP-1845` | verde (29 nov) |
+| CP-1846 | Pagos por mes y deuda por moneda | la pantalla pide el mes al servidor, usa sus totales, trae todas las páginas y muestra la deuda por moneda con centavos | `app/[locale]/(app)/pagos/page.screen.test.tsx::CP-1846` | verde (29 nov) |
+| CP-1847 | Selector de contratos | busca en el servidor, elige y cambia; avisa sin resultados o si falla | `components/contracts/contract-picker.test.tsx` | verde (29 nov) |
+| CP-1848 | Cobro de una cuota del depósito | el diálogo manda medio, fecha y nota; un error se muestra en el diálogo | `components/deposits/contract-deposit.test.tsx::CP-1848` | verde (29 nov) |
+| CP-1849 | Morosidad por moneda | un resumen por moneda y la deuda de cada fila en su moneda | `app/[locale]/(app)/delinquency/page.screen.test.tsx::CP-1849` | verde (29 nov) |
+| CP-1850 | Total de la cobranza | junto a «N casos» se muestra el total del servidor | `components/collections/collections-center.screen.test.tsx::CP-1850` | verde (29 nov) |
+| CP-1851 | Reintento de una regla de cargo | el segundo intento reutiliza el acuerdo creado | `components/contracts/contract-charge-rules.test.tsx::CP-1851` | verde (29 nov) |
+| CP-1852 | Conformidad del locador en el egreso | ante `LESSOR_APPROVAL_REQUIRED` pregunta y confirma con `lessorApproved` | `components/deposits/move-out-wizard.test.tsx::CP-1852` | verde (29 nov) |
+| CP-1853 | Avisos de lectura de una boleta | los códigos se muestran en palabras | `components/bill-documents/bill-documents.screen.test.tsx::CP-1853` | verde (29 nov) |
+| CP-1854 | Entrada «Cobros» del menú | Ventas no la ve; Liquidaciones y Lectura sí | `components/layout/sidebar.screen.test.tsx::CP-1854` | verde (29 nov) |

@@ -183,6 +183,29 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-432 | El límite de 24 horas del cambio de identificador y el tope de anteriores se podían cruzar con pedidos simultáneos | Media | — | CP-2261 | — | Corregido (29 nov) |
 | DEF-433 | El PDF fiscal de respaldo mezcla el CUIT del emisor con el nombre y el domicilio de la inmobiliaria | Media | — | CP-2263 | — | Corregido (29 nov) |
 | DEF-434 | Un texto con «reenviálo» mal acentuado y una frase de la documentación que da el recupero de contraseña por mensaje de la cola | Baja | — | — | — | Corregido (29 nov) |
+| DEF-250 | «Marcar como pagada» deja una liquidación saldada sin ningún cobro (sin recibo, caja ni cuenta del locador) y, como Pagada es terminal, ya no se puede cobrar | Alta | — | CP-1800, CP-1820 | — | Corregido (29 nov) |
+| DEF-251 | Anular una liquidación con cobros registrados deja vigentes los cobros, recibos, movimientos de caja y asientos del locador; no existe la anulación de un cobro | Alta | — | CP-1801 a CP-1803, CP-1822 a CP-1824 | — | Corregido (29 nov) |
+| DEF-252 | «Aprobar seleccionadas» y «Enviar seleccionadas» informan éxito aunque fallen, y aprobar borradores falla siempre | Alta | — | CP-1805, CP-1813, CP-1831, CP-1832 | — | Corregido (29 nov) |
+| DEF-253 | «Generar mes» no informa los contratos que no se pudieron liquidar | Alta | — | CP-1811, CP-1833 | — | Corregido (29 nov) |
+| DEF-254 | Saldos e importes de dinero calculados en coma flotante en el navegador: el saldo propuesto tras un pago parcial lo rechaza la API | Alta | — | CP-1806, CP-1821, CP-1840, CP-1842 | — | Corregido (29 nov) |
+| DEF-255 | Los totales del libro de liquidaciones no cuentan los pagos parciales y se calculan sobre la página | Media | — | CP-1806, CP-1834 | — | Corregido (29 nov) |
+| DEF-256 | El extracto de cobros se arma con los últimos 200: los meses viejos no se alcanzan y el mes del borde sale incompleto | Media | — | CP-1808, CP-1846 | — | Corregido (29 nov) |
+| DEF-257 | La deuda y la morosidad suman importes de monedas distintas y los muestran como pesos | Media | — | CP-1807, CP-1846, CP-1849 | — | Corregido (29 nov) |
+| DEF-258 | Un error de red o un 500 al abrir una liquidación se muestra como «no existe» | Media | — | CP-1826 | — | Corregido (29 nov) |
+| DEF-259 | Selectores de contratos y propiedades con tope fijo de 100 (cargos, honorarios, caja) y nombres de inquilinos buscados de a 100 contratos | Media | — | CP-1830, CP-1847 | — | Corregido (29 nov) |
+| DEF-260 | El filtro por clase del centro de carga y el total a cobrar de la cobranza se calculan sobre la página | Media | — | CP-1810, CP-1850 | — | Corregido (29 nov) |
+| DEF-261 | La fecha «de hoy» de los formularios de dinero es la UTC: después de las 21 proponen el día siguiente | Media | — | CP-1841, CP-1845 | — | Corregido (29 nov) |
+| DEF-262 | Reglas de cargo: un reintento tras un fallo crea otro acuerdo de cambio de cargo y deja huérfano el anterior | Media | — | CP-1851 | — | Corregido (29 nov) |
+| DEF-263 | Cobrar una cuota del depósito siempre la registra en efectivo, sin elegir cuenta ni fecha, y oculta el motivo de un error | Media | — | CP-1848 | — | Corregido (29 nov) |
+| DEF-264 | La liquidación de egreso no se puede confirmar cuando la inmobiliaria exige la conformidad del locador | Baja | — | CP-1852 | — | Corregido (29 nov) |
+| DEF-265 | Los avisos de lectura de una boleta recibida se muestran con el código interno | Baja | — | CP-1853 | — | Corregido (29 nov) |
+| DEF-266 | Alta, edición y baja de un renglón escriben el renglón y los totales en pasos separados y sin bloquear la liquidación | Baja | — | CP-1809 | — | Corregido (29 nov) |
+| DEF-267 | Editar o quitar un renglón no comprueba que sea de la liquidación de la URL | Baja | — | CP-1809 | — | Corregido (29 nov) |
+| DEF-268 | El filtro de mes sin año toma el año en curso (en enero, «diciembre» es el que viene) y los años del filtro y de «Generar mes» no coinciden | Baja | — | CP-1812 | — | Corregido (29 nov) |
+| DEF-269 | Enviar una liquidación y las acciones en lote no piden confirmación aunque numeran el recibo y le escriben al inquilino | Media | — | CP-1825, CP-1831 | — | Corregido (29 nov) |
+| DEF-270 | Un reintento del mismo cobro (respuesta perdida o doble envío) registra dos cobros | Media | — | CP-1804, CP-1843, CP-1844 | — | Corregido (29 nov) |
+| DEF-271 | El menú muestra «Cobros» a roles que la API rechaza con 403 | Baja | — | CP-1854 | — | Corregido (29 nov) |
+| DEF-272 | Una liquidación enviada con el vencimiento pasado figura como abierta en el libro: ningún proceso la pasa a Vencida | Media | — | CP-1835 | — | Corregido (29 nov) |
 
 ---
 
@@ -2492,3 +2515,303 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** «reenvialo» sin tilde en `es.json`; se buscaron otras formas de voseo mal acentuadas en las claves agregadas (sin otras); `docs/despliegue.md` ya no dice que el recupero de contraseña pasa por la cola.
 - **Prueba de regresión:** no aplica (textos y documentación).
 - **Evidencia rojo/verde:** no aplica.
+
+
+## DEF-250 — «Marcar como pagada» deja una liquidación saldada sin ningún cobro
+
+- **Requisito afectado:** una liquidación solo se salda porque sus cobros cubren el total.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1800 (API) y CP-1820 (pantalla).
+- **Severidad:** alta: la liquidación quedaba Pagada con el saldo igual al total, sin recibo, sin movimiento de caja y sin asiento del locador; como Pagada es terminal, el cobro real ya no se podía registrar.
+- **Pasos para reproducir:** con una liquidación Enviada sin pagos, pulsar *Marcar como pagada* (o `POST /liquidaciones/:id/transition` con `Pagada`).
+- **Resultado esperado:** 409 `LIQUIDACION_PAID_ONLY_BY_PAYMENTS` y la pantalla no ofrece el botón; Pagada la fija el registro del cobro que completa el total.
+- **Resultado obtenido:** 200 y la liquidación Pagada sin cobros.
+- **Corrección:** la transición genérica rechaza `Pagada` (`liquidaciones.service.ts`, `transition`); la pantalla usa `getManualLiquidacionTransitions` (paquete compartido), que excluye Pagada. Se revisaron la semilla del ensayo, el importador de contratos y los guiones de carga de la demo: ninguno pasa una liquidación a Pagada sin cobro (los guiones registran el cobro).
+- **Prueba de regresión:** CP-1800 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`; CP-1820 en `liquidacion-detail.cobros.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-251 — Anular una liquidación con cobros registrados deja vigentes los cobros, recibos, caja y cuenta del locador
+
+- **Requisito afectado:** contrato, liquidación emitida, pago, recibo y movimiento de caja nunca se eliminan, solo se anulan; una anulación no deja dinero huérfano.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1801 a CP-1803 (API), CP-1822 a CP-1824 (pantalla).
+- **Severidad:** alta: la liquidación pasaba a Anulada y su dinero seguía en la caja y en la cuenta corriente del locador; no había forma de anular un cobro.
+- **Pasos para reproducir:** registrar un pago parcial en una liquidación Enviada y pulsar *Anular* (o `DELETE /liquidaciones/:id`).
+- **Resultado esperado:** 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS` con los cobros que lo impiden; cada cobro se anula aparte y después la liquidación.
+- **Resultado obtenido:** la liquidación quedaba Anulada con sus cobros vigentes.
+- **Corrección:** anular (transición o baja) bloquea la fila y rechaza con los cobros vigentes. Se agregó la anulación de un cobro (`POST /liquidaciones/:id/payments/:paymentId/void`, mismos roles que registrarlo, motivo obligatorio): en una transacción el cobro queda anulado y visible (`voidedAt`, `voidedById`, `voidReason`), cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento, cada asiento del locador su contraasiento, el recibo queda anulado, los trabajos de facturación sin emitir se omiten y la liquidación Pagada vuelve a Enviada o Vencida; todo queda en la auditoría (`payment.void`). Todas las sumas de cobros (saldo, deuda, morosidad, cobranza, reportes, panel, punitorios, egreso) leen solo los cobros vigentes. La migración `20261129062646_anulacion_de_cobros` agrega las columnas, vacías, y su verificación del ensayo es `31_anulacion_de_cobros.sql`.
+- **Prueba de regresión:** CP-1801 a CP-1803 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`; CP-1822 a CP-1824 en `liquidacion-detail.cobros.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-252 — Las acciones en lote informan éxito aunque fallen, y aprobar borradores falla siempre
+
+- **Requisito afectado:** una acción en lote dice qué salió y qué no.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1805, CP-1813 (API), CP-1831 y CP-1832 (pantalla).
+- **Severidad:** alta: el mensaje verde «Liquidaciones aprobadas correctamente» salía aunque no cambiara ninguna; Borrador -> Aprobada no existe en la máquina de estados.
+- **Pasos para reproducir:** seleccionar borradores y pulsar *Aprobar seleccionadas*.
+- **Resultado esperado:** cuántas salieron y, de las que no, cuál y por qué; aprobar toma los borradores y las que están en revisión.
+- **Resultado obtenido:** éxito siempre y ningún cambio.
+- **Corrección:** la máquina tiene Borrador -> Revisión -> Aprobada y la pantalla trata los dos como «para aprobar»; como aprobar en lote es de Admin y Gerente, el servidor pasa el borrador por revisión y lo aprueba (comprobando antes que no tenga un ajuste pendiente). Enviar en lote toma solo las aprobadas. La respuesta suma `failures` con el código y el motivo; la pantalla dice a cuántas de la selección se aplica cada botón, confirma y lista las que fallaron.
+- **Prueba de regresión:** CP-1805 (e2e), CP-1813 en `liquidaciones-coherencia.spec.ts`, CP-1831 y CP-1832 en `liquidacion-list.lote.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-253 — «Generar mes» no informa los contratos que no se pudieron liquidar
+
+- **Requisito afectado:** nadie se entera de un contrato que quedó sin liquidar.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1811 (API) y CP-1833 (pantalla).
+- **Severidad:** alta: un contrato que fallaba quedaba sin liquidación y el aviso solo decía cuántas se generaron.
+- **Pasos para reproducir:** generar un mes con un contrato que falla al armarse.
+- **Resultado esperado:** la respuesta lista cada contrato con su propiedad y el motivo y la pantalla lo muestra como error, con el enlace al contrato; también los primeros meses sin liquidar y los ajustes pendientes.
+- **Resultado obtenido:** solo los contadores, sin `failed` ni detalle en la pantalla.
+- **Corrección:** `GenerationSummary.failures` (`contractId`, `property`, `reason`) y el aviso de la pantalla (`liquidacion-outcome.tsx`).
+- **Prueba de regresión:** CP-1811 en `liquidaciones-coherencia.spec.ts`; CP-1833 en `liquidacion-list.lote.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-254 — Saldos e importes calculados en coma flotante en el navegador
+
+- **Requisito afectado:** ningún importe se calcula con coma flotante en la web.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1806, CP-1821, CP-1840 y CP-1842.
+- **Severidad:** alta: con total 250.000,30 y un pago de 100.000,10 el diálogo proponía «150000.19999999998», que la API rechaza.
+- **Pasos para reproducir:** registrar un pago parcial y abrir *Registrar pago* otra vez.
+- **Resultado esperado:** el saldo propuesto es 150000.20 y se manda como texto.
+- **Resultado obtenido:** el saldo restado en `Number` y el monto enviado con `parseFloat`.
+- **Corrección:** la API devuelve `paidAmount` y `balance` (texto con 2 decimales) en el detalle y en el listado; la pantalla usa esos valores y, donde suma, la aritmética decimal del paquete compartido (`lib/money.ts`): saldo y subtotales del detalle, totales del libro, deuda y tramos de morosidad, total de la cobranza y la proporción cobrada del depósito en el egreso. El formulario de cobro y el de conceptos mandan el importe como texto.
+- **Prueba de regresión:** CP-1806 (e2e), CP-1821 en `liquidacion-detail.cobros.screen.test.tsx`, CP-1840 en `lib/money.test.ts`, CP-1842 en `payment-form.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-255 — Los totales del libro no cuentan los pagos parciales y se calculan sobre la página
+
+- **Requisito afectado:** los totales de un mes son los del mes.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1806 y CP-1834.
+- **Severidad:** media: un pago parcial no figuraba ni en *Cobrado* ni en *Pendiente* y un mes partido en dos páginas mostraba totales parciales.
+- **Pasos para reproducir:** registrar un pago parcial y mirar el encabezado del mes.
+- **Resultado esperado:** *Cobrado* incluye el parcial y los totales son de todo el filtro, por mes y moneda.
+- **Resultado obtenido:** el total completo como pendiente y totales de la página.
+- **Corrección:** `GET /liquidaciones` devuelve `summary` (por mes y moneda, sobre todo el filtro) y cada fila trae `paidAmount`, `balance` e `isOverdue`; el libro usa esos totales.
+- **Prueba de regresión:** CP-1806 (e2e) y CP-1834 en `liquidacion-list.lote.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-256 — El extracto de cobros se arma con los últimos 200
+
+- **Requisito afectado:** cualquier mes del extracto se puede consultar entero.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1808 y CP-1846.
+- **Severidad:** media: los meses anteriores a los últimos 200 cobros no se alcanzaban y el mes del borde salía incompleto.
+- **Pasos para reproducir:** con más de 200 cobros, ir con las flechas a un mes viejo.
+- **Resultado esperado:** el mes se pide al servidor, paginado, con los totales del mes calculados en el servidor.
+- **Resultado obtenido:** solo los meses que entraban en los últimos 200.
+- **Corrección:** `GET /payments?month=YYYY-MM` filtra y pagina en el servidor y devuelve `totals` y `byMethod` del mes (sin los anulados) y la propiedad y el inquilino de cada cobro; la pantalla pide el mes, página a página.
+- **Prueba de regresión:** CP-1808 (e2e) y CP-1846 en `pagos/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-257 — La deuda y la morosidad suman monedas distintas
+
+- **Requisito afectado:** nunca se suman importes de monedas distintas.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1807, CP-1846 y CP-1849.
+- **Severidad:** media: una deuda en dólares se sumaba a la de pesos y se mostraba como pesos.
+- **Pasos para reproducir:** tener una liquidación vencida en pesos y otra en dólares y abrir *Pagos* o *Morosidad*.
+- **Resultado esperado:** una cifra por moneda.
+- **Resultado obtenido:** una sola cifra, en pesos y redondeada al peso.
+- **Corrección:** `GET /payments/debt` devuelve `byCurrency` con importes exactos y `GET /penalties/delinquent-tenants` agrupa por inquilino, propiedad y moneda; las pantallas muestran un resumen por moneda.
+- **Prueba de regresión:** CP-1807 (e2e), CP-1846 en `pagos/page.screen.test.tsx` y CP-1849 en `delinquency/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-258 — Un error al abrir una liquidación se muestra como «no existe»
+
+- **Requisito afectado:** un error se distingue de un registro inexistente.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1826.
+- **Severidad:** media: ante un corte de red la pantalla decía que la liquidación no existía.
+- **Pasos para reproducir:** abrir el detalle con la API caída.
+- **Resultado esperado:** «No encontramos esta liquidación» solo con 404; con otro error, el aviso y *Volver a intentar*.
+- **Resultado obtenido:** siempre «no existe».
+- **Corrección:** el detalle distingue 404 de los demás errores y no vacía lo que ya mostraba.
+- **Prueba de regresión:** CP-1826 en `liquidacion-detail.cobros.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-259 — Selectores con tope fijo de 100 contratos o propiedades
+
+- **Requisito afectado:** cualquier contrato o propiedad se puede elegir.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1830 y CP-1847.
+- **Severidad:** media: con más de 100 contratos activos no se podía cargar un gasto, un honorario ni filtrar el libro de caja por los demás; el libro de liquidaciones buscaba los inquilinos recorriendo hasta 500 contratos.
+- **Pasos para reproducir:** con más de 100 contratos, buscar el 150 en el alta de un cargo.
+- **Resultado esperado:** búsqueda en el servidor.
+- **Resultado obtenido:** solo los primeros 100.
+- **Corrección:** selector reutilizable con búsqueda en el servidor (`contracts/contract-picker.tsx`, sobre `ui/search-picker.tsx`, que también usa `PropertyPicker`) en el alta de cargos, el alta de honorarios y el libro y los movimientos de caja; la planilla de cargos, que reconoce el contrato de cada renglón pegado por su nombre, trae todos los contratos activos página a página. El libro usa el `tenantName` que ya devuelve la API.
+- **Prueba de regresión:** CP-1847 en `contract-picker.test.tsx` y CP-1830 en `liquidacion-list.lote.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-260 — Filtros y totales calculados sobre la página en el centro de carga y la cobranza
+
+- **Requisito afectado:** un filtro y un total son de todo el listado.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1810 y CP-1850.
+- **Severidad:** media: el filtro *Clase* podía decir «sin resultados» con cargos en la página 2, y el total a cobrar junto a «N casos» sumaba solo 50.
+- **Pasos para reproducir:** filtrar por clase con varias páginas; mirar el total de la cola de cobranza con más de 50 casos.
+- **Resultado esperado:** el filtro y el total del servidor.
+- **Resultado obtenido:** los de la página.
+- **Corrección:** `GET /charges` filtra por `kind` y `GET /collection-cases` devuelve `totals` por moneda de todo el filtro.
+- **Prueba de regresión:** CP-1810 (e2e) y CP-1850 en `collections-center.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-261 — La fecha «de hoy» de los formularios de dinero es la UTC
+
+- **Requisito afectado:** los días se cuentan en la zona de la inmobiliaria.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1841 y CP-1845.
+- **Severidad:** media: un cobro cargado a las 22 quedaba con fecha de mañana y, con pago tardío, devengaba un día más de punitorio.
+- **Pasos para reproducir:** abrir *Registrar pago* después de las 21.
+- **Resultado esperado:** la fecha de hoy en Buenos Aires.
+- **Resultado obtenido:** la de mañana.
+- **Corrección:** un único helper (`todayIsoInAR` en el paquete compartido, `lib/today.ts` en la web) en el cobro, el cálculo para pagar hoy, la caja, el pago al locador, honorarios y comisiones, cargos y planilla, reglas de cargo y de punitorio, quién debe lo cobrado por el locador, el egreso y la cuota del depósito. La API ya usaba `todayInAR` para «vencido hoy».
+- **Prueba de regresión:** CP-1841 en `lib/money.test.ts` y CP-1845 en `payment-form.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-262 — Reglas de cargo: un reintento crea otro acuerdo
+
+- **Requisito afectado:** un reintento no duplica datos.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1851.
+- **Severidad:** media: si fallaba la regla, cada «volvé a guardar» creaba otro acuerdo de cambio de cargo.
+- **Pasos para reproducir:** guardar una regla en un contrato vigente con la API rechazando la regla, y volver a guardar.
+- **Resultado esperado:** un solo acuerdo.
+- **Resultado obtenido:** un acuerdo por intento.
+- **Corrección:** el editor guarda el acuerdo creado y lo reutiliza mientras la fecha no cambie.
+- **Prueba de regresión:** CP-1851 en `contract-charge-rules.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-263 — Cobrar una cuota del depósito siempre en efectivo y sin fecha
+
+- **Requisito afectado:** un cobro se registra con su medio, su cuenta y su fecha.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1848.
+- **Severidad:** media: una cuota pagada por transferencia no se podía registrar como tal y el error ocultaba el motivo.
+- **Pasos para reproducir:** pulsar *Cobrar* en una cuota.
+- **Resultado esperado:** un diálogo con medio, cuenta, fecha y nota.
+- **Resultado obtenido:** el cobro inmediato en efectivo con fecha de hoy.
+- **Corrección:** `deposits/deposit-collect-dialog.tsx`.
+- **Prueba de regresión:** CP-1848 en `contract-deposit.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-264 — El egreso no se confirma cuando se exige la conformidad del locador
+
+- **Requisito afectado:** toda opción de la API se puede usar desde la pantalla.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1852.
+- **Severidad:** baja: latente, la opción no se activa desde la web.
+- **Pasos para reproducir:** con `deposits.deductionsNeedLessorApproval` activo, confirmar un egreso con descuentos.
+- **Resultado esperado:** la pantalla pregunta por la conformidad y confirma con ella.
+- **Resultado obtenido:** 409 `LESSOR_APPROVAL_REQUIRED` sin salida.
+- **Corrección:** ante ese 409 el asistente pide la conformidad y reintenta con `lessorApproved: true`.
+- **Prueba de regresión:** CP-1852 en `move-out-wizard.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-265 — Avisos de lectura de una boleta con el código interno
+
+- **Requisito afectado:** la pantalla no muestra códigos internos.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1853.
+- **Severidad:** baja.
+- **Pasos para reproducir:** abrir una boleta recibida con avisos de lectura.
+- **Resultado esperado:** el aviso en palabras.
+- **Resultado obtenido:** `NO_AMOUNT`, `NO_PERIOD`, etc.
+- **Corrección:** rótulos en español y en inglés para los seis códigos.
+- **Prueba de regresión:** CP-1853 en `bill-documents.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-266 — Renglones y totales en pasos separados
+
+- **Requisito afectado:** una operación de dinero es atómica.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1809.
+- **Severidad:** baja: un fallo entre el renglón y el recálculo dejaba totales viejos; una transición simultánea podía colarse entre la comprobación y la escritura.
+- **Pasos para reproducir:** agregar un renglón mientras otro usuario aprueba la liquidación.
+- **Resultado esperado:** el renglón y los totales juntos, con la liquidación bloqueada.
+- **Resultado obtenido:** sentencias separadas y la baja recalculaba fuera de la transacción.
+- **Corrección:** alta, edición y baja de un renglón corren en una transacción que bloquea la fila de la liquidación (`SELECT … FOR UPDATE`) y recalculan los totales dentro.
+- **Prueba de regresión:** CP-1809 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-267 — Un renglón se edita desde la URL de otra liquidación
+
+- **Requisito afectado:** cada recurso se toca desde su ruta.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1809.
+- **Severidad:** baja: no se alcanzaba desde la web.
+- **Pasos para reproducir:** `PATCH /liquidaciones/B/line-items/<renglón de A>`.
+- **Resultado esperado:** 404.
+- **Resultado obtenido:** se editaba el renglón de A.
+- **Corrección:** el controlador pasa el `:id` y el servicio busca el renglón dentro de esa liquidación.
+- **Prueba de regresión:** CP-1809 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-268 — Filtro de mes sin año y años distintos
+
+- **Requisito afectado:** un filtro muestra lo que se espera.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1812.
+- **Severidad:** baja: en enero, «diciembre» mostraba el diciembre siguiente.
+- **Pasos para reproducir:** filtrar por un mes posterior al siguiente sin año.
+- **Resultado esperado:** el mes más cercano a hoy (el siguiente es de este año; uno posterior, del pasado) y los mismos años en el filtro y al generar.
+- **Resultado obtenido:** siempre el año en curso; el filtro ofrecía dos años atrás y uno adelante, y el diálogo de generar uno atrás y tres adelante.
+- **Corrección:** `findAll` resuelve el año y la pantalla usa `ledgerYears` en los dos lugares.
+- **Prueba de regresión:** CP-1812 en `liquidaciones-coherencia.spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-269 — Enviar y las acciones en lote sin confirmación
+
+- **Requisito afectado:** una acción que no se deshace se confirma.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1825 y CP-1831.
+- **Severidad:** media: enviar numera el recibo (no se reasigna) y le escribe al inquilino.
+- **Pasos para reproducir:** pulsar *Enviar* o una acción en lote.
+- **Resultado esperado:** una confirmación que dice qué pasa y cuántas son.
+- **Resultado obtenido:** se ejecutaba sin preguntar.
+- **Corrección:** confirmación en *Enviar* del detalle y en las dos acciones en lote.
+- **Prueba de regresión:** CP-1825 en `liquidacion-detail.cobros.screen.test.tsx` y CP-1831 en `liquidacion-list.lote.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-270 — Un reintento del mismo cobro registra dos cobros
+
+- **Requisito afectado:** registrar un cobro es idempotente ante un reintento.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1804, CP-1843 y CP-1844.
+- **Severidad:** media: confirmada ejecutando la sospecha de la revisión: dos envíos del mismo formulario (o un reintento tras una respuesta perdida) dejaban dos cobros, dos recibos y dos movimientos.
+- **Pasos para reproducir:** mandar dos veces el mismo `POST /liquidaciones/:id/payments`.
+- **Resultado esperado:** un solo cobro: el reintento devuelve el ya registrado.
+- **Resultado obtenido:** dos cobros (solo los frenaba el saldo).
+- **Corrección:** el formulario genera una clave por cobro (`clientRequestId`, el mismo mecanismo que la emisión de comprobantes) y la API, con la liquidación bloqueada y un índice único por inmobiliaria, devuelve el cobro ya registrado (`idempotentReplay`); el botón ya se bloqueaba y además se ignora un segundo envío antes de redibujarse.
+- **Prueba de regresión:** CP-1804 (e2e) y CP-1843 y CP-1844 en `payment-form.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-271 — El menú muestra «Cobros» a roles que la API rechaza
+
+- **Requisito afectado:** el menú ofrece lo que el rol puede usar.
+- **Origen:** revisión funcional del circuito de dinero (liquidaciones, cobros y morosidad) de la revisión del profesor.
+- **Caso que lo detecta:** CP-1854.
+- **Severidad:** baja: Ventas, Soporte y Marketing veían la entrada y la pantalla mostraba un error.
+- **Pasos para reproducir:** entrar con el rol Ventas.
+- **Resultado esperado:** sin la entrada *Cobros*.
+- **Resultado obtenido:** la entrada y un 403.
+- **Corrección:** la entrada pide `cash.view`, los mismos roles que `GET /payments`.
+- **Prueba de regresión:** CP-1854 en `sidebar.screen.test.tsx`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-272 — Una liquidación enviada con el vencimiento pasado figura como abierta en el libro
+
+- **Requisito afectado:** lo que hay que atender se ve como tal.
+- **Origen:** sospecha del revisión funcional del circuito de dinero, confirmada leyendo el código y con una prueba: `OVERDUE_STATUSES` ya aclara que ningún proceso pasa una Enviada a Vencida, así que el libro, que miraba solo el estado, no la marcaba nunca.
+- **Caso que lo detecta:** CP-1835.
+- **Severidad:** media: la deuda vencida quedaba fuera de *Para atender* y del total *Vencido* del mes.
+- **Pasos para reproducir:** enviar una liquidación y abrir el libro después de su vencimiento sin marcarla vencida.
+- **Resultado esperado:** la fila se marca vencida, con los días de atraso, y cuenta en *Vencido*.
+- **Resultado obtenido:** «abierta» hasta que alguien la marcara a mano.
+- **Corrección:** la API devuelve `isOverdue` (el mismo criterio que la deuda y la morosidad, con la fecha de Buenos Aires) y `summary` la suma en `overdue`; el libro la usa.
+- **Prueba de regresión:** CP-1835 en `liquidacion-list.lote.screen.test.tsx` y CP-1806 (e2e).
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
