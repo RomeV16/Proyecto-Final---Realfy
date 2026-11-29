@@ -1204,7 +1204,9 @@ pasos:
    motivo común. Admin o Gerente resuelve cada mes **convirtiéndolo en un cargo** (importe y motivo) o
    **dándolo por saldado** con motivo. Aplicar ajustes (`POST /api/adjustments/apply-batch`, pantalla
    *Ajustes del mes*) y generar devuelven `legacyToReview` y lo avisan en pantalla («N meses anteriores
-   al cambio quedaron para revisar a mano», con el enlace a cada contrato).
+   al cambio quedaron para revisar a mano», con el enlace a cada contrato); la corrección automática
+   de los provisorios (el proceso diario) lo informa en su resultado y avisa a Admin y Gerente en la
+   bandeja de notificaciones, con el enlace a la pestaña *Ajustes* del contrato.
 
    **Una liquidación Aprobada sin enviar al momento de desplegar** queda para siempre como anterior al
    cambio (no tiene la base guardada) y la revisión toma su fecha de generación como la de aprobación:

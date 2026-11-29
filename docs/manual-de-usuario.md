@@ -1237,7 +1237,9 @@ escribirlo. Los meses que no tienen nada que revisar no se listan; los que sugie
 anterior ya los cubrió aparecen juntos, en **Cubiertos por lo cobrado antes del cambio**, y se
 saldan en 0 de a varios con un motivo común. Al aplicar ajustes en *Ajustes del mes* o al generar,
 un aviso dice cuántos meses anteriores al cambio quedaron para revisar, con el enlace a cada
-contrato. Si el contrato ya no tiene una próxima liquidación y su egreso ya se confirmó, el sistema
+contrato; cuando la corrección automática de un provisorio deja meses así, Admin y Gerente reciben
+una notificación con el mismo enlace. El mes de la entrega que ya se había emitido por el mes entero
+se corrige por el mes entero: la entrega registrada después no lo prorratea. Si el contrato ya no tiene una próxima liquidación y su egreso ya se confirmó, el sistema
 no crea un cargo nuevo (ni reactiva uno anulado): no habría dónde cobrarlo; si el inquilino lo pagó,
 se registra el cobro por fuera y se da por saldado con ese motivo.
 
