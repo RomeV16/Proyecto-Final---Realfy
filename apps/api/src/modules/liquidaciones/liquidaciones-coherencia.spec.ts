@@ -26,7 +26,7 @@ function build(client: any, extra: { adjustments?: any; defaults?: any } = {}) {
 }
 
 describe('Generar mes: contratos que no se liquidaron (DEF-253, CP-1811)', () => {
-  it('la respuesta lista cada contrato que falló con su propiedad y el motivo', async () => {
+  it('CP-1811 — la respuesta lista cada contrato que falló con su propiedad y el motivo', async () => {
     const client: any = {
       contract: {
         findMany: jest.fn().mockResolvedValue([{ id: 'c-1', property: { title: 'Unidad A' } }, { id: 'c-2', property: null }]),
@@ -56,7 +56,7 @@ describe('Libro: mes sin año (DEF-268, CP-1812)', () => {
     return (findMany.mock.calls[0][0].where.period as Date).toISOString().slice(0, 10);
   }
 
-  it('en enero, diciembre es el del año pasado; el mes siguiente es de este año', async () => {
+  it('CP-1812 — en enero, diciembre es el del año pasado; el mes siguiente es de este año', async () => {
     expect(await periodFor(12, '2027-01-15T15:00:00.000Z')).toBe('2026-12-01');
     expect(await periodFor(2, '2027-01-15T15:00:00.000Z')).toBe('2027-02-01');
     expect(await periodFor(1, '2027-01-15T15:00:00.000Z')).toBe('2027-01-01');
@@ -65,7 +65,7 @@ describe('Libro: mes sin año (DEF-268, CP-1812)', () => {
 });
 
 describe('Aprobar en lote (DEF-252, CP-1813)', () => {
-  it('un borrador pasa por revisión y queda aprobado; otro estado vuelve con su motivo', async () => {
+  it('CP-1813 — un borrador pasa por revisión y queda aprobado; otro estado vuelve con su motivo', async () => {
     const statuses: Record<string, string> = { 'l-1': 'Borrador', 'l-2': 'Enviada' };
     const client: any = {
       liquidacion: {
