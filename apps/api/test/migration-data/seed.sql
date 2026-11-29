@@ -116,10 +116,22 @@ INSERT INTO "payments" ("id", "tenantId", "liquidacionId", "amount", "method", "
   ('pay-2', 'tenant-a', 'liq-2',  50000.00, 'Efectivo',      '2026-03-06');
 
 INSERT INTO "arca_issuers" ("id", "tenantId", "cuit", "businessName", "fiscalCondition", "updatedAt") VALUES
-  ('iss-a', 'tenant-a', '20000000011', 'Persona Uno', 'Monotributista', now());
+  ('iss-a', 'tenant-a', '20000000011', 'Persona Uno', 'Monotributista', now()),
+  ('iss-b', 'tenant-b', '20000000022', 'Persona Dos', 'ResponsableInscripto', now());
+
+-- Certificados: la inmobiliaria A trabaja en homologación y la B en producción (claves cifradas ficticias).
+INSERT INTO "arca_certificates" ("id", "tenantId", "commonName", "notBefore", "notAfter", "isProduction", "certEncrypted", "keyEncrypted", "dekWrapped", "updatedAt") VALUES
+  ('cert-a', 'tenant-a', 'ficticio-a', '2026-01-01', '2027-01-01', false, '\x00', '\x00', '\x00', now()),
+  ('cert-b', 'tenant-b', 'ficticio-b', '2026-01-01', '2027-01-01', true,  '\x00', '\x00', '\x00', now());
 
 INSERT INTO "comprobantes" ("id", "tenantId", "issuerId", "paymentId", "type", "cbteTipo", "puntoDeVenta", "numero", "docTipo", "docNro", "receptorName", "receptorFiscalCondition", "impTotal", "impNeto", "impIva", "impExento", "currency", "cae", "caeFchVto", "emittedAt") VALUES
-  ('cmp-1', 'tenant-a', 'iss-a', 'pay-1', 'FacturaC', 11, 1, 1, 96, '00000007', 'Persona Siete', 'ConsumidorFinal', 100000.00, 100000.00, 0, 0, 'ARS', '00000000000000', '2026-04-01', '2026-03-05');
+  ('cmp-1', 'tenant-a', 'iss-a', 'pay-1', 'FacturaC', 11, 1, 1, 96, '00000007', 'Persona Siete', 'ConsumidorFinal', 100000.00, 100000.00, 0, 0, 'ARS', '00000000000000', '2026-04-01', '2026-03-05'),
+  ('cmp-b1', 'tenant-b', 'iss-b', NULL, 'FacturaC', 11, 1, 1, 96, '00000008', 'Persona Ocho', 'ConsumidorFinal', 1000.00, 1000.00, 0, 0, 'ARS', '12345678901234', '2026-04-01', '2026-04-01 01:30:00'),
+  ('cmp-b2', 'tenant-b', 'iss-b', NULL, 'FacturaC', 11, 1, 2, 96, '00000009', 'Persona Nueve', 'ConsumidorFinal', 2000.00, 2000.00, 0, 0, 'ARS', '70000000000001', '2026-04-01', '2026-04-02 12:00:00');
+
+-- Un libro IVA ya generado (anterior al libro por emisor).
+INSERT INTO "libro_iva_exports" ("id", "tenantId", "period", "rowCount", "s3Key", "fileUrl", "generatedAt") VALUES
+  ('lib-1', 'tenant-a', '2026-03', 1, 'fiscal/tenant-a/libro-iva-ventas/2026-03.xlsx', '', '2026-04-01');
 
 -- Un ajuste ya aplicado de con-2: su alquiler inicial era 120000.
 INSERT INTO "contract_adjustments" ("id", "tenantId", "contractId", "periodNumber", "adjustmentDate", "previousAmount", "newAmount", "percentage", "calculatedAt", "appliedAt") VALUES

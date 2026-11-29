@@ -2,10 +2,12 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 import { FiscalCondition } from '@realfy/shared';
 import type { ArcaIssuerDTO } from '@/lib/schemas/invoices';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 
 /* ── Delegation badge ── */
 
@@ -75,7 +77,7 @@ function AddIssuerForm({
   const [activityStartDate, setActivityStartDate] = useState('');
   const [businessAddress, setBusinessAddress] = useState('');
   const [submitting, setSubmittingState] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [cuitError, setCuitError] = useState('');
 
   function setSubmitting(value: boolean) {
@@ -98,7 +100,7 @@ function AddIssuerForm({
       return;
     }
     setSubmitting(true);
-    setError('');
+    setError(null);
     try {
       const body = {
         cuit: cuit.replace(/[-\s]/g, ''),
@@ -111,7 +113,7 @@ function AddIssuerForm({
       await apiClient('/invoices/issuers', { method: 'POST', body: JSON.stringify(body) });
       onSuccess();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('addError'));
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -215,9 +217,7 @@ function AddIssuerForm({
           />
         </div>
 
-        {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm" role="alert">{error}</div>
-        )}
+        {error !== null && <ErrorNotice error={error} fallback={t('addError')} />}
       </DialogBody>
 
       <DialogFooter>
@@ -226,7 +226,7 @@ function AddIssuerForm({
           onClick={onClose}
           className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors"
         >
-          Cancelar
+          {tCommon('cancel')}
         </button>
         <button
           type="submit"
@@ -255,34 +255,52 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
   const [addOpen, setAddOpen] = useState(false);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
-  async function handleVerifyDelegation(id: string) {
-    setActionLoading(id + '-verify');
+  const confirm = useConfirm();
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [notice, setNotice] = useState('');
+
+  /** Corre una acción sobre un emisor: muestra su error (no se traga), avisa si salió bien y refresca la lista. */
+  async function run(key: string, action: () => Promise<void>, success?: string) {
+    setActionLoading(key);
+    setActionError(null);
+    setNotice('');
     try {
-      await apiClient(`/invoices/issuers/${id}/verify-delegation`, { method: 'POST' });
+      await action();
+      if (success) setNotice(success);
       onRefresh();
-    } catch { /* silent */ } finally {
+    } catch (err) {
+      setActionError(err);
+    } finally {
       setActionLoading(null);
     }
+  }
+
+  async function handleVerifyDelegation(id: string) {
+    await run(id + '-verify', async () => {
+      const res = await apiClient<{ ok: boolean; error?: string }>(`/invoices/issuers/${id}/verify-delegation`, { method: 'POST' });
+      // ARCA puede responder 200 con `ok: false`: la delegación no quedó verificada.
+      if (!res.ok) throw new Error(res.error ?? t('verifyFailed'));
+    }, t('verifyOk'));
   }
 
   async function handleSyncPdv(id: string) {
-    setActionLoading(id + '-sync');
-    try {
+    await run(id + '-sync', async () => {
       await apiClient(`/invoices/issuers/${id}/sync-pdv`, { method: 'POST' });
-      onRefresh();
-    } catch { /* silent */ } finally {
-      setActionLoading(null);
-    }
+    }, t('syncOk'));
   }
 
-  async function handleDeactivate(id: string) {
-    setActionLoading(id + '-deact');
-    try {
-      await apiClient(`/invoices/issuers/${id}/deactivate`, { method: 'PATCH' });
-      onRefresh();
-    } catch { /* silent */ } finally {
-      setActionLoading(null);
-    }
+  /** Dar de baja un emisor es una baja lógica: no se borra, y se puede dar de alta otra vez con el mismo CUIT. */
+  async function handleDeactivate(issuer: ArcaIssuerDTO) {
+    const accepted = await confirm({
+      title: t('deactivateTitle'),
+      body: t('deactivateBody', { name: issuer.businessName, cuit: issuer.cuit }),
+      confirmLabel: t('deactivateConfirm'),
+      tone: 'danger',
+    });
+    if (!accepted) return;
+    await run(issuer.id + '-deact', async () => {
+      await apiClient(`/invoices/issuers/${issuer.id}`, { method: 'DELETE' });
+    }, t('deactivateOk'));
   }
 
   return (
@@ -302,6 +320,11 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
           {t('add')}
         </button>
       </div>
+
+      {notice && (
+        <div className="p-3 rounded-lg bg-green-50 border border-green-200 text-green-700 text-sm" role="status">{notice}</div>
+      )}
+      {actionError !== null && <ErrorNotice error={actionError} />}
 
       {issuers.length === 0 ? (
         <div className="text-center py-8 text-slate-400 text-sm">{t('empty')}</div>
@@ -344,22 +367,22 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
                     <td className="px-3 py-3">
                       <div className="flex items-center justify-end gap-2" onClick={(e) => e.stopPropagation()}>
                         <button
-                          onClick={() => handleVerifyDelegation(issuer.id)}
-                          disabled={actionLoading === issuer.id + '-verify'}
+                          onClick={() => void handleVerifyDelegation(issuer.id)}
+                          disabled={actionLoading !== null}
                           className="text-xs text-brand-600 hover:text-brand-700 disabled:opacity-50"
                         >
                           {t('action.verify')}
                         </button>
                         <button
-                          onClick={() => handleSyncPdv(issuer.id)}
-                          disabled={actionLoading === issuer.id + '-sync'}
+                          onClick={() => void handleSyncPdv(issuer.id)}
+                          disabled={actionLoading !== null}
                           className="text-xs text-slate-500 hover:text-slate-700 disabled:opacity-50"
                         >
                           {t('action.syncPdv')}
                         </button>
                         <button
-                          onClick={() => handleDeactivate(issuer.id)}
-                          disabled={actionLoading === issuer.id + '-deact'}
+                          onClick={() => void handleDeactivate(issuer)}
+                          disabled={actionLoading !== null}
                           className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
                         >
                           {t('action.deactivate')}
@@ -393,16 +416,25 @@ export function IssuersSection({ issuers, selectedIssuerId, onSelectIssuer, onRe
                 </div>
                 <div className="flex gap-2 mt-3 pt-3 border-t border-slate-100" onClick={(e) => e.stopPropagation()}>
                   <button
-                    onClick={() => handleVerifyDelegation(issuer.id)}
-                    className="text-xs text-brand-600 hover:text-brand-700"
+                    onClick={() => void handleVerifyDelegation(issuer.id)}
+                    disabled={actionLoading !== null}
+                    className="text-xs text-brand-600 hover:text-brand-700 disabled:opacity-50"
                   >
                     {t('action.verify')}
                   </button>
                   <button
-                    onClick={() => handleSyncPdv(issuer.id)}
-                    className="text-xs text-slate-500 hover:text-slate-700"
+                    onClick={() => void handleSyncPdv(issuer.id)}
+                    disabled={actionLoading !== null}
+                    className="text-xs text-slate-500 hover:text-slate-700 disabled:opacity-50"
                   >
                     {t('action.syncPdv')}
+                  </button>
+                  <button
+                    onClick={() => void handleDeactivate(issuer)}
+                    disabled={actionLoading !== null}
+                    className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
+                  >
+                    {t('action.deactivate')}
                   </button>
                 </div>
               </div>

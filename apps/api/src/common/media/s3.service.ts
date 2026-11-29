@@ -105,6 +105,26 @@ export class S3Service implements OnModuleInit {
   }
 
   /**
+   * Read an object into memory. Lets the API hand a stored file to an
+   * authenticated caller instead of linking to the storage.
+   */
+  async getObject(key: string): Promise<Buffer> {
+    try {
+      const res = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      const bytes = await res.Body?.transformToByteArray();
+      if (!bytes) throw new Error('empty body');
+      return Buffer.from(bytes);
+    } catch (err) {
+      const message = (err as Error).message;
+      this.logger.error(`S3 download failed: bucket=${this.bucket} key=${key} error=${message}`);
+      throw new HttpException(
+        { error: 'S3_DOWNLOAD_FAILED', message: 'Failed to read file from storage' },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
+  }
+
+  /**
    * Delete an object from S3.
    */
   async delete(key: string): Promise<void> {

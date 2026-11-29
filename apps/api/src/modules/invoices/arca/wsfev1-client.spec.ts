@@ -201,6 +201,7 @@ jest.mock('https', () => ({
       on: jest.fn(),
       write: jest.fn(),
       end: jest.fn(),
+      destroy: jest.fn(),
     };
   }),
 }));

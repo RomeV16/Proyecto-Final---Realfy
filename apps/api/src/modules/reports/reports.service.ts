@@ -3,6 +3,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { environmentFilter } from '../invoices/arca/arca-environment';
 import { getParty } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -282,6 +283,8 @@ export class ReportsService {
       paymentWhere.liquidacion.contract.propertyId = filters.propertyId;
     }
 
+    // Solo cuentan los comprobantes del ambiente actual: un simulado o de homologación no es facturación real.
+    const envFilter = await environmentFilter(this.prisma, tenantId);
     const payments = await this.prisma.client.payment.findMany({
       where: { ...paymentWhere, ...ACTIVE_PAYMENTS },
       include: {
@@ -295,7 +298,7 @@ export class ReportsService {
             },
           },
         },
-        comprobantes: true,
+        comprobantes: { where: { ...envFilter, origin: 'plataforma' } },
       },
     });
 
@@ -392,6 +395,8 @@ export class ReportsService {
     const toDate = filters.to ? endOfDay(filters.to) : endOfDay(`${currentYear}-12-31`);
 
     // Inflow: Payments within date range
+    // Solo cuentan los comprobantes del ambiente actual: un simulado o de homologación no es facturación real.
+    const envFilter = await environmentFilter(this.prisma, tenantId);
     const payments = await this.prisma.client.payment.findMany({
       where: {
         liquidacion: { contract: { tenantId } },
@@ -399,7 +404,7 @@ export class ReportsService {
         ...ACTIVE_PAYMENTS,
       },
       include: {
-        comprobantes: true,
+        comprobantes: { where: { ...envFilter, origin: 'plataforma' } },
       },
     });
 

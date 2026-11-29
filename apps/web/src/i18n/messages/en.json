@@ -200,6 +200,7 @@
   "loadFailed": "We could not load this information.",
   "forbidden": "Your role does not have permission to view this.",
   "generic": "An unexpected error occurred.",
+  "unresolvedEmissions": "See the unresolved emissions",
   "blockingContracts": "Contracts blocking the deletion",
   "blockingItems": "What blocks the deletion",
   "code": "Code",
@@ -303,7 +304,7 @@
    "CORRECTIONS_NEED_SINGLE_BILL": "Corrections only apply to a document with a single bill.",
    "BILL_ALREADY_EXISTS": "A bill for that service, period and installment already exists with another amount.",
    "CONTRACT_NOT_ACTIVE": "This can only be done with an active or expired contract.",
-  "EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL": "An expired contract is reactivated by an oral extension or a renewal.",
+   "EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL": "An expired contract is reactivated by an oral extension or a renewal.",
    "EXTENSION_NOT_AFTER_END": "The extension must end after the contract's current end.",
    "FOLLOW_UP_NOT_FOUND": "The follow-up does not exist.",
    "FOLLOW_UP_CLOSED": "The follow-up is closed: reopen it to change it.",
@@ -398,7 +399,7 @@
    "FISCAL_CONDITION_CANNOT_INVOICE": "Invoices cannot be issued with that VAT status.",
    "INVOICING_TRIGGER_MISMATCH": "This lessor is invoiced another way (on payment or on statement issue): it cannot be invoiced by hand here.",
    "STATEMENT_NOT_ISSUED": "Only an issued lessor statement can be invoiced.",
-   "NO_PUNTO_DE_VENTA": "The issuer has no point of sale: fetch them from ARCA or add one.",
+   "NO_PUNTO_DE_VENTA": "The issuer has no enabled points of sale.",
    "CURRENCY_NOT_SUPPORTED": "Dollar invoicing is not supported yet.",
    "TENANT_PARTY_REQUIRED": "The contract has no tenant to invoice.",
    "RECEPTOR_CUIT_REQUIRED": "An A invoice needs the tenant tax ID (CUIT).",
@@ -433,7 +434,7 @@
    "PAYMENT_NOT_LAST": "Only the last active payment can be voided: void the later payments first.",
    "PAYMENT_INVOICE_IN_PROGRESS": "An invoice is being issued for this payment: wait for it to finish and try again.",
    "LESSOR_SHARE_ALREADY_DELIVERED": "The lessor's share of this payment was already delivered: confirm to leave the lessor owing it.",
-   "IDEMPOTENCY_KEY_REUSED": "That payment key was already used with another amount, method, date or late fees.",
+   "IDEMPOTENCY_KEY_REUSED": "That key was already used with different data: a payment with another amount, method, date or late fees, or a voucher with another amount, issuer, series or recipient. Start again from the list.",
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
@@ -442,13 +443,78 @@
    "ARCA_DEADLINE_PASSED": "The total deadline passed before requesting the CAE: it was not requested.",
    "ARCA_RESULT_PENDING": "ARCA did not answer in time: it is not known yet whether the invoice was authorized. The system resolves it on its own; do not issue it again.",
    "NO_RECOVERABLE_EMISSION": "There is no authorized issuance of this payment with its data recorded to recover: check ARCA.",
-   "PAYMENT_INVOICE_RESULT_UNKNOWN": "It is not known yet whether ARCA authorized an invoice for this payment: if it stays unresolved, check ARCA and ask an Admin to release the mark.",
+   "PAYMENT_INVOICE_RESULT_UNKNOWN": "It is not known yet whether ARCA authorized an invoice for this payment: if it stays unresolved, check ARCA and ask an Admin to resolve it in Fiscal settings, Unresolved emissions.",
    "INVOICING_CLAIM_EXPIRING": "There was no time left to request the CAE: try again.",
    "PAYMENT_VOIDED_DURING_INVOICING": "ARCA authorized the invoice, but the payment was voided meanwhile: it was saved and marked as needing a credit note.",
    "NO_INVOICING_CLAIM": "The payment has no marked invoice issuance.",
    "BULK_DISCOUNT_EXCESS": "Discounts exceed the subtotal: approve it from the detail page, which asks you to confirm that the excess is lost.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "With a zero total the settlement still accrues an amount for the agency or utilities that nobody would pay: fix the line items or the commission, or void it.",
-   "AGENCY_ACCOUNT_REQUIRED": "The custody share already handed over is covered by the agency, but it has no cash account in that currency: create it and void again."
+   "AGENCY_ACCOUNT_REQUIRED": "The custody share already handed over is covered by the agency, but it has no cash account in that currency: create it and void again.",
+   "ISSUER_HAS_COMPROBANTES": "The issuer cannot be deactivated: it has already emitted fiscal documents.",
+   "ISSUER_NOT_FOUND": "The issuer was not found.",
+   "ISSUER_CUIT_DUPLICATE": "There is already an issuer with that CUIT.",
+   "ISSUER_INACTIVE": "The issuer is deactivated.",
+   "INVALID_CUIT": "The CUIT is not valid: check the check digit.",
+   "DELEGATION_REVOKED": "The issuer delegation was revoked in ARCA.",
+   "PDV_NOT_FOUND": "The point of sale was not found.",
+   "ARCA_NOT_CONFIGURED": "An issuer must be set up before invoicing.",
+   "MISSING_ISSUER_ID": "The issuer is missing.",
+   "VOUCHER_TYPE_NOT_ALLOWED": "The issuer cannot emit that fiscal document type.",
+   "INVALID_CBTE_DATE": "The fiscal document date is outside the range ARCA accepts.",
+   "CREDIT_NOTE_EXCEEDS_ORIGINAL": "The credit note exceeds what is left to credit on the fiscal document.",
+   "CANNOT_VOID_CREDIT_NOTE": "A credit note cannot be voided with another credit note.",
+   "ASSOCIATED_CURRENCY_MISMATCH": "The note must use the currency of the fiscal document it refers to.",
+   "IVA_BREAKDOWN_REQUIRED": "The VAT does not match a single rate: the breakdown is required.",
+   "UNSUPPORTED_CURRENCY": "The currency is not supported: use pesos or dollars.",
+   "COMPROBANTE_NOT_FOUND": "The fiscal document was not found.",
+   "COMPROBANTE_PERSIST_FAILED": "ARCA authorized the fiscal document but it could not be stored: tell the administrator with the reference code.",
+   "INVALID_CERTIFICATE": "The certificate is not a valid X.509 PEM.",
+   "INVALID_PRIVATE_KEY": "The private key is not a valid PEM (does it have a passphrase?).",
+   "KEY_CERTIFICATE_MISMATCH": "The private key does not belong to the certificate.",
+   "CERTIFICATE_EXPIRED": "The certificate has expired.",
+   "CERTIFICATE_NOT_YET_VALID": "The certificate is not valid yet.",
+   "CERTIFICATE_CUIT_MISMATCH": "The CUIT of the certificate does not match the own issuer's.",
+   "PRODUCTION_CONFIRMATION_REQUIRED": "Switching to production must be explicitly confirmed.",
+   "CERT_NOT_FOUND": "There is no certificate uploaded yet.",
+   "CERT_IN_USE": "The certificate cannot be removed: there are issuers with an active delegation.",
+   "LIBRO_IVA_EMPTY": "There are no fiscal documents emitted in that period.",
+   "LIBRO_IVA_NOT_FOUND": "The book for that period has not been generated yet.",
+   "INVALID_PERIOD": "The period must be a month in YYYY-MM format.",
+   "PERIOD_IN_FUTURE": "That month has not started yet.",
+   "S3_DOWNLOAD_FAILED": "The file could not be read from storage. Try again in a moment.",
+   "LIBRO_IVA_PRESENTED": "That book was already presented: confirm to generate a new version.",
+   "CERT_KEY_UNREADABLE": "The stored private key cannot be read: upload the certificate and its key again.",
+   "CERTIFICATE_CUIT_REQUIRED": "A production certificate must carry the CUIT of its holder.",
+   "ARCA_DESYNC": "ARCA's numbering does not match the system's: the point of sale was used outside the system. An administrator can sync the numbering from Fiscal settings, under \"Unresolved emissions\", or use another point of sale.",
+   "EMISSION_IN_PROGRESS": "Another fiscal document of this series is in progress: wait a moment and try again.",
+   "ARCA_OUTCOME_UNKNOWN": "ARCA did not answer, so it is not known whether it authorized the fiscal document. Try again: the system checks with ARCA before emitting again.",
+   "ARCA_REJECTED": "ARCA rejected the fiscal document.",
+   "ORIGINAL_NOT_FOUND": "The credit note must refer to a fiscal document emitted by this system, with this issuer and this environment.",
+   "CREDIT_NOTE_RECEPTOR_MISMATCH": "The credit note goes to the same receptor as the original fiscal document.",
+   "CREDIT_NOTE_LETTER_MISMATCH": "The credit note has the same letter as the original fiscal document.",
+   "CANNOT_CREDIT_A_CREDIT_NOTE": "A credit note cannot refer to another credit note.",
+   "ONE_ASSOCIATED_VOUCHER": "A credit note refers to exactly one fiscal document.",
+   "ALREADY_FULLY_CREDITED": "The fiscal document has already been fully credited.",
+   "ENVIRONMENT_CHANGED": "The billing environment changed while the fiscal document was waiting: try again.",
+   "ISSUER_CUIT_LOCKED": "The CUIT of an issuer with fiscal documents cannot be changed: add another issuer.",
+   "CBTE_DATE_BEFORE_LAST": "The voucher date cannot be earlier than the last one of this series: ARCA does not accept it. Use that date or a later one.",
+   "EXTERNAL_VOUCHER_NOT_CREDITABLE": "This voucher was issued outside the system: no note can be issued over it nor can it be voided from here.",
+   "EXTERNAL_VOUCHER_NOT_PRINTABLE": "This voucher was issued outside the system: it is not printed from here.",
+   "ATTEMPT_NOT_SIMULATED": "Only a simulated attempt is closed by hand: the others are reconciled with ARCA.",
+   "ATTEMPT_ALREADY_RESOLVED": "The attempt was already resolved.",
+   "ATTEMPT_AUTHORIZED_NOT_SAVED": "ARCA already authorized this voucher: it is not released. Retry saving it, or save it without the lost reference.",
+   "ATTEMPT_NOT_UNSAVED": "Only an attempt authorized by ARCA and not saved can be saved without its reference.",
+   "REASON_REQUIRED": "Give a reason of 5 to 300 characters.",
+   "ARCA_NUMBER_MISSING": "ARCA has no voucher for one of the numbers in between: it cannot be synced automatically. Contact support.",
+   "ARCA_NUMBER_TAKEN": "ARCA reported that number is no longer the next one for the series (it can also mean the voucher date is earlier than the last authorized voucher). The system keeps checking it: retry in a few minutes. If it persists, an administrator can see the unresolved emissions in the fiscal settings.",
+   "ARCA_PRODUCTION_DISABLED": "Real invoicing is not enabled on this server yet. It is enabled after invoicing has been verified in homologation.",
+   "ATTEMPT_NOT_FOUND": "That emission no longer exists or was already resolved.",
+   "FEE_INSTALLMENT_NOT_FOUND": "The voucher's fee installment does not exist.",
+   "PAYMENT_NOT_FOUND": "The voucher's payment does not exist.",
+   "UNRESOLVED_ATTEMPTS": "There are unresolved emissions: resolve them before changing the environment, removing the certificate or syncing the numbering.",
+   "LIBRO_IVA_BUSY": "That book is being generated right now: wait a few seconds and try again.",
+   "INVALID_ENVIRONMENT": "The invoicing environment is not valid.",
+   "NO_ACTIVE_ISSUER": "There is no active issuer to invoice with."
   },
   "segment": {
    "loading": "Loading…",
@@ -3162,7 +3228,10 @@
   "environment": {
    "testingTag": "Testing",
    "testingBody": "You are working against ARCA's testing environment: fiscal documents and their CAE are not legally valid.",
-   "testingStamp": "Testing · sample fiscal document, not legally valid"
+   "testingStamp": "Testing · sample fiscal document, not legally valid",
+   "simulatedTag": "Simulated mode",
+   "simulatedBody": "Invoicing is in simulated mode: fiscal documents are not sent to ARCA and have no fiscal validity.",
+   "simulatedStamp": "Simulated mode · sample fiscal document, not legally valid"
   },
   "arcaStates": {
    "authorized": "Authorized",
@@ -3173,6 +3242,7 @@
   "subtitle": "The electronic fiscal documents issued through ARCA, with their CAE.",
   "emitFactura": "Issue invoice",
   "emitNC": "Issue credit note",
+  "previousMayHaveBeenIssued": "You changed the data after an attempt whose outcome is unknown: the previous voucher may have been issued. Check the voucher list and the unresolved emissions before issuing this one.",
   "downloadPdf": "Download PDF",
   "downloading": "Downloading…",
   "table": {
@@ -3181,6 +3251,7 @@
    "estado": "ARCA status",
    "caeDue": "expires {date}",
    "noReceptor": "No recipient",
+   "external": "External",
    "pdfOf": "Download the PDF of {number}",
    "pageCount": "{count, plural, one {# fiscal document on this page} other {# fiscal documents on this page}}",
    "pageTotal": "Page total",
@@ -3228,6 +3299,7 @@
    "issuerUnknown": "No issuer details",
    "code": "Code {code}",
    "numberShort": "No.",
+   "external": "Issued outside the system",
    "noData": "No data",
    "servicePeriod": "Billed period",
    "paymentDue": "Payment due",
@@ -3364,7 +3436,9 @@
      "productsAndServices": "Products and services"
     },
     "self": "My agency",
-    "delegation": "Delegation: {status}"
+    "delegation": "Delegation: {status}",
+    "noPdv": "The issuer has no enabled points of sale. Sync or add them in Settings → Fiscal.",
+    "cbteFchHint": "ARCA accepts a date up to {days} days away from today."
    },
    "step2": {
     "title": "Recipient",
@@ -3400,7 +3474,11 @@
      "13": "Social Monotributo taxpayer",
      "15": "Not subject to VAT",
      "16": "Promoted independent-worker Monotributo taxpayer"
-    }
+    },
+    "padronNotFound": "The CUIT is not in the ARCA taxpayer registry.",
+    "letraAHint": "An A invoice is issued to a CUIT registered as a VAT-registered taxpayer or a monotributo taxpayer.",
+    "cuitInvalid": "The CUIT must have 11 digits.",
+    "dniInvalid": "The DNI must have 7 or 8 digits."
    },
    "step3": {
     "title": "Items and amounts",
@@ -3428,7 +3506,8 @@
     "back": "Back",
     "next": "Next",
     "alicuotaNoGravado": "Non-taxable (0%)",
-    "alicuotaExento": "Exempt (0%)"
+    "alicuotaExento": "Exempt (0%)",
+    "letraCHint": "A C type fiscal document does not break down VAT: amounts are reported without tax."
    },
    "step4": {
     "title": "Advanced",
@@ -3459,7 +3538,20 @@
     "cbtePtoVta": "POS",
     "cbteNro": "Number",
     "back": "Back",
-    "preview": "Preview"
+    "preview": "Preview",
+    "cbtesAsocHint": "Enter the fiscal document the note refers to: type, point of sale and number.",
+    "tribBase": "Base",
+    "remove": "Remove",
+    "errors": {
+     "serviceRequired": "Service dates and the due date are required when there are services.",
+     "serviceOrder": "The service cannot end before it starts.",
+     "dueBeforeIssue": "The payment due date cannot be before the fiscal document date.",
+     "periodIncomplete": "Fill in both dates of the associated period or leave both empty.",
+     "periodOrder": "The associated period cannot end before it starts.",
+     "assocRequired": "A debit or credit note needs the fiscal document it refers to, with type, point of sale and number.",
+     "tributoAmount": "Check the tax amounts: they must be numbers with up to two decimals.",
+     "opcionalIncomplete": "Each optional item needs its code and its value."
+    }
    },
    "preview": {
     "title": "Preview",
@@ -3469,8 +3561,11 @@
     "noCaeYet": "This is a preview. The CAE will be assigned when you issue it.",
     "cancel": "Cancel",
     "emit": "Issue",
-    "emitting": "Issuing…"
-   }
+    "emitting": "Issuing…",
+    "delegationPending": "The issuer delegation is pending: the emission may fail.",
+    "emitError": "The fiscal document could not be emitted."
+   },
+   "paymentRef": "Payment {id}"
   },
   "fiscal": {
    "title": "Fiscal settings",
@@ -3480,7 +3575,9 @@
    "tabs": {
     "cert": "Certificate",
     "issuers": "Issuers",
-    "pdv": "Points of sale"
+    "pdv": "Points of sale",
+    "libroIva": "VAT book",
+    "recovery": "Unresolved emissions"
    },
    "selectIssuerLabel": "Issuer",
    "selectIssuerPlaceholder": "Select an issuer",
@@ -3501,9 +3598,9 @@
     "notAfter": "Valid until",
     "environment": "Environment",
     "production": "Production",
-    "sandbox": "Testing environment",
+    "sandbox": "Testing",
     "isProduction": "Production environment",
-    "renew": "Renew certificate",
+    "renew": "Replace certificate",
     "expiryWarning": "Your certificate expires in {days} days",
     "expiryWarningHint": "Renew it before it expires to avoid invoicing downtime",
     "renewBtn": "Renew certificate",
@@ -3513,7 +3610,32 @@
     "daysLeft": "{days, plural, one {# day} other {# days}}",
     "expired": "Expired",
     "certPemInvalid": "Must include -----BEGIN CERTIFICATE-----",
-    "keyPemInvalid": "Must be a valid PEM private key"
+    "keyPemInvalid": "Must be a valid PEM private key",
+    "simulatedNote": "Invoicing is in simulated mode. Changing the certificate environment has no effect until simulated mode is turned off on the server.",
+    "simulatedChangeNote": "While simulated mode stays on, this change is saved but has no effect.",
+    "sandboxHint": "Fiscal documents are samples and have no fiscal validity.",
+    "productionHint": "Fiscal documents are real and fiscally valid.",
+    "productionConfirmTitle": "Use the certificate in production",
+    "productionConfirmBody": "In production, the fiscal documents you emit are real and fiscally valid: they carry an ARCA CAE and cannot be undone, only credited with a credit note. Do you confirm you want to work in production?",
+    "productionConfirmAction": "Yes, use production",
+    "replaceTitle": "Replace the certificate",
+    "replaceHint": "Upload the new certificate and key. We check that the key belongs to the certificate, that it is valid and that its CUIT is the own issuer's; the previous certificate stops being used.",
+    "replaceAction": "Replace certificate",
+    "uploaded": "Certificate uploaded. It expires on {date}.",
+    "replaced": "Certificate replaced. The new one expires on {date}.",
+    "changeToProduction": "Switch to production",
+    "changeToSandbox": "Back to testing",
+    "toProductionTitle": "Switch to production",
+    "toProductionBody": "In production, the fiscal documents you emit are real and fiscally valid: they carry an ARCA CAE and cannot be undone, only credited with a credit note. Only an administrator can make this change and it is recorded.",
+    "toProductionAction": "Switch to production",
+    "toSandboxTitle": "Back to testing",
+    "toSandboxBody": "Fiscal documents emitted from now on will be samples with no fiscal validity. The change is recorded.",
+    "toSandboxAction": "Back to testing",
+    "environmentToProduction": "The certificate is now in production.",
+    "environmentToSandbox": "The certificate is back in testing.",
+    "replaceKeepsEnvironment": "Replacing keeps the current environment ({environment}). To change it, use the change environment action after uploading.",
+    "keyUnreadableTitle": "The stored private key cannot be read",
+    "keyUnreadableBody": "This certificate was stored without a recoverable private key: it cannot be used to emit. Upload the certificate and its key again."
    },
    "issuers": {
     "sectionTitle": "Represented issuers",
@@ -3549,7 +3671,14 @@
      "Active": "Active",
      "Revoked": "Revoked"
     },
-    "self": "My agency"
+    "self": "My agency",
+    "verifyOk": "The delegation was verified.",
+    "verifyFailed": "ARCA did not confirm the delegation.",
+    "syncOk": "Points of sale synced successfully.",
+    "deactivateTitle": "Deactivate the issuer",
+    "deactivateBody": "{name} (CUIT {cuit}) will no longer be offered to emit fiscal documents. Documents already emitted do not change and the issuer can be added again with the same CUIT.",
+    "deactivateConfirm": "Deactivate",
+    "deactivateOk": "The issuer was deactivated."
    },
    "pdv": {
     "sectionTitle": "Points of sale",
@@ -3575,8 +3704,116 @@
      "nombre": "Name",
      "tipo": "Type",
      "bloqueado": "Status",
-     "lastSync": "Last sync"
+     "lastSync": "Last sync",
+     "actions": "Actions"
+    },
+    "remove": "Remove",
+    "removeTitle": "Remove the point of sale",
+    "removeBody": "Point of sale {number} will no longer be offered when emitting. Documents already emitted keep their number.",
+    "removeConfirm": "Remove"
+   },
+   "simulatedBanner": "Invoicing is in simulated mode: nothing done here reaches ARCA.",
+   "recovery": {
+    "sectionTitle": "Unresolved emissions",
+    "sectionSubtitle": "Vouchers ARCA may have authorized that the system has not confirmed yet or could not save. While there is any, the series waits, and the environment cannot be changed nor the certificate removed.",
+    "empty": "There are no unresolved emissions.",
+    "loading": "Loading emissions",
+    "col": {
+     "number": "Voucher",
+     "environment": "Environment",
+     "status": "Status",
+     "total": "Amount",
+     "detail": "Detail",
+     "actions": "Actions"
+    },
+    "status": {
+     "EnCurso": "In progress, waiting for ARCA",
+     "SinGuardar": "Authorized by ARCA, not saved"
+    },
+    "numberPending": "No number yet",
+    "retry": "Retry reconciliation",
+    "retrying": "Checking…",
+    "reason": "Reason (recorded)",
+    "reasonPlaceholder": "Why it is closed or saved without the reference",
+    "close": "Close (simulated)",
+    "closeTitle": "Close the simulated attempt",
+    "closeBody": "The simulated attempt is closed and its number is freed. It is a test emission: nothing real is affected. Who closed it and why is recorded.",
+    "closeConfirm": "Yes, close",
+    "closed": "The simulated attempt was closed.",
+    "release": "Release (verified in ARCA)",
+    "releaseTitle": "Release the unresolved attempt",
+    "releaseBody": "Only if you verified in ARCA that the voucher does not exist or already has its credit note. The number becomes free and, for a payment, the payment can be voided. Who released it and why is recorded.",
+    "releaseConfirm": "Yes, release",
+    "released": "The attempt was released.",
+    "saveWithoutReference": "Save without the reference",
+    "saveWithoutReferenceTitle": "Save the voucher without the lost reference",
+    "saveWithoutReferenceBody": "ARCA already authorized this voucher. It is saved without the payment, statement or installment that no longer exist, and the audit log says which one was lost and why.",
+    "saveWithoutReferenceConfirm": "Yes, save",
+    "savedWithoutReference": "The voucher was saved without the lost reference.",
+    "outcome": {
+     "authorized": "The voucher was recovered and saved.",
+     "released": "ARCA does not have that number: it was released.",
+     "pending": "It cannot be confirmed yet: {reason}",
+     "failed": "It could not be resolved: {reason}"
+    },
+    "sync": {
+     "title": "Sync the numbering with ARCA",
+     "subtitle": "If the point of sale was used outside the system, ARCA has numbers the system does not know. This action walks them: what matches one of our own emissions is recovered and the rest is registered as an external voucher, only with the data ARCA returns (no recipient, no payments, no current account).",
+     "issuer": "Issuer",
+     "issuerPlaceholder": "Choose an issuer",
+     "pdv": "Point of sale",
+     "type": "Voucher type",
+     "action": "Sync",
+     "running": "Syncing…",
+     "confirmTitle": "Sync the numbering",
+     "confirmBody": "The vouchers of point of sale {pdv} (type {type}) that ARCA has and the system does not will be registered as external. Who did it is recorded. Do you confirm?",
+     "confirmLabel": "Yes, sync",
+     "result": "Recovered: {recovered}. Registered as external: {external}. Left for another pass: {remaining}. Last number at ARCA: {arcaLast}.",
+     "kind": {
+      "factura": "Invoice",
+      "debito": "Debit note",
+      "credito": "Credit note"
+     }
     }
+   },
+   "libroIva": {
+    "sectionTitle": "Sales VAT book",
+    "sectionSubtitle": "One book per issuer and month with the fiscal documents emitted. It is generated on the first day of each month and can be generated or regenerated by hand: each generation saves a new version and the previous ones are kept.",
+    "period": "Period",
+    "generate": "Generate book",
+    "regenerate": "Regenerate book",
+    "generating": "Generating…",
+    "generated": "The book for {period} was generated.",
+    "regenerated": "The book for {period} was regenerated.",
+    "regenerateTitle": "Regenerate the book",
+    "regenerateBody": "There is already a book for {period}. Regenerating it saves a new version with today's fiscal documents; the previous one is kept.",
+    "regenerateConfirm": "Regenerate",
+    "empty": "No book has been generated yet.",
+    "loading": "Loading the books",
+    "col": {
+     "period": "Period",
+     "rows": "Fiscal documents",
+     "generatedAt": "Generated",
+     "actions": "Actions",
+     "issuer": "Issuer",
+     "version": "Version",
+     "status": "Status"
+    },
+    "download": "Download",
+    "downloading": "Downloading…",
+    "regeneratePresentedTitle": "Regenerate a book that was already presented",
+    "regeneratePresentedBody": "The book for {period} is already marked as presented. Generating another saves a new version (the presented one is kept) and is recorded. Do you confirm?",
+    "regeneratePresentedConfirm": "Yes, generate a new version",
+    "presentTitle": "Mark as presented",
+    "presentBody": "The book for {period} (version {version}) will be marked as presented and the automatic process will no longer regenerate it. Who marked it is recorded.",
+    "presentConfirm": "Mark as presented",
+    "present": "Mark presented",
+    "presenting": "Marking…",
+    "presented": "Presented",
+    "presentedNotice": "The book for {period} was marked as presented.",
+    "testBook": "Test",
+    "legacyBook": "Before the change",
+    "allIssuers": "All issuers"
    }
   },
   "nc": {
@@ -9608,5 +9845,9 @@
   "title": "We couldn't show this screen",
   "hint": "Try again. If it keeps happening, reload the page.",
   "retry": "Retry"
+ },
+ "actionGate": {
+  "title": "You do not have permission to view this screen",
+  "body": "Your role does not have access to this section. Ask the administrator to enable it if you need it."
  }
 }

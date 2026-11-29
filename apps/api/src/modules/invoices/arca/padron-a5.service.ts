@@ -99,6 +99,8 @@ export interface PadronResult {
   businessName: string;
   fiscalCondition: string;
   address?: string;
+  /** Datos de relleno del modo simulado: no vienen de ARCA. */
+  simulated?: boolean;
 }
 
 // ─── Service ──────────────────────────────────────────────────────────────────
@@ -125,6 +127,15 @@ export class PadronA5Service {
     issuerId: string,
     cuit: string,
   ): Promise<PadronResult | null> {
+    // Con el simulador encendido nada llega a ARCA ni a su padrón: se devuelve un dato de relleno, bien marcado.
+    if (process.env['ARCA_MOCK'] === '1') {
+      return {
+        businessName: 'DATOS SIMULADOS (no vienen de ARCA)',
+        fiscalCondition: 'ConsumidorFinal',
+        simulated: true,
+      };
+    }
+
     // Resolve issuer CUIT (used as cuitRepresentada)
     const issuer = await this.prisma.client.arcaIssuer.findFirst({
       where: { id: issuerId, tenantId },

@@ -8,6 +8,7 @@ import { ACTIVE_PAYMENTS,
   sumOutstanding,
 } from '../liquidaciones/receivables';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { environmentFilter } from '../invoices/arca/arca-environment';
 import { getParty } from '../contracts/contract-parties';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import {
@@ -704,6 +705,8 @@ export class DashboardService {
     const now = new Date();
     const since30d = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
+    const envFilter = await environmentFilter(this.prisma, tenantId);
+
     // ── 1. Emission logs last 30 days ────────────────────────────────────────
     const [emitLogs, issuerRows, cert, issuerCounts] = await Promise.all([
       (this.prisma.baseClient as any).arcaRequestLog.findMany({
@@ -725,6 +728,9 @@ export class DashboardService {
           tenantId,
           status: 'Emitido',
           createdAt: { gte: since30d },
+          ...envFilter,
+          // Lo que se registró de un sistema externo no es facturación emitida por la plataforma.
+          origin: 'plataforma',
         },
         _count: { _all: true },
         _sum: { impTotal: true },

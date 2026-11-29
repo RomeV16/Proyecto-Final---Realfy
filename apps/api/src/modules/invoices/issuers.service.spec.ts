@@ -87,10 +87,45 @@ describe('IssuersService', () => {
 
     it('throws Conflict when CUIT already exists for tenant', async () => {
       const prisma = buildPrismaMock();
-      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing' });
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', isActive: true });
       const svc = await buildService(prisma);
 
       await expect(svc.createIssuer(VALID_CREATE)).rejects.toThrow(ConflictException);
+    });
+
+    it('CP-1921: da de alta otra vez un emisor dado de baja sobre la misma fila', async () => {
+      const prisma = buildPrismaMock();
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'existing', isActive: false, personId: null });
+      prisma.client.arcaIssuer.update = jest.fn().mockResolvedValue({ id: 'existing', isActive: true });
+      const svc = await buildService(prisma);
+
+      const result = await svc.createIssuer({ ...VALID_CREATE, businessName: 'Nuevo nombre' });
+
+      expect(result).toEqual({ id: 'existing', isActive: true });
+      expect(prisma.client.arcaIssuer.create).not.toHaveBeenCalled();
+      expect(prisma.client.arcaIssuer.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'existing' },
+          data: expect.objectContaining({ isActive: true, businessName: 'Nuevo nombre', delegationStatus: 'Pending', delegationLastError: null }),
+        }),
+      );
+    });
+
+    it('un emisor delegado de un locador no se reactiva por la alta común', async () => {
+      const prisma = buildPrismaMock();
+      prisma.client.arcaIssuer.findFirst = jest.fn().mockResolvedValue({ id: 'lessor', isActive: false, personId: 'person-1' });
+      const svc = await buildService(prisma);
+
+      await expect(svc.createIssuer(VALID_CREATE)).rejects.toThrow(ConflictException);
+      expect(prisma.client.arcaIssuer.update).not.toHaveBeenCalled();
+    });
+
+    it('CP-1923: acepta el dígito verificador 9 de un CUIT cuyo resto es 1', async () => {
+      const prisma = buildPrismaMock();
+      const svc = await buildService(prisma);
+      // 20-00000001-9: suma 12 (resto 1) -> el verificador que informa ARCA es 9.
+      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-00000001-9' })).resolves.toBeDefined();
+      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-00000001-1' })).rejects.toThrow(BadRequestException);
     });
 
     it('auto-flags isSelf=true when CUIT matches tenant.cuit', async () => {

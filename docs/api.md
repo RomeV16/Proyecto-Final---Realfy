@@ -425,10 +425,10 @@ Las convenciones de ventas (`operationalDefaults.sales`) son los días de vigenc
 | DELETE | `/liquidaciones/:id/line-items/:lineItemId` | Quita una línea (y la línea de excedente de una parte de boleta que la acompaña); la auditoría guarda la fila, lo que libera y las líneas que caen. Mismo control de pertenencia que la edición. | Admin, Gerente, Liquidaciones |
 | GET | `/liquidaciones/:id/payments` | Pagos imputados, con cuenta, compensaciones y recibo (`receipt.label`: el número como se imprime, igual que en `/receipts`). | Autenticado |
 | POST | `/liquidaciones/:id/payments` | Registra un pago e imputa el saldo. Rechaza con `PAYMENT_EXCEEDS_BALANCE` un importe mayor al saldo. Con `settlePenalties: true` agrega a la liquidación un renglón Multa con los punitorios devengados a `paidAt` (sin lo condonado ni lo ya cobrado), marca esas filas como cobradas y, con `RentaPrimero`, exige que el pago cubra el total (400 `PAYOFF_REQUIRES_FULL_AMOUNT`, con `expectedAmount`); con `PunitorioPrimero` el pago puede ser parcial y cubre primero la Multa; la respuesta suma `penaltySettled`. Un pago tardío que salda la liquidación fija el devengo hasta su fecha. Caja y cobros (ADR-0012), opcionales: `receivedBy` (`Inmobiliaria` o `Locador`; sin valor, según el flujo de pago del contrato), `accountId` (cuenta de la inmobiliaria; sin ella, la caja o el banco de la moneda según el medio, creados al primer uso), `inCustody` (la parte de los locadores va a su custodia), `receivedByUserId` (por defecto quien registra) y `externalRef` (única por inmobiliaria, 409 `PAYMENT_EXTERNAL_REF_EXISTS`). En la misma transacción reparte el cobro (`settlement`), escribe los movimientos y, si cobró la inmobiliaria, emite el recibo numerado. La respuesta suma `registeredPayment` con `receivedBy`, `account`, `receipt` (`series`, `number` y `label`, el número como se imprime), `inCustody` y `settlement`. Con reparto, el cobro deja en la misma transacción los asientos de la cuenta corriente de cada locador (ADR-0009). `amount` es mayor que cero y tiene hasta 13 enteros y 2 decimales; `paidAt` es un día: una fecha sola o con la hora 00:00 escrita en UTC es ese día, y cualquier otra hora se toma como el día de Argentina de ese instante, aunque caiga en la medianoche UTC (`2026-01-07T21:00:00-03:00` es el 7) (DEF-278). El cobro guarda una huella del pedido normalizado (importe, medio, día, referencia, notas, `settlePenalties` tal como se pidió, quién recibió, cuenta, custodia, quién lo tomó y referencia externa): un reintento idéntico devuelve el cobro registrado y la misma `clientRequestId` con otra huella responde 409 `IDEMPOTENCY_KEY_REUSED`. Si el cobro de esa clave se anuló, el reintento responde 409 `PAYMENT_VOIDED` (con `paymentId`): hay que registrarlo de nuevo con una clave nueva, que la pantalla genera. `clientRequestId` (uuid, opcional) hace idempotente el envío: un reintento con la misma clave devuelve el cobro ya registrado con `idempotentReplay: true` (sin otro recibo ni movimiento); la clave de otra liquidación responde 409 `PAYMENT_REQUEST_REUSED` (DEF-270). Solo cuentan los cobros vigentes para el saldo. | Admin, Gerente, Liquidaciones |
-| POST | `/liquidaciones/:id/payments/:paymentId/void` | Anula un cobro (`{ reason, acknowledgeLessorDebt? }`, el motivo es obligatorio). Nada se borra: en una transacción, con la liquidación, el cobro y las cuentas de caja bloqueados (las cuentas en orden de id, incluida la que cubriría lo entregado), el cobro queda con `voidedAt`, `voidedById` y `voidReason`; cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento (`sourceType` `PaymentVoid`, fecha de hoy, misma cuenta) y las compensaciones quedan con `voidedAt`; cada asiento de la cuenta corriente de los locadores recibe su contraasiento: en el mismo período si el asiento todavía no entró en un estado de cuenta emitido, y si no en el próximo; el renglón de punitorios que agregó un cobro con `settlePenalties` sale, esos punitorios vuelven a pendientes y el total se recalcula; el recibo queda anulado (`voidedAt`, el número no se reasigna, el PDF dice ANULADO y no se puede enviar); los trabajos de facturación por cuenta del locador sin emitir pasan a `Omitido`, y una liquidación Pagada vuelve a Enviada o a Vencida según su vencimiento. Solo se anula el último cobro vigente (el de creación más reciente y, a igualdad, el de id mayor; el reparto de cada cobro sale de lo cobrado antes): con otro, 409 `PAYMENT_NOT_LAST` con `mustVoidFirst` (y `fromDeposit: true` si el último es la aplicación del depósito, que no se anula: mientras exista, los cobros anteriores de esa liquidación tampoco). Si la parte del locador ya se le entregó, responde 409 `LESSOR_SHARE_ALREADY_DELIVERED` con `delivered` (`personId`, `name`, `currency`, `amount`, `via`, y `deleted` si el locador está eliminado: se nombra igual, marcado) salvo que venga `acknowledgeLessorDebt: true`. Lo entregado se mide sobre la parte de ESTE cobro: `via: custody` es lo que salió de la custodia: se reconstruye por orden de llegada qué parte de cada cobro sigue en ella (cada entrada es un lote; cada entrega o compensación desde la custodia consume los lotes vigentes del más viejo al más nuevo; al anular un cobro su lote deja de estar vigente, y lo que sus compensaciones habían sacado vuelve al lote del que salió si sigue vigente o, si ese lote ya se anuló, a la cuenta de la inmobiliaria que lo cubrió, no a la custodia); `via: payout` es lo que el locador ya cobró por otra vía (estado de cuenta pagado, transferencia, entrega o adelanto): los pagos al locador posteriores al cobro consumen primero lo que tenía a favor antes y después su parte, y se informa el mínimo entre su parte y lo que tomaron. El 409 trae además, en cada fila, `balanceAfter` (el saldo con el que queda la cuenta corriente del locador en esa moneda) y `coverAccounts` (`currency`, `id`, `name`: la cuenta que pondrá lo que ya salió de la custodia). Con la confirmación, el locador queda debiendo ese importe (entra en su próximo estado de cuenta) y la parte de custodia ya entregada sale de la cuenta del cobro (`accountId`) si es de la inmobiliaria, aunque el cobro no le haya dejado movimientos; si no, de la cuenta de la inmobiliaria en la que entró o de su caja de esa moneda (nunca se crea una cuenta: sin ninguna, 409 `AGENCY_ACCOUNT_REQUIRED`). Un pago al locador cargado solo como movimiento de caja, sin asiento, no se ve como entregado; la cuenta corriente cierra igual con los contraasientos. Audita `payment.void` con el antes, el motivo, los ids de los movimientos y asientos originales y de sus contramovimientos y contraasientos, los punitorios revertidos y la deuda confirmada. Errores: 404 `PAYMENT_NOT_FOUND` (no es de esa liquidación), 409 `PAYMENT_ALREADY_VOIDED`, 409 `PAYMENT_FROM_DEPOSIT` (la aplicación del depósito no se anula), 409 `PAYMENT_HAS_INVOICE` (factura vigente: primero la nota de crédito), 409 `PAYMENT_INVOICE_IN_PROGRESS` (hay una emisión de comprobante en curso sobre el cobro, o un CAE autorizado que no se pudo guardar y todavía no existe el comprobante de esa emisión; ver `POST /payments/:id/invoicing-claims/release`), 409 `PAYMENT_NOT_LAST`, 409 `LESSOR_SHARE_ALREADY_DELIVERED`, 409 `AGENCY_ACCOUNT_REQUIRED`. Devuelve la liquidación (DEF-251, DEF-273 a DEF-276). | Admin, Gerente, Liquidaciones |
+| POST | `/liquidaciones/:id/payments/:paymentId/void` | Anula un cobro (`{ reason, acknowledgeLessorDebt? }`, el motivo es obligatorio). Nada se borra: en una transacción, con la liquidación, el cobro y las cuentas de caja bloqueados (las cuentas en orden de id, incluida la que cubriría lo entregado), el cobro queda con `voidedAt`, `voidedById` y `voidReason`; cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento (`sourceType` `PaymentVoid`, fecha de hoy, misma cuenta) y las compensaciones quedan con `voidedAt`; cada asiento de la cuenta corriente de los locadores recibe su contraasiento: en el mismo período si el asiento todavía no entró en un estado de cuenta emitido, y si no en el próximo; el renglón de punitorios que agregó un cobro con `settlePenalties` sale, esos punitorios vuelven a pendientes y el total se recalcula; el recibo queda anulado (`voidedAt`, el número no se reasigna, el PDF dice ANULADO y no se puede enviar); los trabajos de facturación por cuenta del locador sin emitir pasan a `Omitido`, y una liquidación Pagada vuelve a Enviada o a Vencida según su vencimiento. Solo se anula el último cobro vigente (el de creación más reciente y, a igualdad, el de id mayor; el reparto de cada cobro sale de lo cobrado antes): con otro, 409 `PAYMENT_NOT_LAST` con `mustVoidFirst` (y `fromDeposit: true` si el último es la aplicación del depósito, que no se anula: mientras exista, los cobros anteriores de esa liquidación tampoco). Si la parte del locador ya se le entregó, responde 409 `LESSOR_SHARE_ALREADY_DELIVERED` con `delivered` (`personId`, `name`, `currency`, `amount`, `via`, y `deleted` si el locador está eliminado: se nombra igual, marcado) salvo que venga `acknowledgeLessorDebt: true`. Lo entregado se mide sobre la parte de ESTE cobro: `via: custody` es lo que salió de la custodia: se reconstruye por orden de llegada qué parte de cada cobro sigue en ella (cada entrada es un lote; cada entrega o compensación desde la custodia consume los lotes vigentes del más viejo al más nuevo; al anular un cobro su lote deja de estar vigente, y lo que sus compensaciones habían sacado vuelve al lote del que salió si sigue vigente o, si ese lote ya se anuló, a la cuenta de la inmobiliaria que lo cubrió, no a la custodia); `via: payout` es lo que el locador ya cobró por otra vía (estado de cuenta pagado, transferencia, entrega o adelanto): los pagos al locador posteriores al cobro consumen primero lo que tenía a favor antes y después su parte, y se informa el mínimo entre su parte y lo que tomaron. El 409 trae además, en cada fila, `balanceAfter` (el saldo con el que queda la cuenta corriente del locador en esa moneda) y `coverAccounts` (`currency`, `id`, `name`: la cuenta que pondrá lo que ya salió de la custodia). Con la confirmación, el locador queda debiendo ese importe (entra en su próximo estado de cuenta) y la parte de custodia ya entregada sale de la cuenta del cobro (`accountId`) si es de la inmobiliaria, aunque el cobro no le haya dejado movimientos; si no, de la cuenta de la inmobiliaria en la que entró o de su caja de esa moneda (nunca se crea una cuenta: sin ninguna, 409 `AGENCY_ACCOUNT_REQUIRED`). Un pago al locador cargado solo como movimiento de caja, sin asiento, no se ve como entregado; la cuenta corriente cierra igual con los contraasientos. Audita `payment.void` con el antes, el motivo, los ids de los movimientos y asientos originales y de sus contramovimientos y contraasientos, los punitorios revertidos y la deuda confirmada. Errores: 404 `PAYMENT_NOT_FOUND` (no es de esa liquidación), 409 `PAYMENT_ALREADY_VOIDED`, 409 `PAYMENT_FROM_DEPOSIT` (la aplicación del depósito no se anula), 409 `PAYMENT_HAS_INVOICE` (factura vigente del ambiente actual: primero la nota de crédito; un comprobante de OTRO ambiente, por ejemplo un simulado en un servidor real, no cuenta como vigente), 409 `PAYMENT_INVOICE_IN_PROGRESS` (hay una emisión de comprobante en curso sobre el cobro, o un CAE autorizado que no se pudo guardar y todavía no existe el comprobante de esa emisión; ver `POST /invoices/emission-attempts/:id/release`), 409 `PAYMENT_NOT_LAST`, 409 `LESSOR_SHARE_ALREADY_DELIVERED`, 409 `AGENCY_ACCOUNT_REQUIRED`. Devuelve la liquidación (DEF-251, DEF-273 a DEF-276). | Admin, Gerente, Liquidaciones |
 | POST | `/liquidaciones/:id/close-without-payment` | «Cerrar sin cobro»: una liquidación enviada o vencida de total cero (el total nunca es negativo) pasa a Pagada sin pago ni recibo. Es la transición Enviada/Vencida → Pagada de la máquina de estados con su propio motivo y la única excepción a `LIQUIDACION_PAID_ONLY_BY_PAYMENTS`: queda con `closedWithoutPaymentAt` y `paidAt` vacío, no cuenta como pago puntual ni tardío en ninguna métrica, y se audita (`liquidacion.close-without-payment`). Una aprobada se envía primero. Si aun con total cero devenga algo para la inmobiliaria o los entes (gastos administrativos fijos, una comisión fija, renglones a su favor), responde 409 `CLOSE_WITHOUT_PAYMENT_HAS_CHARGES` con `charges` (`agency`, `ente`): nadie lo pagaría. Errores: 409 `LIQUIDACION_HAS_BALANCE` (tiene un total a cobrar), 409 `CANNOT_CLOSE_WITHOUT_PAYMENT` (otro estado), 409 `CLOSE_WITHOUT_PAYMENT_HAS_CHARGES` (DEF-278). | Admin, Gerente, Liquidaciones |
-| POST | `/payments/:id/invoicing-claims/release` | Libera la marca de una emisión de comprobante sobre el cobro que ARCA autorizó y no se pudo guardar (`{ reason }`, obligatorio), después de verificar en ARCA. En una transacción con el cobro bloqueado borra sus marcas y audita `payment.invoicing-claim.release` con el motivo, las marcas y el CAE, el tipo, el punto de venta y el número de cada emisión liberada; la anulación posterior del cobro deja constancia de esas liberaciones en su auditoría (`releasedInvoicingClaims`). Errores: 404 `PAYMENT_NOT_FOUND`, 404 `NO_INVOICING_CLAIM`, 409 `PAYMENT_INVOICE_IN_PROGRESS` (una emisión en curso) (R3). | Admin |
-| POST | `/payments/:id/invoicing-claims/recover` | Recupera el comprobante que ARCA autorizó y no se pudo guardar (`{ reason }`): toma lo registrado de esa emisión (mismo CAE y número que la marca) y lo guarda por el camino que revisa el cobro, con la fila del cobro bloqueada; si el cobro está anulado, queda «requiere nota de crédito». Audita `payment.invoicing-claim.recover`. Devuelve `{ comprobanteId, requiresCreditNote }`. Errores: 404 `NO_RECOVERABLE_EMISSION` (H1). | Admin |
+| POST | `/invoices/emission-attempts/:id/release` | Da por resuelto un intento de emisión sin resolver que ya no puede estar vivo (`{ reason }`, obligatorio), después de verificar en ARCA que el comprobante no existe o ya tiene su nota de crédito. Pasa el intento a `Liberado` (el número vuelve a estar disponible) y audita `emission-attempt-release` con el motivo, el CAE, el tipo, el punto de venta y el número; sobre un cobro la auditoría queda en el cobro y la anulación posterior la menciona (`releasedInvoicingClaims`). Errores: 404 `ATTEMPT_NOT_FOUND`, 409 `ATTEMPT_ALREADY_RESOLVED`, 409 `PAYMENT_INVOICE_IN_PROGRESS` (el intento todavía puede estar vivo), 409 `ATTEMPT_AUTHORIZED_NOT_SAVED` (autorizado por ARCA y sin guardar: no se libera, se reintenta o se guarda sin la referencia). Reemplaza a la liberación de marcas de emisión de cobros (R3). | Admin |
+| POST | `/invoices/emission-attempts/:id/retry` | Reintenta ahora la conciliación de un intento sin resolver (`{ reason? }`): si ARCA autorizó, guarda el comprobante por el camino que revisa el cobro (fila bloqueada; si el cobro está anulado, queda «requiere nota de crédito»); lo ya recuperado no se guarda dos veces. Devuelve `{ id, outcome }`; sobre un intento ya recuperado, 409 `ALREADY_RECOVERED`. Reemplaza a la recuperación de marcas de cobros (H1). | Admin |
 | DELETE | `/liquidaciones/:id` | Borra la liquidación en Borrador o En Revisión (libera sus orígenes); con pagos registrados o punitorios generados responde 409 `LIQUIDACION_HAS_PAYMENTS` o `LIQUIDACION_HAS_PENALTIES` y no borra nada. En los demás estados la anula, con el mismo control que la transición: con cobros vigentes, 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS`. | Admin, Gerente |
 
 ## Pagos
@@ -657,11 +657,120 @@ se generan, no cambian de estado, no se editan ni se envían. Se retiraron `POST
 
 ## Facturación electrónica
 
-Los roles de este módulo se resuelven con tres conjuntos: la emisión y la
-administración de emisores son de Admin, Gerente y Liquidaciones; la lectura
-alcanza a todos los roles salvo Marketing, es decir Admin, Gerente,
-Liquidaciones, Ventas, Soporte y Lectura; y el certificado es exclusivo de
-Admin. En la tabla, esos seis roles de lectura figuran como «Lectura».
+Los roles de este módulo se resuelven con tres conjuntos: la emisión, la
+administración de emisores y de puntos de venta y el Libro IVA son de Admin,
+Gerente y Liquidaciones; la lectura alcanza a todos los roles salvo Marketing,
+es decir Admin, Gerente, Liquidaciones, Ventas, Soporte y Lectura; y el
+certificado (verlo, subirlo, cambiarlo de ambiente) es exclusivo de Admin. En
+la tabla, esos seis roles de lectura figuran como «Lectura». La web muestra
+cada pantalla y cada pestaña solo a los roles que la API acepta
+(`apps/web/src/lib/permissions.ts`), y una prueba compara las dos listas.
+
+**Cuerpo de emisión.** `POST /invoices/preview`, `/emit` y `/emit-nc` reciben
+el mismo cuerpo, validado por `EmitInvoiceDtoSchema` y `EmitNotaCreditoDtoSchema`
+de `@realfy/shared` (el asistente de la web arma su cuerpo con el tipo de entrada
+de ese esquema): `issuerId`, `ptoVta` (el número del punto de venta),
+`cbteTipo` (1, 2, 3, 6, 7, 8, 11, 12, 13), `concepto` (1, 2 o 3), `cbteFch`
+(`AAAA-MM-DD`, a no más de 5 días de hoy con productos y 10 con servicios),
+`receptor` (`docTipo` 80, 86, 96 o 99; `docNro`; `businessName`;
+`fiscalCondition`; `condicionIVAReceptorId`: 1, 4, 5, 6, 7, 8, 9, 10, 13, 15 o
+16), los importes `impTotal`, `impNeto`, `impIVA`, `impTotConc`,
+`impOpEx` e `impTrib` como **texto decimal** con hasta dos decimales (nunca un
+número), `monId` (`PES` o `DOL`) con `monCotiz` como texto, `iva` (el desglose
+por alícuota, que suma `impNeto` e `impIVA`), `tributos`, `opcionales`,
+`renglones` (descripción, cantidad, precio unitario y alícuota de cada renglón,
+como texto), `cbtesAsoc` y, con servicios, `fchServDesde`, `fchServHasta` y
+`fchVtoPago`. El servidor no confía en lo que calculó el cliente: recalcula el
+importe de cada alícuota (base × tasa, con un centavo de tolerancia), exige que la
+suma de las partes dé `impTotal` exacta y que los `renglones`, si vienen, den
+los importes; una clase C no lleva no gravado ni exento; el CUIT del receptor
+lleva su dígito verificador; la condición frente al IVA coincide con su código;
+la clase A va a responsables inscriptos y monotributistas y la B al resto;
+`cbtesAsoc` y el período asociado son excluyentes; y los importes caben en la base
+(13 enteros). Todo camino que emite (el asistente, la cuenta del locador y la
+anulación) pasa por el mismo esquema dentro del servicio. Una nota de débito o de
+crédito lleva el comprobante al que corresponde en `cbtesAsoc` (misma letra); la
+de crédito va por `/emit-nc` y la factura y la nota de débito por `/emit`. El
+emisor solo emite los tipos de su condición (responsable inscripto: A y B; los
+demás: C). `clientRequestId` es la clave de idempotencia: un reintento con la misma
+clave devuelve el comprobante ya emitido (cabecera `X-Idempotent-Replay`) y no
+emite otro, también si los dos pedidos llegan a la vez; la misma clave para otro
+comprobante (otro emisor, serie o receptor) es un 409 `IDEMPOTENCY_KEY_REUSED`: se compara
+la huella del pedido ya validado, con las claves ordenadas y sin las fechas que cambian con
+el día; un intento ya autorizado devuelve su comprobante aunque el importe se haya recalculado. La respuesta de la vista previa es
+`{ nextNumero, payload, warnings }`.
+
+**Emisión con reserva y conciliación (ADR-0022).** Antes de llamar a ARCA se guarda un
+intento «en curso» (`EmissionAttempt`) con el número previsto, la clave, el cobro y la huella
+del pedido, y se validan en esa misma reserva el cobro, la liquidación y la cuota de honorarios
+(404 `PAYMENT_NOT_FOUND`, `STATEMENT_NOT_FOUND` o `FEE_INSTALLMENT_NOT_FOUND`). La llamada se hace
+sin transacción abierta y el CAE se guarda en el intento apenas ARCA contesta. Si se corta en
+el medio, el reintento con la misma clave guarda el comprobante desde el CAE ya conocido o, si
+no se llegó a saber, **consulta a ARCA (`FECompConsultar`) antes de emitir otra vez**: un
+número solo se libera tras dos respuestas «no existe» (602) separadas por 5 minutos; algo que no
+tiene la forma esperada es «resultado desconocido», nunca «no existe». Un proceso cada cinco
+minutos concilia los intentos sin resolver de todos los ambientes. La clave es por inmobiliaria
+y ambiente: un intento ya autorizado devuelve su comprobante **solo si la huella del pedido coincide**; la
+misma clave con cualquier otro contenido (importe, moneda, emisor, serie o receptor) es 409 `IDEMPOTENCY_KEY_REUSED`. Códigos:
+409 `EMISSION_IN_PROGRESS` (hay otro comprobante de la serie en curso: reintentar),
+504 `ARCA_OUTCOME_UNKNOWN` (ARCA no contestó: reintentar con la misma clave),
+409 `ARCA_NUMBER_TAKEN` (el número ya lo usó otro comprobante), 422 `ARCA_REJECTED`
+(rechazo definitivo, con `afipCode`), 500 `COMPROBANTE_PERSIST_FAILED` (ARCA autorizó y el
+guardado falló: el CAE queda en el intento, estado `SinGuardar`), 409 `ENVIRONMENT_CHANGED`,
+409 `ARCA_DESYNC` (la numeración de ARCA no coincide: ver la sincronización más abajo) y
+409 `UNRESOLVED_ATTEMPTS` (hay emisiones sin resolver en la serie, o al cambiar de ambiente o
+quitar el certificado).
+
+**Fecha y errores previos al envío.** Antes de reservar se valida que la fecha del comprobante no sea anterior a la del último
+comprobante de la serie y el ambiente (400 `CBTE_DATE_BEFORE_LAST`, con `lastDate`). Lo que falla antes de mandar el pedido a ARCA
+(ticket, cliente, emisor) libera el número: nada llegó al organismo. Con el candado de producción apagado
+(`ARCA_PRODUCTION_ENABLED` sin `1`), un certificado que figura en producción tampoco emite ni consulta (409
+`ARCA_PRODUCTION_DISABLED`).
+
+**Comprobantes externos.** Un comprobante con `origin: 'externo'` no se imprime (409 `EXTERNAL_VOUCHER_NOT_PRINTABLE`) ni admite nota de
+crédito o anulación (409 `EXTERNAL_VOUCHER_NOT_CREDITABLE`), no cuenta como emitido por la plataforma en el panel ni en los informes y
+lleva `receptorName` y `receptorFiscalCondition` nulos (ARCA no los devuelve). Un comprobante con `requiresCreditNote: true` se
+guardó con su cobro ya anulado y hay que emitir una nota de crédito.
+
+**Emisiones sin resolver y sincronización de la numeración (solo Admin).**
+`GET /invoices/emission-attempts` lista los intentos `EnCurso` y `SinGuardar` con su estado, número,
+CAE, importe y último error; `POST /invoices/emission-attempts/:id/retry` reintenta la conciliación
+ya, sin esperar el margen, y responde `{ id, outcome }` con `authorized`, `released`, `pending` o
+`failed`. `POST /invoices/numbering/sync` (`{ issuerId, ptoVta, cbteTipo, confirm: true }`; sin
+`confirm` es 400) recorre desde el último número local + 1 hasta el último de ARCA, con un tope de
+50 por llamada, y responde `{ recovered, external, remaining, arcaLast }`: lo que coincide con un
+intento propio se recupera y el resto se registra como comprobante `origin: 'externo'`, solo con
+lo que devuelve ARCA (sin receptor, sin cobros ni cuenta corriente). Queda auditado.
+
+**Ambiente y fecha.** Cada comprobante guarda su `environment` (`simulado`,
+`homologacion` o `produccion`), que forma parte de la numeración y que no cambia: lo
+emitido fuera de producción lleva para siempre la marca de prueba en el PDF y no
+entra al libro de producción. El listado, los informes, el tablero, la facturación por
+cuenta del locador y la «factura vigente de un cobro» cuentan solo el ambiente actual
+(`?environment=all` en el listado trae todos); en un servidor simulado (`ARCA_MOCK=1`) los
+simulados sí cuentan. También guarda `cbteFch` (la fecha informada a ARCA,
+día de Argentina; es la que usan el PDF, el QR y el Libro IVA), una copia del
+emisor (`issuerCuit`, `issuerName`, `issuerFiscalCondition`, `issuerAddress`) y los
+`items`. Con `ARCA_MOCK=1` ningún servicio real recibe nada, tampoco el padrón
+(`GET /invoices/padron/:cuit` devuelve datos de relleno con `simulated: true`).
+**Candado de producción:** sin `ARCA_PRODUCTION_ENABLED=1` en el servidor, subir o
+reemplazar un certificado de producción y pasar a producción responden 409
+`ARCA_PRODUCTION_DISABLED`; el cambio de ambiente también aplica los controles de CUIT de la
+subida y se rechaza con emisiones sin resolver.
+
+**Notas de crédito.** El comprobante original tiene que existir en el sistema, con
+el mismo emisor y ambiente (409 `ORIGINAL_NOT_FOUND`), y la nota va al mismo
+receptor (409 `CREDIT_NOTE_RECEPTOR_MISMATCH`) y con la misma letra. El tope se
+calcula con el original bloqueado (`FOR UPDATE`) sumando las notas emitidas y las
+que están en curso, en total y por alícuota: dos notas simultáneas desde puntos de
+venta distintos no pueden superarlo (409 `CREDIT_NOTE_EXCEEDS_ORIGINAL`).
+
+**XML de WSFEv1.** El detalle sale en el orden del WSDL
+(`https://wswhomo.afip.gov.ar/wsfev1/service.asmx?WSDL`, tipo `FEDetRequest`), con
+`CanMisMonExt` en moneda extranjera (en pesos no se informa) y el CUIT y la fecha
+del comprobante asociado; una prueba compara el orden contra la lista tomada del
+WSDL. Referencia: *Manual del desarrollador, WS de Factura Electrónica RG 4291,
+versión 4.0, revisión del 17/03/2025*.
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
@@ -670,20 +779,31 @@ Admin. En la tabla, esos seis roles de lectura figuran como «Lectura».
 | GET | `/invoices/:id/pdf` | Comprobante en PDF. | Lectura |
 | POST | `/invoices/preview` | Simula la emisión sin enviarla al organismo. | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/emit` | Emite una factura A, B o C. `paymentId` y `feeInstallmentId` (cuota de honorario que factura) son opcionales; la moneda sale de `monId` (`PES` o `DOL`). | Admin, Gerente, Liquidaciones |
-| POST | `/invoices/emit-nc` | Emite una nota de crédito. | Admin, Gerente, Liquidaciones |
-| POST | `/invoices/:id/void` | Anula un comprobante por nota de crédito. | Admin, Gerente, Liquidaciones |
-| GET | `/invoices/healthcheck` | Estado de la conexión con los servicios del organismo. | Lectura |
+| POST | `/invoices/emit-nc` | Emite una nota de crédito sobre un comprobante emitido por la plataforma (409 `ORIGINAL_NOT_FOUND` si no existe): queda vinculada a él, va al mismo receptor y letra y no puede superar lo que le queda por acreditar, en total y por alícuota (409 `CREDIT_NOTE_EXCEEDS_ORIGINAL`, con `remaining`). | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/emission-attempts` | Emisiones sin resolver (`EnCurso`, `SinGuardar`) con su estado y último error. | Admin |
+| POST | `/invoices/emission-attempts/:id/retry` | Reintenta ya la conciliación de un intento (404 `ATTEMPT_NOT_FOUND`). Auditado. | Admin |
+| POST | `/invoices/emission-attempts/:id/close` | Cierra un intento **simulado** sin resolver (`{ reason }` de 5 a 300 caracteres; 409 `ATTEMPT_NOT_SIMULATED` si no lo es). Auditado. Un intento simulado nunca traba el paso a homologación o producción. | Admin |
+| POST | `/invoices/emission-attempts/:id/save-without-reference` | Guarda un comprobante autorizado por ARCA y no guardado sin la referencia perdida (cobro, liquidación o cuota borrados): `{ reason }`; responde `{ comprobanteId, lostReferences }`. 409 `ATTEMPT_NOT_UNSAVED` si el intento no está sin guardar. Auditado. | Admin |
+| POST | `/invoices/numbering/sync` | Sincroniza la numeración de una serie con ARCA (`confirm: true` obligatorio): recupera lo propio y registra el resto como comprobante externo. Auditado. | Admin |
+| POST | `/invoices/:id/void` | Anula un comprobante con una nota de crédito por lo que todavía no se acreditó (total y por alícuota: si ya hay notas parciales, lleva el saldo). 409 `ALREADY_FULLY_CREDITED` si no queda nada y `CANNOT_VOID_CREDIT_NOTE` si es una nota de crédito. | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/healthcheck` | Estado de la conexión con los servicios del organismo; incluye `simulated` y el ambiente del certificado. | Lectura |
+| GET | `/invoices/environment` | `{ simulated, hasCertificate, isProduction }`: si la facturación es simulada (`ARCA_MOCK=1`, nada llega a ARCA) y el ambiente del certificado, sin ningún dato de él. | Lectura |
 | GET | `/invoices/padron/:cuit` | Consulta de padrón por CUIT. | Lectura |
 | GET | `/invoices/param-cache/:type` | Tablas de parámetros en caché. | Lectura |
 | GET | `/invoices/certificate` | Metadatos del certificado cargado. | Admin |
-| POST | `/invoices/certificate` | Carga el certificado. La clave privada se guarda cifrada. | Admin |
+| POST | `/invoices/certificate` | Carga o reemplaza el certificado (`certPem`, `keyPem`; `isProduction` solo para elegir el ambiente: sin él, reemplazar conserva el del certificado anterior y la primera subida es homologación). Valida que sea un X.509 PEM, que la clave corresponda al certificado (400 `KEY_CERTIFICATE_MISMATCH`), que esté vigente (`CERTIFICATE_EXPIRED`, `CERTIFICATE_NOT_YET_VALID`) y que su CUIT sea el del emisor propio (`CERTIFICATE_CUIT_MISMATCH`); un certificado de producción tiene que llevar el CUIT de su titular (`CERTIFICATE_CUIT_REQUIRED`) y ser el de un emisor activo. Reemplaza la fila existente, descarta el cliente y el ticket de acceso anteriores, y deja el registro de accesos (`certificate:uploaded` o `certificate:replaced`) y la auditoría, sin la clave. `isProduction: true` exige `confirmProduction: true` (400 `PRODUCTION_CONFIRMATION_REQUIRED`). La clave privada se guarda cifrada con su propia clave de datos (`keyDekWrapped`); un certificado guardado antes de eso informa `keyReadable: false`, no se puede usar (422 `CERT_KEY_UNREADABLE`) y hay que volver a subirlo. | Admin |
+| PATCH | `/invoices/certificate/environment` | Pasa el certificado de homologación a producción o al revés (`isProduction`; producción exige `confirmProduction: true`). Registra quién lo cambió. Con `ARCA_MOCK=1` queda guardado pero no tiene efecto (`simulated: true` en la respuesta). | Admin |
 | DELETE | `/invoices/certificate` | Borra el certificado. Responde 204. | Admin |
 | GET | `/invoices/issuers` | Emisores dados de alta. | Lectura |
 | POST | `/invoices/issuers` | Da de alta un emisor propio o delegado. | Admin, Gerente, Liquidaciones |
-| PATCH | `/invoices/issuers/:id` | Edita un emisor. | Admin, Gerente, Liquidaciones |
-| DELETE | `/invoices/issuers/:id` | Baja de un emisor. | Admin, Gerente, Liquidaciones |
+| PATCH | `/invoices/issuers/:id` | Edita un emisor. El CUIT de un emisor con comprobantes no se cambia (409 `ISSUER_CUIT_LOCKED`). | Admin, Gerente, Liquidaciones |
+| DELETE | `/invoices/issuers/:id` | Baja lógica del emisor (deja de aparecer y de ofrecerse para emitir). 400 `ISSUER_HAS_COMPROBANTES` si ya emitió comprobantes. Dar de alta otra vez el mismo CUIT con `POST /invoices/issuers` lo reactiva sobre la misma fila (la delegación vuelve a `Pending`). | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/issuers/:id/verify-delegation` | Verifica la delegación del emisor. | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/issuers/:id/sync-pdv` | Sincroniza los puntos de venta con el organismo. | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/libro-iva` | Libros IVA Ventas generados, uno por emisor, período y ambiente, con todas sus versiones: `{ id, period, issuerId, issuerName, issuerCuit, environment, version, rowCount, generatedAt, presentedAt, fileName }`. No trae el enlace ni la clave del almacenamiento. | Admin, Gerente, Liquidaciones |
+| POST | `/invoices/libro-iva/generate` | Cuerpo `{ period, issuerId?, environment?, confirmPresented? }`. Genera el libro del mes (`AAAA-MM`, no futuro) de cada emisor con comprobantes, como una **versión nueva** (la anterior se conserva). Por defecto es el de producción; en un servidor simulado, el simulado, con la leyenda de prueba en la hoja. Lista al receptor, convierte a pesos con la cotización de cada comprobante (con columnas de moneda y cotización) y las notas de crédito restan. 422 `LIBRO_IVA_EMPTY` si no hay comprobantes; 409 `LIBRO_IVA_PRESENTED` si la última versión está presentada y no se manda `confirmPresented: true`. Queda auditado. | Admin, Gerente, Liquidaciones |
+| POST | `/invoices/libro-iva/:id/present` | Marca el libro como presentado (quién y cuándo): el proceso automático ya no lo regenera. Queda auditado. | Admin |
+| GET | `/invoices/libro-iva/:id/download` | Entrega el archivo `.xlsx` de esa versión por la API (autenticado), con `Content-Disposition: attachment; filename="libro-iva-ventas-AAAA-MM-<CUIT>-v<n>.xlsx"` (`-prueba` si no es de producción) y `Cache-Control: no-store`. Deja en la auditoría quién lo bajó. 404 `LIBRO_IVA_NOT_FOUND`. El enlace directo al almacenamiento no se entrega. | Admin, Gerente, Liquidaciones |
 
 ### Facturación por cuenta del locador (ADR-0017)
 
@@ -1123,53 +1243,38 @@ Reglas desde DEF-435 a DEF-439:
 
 - **Guardado protegido.** El comprobante de un cobro se guarda en una transacción que bloquea la
   fila del cobro y relee `voidedAt`. Si el cobro se anuló mientras se emitía, se guarda igual (el
-  CAE existe en ARCA) con `requiresCreditNote: true` y `requiresCreditNoteReason`, la marca queda
-  `CobroAnulado`, se audita `comprobante.requires-credit-note`, se avisa a Admin y Gerente y la
+  CAE existe en ARCA) con `requiresCreditNote: true` y `requiresCreditNoteReason`, se audita `comprobante.requires-credit-note`, se avisa a Admin y Gerente y la
   emisión responde 409 `PAYMENT_VOIDED_DURING_INVOICING` con `comprobanteId`.
-- **Plazo total.** La llamada completa a ARCA tiene un plazo total de 3 minutos (la marca vale 15)
-  y solo empieza dentro del minuto siguiente a la marca (si no, 422 `INVOICING_CLAIM_EXPIRING`); el
-  CAE se pide solo si el plazo no venció. Al vencer, la emisión responde 422 con «resultado
-  desconocido, el sistema lo resuelve solo» y la llamada NO se abandona: si después llega el CAE,
-  el comprobante se guarda con el guardado protegido y se avisa a la gerencia; si termina en
-  rechazo, la marca se cierra como `Rechazado`. Mientras tanto la marca queda `Desconocido` sin fin
-  registrado: la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` (con `stuck`) y no se
-  libera a mano. Si ya no puede resolverse sola (la llamada no puede seguir viva: inicio, plazo y
-  una respuesta tardía), la anulación lo dice con `stuck: true` y se avisa a la gerencia una vez. El
-  trabajo por cuenta del locador renueva su «en curso» antes de cada emisión.
-- **El proceso que muere (DEF-460).** Antes de pedir el CAE, la marca registra que se pide
-  (`caeRequestedAt`) con el emisor, la serie, el número previsto y los datos del comprobante; si
-  no se puede escribir, el CAE no se pide. Una marca con el CAE pedido y sin fin nunca se da por
-  abandonada: mientras la emisión puede seguir viva está en curso (`PAYMENT_INVOICE_IN_PROGRESS`)
-  y, después de su vida máxima, cuenta como resultado desconocido, trabada. Al arrancar la API y cada 30 minutos, las que ya
-  no pueden estar vivas se consultan en ARCA por serie y número (en modo simulado, contra el
-  registro de los pedidos): si el comprobante existe se guarda con el guardado protegido; si ARCA
-  confirma que no existe se cierran como `NoEmitido`; si no, siguen trabadas.
-- **Recuperar dos veces.** `POST /payments/:id/invoicing-claims/recover` sobre lo ya recuperado
-  responde 409 `ALREADY_RECOVERED`; la auditoría va dentro del guardado.
+- **Una sola fuente de verdad.** Desde la integración con las liquidaciones y cobros, el intento de emisión
+  (`emission_attempts`, con su `paymentId`) es la única marca de una emisión; la tabla `payment_invoicing_claims`
+  se retiró (ADR 0022). Un intento sobre un cobro está en curso (reservado o con el CAE pedido), autorizado sin guardar,
+  autorizado o liberado.
+- **Plazos, un solo juego.** La llamada completa a ARCA tiene un plazo total de 150 s y solo empieza dentro de los 60 s
+  siguientes a la reserva (si no, 422 `INVOICING_CLAIM_EXPIRING` y el intento se libera); un intento que no pidió el CAE
+  deja de frenar a los 15 minutos. Justo antes de pedir el CAE el intento registra que se pide (`sentAt`): si no se puede
+  escribir, el CAE no se pide (422 `CAE_REQUEST_NOT_RECORDED`); con el plazo vencido tampoco (`ARCA_DEADLINE_PASSED`).
+  Al vencer, la emisión responde 422 `ARCA_RESULT_PENDING` («resultado desconocido, el sistema lo resuelve solo») y la
+  llamada NO se abandona: si después llega el CAE, el comprobante se guarda con el guardado protegido y se avisa a la
+  gerencia; si ARCA rechaza, el intento se libera. Mientras tanto la anulación del cobro responde 409
+  `PAYMENT_INVOICE_RESULT_UNKNOWN` (con `claimId`, el id del intento, y `stuck`) y no se libera a mano.
+- **El proceso que muere.** Un intento con el CAE pedido y sin resolver nunca se da por abandonado: mientras la emisión puede
+  seguir viva está en curso (`PAYMENT_INVOICE_IN_PROGRESS`) y, después de su vida máxima, cuenta como resultado desconocido,
+  trabado (`stuck: true`, con un aviso a la gerencia una vez). Al arrancar la API y cada 5 minutos, los que ya no pueden
+  estar vivos se consultan en ARCA por serie y número (en modo simulado, contra la base): si el comprobante existe se guarda;
+  si ARCA confirma dos veces que no existe, el intento se libera; si no, sigue sin resolver.
+- **Recuperar dos veces.** Reintentar un intento ya recuperado no guarda un segundo comprobante.
 - **Requiere nota de crédito.** La nota de crédito que anula por completo un comprobante marcado
   «requiere nota de crédito» (`POST /invoices/:id/void`), o las notas que suman su total, apagan la marca, con auditoría
-  (`comprobante.credit-note-issued`). La auditoría de la marca lleva el usuario que disparó la
-  emisión.
-- **Una emisión por cobro.** Con otra marca vigente para el cobro, otra emisión responde 409
-  `PAYMENT_INVOICE_IN_PROGRESS`. Una `clientRequestId` ya usada con otro cobro responde 409
-  `IDEMPOTENCY_KEY_REUSED`.
-- **Resolver la marca.** Una marca autorizada se resuelve solo con el comprobante de ese cobro que
-  coincida en CAE, tipo, punto de venta y número.
-- **Liberarla.** La liberación manual responde 409 mientras la emisión pueda seguir viva (sin fin
-  registrado y con menos antigüedad que el plazo total).
+  (`comprobante.credit-note-issued`). La auditoría de la marca lleva el usuario que disparó la emisión.
+- **Una emisión por cobro.** Con otro intento vivo sobre el cobro, otra emisión responde 409
+  `PAYMENT_INVOICE_IN_PROGRESS` (se comprueba antes de entrar a la cola de la serie y otra vez con el cobro bloqueado). Una
+  `clientRequestId` ya usada con otro pedido responde 409 `IDEMPOTENCY_KEY_REUSED`.
+- **Liberarlo.** La liberación manual responde 409 mientras la emisión pueda seguir viva.
 
-
-`POST /invoices/emit` con `paymentId` (y la facturación por cuenta del locador, que pasa por el
-mismo camino) bloquea el cobro, lo relee y rechaza uno anulado (409 `PAYMENT_VOIDED`). Antes de
-pedir el CAE deja una marca de emisión en curso, una por emisión (dos emisiones a la vez no se
-pisan), y la quita al terminar, bien o mal, con la fila del cobro bloqueada. La anulación toma
-esa misma fila y, ya con ella, mira primero las marcas y después los comprobantes del cobro: una
-emisión que termina mientras tanto ya dejó su comprobante guardado antes de quitar la marca. Mientras la marca exista, la anulación del cobro
-responde 409 `PAYMENT_INVOICE_IN_PROGRESS`. Una marca abandonada (el proceso se cayó) deja de
-bloquear a los 15 minutos; una emisión real tarda a lo sumo unos 150 s (ticket de WSAA, último
-número y CAE, sin reintentos). Si ARCA autorizó, la marca pasa a autorizada, con el CAE, el tipo, el punto de venta y el número,
-antes de guardar el comprobante: si guardarlo falla, sigue bloqueando la anulación sin vencer (hay
-un CAE real que nadie registró) hasta que exista, sobre ese mismo cobro, el comprobante de ESA emisión (el mismo CAE, o el mismo
-tipo, punto de venta y número; otro comprobante del cobro, o uno de otro cobro con el mismo CAE,
-no alcanza) o un Admin la libere (`POST /payments/:id/invoicing-claims/release`,
-ver el manual de operación). Un error al escribir o quitar la marca se registra como error.
+`POST /invoices/emit` con `paymentId` (y la facturación por cuenta del locador, que pasa por el mismo camino) valida el
+cobro, lo bloquea (`FOR UPDATE`) y lo relee al reservar y otra vez al guardar el comprobante, y rechaza uno anulado
+(409 `PAYMENT_VOIDED`). La anulación toma esa misma fila y, ya con ella, mira primero los intentos sin resolver y después
+los comprobantes del cobro. Mientras haya un intento en curso o autorizado sin guardar, la anulación del cobro responde 409
+`PAYMENT_INVOICE_IN_PROGRESS`: un CAE real que nadie registró sigue bloqueándola sin vencer hasta que el comprobante se
+guarde (reintentar el intento) o un Admin lo libere (`POST /invoices/emission-attempts/:id/release`, ver el manual de
+operación).

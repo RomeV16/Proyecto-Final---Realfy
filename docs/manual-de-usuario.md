@@ -1359,32 +1359,116 @@ Admin y Gerente; uno ya cobrado en una liquidación no se puede condonar.
 ### Emitir un comprobante
 
 Antes del primer comprobante hay que dejar la facturación configurada en
-`/configuracion/fiscal` (Admin y Gerente; el certificado lo carga solo el Admin):
-se carga el certificado de ARCA, se
-dan de alta los emisores, propios o delegados, y se sincronizan sus puntos de
-venta.
+`/configuracion/fiscal` (Admin, Gerente y Liquidaciones; cada rol ve solo las
+pestañas que puede usar):
 
-**Facturación** (`/invoices`) lista los comprobantes emitidos en una tabla:
-comprobante (tipo y número), emisión, receptor con su CUIT, CAE con su vencimiento,
-importe y estado en ARCA, con el total de la página al pie y un filtro por tipo.
-Cuando se opera contra el ambiente de prueba de ARCA, un aviso de *Homologación* lo
-indica arriba. *Pendientes por cuenta del locador* abre los cobros que todavía no
-tienen su factura.
+- **Certificado** (solo Admin). Se sube el certificado de ARCA y su clave en PEM, y
+  ahí mismo se elige el ambiente: *Homologación* (pruebas, sin validez fiscal) o
+  *Producción* (los comprobantes son reales y fiscalmente válidos). El sistema
+  comprueba que la clave corresponda al certificado, que esté vigente y que su CUIT
+  sea el del emisor propio, y muestra el vencimiento. Para cambiar de ambiente
+  después, *Pasar a producción* (o *Volver a homologación*) pide una confirmación que
+  explica la consecuencia y queda registrado quién lo hizo. *Reemplazar certificado*
+  abre el formulario para subir el nuevo (por ejemplo, antes de que venza): conserva
+  el ambiente que ya tenía (no lo vuelve a preguntar) y el anterior deja de usarse. Un
+  certificado para producción tiene que llevar el CUIT de su titular y ser el de un
+  emisor activo. Si la pantalla avisa que *no se puede leer la clave privada
+  guardada* (certificados cargados antes de esta mejora), hay que volver a subir el
+  certificado y su clave: mientras tanto no se puede facturar. Si el servidor está en modo simulado, la pantalla lo avisa:
+  el cambio de ambiente queda guardado pero no tiene efecto hasta que se desactive.
+- **Emisores.** Se dan de alta, propios o delegados, y se verifica su delegación. *Dar
+  de baja* pide confirmación; un emisor que ya emitió comprobantes no se puede dar
+  de baja, y uno dado de baja se vuelve a dar de alta cargando el mismo CUIT.
+- **Puntos de venta.** Se sincronizan desde ARCA, se agregan a mano o se dan de baja.
+  Cada acción muestra su error si falla.
+- **Libro IVA.** Lista los libros IVA Ventas: uno por emisor y por mes (lo que se facturó
+  por cuenta de un locador va a su libro y no al de la inmobiliaria), generado solo el
+  primer día del mes siguiente. *Generar libro* arma el de un mes y cada generación
+  guarda una **versión nueva** (la anterior se conserva); *Descargar* baja el archivo
+  de Excel de esa versión. El libro lista a quién se le vendió, convierte los importes
+  a pesos con la cotización de cada comprobante y las notas de crédito restan. Un libro
+  de pruebas (simulado u homologación) lo dice en la lista y en la hoja, y los libros
+  generados antes del cambio de emisores y ambientes figuran *Anterior al cambio* y no se
+  presentan. Los comprobantes externos aparecen con "(externo)" en la razón social. El Admin puede
+  *Marcar presentado* un libro: desde entonces el proceso automático no lo regenera y
+  generar otro a mano pide una confirmación aparte, que queda registrada. El aviso
+  mensual que llega a Admin y Gerente lleva a esta pantalla.
 
-Con la configuración lista, *Nueva factura* abre el
-asistente (`/invoices/new`), que va por pasos: emisor, receptor, ítems y opciones
-avanzadas. Antes de confirmar se puede pedir una vista previa. El sistema emite
-facturas A, B y C, y devuelve el CAE con su vencimiento; hasta que ARCA lo
-asigna, el comprobante figura con el CAE pendiente. El PDF se descarga desde el
+**Facturación** (`/invoices`; la ven Admin, Gerente, Liquidaciones, Ventas, Soporte
+y Lectura; Marketing no la tiene en el menú) lista los comprobantes emitidos en una
+tabla: comprobante (tipo y número), emisión, receptor con su CUIT, CAE con su
+vencimiento, importe y estado en ARCA, con el total de la página al pie y un filtro
+por tipo. Un aviso arriba indica si se opera contra *Homologación* o en *modo
+simulado*. *Pendientes por cuenta del locador* abre los cobros que todavía no tienen
+su factura.
+
+Con la configuración lista, *Nueva factura* abre el asistente (`/invoices/new`),
+que va por cuatro pasos:
+
+1. **Emisor.** El emisor, su punto de venta (los bloqueados no se ofrecen), el tipo de
+   comprobante (factura, nota de débito o de crédito, de la letra que le corresponde
+   al emisor: A y B si es responsable inscripto, C si es monotributista o exento), el
+   concepto y la fecha. ARCA acepta fechas a no más de 5 días de hoy con productos y
+   10 con servicios.
+2. **Receptor.** Tipo y número de documento (el CUIT se puede consultar en el padrón
+   de ARCA y trae la razón social, el domicilio y la condición), razón social y
+   condición frente al IVA. Una factura A pide CUIT y un receptor responsable
+   inscripto o monotributista.
+3. **Ítems.** Descripción, cantidad, precio neto y alícuota de cada renglón; el
+   sistema calcula neto, IVA y total en pesos y centavos exactos. *No gravado* y
+   *Exento* van a sus propios importes, y una factura C no discrimina IVA. La moneda
+   puede ser pesos o dólares (con la cotización).
+4. **Avanzado.** Fechas del servicio y vencimiento de pago, período asociado,
+   tributos y datos opcionales de ARCA. Una nota de débito o de crédito pide acá el
+   comprobante al que corresponde (tipo, punto de venta y número).
+
+*Previsualizar* muestra el número que va a asignar ARCA y el total; *Emitir* devuelve
+el CAE con su vencimiento. El botón se bloquea mientras emite y un reintento con la
+misma operación no emite otro comprobante: si la respuesta se perdió, el sistema
+devuelve el que ya se emitió. Si ARCA no contesta (*ARCA no contestó, no se sabe si autorizó*), volvé a tocar *Emitir*:
+antes de emitir de nuevo, el sistema consulta a ARCA si ya había autorizado ese número y, si es
+así, lo guarda; un número solo se da por libre después de dos consultas sin resultado separadas
+por unos minutos. Esto evita duplicar comprobantes, pero no garantiza que todo se resuelva solo:
+si el comprobante queda *autorizado por ARCA, sin guardar* o *en curso* por un rato largo,
+aparece en *Configuración fiscal > Emisiones sin resolver* (solo Admin), con su motivo y el botón
+*Reintentar la conciliación*; si la causa es un dato (por ejemplo un cobro que ya no existe),
+hay que corregirlo o registrar el comprobante a mano, porque ARCA ya lo autorizó. Una emisión **autorizada sin guardar** no frena la serie: la numeración respeta su número y se
+puede seguir emitiendo; si no se puede guardar porque falta algo a lo que apuntaba (un cobro, una
+liquidación o una cuota de honorarios borrados), el Admin usa *Guardar sin la referencia*, con un motivo
+que queda registrado junto con lo que se perdió. El aviso a los administradores sale una vez por emisión
+y, como mucho, un resumen por día. Una emisión **simulada** sin resolver nunca traba nada: el Admin puede
+cerrarla con *Cerrar (simulado)* y un motivo. Mientras haya emisiones sin resolver del ambiente que se
+abandona no se puede cambiar el ambiente ni quitar el certificado.
+Si aparece *la numeración de ARCA no coincide con la del sistema*, el punto de venta se usó por
+fuera: un Admin entra a *Configuración fiscal > Emisiones sin resolver > Sincronizar la
+numeración con ARCA*, elige el emisor, el punto de venta y el tipo y confirma. El sistema
+recupera lo que coincide con una emisión propia y registra el resto como comprobantes
+**externos**: solo con los datos que devuelve ARCA (el receptor figura *Sin dato*), sin cobros
+ni cuenta corriente, marcados *Externo* en el listado y en el Libro IVA. Un externo no se imprime,
+no admite nota de crédito ni anulación desde el sistema y no cuenta como facturación emitida por la
+plataforma en el panel ni en los informes. Si el cobro de una factura se anuló mientras ARCA la
+autorizaba, la factura se guarda marcada *Requiere nota de crédito*. La fecha de un comprobante no
+puede ser anterior a la del último de su serie. Cada pasada recorre
+hasta 50 números; si quedan más, se repite. La emisión real (producción) solo está habilitada
+cuando el servidor lo permite, después de verificar la facturación en homologación; antes,
+pasar un certificado a producción responde que todavía no está habilitada.
+Cada comprobante guarda a qué ambiente pertenece (simulado, homologación o producción) y
+los datos del emisor tal como estaban al emitirlo: el PDF no cambia si después se edita
+el emisor, y lo emitido en pruebas lleva siempre la marca de prueba. El CUIT de un emisor
+con comprobantes no se cambia: se da de alta otro emisor. El PDF se descarga desde el
 listado o desde el detalle.
 
 La anulación se hace por nota de crédito, no borrando el comprobante: desde el
-detalle de un comprobante, `/invoices/[id]/nc` abre el formulario de la nota de
-crédito contra el original. Emitir y anular son operaciones de Admin, Gerente y
-Liquidaciones; el resto de los roles tiene lectura.
-
-La consulta de padrón por CUIT está disponible dentro del asistente y sirve para
-verificar la condición fiscal del receptor antes de emitir.
+detalle de un comprobante, *Emitir nota de crédito* (`/invoices/[id]/nc`) abre el
+formulario contra el original, con el importe que todavía se puede acreditar (el total
+menos las notas de crédito anteriores); un comprobante ya acreditado por completo no
+ofrece otra nota. La nota tiene que ser sobre un comprobante emitido por el sistema (con el mismo
+emisor y ambiente), va al mismo receptor y con la misma letra, y no puede superar lo que
+queda por acreditar ni en total ni en cada alícuota, aunque se emitan dos a la vez desde
+puntos de venta distintos. *Anular* acredita lo que todavía no se acreditó: si ya hay
+notas parciales, la nota de la anulación lleva el saldo. Emitir y anular son operaciones de Admin, Gerente y Liquidaciones;
+el resto de los roles tiene lectura. Quien no tiene permiso para una pantalla ve un
+aviso y no la pantalla rota.
 
 ### Cuenta corriente del locador
 

@@ -14,6 +14,9 @@ const REDACTED_FIELDS = new Set([
   'currentPassword',
   'newPassword',
   'secret',
+  // Certificado de ARCA: la clave privada nunca queda en la bitácora.
+  'keyPem',
+  'certPem',
 ]);
 
 /** Tapa los campos sensibles, también dentro de objetos y listas anidadas. */

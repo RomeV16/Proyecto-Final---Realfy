@@ -4,6 +4,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { EmitNotaCreditoDtoSchema } from '@realfy/shared';
 import { renderEs } from '../../index-data/test-utils';
+import { ApiRequestError } from '@/lib/api-client';
 
 const { apiClient, push } = vi.hoisted(() => ({ apiClient: vi.fn(), push: vi.fn() }));
 
@@ -30,9 +31,9 @@ const ORIGINAL = {
   impTotal: '634047.39',
   impNeto: '634047.39',
   impIva: '0',
-  receptorName: 'Diego Sosa',
+  receptorName: 'Cliente de Prueba',
   receptorFiscalCondition: 'ConsumidorFinal',
-  docNro: '23319273964',
+  docNro: '30000000015',
   docTipo: 80,
   condicionIVAReceptorId: 5,
   emittedAt: '2026-10-29T12:00:00.000Z',
@@ -45,7 +46,10 @@ function mockApi(
 ) {
   apiClient.mockImplementation((path: string) => {
     if (path === '/invoices/f-1') return Promise.resolve(original);
-    if (path === '/invoices/certificate') return Promise.resolve(certificate);
+    if (path === '/invoices/environment') {
+      const cert = certificate as { isProduction?: boolean } | null;
+      return Promise.resolve({ simulated: false, hasCertificate: cert !== null, isProduction: cert ? (cert.isProduction ?? false) : null });
+    }
     if (path === '/invoices/emit-nc') return emit();
     return Promise.reject(new Error(`unexpected ${path}`));
   });
@@ -62,10 +66,10 @@ describe('NcInvoiceForm', () => {
   it('muestra el comprobante que se acredita y propone el total', async () => {
     mockApi(undefined, { isProduction: false });
     const { container } = renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
-    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue(634047.39);
-    const text = (container.textContent ?? '').replaceAll(' ', ' ');
+    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047.39');
+    const text = (container.textContent ?? '').replaceAll('\u00A0', ' ');
     expect(text).toContain('Factura C 0001-00000002');
-    expect(text).toContain('Diego Sosa · 23-31927396-4');
+    expect(text).toContain('Cliente de Prueba · 30-00000001-5');
     expect(text).toContain('Hasta $ 634.047,39');
     expect(await screen.findByRole('note')).toHaveTextContent(/Homologación/);
     expect(screen.getByRole('button', { name: 'Emitir nota de crédito' })).toBeDisabled();
@@ -114,7 +118,7 @@ describe('NcInvoiceForm', () => {
     mockApi(undefined, null, { ...ORIGINAL, creditNotes });
     const { container } = renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
     const amount = await screen.findByLabelText(/Importe a acreditar/);
-    expect(amount).toHaveValue(500000);
+    expect(amount).toHaveValue('500000.00');
     const text = (container.textContent ?? '').replaceAll('\u00a0', ' ');
     expect(text).toContain('Hasta $ 500.000,00');
     expect(text).toContain('Ya tiene notas de crédito por $ 134.047,39.');
@@ -162,9 +166,42 @@ describe('NcInvoiceForm', () => {
   });
 
   it('si el comprobante no existe lo dice y ofrece volver', async () => {
-    apiClient.mockRejectedValue(new Error('404'));
+    apiClient.mockRejectedValue(new ApiRequestError(404, 'COMPROBANTE_NOT_FOUND', 'x'));
     renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
     expect(await screen.findByRole('heading', { level: 2 })).toHaveTextContent('No encontramos ese comprobante');
     expect(screen.getByRole('link', { name: 'Volver a facturación' })).toHaveAttribute('href', '/es/invoices');
+  });
+
+  it('CP-1939: un fallo del servidor al leer el comprobante no se muestra como "no existe": avisa y deja reintentar', async () => {
+    let attempt = 0;
+    apiClient.mockImplementation((path: string) => {
+      if (path === '/invoices/f-1') {
+        attempt += 1;
+        return attempt === 1 ? Promise.reject(new ApiRequestError(500, 'INTERNAL_ERROR', 'caído')) : Promise.resolve(ORIGINAL);
+      }
+      return Promise.resolve({ simulated: false, hasCertificate: false, isProduction: null });
+    });
+    renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/No encontramos/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByLabelText(/Importe a acreditar/)).toHaveValue('634047.39');
+  });
+
+  it('CP-1916: un doble clic emite una sola nota y el reintento tras un error usa la misma clave', async () => {
+    let attempt = 0;
+    let release: (value: unknown) => void = () => {};
+    mockApi(() => {
+      attempt += 1;
+      return attempt === 1 ? new Promise((resolve) => (release = resolve)) : Promise.resolve({ id: 'nc-9' });
+    });
+    renderEs(<NcInvoiceForm originalInvoiceId="f-1" />);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText(/Motivo/), 'Anulación');
+    await user.dblClick(screen.getByRole('button', { name: 'Emitir nota de crédito' }));
+    expect(emitCalls()).toHaveLength(1);
+    release({ id: 'nc-9' });
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/es/invoices/nc-9'));
+    expect(emitCalls()).toHaveLength(1);
   });
 });

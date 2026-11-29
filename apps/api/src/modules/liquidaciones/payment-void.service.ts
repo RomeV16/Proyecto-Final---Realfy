@@ -1,3 +1,4 @@
+import { environmentFilter } from '../invoices/arca/arca-environment';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -103,6 +104,11 @@ export class PaymentVoidService {
     const userId = this.tenantContext.getUserId() ?? null;
     const { ownerAccounts } = await this.operationalDefaults.get(tenantId);
 
+    // Solo cuentan los comprobantes del ambiente actual: un comprobante simulado no bloquea la anulación en un servidor real
+    // (no se le puede emitir su nota de crédito desde ahí), ni uno de homologación en producción. Se resuelve ANTES de abrir la
+    // transacción: con el cliente global adentro tomaría otra conexión del pool mientras esta mantiene filas bloqueadas.
+    const environment = await environmentFilter(this.prisma, tenantId);
+
     const summary = await this.prisma.client.$transaction(async (tx: Db) => {
       await this.liquidaciones.lockLiquidacion(tx, tenantId, liquidacionId);
       const lockedPayment: { id: string }[] = await tx.$queryRaw(
@@ -130,7 +136,7 @@ export class PaymentVoidService {
       // emisión que terminó entre la lectura del cobro y la de las marcas ya dejó su comprobante
       // guardado antes de quitar la marca, así que esta lectura lo ve (CP-1885).
       const comprobantes = await tx.comprobante.findMany({
-        where: { paymentId: payment.id },
+        where: { paymentId: payment.id, ...environment },
         select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } },
       });
       if (comprobantes.some(isActiveInvoice)) {
@@ -322,7 +328,7 @@ export class PaymentVoidService {
 
       // Si a este cobro un Admin le liberó una marca de emisión autorizada, la anulación lo deja dicho.
       const releasedClaims: any[] = await tx.auditLog.findMany({
-        where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.release' } },
+        where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'emission-attempt-release' } },
         select: { id: true, createdAt: true, userId: true, changes: true },
         orderBy: { createdAt: 'asc' },
       });
@@ -351,7 +357,7 @@ export class PaymentVoidService {
             at: r.createdAt,
             by: r.userId ?? null,
             reason: r.changes?.reason ?? null,
-            emissions: r.changes?.emissions ?? [],
+            emissions: r.changes?.emission ? [r.changes.emission] : [],
           })),
         },
       });
@@ -414,7 +420,7 @@ export class PaymentVoidService {
       // Una emisión cuyo resultado no se sabe (ARCA no respondió a tiempo): su propio código.
       throw conflictWith('PAYMENT_INVOICE_RESULT_UNKNOWN', {
         message: block.stuck
-          ? 'No se sabe si ARCA autorizó el comprobante de este cobro y ya no se va a resolver solo: verificá en ARCA y pedí a un Admin que libere la marca (manual de operación).'
+          ? 'No se sabe si ARCA autorizó el comprobante de este cobro y ya no se va a resolver solo: verificá en ARCA y pedí a un Admin que lo resuelva en Configuración fiscal, Emisiones sin resolver (manual de operación).'
           : 'ARCA todavía no respondió una emisión de comprobante sobre este cobro: el sistema lo resuelve solo; volvé a intentar en unos minutos.',
         claimId: block.claimId,
         stuck: block.stuck,

@@ -1,15 +1,20 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api-client';
+import { loadBillingEnvironment, type BillingEnvironmentDTO } from '@/lib/invoices';
 import { useState, useEffect, useCallback } from 'react';
 import { CertificateSection } from './certificate-section';
 import { IssuersSection } from './issuers-section';
 import { PdvSection } from './pdv-section';
+import { LibroIvaSection } from './libro-iva-section';
+import { EmissionRecoverySection } from './emission-recovery-section';
 import type { ArcaCertificateDTO, ArcaIssuerDTO } from '@/lib/schemas/invoices';
 import { useCan } from '@/lib/permissions';
+import { ErrorNotice } from '@/components/ui/error-notice';
 
-type TabKey = 'cert' | 'issuers' | 'pdv';
+type TabKey = 'cert' | 'issuers' | 'pdv' | 'libroIva' | 'recovery';
 
 interface FiscalData {
   certificate: ArcaCertificateDTO | null;
@@ -18,40 +23,49 @@ interface FiscalData {
 
 export function FiscalSettings() {
   const t = useTranslations('invoices.fiscal');
-  
-  const [tab, setTab] = useState<TabKey>('cert');
+  const searchParams = useSearchParams();
+
+  const canConfigure = useCan('fiscal.configure');
+  // El certificado solo lo lee, sube y cambia un administrador: la pestaña no existe para los demás roles.
+  const canCertificate = useCan('fiscal.certificate');
+
+  const requestedTab = searchParams.get('tab');
+  const [tab, setTab] = useState<TabKey>(() =>
+    requestedTab === 'libroIva' ? 'libroIva' : canCertificate ? 'cert' : 'issuers',
+  );
   const [data, setData] = useState<FiscalData>({ certificate: null, issuers: [] });
+  const [environment, setEnvironment] = useState<BillingEnvironmentDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [selectedIssuerId, setSelectedIssuerId] = useState<string | null>(null);
 
-  const canAccess = useCan('fiscal.configure');
-
   const fetchData = useCallback(async () => {
-    setLoading(true);
+    setLoadError(null);
     try {
-      const [cert, issuers] = await Promise.allSettled([
-        apiClient<ArcaCertificateDTO>('/invoices/certificate'),
+      const [cert, issuers, env] = await Promise.all([
+        canCertificate ? apiClient<ArcaCertificateDTO | null>('/invoices/certificate') : Promise.resolve(null),
         apiClient<ArcaIssuerDTO[]>('/invoices/issuers'),
+        loadBillingEnvironment(),
       ]);
-      setData({
-        certificate: cert.status === 'fulfilled' ? cert.value : null,
-        issuers: issuers.status === 'fulfilled' ? issuers.value : [],
-      });
+      setData({ certificate: cert, issuers });
+      setEnvironment(env);
+    } catch (err) {
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canCertificate]);
 
   useEffect(() => {
-    if (canAccess) fetchData();
+    if (canConfigure) void fetchData();
     else setLoading(false);
-  }, [canAccess, fetchData]);
+  }, [canConfigure, fetchData]);
 
   const selectedIssuer = data.issuers.find((i) => i.id === selectedIssuerId) ?? null;
 
-  if (!canAccess) {
+  if (!canConfigure) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
+      <div className="flex flex-col items-center justify-center py-16 text-center" role="alert">
         <div className="w-16 h-16 rounded-2xl bg-red-50 flex items-center justify-center mb-4">
           <svg className="w-8 h-8 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M18.364 18.364A9 9 0 0 0 5.636 5.636m12.728 12.728A9 9 0 0 1 5.636 5.636m12.728 12.728L5.636 5.636" />
@@ -64,16 +78,28 @@ export function FiscalSettings() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
+      <div className="flex items-center justify-center h-64" role="status" aria-busy="true">
         <div className="animate-spin w-8 h-8 border-2 border-brand-500 border-t-transparent rounded-full" />
       </div>
     );
   }
 
+  if (loadError !== null) {
+    return (
+      <div className="max-w-3xl space-y-4">
+        <h1 className="h1">{t('title')}</h1>
+        <ErrorNotice error={loadError} onRetry={() => { setLoading(true); void fetchData(); }} />
+      </div>
+    );
+  }
+
   const tabs: { key: TabKey; label: string }[] = [
-    { key: 'cert', label: t('tabs.cert') },
+    ...(canCertificate ? [{ key: 'cert' as const, label: t('tabs.cert') }] : []),
     { key: 'issuers', label: t('tabs.issuers') },
     { key: 'pdv', label: t('tabs.pdv') },
+    { key: 'libroIva', label: t('tabs.libroIva') },
+    // Reintentar una conciliación y sincronizar la numeración son del administrador, como el certificado.
+    ...(canCertificate ? [{ key: 'recovery' as const, label: t('tabs.recovery') }] : []),
   ];
 
   /* Cert expiry check */
@@ -89,6 +115,13 @@ export function FiscalSettings() {
         <h1 className="h1">{t('title')}</h1>
         <p className="text-sm text-slate-500 mt-1">{t('subtitle')}</p>
       </div>
+
+      {/* Modo simulado: nada de lo que se haga acá llega a ARCA */}
+      {environment?.simulated && (
+        <div role="note" className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-sm">
+          {t('simulatedBanner')}
+        </div>
+      )}
 
       {/* Cert expiry banner */}
       {certExpiringSoon && (
@@ -106,14 +139,14 @@ export function FiscalSettings() {
       )}
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 gap-1" role="tablist">
+      <div className="flex border-b border-slate-200 gap-1 overflow-x-auto" role="tablist">
         {tabs.map(({ key, label }) => (
           <button
             key={key}
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`px-4 py-2.5 text-sm font-medium rounded-t-lg transition-colors ${
+            className={`px-4 py-2.5 text-sm font-medium rounded-t-lg transition-colors whitespace-nowrap ${
               tab === key
                 ? 'border-b-2 border-brand-500 text-brand-600 -mb-px'
                 : 'text-slate-500 hover:text-slate-700'
@@ -125,7 +158,9 @@ export function FiscalSettings() {
       </div>
 
       {/* Tab panels */}
-      {tab === 'cert' && <CertificateSection cert={data.certificate} onRefresh={fetchData} />}
+      {tab === 'cert' && canCertificate && (
+        <CertificateSection cert={data.certificate} environment={environment} onRefresh={() => void fetchData()} />
+      )}
       {tab === 'issuers' && (
         <IssuersSection
           issuers={data.issuers}
@@ -134,12 +169,11 @@ export function FiscalSettings() {
             setSelectedIssuerId(id);
             setTab('pdv');
           }}
-          onRefresh={fetchData}
+          onRefresh={() => void fetchData()}
         />
       )}
       {tab === 'pdv' && (
         <div className="space-y-4">
-          {/* Issuer selector if none selected */}
           {data.issuers.length > 0 && (
             <div>
               <label htmlFor="pdvIssuerSelect" className="block text-xs font-medium text-slate-500 mb-1">
@@ -160,9 +194,11 @@ export function FiscalSettings() {
               </select>
             </div>
           )}
-          <PdvSection issuer={selectedIssuer} onRefresh={fetchData} />
+          <PdvSection issuer={selectedIssuer} onRefresh={() => void fetchData()} />
         </div>
       )}
+      {tab === 'recovery' && canCertificate && <EmissionRecoverySection issuers={data.issuers} />}
+      {tab === 'libroIva' && <LibroIvaSection highlightPeriod={searchParams.get('period')} canPresent={canCertificate} />}
     </div>
   );
 }

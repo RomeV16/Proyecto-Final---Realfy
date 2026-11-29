@@ -3,7 +3,8 @@ import { FiscalScheduler } from '../fiscal.scheduler';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { ArcaService } from '../arca/arca.service';
 import { NotificationsService } from '../../notifications/notifications.service';
-import { S3Service } from '../../../common/media/s3.service';
+import { LibroIvaService } from '../libro-iva.service';
+import { EmissionService } from '../emission.service';
 import { TenantCron } from '../../../common/scheduler/tenant-cron';
 import { makeTenantCron } from '../../../common/scheduler/tenant-cron.testing';
 
@@ -36,7 +37,7 @@ const makePrismaMock = () => ({
       findMany: jest.fn().mockResolvedValue([]),
     },
     libroIvaExport: {
-      create: jest.fn().mockResolvedValue({}),
+      upsert: jest.fn().mockResolvedValue({}),
     },
   },
 });
@@ -49,9 +50,8 @@ const makeNotificationsMock = () => ({
   createNotification: jest.fn().mockResolvedValue({}),
 });
 
-const makeS3Mock = () => ({
-  upload: jest.fn().mockResolvedValue(undefined),
-  getObjectUrl: jest.fn().mockReturnValue('https://s3.example.com/key'),
+const makeLibroIvaMock = () => ({
+  generateForPeriod: jest.fn().mockResolvedValue([]),
 });
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -81,13 +81,13 @@ describe('FiscalScheduler', () => {
   let prisma: ReturnType<typeof makePrismaMock>;
   let arca: ReturnType<typeof makeArcaMock>;
   let notifications: ReturnType<typeof makeNotificationsMock>;
-  let s3: ReturnType<typeof makeS3Mock>;
+  let libroIva: ReturnType<typeof makeLibroIvaMock>;
 
   beforeEach(async () => {
     prisma = makePrismaMock();
     arca = makeArcaMock();
     notifications = makeNotificationsMock();
-    s3 = makeS3Mock();
+    libroIva = makeLibroIvaMock();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -95,7 +95,8 @@ describe('FiscalScheduler', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: ArcaService, useValue: arca },
         { provide: NotificationsService, useValue: notifications },
-        { provide: S3Service, useValue: s3 },
+        { provide: LibroIvaService, useValue: libroIva },
+        { provide: EmissionService, useValue: {} },
         { provide: TenantCron, useFactory: () => makeTenantCron([], prisma as any).tenantCron },
       ],
     }).compile();
@@ -104,6 +105,27 @@ describe('FiscalScheduler', () => {
   });
 
   afterEach(() => jest.clearAllMocks());
+
+  describe('onApplicationBootstrap', () => {
+    const saved = process.env['NODE_ENV'];
+    afterEach(() => {
+      process.env['NODE_ENV'] = saved;
+    });
+
+    it('CP-2776 (M5): no espera la conciliación (vuelve enseguida) y en pruebas no corre', () => {
+      const reconcile = jest.spyOn(scheduler, 'reconcileEmissions').mockImplementation(() => new Promise(() => undefined));
+      expect(scheduler.onApplicationBootstrap()).toBeUndefined();
+      expect(reconcile).not.toHaveBeenCalled(); // NODE_ENV=test
+    });
+
+    it('CP-2776 (M5): fuera de pruebas la lanza sin esperarla y un error no tira el arranque', async () => {
+      process.env['NODE_ENV'] = 'production';
+      const reconcile = jest.spyOn(scheduler, 'reconcileEmissions').mockRejectedValue(new Error('ARCA lento'));
+      expect(scheduler.onApplicationBootstrap()).toBeUndefined();
+      await new Promise((r) => setImmediate(r));
+      expect(reconcile).toHaveBeenCalledTimes(1);
+    });
+  });
 
   // ── A. checkCertificateExpiry ─────────────────────────────────────────────
 
@@ -258,82 +280,6 @@ describe('FiscalScheduler', () => {
 
       expect(notifications.createNotification).not.toHaveBeenCalled();
       expect(result.revoked).toBe(0);
-    });
-  });
-
-  // ── C. generateLibroIvaVentas ─────────────────────────────────────────────
-
-  describe('generateLibroIvaVentas', () => {
-    it('skips tenants with 0 emissions in previous month', async () => {
-      prisma.baseClient.tenant.findMany.mockResolvedValue([{ id: 'tenant-1', name: 'T1' }]);
-      prisma.client.comprobante.findMany.mockResolvedValue([]); // 0 emissions
-
-      const result = await scheduler.generateLibroIvaVentas();
-
-      expect(result.skipped).toBe(1);
-      expect(result.processed).toBe(0);
-      expect(s3.upload).not.toHaveBeenCalled();
-      expect(notifications.createNotification).not.toHaveBeenCalled();
-    });
-
-    it('generates Excel, uploads to S3, and notifies admins for tenants with emissions', async () => {
-      prisma.baseClient.tenant.findMany.mockResolvedValue([{ id: 'tenant-1', name: 'T1' }]);
-      prisma.client.comprobante.findMany.mockResolvedValue([
-        {
-          id: 'comp-1',
-          cbteTipo: 1,
-          puntoDeVenta: 1,
-          numero: 1,
-          docTipo: 80,
-          docNro: '20111111111',
-          receptorName: 'Cliente A',
-          impTotal: '1210.00',
-          impNeto: '1000.00',
-          impIva: '210.00',
-          impExento: '0.00',
-          impTrib: '0.00',
-          monId: 'PES',
-          monCotiz: '1.000000',
-          cae: '12345678901234',
-          createdAt: new Date(),
-          ivaArray: [{ Id: 5, BaseImp: 1000, Importe: 210 }],
-          issuer: { cuit: '20-11111111-1', businessName: 'Owner S.A.' },
-          payment: { id: 'payment-1' },
-          status: 'Emitido',
-        },
-      ]);
-      prisma.baseClient.user.findMany.mockResolvedValue([{ id: 'admin-1' }]);
-      prisma.client.libroIvaExport = {
-        create: jest.fn().mockResolvedValue({}),
-      } as any;
-
-      const result = await scheduler.generateLibroIvaVentas();
-
-      expect(result.processed).toBe(1);
-      expect(result.skipped).toBe(0);
-      expect(s3.upload).toHaveBeenCalledTimes(1);
-      expect(notifications.createNotification).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: 'LibroIvaGenerated',
-          tenantId: 'tenant-1',
-        }),
-      );
-    });
-
-    it('continues processing remaining tenants if one fails', async () => {
-      prisma.baseClient.tenant.findMany.mockResolvedValue([
-        { id: 'tenant-1', name: 'T1' },
-        { id: 'tenant-2', name: 'T2' },
-      ]);
-      // tenant-1 fails, tenant-2 has 0 emissions
-      prisma.client.comprobante.findMany
-        .mockRejectedValueOnce(new Error('DB error'))
-        .mockResolvedValueOnce([]);
-
-      const result = await scheduler.generateLibroIvaVentas();
-
-      // tenant-1 threw — processed stays 0; tenant-2 skipped
-      expect(result.skipped).toBe(1);
     });
   });
 });

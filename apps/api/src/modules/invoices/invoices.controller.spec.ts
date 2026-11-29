@@ -5,10 +5,14 @@ import { InvoicesService } from './invoices.service';
 import { IssuersService } from './issuers.service';
 import { CertificateService } from './certificate.service';
 import { FiscalPdfService } from './fiscal-pdf.service';
+import { LibroIvaService } from './libro-iva.service';
 import { ArcaService } from './arca/arca.service';
 import { ArcaParamCacheService } from './arca/arca-param-cache.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { FiscalCondition } from '@realfy/shared';
+import { FiscalCondition, todayInAR } from '@realfy/shared';
+
+/** Hoy en Buenos Aires: ARCA solo acepta fechas cercanas, así que los cuerpos de prueba usan la de hoy. */
+const TODAY = todayInAR().toISOString().slice(0, 10);
 
 // ─── Fixture helpers ─────────────────────────────────────────────────────────
 
@@ -17,7 +21,7 @@ const ISSUER_ID = 'b0000000-0000-0000-0000-000000000001';
 
 const VALID_RECEPTOR = {
   docTipo: 80,
-  docNro: '20301234564',
+  docNro: '30000000015',
   businessName: 'Empresa SA',
   fiscalCondition: FiscalCondition.ResponsableInscripto,
   condicionIVAReceptorId: 1,
@@ -29,7 +33,7 @@ const VALID_EMIT_DTO = {
   ptoVta: 1,
   cbteTipo: 1,
   concepto: 1 as const,
-  cbteFch: '2026-04-14',
+  cbteFch: TODAY,
   receptor: VALID_RECEPTOR,
   impTotal: '1210.00',
   impNeto: '1000.00',
@@ -71,7 +75,7 @@ function buildMocks() {
 
   const issuersServiceMock = {
     listIssuers: jest.fn().mockResolvedValue([]),
-    createIssuer: jest.fn().mockResolvedValue({ id: ISSUER_ID, cuit: '20301234564' }),
+    createIssuer: jest.fn().mockResolvedValue({ id: ISSUER_ID, cuit: '30000000015' }),
     updateIssuer: jest.fn().mockResolvedValue({ id: ISSUER_ID }),
     deleteIssuer: jest.fn().mockResolvedValue({ id: ISSUER_ID, isActive: false }),
     listPdv: jest.fn().mockResolvedValue([]),
@@ -93,6 +97,9 @@ function buildMocks() {
       updatedAt: new Date(),
     }),
     uploadCertificate: jest.fn().mockResolvedValue({ id: 'cert-001', commonName: 'Test CN' }),
+    setEnvironment: jest.fn().mockResolvedValue({ id: 'cert-001', isProduction: true, simulated: false }),
+    getEnvironment: jest.fn().mockResolvedValue({ simulated: true, hasCertificate: true, isProduction: false }),
+    simulated: jest.fn().mockReturnValue(false),
     deleteCertificate: jest.fn().mockResolvedValue(undefined),
   };
 
@@ -115,7 +122,13 @@ function buildMocks() {
     getTenantId: jest.fn().mockReturnValue(TENANT_ID),
   };
 
-  return { invoicesServiceMock, issuersServiceMock, certificateServiceMock, fiscalPdfServiceMock, arcaServiceMock, arcaParamCacheMock, tenantContextMock };
+  const libroIvaMock = {
+    list: jest.fn().mockResolvedValue([]),
+    generate: jest.fn().mockResolvedValue({ id: 'libro-1', period: '2026-10', rowCount: 3 }),
+    download: jest.fn().mockResolvedValue({ buffer: Buffer.from('xlsx'), fileName: 'libro-iva-ventas-2026-10.xlsx' }),
+  };
+
+  return { libroIvaMock, invoicesServiceMock, issuersServiceMock, certificateServiceMock, fiscalPdfServiceMock, arcaServiceMock, arcaParamCacheMock, tenantContextMock };
 }
 
 // ─── Test suite ───────────────────────────────────────────────────────────────
@@ -137,6 +150,7 @@ describe('InvoicesController', () => {
         { provide: ArcaService, useValue: mocks.arcaServiceMock },
         { provide: ArcaParamCacheService, useValue: mocks.arcaParamCacheMock },
         { provide: TenantContextService, useValue: mocks.tenantContextMock },
+        { provide: LibroIvaService, useValue: mocks.libroIvaMock },
       ],
     })
       .overrideGuard(require('../../common/auth/jwt-auth.guard').JwtAuthGuard)
@@ -379,7 +393,7 @@ describe('InvoicesController', () => {
   describe('GET /invoices/param-cache/:type', () => {
     it('returns cached data for tiposCbte', async () => {
       mocks.issuersServiceMock.listIssuers.mockResolvedValueOnce([
-        { id: ISSUER_ID, cuit: '20301234564', isActive: true },
+        { id: ISSUER_ID, cuit: '30000000015', isActive: true },
       ]);
 
       const result = await controller.getParamCache('tiposCbte');
@@ -390,13 +404,13 @@ describe('InvoicesController', () => {
         'voucherTypes',
         TENANT_ID,
         ISSUER_ID,
-        '20301234564',
+        '30000000015',
       );
     });
 
     it('returns cached data for tiposDoc', async () => {
       mocks.issuersServiceMock.listIssuers.mockResolvedValueOnce([
-        { id: ISSUER_ID, cuit: '20301234564', isActive: true },
+        { id: ISSUER_ID, cuit: '30000000015', isActive: true },
       ]);
 
       const result = await controller.getParamCache('tiposDoc');
@@ -405,7 +419,7 @@ describe('InvoicesController', () => {
 
     it('returns cached data for tiposIva', async () => {
       mocks.issuersServiceMock.listIssuers.mockResolvedValueOnce([
-        { id: ISSUER_ID, cuit: '20301234564', isActive: true },
+        { id: ISSUER_ID, cuit: '30000000015', isActive: true },
       ]);
 
       const result = await controller.getParamCache('tiposIva');
@@ -414,7 +428,7 @@ describe('InvoicesController', () => {
 
     it('returns cached data for condicionIvaReceptor', async () => {
       mocks.issuersServiceMock.listIssuers.mockResolvedValueOnce([
-        { id: ISSUER_ID, cuit: '20301234564', isActive: true },
+        { id: ISSUER_ID, cuit: '30000000015', isActive: true },
       ]);
 
       const result = await controller.getParamCache('condicionIvaReceptor');
@@ -424,7 +438,7 @@ describe('InvoicesController', () => {
     it('uses provided issuerId query param', async () => {
       mocks.issuersServiceMock.listIssuers.mockResolvedValueOnce([
         { id: 'other-issuer', cuit: '20111111113', isActive: true },
-        { id: ISSUER_ID, cuit: '20301234564', isActive: true },
+        { id: ISSUER_ID, cuit: '30000000015', isActive: true },
       ]);
 
       await controller.getParamCache('tiposCbte', ISSUER_ID);
@@ -433,7 +447,7 @@ describe('InvoicesController', () => {
         'voucherTypes',
         TENANT_ID,
         ISSUER_ID,
-        '20301234564',
+        '30000000015',
       );
     });
 

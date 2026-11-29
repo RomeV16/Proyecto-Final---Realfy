@@ -70,12 +70,14 @@ export class ArcaRequestLogService {
     let errorCode: string | undefined;
     let errorMessage: string | undefined;
     let responsePayload: unknown;
+    let original: any;
 
     try {
       data = await fn();
       success = true;
       responsePayload = data;
     } catch (err: any) {
+      original = err;
       errorCode = err?.code ?? err?.name ?? 'UNKNOWN';
       errorMessage = err?.message ?? String(err);
       responsePayload = { error: errorMessage, code: errorCode };
@@ -112,6 +114,13 @@ export class ArcaRequestLogService {
     if (!success) {
       const err: any = new Error(errorMessage ?? 'AFIP call failed');
       err.code = errorCode;
+      // Lo que dice si ARCA rechazó el comprobante (error definitivo) o no se sabe cómo terminó (tiempo de espera,
+      // corte): sin esto un rechazo se tomaría por un corte.
+      if (original?.afipRejected) err.afipRejected = true;
+      if (original?.afipCode) err.afipCode = original.afipCode;
+      if (original?.afipMsg) err.afipMsg = original.afipMsg;
+      if (original?.numberTaken) err.numberTaken = true;
+      if (original?.arcaUnknown) err.arcaUnknown = true;
       throw err;
     }
 

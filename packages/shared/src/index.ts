@@ -98,6 +98,9 @@ export {
   LessorInvoiceKind,
   LessorInvoiceStatus,
   ComprobanteStatus,
+  ArcaEnvironment,
+  EmissionAttemptStatus,
+  ComprobanteOrigin,
   CommissionType,
   RendicionStatus,
   RendicionLineItemType,
@@ -1128,6 +1131,25 @@ export {
   getIvaTreatment,
 } from './comprobante-engine';
 export type { ComprobanteLetra, ComprobanteResolution } from './comprobante-engine';
+export {
+  VOUCHER_TYPES,
+  voucherTypeInfo,
+  requiresAssociatedVoucher,
+  voucherTypesForIssuer,
+  RECEPTOR_IVA_CONDITION_IDS,
+  receptorConditionIdsForLetra,
+  IVA_RATES,
+  IVA_NOT_TAXED_ID,
+  IVA_EXEMPT_ID,
+  RECEPTOR_DOC_TYPES,
+  receptorConditionMatchesFiscalCondition,
+} from './comprobante-engine/voucher-types';
+export type { VoucherKind, VoucherTypeInfo } from './comprobante-engine/voucher-types';
+export { isValidCuit } from './cuit';
+export { splitCreditNote, creditRemaining, ivaAmountMatches, IVA_TOLERANCE } from './comprobante-engine/credit-note-split';
+export type { CreditableOriginal, CreditNoteSplit } from './comprobante-engine/credit-note-split';
+export { computeInvoiceAmounts, parseDecimal } from './comprobante-engine/invoice-amounts';
+export type { InvoiceAmounts, InvoiceLineInput } from './comprobante-engine/invoice-amounts';
 
 // DTOs — emision de comprobantes, emisores y puntos de venta
 export {
@@ -1141,8 +1163,20 @@ export {
   IssuerCreateDtoSchema,
   IssuerUpdateDtoSchema,
   PuntoDeVentaCreateDtoSchema,
+  CertificateEnvironmentDtoSchema,
+  LibroIvaGenerateDtoSchema,
+  NumberingSyncDtoSchema,
+  CertificateUploadDtoSchema,
+  fiscalConditionForReceptorId,
 } from './dto/invoices';
 export type {
+  CertificateEnvironmentDto,
+  CertificateUploadDto,
+  LibroIvaGenerateDto,
+  NumberingSyncDto,
+  Renglon,
+  EmitInvoiceBody,
+  EmitCreditNoteBody,
   IvaArrayItem,
   Tributo,
   Opcional,

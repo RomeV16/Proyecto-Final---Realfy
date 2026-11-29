@@ -1,8 +1,11 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { CryptoService } from '../../../common/crypto/crypto.service';
 import { WsaaService } from './wsaa/wsaa.service';
 import { Wsfev1Client } from './wsfev1-client';
+import { resolveEnvironment } from './arca-environment';
+import type { ArcaEnvironmentName } from './arca-environment';
+import type { WsfevAuthorizedVoucher } from './wsfev1-client';
 
 /**
  * ElectronicBilling-compatible binding shape.
@@ -11,6 +14,8 @@ import { Wsfev1Client } from './wsfev1-client';
 export interface ElectronicBillingBinding {
   getServerStatus(): Promise<{ AppServer: string; DbServer: string; AuthServer: string }>;
   getLastVoucher(ptoVta: number, cbteTipo: number): Promise<number>;
+  /** FECompConsultar: el comprobante autorizado con ese número, o `null` si ARCA no lo tiene. */
+  getVoucher(ptoVta: number, cbteTipo: number, numero: number): Promise<WsfevAuthorizedVoucher | null>;
   createVoucher(data: Record<string, unknown>): Promise<{ CAE: string; CAEFchVto: string }>;
   getSalesPoints(): Promise<any[]>;
   getVoucherTypes(): Promise<any[]>;
@@ -73,8 +78,33 @@ export class ArcaClientFactory {
    * @param issuerId  The ArcaIssuer whose CUIT is used for WSFEv1 calls
    * @param actor     Identifier for the access log (e.g. "system:emit")
    */
-  async getClient(tenantId: string, issuerId: string, actor: string): Promise<AfipClient> {
-    const cacheKey = `${tenantId}:${issuerId}`;
+  async getClient(
+    tenantId: string,
+    issuerId: string,
+    actor: string,
+    expectedEnvironment?: ArcaEnvironmentName,
+  ): Promise<AfipClient> {
+    // El ambiente y la fecha del certificado entran en la clave: un cliente armado contra otro ambiente o con el
+    // certificado anterior no se reutiliza.
+    const { environment, stamp, certificate } = await resolveEnvironment(this.prisma, tenantId);
+    // El pedido se armó para un ambiente: si el cliente que corresponde ahora es de otro, no se manda a ningún lado.
+    if (expectedEnvironment && expectedEnvironment !== environment) {
+      throw new ConflictException({
+        error: 'ENVIRONMENT_CHANGED',
+        message: `The request is for the ${expectedEnvironment} environment but the billing environment is now ${environment}`,
+      });
+    }
+    // El candado de la emisión real se comprueba también acá: un certificado que ya figura en producción (por SQL o de
+    // antes del candado) no emite con el servidor sin habilitar.
+    if (environment === 'produccion' && process.env['ARCA_PRODUCTION_ENABLED'] !== '1') {
+      throw new ConflictException({
+        error: 'ARCA_PRODUCTION_DISABLED',
+        message:
+          'Real emission is not enabled on this server: it is enabled (ARCA_PRODUCTION_ENABLED=1) after the billing is ' +
+          'verified in the homologation environment',
+      });
+    }
+    const cacheKey = `${tenantId}:${issuerId}:${environment}:${stamp}`;
     const now = Date.now();
 
     const cached = this.cache.get(cacheKey);
@@ -95,7 +125,11 @@ export class ArcaClientFactory {
         where: { id: issuerId, tenantId },
       });
       const mockCuit = mockIssuer?.cuit ?? '00-00000000-0';
-      const mockInstance = new MockAfipConstructor({ CUIT: mockCuit, production: false });
+      const mockInstance = new MockAfipConstructor({
+        CUIT: mockCuit,
+        production: false,
+        numbering: this.simulatorNumbering(tenantId, issuerId),
+      });
       const mockClient: AfipClient = {
         afip: mockInstance,
         tenantId,
@@ -108,12 +142,9 @@ export class ArcaClientFactory {
       return mockClient;
     }
 
-    // Load ArcaCertificate
-    const cert = await this.prisma.client.arcaCertificate.findFirst({
-      where: { tenantId },
-    });
-
-    if (!cert || !cert.isActive) {
+    // El certificado es el mismo que fijó el ambiente de la clave de la caché.
+    const cert = certificate;
+    if (!cert) {
       throw new NotFoundException(`No active ArcaCertificate found for tenant ${tenantId}`);
     }
 
@@ -172,6 +203,52 @@ export class ArcaClientFactory {
     });
 
     return client;
+  }
+
+  /** Lo que el simulador lee de la base: la numeración sigue a lo guardado, no a un contador en memoria. */
+  private simulatorNumbering(tenantId: string, issuerId: string) {
+    const serie = (puntoDeVenta: number, cbteTipo: number) => ({
+      tenantId,
+      issuerId,
+      puntoDeVenta,
+      cbteTipo,
+      environment: 'simulado' as const,
+    });
+    return {
+      last: async (ptoVta: number, cbteTipo: number) => {
+        const result = await this.prisma.client.comprobante.aggregate({
+          where: serie(ptoVta, cbteTipo),
+          _max: { numero: true },
+        });
+        return result._max.numero ?? 0;
+      },
+      find: async (ptoVta: number, cbteTipo: number, numero: number) => {
+        const row = await this.prisma.client.comprobante.findFirst({
+          where: { ...serie(ptoVta, cbteTipo), numero },
+          select: { cae: true, caeFchVto: true, impTotal: true, docTipo: true, docNro: true, cbteFch: true },
+        });
+        return row
+          ? {
+              cae: row.cae,
+              caeFchVto: row.caeFchVto.toISOString().slice(0, 10),
+              impTotal: row.impTotal.toString(),
+              docTipo: row.docTipo,
+              docNro: row.docNro,
+              cbteFch: row.cbteFch.toISOString().slice(0, 10),
+            }
+          : null;
+      },
+    };
+  }
+
+  /**
+   * Descarta los clientes armados para la inmobiliaria. Se llama al cambiar su
+   * certificado o su ambiente: el cliente guarda contra qué URL de ARCA habla.
+   */
+  invalidate(tenantId: string): void {
+    for (const key of [...this.cache.keys()]) {
+      if (key.startsWith(`${tenantId}:`)) this.cache.delete(key);
+    }
   }
 
   private _evictLru(): void {

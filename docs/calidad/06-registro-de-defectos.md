@@ -342,6 +342,51 @@ el registro oficial; este archivo es la copia versionada.
 - **Corrección:** lecturas dentro de la transacción con `assertPersonsActive`; la unión reactiva el perfil eliminado con los datos del vivo; `markOperationSold` siempre pausa los avisos y audita con su resultado.
 - **Prueba de regresión:** CP-2471, CP-2475, CP-2476.
 - **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
+| DEF-280 | El asistente de Nueva factura es rechazado siempre por la API: manda otros nombres, otras fechas y los importes como números | Alta | facturación electrónica (revisión de la web) | CP-1900 a CP-1903 | — | Corregido (29 nov) |
+| DEF-281 | La vista previa, el padrón y los catálogos de ARCA del asistente leen una respuesta distinta de la que manda la API | Media | facturación electrónica (revisión de la web) | CP-1904 | — | Corregido (29 nov) |
+| DEF-282 | Los importes se calculan en coma flotante y la API informa a ARCA importes que el cliente no mandó | Alta | facturación electrónica (revisión de la web) | CP-1907, CP-1908, CP-1912, CP-1941 | — | Corregido (29 nov) |
+| DEF-283 | Una nota de crédito emitida desde su formulario no queda vinculada al comprobante ni tiene tope | Alta | facturación electrónica (revisión de la web) | CP-1910 a CP-1912 | — | Corregido (29 nov) |
+| DEF-284 | Un reintento o un doble clic puede emitir dos comprobantes iguales | Alta | facturación electrónica (revisión de la web) | CP-1913 a CP-1916 | — | Corregido (29 nov) |
+| DEF-285 | La API acepta tipos de comprobante que el emisor no puede emitir, recibos que guarda como factura B y fechas fuera del plazo de ARCA | Media | facturación electrónica (revisión de la web) | CP-1909 | — | Corregido (29 nov) |
+| DEF-286 | «Desactivar» un emisor llama a una ruta que no existe y el error queda tragado; un emisor dado de baja no se puede volver a dar de alta | Alta | facturación electrónica (revisión de la web) | CP-1920 a CP-1923 | — | Corregido (29 nov) |
+| DEF-287 | Verificar la delegación y sincronizar los puntos de venta tragan los errores, y un punto de venta no se puede dar de baja desde la pantalla | Media | facturación electrónica (revisión de la web) | CP-1924, CP-1925 | — | Corregido (29 nov) |
+| DEF-288 | El ambiente del certificado (homologación o producción) no se puede elegir ni cambiar desde la web | Alta | facturación electrónica (revisión de la web) | CP-1926 a CP-1928 | — | Corregido (29 nov) |
+| DEF-289 | «Renovar» el certificado solo recarga los datos y la subida no valida que la clave corresponda, que esté vigente ni que sea del emisor | Alta | facturación electrónica (revisión de la web) | CP-1929, CP-1930 | — | Corregido (29 nov) |
+| DEF-290 | La bitácora de auditoría guarda la clave privada del certificado en el cuerpo del pedido | Alta | facturación electrónica (revisión de la web) | CP-1931 | — | Corregido (29 nov) |
+| DEF-291 | El menú y las pantallas de facturación se muestran a roles a los que la API responde 403, y el certificado a quien no puede leerlo | Media | facturación electrónica (revisión de la web) | CP-1932, CP-1933 | — | Corregido (29 nov) |
+| DEF-292 | El Libro IVA Ventas se genera pero no tiene pantalla ni descarga, no se puede regenerar y suma las notas de crédito | Alta | facturación electrónica (revisión de la web) | CP-1934 a CP-1936, CP-1938 | — | Corregido (29 nov) |
+| DEF-293 | El aviso mensual del Libro IVA trae un enlace directo al almacenamiento, que responde 403 a propósito | Media | facturación electrónica (revisión de la web) | CP-1937 | — | Corregido (29 nov) |
+| DEF-294 | Un error de red o un 500 se muestra como «no existe» en el detalle de un comprobante y en la nota de crédito | Media | facturación electrónica (revisión de la web) | CP-1939 | — | Corregido (29 nov) |
+| DEF-295 | Un comprobante ya acreditado por completo sigue ofreciendo emitir otra nota de crédito | Baja | facturación electrónica (revisión de la web) | CP-1940 | — | Corregido (29 nov) |
+| DEF-296 | El aviso de homologación solo lo ve el Admin y ninguna pantalla dice que la facturación está en modo simulado | Media | facturación electrónica (revisión de la web) | CP-1928 | — | Corregido (29 nov) |
+| DEF-297 | La emisión llama a ARCA con una transacción abierta, no reserva el número ni compara la numeración, y un tiempo de espera o una falla al guardar después de autorizar deja un comprobante perdido o duplicado | Alta | facturación electrónica (segunda revisión) | CP-1953 a CP-1958, CP-1963, CP-1964 | — | Corregido (29 nov) |
+| DEF-298 | La clave privada del certificado no se puede volver a leer, el comprobante no guarda su ambiente, su fecha ni los datos del emisor, el PDF sale por un servicio de terceros, el Libro IVA mezcla emisores y no convierte a pesos, y la nota de crédito no exige original ni respeta el tope bajo concurrencia | Alta | facturación electrónica (segunda revisión) | CP-1944 a CP-1952, CP-1959 a CP-1962, CP-1966 a CP-1969 | — | Corregido (29 nov) |
+| DEF-299 | El servidor acepta IVA y letras mal calculados, el XML de WSFEv1 no respeta el orden del WSDL y faltan `CanMisMonExt` y el CUIT y la fecha del comprobante asociado | Media | facturación electrónica (segunda revisión) | CP-1943, CP-1965 | — | Corregido (29 nov) |
+| DEF-400 | La respuesta de `FECompConsultar` se leía con expresiones sobre el texto: `FchVtoPago` se confundía con `FchVto` y una forma inesperada (página de mantenimiento, 500/501, SOAP Fault) se tomaba como «el número no existe» y liberaba números autorizados (N1, N3 y bajos) | Alta | facturación electrónica (tercera revisión) | CP-2300, CP-2301, CP-2302 | — | Corregido en local (29 nov) |
+| DEF-401 | Un cobro, liquidación o cuota inexistente o ajena hacía fallar el guardado después de autorizar y dejaba la serie bloqueada (N2, N9) | Alta | facturación electrónica (tercera revisión) | CP-2303, CP-2305, CP-2330 | — | Corregido en local (29 nov) |
+| DEF-402 | Los cambios de estado de un intento no controlaban el estado anterior, el plazo de abandono era corto y varias instancias conciliaban a la vez (N4) | Alta | facturación electrónica (tercera revisión) | CP-2303, CP-2304 | — | Corregido en local (29 nov) |
+| DEF-403 | El desfase de numeración (`ARCA_DESYNC`) bloqueaba la serie sin salida y no había pantalla de emisiones sin resolver (N5, N10) | Alta | facturación electrónica (tercera revisión) | CP-2307, CP-2331, CP-2332, CP-2360 | — | Corregido en local (29 nov) |
+| DEF-404 | La clave de idempotencia cambiaba con el día, ignoraba el ambiente y la web la conservaba tras un rechazo (N6) | Alta | facturación electrónica (tercera revisión) | CP-2306, CP-2340 | — | Corregido en local (29 nov) |
+| DEF-405 | Simulado y real se mezclaban en listados, informes, tablero y facturación del locador, y se podía cambiar el ambiente con intentos sin resolver (N7) | Alta | facturación electrónica (tercera revisión) | CP-2308, CP-2320, CP-2321, CP-2333 | — | Corregido en local (29 nov) |
+| DEF-406 | El ticket de acceso de WSAA vivía solo en memoria (N8) | Alta | facturación electrónica (tercera revisión) | CP-2322 | — | Corregido en local (29 nov) |
+| DEF-407 | La migración rellenaba el ambiente sin documentar sus límites, no tenía reversión y los comprobantes externos llevaban un receptor inventado (N11) | Media | facturación electrónica (tercera revisión) | verificaciones 33 y 34 del ensayo | — | Corregido en local (29 nov) |
+| DEF-408 | La nota parcial de la web se rechazaba en el servidor, el esquema lanzaba con texto no numérico y aceptaba bases negativas, alícuotas repetidas y `cbtesAsoc` en una factura; en la factura B los renglones no sumaban el total y el Libro redondeaba por separado (N12, N13, N14) | Media | facturación electrónica (tercera revisión) | CP-2310, CP-2311, CP-2350, CP-2351 | — | Corregido en local (29 nov) |
+| DEF-409 | La documentación afirmaba que un comprobante «no puede perderse» y marcaba en verde casos sin CI; la emisión real no tenía candado (N15) | Media | facturación electrónica (tercera revisión) | esta lista y CP-2320 | — | Corregido en local (29 nov) |
+| DEF-440 | Un intento simulado sin resolver trababa el paso a homologación y a producción, y el candado de producción solo controlaba escrituras (M1, M4) | Alta | facturación electrónica (cuarta revisión) | CP-2522, CP-2524 | — | Corregido en local (29 nov) |
+| DEF-441 | Un intento propio podía registrarse como externo por una ventana de cien intentos, y la misma clave con otro importe devolvía el comprobante anterior (M2, M3) | Alta | facturación electrónica (cuarta revisión) | CP-2523, CP-2525 | — | Corregido en local (29 nov) |
+| DEF-442 | Los comprobantes externos se imprimían y acreditaban como propios y contaban en el panel (M5, B12) | Media | facturación electrónica (cuarta revisión) | CP-2526, CP-2565 | — | Corregido en local (29 nov) |
+| DEF-443 | Un autorizado sin guardar frenaba la serie sin salida y avisaba cada cinco minutos; una fecha anterior a la última dejaba la serie esperando (D1, M6) | Alta | facturación electrónica (cuarta revisión) | CP-2527, CP-2528 | — | Corregido en local (29 nov) |
+| DEF-444 | La sincronización no tomaba el candado de la serie, no guardaba las alícuotas y recorría todo en un pedido (M7) | Media | facturación electrónica (cuarta revisión) | CP-2529, CP-2543 | — | Corregido en local (29 nov) |
+| DEF-445 | La última nota parcial a veces no entraba por el tope de una alícuota, y la factura B no informaba el IVA contenido (M9, M10) | Media | facturación electrónica (cuarta revisión) | CP-2521, CP-2531, CP-2566 | — | Corregido en local (29 nov) |
+| DEF-446 | Un 602 con otros errores, DOCTYPE y entidades, y un aprobado con errores adjuntos se interpretaban como «no existe» o rechazo (B5, B6, B7) | Media | facturación electrónica (cuarta revisión) | CP-2520 | — | Corregido en local (29 nov) |
+| DEF-447 | El arrendamiento lo liberaba quien no lo tenía, el CAE no se condicionaba al número, los errores previos al envío dejaban el intento indeterminado y el margen podía ser 0 (B8, B9, B10, B11) | Media | facturación electrónica (cuarta revisión) | CP-2532, CP-2533 | — | Corregido en local (29 nov) |
+| DEF-448 | La web cambiaba la clave sin avisar tras un resultado desconocido (B13) | Baja | facturación electrónica (cuarta revisión) | CP-2564 | — | Corregido en local (29 nov) |
+| DEF-449 | Las carreras del intento solo se probaban con Promise.all en memoria y la reversión dejaba externos como propios (pruebas y reversión) | Media | facturación electrónica (cuarta revisión) | CP-2540 a CP-2543 | — | Corregido en local (29 nov) |
+| DEF-470 | El tope de la nota de crédito sumaba una tolerancia de un centavo por nota y permitía acreditar de más una alícuota compensándola con otra | Alta | facturación electrónica (quinta revisión) | CP-2567, CP-2568 | — | Corregido en local (29 nov) |
+| DEF-471 | Una llamada a ARCA o a WSAA sin respuesta, o un candado de la base, podían dejar una serie esperando sin plazo total | Alta | facturación electrónica (quinta revisión) | CP-2641 | — | Corregido en local (29 nov) |
+| DEF-472 | La fecha del comprobante no consideraba los comprobantes autorizados sin guardar | Baja | facturación electrónica (quinta revisión) | CP-2640 | — | Corregido en local (29 nov) |
+| DEF-473 | La carrera de dos pedidos de la misma serie no se probaba por HTTP con la cola en memoria activa | Media | facturación electrónica (quinta revisión) | CP-2644 | — | Corregido en local (29 nov) |
+| DEF-474 | Las pruebas de carrera con barreras podían dejar pedidos colgados si una aserción fallaba antes de soltar la barrera | Baja | facturación electrónica (quinta revisión) | CP-2540 a CP-2544 | — | Corregido en local (29 nov) |
 
 ---
 
@@ -2988,8 +3033,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `enqueueAuto` filtra los anulados; el reclamo de un trabajo bloquea el cobro, lo relee y lo deja `EnCurso` (o `Omitido` si se anuló); `POST /invoices/emit` con `paymentId` bloquea el cobro, rechaza uno anulado (409 `PAYMENT_VOIDED`) y marca la emisión en curso; la anulación responde 409 `PAYMENT_INVOICE_IN_PROGRESS` mientras dura.
 - **Segunda revisión:** la marca de emisión en curso era un solo sello en el cobro: dos emisiones a la vez se lo pisaban y, si guardar el comprobante fallaba, no se quitaba. Ahora es una fila por emisión (`payment_invoicing_claims`), se quita en un `finally` y, si ARCA autorizó y el comprobante no se pudo guardar, queda y bloquea la anulación sin vencer. Una marca abandonada vence a los 15 minutos; una emisión real tarda a lo sumo unos 150 s. El filtro de la cola en la pantalla ofrece «En curso» y el esquema acepta «Omitido».
 - **Carrera encontrada en el CI (CP-1888):** la anulación respondió 200 y la emisión 201 sobre el mismo cobro. Causa: `hasInvoicingInProgress` daba por resuelta una marca autorizada si existía un comprobante con su CAE en CUALQUIER cobro; el simulador de ARCA devuelve siempre el mismo CAE y otro cobro de la inmobiliaria ya estaba facturado, así que, entre la respuesta de ARCA y el guardado del comprobante, la anulación pasaba y el comprobante se guardaba después sobre el cobro anulado. Ahora el comprobante que resuelve la marca es siempre el de ese cobro; además la anulación lee los comprobantes después de mirar las marcas, con la fila del cobro bloqueada, y la emisión quita su marca con la misma fila bloqueada. CP-1885 fuerza con barreras cada entrelazado (la emisión detenida en ARCA, con la respuesta antes de guardar y con el comprobante guardado antes de quitar la marca; la anulación libre o detenida después de leer el cobro; con y sin otro cobro facturado con el mismo CAE): con el código anterior fallaron tres entrelazados (cobro anulado con una factura vigente); con la corrección pasan los doce.
-- **Tercera revisión:** no había salida del estado «ARCA autorizó y el comprobante no se pudo guardar». Ahora la marca pasa a autorizada antes de guardar el comprobante, con el CAE, el tipo, el punto de venta y el número de esa emisión; deja de bloquear solo cuando existe el comprobante de ESA emisión (con cualquier comprobante del cobro, una factura anterior anulada con su nota de crédito dejaba pasar la anulación con otra factura viva en ARCA); un Admin la libera con motivo y auditoría, que guarda el CAE y el número, y la anulación del cobro deja constancia de esa liberación (`POST /payments/:id/invoicing-claims/release`, documentado en el manual de operación); los errores al escribir o quitar la marca se registran. La suite de CP-1888 activa el simulador de ARCA en su `beforeAll`, como las demás de facturación: el job de e2e del CI no define `ARCA_MOCK`.
-- **Prueba de regresión:** CP-1862, CP-1863, CP-1888, CP-1897, CP-1899 y CP-1885 (e2e, con `POST /invoices/emit`, una carrera real de emisión contra anulación y la liberación de la marca), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872, CP-1882 y CP-1899 en `payment-invoice-guard.spec.ts`, CP-1897 en `payment-invoicing-claims.service.spec.ts`.
+- **Tercera revisión:** no había salida del estado «ARCA autorizó y el comprobante no se pudo guardar». Ahora la marca pasa a autorizada antes de guardar el comprobante, con el CAE, el tipo, el punto de venta y el número de esa emisión; deja de bloquear solo cuando existe el comprobante de ESA emisión (con cualquier comprobante del cobro, una factura anterior anulada con su nota de crédito dejaba pasar la anulación con otra factura viva en ARCA); un Admin la libera con motivo y auditoría, que guarda el CAE y el número, y la anulación del cobro deja constancia de esa liberación (desde la integración, `POST /invoices/emission-attempts/:id/release`, documentado en el manual de operación); los errores al escribir o quitar la marca se registran. La suite de CP-1888 activa el simulador de ARCA en su `beforeAll`, como las demás de facturación: el job de e2e del CI no define `ARCA_MOCK`.
+- **Prueba de regresión:** CP-1862, CP-1863, CP-1888, CP-1897, CP-1899 y CP-1885 (e2e, con `POST /invoices/emit`, una carrera real de emisión contra anulación y la liberación de la marca), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872, CP-1882 y CP-1899 en `payment-invoice-guard.spec.ts`, CP-1897 en `anulacion-de-cobros.e2e-spec.ts` (sobre intentos de emisión desde la integración).
 - **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-275 — Anular un cobro con punitorios deja el renglón y los punitorios cobrados
@@ -3103,7 +3148,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** la liberación responde 409 mientras la emisión pueda seguir viva; el fallo al marcar se reintenta y se registra con el CAE.
 - **Resultado obtenido:** la liberación se aceptaba; el fallo al marcar se registraba una sola vez.
 - **Corrección:** la marca registra su fin (`finishedAt`) y su resultado (`outcome`); sin fin y con menos antigüedad que el plazo total, la liberación responde 409; `markPaymentInvoicingAuthorized` reintenta tres veces y, si no puede, lo registra con el CAE (el guardado protegido cubre el resto).
-- **Prueba de regresión:** CP-2502 y CP-2505 en `payment-invoice-guard.spec.ts` y `payment-invoicing-claims.service.spec.ts`; CP-2507 y CP-2509 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Prueba de regresión:** CP-2502 y CP-2505 en `payment-invoice-guard.spec.ts` y `emission.cobros.spec.ts` (sobre intentos de emisión desde la integración); CP-2507 y CP-2509 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
 - **Evidencia:** CP-2509 se corrió con los servicios de 1aee8114 y falló (la liberación respondió 200); con la corrección pasa. CP-2507 falló solo porque el código anterior no registraba el resultado de la marca.
 
 ## DEF-438 — Dos emisiones a la vez; clave de emisión con otro cobro
@@ -3530,3 +3575,563 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** los dos fallos se registran con la clave (sin datos personales); las pruebas e2e de fotos usan una barrera que cruza los pedidos y fallan si se quita el bloqueo; las pruebas usan `PROPERTY_NOT_FOUND` y `FILE_TYPE_NOT_ALLOWED`.
 - **Prueba de regresión:** CP-2155, CP-2156 (huérfanos), CP-2162 a CP-2164 (barrera) y CP-2167.
 - **Evidencia rojo/verde:** sin el bloqueo por propiedad fallan CP-2162, CP-2163 y CP-2164 (con la barrera que cruza los pedidos; el registro queda en el log de la corrida «barrera-sin-bloqueo»); con el código anterior fallan los dos casos de archivos huérfanos de CP-2155 y CP-2156; verde el 29 nov.
+## DEF-280 — El asistente de Nueva factura es rechazado siempre por la API: manda otros nombres, otras fechas y los importes como números
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la web contra los esquemas de la API.
+- **Caso que lo detecta:** CP-1901.
+- **Severidad:** alta.
+- **Pasos para reproducir:** abrir `/invoices/new`, completar los cuatro pasos y pulsar *Previsualizar* y *Emitir*.
+- **Resultado esperado:** la vista previa y la emisión aceptan lo que arma el asistente.
+- **Resultado obtenido:** 400 `VALIDATION_ERROR` en las dos llamadas: la web mandaba `pdvId`, `cbteFch` y las fechas de servicio como `AAAAMMDD`, `razonSocial`, `condicionIvaReceptorId`, `impIva`, los importes como números y `items`; el esquema exige `ptoVta` (el número), fechas `AAAA-MM-DD`, `businessName`, `fiscalCondition`, `condicionIVAReceptorId`, `impIVA`, los importes como texto y `description`.
+- **Causa raíz:** el asistente definió su propio contrato en lugar de usar el de `@realfy/shared`, y nada comparaba los dos lados.
+- **Corrección:** el asistente construye su cuerpo con el tipo de entrada del esquema compartido (`EmitInvoiceBody`, `EmitCreditNoteBody`), así que un campo renombrado deja de compilar; los importes salen de `computeInvoiceAmounts` en decimales exactos; las notas de crédito van a `/invoices/emit-nc`. El esquema se endureció (importes en texto con dos decimales, suma exacta, desglose de IVA, tributos, fechas reales y en orden, documento según su tipo, condición del receptor entre los códigos de ARCA, comprobante asociado de la misma letra) y la vista previa acepta también notas de crédito.
+- **Prueba de regresión:** CP-1900 y CP-1904 en `new-invoice/invoice-wizard-state.test.ts` y `new-invoice-form.screen.test.tsx`; CP-1901 a CP-1903 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` (el mismo fixture `test/fixtures/asistente-factura.json` lo leen la web y la API); CP-1903 en `packages/shared/src/dto/invoices.spec.ts`.
+- **Evidencia rojo/verde:** CP-1902 manda a la API el cuerpo que armaba el asistente anterior y recibe el 400 (igual contra main y contra la rama: es el contrato que la web incumplía). Como el asistente se reescribió no hay una prueba anterior que ejecutar; CP-1900 y CP-1901 son casos nuevos y pasan a verde el 29 nov con los seis cuerpos del fixture (facturas A, B y C, nota de crédito y de débito asociadas, y una factura con tributo y dato opcional).
+
+## DEF-281 — La vista previa, el padrón y los catálogos de ARCA del asistente leen una respuesta distinta de la que manda la API
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura de las respuestas de `/invoices/preview`, `/invoices/padron/:cuit` y `/invoices/param-cache/:type` contra los tipos de la web.
+- **Caso que lo detecta:** CP-1904.
+- **Severidad:** media.
+- **Pasos para reproducir:** llegar a la vista previa; consultar un CUIT en el padrón; abrir la lista de condiciones frente al IVA en español.
+- **Resultado esperado:** la vista previa muestra el punto de venta y el número; el padrón completa razón social, domicilio y condición; la lista muestra la descripción oficial de ARCA.
+- **Resultado obtenido:** la vista previa leía `nextNumber`, `puntoDeVenta` e `impTotal` y la API devuelve `{ nextNumero, payload, warnings }`; el padrón se pedía sin `issuerId` (422 siempre) y se leían `razonSocial` y `domicilio` en lugar de `businessName` y `address`; los catálogos llegan como `{ type, issuerId, data: [{ Id, Desc }] }` y la web esperaba una lista de `{ id, desc }`, así que siempre caía a la lista fija.
+- **Causa raíz:** tipos de respuesta escritos a mano, sin contraste con la API.
+- **Corrección:** los tipos de respuesta se corrigieron, `loadCatalog` desenvuelve y normaliza el catálogo, el padrón manda el emisor y completa también la condición, y la vista previa muestra los avisos de la API.
+- **Prueba de regresión:** CP-1904 en `lib/invoices.test.ts` y `new-invoice/new-invoice-form.screen.test.tsx`, y CP-1557 en `steps-idioma.screen.test.tsx`.
+- **Evidencia rojo/verde:** CP-1904 es un caso nuevo; no se ejecutó contra el componente anterior porque se reescribió: por la lectura de los tipos, la vista previa mostraba «undefined-undefined» y los catálogos caían siempre a la lista fija. Verde el 29 nov.
+
+## DEF-282 — Los importes se calculan en coma flotante y la API informa a ARCA importes que el cliente no mandó
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura de los pasos del asistente, de la nota de crédito y de `buildVoucherData`.
+- **Caso que lo detecta:** CP-1907.
+- **Severidad:** alta.
+- **Pasos para reproducir:** cargar renglones con cantidades y precios decimales; cargar un no gravado, un exento o un tributo; emitir con una fecha distinta de hoy.
+- **Resultado esperado:** los totales son exactos al centavo y lo que se emite es lo que se cargó.
+- **Resultado obtenido:** el asistente, la nota de crédito y el total del listado sumaban con `Number` (1,1 × 3 daba 3,3000000000000003); el esquema toleraba un centavo de diferencia; el servicio ponía `ImpTotConc`, `ImpOpEx` e `ImpTrib` en 0, ignoraba los tributos, los opcionales y el período asociado, usaba siempre la fecha de hoy aunque se eligiera otra, y deducía el IVA con 21 % si no venía el desglose; no guardaba las fechas de servicio.
+- **Causa raíz:** los tres montos se recalculaban a partir del total en lugar de informar lo que mandó el cliente.
+- **Corrección:** `computeInvoiceAmounts` (decimales exactos, IVA por alícuota, no gravado y exento en su importe) en el asistente, la nota de crédito y el total del listado; el servicio informa a ARCA los importes, la fecha, los tributos, los opcionales y el período tal como llegaron, guarda las fechas de servicio, y `resolveIvaBreakdown` deduce una sola alícuota o exige el desglose.
+- **Prueba de regresión:** CP-1907 en `packages/shared/src/comprobante-engine/invoice-amounts.spec.ts`; CP-1908 en `invoices.service.emision.spec.ts` y `arca/arca.service.importes.spec.ts`; CP-1912 en `nc-invoice/credit-note-payload.test.ts`; CP-1941 en `invoices/voucher.test.ts`.
+- **Evidencia rojo/verde:** CP-1907 y CP-1941 son casos nuevos con operaciones que en coma flotante dan residuos (1,1 × 3 = 3,3000000000000003; 0,1 + 0,2 = 0,30000000000000004); CP-1908 describe lo que el servicio anterior no informaba (`ImpTotConc`, `ImpOpEx`, `ImpTrib`, tributos, fecha elegida). Verde el 29 nov.
+
+## DEF-283 — Una nota de crédito emitida desde su formulario no queda vinculada al comprobante ni tiene tope
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura de `emitNotaCreditoFromDto` y de `creditableAmount` de la web.
+- **Caso que lo detecta:** CP-1910.
+- **Severidad:** alta.
+- **Pasos para reproducir:** acreditar 600 de una factura de 1.000 desde *Emitir nota de crédito*; abrir otra vez el formulario y acreditar 600 más.
+- **Resultado esperado:** la segunda nota se rechaza: solo quedan 400 por acreditar.
+- **Resultado obtenido:** las dos notas se emitían (sumaban 1.200 sobre 1.000): solo `POST /invoices/:id/void` vinculaba la nota con el original, así que el formulario nunca veía lo ya acreditado.
+- **Causa raíz:** el vínculo `originalComprobanteId` se escribía en la anulación y no al emitir la nota.
+- **Corrección:** `emit-nc` busca el comprobante de `cbtesAsoc`, vincula la nota y rechaza con 409 `CREDIT_NOTE_EXCEEDS_ORIGINAL` lo que supera lo que queda (con `remaining`); anular rechaza una nota de crédito (`CANNOT_VOID_CREDIT_NOTE`) y repite desglose y tributos; la nota y el comprobante tienen que ser de la misma moneda.
+- **Prueba de regresión:** CP-1910 y CP-1911 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` y `invoices.service.emision.spec.ts`; CP-1912 en `nc-invoice/credit-note-payload.test.ts`.
+- **Evidencia rojo/verde:** CP-1910 y CP-1911 en rojo contra main (29 nov): la segunda nota daba 201 en lugar de 409 y la nota de una anulación volvía con `originalComprobanteId` en nulo; verde con el cambio.
+
+## DEF-284 — Un reintento o un doble clic puede emitir dos comprobantes iguales
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** caso a confirmar de la revisión (doble envío) y lectura de `emitFromDto`.
+- **Caso que lo detecta:** CP-1914.
+- **Severidad:** alta.
+- **Pasos para reproducir:** mandar a la vez dos pedidos de emisión con la misma `clientRequestId` (doble clic o reintento mientras el primero sigue en curso).
+- **Resultado esperado:** un solo comprobante; el segundo pedido devuelve el mismo.
+- **Resultado obtenido:** la verificación de la clave y la emisión no eran atómicas: los dos pedidos pedían número a ARCA, el segundo recibía un CAE que la restricción de unicidad impedía guardar y el comprobante autorizado quedaba perdido. La misma clave con otro importe devolvía el primer comprobante sin avisar. En la web, la nota de crédito no bloqueaba el segundo clic hasta que React deshabilitaba el botón.
+- **Causa raíz:** la clave de idempotencia se consultaba sin ningún candado y sin comparar lo que se pedía.
+- **Corrección:** la emisión corre bajo un candado de PostgreSQL por serie de numeración (emisor, punto de venta y tipo): el segundo pedido espera y ve el comprobante del primero, y tampoco se repite un número; la misma clave para otro comprobante da 409 `IDEMPOTENCY_KEY_REUSED`; el asistente y el formulario de la nota de crédito bloquean el segundo clic y reintentan con la misma clave.
+- **Prueba de regresión:** CP-1913 a CP-1915 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` y `invoices.service.emision.spec.ts`; CP-1914 y CP-1916 en `new-invoice-form.screen.test.tsx` y `nc-invoice-form.test.tsx`.
+- **Evidencia rojo/verde:** CP-1914 en rojo contra main (29 nov): de tres pedidos simultáneos con la misma clave uno respondía 500 (ARCA ya había autorizado el CAE y la fila no se podía guardar) y dos pedidos sin clave también daban un 500; CP-1915 daba 201 en lugar de 409. Verde el 29 nov con una sola fila y dos respuestas marcadas como reintento.
+
+## DEF-285 — La API acepta tipos de comprobante que el emisor no puede emitir, recibos que guarda como factura B y fechas fuera del plazo de ARCA
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura de `mapCbteTipoToEnum`, `resolveletra` y de los tipos que ofrecía el asistente (incluía recibos y facturas M).
+- **Caso que lo detecta:** CP-1909.
+- **Severidad:** media.
+- **Pasos para reproducir:** emitir con un emisor monotributista un tipo 1 o 6; emitir un tipo 4 (recibo A); emitir con una fecha de hace dos meses.
+- **Resultado esperado:** rechazo claro antes de llamar a ARCA.
+- **Resultado obtenido:** se llamaba a ARCA: el recibo se guardaba como factura B (`mapCbteTipoToEnum` caía a `FacturaB`) y la fecha elegida se ignoraba y se informaba la de hoy.
+- **Causa raíz:** ninguna regla del emisor ni de fechas en el servicio; el asistente ofrecía códigos sin tipo propio.
+- **Corrección:** el esquema solo admite los nueve tipos que la plataforma conoce; el servicio rechaza (400) `VOUCHER_TYPE_NOT_ALLOWED` si el emisor no puede emitir ese tipo (responsable inscripto: A y B; monotributista y exento: C) e `INVALID_CBTE_DATE` fuera de 5 días (productos) o 10 (servicios); el asistente ofrece solo los tipos de la condición del emisor y limita la fecha.
+- **Prueba de regresión:** CP-1909 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` y `invoices.service.emision.spec.ts`; CP-1905 en `steps-idioma.screen.test.tsx` y `new-invoice-form.screen.test.tsx`.
+- **Evidencia rojo/verde:** CP-1909 en rojo contra main (29 nov): 201 con un monotributista emitiendo un tipo B; verde con el cambio.
+
+## DEF-286 — «Desactivar» un emisor llama a una ruta que no existe y el error queda tragado; un emisor dado de baja no se puede volver a dar de alta
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1920.
+- **Severidad:** alta.
+- **Pasos para reproducir:** en *Configuración → Fiscal → Emisores*, pulsar *Desactivar*; después cargar el mismo CUIT.
+- **Resultado esperado:** el emisor se da de baja con confirmación, o el error se muestra; el mismo CUIT se puede dar de alta otra vez.
+- **Resultado obtenido:** la web llamaba a `PATCH /invoices/issuers/:id/deactivate` (404) y un `catch` vacío ocultaba el error; sin confirmación. La alta del mismo CUIT daba 409 `ISSUER_CUIT_DUPLICATE` aunque el emisor estuviera dado de baja. La API validaba el dígito verificador del CUIT con una regla distinta de la de la web.
+- **Causa raíz:** la web inventó una ruta en lugar de usar `DELETE /invoices/issuers/:id` (la baja lógica); la alta no contemplaba la fila dada de baja.
+- **Corrección:** la baja es `DELETE` con confirmación, muestra el motivo si falla (`ISSUER_HAS_COMPROBANTES`) y refresca; dar de alta otra vez el mismo CUIT reactiva la misma fila (los emisores delegados de un locador siguen su propio camino); el verificador sigue el algoritmo de ARCA (resto 1 → 9).
+- **Prueba de regresión:** CP-1920 en `fiscal/fiscal-actions.test.tsx` y `e2e/facturacion-de-punta-a-punta.e2e-spec.ts`; CP-1921 y CP-1923 en `issuers.service.spec.ts` y el e2e; CP-1922 en el e2e.
+- **Evidencia rojo/verde:** CP-1921 y CP-1923 en rojo contra main (29 nov): 409 al volver a dar de alta el CUIT y 400 para el verificador 9. CP-1920 es un caso nuevo de la pantalla: la web anterior llamaba a `/deactivate` y no mostraba el error (por lectura). Verde el 29 nov.
+
+## DEF-287 — Verificar la delegación y sincronizar los puntos de venta tragan los errores, y un punto de venta no se puede dar de baja desde la pantalla
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1924.
+- **Severidad:** media.
+- **Pasos para reproducir:** pulsar *Verificar delegación* o *Sincronizar PdV* con ARCA caído; intentar quitar un punto de venta.
+- **Resultado esperado:** un aviso con el motivo; una baja con confirmación.
+- **Resultado obtenido:** el botón parecía haber funcionado (el error se descartaba y un `{ ok: false }` de ARCA se tomaba por éxito); la baja del punto de venta existía en la API y no en la pantalla; el diálogo de alta tenía «Cancelar» sin traducir y un texto de ejemplo fijo.
+- **Causa raíz:** `catch { /* silent */ }` y rótulos escritos en el código.
+- **Corrección:** cada acción muestra su éxito o su error con el código localizado; se agrega *Dar de baja* con confirmación; los textos pasan a los mensajes.
+- **Prueba de regresión:** CP-1924 y CP-1925 en `fiscal/fiscal-actions.test.tsx`.
+- **Evidencia rojo/verde:** CP-1924 y CP-1925 son casos nuevos: la pantalla anterior no avisaba ni tenía el botón (por lectura). Verde el 29 nov.
+
+## DEF-288 — El ambiente del certificado (homologación o producción) no se puede elegir ni cambiar desde la web
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1926.
+- **Severidad:** alta.
+- **Pasos para reproducir:** subir un certificado; pulsar el interruptor *Producción*.
+- **Resultado esperado:** el ambiente se elige al subir y se cambia con una acción explícita, solo Admin, con confirmación y registro.
+- **Resultado obtenido:** la subida nunca mandaba `isProduction` y el interruptor llamaba a `PATCH /invoices/certificate/production` (404) con un `catch` vacío: producción era inalcanzable. El aviso de homologación solo lo veía el Admin y la pantalla no decía que la facturación corre en modo simulado.
+- **Causa raíz:** ruta inexistente y estado del servidor sin exponer.
+- **Corrección:** `PATCH /invoices/certificate/environment` (solo Admin; producción exige `confirmProduction: true`; descarta el cliente y el ticket de acceso en caché; deja el registro de accesos y la auditoría); `POST /invoices/certificate` recibe el ambiente y exige la misma confirmación; `GET /invoices/environment` informa `simulated` (ARCA_MOCK), `hasCertificate` e `isProduction` sin datos del certificado; la pantalla pide una confirmación que explica la consecuencia y dice con claridad que, en modo simulado, el cambio no tiene efecto.
+- **Prueba de regresión:** CP-1926 a CP-1928 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts`, `certificate.service.environment.spec.ts`, `fiscal/certificate-section.test.tsx` y las pantallas de facturación.
+- **Evidencia rojo/verde:** CP-1926 a CP-1928 en rojo contra main (29 nov): 404 en `/invoices/environment` y 201 al subir en producción sin confirmarlo; verde con el cambio.
+
+## DEF-289 — «Renovar» el certificado solo recarga los datos y la subida no valida que la clave corresponda, que esté vigente ni que sea del emisor
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla y lectura de `uploadCertificate`.
+- **Caso que lo detecta:** CP-1929.
+- **Severidad:** alta.
+- **Pasos para reproducir:** con un certificado cargado pulsar *Renovar certificado*; subir una clave de otro certificado o un certificado vencido.
+- **Resultado esperado:** se abre el reemplazo, se valida, se muestra el vencimiento nuevo y queda registro.
+- **Resultado obtenido:** el botón solo volvía a pedir los datos; la API guardaba cualquier par PEM, aunque la clave no fuera la del certificado, el certificado estuviera vencido o fuera de otro CUIT, y no dejaba registro del reemplazo.
+- **Causa raíz:** la subida solo comprobaba el formato.
+- **Corrección:** el botón abre el formulario de reemplazo con el ambiente actual; la API valida que la clave corresponda al certificado, la vigencia y el CUIT del titular contra el del emisor propio; el reemplazo reutiliza la fila, descarta el cliente y el ticket anteriores y deja el registro de accesos y la auditoría.
+- **Prueba de regresión:** CP-1929 y CP-1930 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts`, `certificate.service.environment.spec.ts` y `fiscal/certificate-section.test.tsx`.
+- **Evidencia rojo/verde:** CP-1929 en rojo contra main (29 nov): 201 con una clave que no corresponde al certificado y con un certificado de otro CUIT; verde con el cambio.
+
+## DEF-290 — La bitácora de auditoría guarda la clave privada del certificado en el cuerpo del pedido
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura del interceptor de auditoría al revisar la subida del certificado.
+- **Caso que lo detecta:** CP-1931.
+- **Severidad:** alta.
+- **Pasos para reproducir:** subir un certificado y leer la bitácora del pedido.
+- **Resultado esperado:** ni el certificado ni la clave quedan en la bitácora.
+- **Resultado obtenido:** el interceptor guardaba el cuerpo del pedido tal cual: `keyPem` y `certPem` solo no estaban en la lista de campos que se tapan.
+- **Causa raíz:** la lista de campos sensibles no incluía los del certificado.
+- **Corrección:** `keyPem` y `certPem` se tapan, el servicio deja su propia fila sin material del certificado y la ruta se registra como `ArcaCertificate`.
+- **Prueba de regresión:** CP-1931 en `common/audit/audit.service.spec.ts` y `e2e/facturacion-de-punta-a-punta.e2e-spec.ts`.
+- **Evidencia rojo/verde:** CP-1931 es un caso nuevo sobre `sanitizeChanges` y sobre la bitácora de una subida: con la lista de campos anterior `keyPem` salía entero (por lectura). Verde el 29 nov. Las filas ya escritas con la clave hay que depurarlas en cada ambiente.
+
+## DEF-291 — El menú y las pantallas de facturación se muestran a roles a los que la API responde 403, y el certificado a quien no puede leerlo
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1932.
+- **Severidad:** media.
+- **Pasos para reproducir:** entrar como Marketing (menú Facturas) o como Gerente (pestaña Certificado) y como cualquier rol por la dirección.
+- **Resultado esperado:** lo que un rol no puede usar no se le muestra y, por la dirección, ve un aviso de falta de permiso.
+- **Resultado obtenido:** Marketing veía Facturas y la pantalla fallaba; el Gerente veía «no hay certificado» y un formulario de subida que daba 403; la configuración fiscal quedaba cerrada a Liquidaciones, que la API sí deja administrar; las pantallas de comprobantes se abrían por la dirección a roles sin permiso.
+- **Causa raíz:** la matriz de la web no se había contrastado con los `@Roles` de cada ruta.
+- **Corrección:** acciones `invoices.view`, `fiscal.configure` (Admin, Gerente y Liquidaciones) y `fiscal.certificate` (Admin); la pestaña del certificado solo existe para Admin y no se pide a la API a los demás; `ActionGate` protege cada pantalla de facturación; una prueba compara los roles de cada ruta del controlador (archivo dorado) con los de la web.
+- **Prueba de regresión:** CP-1932 en `lib/invoices-roles.test.ts`; CP-1933 en `fiscal/fiscal-settings.test.tsx`, `ui/action-gate.test.tsx` y `lib/permissions.test.tsx`.
+- **Evidencia rojo/verde:** CP-1932 y CP-1933 son casos nuevos: la matriz anterior no tenía `invoices.view` ni `fiscal.certificate` y daba `fiscal.configure` a Admin y Gerente, así que la comparación con el archivo dorado no pasaba con ella. Verde el 29 nov.
+
+## DEF-292 — El Libro IVA Ventas se genera pero no tiene pantalla ni descarga, no se puede regenerar y suma las notas de crédito
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1934.
+- **Severidad:** alta.
+- **Pasos para reproducir:** esperar el primer día del mes (o generarlo) y buscar el libro en la web; generar dos veces el mismo período.
+- **Resultado esperado:** un listado por período con su descarga y la acción de generar o regenerar; las notas de crédito restan.
+- **Resultado obtenido:** no había controlador ni pantalla; el proceso mensual guardaba la fila con `create` y, con la restricción de un libro por período, una segunda corrida fallaba; las notas de crédito se sumaban; «No gravado» salía siempre en cero (leía `impExento`); el período se armaba con los límites de UTC y el filtro usaba la fecha de creación de la fila.
+- **Causa raíz:** el libro nunca llegó a la interfaz y su cálculo no tenía pruebas de contenido.
+- **Corrección:** `GET /invoices/libro-iva`, `POST /invoices/libro-iva/:period/generate` y `GET /invoices/libro-iva/:period/download` (Admin, Gerente y Liquidaciones; la descarga es autenticada, con nombre fijo y auditada); la generación hace `upsert`; las notas de crédito restan; No gravado y Exento salen de sus importes; el período es el mes de Buenos Aires por fecha de emisión; pestaña *Libro IVA* con listado, generar o regenerar y descargar.
+- **Prueba de regresión:** CP-1934 y CP-1935 en `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` y `libro-iva.service.spec.ts`; CP-1936 en `__spec__/fiscal.scheduler.libro-iva.spec.ts`; CP-1938 en `fiscal/libro-iva-section.test.tsx`.
+- **Evidencia rojo/verde:** CP-1934 a CP-1936 en rojo contra main (29 nov): 404 en `/invoices/libro-iva` y en `/generate`; el contenido (notas de crédito, No gravado, período) son casos nuevos sobre lo que se lee en el código. Verde el 29 nov.
+
+## DEF-293 — El aviso mensual del Libro IVA trae un enlace directo al almacenamiento, que responde 403 a propósito
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura del proceso mensual.
+- **Caso que lo detecta:** CP-1937.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir el aviso «Libro IVA Ventas generado» y seguir el enlace.
+- **Resultado esperado:** el aviso lleva a la pantalla donde se descarga.
+- **Resultado obtenido:** el mensaje llevaba la dirección directa del archivo en el almacenamiento.
+- **Causa raíz:** el libro se pensó para bajarse desde el almacenamiento.
+- **Corrección:** el aviso indica la pantalla fiscal con el período (`/configuracion/fiscal?tab=libroIva&period=AAAA-MM`) y la fila ya no guarda un enlace.
+- **Prueba de regresión:** CP-1937 en `__spec__/fiscal.scheduler.libro-iva.spec.ts`.
+- **Evidencia rojo/verde:** CP-1937 es un caso nuevo: por lectura, el mensaje llevaba `fileUrl`. Verde el 29 nov.
+
+## DEF-294 — Un error de red o un 500 se muestra como «no existe» en el detalle de un comprobante y en la nota de crédito
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** revisión funcional de la pantalla.
+- **Caso que lo detecta:** CP-1939.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir un comprobante con la API caída.
+- **Resultado esperado:** un aviso del error con *Reintentar*.
+- **Resultado obtenido:** «No encontramos ese comprobante».
+- **Causa raíz:** cualquier excepción vaciaba los datos.
+- **Corrección:** solo un 404 muestra «no existe»; los demás errores se muestran con el aviso de errores y un botón para reintentar.
+- **Prueba de regresión:** CP-1939 en `invoice-detail.screen.test.tsx` y `nc-invoice/nc-invoice-form.test.tsx`.
+- **Evidencia rojo/verde:** CP-1939 es un caso nuevo: con el componente anterior un 500 mostraba «No encontramos ese comprobante» (por lectura). Verde el 29 nov.
+
+## DEF-295 — Un comprobante ya acreditado por completo sigue ofreciendo emitir otra nota de crédito
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** caso a confirmar de la revisión (nota de crédito sobre una factura ya acreditada), confirmado al ejecutar.
+- **Caso que lo detecta:** CP-1940.
+- **Severidad:** baja.
+- **Pasos para reproducir:** abrir el detalle de una factura con notas de crédito que suman su total.
+- **Resultado esperado:** no se ofrece otra nota.
+- **Resultado obtenido:** el botón *Emitir nota de crédito* seguía visible y abría un formulario con importe 0.
+- **Causa raíz:** la pantalla no comparaba lo acreditado con el total.
+- **Corrección:** `fullyCredited` (suma exacta) oculta el botón; la API ya rechaza el excedente.
+- **Prueba de regresión:** CP-1940 en `invoice-detail.screen.test.tsx` y `invoices/voucher.test.ts`.
+- **Evidencia rojo/verde:** CP-1940 es un caso nuevo; verde el 29 nov.
+
+## DEF-296 — El aviso de homologación solo lo ve el Admin y ninguna pantalla dice que la facturación está en modo simulado
+
+- **Requisito afectado:** facturación electrónica (revisión de la web).
+- **Origen:** lectura de `useArcaEnvironment` y de la configuración del piloto.
+- **Caso que lo detecta:** CP-1928.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir un comprobante como Gerente con `ARCA_MOCK=1`.
+- **Resultado esperado:** un aviso claro de que lo emitido no llega a ARCA.
+- **Resultado obtenido:** sin aviso: el ambiente se leía de `/invoices/certificate`, que es solo del Admin.
+- **Causa raíz:** el estado se leía de un recurso restringido.
+- **Corrección:** `GET /invoices/environment` (lectura de facturación) y los avisos de modo simulado y de homologación en el asistente, el listado, el detalle, la nota de crédito y la pantalla fiscal.
+- **Prueba de regresión:** CP-1928 en `invoice-detail.screen.test.tsx`, `new-invoice-form.screen.test.tsx` y `fiscal/certificate-section.test.tsx`.
+- **Evidencia rojo/verde:** CP-1928 es un caso nuevo; verde el 29 nov.
+
+
+## DEF-297 — La emisión no reserva el número ni compara la numeración y un corte deja comprobantes perdidos o duplicados
+
+- **Requisito afectado:** facturación electrónica (segunda revisión del pedido de incorporación).
+- **Origen:** revisión independiente del pedido: la emisión mantenía una transacción abierta durante la llamada a ARCA, la huella de la clave de idempotencia comparaba solo cuatro campos, el simulador numeraba en memoria y los cachés no distinguían ambiente.
+- **Casos que lo detectan:** CP-1953 a CP-1958, CP-1963 y CP-1964.
+- **Severidad:** alta.
+- **Pasos para reproducir:** emitir con un corte de red después de que ARCA autoriza, o con la base caída en el momento de guardar; reintentar con la misma clave. Emitir dos veces la misma clave en dos puntos de venta a la vez.
+- **Resultado esperado:** un solo comprobante por pedido y una numeración sin saltos ni repetidos.
+- **Resultado obtenido:** el reintento volvía a pedir un CAE (número duplicado) o el comprobante autorizado no quedaba guardado; la misma clave en otra serie emitía dos comprobantes; el simulador reiniciaba la numeración.
+- **Causa raíz:** el número se leía de ARCA y se usaba en la misma llamada, con un candado de la base tomado durante toda la comunicación y sin un registro de lo que quedó a medias.
+- **Corrección:** intentos de emisión (`EmissionAttempt`) con número reservado y huella canónica del pedido; la llamada se hace sin transacción abierta; el reintento consulta a ARCA con `FECompConsultar` antes de emitir; se compara la numeración de ARCA con la del sistema (`ARCA_DESYNC`); un proceso cada cinco minutos concilia lo viejo; el ambiente, la fecha del certificado y la clave de la caché se leen antes de emitir; el simulador numera desde la base y puede fallar a pedido (ADR-0022).
+- **Prueba de regresión:** los casos CP-1953 a CP-1958, CP-1963 y CP-1964 en `invoices.service.emision.spec.ts` y `e2e/facturacion-con-reserva.e2e-spec.ts`.
+- **Evidencia rojo/verde:** son casos nuevos sobre un comportamiento que no existía; verdes el 29 nov.
+
+## DEF-298 — Datos fiscales del comprobante, certificado, PDF, Libro IVA y notas de crédito
+
+- **Requisito afectado:** facturación electrónica (segunda revisión del pedido de incorporación).
+- **Origen:** la misma revisión: el certificado cifraba la clave privada con una clave de datos que no se guardaba; el comprobante no guardaba ambiente, fecha informada ni emisor; el PDF podía generarse con un servicio de terceros; el libro era uno por inmobiliaria con el nombre del emisor, sin pesos ni versiones; la nota de crédito aceptaba originales ajenos y no se bloqueaba bajo concurrencia.
+- **Casos que lo detectan:** CP-1944 a CP-1952, CP-1959 a CP-1962 y CP-1966 a CP-1969.
+- **Severidad:** alta.
+- **Pasos para reproducir:** subir un certificado y pedir un ticket a ARCA; editar un emisor y volver a bajar el PDF de un comprobante viejo; generar el libro de un mes con dos emisores; emitir dos notas de crédito a la vez.
+- **Resultado esperado:** el certificado se puede usar, el PDF y el libro reflejan lo que se emitió y la nota de crédito no supera el original.
+- **Resultado obtenido:** el certificado no se podía descifrar al pedir el ticket, el PDF cambiaba con el emisor, el libro mezclaba emisores y listaba al emisor en lugar del receptor, y dos notas simultáneas superaban el original.
+- **Causa raíz:** faltaban columnas (clave de datos de la clave privada, ambiente, fecha, copia del emisor, renglones, versión y emisor del libro) y reglas (original propio, bloqueo de su fila, tope por alícuota).
+- **Corrección:** migración con esas columnas y el relleno de lo existente (el ambiente de un comprobante viejo es simulado si su CAE es el del simulador y, si no, el del certificado vigente de su inmobiliaria); la clave privada con su propia clave de datos y detección de los certificados guardados sin ella; PDF solo con el generador propio y la copia del emisor; Libro IVA por emisor, con el receptor, en pesos, con versiones y libro presentado; nota de crédito con original propio, mismo receptor y letra, tope por total y por alícuota con el original bloqueado y anulación por el saldo; reemplazar el certificado conserva el ambiente y producción exige el CUIT del titular.
+- **Prueba de regresión:** los casos CP-1944 a CP-1952, CP-1959 a CP-1962 y CP-1966 a CP-1969.
+- **Evidencia rojo/verde:** casos nuevos; verdes el 29 nov. La comprobación de la migración sobre datos sintéticos es `33_emision_con_reserva_ambiente_y_libro_iva_por_emisor.sql`.
+
+## DEF-299 — El servidor acepta IVA y letras mal calculados y el XML de WSFEv1 no sigue el orden del WSDL
+
+- **Requisito afectado:** facturación electrónica (segunda revisión del pedido de incorporación).
+- **Origen:** la misma revisión: el esquema compartido solo sumaba las partes, la matriz de letras mandaba un monotributista a la factura B y el cliente de WSFEv1 armaba el XML sin el orden del WSDL.
+- **Casos que lo detectan:** CP-1943 y CP-1965.
+- **Severidad:** media.
+- **Pasos para reproducir:** mandar una factura con `iva` cuyo importe no es base por tasa pero suma el total; emitir una nota de crédito en dólares.
+- **Resultado esperado:** el servidor rechaza lo que no cuadra y el XML cumple el esquema de ARCA.
+- **Resultado obtenido:** se aceptaba y se mandaba a ARCA, que lo rechazaba, o aceptaba un comprobante con la letra equivocada.
+- **Causa raíz:** validación incompleta en el servidor y elementos del XML en otro orden, sin `CanMisMonExt` ni el CUIT y la fecha del comprobante asociado.
+- **Corrección:** el esquema recalcula cada alícuota, exige la clase C sin no gravado ni exento, el dígito del CUIT, la condición del receptor según su código y la letra según la condición; un responsable inscripto factura A a un monotributista; el XML sale en el orden del WSDL (manual del desarrollador RG 4291 v4.0, revisión del 17/03/2025) con una prueba contra la lista tomada del WSDL.
+- **Prueba de regresión:** CP-1943 en `packages/shared/src/dto/invoices.spec.ts` y CP-1965 en `arca/wsfev1-client.xml-order.spec.ts`.
+- **Evidencia rojo/verde:** casos nuevos; verdes el 29 nov.
+
+## DEF-400 — La respuesta de `FECompConsultar` se leía con expresiones sobre el texto: `FchVtoPago` se confundía con `FchVto` y una forma inesperada (página de mantenimiento, 500/501, SOAP Fault) se tomaba como «el número no existe» y liberaba números autorizados (N1, N3 y bajos)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N1, N3 y los bajos).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2300, CP-2301, CP-2302.
+- **Severidad:** alta.
+- **Causa raíz:** las respuestas se leían con expresiones regulares y toda forma desconocida se trataba como ausencia.
+- **Corrección:** parser de XML con validación de cada campo; resultado desconocido salvo el 602 explícito; el comprobante recuperado se compara con el intento; dos 602 separados por el margen para liberar un número.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-401 — Un cobro, liquidación o cuota inexistente o ajena hacía fallar el guardado después de autorizar y dejaba la serie bloqueada (N2, N9)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N2 y N9).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2303, CP-2305, CP-2330.
+- **Severidad:** alta.
+- **Causa raíz:** las referencias se validaban recién al guardar, después de que ARCA autorizó.
+- **Corrección:** se validan en la reserva (con el cobro bloqueado); el CAE se guarda en el intento (`SinGuardar`) y el comprobante se guarda desde ahí; los errores se atrapan por intento.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-402 — Los cambios de estado de un intento no controlaban el estado anterior, el plazo de abandono era corto y varias instancias conciliaban a la vez (N4)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N4).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2303, CP-2304.
+- **Severidad:** alta.
+- **Causa raíz:** actualizaciones por id sin condición de estado y sin exclusión.
+- **Corrección:** `updateMany` con el estado esperado y control de filas, plazo por intento y arrendamiento condicional atómico que vence (ADR-0022).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-403 — El desfase de numeración (`ARCA_DESYNC`) bloqueaba la serie sin salida y no había pantalla de emisiones sin resolver (N5, N10)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N5 y N10).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2307, CP-2331, CP-2332, CP-2360.
+- **Severidad:** alta.
+- **Causa raíz:** no existía una acción para resolver lo trabado.
+- **Corrección:** pantalla y endpoints de emisiones sin resolver con reintento, y sincronización de la numeración solo Admin, con confirmación, auditoría y comprobantes externos.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-404 — La clave de idempotencia cambiaba con el día, ignoraba el ambiente y la web la conservaba tras un rechazo (N6)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N6).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2306, CP-2340.
+- **Severidad:** alta.
+- **Causa raíz:** el hash incluía fechas del día, el estado se evaluaba después del hash y la clave no incluía el ambiente.
+- **Corrección:** la huella excluye las fechas, el estado se evalúa primero, la clave es por ambiente y la web renueva la clave tras un rechazo definitivo o al cambiar los datos.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-405 — Simulado y real se mezclaban en listados, informes, tablero y facturación del locador, y se podía cambiar el ambiente con intentos sin resolver (N7)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N7).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2308, CP-2320, CP-2321, CP-2333.
+- **Severidad:** alta.
+- **Causa raíz:** las consultas no filtraban por ambiente.
+- **Corrección:** filtro de ambiente en listados, informes, tablero y facturación del locador; el conciliador recorre todos los ambientes; `emit` verifica el ambiente esperado; el cambio de ambiente se rechaza con intentos sin resolver.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-406 — El ticket de acceso de WSAA vivía solo en memoria (N8)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N8).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2322.
+- **Severidad:** alta.
+- **Causa raíz:** el ticket solo estaba en memoria de cada proceso.
+- **Corrección:** ticket cifrado en la base por inmobiliaria, servicio y ambiente.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-407 — La migración rellenaba el ambiente sin documentar sus límites, no tenía reversión y los comprobantes externos llevaban un receptor inventado (N11)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N11).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** verificaciones 33 y 34 del ensayo.
+- **Severidad:** media.
+- **Causa raíz:** relleno sin criterio documentado y receptor obligatorio.
+- **Corrección:** criterio y límites del relleno, marca «anterior al cambio» en los libros, SQL de reversión probado y receptor anulable para el origen externo (`docs/despliegue.md`).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-408 — La nota parcial de la web se rechazaba en el servidor, el esquema lanzaba con texto no numérico y aceptaba bases negativas, alícuotas repetidas y `cbtesAsoc` en una factura; en la factura B los renglones no sumaban el total y el Libro redondeaba por separado (N12, N13, N14)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N12, N13 y N14).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2310, CP-2311, CP-2350, CP-2351.
+- **Severidad:** media.
+- **Causa raíz:** redondeos distintos en la web y el servidor, validación incompleta y totales del PDF con otra base.
+- **Corrección:** función de reparto compartida, esquema endurecido, precios finales en la factura B con período y vencimiento, redondeo por fila y reintento de la versión del libro.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-409 — La documentación afirmaba que un comprobante «no puede perderse» y marcaba en verde casos sin CI; la emisión real no tenía candado (N15)
+
+- **Requisito afectado:** facturación electrónica (tercera revisión del pedido de incorporación, hallazgos N15).
+- **Origen:** la segunda revisión independiente de la rama.
+- **Casos que lo detectan:** esta lista y CP-2320.
+- **Severidad:** media.
+- **Causa raíz:** documentación sin respaldo ejecutado y sin candado para la emisión real.
+- **Corrección:** la ADR y el manual describen garantías reales y casos con acción de un administrador, los estados de calidad dicen qué se ejecutó, `ARCA_PRODUCTION_ENABLED` bloquea producción y `docs/homologacion-arca.md` lista lo pendiente.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-440 — Un intento simulado sin resolver trababa el paso a homologación y a producción, y el candado de producción solo controlaba escrituras (M1, M4)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2522, CP-2524.
+- **Severidad:** alta.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-441 — Un intento propio podía registrarse como externo por una ventana de cien intentos, y la misma clave con otro importe devolvía el comprobante anterior (M2, M3)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2523, CP-2525.
+- **Severidad:** alta.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-442 — Los comprobantes externos se imprimían y acreditaban como propios y contaban en el panel (M5, B12)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2526, CP-2565.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-443 — Un autorizado sin guardar frenaba la serie sin salida y avisaba cada cinco minutos; una fecha anterior a la última dejaba la serie esperando (D1, M6)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2527, CP-2528.
+- **Severidad:** alta.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-444 — La sincronización no tomaba el candado de la serie, no guardaba las alícuotas y recorría todo en un pedido (M7)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2529, CP-2543.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-445 — La última nota parcial a veces no entraba por el tope de una alícuota, y la factura B no informaba el IVA contenido (M9, M10)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2521, CP-2531, CP-2566.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-446 — Un 602 con otros errores, DOCTYPE y entidades, y un aprobado con errores adjuntos se interpretaban como «no existe» o rechazo (B5, B6, B7)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2520.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-447 — El arrendamiento lo liberaba quien no lo tenía, el CAE no se condicionaba al número, los errores previos al envío dejaban el intento indeterminado y el margen podía ser 0 (B8, B9, B10, B11)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2532, CP-2533.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-448 — La web cambiaba la clave sin avisar tras un resultado desconocido (B13)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2564.
+- **Severidad:** baja.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-449 — Las carreras del intento solo se probaban con Promise.all en memoria y la reversión dejaba externos como propios (pruebas y reversión)
+
+- **Requisito afectado:** facturación electrónica (cuarta revisión del pedido de incorporación).
+- **Origen:** la tercera revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2540 a CP-2543.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 9, 12, 13 y 14) y `docs/despliegue.md`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía. Las cuatro carreras tienen su control negativo (la prueba falla si se quita la condición o el candado que la protege).
+
+## DEF-470 — El tope de la nota de crédito sumaba una tolerancia de un centavo por nota y permitía acreditar de más una alícuota compensándola con otra
+
+- **Requisito afectado:** facturación electrónica (quinta revisión del pedido de incorporación).
+- **Origen:** la cuarta revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2567, CP-2568.
+- **Severidad:** alta.
+- **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-471 — Una llamada a ARCA o a WSAA sin respuesta, o un candado de la base, podían dejar una serie esperando sin plazo total
+
+- **Requisito afectado:** facturación electrónica (quinta revisión del pedido de incorporación).
+- **Origen:** la cuarta revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2641.
+- **Severidad:** alta.
+- **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-472 — La fecha del comprobante no consideraba los comprobantes autorizados sin guardar
+
+- **Requisito afectado:** facturación electrónica (quinta revisión del pedido de incorporación).
+- **Origen:** la cuarta revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2640.
+- **Severidad:** baja.
+- **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-473 — La carrera de dos pedidos de la misma serie no se probaba por HTTP con la cola en memoria activa
+
+- **Requisito afectado:** facturación electrónica (quinta revisión del pedido de incorporación).
+- **Origen:** la cuarta revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2644.
+- **Severidad:** media.
+- **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-474 — Las pruebas de carrera con barreras podían dejar pedidos colgados si una aserción fallaba antes de soltar la barrera
+
+- **Requisito afectado:** facturación electrónica (quinta revisión del pedido de incorporación).
+- **Origen:** la cuarta revisión independiente de la rama.
+- **Casos que lo detectan:** CP-2540 a CP-2544.
+- **Severidad:** baja.
+- **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-495 — Reintentar con la misma clave más de 60 s después de un rechazo siempre fallaba
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2770 y CP-2771.
+- **Severidad:** alta.
+- **Corrección:** la ventana de inicio y la vida de una emisión se medían desde `createdAt`, que no se renueva al reutilizar una fila liberada; ahora desde `reservedAt` (y desde `sentAt` cuando existe); ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-496 — Algunas facturas no se podían acreditar por completo, ni con «Anular»
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2772 y CP-2781 (el tope acumulado también es por componente: neto, IVA, no gravado, exento y tributos).
+- **Severidad:** media.
+- **Corrección:** el reparto de las notas parciales y su verificación se formulan sobre el acumulado por alícuota; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-497 — La sincronización se caía con intentos heredados y un heredado con CAE no tenía cómo registrarse
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2773 y CP-2782 (un heredado sin CAE no se adueña del comprobante de otra emisión).
+- **Severidad:** media.
+- **Corrección:** los candidatos sin pedido se saltean y un heredado se registra por el camino protegido con lo que devuelve ARCA; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-498 — La migración que retira las marcas frenaba la serie, descartaba en silencio y no se ensayaba
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2774.
+- **Severidad:** media.
+- **Corrección:** el heredado bloquea solo su cobro, ninguna marca se pierde (auditoría y número conservado) y el ensayo 43 siembra una marca de cada resultado; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-499 — Un comprobante simulado frenaba la anulación en un servidor real; el arranque esperaba la conciliación
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2775, CP-2776 y CP-2783 (ninguna transacción de facturación o de anulación usa el cliente global).
+- **Severidad:** media.
+- **Corrección:** solo cuentan los comprobantes del ambiente actual; la conciliación al arrancar se lanza sin esperar y protegida; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.

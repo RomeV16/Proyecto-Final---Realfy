@@ -5,6 +5,9 @@ import { CertificateService } from './certificate.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { ArcaClientFactory } from './arca/arca-client.factory';
+import { WsaaService } from './arca/wsaa/wsaa.service';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -35,6 +38,7 @@ function generateTestCertPem(): { certPem: string; keyPem: string } {
 function buildPrismaMock(certRow: any = null) {
   const mock: any = {
     client: {
+      emissionAttempt: { count: jest.fn().mockResolvedValue(0) },
       arcaCertificate: {
         findFirst: jest.fn().mockResolvedValue(certRow),
         create: jest.fn().mockImplementation(({ data }: any) =>
@@ -70,6 +74,7 @@ function buildCryptoMock() {
 async function buildService(prismaMock: any, cryptoMock: any): Promise<CertificateService> {
   const tenantContextMock = {
     getTenantId: jest.fn().mockReturnValue(TENANT_ID),
+    getUserId: jest.fn().mockReturnValue('user-1'),
   };
 
   const module: TestingModule = await Test.createTestingModule({
@@ -78,6 +83,9 @@ async function buildService(prismaMock: any, cryptoMock: any): Promise<Certifica
       { provide: PrismaService, useValue: prismaMock },
       { provide: TenantContextService, useValue: tenantContextMock },
       { provide: CryptoService, useValue: cryptoMock },
+      { provide: AuditService, useValue: { record: jest.fn().mockResolvedValue(undefined) } },
+      { provide: ArcaClientFactory, useValue: { invalidate: jest.fn() } },
+      { provide: WsaaService, useValue: { invalidateAll: jest.fn() } },
     ],
   }).compile();
 

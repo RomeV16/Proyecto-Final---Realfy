@@ -1,73 +1,60 @@
 import {
   Injectable,
   Logger,
-  InternalServerErrorException,
-  BadRequestException,
   ConflictException,
+  BadRequestException,
   NotFoundException,
+  GatewayTimeoutException,
+  HttpException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import Decimal from 'decimal.js';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   ComprobanteFilterSchema,
-  ComprobanteType,
-  ComprobanteStatus,
+  EmitInvoiceDtoSchema,
+  EmitNotaCreditoDtoSchema,
   FiscalCondition,
+  todayInAR,
+  voucherTypeInfo,
+  voucherTypesForIssuer,
 } from '@realfy/shared';
-import { ArcaService } from './arca/arca.service';
+import { ArcaService, resolveIvaBreakdown } from './arca/arca.service';
 import type { ArcaEmitPayload } from './arca/arca.service';
-import type {
-  EmitInvoiceDto,
-  EmitNotaCreditoDto,
-} from '@realfy/shared';
+import { environmentFilter, resolveEnvironment } from './arca/arca-environment';
+import type { ArcaEnvironmentName } from './arca/arca-environment';
+import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
-import {
-  beginPaymentInvoicing,
-  type CaeRequest,
-  clearRequiresCreditNote,
-  endPaymentInvoicing,
-  markPaymentInvoicingAuthorized,
-  runArcaWithinClaim,
-  storePaymentComprobante,
-} from './payment-invoice-guard';
+import { EmissionService, hashRequest, isDbTimeout } from './emission.service';
+import { clearRequiresCreditNote, invoicingTimings, notifyManagers } from './payment-invoice-guard';
+import type { AttemptPayload, AttemptRow, SeriesRef } from './emission.service';
+import { remainingToCredit } from './credit-note-cap';
+import type { IvaLine } from './credit-note-cap';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function mapCbteTipoToEnum(cbteTipo: number): ComprobanteType {
-  const map: Record<number, ComprobanteType> = {
-    1: ComprobanteType.FacturaA,
-    2: ComprobanteType.NotaDebitoA,
-    3: ComprobanteType.NotaCreditoA,
-    6: ComprobanteType.FacturaB,
-    7: ComprobanteType.NotaDebitoB,
-    8: ComprobanteType.NotaCreditoB,
-    11: ComprobanteType.FacturaC,
-    12: ComprobanteType.NotaDebitoC,
-    13: ComprobanteType.NotaCreditoC,
-  };
-  return map[cbteTipo] ?? ComprobanteType.FacturaB;
-}
 
 /**
  * ARCA identifies the currency with its own code; the table only stores the
  * currencies the platform handles (ARS and USD).
  */
-const MON_ID_TO_CURRENCY: Record<string, 'ARS' | 'USD'> = { PES: 'ARS', DOL: 'USD' };
+const SUPPORTED_MON_IDS = new Set(['PES', 'DOL']);
 
-function currencyFromMonId(monId: string | undefined): 'ARS' | 'USD' {
-  const currency = MON_ID_TO_CURRENCY[monId ?? 'PES'];
-  if (!currency) {
+function assertSupportedCurrency(monId: string | undefined): void {
+  if (!SUPPORTED_MON_IDS.has(monId ?? 'PES')) {
     throw new BadRequestException({
       error: 'UNSUPPORTED_CURRENCY',
       message: `monId ${monId} is not supported (use PES or DOL)`,
     });
   }
-  return currency;
 }
 
-const PERSIST_ATTEMPTS = 3;
-const PERSIST_RETRY_DELAY_MS = 150;
+type EmitOperation = 'emit' | 'emitNotaCredito';
+type AnyDto = EmitInvoiceDto | EmitNotaCreditoDto;
+
+const day = (value?: string) => (value ? new Date(`${value}T00:00:00Z`) : undefined);
+const isoDay = (date: Date) => date.toISOString().split('T')[0];
 
 // ─── Preview result ───────────────────────────────────────────────────────────
 
@@ -79,6 +66,25 @@ export interface PreviewEmitResult {
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
+/** Margen sobre el plazo total de la llamada con el que la cola en memoria de la serie libera el turno. */
+function seriesTurnMarginMs(): number {
+  const raw = Number(process.env['ARCA_TURN_MARGIN_MS']);
+  return Number.isFinite(raw) && raw >= 0 && process.env['ARCA_TURN_MARGIN_MS'] !== undefined ? raw : 60_000;
+}
+
+/**
+ * Espera una promesa hasta un plazo. Si vence, falla con un resultado desconocido (el pedido pudo llegar a ARCA: el intento
+ * queda en curso y se concilia) y la espera termina, aunque la promesa original siga pendiente.
+ */
+export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Object.assign(new Error(`ARCA call exceeded its ${ms} ms deadline`), { arcaUnknown: true })), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, deadline]).finally(() => timer && clearTimeout(timer)) as Promise<T>;
+}
+
 @Injectable()
 export class InvoicesService {
   private readonly logger = new Logger(InvoicesService.name);
@@ -87,6 +93,7 @@ export class InvoicesService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly arcaService: ArcaService,
+    private readonly emission: EmissionService,
   ) {}
 
   // ─── Resolve issuer and punto de venta ────────────────────────────────────
@@ -145,6 +152,14 @@ export class InvoicesService {
     const filters: any = parseOrThrow(ComprobanteFilterSchema, query, 'Invalid filter parameters');
 
     const where: any = {};
+    // Por defecto solo el ambiente actual (un simulado no se mezcla con lo real); `environment=all` los trae todos.
+    const requested = (query as Record<string, unknown> | null)?.['environment'];
+    if (requested !== 'all') {
+      const tenantId = this.tenantContext.getTenantId()!;
+      Object.assign(where, requested === 'simulado' || requested === 'homologacion' || requested === 'produccion'
+        ? { environment: requested }
+        : await environmentFilter(this.prisma, tenantId));
+    }
     if (filters.paymentId) where.paymentId = filters.paymentId;
     if (filters.feeInstallmentId) where.feeInstallmentId = filters.feeInstallmentId;
     if (filters.ownerStatementId) where.ownerStatementId = filters.ownerStatementId;
@@ -192,36 +207,31 @@ export class InvoicesService {
     return comprobante;
   }
 
-  // ─── previewEmitFromDto ───────────────────────────────────────────────────
+  // ─── Armado del cuerpo para ARCA ──────────────────────────────────────────
 
   /**
-   * Build the WSFE payload and get next numero from the EmitInvoiceDto.
-   * No AFIP round-trip for CAE.
+   * Cuerpo de ARCA a partir del DTO ya validado. Los importes, las fechas, los
+   * tributos y los opcionales se informan como los mandó el cliente: nada se
+   * deduce del total si el cliente ya los calculó.
    */
-  async previewEmitFromDto(dto: EmitInvoiceDto): Promise<PreviewEmitResult> {
-    const tenantId = this.tenantContext.getTenantId()!;
-    const warnings: string[] = [];
-
-    const issuer = await this.resolveIssuerContext(tenantId, dto.issuerId);
-    if (issuer.delegationStatus === 'Pending') {
-      warnings.push('Issuer delegation is Pending — emission may fail');
-    }
-
-    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
-    const nextNumero = await this.arcaService
-      .getLastVoucher(tenantId, issuer.id, puntoDeVenta, dto.cbteTipo)
-      .then((n) => n + 1);
-
-    const ivaArray = (dto.iva ?? []).map((i) => ({
+  private buildEmitPayload(
+    dto: AnyDto,
+    puntoDeVenta: number,
+    issuerCuit: string,
+    associatedDate?: Date | null,
+  ): ArcaEmitPayload {
+    const letra = this.resolveletra(dto.cbteTipo);
+    const ivaGiven = (dto.iva ?? []).map((i) => ({
       Id: i.id,
       BaseImp: parseFloat(i.baseImp),
       Importe: parseFloat(i.importe),
     }));
+    const ivaArray = resolveIvaBreakdown(letra, new Decimal(dto.impNeto), new Decimal(dto.impIVA), ivaGiven);
 
-    const payload: ArcaEmitPayload = {
+    return {
       puntoDeVenta,
       cbteTipo: dto.cbteTipo,
-      letra: this.resolveletra(dto.cbteTipo),
+      letra,
       amount: dto.impTotal,
       ivaRate: 21,
       concepto: dto.concepto,
@@ -232,15 +242,161 @@ export class InvoicesService {
       description: dto.description,
       monId: dto.monId,
       monCotiz: parseFloat(dto.monCotiz),
-      ivaArray: ivaArray.length > 0 ? ivaArray : undefined,
-      cbtesAsoc: dto.cbtesAsoc?.map((c) => ({ tipo: c.tipo, ptoVta: c.ptoVta, nro: c.nro })),
+      cbteFch: day(dto.cbteFch),
+      impNeto: dto.impNeto,
+      impIVA: dto.impIVA,
+      impTotConc: dto.impTotConc,
+      impOpEx: dto.impOpEx,
+      impTrib: dto.impTrib,
+      ivaArray,
+      tributos: dto.tributos?.map((t) => ({
+        Id: t.id,
+        Desc: t.desc ?? '',
+        BaseImp: parseFloat(t.baseImp),
+        Alic: parseFloat(t.alic),
+        Importe: parseFloat(t.importe),
+      })),
+      opcionales: dto.opcionales?.map((o) => ({ Id: o.id, Valor: o.valor })),
+      cbtesAsoc: dto.cbtesAsoc?.map((c, index) => ({
+        tipo: c.tipo,
+        ptoVta: c.ptoVta,
+        nro: c.nro,
+        // Con los comprobantes del propio emisor ARCA pide su CUIT y la fecha del original.
+        cuit: c.cuit ?? issuerCuit,
+        fecha: index === 0 && associatedDate ? associatedDate : day(c.fecha),
+      })),
+      fchServDesde: dto.concepto !== 1 ? day(dto.fchServDesde) : undefined,
+      fchServHasta: dto.concepto !== 1 ? day(dto.fchServHasta) : undefined,
+      fchVtoPago: dto.concepto !== 1 ? day(dto.fchVtoPago) : undefined,
+      periodoAsocDesde: day(dto.periodoAsocDesde),
+      periodoAsocHasta: day(dto.periodoAsocHasta),
     };
+  }
 
-    if (dto.concepto !== 1 && dto.fchServDesde && dto.fchServHasta && dto.fchVtoPago) {
-      payload.fchServDesde = new Date(dto.fchServDesde);
-      payload.fchServHasta = new Date(dto.fchServHasta);
-      payload.fchVtoPago = new Date(dto.fchVtoPago);
+  /**
+   * Reglas que dependen del emisor y de la fecha de hoy (el esquema compartido
+   * no las conoce): el tipo de comprobante que el emisor puede emitir y la
+   * ventana de fechas que acepta ARCA (5 días para productos, 10 para
+   * servicios).
+   */
+  private assertEmittable(issuer: { fiscalCondition: string }, dto: AnyDto) {
+    if (!voucherTypesForIssuer(issuer.fiscalCondition).includes(dto.cbteTipo)) {
+      throw new BadRequestException({
+        error: 'VOUCHER_TYPE_NOT_ALLOWED',
+        message: `An issuer with condition ${issuer.fiscalCondition} cannot emit voucher type ${dto.cbteTipo}`,
+      });
     }
+    const today = todayInAR().getTime();
+    const diffDays = Math.abs(new Date(`${dto.cbteFch}T00:00:00Z`).getTime() - today) / 86_400_000;
+    const window = dto.concepto === 1 ? 5 : 10;
+    if (diffDays > window) {
+      throw new BadRequestException({
+        error: 'INVALID_CBTE_DATE',
+        message: `cbteFch must be within ${window} days of today`,
+      });
+    }
+  }
+
+  /**
+   * Todos los caminos que emiten (el asistente, la cuenta del locador, la anulación) pasan por el mismo esquema
+   * compartido: lo que arma el servidor no se salta las reglas que valida la web.
+   */
+  private revalidate(dto: AnyDto, operation: EmitOperation): AnyDto {
+    const schema = operation === 'emitNotaCredito' ? EmitNotaCreditoDtoSchema : EmitInvoiceDtoSchema;
+    return parseOrThrow(schema as typeof EmitInvoiceDtoSchema, dto, 'Validation failed');
+  }
+
+  /**
+   * El comprobante al que apunta una nota (el primero de `cbtesAsoc`). Una nota de crédito exige que el original
+   * lo haya emitido este sistema, con el mismo emisor, ambiente, receptor y moneda; el de una nota de débito
+   * puede ser externo.
+   */
+  private async resolveOriginal(
+    tenantId: string,
+    issuerId: string,
+    environment: ArcaEnvironmentName,
+    dto: AnyDto,
+  ): Promise<{ id: string; cbteFch: Date } | null> {
+    const info = voucherTypeInfo(dto.cbteTipo);
+    const ref = dto.cbtesAsoc?.[0];
+    if (!info || info.kind === 'factura' || !ref) return null;
+    const isCredit = info.kind === 'credito';
+    if (isCredit && (dto.cbtesAsoc?.length ?? 0) > 1) {
+      throw new BadRequestException({
+        error: 'ONE_ASSOCIATED_VOUCHER',
+        message: 'A credit note refers to exactly one voucher',
+      });
+    }
+    const original = await this.prisma.client.comprobante.findFirst({
+      where: { tenantId, issuerId, puntoDeVenta: ref.ptoVta, cbteTipo: ref.tipo, numero: ref.nro, environment },
+    });
+    if (!original) {
+      if (isCredit) {
+        throw new ConflictException({
+          error: 'ORIGINAL_NOT_FOUND',
+          message: 'The credit note must refer to a voucher emitted by this system for this issuer and environment',
+        });
+      }
+      return null;
+    }
+    if (original.origin === 'externo') {
+      throw new ConflictException({
+        error: 'EXTERNAL_VOUCHER_NOT_CREDITABLE',
+        message: 'This voucher was issued outside the system: a note cannot be issued over it from here',
+      });
+    }
+    if (original.monId !== dto.monId) {
+      throw new BadRequestException({
+        error: 'ASSOCIATED_CURRENCY_MISMATCH',
+        message: 'The note must use the currency of the voucher it refers to',
+      });
+    }
+    if (isCredit) {
+      if (voucherTypeInfo(original.cbteTipo)?.kind === 'credito') {
+        throw new ConflictException({
+          error: 'CANNOT_CREDIT_A_CREDIT_NOTE',
+          message: 'A credit note cannot refer to another credit note',
+        });
+      }
+      if (original.docTipo !== dto.receptor.docTipo || original.docNro !== dto.receptor.docNro) {
+        throw new ConflictException({
+          error: 'CREDIT_NOTE_RECEPTOR_MISMATCH',
+          message: 'The credit note must be addressed to the receptor of the original voucher',
+        });
+      }
+      if (voucherTypeInfo(original.cbteTipo)?.letra !== info.letra) {
+        throw new ConflictException({
+          error: 'CREDIT_NOTE_LETTER_MISMATCH',
+          message: 'The credit note must have the same letter as the original voucher',
+        });
+      }
+    }
+    return { id: original.id, cbteFch: original.cbteFch };
+  }
+
+  // ─── previewEmitFromDto ───────────────────────────────────────────────────
+
+  /**
+   * Build the WSFE payload and get next numero from the EmitInvoiceDto.
+   * No AFIP round-trip for CAE.
+   */
+  async previewEmitFromDto(dto: AnyDto): Promise<PreviewEmitResult> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const warnings: string[] = [];
+
+    const issuer = await this.resolveIssuerContext(tenantId, dto.issuerId);
+    if (issuer.delegationStatus === 'Pending') {
+      warnings.push('Issuer delegation is Pending — emission may fail');
+    }
+    this.assertEmittable(issuer, dto);
+
+    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
+    const { environment } = await resolveEnvironment(this.prisma, tenantId);
+    const original = await this.resolveOriginal(tenantId, issuer.id, environment, dto);
+    const payload = this.buildEmitPayload(dto, puntoDeVenta, issuer.cuit, original?.cbteFch);
+    const nextNumero = await this.arcaService
+      .getLastVoucher(tenantId, issuer.id, puntoDeVenta, dto.cbteTipo)
+      .then((n) => n + 1);
 
     return { nextNumero, payload, warnings };
   }
@@ -249,264 +405,375 @@ export class InvoicesService {
 
   /**
    * Emit from an EmitInvoiceDto. Returns { comprobante, isIdempotentReplay }.
+   * Una factura o una nota de débito; la nota de crédito va por `emitNotaCreditoFromDto`.
    */
   async emitFromDto(dto: EmitInvoiceDto): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
-    const tenantId = this.tenantContext.getTenantId()!;
-
-    // Idempotency
-    if (dto.clientRequestId) {
-      const existing = await this.prisma.client.comprobante.findFirst({
-        where: { tenantId, clientRequestId: dto.clientRequestId },
-        include: { payment: true, originalComprobante: true, creditNotes: true },
-      });
-      if (existing) {
-        // La misma clave sobre otro cobro no es un reintento: no devuelve un comprobante ajeno (DEF-438).
-        if ((existing.paymentId ?? null) !== (dto.paymentId ?? null)) {
-          throw new ConflictException({ error: 'IDEMPOTENCY_KEY_REUSED', message: 'Esa clave de emisión ya se usó para otro cobro.' });
-        }
-        return { comprobante: existing, isIdempotentReplay: true };
-      }
-    }
-
-    if (dto.feeInstallmentId) {
-      const installment = await this.prisma.client.feeInstallment.findFirst({ where: { id: dto.feeInstallmentId }, select: { id: true } });
-      if (!installment) {
-        throw new NotFoundException({ error: 'FEE_INSTALLMENT_NOT_FOUND', message: 'Fee installment not found' });
-      }
-    }
-    const issuer = await this.resolveIssuerContext(tenantId, dto.issuerId);
-    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
-    const currency = currencyFromMonId(dto.monId);
-
-    const ivaArray = (dto.iva ?? []).map((i) => ({
-      Id: i.id,
-      BaseImp: parseFloat(i.baseImp),
-      Importe: parseFloat(i.importe),
-    }));
-
-    const emitPayload: ArcaEmitPayload = {
-      puntoDeVenta,
-      cbteTipo: dto.cbteTipo,
-      letra: this.resolveletra(dto.cbteTipo),
-      amount: dto.impTotal,
-      ivaRate: 21,
-      concepto: dto.concepto,
-      docTipo: dto.receptor.docTipo,
-      docNro: dto.receptor.docNro,
-      receptorFiscalCondition: dto.receptor.fiscalCondition,
-      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-      description: dto.description,
-      monId: dto.monId,
-      monCotiz: parseFloat(dto.monCotiz),
-      ivaArray: ivaArray.length > 0 ? ivaArray : undefined,
-      cbtesAsoc: dto.cbtesAsoc?.map((c) => ({ tipo: c.tipo, ptoVta: c.ptoVta, nro: c.nro })),
-    };
-
-    if (dto.concepto !== 1 && dto.fchServDesde && dto.fchServHasta && dto.fchVtoPago) {
-      emitPayload.fchServDesde = new Date(dto.fchServDesde);
-      emitPayload.fchServHasta = new Date(dto.fchServHasta);
-      emitPayload.fchVtoPago = new Date(dto.fchVtoPago);
-    }
-
-    // Ningún comprobante sobre un cobro anulado, y la anulación espera mientras se emite (DEF-274).
-    const claimId = dto.paymentId ? await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId) : null;
-    const userId = this.tenantContext.getUserId?.() ?? null;
-    // Los datos del comprobante sin el CAE ni el número: la marca los guarda antes de pedir el CAE,
-    // para guardarlo aunque la emisión muera (DEF-460).
-    const draft: any = {
-      tenantId,
-      issuerId: issuer.id,
-      paymentId: dto.paymentId ?? null,
-      feeInstallmentId: dto.feeInstallmentId ?? null,
-      ownerStatementId: dto.ownerStatementId ?? null,
-      clientRequestId: dto.clientRequestId ?? null,
-      type: mapCbteTipoToEnum(dto.cbteTipo),
-      status: ComprobanteStatus.Emitido,
-      cbteTipo: dto.cbteTipo,
-      puntoDeVenta,
-      concepto: dto.concepto,
-      docTipo: dto.receptor.docTipo,
-      docNro: dto.receptor.docNro,
-      receptorName: dto.receptor.businessName,
-      receptorFiscalCondition: dto.receptor.fiscalCondition,
-      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-      impTotal: dto.impTotal,
-      impNeto: dto.impNeto,
-      impIva: dto.impIVA,
-      impExento: '0.00',
-      impTotConc: dto.impTotConc ?? '0',
-      impOpEx: dto.impOpEx ?? '0',
-      impTrib: dto.impTrib ?? '0',
-      monId: dto.monId ?? 'PES',
-      monCotiz: parseFloat(dto.monCotiz ?? '1'),
-      currency,
-      ivaArray: emitPayload.ivaArray ?? null,
-      cbtesAsoc: dto.cbtesAsoc ?? null,
-    };
-    // Guardar lo que ARCA autorizó: lo usan la respuesta a tiempo y la que llega tarde (DEF-435, H1).
-    const saveAuthorized = async (result: any) => {
-      const comprobanteData: any = {
-        ...draft,
-        numero: result.numero,
-        cae: result.cae,
-        caeFchVto: new Date(result.caeFchVto),
-        emittedAt: new Date(),
-      };
-      if (claimId) {
-        await markPaymentInvoicingAuthorized(
-          this.prisma.client,
-          claimId,
-          { cae: result.cae, cbteTipo: dto.cbteTipo, puntoDeVenta, numero: result.numero },
-          { paymentId: dto.paymentId },
-        );
-      }
-      return this.persistAuthorized(comprobanteData, result, (data) =>
-        claimId ? storePaymentComprobante(this.prisma.client, claimId, data, { userId }) : this.prisma.client.comprobante.create({ data }),
-      );
-    };
-    let authorizedNotStored = false;
-    try {
-      let result: any;
-      try {
-        const call = (options: { beforeCae?: (next: CaeRequest) => Promise<void> } = {}) =>
-          this.arcaService.emit(tenantId, issuer.id, emitPayload, options);
-        result = claimId
-          ? await runArcaWithinClaim(
-              this.prisma.client,
-              claimId,
-              call,
-              async (late) => {
-                await saveAuthorized(late);
-              },
-              { draft },
-            )
-          : await call();
-      } catch (err: any) {
-        const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
-        throw new UnprocessableEntityException({
-          errorCode: afipCode,
-          message: err?.message ?? 'AFIP emission failed',
-          detail: err?.detail ?? null,
-        });
-      }
-
-      authorizedNotStored = true;
-      const comprobante = await saveAuthorized(result);
-      authorizedNotStored = false;
-      if (comprobante.requiresCreditNote) {
-        throw new ConflictException({
-          error: 'PAYMENT_VOIDED_DURING_INVOICING',
-          message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
-          comprobanteId: comprobante.id,
-        });
-      }
-
-      return { comprobante, isIdempotentReplay: false };
-    } finally {
-      if (claimId) await endPaymentInvoicing(this.prisma.client, claimId, { authorizedNotStored });
-    }
+    return this.emitVoucher(dto, 'emit');
   }
 
   // ─── emitNotaCreditoFromDto ───────────────────────────────────────────────
 
   async emitNotaCreditoFromDto(dto: EmitNotaCreditoDto): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
+    return this.emitVoucher(dto, 'emitNotaCredito');
+  }
+
+  private readonly seriesQueues = new Map<string, Promise<unknown>>();
+
+  /**
+   * Los pedidos de una misma serie de un proceso hacen cola: ARCA exige el número siguiente, así que no se emiten
+   * dos a la vez. Es solo una cola en memoria; no mantiene ninguna conexión ni transacción abierta. Entre
+   * procesos ordena la reserva en la base. El fallo de uno no frena al siguiente.
+   */
+  private async inQueue<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.seriesQueues.get(key) ?? Promise.resolve();
+    // El turno de la serie se libera aunque el trabajo no termine: nada deja la serie trabada para siempre.
+    const run = previous.then(() =>
+      withDeadline(work(), invoicingTimings.totalMs + seriesTurnMarginMs()).catch((err: any) => {
+        if (err?.arcaUnknown && /deadline/.test(err.message ?? '')) {
+          throw new GatewayTimeoutException({
+            error: 'ARCA_OUTCOME_UNKNOWN',
+            errorCode: 'ARCA_OUTCOME_UNKNOWN',
+            message: 'The emission took too long: it is not known whether ARCA authorized the voucher. Retry with the same clientRequestId',
+          });
+        }
+        throw err;
+      }),
+    );
+    this.seriesQueues.set(
+      key,
+      run.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return run;
+  }
+
+  private async emitVoucher(
+    input: AnyDto,
+    operation: EmitOperation,
+  ): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
     const tenantId = this.tenantContext.getTenantId()!;
-
-    if (dto.clientRequestId) {
-      const existing = await this.prisma.client.comprobante.findFirst({
-        where: { tenantId, clientRequestId: dto.clientRequestId },
-        include: { payment: true, originalComprobante: true, creditNotes: true },
-      });
-      if (existing) return { comprobante: existing, isIdempotentReplay: true };
-    }
-
+    const dto = this.revalidate(input, operation);
     const issuer = await this.resolveIssuerContext(tenantId, dto.issuerId);
     const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
-    const currency = currencyFromMonId(dto.monId);
+    const { environment } = await resolveEnvironment(this.prisma, tenantId);
 
-    const ivaArray = (dto.iva ?? []).map((i) => ({
-      Id: i.id,
-      BaseImp: parseFloat(i.baseImp),
-      Importe: parseFloat(i.importe),
-    }));
+    const feeInstallmentId = 'feeInstallmentId' in dto ? (dto.feeInstallmentId ?? null) : null;
+    const ownerStatementId = 'ownerStatementId' in dto ? (dto.ownerStatementId ?? null) : null;
+    // El cobro, el estado de cuenta y la cuota de honorario se validan dentro de la transacción de reserva.
+    this.assertEmittable(issuer, dto);
+    assertSupportedCurrency(dto.monId);
+    const original = await this.resolveOriginal(tenantId, issuer.id, environment, dto);
+    const emitPayload = this.buildEmitPayload(dto, puntoDeVenta, issuer.cuit, original?.cbteFch);
 
-    const emitPayload: ArcaEmitPayload = {
+    const series: SeriesRef = {
+      tenantId,
+      issuerId: issuer.id,
       puntoDeVenta,
       cbteTipo: dto.cbteTipo,
-      letra: this.resolveletra(dto.cbteTipo),
-      amount: dto.impTotal,
-      ivaRate: 21,
-      concepto: dto.concepto,
-      docTipo: dto.receptor.docTipo,
-      docNro: dto.receptor.docNro,
-      receptorFiscalCondition: dto.receptor.fiscalCondition,
-      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-      description: dto.description,
-      monId: dto.monId,
-      monCotiz: parseFloat(dto.monCotiz),
-      ivaArray: ivaArray.length > 0 ? ivaArray : undefined,
-      cbtesAsoc: dto.cbtesAsoc.map((c) => ({ tipo: c.tipo, ptoVta: c.ptoVta, nro: c.nro })),
+      environment,
+    };
+    const key = dto.clientRequestId ?? randomUUID();
+    // La huella no incluye lo que cambia con el día (las fechas): un reintento mañana es el mismo pedido.
+    const {
+      clientRequestId: _omit,
+      cbteFch: _d1,
+      fchServDesde: _d2,
+      fchServHasta: _d3,
+      fchVtoPago: _d4,
+      periodoAsocDesde: _d5,
+      periodoAsocHasta: _d6,
+      ...hashed
+    } = dto as AnyDto & { clientRequestId?: string };
+    void [_omit, _d1, _d2, _d3, _d4, _d5, _d6];
+    const hash = hashRequest({ operation, issuerId: issuer.id, puntoDeVenta, environment, request: hashed });
+    const payload: AttemptPayload = {
+      dto,
+      ivaArray: (emitPayload.ivaArray as IvaLine[] | undefined) ?? null,
+      issuer: {
+        cuit: issuer.cuit,
+        businessName: issuer.businessName,
+        fiscalCondition: issuer.fiscalCondition,
+        businessAddress: issuer.businessAddress ?? null,
+        ingresosBrutos: issuer.ingresosBrutos ?? null,
+      },
+      originalId: original?.id ?? null,
+      feeInstallmentId,
+      ownerStatementId,
     };
 
-    if (dto.concepto !== 1 && dto.fchServDesde && dto.fchServHasta && dto.fchVtoPago) {
-      emitPayload.fchServDesde = new Date(dto.fchServDesde);
-      emitPayload.fchServHasta = new Date(dto.fchServHasta);
-      emitPayload.fchVtoPago = new Date(dto.fchVtoPago);
+    // Un reintento ya resuelto no toca a ARCA: se contesta con lo que quedó guardado.
+    const replay = await this.emission.findReplay(
+      tenantId,
+      environment,
+      key,
+      hash,
+      { issuerId: issuer.id, puntoDeVenta, cbteTipo: dto.cbteTipo, docNro: dto.receptor.docNro, impTotal: dto.impTotal },
+    );
+    if (replay) return { comprobante: this.replayOf(replay), isIdempotentReplay: true };
+
+    // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar
+    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada.
+    if (dto.paymentId) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
+
+    return this.inQueue(`${series.tenantId}:${series.issuerId}:${series.puntoDeVenta}:${series.cbteTipo}:${series.environment}`, () =>
+      this.runEmission({ series, key, hash, payload, emitPayload, impTotal: dto.impTotal }),
+    );
+  }
+
+  /** Reserva, pide el CAE a ARCA y cierra. Ninguna transacción queda abierta durante la llamada. */
+  private async runEmission(args: {
+    series: SeriesRef;
+    key: string;
+    hash: string;
+    payload: AttemptPayload;
+    emitPayload: ArcaEmitPayload;
+    impTotal: string;
+  }): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
+    const { series } = args;
+    let attempt: AttemptRow | null = null;
+    for (let pass = 0; pass < 3 && !attempt; pass++) {
+      // 1. Lo que quedó a medias en esta serie (un tiempo de espera, una caída) se resuelve consultando a ARCA.
+      await this.emission.settleSeries(series);
+      // 2. La numeración de ARCA tiene que coincidir con la del sistema.
+      const expectedNumero = await this.emission.expectedNumber(series);
+      // 3. Reserva corta.
+      const reserved = await this.reserveOnce({ ...args, expectedNumero });
+      if (reserved.kind === 'replay') {
+        return { comprobante: this.replayOf(await this.emission.getComprobante(series.tenantId, reserved.comprobanteId)), isIdempotentReplay: true };
+      }
+      if (reserved.kind === 'busy') {
+        throw new ConflictException({
+          error: 'EMISSION_IN_PROGRESS',
+          message:
+            reserved.reason === 'key'
+              ? 'A previous request with this clientRequestId is still being resolved: retry in a moment'
+              : 'Another voucher of this series is being emitted: retry in a moment',
+        });
+      }
+      if (reserved.kind === 'reserved') attempt = reserved.attempt;
+    }
+    if (!attempt) {
+      throw new ConflictException({
+        error: 'EMISSION_IN_PROGRESS',
+        message: 'The numbering of this series is changing: retry in a moment',
+      });
     }
 
-    let result: any;
-    try {
-      result = await this.arcaService.emitNotaCredito(tenantId, issuer.id, emitPayload);
-    } catch (err: any) {
-      const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
+    // El ambiente se vuelve a leer justo antes de emitir: un cambio hecho mientras el pedido esperaba no se ignora.
+    const current = await resolveEnvironment(this.prisma, series.tenantId);
+    if (current.environment !== series.environment) {
+      await this.emission.release(attempt.id, 'environment changed before emitting');
+      throw new ConflictException({
+        error: 'ENVIRONMENT_CHANGED',
+        message: 'The billing environment changed while the voucher was waiting: retry',
+      });
+    }
+
+    // La llamada solo empieza dentro de su ventana desde la reserva: un intento que esperó demasiado se libera, no se manda.
+    if (Date.now() - attempt.reservedAt.getTime() > invoicingTimings.startWindowMs) {
+      await this.emission.release(attempt.id, 'start window exceeded before calling ARCA');
       throw new UnprocessableEntityException({
-        errorCode: afipCode,
-        message: err?.message ?? 'AFIP NC emission failed',
+        error: 'INVOICING_CLAIM_EXPIRING',
+        errorCode: 'INVOICING_CLAIM_EXPIRING',
+        message: 'Pasó demasiado tiempo desde que empezó la emisión para pedir el CAE: volvé a intentar.',
+      });
+    }
+
+    let expired = false;
+    const operation = voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito' ? 'emitNotaCredito' : 'emit';
+    const running = this.arcaService[operation](
+      series.tenantId,
+      series.issuerId,
+      args.emitPayload,
+      attempt.numero as number,
+      series.environment,
+      {
+        // Justo antes de pedir el CAE queda escrito en el intento que se pidió (con su propio plazo para darlo por abandonado):
+        // si no se puede escribir, o el plazo total ya venció, el CAE no se pide. Una emisión que muere después siempre deja rastro.
+        beforeCae: async () => {
+          if (expired) throw new UnprocessableEntityException({ error: 'ARCA_DEADLINE_PASSED', errorCode: 'ARCA_DEADLINE_PASSED', message: 'El plazo total venció antes de pedir el CAE: no se pidió.' });
+          let recorded = false;
+          try {
+            recorded = await this.emission.markSent(attempt.id);
+          } catch (error) {
+            this.logger.error(`The CAE request of attempt ${attempt.id} could not be recorded: ${(error as Error).message}`);
+          }
+          if (!recorded) {
+            throw new UnprocessableEntityException({ error: 'CAE_REQUEST_NOT_RECORDED', errorCode: 'CAE_REQUEST_NOT_RECORDED', message: 'No se pudo registrar el pedido del CAE: no se pidió. Volvé a intentar.' });
+          }
+        },
+      },
+    );
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'deadline'>((resolve) => {
+      timer = setTimeout(() => resolve('deadline'), invoicingTimings.totalMs);
+      timer.unref?.();
+    });
+    const first = await Promise.race([running.then((value) => ({ value }), (error) => ({ error })), deadline]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+    if (first === 'deadline') {
+      // El plazo total venció: el usuario recibe «resultado desconocido», la llamada sigue y su resultado se resuelve solo
+      // (si llega un CAE tarde se guarda con el guardado protegido; si ARCA rechaza, el intento se libera).
+      expired = true;
+      await this.emission.markIndeterminate(attempt.id, `ARCA did not answer within ${invoicingTimings.totalMs} ms`);
+      void this.settleLate(attempt, running);
+      throw new UnprocessableEntityException({
+        error: 'ARCA_RESULT_PENDING',
+        errorCode: 'ARCA_RESULT_PENDING',
+        message:
+          'ARCA no respondió a tiempo: todavía no se sabe si autorizó el comprobante. El sistema lo resuelve solo: si lo autoriza, lo guarda; no lo vuelvas a emitir.',
+      });
+    }
+    if ('error' in first) {
+      const err: any = first.error;
+      if (err?.numberTaken) {
+        // ARCA dice que el número ya está usado: puede ser nuestro propio pedido anterior. Se consulta, no se libera.
+        const outcome = await this.emission.resolveAttempt(attempt, { force: true });
+        if (outcome.kind === 'authorized') return { comprobante: this.replayOf(outcome.comprobante), isIdempotentReplay: true };
+        await this.emission.markIndeterminate(attempt.id, err.message ?? 'number already used');
+        throw new ConflictException({
+          error: 'ARCA_NUMBER_TAKEN',
+          message:
+            'ARCA says that number is not the next one for this series (it can also mean that the voucher date is earlier ' +
+            'than the last authorized one). The system keeps checking it with ARCA: retry in a few minutes. If it persists, ' +
+            'an administrator can see the unresolved attempts in the fiscal settings',
+        });
+      }
+      throw await this.explainArcaFailure(attempt, err);
+    }
+    const result = first.value;
+    const comprobante = await this.emission.closeAuthorized(attempt, { cae: result.cae, caeFchVto: result.caeFchVto });
+    this.replayOf(comprobante);
+    // Una nota que anula por completo un comprobante marcado «requiere nota de crédito» apaga esa marca.
+    if (args.payload.originalId && voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito') {
+      const original = await this.prisma.client.comprobante.findFirst({ where: { id: args.payload.originalId, tenantId: series.tenantId } });
+      if (original) await clearRequiresCreditNote(this.prisma.client, original, comprobante, { userId: this.tenantContext.getUserId?.() ?? null });
+    }
+    return { comprobante, isIdempotentReplay: false };
+  }
+
+  /**
+   * La respuesta tardía de una emisión cuyo plazo venció: nunca se descarta. Con CAE se guarda (y se avisa a la gerencia); si ARCA
+   * rechaza, el intento se libera; con cualquier otro error queda en curso y lo concilia el proceso periódico.
+   */
+  private async settleLate(attempt: AttemptRow, running: Promise<Awaited<ReturnType<ArcaService['emit']>>>): Promise<void> {
+    let late: Awaited<ReturnType<ArcaService['emit']>>;
+    try {
+      late = await running;
+    } catch (err: any) {
+      if (err?.afipRejected || err?.preSend) {
+        await this.emission.release(attempt.id, err?.message ?? 'rejected after the deadline').catch(() => undefined);
+      }
+      return;
+    }
+    try {
+      await this.emission.closeAuthorized(attempt, { cae: late.cae, caeFchVto: late.caeFchVto });
+      this.logger.warn(`ARCA authorized late the voucher of attempt ${attempt.id} (CAE ${late.cae}): it was stored`);
+    } catch (err) {
+      this.logger.error(`ARCA authorized late the voucher of attempt ${attempt.id} (CAE ${late.cae}) but it could not be stored: ${(err as Error).message}`);
+      return;
+    }
+    await notifyManagers(this.prisma.client, attempt.tenantId, {
+      title: 'Comprobante autorizado tarde',
+      message: `ARCA autorizó tarde el comprobante (CAE ${late.cae}) de una emisión que había superado el plazo: quedó guardado. Si es sobre un cobro, revisá que esté vigente.`,
+      entityType: 'EmissionAttempt',
+      entityId: attempt.id,
+    }).catch((e: Error) => this.logger.error(`Could not notify the late authorization: ${e.message}`));
+  }
+
+  /**
+   * Un comprobante guardado con «requiere nota de crédito» (el cobro se anuló mientras se emitía) responde siempre el 409 de la
+   * anulación durante la emisión, con el comprobante: también al reintentar con la misma clave, no un 201 como si nada.
+   */
+  private replayOf<T extends { id: string; requiresCreditNote?: boolean | null }>(comprobante: T): T {
+    if (comprobante.requiresCreditNote) {
+      throw new ConflictException({
+        error: 'PAYMENT_VOIDED_DURING_INVOICING',
+        message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
+        comprobanteId: comprobante.id,
+      });
+    }
+    return comprobante;
+  }
+
+  /** Dos intentos: una clave repetida en dos series a la vez cae en la unicidad de la clave y se vuelve a evaluar. */
+  private async reserveOnce(args: {
+    series: SeriesRef;
+    key: string;
+    hash: string;
+    payload: AttemptPayload;
+    impTotal: string;
+    expectedNumero: number;
+  }) {
+    for (let tryNumber = 0; ; tryNumber++) {
+      try {
+        return await this.emission.reserve(args);
+      } catch (err: any) {
+        // Un candado o una consulta que pasó su plazo: la serie está ocupada, se vuelve a intentar (409), no se cuelga.
+        if (isDbTimeout(err)) {
+          throw new ConflictException({ error: 'EMISSION_IN_PROGRESS', message: 'The series is busy: retry in a moment' });
+        }
+        const uniqueViolation = err?.code === 'P2002';
+        if (!uniqueViolation || tryNumber >= 1) {
+          if (uniqueViolation) {
+            // Sigue chocando: la clave ya la tomó otro pedido, que ahora se puede leer.
+            const again = await this.emission.findReplay(
+              args.series.tenantId,
+              args.series.environment,
+              args.key,
+              args.hash,
+            );
+            if (again) return { kind: 'replay' as const, comprobanteId: again.id };
+            return { kind: 'busy' as const, reason: 'key' as const };
+          }
+          throw err;
+        }
+      }
+    }
+  }
+
+  /**
+   * ARCA rechazó el comprobante (error definitivo: se libera el número) o no se supo cómo terminó (el intento
+   * queda en curso y el reintento con la misma clave consulta antes de volver a emitir).
+   */
+  private async explainArcaFailure(attempt: AttemptRow, err: any): Promise<Error> {
+    if (err instanceof HttpException) {
+      await this.emission.release(attempt.id, err.message);
+      return err;
+    }
+    // Falló algo antes de mandar el pedido (ticket, cliente, emisor): no llegó a ARCA, el número vuelve a estar libre.
+    if (err?.preSend) {
+      await this.emission.release(attempt.id, `before sending: ${err.message ?? 'error'}`);
+      return err instanceof Error ? err : new Error(String(err));
+    }
+    if (err?.afipRejected) {
+      await this.emission.release(attempt.id, err.message);
+      return new UnprocessableEntityException({
+        error: 'ARCA_REJECTED',
+        afipCode: err?.afipCode ?? err?.code ?? null,
+        errorCode: err?.afipCode ?? err?.code ?? 'AFIP_REJECTED',
+        message: err?.message ?? 'AFIP emission failed',
         detail: err?.detail ?? null,
       });
     }
-
-    const ncData: any = {
-      tenantId,
-      issuerId: issuer.id,
-      paymentId: dto.paymentId ?? null,
-      clientRequestId: dto.clientRequestId ?? null,
-      type: mapCbteTipoToEnum(dto.cbteTipo),
-      status: ComprobanteStatus.Emitido,
-      cbteTipo: dto.cbteTipo,
-      puntoDeVenta,
-      numero: result.numero,
-      concepto: dto.concepto,
-      docTipo: dto.receptor.docTipo,
-      docNro: dto.receptor.docNro,
-      receptorName: dto.receptor.businessName,
-      receptorFiscalCondition: dto.receptor.fiscalCondition,
-      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-      impTotal: dto.impTotal,
-      impNeto: dto.impNeto,
-      impIva: dto.impIVA,
-      impExento: '0.00',
-      impTotConc: dto.impTotConc ?? '0',
-      impOpEx: dto.impOpEx ?? '0',
-      impTrib: dto.impTrib ?? '0',
-      monId: dto.monId ?? 'PES',
-      monCotiz: parseFloat(dto.monCotiz ?? '1'),
-      currency,
-      cae: result.cae,
-      caeFchVto: new Date(result.caeFchVto),
-      emittedAt: new Date(),
-      ivaArray: emitPayload.ivaArray ?? null,
-      cbtesAsoc: dto.cbtesAsoc,
-    };
-    const comprobante = await this.persistAuthorized(ncData, result);
-
-    return { comprobante, isIdempotentReplay: false };
+    await this.emission.markIndeterminate(attempt.id, err?.message ?? 'no response from ARCA');
+    return new GatewayTimeoutException({
+      error: 'ARCA_OUTCOME_UNKNOWN',
+      errorCode: 'ARCA_OUTCOME_UNKNOWN',
+      message:
+        'ARCA did not answer, so it is not known whether the voucher was authorized. Retry with the same ' +
+        'clientRequestId: the system checks with ARCA before emitting again',
+    });
   }
 
   // ─── voidComprobante ──────────────────────────────────────────────────────
 
   /**
-   * Void a comprobante by emitting a nota de crédito for its full amount.
+   * Anula un comprobante con una nota de crédito por lo que todavía no se acreditó: si ya hay notas parciales, la
+   * de la anulación lleva el saldo (total y por alícuota), no el importe completo del original.
    */
   async voidComprobante(id: string, options: Record<string, any> = {}) {
     const tenantId = this.tenantContext.getTenantId()!;
@@ -518,21 +785,31 @@ export class InvoicesService {
     if (!original) {
       throw new NotFoundException({ error: 'COMPROBANTE_NOT_FOUND', message: `Comprobante ${id} not found` });
     }
+    if (original.origin === 'externo') {
+      throw new ConflictException({
+        error: 'EXTERNAL_VOUCHER_NOT_CREDITABLE',
+        message: 'This voucher was issued outside the system: it cannot be voided from here',
+      });
+    }
+    if (voucherTypeInfo(original.cbteTipo)?.kind === 'credito') {
+      throw new ConflictException({
+        error: 'CANNOT_VOID_CREDIT_NOTE',
+        message: 'A credit note cannot be voided with another credit note',
+      });
+    }
 
     const ncCbteTipo = this.resolveNcTipo(original.cbteTipo);
     const clientRequestId = options.clientRequestId ?? undefined;
-    // La nota de crédito repite el desglose de IVA del original: con importe de
-    // IVA y sin las alícuotas, ARCA la rechaza (facturas A y B).
-    const iva = (Array.isArray(original.ivaArray) ? (original.ivaArray as any[]) : [])
-      .filter((i) => i && i.Id != null)
-      .map((i) => ({ id: Number(i.Id), baseImp: String(i.BaseImp), importe: String(i.Importe) }));
+    const today = isoDay(todayInAR());
+    const dayOf = (d: Date | null) => (d ? isoDay(d) : today);
+    const pending = await this.pendingToCredit(tenantId, original);
 
-    const dto: EmitNotaCreditoDto = {
+    const dto = {
       issuerId: original.issuerId!,
       ptoVta: original.puntoDeVenta,
       cbteTipo: ncCbteTipo,
       concepto: original.concepto as 1 | 2 | 3,
-      cbteFch: new Date().toISOString().split('T')[0],
+      cbteFch: today,
       receptor: {
         docTipo: original.docTipo,
         docNro: original.docNro,
@@ -540,43 +817,95 @@ export class InvoicesService {
         fiscalCondition: original.receptorFiscalCondition as FiscalCondition,
         condicionIVAReceptorId: original.condicionIVAReceptorId ?? 5,
       },
-      impTotal: original.impTotal.toString(),
-      impNeto: original.impNeto.toString(),
-      impTotConc: (original.impTotConc ?? '0').toString(),
-      impOpEx: (original.impOpEx ?? '0').toString(),
-      impTrib: (original.impTrib ?? '0').toString(),
-      impIVA: (original.impIva ?? '0').toString(),
-      ...(iva.length > 0 ? { iva } : {}),
-      monId: original.monId ?? 'PES',
+      impTotal: pending.total,
+      impNeto: pending.impNeto,
+      impTotConc: pending.impTotConc,
+      impOpEx: pending.impOpEx,
+      impTrib: pending.impTrib,
+      impIVA: pending.impIVA,
+      ...(pending.iva.length > 0 ? { iva: pending.iva } : {}),
+      ...(pending.tributos.length > 0 ? { tributos: pending.tributos } : {}),
+      monId: (original.monId ?? 'PES') as 'PES' | 'DOL',
       monCotiz: (original.monCotiz ?? 1).toString(),
       cbtesAsoc: [{ tipo: original.cbteTipo, ptoVta: original.puntoDeVenta, nro: original.numero }],
       clientRequestId,
       ...(original.concepto !== 1
         ? {
-            fchServDesde: original.fchServDesde
-              ? original.fchServDesde.toISOString().split('T')[0]
-              : new Date().toISOString().split('T')[0],
-            fchServHasta: original.fchServHasta
-              ? original.fchServHasta.toISOString().split('T')[0]
-              : new Date().toISOString().split('T')[0],
-            fchVtoPago: original.fchVtoPago
-              ? original.fchVtoPago.toISOString().split('T')[0]
-              : new Date().toISOString().split('T')[0],
+            fchServDesde: dayOf(original.fchServDesde),
+            fchServHasta: dayOf(original.fchServHasta),
+            fchVtoPago: today,
           }
         : {}),
-    };
+    } as EmitNotaCreditoDto;
 
     const { comprobante } = await this.emitNotaCreditoFromDto(dto);
-
-    // Link originalComprobanteId
-    await this.prisma.client.comprobante.update({
-      where: { id: comprobante.id },
-      data: { originalComprobanteId: original.id },
-    });
-    // Anulado por completo: el comprobante deja de requerir su nota de crédito.
-    await clearRequiresCreditNote(this.prisma.client, original, comprobante, { userId: this.tenantContext.getUserId?.() ?? null });
-
     return comprobante;
+  }
+
+  /**
+   * Lo que queda por acreditar de un comprobante, por componente: lo del original menos lo de las notas emitidas
+   * y las que están en curso.
+   */
+  private async pendingToCredit(tenantId: string, original: any) {
+    const notes = await this.prisma.client.comprobante.findMany({
+      where: { tenantId, originalComprobanteId: original.id },
+    });
+    const inProgress = await this.prisma.client.emissionAttempt.findMany({
+      where: { tenantId, originalComprobanteId: original.id, status: 'EnCurso' },
+    });
+    const originalIva = Array.isArray(original.ivaArray) ? (original.ivaArray as IvaLine[]) : [];
+    const credited = [
+      ...notes.map((n: any) => ({
+        total: n.impTotal.toString(),
+        iva: n.ivaArray as IvaLine[] | null,
+        parts: n,
+      })),
+      ...inProgress.map((a: any) => {
+        const note = (a.payload as AttemptPayload).dto;
+        return {
+          total: a.impTotal.toString(),
+          iva: (a.payload as AttemptPayload).ivaArray,
+          parts: {
+            impNeto: note.impNeto,
+            impIva: note.impIVA,
+            impTotConc: note.impTotConc,
+            impOpEx: note.impOpEx,
+            impTrib: note.impTrib,
+          },
+        };
+      }),
+    ];
+    const remaining = remainingToCredit({ total: original.impTotal.toString(), iva: originalIva }, credited);
+    if (!remaining.total.greaterThan(0)) {
+      throw new ConflictException({
+        error: 'ALREADY_FULLY_CREDITED',
+        message: 'The voucher has already been fully credited',
+      });
+    }
+    const left = (field: string, ours: unknown) =>
+      credited.reduce((acc, c) => acc.minus((c.parts as any)[field]?.toString() ?? '0'), new Decimal(String(ours ?? '0')));
+    const fixed = (value: Decimal) => value.toDecimalPlaces(2).toFixed(2);
+
+    const iva = [...remaining.iva.entries()]
+      .filter(([, v]) => v.base.greaterThan(0) || v.iva.greaterThan(0))
+      .map(([ivaId, v]) => ({ id: ivaId, baseImp: fixed(v.base), importe: fixed(v.iva) }));
+    // Los tributos pendientes se informan con el detalle del original, por el importe que falta.
+    const impTrib = left('impTrib', original.impTrib);
+    const originalTributos = Array.isArray(original.tributos) ? (original.tributos as any[]) : [];
+    const tributos =
+      impTrib.greaterThan(0) && originalTributos.length > 0
+        ? [{ ...originalTributos[0], baseImp: fixed(left('impNeto', original.impNeto)), importe: fixed(impTrib) }]
+        : [];
+    return {
+      total: fixed(remaining.total),
+      impNeto: fixed(left('impNeto', original.impNeto)),
+      impIVA: fixed(left('impIva', original.impIva)),
+      impTotConc: fixed(left('impTotConc', original.impTotConc)),
+      impOpEx: fixed(left('impOpEx', original.impOpEx)),
+      impTrib: fixed(impTrib),
+      iva,
+      tributos,
+    };
   }
 
   // ─── findOneWithLogs ──────────────────────────────────────────────────────
@@ -602,67 +931,6 @@ export class InvoicesService {
   }
 
   // ─── Helper ───────────────────────────────────────────────────────────────
-
-  /**
-   * Store a voucher ARCA already authorised. The CAE and the number cannot be
-   * requested again, so a failing INSERT is retried and, if it keeps failing,
-   * the authorisation is written to the ARCA request log and reported to the
-   * caller so the voucher can be recovered by hand instead of being lost.
-   */
-  private async persistAuthorized(
-    data: any,
-    result: { cae: string; numero: number; caeFchVto: string },
-    create: (data: any) => Promise<any> = (d) => this.prisma.client.comprobante.create({ data: d }),
-  ) {
-    let lastError: unknown;
-    for (let attempt = 1; attempt <= PERSIST_ATTEMPTS; attempt++) {
-      try {
-        return await create(data);
-      } catch (err) {
-        lastError = err;
-        this.logger.warn(`Comprobante insert failed (attempt ${attempt}/${PERSIST_ATTEMPTS}): ${(err as Error)?.message}`);
-        if (attempt < PERSIST_ATTEMPTS) {
-          await new Promise((resolve) => setTimeout(resolve, PERSIST_RETRY_DELAY_MS * attempt));
-        }
-      }
-    }
-
-    const authorised = {
-      cae: result.cae,
-      caeFchVto: result.caeFchVto,
-      numero: result.numero,
-      issuerId: data.issuerId,
-      puntoDeVenta: data.puntoDeVenta,
-      cbteTipo: data.cbteTipo,
-      clientRequestId: data.clientRequestId,
-    };
-    this.logger.error(
-      `ARCA authorised voucher ${data.puntoDeVenta}-${data.numero} (CAE ${result.cae}) but it could not be stored`,
-    );
-    try {
-      await this.prisma.client.arcaRequestLog.create({
-        data: {
-          tenantId: data.tenantId,
-          issuerId: data.issuerId,
-          operation: 'persistComprobante',
-          requestPayload: JSON.parse(JSON.stringify(data)),
-          responsePayload: authorised,
-          latencyMs: 0,
-          success: false,
-          errorCode: 'COMPROBANTE_PERSIST_FAILED',
-          errorMessage: (lastError as Error)?.message ?? 'unknown error',
-        },
-      });
-    } catch (logErr) {
-      this.logger.error(`Could not record the authorised voucher either: ${(logErr as Error)?.message}`);
-    }
-
-    throw new InternalServerErrorException({
-      errorCode: 'COMPROBANTE_PERSIST_FAILED',
-      message: 'ARCA authorised the voucher but it could not be stored; recover it with the data below',
-      ...authorised,
-    });
-  }
 
   private resolveletra(cbteTipo: number): any {
     const A_TIPOS = [1, 2, 3];

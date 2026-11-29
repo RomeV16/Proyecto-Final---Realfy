@@ -177,3 +177,7 @@ Con `NODE_ENV=test` la API usa un proveedor de prueba por canal (`FakeProvider`)
 ninguna prueba unitaria ni e2e sale de la máquina. La primera prueba real se hace
 en `production` con `MESSAGING_MODE=allowlist` y direcciones del equipo, una vez
 creadas las cuentas, y su resultado se agrega a esta sección.
+
+## Facturación electrónica (ARCA)
+
+Los servicios de WSAA y WSFEv1 no se prueban contra el organismo en la integración continua. Lo que solo se confirma con un certificado de homologación real, con su procedimiento, está en `docs/homologacion-arca.md` (once puntos, pendientes). Hasta completarlo, `ARCA_PRODUCTION_ENABLED` queda apagado.

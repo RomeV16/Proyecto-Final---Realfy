@@ -22,7 +22,7 @@ SELECT 'compensación existente anulada', "id"
 FROM "compensations" WHERE "voidedAt" IS NOT NULL
 UNION ALL
 SELECT 'emisión en curso inventada', "id"
-FROM "payment_invoicing_claims"
+FROM "emission_attempts" WHERE "requestHash" = 'marca-heredada'
 UNION ALL
 SELECT 'liquidación existente cerrada sin cobro', "id"
 FROM "liquidaciones" WHERE "closedWithoutPaymentAt" IS NOT NULL

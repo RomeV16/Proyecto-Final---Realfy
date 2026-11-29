@@ -79,6 +79,20 @@ describe('AuditService.record', () => {
   });
 });
 
+describe('CP-1931: la bitácora no guarda el certificado ni la clave privada', () => {
+  it('tapa keyPem y certPem, también anidados', () => {
+    const body = {
+      certPem: '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----',
+      keyPem: '-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----',
+      isProduction: false,
+      nested: [{ keyPem: 'x' }],
+    };
+    const clean = sanitizeChanges(body);
+    expect(clean).toEqual({ certPem: '[REDACTED]', keyPem: '[REDACTED]', isProduction: false, nested: [{ keyPem: '[REDACTED]' }] });
+    expect(JSON.stringify(clean)).not.toContain('PRIVATE KEY');
+  });
+});
+
 describe('sanitizeChanges', () => {
   it('leaves primitives, null and dates alone', () => {
     const d = new Date();

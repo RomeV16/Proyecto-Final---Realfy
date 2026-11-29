@@ -20,6 +20,7 @@ import {
   LiquidacionStatus,
   PaymentMethod,
   FiscalCondition,
+  todayInAR,
 } from '@realfy/shared';
 
 /**
@@ -36,6 +37,10 @@ import {
  */
 
 const FACTURA_C = 11;
+
+/** ARCA solo acepta fechas cercanas a hoy: el comprobante lleva la fecha de hoy y el servicio del mes en curso. */
+const TODAY = todayInAR().toISOString().slice(0, 10);
+const FIRST_OF_MONTH = `${TODAY.slice(0, 8)}01`;
 
 describe('Invoices (e2e)', () => {
   let app: INestApplication;
@@ -170,7 +175,7 @@ describe('Invoices (e2e)', () => {
         ptoVta: 1,
         cbteTipo: FACTURA_C,
         concepto: 2,
-        cbteFch: '2026-09-28',
+        cbteFch: TODAY,
         receptor: {
           docTipo: 99,
           docNro: '0',
@@ -180,9 +185,9 @@ describe('Invoices (e2e)', () => {
         },
         impTotal: '350000.00',
         impNeto: '350000.00',
-        fchServDesde: '2026-09-01',
-        fchServHasta: '2026-09-30',
-        fchVtoPago: '2026-10-10',
+        fchServDesde: FIRST_OF_MONTH,
+        fchServHasta: TODAY,
+        fchVtoPago: TODAY,
         ...(paymentId ? { paymentId } : {}),
         description: 'Alquiler 09/2026',
         ...(clientRequestId ? { clientRequestId } : {}),
@@ -194,7 +199,7 @@ describe('Invoices (e2e)', () => {
 
   it('POST /invoices/emit — emite la factura y la registra con CAE y numero', async () => {
     const { accessToken, payment } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
 
     const res = await emit(accessToken, issuerId, payment.id).expect(201);
 
@@ -216,7 +221,7 @@ describe('Invoices (e2e)', () => {
 
   it('numera en forma correlativa las emisiones del mismo emisor', async () => {
     const { accessToken, payment } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
 
     const first = await emit(accessToken, issuerId, payment.id).expect(201);
     const second = await emit(accessToken, issuerId, payment.id).expect(201);
@@ -229,8 +234,8 @@ describe('Invoices (e2e)', () => {
 
   it('registra el mismo numero para dos emisores con el mismo punto de venta y tipo', async () => {
     const { accessToken, tenantId, payment } = await setupTenantWithPayment();
-    const issuerA = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
-    const issuerB = await createIssuer(accessToken, '27-29333444-2', 'Emisor Dos');
+    const issuerA = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
+    const issuerB = await createIssuer(accessToken, '30-00000041-4', 'Emisor Dos');
 
     const fromA = await emit(accessToken, issuerA, payment.id).expect(201);
     const fromB = await emit(accessToken, issuerB, payment.id).expect(201);
@@ -248,7 +253,7 @@ describe('Invoices (e2e)', () => {
 
   it('devuelve el mismo comprobante al repetir el clientRequestId', async () => {
     const { accessToken, tenantId, payment } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
     const clientRequestId = randomUUID();
 
     const first = await emit(accessToken, issuerId, payment.id, clientRequestId).expect(201);
@@ -263,7 +268,7 @@ describe('Invoices (e2e)', () => {
 
   it('no permite emitir con el emisor de otra inmobiliaria', async () => {
     const tenantA = await setupTenantWithPayment();
-    const issuerA = await createIssuer(tenantA.accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerA = await createIssuer(tenantA.accessToken, '30-00000040-6', 'Emisor Uno');
     const tenantB = await setupTenantWithPayment();
 
     await emit(tenantB.accessToken, issuerA, tenantB.payment.id).expect(404);
@@ -275,7 +280,7 @@ describe('Invoices (e2e)', () => {
 
   it('la base no admite un comprobante sin emisor', async () => {
     const { accessToken, payment } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
     const res = await emit(accessToken, issuerId, payment.id).expect(201);
 
     // Con el emisor en nulo la fila quedaria fuera de la restriccion de
@@ -292,7 +297,7 @@ describe('Invoices (e2e)', () => {
 
   it('emite una factura sin paymentId y guarda la fila con el pago en nulo', async () => {
     const { accessToken, tenantId } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
 
     const res = await emit(accessToken, issuerId, undefined).expect(201);
 
@@ -305,7 +310,7 @@ describe('Invoices (e2e)', () => {
 
   it('borrar un pago no borra el comprobante: queda con paymentId nulo', async () => {
     const { accessToken, tenantId, payment } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
     const res = await emit(accessToken, issuerId, payment.id).expect(201);
 
     await rawPrisma().payment.delete({ where: { id: payment.id } });
@@ -317,7 +322,7 @@ describe('Invoices (e2e)', () => {
 
   it('guarda la moneda del DTO y no la fija en pesos', async () => {
     const { accessToken, tenantId } = await setupTenantWithPayment();
-    const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
+    const issuerId = await createIssuer(accessToken, '30-00000040-6', 'Emisor Uno');
 
     const res = await emit(accessToken, issuerId, undefined, undefined, {
       monId: 'DOL',

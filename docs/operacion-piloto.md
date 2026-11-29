@@ -178,40 +178,40 @@ documento.
 
 ## Comprobante autorizado que no se guardó
 
-Si ARCA autorizó un comprobante sobre un cobro y el sistema no pudo guardarlo, el registro de la
-API muestra el error «ARCA autorizó un comprobante sobre un cobro que no se pudo guardar» con el
-cobro y la marca (la marca guarda el CAE, el tipo, el punto de venta y el número de esa emisión), y la anulación de ese cobro responde 409 `PAYMENT_INVOICE_IN_PROGRESS` sin
-vencer: hay un CAE real que el sistema no tiene.
+Si ARCA autorizó un comprobante sobre un cobro y el sistema no pudo guardarlo, el registro de la API muestra el error
+«ARCA authorised voucher ... but it could not be stored» y el intento de emisión queda «autorizado sin guardar», con su CAE,
+el tipo, el punto de venta y el número. La anulación de ese cobro responde 409 `PAYMENT_INVOICE_IN_PROGRESS` sin vencer:
+hay un CAE real que el sistema no tiene. Los intentos sin resolver se ven en la configuración fiscal (una sola pantalla para
+las emisiones de cobros y las demás).
 
 1. Verificar en ARCA (consulta de comprobantes del punto de venta) si el comprobante existe.
-2. Si existe, un Admin lo recupera con `POST /api/payments/:id/invoicing-claims/recover` y
-   `{ "reason": "..." }`: toma lo que quedó registrado de esa emisión y lo guarda por el camino que
-   revisa el cobro (con la fila del cobro bloqueada; si el cobro está anulado, queda marcado
-   «requiere nota de crédito»). **Nunca** se carga por SQL directo: así no se revisa el cobro y puede
-   quedar una factura vigente sobre un cobro anulado. Sin registro de esa emisión responde 404
-   `NO_RECOVERABLE_EMISSION`. Con ESE comprobante guardado (el mismo CAE, tipo, punto de venta y
-   número), la marca deja de bloquear sola; si después el cobro se anula, primero va su nota de
-   crédito.
-3. Solo si en ARCA no existe, o ya tiene su nota de crédito, un Admin libera la marca con
-   `POST /api/payments/:id/invoicing-claims/release` y `{ "reason": "..." }` (motivo obligatorio,
-   queda en la auditoría como `payment.invoicing-claim.release`, con el CAE y el número; la
-   anulación posterior del cobro lo menciona en su auditoría). Con una emisión todavía en curso
-   responde 409; sin marca, 404 `NO_INVOICING_CLAIM`.
+2. Si existe, un Admin reintenta el intento con `POST /api/invoices/emission-attempts/:id/retry` (o desde la pantalla): toma
+   lo que quedó registrado de esa emisión y lo guarda por el camino que revisa el cobro (con la fila del cobro bloqueada; si el
+   cobro está anulado, queda marcado «requiere nota de crédito»). **Nunca** se carga por SQL directo: así no se revisa el cobro
+   y puede quedar una factura vigente sobre un cobro anulado. Con ESE comprobante guardado el intento deja de bloquear solo;
+   si después el cobro se anula, primero va su nota de crédito. Si el cobro o la liquidación se borraron, se guarda sin la
+   referencia con `POST /api/invoices/emission-attempts/:id/save-without-reference`.
+3. Solo si en ARCA no existe, o ya tiene su nota de crédito, un Admin libera el intento con
+   `POST /api/invoices/emission-attempts/:id/release` y `{ "reason": "..." }` (motivo obligatorio, queda en la auditoría
+   como `emission-attempt-release`, con el CAE y el número; la anulación posterior del cobro lo menciona en su auditoría).
+   Con una emisión todavía en curso responde 409; con uno ya resuelto, 409 `ATTEMPT_ALREADY_RESOLVED`. Un intento
+   «autorizado sin guardar» tiene un CAE real y **no se libera** (409 `ATTEMPT_AUTHORIZED_NOT_SAVED`): se reintenta (paso 2) o se
+   guarda sin la referencia perdida. Reintentar uno ya recuperado responde 409 `ALREADY_RECOVERED`.
+   Los intentos que vienen de una marca de emisión retirada (motivo «marca de emisión heredada») los resuelve solo la
+   conciliación consultando a ARCA; bloquean su cobro, no la serie.
 
-Si el comprobante se guardó marcado **«requiere nota de crédito»** (el cobro se anuló mientras se
-emitía), llega un aviso a la gerencia y el comprobante lo dice en el listado y en el detalle:
-emitir su nota de crédito. Una marca con resultado «desconocido» (ARCA no respondió en el plazo
-total de 3 minutos) se resuelve sola mientras la llamada sigue: si llega el CAE, el comprobante se
-guarda y se avisa; si ARCA rechaza, la marca se cierra. Mientras tanto no se puede liberar (409) y
-la anulación del cobro responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN`. Si el proceso se cayó con el CAE ya pedido (por ejemplo, un despliegue lo
-reinició), al arrancar la API y cada 30 minutos se consulta ese comprobante en ARCA por serie y
-número: si existe se guarda solo; si ARCA confirma que no existe la marca se cierra. Si no se
-resuelve (unos 5 minutos y medio después de empezar, sin respuesta de ARCA), la anulación
-lo dice, llega un aviso a la gerencia una sola vez, y hay que verificar en ARCA: si el comprobante
-existe, recuperarlo (paso 2); si no, liberar la marca (paso 3).
+Si el comprobante se guardó marcado **«requiere nota de crédito»** (el cobro se anuló mientras se emitía), llega un aviso a la
+gerencia y el comprobante lo dice en el listado y en el detalle: emitir su nota de crédito. Un intento con resultado
+«desconocido» (ARCA no respondió en el plazo total de 150 segundos) se resuelve solo mientras la llamada sigue: si llega el
+CAE, el comprobante se guarda y se avisa; si ARCA rechaza, el intento se libera. Mientras tanto no se puede liberar (409) y la
+anulación del cobro responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN`. Si el proceso se cayó con el CAE ya pedido (por ejemplo,
+un despliegue lo reinició), al arrancar la API y cada 5 minutos se consulta ese comprobante en ARCA por serie y número: si
+existe se guarda solo; si ARCA confirma dos veces que no existe, el intento se libera. Si no se resuelve, la anulación lo dice
+(`stuck`), llega un aviso a la gerencia una sola vez, y hay que verificar en ARCA: si el comprobante existe, reintentarlo
+(paso 2); si no, liberar el intento (paso 3).
 
-**Advertencia:** liberar la marca sin verificar en ARCA permite anular un cobro que tiene un
-comprobante vigente que nadie anuló.
+**Advertencia:** liberar el intento sin verificar en ARCA permite anular un cobro que tiene un comprobante vigente que nadie
+anuló.
 
 ## Incidentes
 

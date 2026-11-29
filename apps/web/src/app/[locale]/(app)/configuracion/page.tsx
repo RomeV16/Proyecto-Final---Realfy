@@ -141,6 +141,7 @@ export default function ConfiguracionPage() {
   }, [user, reloadKey]);
 
   const canEdit = useCan('settings.manage');
+  const canFiscal = useCan('fiscal.configure');
   const canViewUsers = useCan('users.view');
   const canManageCategories = useCan('tickets.categories');
   const canManagePermissions = useCan('permissions.manage');
@@ -289,7 +290,7 @@ export default function ConfiguracionPage() {
           title: tFiscal('title'),
           subtitle: tFiscal('subtitle'),
           action: t('manageFiscal'),
-          visible: canEdit,
+          visible: canFiscal,
         },
       ],
     },

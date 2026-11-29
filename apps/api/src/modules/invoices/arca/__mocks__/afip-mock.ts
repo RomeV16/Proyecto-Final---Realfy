@@ -14,7 +14,9 @@
  *
  * Deterministic responses:
  *   - createVoucher  → CAE = '12345678901234', CAEFchVto = today + 10 days
- *   - getLastVoucher → 0 (so first emission is #1)
+ *   - getLastVoucher → el último número guardado en la base para la serie (0 si no hay)
+ *   - getVoucher     → FECompConsultar: el comprobante autorizado con ese número
+ *   - fallas         → MockAfip.armFailure('reject' | 'timeout-before' | 'timeout-after')
  *   - getSalesPoints → [{ Nro: 1, EmisionTipo: 'Web Services', Bloqueado: 'N' }]
  *   - getServerStatus → { AppServer: 'OK', AuthServer: 'OK', DbServer: 'OK' }
  *   - getTaxpayerDetails → minimal CUIT info struct
@@ -34,49 +36,108 @@ function futureDateString(days: number): string {
   return d.toISOString().split('T')[0]; // yyyy-mm-dd
 }
 
-// ─── Counter to give each call a unique voucher number ────────────────────────
+// ─── Numeración y fallas del simulador ────────────────────────────────────────
 
-class VoucherCounter {
-  private counters = new Map<string, number>();
-
-  next(cuit: string, ptoVta: number, cbteTipo: number): number {
-    const key = `${cuit}:${ptoVta}:${cbteTipo}`;
-    const last = this.counters.get(key) ?? 0;
-    const next = last + 1;
-    this.counters.set(key, next);
-    return next;
-  }
-
-  getLast(cuit: string, ptoVta: number, cbteTipo: number): number {
-    const key = `${cuit}:${ptoVta}:${cbteTipo}`;
-    return this.counters.get(key) ?? 0;
-  }
-
-  reset(): void {
-    this.counters.clear();
-  }
+/**
+ * Lo que el simulador necesita saber de la base: el último número emitido en una serie y, dado un número, el
+ * comprobante ya guardado. Lo arma `ArcaClientFactory` con Prisma. El simulador no lleva contadores propios en
+ * memoria: tras un reinicio sigue en el número que dejó la base, como ARCA, que recuerda lo que autorizó.
+ */
+export interface MockNumbering {
+  last(ptoVta: number, cbteTipo: number): Promise<number>;
+  find(
+    ptoVta: number,
+    cbteTipo: number,
+    numero: number,
+  ): Promise<{ cae: string; caeFchVto: string; impTotal: string; docTipo: number; docNro: string; cbteFch: string } | null>;
 }
 
-// Shared counter across all mock instances in a process
-const _counter = new VoucherCounter();
+export type MockFailureMode =
+  /** ARCA rechaza el comprobante (error definitivo: no queda nada autorizado). */
+  | 'reject'
+  /** El pedido no llega a ARCA: tiempo de espera sin que se autorice nada. */
+  | 'timeout-before'
+  /** ARCA autoriza el comprobante pero la respuesta se pierde: tiempo de espera con el CAE ya emitido. */
+  | 'timeout-after';
+
+interface MockAuthorization {
+  numero: number;
+  cae: string;
+  caeFchVto: string;
+  impTotal: string;
+  docTipo: number;
+  docNro: string;
+  cbteFch: string;
+  concepto: number;
+  impNeto: string;
+  impIva: string;
+}
+
+/** Lo que el simulador autorizó en este proceso y todavía puede no estar guardado en la base. */
+const _authorized = new Map<string, MockAuthorization>();
+const _failures: MockFailureMode[] = [];
+
+function serieKey(cuit: string, ptoVta: number, cbteTipo: number): string {
+  return `${cuit}:${ptoVta}:${cbteTipo}`;
+}
+
+function afipError(code: string, message: string): Error {
+  const err = new Error(`AFIP WSFEv1 error ${code}: ${message}`);
+  (err as any).afipCode = code;
+  (err as any).afipMsg = message;
+  (err as any).afipRejected = true;
+  return err;
+}
 
 // ─── Mock ElectronicBilling service ───────────────────────────────────────────
 
 class MockElectronicBilling {
   private cuit: string;
 
-  constructor(cuit: string) {
+  constructor(cuit: string, private readonly numbering?: MockNumbering) {
     this.cuit = String(cuit).replace(/-/g, '');
+  }
+
+  private async lastNumber(ptoVta: number, cbteTipo: number): Promise<number> {
+    const fromDb = (await this.numbering?.last(ptoVta, cbteTipo)) ?? 0;
+    let fromMemory = 0;
+    for (const [key, auth] of _authorized) {
+      if (key.startsWith(`${serieKey(this.cuit, ptoVta, cbteTipo)}:`)) fromMemory = Math.max(fromMemory, auth.numero);
+    }
+    return Math.max(fromDb, fromMemory);
   }
 
   async createVoucher(data: any): Promise<any> {
     const ptoVta = Number(data.PtoVta ?? 1);
     const cbteTipo = Number(data.CbteTipo ?? 1);
-    const numero = _counter.next(this.cuit, ptoVta, cbteTipo);
+    const failure = _failures.shift();
+    if (failure === 'reject') throw afipError('10015', 'El comprobante fue rechazado por el simulador');
+    if (failure === 'timeout-before') throw new Error('WSFEv1 request timed out');
+
+    // ARCA exige que el número sea el siguiente al último autorizado (error 10016).
+    const expected = (await this.lastNumber(ptoVta, cbteTipo)) + 1;
+    const numero = Number(data.CbteDesde ?? expected);
+    if (numero !== expected) {
+      throw afipError('10016', `El número de comprobante debe ser el próximo al último autorizado (${expected})`);
+    }
+    const authorization: MockAuthorization = {
+      numero,
+      cae: '12345678901234',
+      caeFchVto: futureDateString(10),
+      impTotal: String(data.ImpTotal ?? '0'),
+      docTipo: Number(data.DocTipo ?? 99),
+      docNro: String(data.DocNro ?? '0'),
+      cbteFch: String(data.CbteFch ?? '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+      concepto: Number(data.Concepto ?? 1),
+      impNeto: String(data.ImpNeto ?? '0'),
+      impIva: String(data.ImpIVA ?? '0'),
+    };
+    _authorized.set(`${serieKey(this.cuit, ptoVta, cbteTipo)}:${numero}`, authorization);
+    if (failure === 'timeout-after') throw new Error('WSFEv1 request timed out');
 
     return {
-      CAE: '12345678901234',
-      CAEFchVto: futureDateString(10),
+      CAE: authorization.cae,
+      CAEFchVto: authorization.caeFchVto,
       CbteDesde: numero,
       CbteHasta: numero,
       Resultado: 'A',
@@ -93,7 +154,36 @@ class MockElectronicBilling {
   }
 
   async getLastVoucher(ptoVta: number, cbteTipo: number): Promise<number> {
-    return _counter.getLast(this.cuit, ptoVta, cbteTipo);
+    return this.lastNumber(ptoVta, cbteTipo);
+  }
+
+  /** FECompConsultar: el comprobante autorizado con ese número, o `null`, con los mismos campos que devuelve ARCA. */
+  async getVoucher(ptoVta: number, cbteTipo: number, numero: number): Promise<any | null> {
+    const own = _authorized.get(`${serieKey(this.cuit, ptoVta, cbteTipo)}:${numero}`);
+    const stored = own ? null : await this.numbering?.find(ptoVta, cbteTipo, numero);
+    const base = own
+      ? { cae: own.cae, caeFchVto: own.caeFchVto, impTotal: own.impTotal, docTipo: own.docTipo, docNro: own.docNro, cbteFch: own.cbteFch }
+      : stored;
+    if (!base) return null;
+    return {
+      CAE: base.cae,
+      CAEFchVto: base.caeFchVto,
+      CbteFch: base.cbteFch,
+      CbteDesde: numero,
+      PtoVta: ptoVta,
+      CbteTipo: cbteTipo,
+      DocTipo: base.docTipo,
+      DocNro: base.docNro,
+      Concepto: own?.concepto ?? 1,
+      ImpTotal: base.impTotal,
+      ImpNeto: own?.impNeto ?? base.impTotal,
+      ImpIVA: own?.impIva ?? '0',
+      ImpTotConc: '0',
+      ImpOpEx: '0',
+      ImpTrib: '0',
+      MonId: 'PES',
+      MonCotiz: '1',
+    };
   }
 
   async getSalesPoints(): Promise<any[]> {
@@ -158,19 +248,26 @@ export class MockAfip {
   CERT: string | null;
   PRIVATEKEY: string | null;
 
-  constructor(options: { CUIT: string | number; cert?: string; key?: string; [k: string]: any }) {
+  constructor(options: { CUIT: string | number; cert?: string; key?: string; numbering?: MockNumbering; [k: string]: any }) {
     this.CUIT = String(options.CUIT);
     this.options = options;
     this.CERT = options.cert ?? null;
     this.PRIVATEKEY = options.key ?? null;
-    this.ElectronicBilling = new MockElectronicBilling(this.CUIT);
+    this.ElectronicBilling = new MockElectronicBilling(this.CUIT, options.numbering);
   }
 
   /**
-   * Reset the shared voucher counters. Call this in beforeEach to ensure test isolation.
+   * Olvida lo que el simulador autorizó en memoria y las fallas armadas. Simula un reinicio del proceso: la
+   * numeración sigue desde la base.
    */
   static resetCounters(): void {
-    _counter.reset();
+    _authorized.clear();
+    _failures.length = 0;
+  }
+
+  /** Arma la falla de las próximas emisiones (una por cada modo, en orden). */
+  static armFailure(...modes: MockFailureMode[]): void {
+    _failures.push(...modes);
   }
 }
 

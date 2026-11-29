@@ -2,7 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { useState, useEffect, useCallback } from 'react';
@@ -14,9 +14,11 @@ import { Badge, type BadgeVariant } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useArcaEnvironment } from './arca-environment';
+import { useBillingEnvironment } from './arca-environment';
+import { ErrorNotice } from '@/components/ui/error-notice';
 import {
   formatDocNumber,
+  fullyCredited,
   isCreditNote,
   isInvoice,
   voucherCode,
@@ -72,13 +74,16 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
   const [data, setData] = useState<Voucher | null>(null);
   const [issuer, setIssuer] = useState<ArcaIssuerDTO | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [pdfDownloading, setPdfDownloading] = useState(false);
 
   const canEmit = useCan('invoices.emit');
-  const environment = useArcaEnvironment();
+  const billing = useBillingEnvironment();
+  const environment = billing.environment;
 
   const fetchData = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await apiClient<Voucher>(`/invoices/${invoiceId}`);
       setData(res);
@@ -89,8 +94,9 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
       } catch {
         setIssuer(null);
       }
-    } catch {
+    } catch (err) {
       setData(null);
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -131,6 +137,16 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
     );
   }
 
+  // Un fallo de red o un 500 no es "no existe": se dice qué pasó y se deja reintentar.
+  if (!data && loadError !== null && !(loadError instanceof ApiRequestError && loadError.status === 404)) {
+    return (
+      <div className="mx-auto max-w-3xl space-y-4">
+        <ErrorNotice error={loadError} onRetry={() => void fetchData()} />
+        {back}
+      </div>
+    );
+  }
+
   if (!data) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
@@ -160,7 +176,7 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         {back}
         <div className="flex flex-wrap items-center gap-2">
-          {isInvoice(data.type) && canEmit && (
+          {isInvoice(data.type) && canEmit && !fullyCredited(data) && data.origin !== 'externo' && (
             <Link
               href={`/invoices/${invoiceId}/nc`}
               className="inline-flex h-9 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-sunken)]"
@@ -168,10 +184,12 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
               {tInvoices('emitNC')}
             </Link>
           )}
-          <Button type="button" size="sm" onClick={() => void handleDownloadPdf()} disabled={pdfDownloading}>
-            <Icon name="download" className="h-4 w-4" />
-            {pdfDownloading ? tInvoices('downloading') : tInvoices('downloadPdf')}
-          </Button>
+          {data.origin !== 'externo' && (
+            <Button type="button" size="sm" onClick={() => void handleDownloadPdf()} disabled={pdfDownloading}>
+              <Icon name="download" className="h-4 w-4" />
+              {pdfDownloading ? tInvoices('downloading') : tInvoices('downloadPdf')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -179,7 +197,15 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
         aria-label={`${tTypes(data.type)} ${voucherNumber(data)}`}
         className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm"
       >
-        {environment === 'testing' && (
+        {(billing.simulated || data.environment === 'simulado') && (
+          <p
+            role="note"
+            className="border-b border-dashed border-[color-mix(in_oklab,var(--color-warning)_55%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-surface))] px-5 py-2 text-center font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[color-mix(in_oklab,var(--color-warning)_70%,var(--color-text))]"
+          >
+            {tEnv('simulatedStamp')}
+          </p>
+        )}
+        {!billing.simulated && environment === 'testing' && (
           <p
             role="note"
             className="border-b border-dashed border-[color-mix(in_oklab,var(--color-warning)_55%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-surface))] px-5 py-2 text-center font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[color-mix(in_oklab,var(--color-warning)_70%,var(--color-text))]"
@@ -239,6 +265,9 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <Field label={t('receptor')}>
               <span className="font-medium">{data.receptorName || t('noData')}</span>
+              {data.origin === 'externo' && (
+                <Badge variant="neutral" size="sm">{t('external')}</Badge>
+              )}
             </Field>
             <Field label={t('receptorCuit')}>
               <span className={MONO}>{formatDocNumber(data.docNro) ?? t('noData')}</span>

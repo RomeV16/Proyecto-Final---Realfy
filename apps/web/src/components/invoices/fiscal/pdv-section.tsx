@@ -2,10 +2,12 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 import type { ArcaIssuerDTO, ArcaPdvDTO } from '@/lib/schemas/invoices';
 import { formatDateTime } from '@/lib/format';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 
 /* ── Add PdV modal ── */
 
@@ -42,7 +44,8 @@ function AddPdvForm({
   const [nombre, setNombre] = useState('');
   const [tipo, setTipo] = useState('');
   const [submitting, setSubmittingState] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [numberError, setNumberError] = useState('');
 
   function setSubmitting(value: boolean) {
     setSubmittingState(value);
@@ -52,9 +55,10 @@ function AddPdvForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const num = parseInt(number, 10);
-    if (!num || num < 1) { setError(t('numberRequired')); return; }
+    if (!num || num < 1) { setNumberError(t('numberRequired')); return; }
+    setNumberError('');
     setSubmitting(true);
-    setError('');
+    setError(null);
     try {
       await apiClient(`/invoices/issuers/${issuerId}/pdv`, {
         method: 'POST',
@@ -62,7 +66,7 @@ function AddPdvForm({
       });
       onSuccess();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('addError'));
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -107,18 +111,16 @@ function AddPdvForm({
             id="pdvTipo"
             type="text"
             value={tipo}
-            placeholder="Web Services"
             onChange={(e) => setTipo(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
           />
         </div>
-        {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm" role="alert">{error}</div>
-        )}
+        {numberError && <p className="text-xs text-red-600" role="alert">{numberError}</p>}
+        {error !== null && <ErrorNotice error={error} fallback={t('addError')} />}
       </DialogBody>
       <DialogFooter>
         <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
-          Cancelar
+          {tCommon('cancel')}
         </button>
         <button type="submit" disabled={submitting} className="px-4 py-2 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
           {submitting ? t('adding') : t('add')}
@@ -140,20 +142,47 @@ export function PdvSection({ issuer, onRefresh }: PdvSectionProps) {
   const t = useTranslations('invoices.fiscal.pdv');
   const [addOpen, setAddOpen] = useState(false);
   const [syncLoading, setSyncLoading] = useState(false);
-  const [syncStatus, setSyncStatus] = useState<'idle' | 'success' | 'error'>('idle');
+  const tCommon = useTranslations('common');
+  const confirm = useConfirm();
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'success'>('idle');
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
 
   async function handleSyncAfip() {
     if (!issuer) return;
     setSyncLoading(true);
     setSyncStatus('idle');
+    setActionError(null);
     try {
       await apiClient(`/invoices/issuers/${issuer.id}/sync-pdv`, { method: 'POST' });
       setSyncStatus('success');
       onRefresh();
-    } catch {
-      setSyncStatus('error');
+    } catch (err) {
+      setActionError(err);
     } finally {
       setSyncLoading(false);
+    }
+  }
+
+  /** Baja de un punto de venta: deja de ofrecerse al emitir; los comprobantes ya emitidos conservan su número. */
+  async function handleRemove(pdv: ArcaPdvDTO) {
+    const accepted = await confirm({
+      title: t('removeTitle'),
+      body: t('removeBody', { number: String(pdv.number).padStart(4, '0') }),
+      confirmLabel: t('removeConfirm'),
+      tone: 'danger',
+    });
+    if (!accepted) return;
+    setRemoving(pdv.id);
+    setActionError(null);
+    setSyncStatus('idle');
+    try {
+      await apiClient(`/invoices/pdv/${pdv.id}`, { method: 'DELETE' });
+      onRefresh();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setRemoving(null);
     }
   }
 
@@ -177,7 +206,7 @@ export function PdvSection({ issuer, onRefresh }: PdvSectionProps) {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={handleSyncAfip}
+            onClick={() => void handleSyncAfip()}
             disabled={syncLoading}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50"
           >
@@ -201,9 +230,7 @@ export function PdvSection({ issuer, onRefresh }: PdvSectionProps) {
       {syncStatus === 'success' && (
         <div className="p-3 rounded-lg bg-green-50 border border-green-200 text-green-700 text-sm" role="status">{t('syncSuccess')}</div>
       )}
-      {syncStatus === 'error' && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm" role="alert">{t('syncError')}</div>
-      )}
+      {actionError !== null && <ErrorNotice error={actionError} fallback={t('syncError')} />}
 
       {pdvList.length === 0 ? (
         <div className="text-center py-8 text-slate-400 text-sm">{t('empty')}</div>
@@ -217,6 +244,7 @@ export function PdvSection({ issuer, onRefresh }: PdvSectionProps) {
                 <th className="text-left px-3 py-2.5 font-medium text-slate-600 text-xs">{t('col.tipo')}</th>
                 <th className="text-left px-3 py-2.5 font-medium text-slate-600 text-xs">{t('col.bloqueado')}</th>
                 <th className="text-left px-3 py-2.5 font-medium text-slate-600 text-xs">{t('col.lastSync')}</th>
+                <th className="text-right px-3 py-2.5 font-medium text-slate-600 text-xs">{t('col.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -233,6 +261,16 @@ export function PdvSection({ issuer, onRefresh }: PdvSectionProps) {
                     )}
                   </td>
                   <td className="px-3 py-3 text-slate-500 text-xs">{formatDateTime(pdv.lastSyncAt)}</td>
+                  <td className="px-3 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => void handleRemove(pdv)}
+                      disabled={removing !== null}
+                      className="text-xs text-red-500 hover:text-red-700 disabled:opacity-50"
+                    >
+                      {t('remove')}
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>

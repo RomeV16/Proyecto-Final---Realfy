@@ -5,6 +5,10 @@ import { useTranslations } from 'next-intl';
 import { ApiRequestError } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { Icon } from './icon';
+import { Link } from '@/i18n/navigation';
+
+/** Errores de una emisión de comprobante que no terminó: se resuelven en la pantalla de emisiones sin resolver. */
+const UNRESOLVED_EMISSION_CODES = new Set(['PAYMENT_INVOICE_IN_PROGRESS', 'PAYMENT_INVOICE_RESULT_UNKNOWN']);
 
 interface ErrorNoticeProps {
   /** Lo que se capturó: un `ApiRequestError`, cualquier `Error`, un texto o nada reconocible. */
@@ -63,6 +67,11 @@ export function ErrorNotice({ error, fallback, onRetry, className }: ErrorNotice
       <Icon name="alert" className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 space-y-1">
         <p>{text}</p>
+        {api?.errorCode && UNRESOLVED_EMISSION_CODES.has(api.errorCode) && (
+          <Link href="/configuracion/fiscal" className="inline-block text-xs font-medium underline underline-offset-2">
+            {t('unresolvedEmissions')}
+          </Link>
+        )}
         {onRetry && (
           <button
             type="button"

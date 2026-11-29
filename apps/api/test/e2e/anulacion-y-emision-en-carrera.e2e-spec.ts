@@ -1,8 +1,10 @@
 import { INestApplication, InternalServerErrorException } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
+import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { InvoicesService } from '../../src/modules/invoices/invoices.service';
+import { FiscalScheduler } from '../../src/modules/invoices/fiscal.scheduler';
+import { EmissionService } from '../../src/modules/invoices/emission.service';
 import { ArcaService } from '../../src/modules/invoices/arca/arca.service';
 import { PaymentVoidService } from '../../src/modules/liquidaciones/payment-void.service';
 import { invoicingTimings } from '../../src/modules/invoices/payment-invoice-guard';
@@ -13,7 +15,7 @@ import { PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType,
 /**
  * Emisión de un comprobante sobre un cobro contra su anulación, en cada entrelazado (CP-1885):
  * la emisión se detiene con barreras en cada punto (en ARCA, con la respuesta de ARCA antes de
- * guardar, con el comprobante guardado antes de quitar la marca) y la anulación corre en ese punto,
+ * guardar, con el comprobante guardado y el intento todavía sin cerrar) y la anulación corre en ese punto,
  * libre o detenida justo después de leer el cobro. El invariante final se mira en la base: nunca un
  * cobro anulado con un comprobante vigente.
  */
@@ -42,10 +44,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Point = 'enArca' | 'antesDeGuardar' | 'despuesDeGuardar';
 const gates: Partial<Record<Point | 'anulacion' | 'respuestaArca', Gate>> = {};
 /**
- * `failStore`: el próximo guardado falla antes de intentarlo. `failInsert`: el próximo guardado
- * intenta y la base rechaza cada inserción (queda registrado para recuperarlo).
+ * `failStore`: cuántos de los próximos guardados del comprobante autorizado fallan ANTES de entrar (la emisión reintenta tres
+ * veces antes de dejar el intento «autorizado sin guardar»). `failInsert`: cuántos fallan DENTRO del guardado protegido, con el
+ * candado de la serie y el cobro ya bloqueados: la base rechaza el alta del comprobante y la transacción se deshace.
  */
-const faults = { failStore: false, failInsert: false };
+const faults = { failStore: 0, failInsert: 0 };
 /** Espera en la barrera del punto si está puesta (una sola vez por barrera). */
 async function at(point: Point | 'anulacion' | 'respuestaArca') {
   const g = gates[point];
@@ -75,22 +78,28 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
         return answer;
       }),
     );
-    const persist = (InvoicesService.prototype as any).persistAuthorized;
+    const persist = EmissionService.prototype.persistFromAttempt;
     spies.push(
-      jest.spyOn(InvoicesService.prototype as any, 'persistAuthorized').mockImplementation(async function (this: any, ...args: any[]) {
+      jest.spyOn(EmissionService.prototype, 'persistFromAttempt').mockImplementation(async function (this: EmissionService, ...args: any[]) {
         await at('antesDeGuardar');
-        if (faults.failStore) {
-          faults.failStore = false;
-          throw new InternalServerErrorException({ errorCode: 'COMPROBANTE_PERSIST_FAILED', message: 'no se pudo guardar' });
+        if (faults.failStore > 0) {
+          faults.failStore--;
+          throw new Error('la base no responde');
         }
-        if (faults.failInsert) {
-          faults.failInsert = false;
-          const [data, result] = args;
-          return persist.apply(this, [data, result, async () => Promise.reject(new Error('la base no responde'))]);
-        }
-        const saved = await persist.apply(this, args);
+        const saved = await (persist as any).apply(this, args);
         await at('despuesDeGuardar');
         return saved;
+      }),
+    );
+    const build = EmissionService.prototype.buildComprobanteData;
+    spies.push(
+      jest.spyOn(EmissionService.prototype, 'buildComprobanteData').mockImplementation(function (this: EmissionService, ...args: any[]) {
+        const data = (build as any).apply(this, args);
+        if (faults.failInsert > 0) {
+          faults.failInsert--;
+          return { ...data, impTotal: 'no-es-un-importe' }; // la base (Prisma) rechaza el alta dentro de la transacción
+        }
+        return data;
       }),
     );
     const check = (PaymentVoidService.prototype as any).assertNoInvoicingInProgress;
@@ -112,6 +121,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
 
   beforeEach(async () => {
     await cleanDatabase(prisma);
+    resetAfipMock();
   });
 
   const http = () => request(app.getHttpServer());
@@ -165,13 +175,13 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
         ptoVta: 1,
         cbteTipo: 11,
         concepto: 2,
-        cbteFch: '2026-01-08',
+        cbteFch: new Date().toISOString().slice(0, 10),
         receptor: { docTipo: 99, docNro: '0', businessName: 'Ines Inquilina', fiscalCondition: 'ConsumidorFinal', condicionIVAReceptorId: 5 },
         impTotal: '40000.00',
         impNeto: '40000.00',
         fchServDesde: '2026-01-01',
         fchServHasta: '2026-01-31',
-        fchVtoPago: '2026-01-10',
+        fchVtoPago: new Date().toISOString().slice(0, 10),
         paymentId,
         description: 'Alquiler 01/2026',
         ...extra,
@@ -189,6 +199,15 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     const voidIt = () => post(token, `/liquidaciones/${liq.id}/payments/${payment.id}/void`, { reason: 'cheque rechazado' }).then((r) => r);
     return { payment, emit, emitFor, voidIt, token, tenantId: admin.user.tenantId as string, lessor, liq };
   }
+
+  /** Intentos de emisión sin resolver de un cobro (lo que frena su anulación). */
+  const unresolved = (paymentId: string) => prisma.baseClient.emissionAttempt.count({ where: { paymentId, status: { in: ['EnCurso', 'SinGuardar'] } } });
+  /** Hace que el intento del cobro tenga más vida que la máxima de una emisión (reloj adelantado). */
+  const age = (paymentId: string, minutes: number) => {
+    const at = new Date(Date.now() - minutes * 60_000);
+    return prisma.baseClient.emissionAttempt.updateMany({ where: { paymentId }, data: { createdAt: at, reservedAt: at, inFlightUntil: at } });
+  };
+  const attemptOf = (paymentId: string) => prisma.baseClient.emissionAttempt.findFirstOrThrow({ where: { paymentId }, orderBy: { createdAt: 'desc' } });
 
   /** Nunca un cobro anulado con un comprobante vigente (emitido y sin nota de crédito emitida). */
   async function invariant(paymentId: string) {
@@ -248,7 +267,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       expect(voided.status).toBe(409);
       expect(['PAYMENT_INVOICE_IN_PROGRESS', 'PAYMENT_HAS_INVOICE']).toContain(voided.body.error);
     }
-    expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })).toBe(0);
+    expect(await unresolved(payment.id)).toBe(0);
   });
 
   const broken = async (paymentId: string) => {
@@ -273,52 +292,32 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
   });
 
   it('CP-2507 — si guardar falla después de autorizar, la anulación espera; recuperado el comprobante, la factura vigente la frena y con su nota de crédito pasa', async () => {
-    const { payment, emit, voidIt, tenantId } = await setupPayment('fallo-al-guardar');
-    faults.failStore = true;
+    const { payment, emit, voidIt, token } = await setupPayment('fallo-al-guardar');
+    faults.failStore = 3;
     const failed = await emit();
     expect(failed.status).toBe(500);
-    const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
-    expect(mark).toMatchObject({ outcome: 'AutorizadoSinGuardar', cae: '12345678901234' });
-    expect(mark.finishedAt).toBeTruthy();
+    const mark = await attemptOf(payment.id);
+    expect(mark).toMatchObject({ status: 'SinGuardar', cae: '12345678901234' });
     expect((await voidIt()).body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
-    // Recuperación: quien administra la base carga el comprobante de esa emisión.
-    const issuer = await prisma.baseClient.arcaIssuer.findFirstOrThrow({ where: { tenantId } });
-    const base = {
-      tenantId,
-      issuerId: issuer.id,
-      status: 'Emitido',
-      concepto: 2,
-      docTipo: 99,
-      docNro: '0',
-      receptorName: 'Ines Inquilina',
-      receptorFiscalCondition: 'ConsumidorFinal',
-      impTotal: '40000.00',
-      impNeto: '40000.00',
-      impIva: '0.00',
-      impExento: '0.00',
-      currency: 'ARS',
-      caeFchVto: new Date('2026-02-01'),
-      emittedAt: new Date(),
-    } as any;
-    const recovered = await prisma.baseClient.comprobante.create({
-      data: { ...base, paymentId: payment.id, type: 'FacturaC', cbteTipo: mark.cbteTipo!, puntoDeVenta: mark.puntoDeVenta!, numero: mark.numero!, cae: mark.cae! },
-    });
+    // Recuperación por el camino del Admin: reintentar la conciliación guarda el comprobante de esa emisión.
+    expect((await post(token, `/invoices/emission-attempts/${mark.id}/retry`, {}).expect(201)).body.outcome).toBe('authorized');
+    const recovered = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
+    expect(recovered).toMatchObject({ cae: mark.cae, numero: mark.numero });
     expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
-    await prisma.baseClient.comprobante.create({
-      data: { ...base, type: 'NotaCreditoC', cbteTipo: 13, puntoDeVenta: 1, numero: 1, cae: '99', originalComprobanteId: recovered.id },
-    });
+    const nc = await post(token, `/invoices/${recovered.id}/void`, {});
+    expect([200, 201]).toContain(nc.status);
     expect((await voidIt()).status).toBe(200);
     expect(await broken(payment.id)).toBe(false);
   });
 
-  it('CP-2508 — una emisión que supera la vigencia de su marca: la anulación pasa, pero el comprobante queda marcado «requiere nota de crédito» y la emisión responde con un error', async () => {
+  it('CP-2508 — una emisión que supera la vigencia de su intento: la anulación pasa, pero el comprobante queda marcado «requiere nota de crédito» y la emisión responde con un error', async () => {
     const { payment, emit, voidIt } = await setupPayment('vencida');
     const inArca = gate();
     gates.enArca = inArca;
     const emitting = emit();
     await inArca.reached;
-    // La marca ya venció mientras ARCA respondía (como con el reloj adelantado).
-    await prisma.baseClient.paymentInvoicingClaim.updateMany({ where: { paymentId: payment.id }, data: { startedAt: new Date(Date.now() - 20 * 60_000) } });
+    // El intento ya venció mientras ARCA respondía (como con el reloj adelantado).
+    await age(payment.id, 20);
     const voided = await voidIt();
     inArca.open();
     const emitted = await emitting;
@@ -333,13 +332,13 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     expect(await prisma.baseClient.notification.count({ where: { entityType: 'Comprobante', entityId: flagged.id } })).toBeGreaterThan(0);
   });
 
-  it('CP-2509 — un Admin no libera la marca de una emisión que no terminó (ARCA ya autorizó y falta guardar)', async () => {
+  it('CP-2509 — un Admin no libera el intento de una emisión que no terminó (ARCA ya autorizó y falta guardar)', async () => {
     const { payment, emit, voidIt, token } = await setupPayment('liberar-antes');
     const beforeStore = gate();
     gates.antesDeGuardar = beforeStore;
     const emitting = emit();
     await beforeStore.reached;
-    const release = await post(token, `/payments/${payment.id}/invoicing-claims/release`, { reason: 'verificado en ARCA' });
+    const release = await post(token, `/invoices/emission-attempts/${(await attemptOf(payment.id)).id}/release`, { reason: 'verificado en ARCA' });
     const voided = await voidIt();
     beforeStore.open();
     const emitted = await emitting;
@@ -383,7 +382,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     expect(await broken(payment.id)).toBe(false);
   });
 
-  it('CP-2512 — con el simulador, que repite el CAE: una factura anterior del mismo cobro anulada por nota de crédito no resuelve la marca de la nueva', async () => {
+  it('CP-2512 — con el simulador, que repite el CAE: una factura anterior del mismo cobro anulada por nota de crédito no resuelve el intento de la nueva', async () => {
     const { payment, emit, voidIt } = await setupPayment('nota-previa');
     const f1 = await emit();
     expect(f1.status).toBe(201);
@@ -416,7 +415,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     return false;
   };
 
-  it('CP-2514 (H1) — ARCA responde con CAE después del plazo total: el comprobante se guarda solo, la marca se resuelve y una liberación entre medio se rechaza', async () => {
+  it('CP-2514 (H1) — ARCA responde con CAE después del plazo total: el comprobante se guarda solo, el intento se resuelve y una liberación entre medio se rechaza', async () => {
     const { payment, emit, voidIt, token } = await setupPayment('cae-tarde');
     const saved = { ...invoicingTimings };
     Object.assign(invoicingTimings, { totalMs: 400 });
@@ -426,22 +425,23 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       const emitted = await emit();
       expect(emitted.status).toBe(422);
       // Entre el vencimiento y la respuesta, un Admin no puede liberar la marca ni se anula el cobro.
-      const release = await post(token, `/payments/${payment.id}/invoicing-claims/release`, { reason: 'verificado en ARCA' });
+      const pending = await attemptOf(payment.id);
+      const release = await post(token, `/invoices/emission-attempts/${pending.id}/release`, { reason: 'verificado en ARCA' });
       expect(release.status).toBe(409);
       const voided = await voidIt();
       expect(voided.status).toBe(409);
       expect(voided.body.error).toBe('PAYMENT_INVOICE_RESULT_UNKNOWN');
-      // Vence el plazo con el CAE en camino: «resultado desconocido», la llamada sigue y la marca no termina.
+      // Vence el plazo con el CAE en camino: «resultado desconocido», la llamada sigue y el intento no termina.
       expect(emitted.body.message).toContain('lo resuelve solo');
-      const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
-      expect(mark).toMatchObject({ outcome: 'Desconocido', finishedAt: null });
+      const mark = await attemptOf(payment.id);
+      expect(mark).toMatchObject({ status: 'EnCurso', lastError: expect.stringContaining('did not answer') });
 
       slowAnswer.open();
       expect(await waitFor(async () => (await prisma.baseClient.comprobante.count({ where: { paymentId: payment.id } })) === 1)).toBe(true);
-      expect(await waitFor(async () => (await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })) === 0)).toBe(true);
+      expect(await waitFor(async () => (await unresolved(payment.id)) === 0)).toBe(true);
       const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
       expect(stored).toMatchObject({ cae: '12345678901234', requiresCreditNote: false });
-      expect(await prisma.baseClient.notification.count({ where: { entityType: 'PaymentInvoicingClaim', entityId: mark.id } })).toBeGreaterThan(0);
+      expect(await prisma.baseClient.notification.count({ where: { entityType: 'EmissionAttempt', entityId: mark.id } })).toBeGreaterThan(0);
       expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
       expect(await broken(payment.id)).toBe(false);
     } finally {
@@ -449,21 +449,40 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     }
   });
 
-  it('CP-2516 — una marca «desconocido» que ya no se resuelve sola: la anulación responde su propio código, se avisa una sola vez y un Admin la libera', async () => {
+  it('CP-2516 — un intento «desconocido» que ya no se resuelve solo: la anulación responde su propio código, se avisa una sola vez y un Admin lo libera', async () => {
     const { payment, voidIt, token, tenantId } = await setupPayment('desconocida');
-    const mark = await prisma.baseClient.paymentInvoicingClaim.create({
-      data: { tenantId, paymentId: payment.id, startedAt: new Date(Date.now() - 60 * 60_000), outcome: 'Desconocido' },
+    const issuer = await prisma.baseClient.arcaIssuer.findFirstOrThrow({ where: { tenantId } });
+    const long = new Date(Date.now() - 60 * 60_000);
+    const mark = await prisma.baseClient.emissionAttempt.create({
+      data: {
+        tenantId,
+        issuerId: issuer.id,
+        clientRequestId: 'desconocida',
+        puntoDeVenta: 1,
+        cbteTipo: 11,
+        environment: 'simulado',
+        numero: 7,
+        requestHash: 'desconocida',
+        status: 'EnCurso',
+        payload: {},
+        impTotal: '40000.00',
+        paymentId: payment.id,
+        sentAt: long,
+        createdAt: long,
+        reservedAt: long,
+        lastError: 'ARCA did not answer within 150000 ms',
+      } as any,
     });
     const first = await voidIt();
     expect(first.status).toBe(409);
     expect(first.body).toMatchObject({ error: 'PAYMENT_INVOICE_RESULT_UNKNOWN', stuck: true, claimId: mark.id });
     expect(first.body.message).toContain('verificá en ARCA');
-    const notices = () => prisma.baseClient.notification.count({ where: { entityType: 'PaymentInvoicingClaim', entityId: mark.id } });
+    const notices = () => prisma.baseClient.notification.count({ where: { entityType: 'EmissionAttempt', entityId: mark.id } });
     const sent = await notices();
     expect(sent).toBeGreaterThan(0);
     await voidIt();
     expect(await notices()).toBe(sent);
-    await post(token, `/payments/${payment.id}/invoicing-claims/release`, { reason: 'verificado en ARCA: no existe' }).expect(200);
+    await post(token, `/invoices/emission-attempts/${mark.id}/release`, { reason: 'verificado en ARCA: no existe' }).expect(201);
     expect((await voidIt()).status).toBe(200);
   });
 
@@ -473,7 +492,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     gates.enArca = inArca;
     const emitting = emit();
     await inArca.reached;
-    await prisma.baseClient.paymentInvoicingClaim.updateMany({ where: { paymentId: payment.id }, data: { startedAt: new Date(Date.now() - 20 * 60_000) } });
+    await age(payment.id, 20);
     expect((await voidIt()).status).toBe(200);
     inArca.open();
     expect((await emitting).body.error).toBe('PAYMENT_VOIDED_DURING_INVOICING');
@@ -490,33 +509,32 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
 
   it('CP-2518 — el comprobante autorizado que no se pudo guardar se recupera por el camino que revisa el cobro, no por SQL', async () => {
     const { payment, emit, voidIt, token, tenantId } = await setupPayment('recuperar');
-    faults.failInsert = true;
+    faults.failInsert = 3; // la base rechaza el alta DENTRO del guardado protegido, las tres veces
     expect((await emit()).status).toBe(500);
-    const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
-    expect(mark.outcome).toBe('AutorizadoSinGuardar');
+    const mark = await attemptOf(payment.id);
+    expect(mark.status).toBe('SinGuardar');
     expect((await voidIt()).body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
     await createUserDirect(prisma, tenantId, { email: 'liq@recuperar.test', password: 'Password123!', role: UserRole.Liquidaciones });
     const liq = (await loginUser(app, 'liq@recuperar.test', 'Password123!')).accessToken;
-    await post(liq, `/payments/${payment.id}/invoicing-claims/recover`, { reason: 'recuperar' }).expect(403);
-    const recovered = (await post(token, `/payments/${payment.id}/invoicing-claims/recover`, { reason: 'el CAE existe en ARCA' }).expect(200)).body;
-    expect(recovered).toMatchObject({ requiresCreditNote: false });
-    const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { id: recovered.comprobanteId } });
-    expect(stored).toMatchObject({ paymentId: payment.id, cae: mark.cae, numero: mark.numero });
-    expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })).toBe(0);
+    await post(liq, `/invoices/emission-attempts/${mark.id}/retry`, { reason: 'recuperar' }).expect(403);
+    const recovered = (await post(token, `/invoices/emission-attempts/${mark.id}/retry`, { reason: 'el CAE existe en ARCA' }).expect(201)).body;
+    expect(recovered).toMatchObject({ id: mark.id, outcome: 'authorized' });
+    const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
+    expect(stored).toMatchObject({ paymentId: payment.id, cae: mark.cae, numero: mark.numero, requiresCreditNote: false });
+    expect(await unresolved(payment.id)).toBe(0);
     expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
     const audit = await prisma.baseClient.auditLog.findFirst({
-      where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.recover' } },
+      where: { entity: 'EmissionAttempt', entityId: mark.id, changes: { path: ['operation'], equals: 'emission-attempt-retry' } },
     });
     expect((audit?.changes as any).reason).toBe('el CAE existe en ARCA');
-    // Una segunda recuperación sobre lo ya recuperado: 409 claro, no un error de clave repetida (DEF-461).
-    expect((await post(token, `/payments/${payment.id}/invoicing-claims/recover`, { reason: 'otra vez' }).expect(409)).body.error).toBe(
-      'ALREADY_RECOVERED',
-    );
+    // Una segunda recuperación sobre lo ya recuperado responde 409 claro, no un error de clave repetida (DEF-461), y no guarda otro.
+    expect((await post(token, `/invoices/emission-attempts/${mark.id}/retry`, { reason: 'otra vez' }).expect(409)).body.error).toBe('ALREADY_RECOVERED');
+    expect(await prisma.baseClient.comprobante.count({ where: { paymentId: payment.id } })).toBe(1);
   });
 
-  it('CP-2635 (M1) — la emisión pide el CAE y el proceso muere: la marca nunca se da por abandonada y, al arrancar, se resuelve sola con lo que ARCA tiene', async () => {
+  it('CP-2635 (M1) — la emisión pide el CAE y el proceso muere: el intento nunca se da por abandonado y, al arrancar, se resuelve solo con lo que ARCA tiene', async () => {
     const { payment, emit, emitFor, voidIt } = await setupPayment('reinicio');
-    // El plazo total (3 minutos) no llega a vencer durante la prueba: nada del proceso «muerto» corre.
+    // El plazo total (2,5 minutos) no llega a vencer durante la prueba: nada del proceso «muerto» corre.
     const dead = gate();
     gates.respuestaArca = dead;
     // ARCA autorizó, pero la respuesta nunca vuelve mientras dura la prueba: el proceso murió.
@@ -524,8 +542,8 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     try {
       await dead.reached;
       // 15 minutos y más después (reloj adelantado).
-      const later = new Date(Date.now() - 20 * 60_000);
-      await prisma.baseClient.paymentInvoicingClaim.updateMany({ where: { paymentId: payment.id }, data: { startedAt: later } });
+      await age(payment.id, 20);
+      await prisma.baseClient.emissionAttempt.updateMany({ where: { paymentId: payment.id }, data: { sentAt: new Date(Date.now() - 20 * 60_000) } });
 
       const voided = await voidIt();
       expect(voided.status).toBe(409);
@@ -533,21 +551,23 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       const second = await emitFor(payment.id, { clientRequestId: '7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5e' });
       expect(second.status).toBe(409);
       expect(second.body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
-      const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
-      expect(mark.caeRequestedAt).toBeTruthy();
-      expect(mark).toMatchObject({ finishedAt: null, authorizedAt: null, cbteTipo: 11, puntoDeVenta: 1 });
+      const mark = await attemptOf(payment.id);
+      expect(mark.sentAt).toBeTruthy();
+      expect(mark).toMatchObject({ status: 'EnCurso', comprobanteId: null, cbteTipo: 11, puntoDeVenta: 1 });
       expect(mark.numero).not.toBeNull();
 
-      // Reinicio: un módulo nuevo arranca y resuelve sola la emisión (en simulado, contra la base).
+      // Reinicio: un módulo nuevo arranca y resuelve solo la emisión (en simulado, contra la base).
       const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
       const restarted = moduleFixture.createNestApplication({ rawBody: true });
       restarted.setGlobalPrefix('api');
       await restarted.init();
+      // El arranque la lanza sin esperar y no corre en pruebas: se invoca la misma conciliación que lanza.
+      await restarted.get(FiscalScheduler).reconcileEmissions();
       await restarted.close();
 
       const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
       expect(stored).toMatchObject({ cae: '12345678901234', numero: mark.numero, requiresCreditNote: false });
-      expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })).toBe(0);
+      expect(await unresolved(payment.id)).toBe(0);
       expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
       expect(await broken(payment.id)).toBe(false);
 

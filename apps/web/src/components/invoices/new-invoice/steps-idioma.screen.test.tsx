@@ -11,9 +11,10 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
   apiClient: (...args: unknown[]) => apiClient(...args),
 }));
 
-import { StepIssuer, type StepIssuerData } from './step-issuer';
-import { StepItems, type StepItemsData } from './step-items';
-import { StepReceptor, type StepReceptorData } from './step-receptor';
+import { StepIssuer } from './step-issuer';
+import { StepItems } from './step-items';
+import { StepReceptor } from './step-receptor';
+import type { IssuerStepData, ItemsStepData, ReceptorStepData } from './invoice-wizard-state';
 
 const MESSAGES = { es, en } as const;
 
@@ -25,7 +26,7 @@ function renderIn(locale: 'es' | 'en', ui: React.ReactElement) {
   );
 }
 
-const RECEPTOR: StepReceptorData = {
+const RECEPTOR: ReceptorStepData = {
   docTipo: 80,
   docNro: '',
   razonSocial: '',
@@ -33,12 +34,17 @@ const RECEPTOR: StepReceptorData = {
   domicilio: '',
 };
 
-const ISSUER_VALUE: StepIssuerData = {
+const TODAY = (() => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+})();
+
+const ISSUER_VALUE: IssuerStepData = {
   issuerId: 'i-1',
-  pdvId: '',
+  ptoVta: 0,
   cbteTipo: 0,
   concepto: 1,
-  cbteFch: '2026-11-01',
+  cbteFch: TODAY,
   issuerFiscalCondition: 'ResponsableInscripto',
 };
 
@@ -50,8 +56,19 @@ const ISSUER = {
   fiscalCondition: 'ResponsableInscripto',
   businessName: 'Inmobiliaria Demo',
   cuit: '30-12345678-9',
-  puntosDeVenta: [],
+  puntosDeVenta: [{ id: 'p-1', number: 1, bloqueado: false }],
 };
+
+/** `GET /invoices/param-cache/:type` entrega `{ type, issuerId, data: [{ Id, Desc }] }` con las claves de ARCA. */
+const catalog = (type: string, rows: Array<[number, string]>) => ({ type, issuerId: 'i-1', data: rows.map(([Id, Desc]) => ({ Id, Desc })) });
+
+const ITEMS: ItemsStepData = {
+  items: [{ descripcion: 'Honorarios', cantidad: '1', precioUnitario: '100.00', alicuotaIvaId: 5 }],
+  monId: 'PES',
+  monCotiz: '1',
+};
+
+const noop = () => {};
 
 describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no devuelva los catálogos', () => {
   /** Código → rótulo oficial de ARCA (RG 5616, `FEParamGetCondicionIvaReceptor`) y su traducción. */
@@ -74,34 +91,41 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
     return new Map([...select.options].filter((o) => o.value).map((o) => [o.value, o.textContent ?? '']));
   }
 
+  const receptor = (locale: 'es' | 'en', options: Array<{ id: number; desc: string }> = [], letra: 'A' | 'B' | 'C' = 'C') =>
+    renderIn(locale, <StepReceptor value={RECEPTOR} onChange={noop} onNext={noop} onBack={noop} letra={letra} issuerId="i-1" condicionIvaOptions={options} />);
+
   it('sin catálogo de ARCA cada código lleva su rótulo, en español e inglés', () => {
-    const { unmount } = renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={[]} />);
-    const es = optionLabels();
-    for (const [id, label] of IVA_TABLE) expect(es.get(String(id))).toBe(label);
-    expect(es.size).toBe(IVA_TABLE.length);
+    const { unmount } = receptor('es');
+    const esLabels = optionLabels();
+    for (const [id, label] of IVA_TABLE) expect(esLabels.get(String(id))).toBe(label);
+    expect(esLabels.size).toBe(IVA_TABLE.length);
     unmount();
 
-    renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={[]} />);
-    const en = optionLabels();
-    for (const [id, , label] of IVA_TABLE) expect(en.get(String(id))).toBe(label);
+    receptor('en');
+    const enLabels = optionLabels();
+    for (const [id, , label] of IVA_TABLE) expect(enLabels.get(String(id))).toBe(label);
     // el código 10 es la Ley 19.640 y el 13, el monotributo social
     expect(screen.getByRole('option', { name: 'VAT-free – Law No. 19,640' })).toHaveValue('10');
     expect(screen.getByRole('option', { name: 'Social Monotributo taxpayer' })).toHaveValue('13');
   });
 
-  it('con las condiciones que informa ARCA muestra esas y no las propias', () => {
-    renderIn(
-      'en',
-      <StepReceptor
-        value={RECEPTOR}
-        onChange={() => {}}
-        onNext={() => {}}
-        onBack={() => {}}
-        condicionIvaOptions={[{ id: 99, desc: 'De ARCA' }]}
-      />,
-    );
-    expect(screen.getByRole('option', { name: 'De ARCA' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Registered VAT taxpayer' })).not.toBeInTheDocument();
+  it('con el catálogo de ARCA, en español se muestra su descripción y en inglés la traducción por código', () => {
+    const arca = IVA_TABLE.map(([id, desc]) => ({ id, desc: `${desc} (ARCA)` }));
+    const { unmount } = receptor('es', arca);
+    const esLabels = optionLabels();
+    for (const [id, label] of IVA_TABLE) expect(esLabels.get(String(id))).toBe(`${label} (ARCA)`);
+    unmount();
+
+    receptor('en', arca);
+    const enLabels = optionLabels();
+    for (const [id, , label] of IVA_TABLE) expect(enLabels.get(String(id))).toBe(label);
+  });
+
+  it('CP-1906: una factura A solo ofrece los receptores que la letra admite y pide CUIT', () => {
+    receptor('es', [], 'A');
+    expect([...optionLabels().keys()]).toEqual(['1', '6', '13', '16']);
+    expect(screen.getByLabelText(/Tipo de documento/).querySelectorAll('option')).toHaveLength(1);
+    expect(screen.getByRole('note')).toHaveTextContent('Una factura A se emite a un CUIT');
   });
 
   it('el emisor nombra los comprobantes, los conceptos y su propia inmobiliaria en cada idioma', async () => {
@@ -109,16 +133,16 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
       if (path === '/invoices/issuers') return [ISSUER];
       throw new Error('sin catálogo');
     });
-    const { unmount } = renderIn('en', <StepIssuer value={ISSUER_VALUE} onChange={() => {}} onNext={() => {}} />);
+    const { unmount } = renderIn('en', <StepIssuer value={ISSUER_VALUE} onChange={noop} onNext={noop} />);
     await waitFor(() => expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument());
     expect(screen.getByRole('option', { name: 'Debit note A' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Receipt A' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Credit note B' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Products and services' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /\(My agency\)/ })).toBeInTheDocument();
     expect(screen.getByText(/Delegation: Active/)).toBeInTheDocument();
     unmount();
 
-    renderIn('es', <StepIssuer value={ISSUER_VALUE} onChange={() => {}} onNext={() => {}} />);
+    renderIn('es', <StepIssuer value={ISSUER_VALUE} onChange={noop} onNext={noop} />);
     await waitFor(() => expect(screen.getByRole('option', { name: 'Factura A' })).toBeInTheDocument());
     expect(screen.getByRole('option', { name: 'Nota de débito A' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Productos y servicios' })).toBeInTheDocument();
@@ -126,98 +150,55 @@ describe('CP-1557: la factura nueva se ve en el idioma activo aunque ARCA no dev
     expect(screen.getByText(/Delegación: Activa/)).toBeInTheDocument();
   });
 
-  it('un código de comprobante sin traducción se muestra con el nombre que da ARCA o con su número', async () => {
+  it('CP-1905: el emisor solo ofrece los comprobantes que su condición permite, sin recibos', async () => {
     apiClient.mockImplementation(async (path: string) => {
-      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
-      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Comprobante de ARCA' }, { id: 1, desc: 'Factura A' }];
+      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Monotributista' }];
       throw new Error('sin catálogo');
     });
-    const { unmount } = renderIn('en', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Comprobante de ARCA' })).toBeInTheDocument());
-    expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument();
-    unmount();
-
-    apiClient.mockImplementation(async (path: string) => {
-      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
-      throw new Error('sin catálogo');
-    });
-    renderIn('en', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Type 51' })).toBeInTheDocument());
-    expect(screen.getByRole('option', { name: 'Invoice C' })).toBeInTheDocument();
+    renderIn('es', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Monotributista' }} onChange={noop} onNext={noop} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Factura C' })).toBeInTheDocument());
+    const tipo = screen.getByLabelText(/Tipo de comprobante/) as HTMLSelectElement;
+    expect([...tipo.options].filter((o) => o.value).map((o) => o.textContent)).toEqual(['Factura C', 'Nota de débito C', 'Nota de crédito C']);
   });
 
-  it('los ítems traducen las alícuotas que no son un porcentaje', () => {
-    const data: StepItemsData = {
-      items: [{ descripcion: 'Honorarios', cantidad: 1, precioUnitario: 100, alicuotaIvaId: 5 }],
-      amounts: { impNeto: 100, impIva: 21, impTotal: 121, impTotConc: 0, impOpEx: 0, impTrib: 0, monId: 'PES', monCotiz: 1 },
-    };
-    renderIn('en', <StepItems value={data} onChange={() => {}} onNext={() => {}} onBack={() => {}} alicuotaOptions={[]} />);
-    expect(screen.getByRole('option', { name: 'Non-taxable (0%)' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
-  });
-
-  it('con el catálogo de ARCA, en español se muestra su descripción y en inglés la traducción por código', () => {
-    const arca = [...IVA_TABLE.map(([id, desc]) => ({ id, desc })), { id: 77, desc: 'Condición nueva de ARCA' }];
-    const { unmount } = renderIn('es', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
-    const es = optionLabels();
-    for (const [id, label] of IVA_TABLE) expect(es.get(String(id))).toBe(label);
-    expect(es.get('77')).toBe('Condición nueva de ARCA');
-    unmount();
-
-    renderIn('en', <StepReceptor value={RECEPTOR} onChange={() => {}} onNext={() => {}} onBack={() => {}} condicionIvaOptions={arca} />);
-    const en = optionLabels();
-    for (const [id, , label] of IVA_TABLE) expect(en.get(String(id))).toBe(label);
-    expect(en.get('77')).toBe('Condición nueva de ARCA');
-  });
-
-  it('los tipos de comprobante que informa ARCA se traducen por id y un id desconocido conserva su descripción', async () => {
+  it('los tipos de comprobante que informa ARCA se muestran con su descripción en español y traducidos en inglés', async () => {
     apiClient.mockImplementation(async (path: string) => {
       if (path === '/invoices/issuers') return [ISSUER];
       if (path === '/invoices/param-cache/tiposCbte') {
-        return [
-          { id: 1, desc: 'Factura A' },
-          { id: 3, desc: 'Nota de Crédito A' },
-          { id: 2, desc: 'Nota de Débito A' },
-          { id: 4, desc: 'Recibo A' },
-        ];
+        return catalog('tiposCbte', [[1, 'FACTURAS A'], [3, 'NOTAS DE CREDITO A'], [4, 'RECIBOS A']]);
       }
       throw new Error('sin catálogo');
     });
-    const { unmount } = renderIn('en', <StepIssuer value={ISSUER_VALUE} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Credit note A' })).toBeInTheDocument());
-    expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Debit note A' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Receipt A' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Nota de Crédito A' })).not.toBeInTheDocument();
+    const { unmount } = renderIn('es', <StepIssuer value={ISSUER_VALUE} onChange={noop} onNext={noop} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'FACTURAS A' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'NOTAS DE CREDITO A' })).toBeInTheDocument();
+    // lo que ARCA no informa se nombra con el rótulo propio; los recibos no se ofrecen
+    expect(screen.getByRole('option', { name: 'Nota de débito A' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'RECIBOS A' })).not.toBeInTheDocument();
     unmount();
 
-    apiClient.mockImplementation(async (path: string) => {
-      if (path === '/invoices/issuers') return [{ ...ISSUER, fiscalCondition: 'Exento' }];
-      if (path === '/invoices/param-cache/tiposCbte') return [{ id: 51, desc: 'Factura de ARCA' }, { id: 1, desc: 'Factura A' }, { id: 11, desc: 'Comprobante raro' }];
-      throw new Error('sin catálogo');
-    });
-    renderIn('es', <StepIssuer value={{ ...ISSUER_VALUE, issuerFiscalCondition: 'Exento' }} onChange={() => {}} onNext={() => {}} />);
-    await waitFor(() => expect(screen.getByRole('option', { name: 'Factura A' })).toBeInTheDocument());
-    expect(screen.getByRole('option', { name: 'Comprobante raro' })).toBeInTheDocument();
+    renderIn('en', <StepIssuer value={ISSUER_VALUE} onChange={noop} onNext={noop} />);
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Invoice A' })).toBeInTheDocument());
+    expect(screen.getByRole('option', { name: 'Credit note A' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'FACTURAS A' })).not.toBeInTheDocument();
   });
 
-  it('las alícuotas 1 y 2 que informa ARCA se traducen y las demás conservan su descripción', () => {
-    const data: StepItemsData = {
-      items: [{ descripcion: 'Honorarios', cantidad: 1, precioUnitario: 100, alicuotaIvaId: 5 }],
-      amounts: { impNeto: 100, impIva: 21, impTotal: 121, impTotConc: 0, impOpEx: 0, impTrib: 0, monId: 'PES', monCotiz: 1 },
-    };
-    renderIn(
-      'en',
-      <StepItems
-        value={data}
-        onChange={() => {}}
-        onNext={() => {}}
-        onBack={() => {}}
-        alicuotaOptions={[{ id: 1, desc: 'No Gravado' }, { id: 2, desc: 'Exento' }, { id: 5, desc: '21%' }]}
-      />,
-    );
+  it('los ítems traducen las alícuotas que no son un porcentaje', () => {
+    renderIn('en', <StepItems value={ITEMS} onChange={noop} onNext={noop} onBack={noop} alicuotaOptions={[]} letra="B" />);
     expect(screen.getByRole('option', { name: 'Non-taxable (0%)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
+  });
+
+  it('con el catálogo de ARCA las alícuotas 1 y 2 se traducen siempre y las demás conservan su descripción en español', () => {
+    const arca = [{ id: 3, desc: 'Cero' }, { id: 5, desc: 'Veintiuno de ARCA' }];
+    const { unmount } = renderIn('es', <StepItems value={ITEMS} onChange={noop} onNext={noop} onBack={noop} alicuotaOptions={arca} letra="A" />);
+    expect(screen.getByRole('option', { name: 'Veintiuno de ARCA' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'No gravado (0%)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Exento (0%)' })).toBeInTheDocument();
+    unmount();
+
+    renderIn('en', <StepItems value={ITEMS} onChange={noop} onNext={noop} onBack={noop} alicuotaOptions={arca} letra="A" />);
     expect(screen.getByRole('option', { name: '21%' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Exempt (0%)' })).toBeInTheDocument();
   });
 });

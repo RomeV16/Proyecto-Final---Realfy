@@ -51,6 +51,7 @@ const SCREEN_API: Record<string, string> = {
   '/cargos': 'charges/charges.controller.ts#ChargesController.findAll',
   '/pipeline': 'pipelines/pipelines.controller.ts#PipelinesController.findAll',
   '/invoices': 'invoices/invoices.controller.ts#InvoicesController.findAll',
+  '/configuracion/fiscal': 'invoices/invoices.controller.ts#InvoicesController.listIssuers',
   '/configuracion/usuarios': 'users/users.controller.ts#UsersController.findAll',
   '/configuracion/permisos': 'tenants/tenants.controller.ts#TenantsController.getReadPolicy',
   '/configuracion/auditoria': 'audit-logs/audit-logs.controller.ts#AuditLogsController.findAll',
@@ -61,22 +62,18 @@ const SCREEN_API: Record<string, string> = {
   '/providers/new': 'providers/providers.controller.ts#ProvidersController.create',
 };
 
-/**
- * Pantallas que la web le muestra a un rol al que la API le responde 403 en su dato principal. Hoy hay una sola y
- * es de otra rama: la prueba falla si deja de ser cierta, para que la excepción no quede olvidada.
- */
-const WEB_SHOWS_MORE: Record<string, { roles: string[]; reason: string }> = {
-  '/invoices': {
-    roles: ['Marketing'],
-    reason: 'el menú de Facturas solo mira la política de lectura; la rama de facturación le pone la acción invoices.view',
-  },
-};
+/** Pantallas que la web le muestra a un rol al que la API le responde 403 en su dato principal: hoy ninguna. */
+const WEB_SHOWS_MORE: Record<string, { roles: string[]; reason: string }> = {};
 
 /**
  * Pantallas que la web le oculta a un rol al que la API sí le deja leer el dato principal, porque la pantalla es
  * una herramienta de carga o administración y no una consulta.
  */
 const WEB_HIDES_MORE: Record<string, { roles: string[]; reason: string }> = {
+  '/configuracion/fiscal': {
+    roles: ['Ventas', 'Soporte', 'Lectura'],
+    reason: 'es la administración fiscal (emisores, puntos de venta, certificado, libros; fiscal.configure); la API deja leer los emisores a cualquiera',
+  },
   '/boletas': {
     roles: ['Ventas', 'Soporte', 'Marketing', 'Lectura'],
     reason: 'es la planilla mensual de carga de boletas (serviceBills.manage); la API deja leer el listado a cualquiera',

@@ -906,6 +906,28 @@ export enum ComprobanteStatus {
   Anulado = 'Anulado',
 }
 
+/** Contra qué se emitió un comprobante: el simulador, el ambiente de pruebas de ARCA o producción. */
+export enum ArcaEnvironment {
+  Simulado = 'simulado',
+  Homologacion = 'homologacion',
+  Produccion = 'produccion',
+}
+
+/** Estado de un intento de emisión. */
+export enum EmissionAttemptStatus {
+  EnCurso = 'EnCurso',
+  /** ARCA autorizó y el CAE ya está en el intento, pero el comprobante todavía no se guardó. */
+  SinGuardar = 'SinGuardar',
+  Autorizado = 'Autorizado',
+  Liberado = 'Liberado',
+}
+
+/** Quién emitió un comprobante: la plataforma o un sistema externo sobre el mismo punto de venta. */
+export enum ComprobanteOrigin {
+  Plataforma = 'plataforma',
+  Externo = 'externo',
+}
+
 // ─── Commission & Rendicion Enums ───────────────────────
 
 export enum CommissionType {

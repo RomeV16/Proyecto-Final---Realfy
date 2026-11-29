@@ -145,8 +145,8 @@ describe('ArcaService — edge cases', () => {
       const mocks = buildSuite();
       const service = await buildService(mocks);
 
-      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
-      await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD);
+      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 101);
+      await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD, 101);
 
       const calls = mocks.clientFactoryMock.getClient.mock.calls;
       expect(calls.length).toBeGreaterThanOrEqual(2);
@@ -162,8 +162,8 @@ describe('ArcaService — edge cases', () => {
       const service = await buildService(mocks);
 
       // Emit for A then B
-      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
-      await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD);
+      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 101);
+      await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD, 101);
 
       // clientCallCuits tracks which cuit was set per call
       expect(mocks.clientCallCuits[0]).toBe(ISSUER_A.cuit);
@@ -178,7 +178,7 @@ describe('ArcaService — edge cases', () => {
       // Interleave A and B
       const issuers = ['issuer-A', 'issuer-B', 'issuer-A', 'issuer-B', 'issuer-A'];
       for (const id of issuers) {
-        await service.emit('tenant-multi', id, BASE_PAYLOAD);
+        await service.emit('tenant-multi', id, BASE_PAYLOAD, 101);
       }
 
       const expectedCuits = issuers.map((id) => (id === 'issuer-A' ? ISSUER_A.cuit : ISSUER_B.cuit));
@@ -197,8 +197,8 @@ describe('ArcaService — edge cases', () => {
 
       // ArcaService itself does not own idempotency — that lives in InvoicesService.
       // But we verify emit is deterministic: each call results in one createVoucher call.
-      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
-      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
+      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 101);
+      await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 101);
 
       // createVoucher called twice (no caching at ArcaService level)
       expect(mocks.mockCreateVoucher).toHaveBeenCalledTimes(2);
@@ -217,7 +217,7 @@ describe('ArcaService — edge cases', () => {
         condicionIVAReceptorId: 1, // ResponsableInscripto
       };
 
-      await service.emit('tenant-multi', 'issuer-A', payloadWith5616);
+      await service.emit('tenant-multi', 'issuer-A', payloadWith5616, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData).toHaveProperty('CondicionIVAReceptorId', 1);
@@ -233,7 +233,7 @@ describe('ArcaService — edge cases', () => {
         receptorFiscalCondition: FiscalCondition.ConsumidorFinal, // maps to 5
       };
 
-      await service.emit('tenant-multi', 'issuer-A', payloadWithout);
+      await service.emit('tenant-multi', 'issuer-A', payloadWithout, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       // Should fall back to FiscalCondition.ConsumidorFinal → 5
@@ -252,7 +252,7 @@ describe('ArcaService — edge cases', () => {
         receptorFiscalCondition: FiscalCondition.ResponsableInscripto,
       };
 
-      await service.emit('tenant-multi', 'issuer-A', payload);
+      await service.emit('tenant-multi', 'issuer-A', payload, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData.CondicionIVAReceptorId).toBe(1);
@@ -275,7 +275,7 @@ describe('ArcaService — edge cases', () => {
         fchVtoPago: now,
       };
 
-      await service.emit('tenant-multi', 'issuer-A', payload);
+      await service.emit('tenant-multi', 'issuer-A', payload, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData).toHaveProperty('FchServDesde');
@@ -289,7 +289,7 @@ describe('ArcaService — edge cases', () => {
 
       const payload = { ...BASE_PAYLOAD, concepto: 1 };
 
-      await service.emit('tenant-multi', 'issuer-A', payload);
+      await service.emit('tenant-multi', 'issuer-A', payload, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData).not.toHaveProperty('FchServDesde');
@@ -311,7 +311,7 @@ describe('ArcaService — edge cases', () => {
         cbtesAsoc: [{ tipo: 11, ptoVta: 1, nro: 42 }],
       };
 
-      await service.emitNotaCredito('tenant-multi', 'issuer-A', ncPayload);
+      await service.emitNotaCredito('tenant-multi', 'issuer-A', ncPayload, 101);
 
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData).toHaveProperty('CbtesAsoc');
@@ -325,7 +325,7 @@ describe('ArcaService — edge cases', () => {
       const service = await buildService(mocks);
 
       const ncPayload = { ...BASE_PAYLOAD, cbteTipo: 13, cbtesAsoc: [] };
-      await expect(service.emitNotaCredito('tenant-multi', 'nonexistent', ncPayload)).rejects.toThrow(
+      await expect(service.emitNotaCredito('tenant-multi', 'nonexistent', ncPayload, 101)).rejects.toThrow(
         NotFoundException,
       );
     });
@@ -334,30 +334,25 @@ describe('ArcaService — edge cases', () => {
   // ── 6. Numero increment ─────────────────────────────────────────────────────
 
   describe('numero sequence', () => {
-    it('uses lastVoucher+1 as the next numero', async () => {
+    it('sends the number the caller reserved, without asking ARCA for the last one', async () => {
       const mocks = buildSuite();
-      mocks.mockGetLastVoucher.mockResolvedValueOnce(42);
       const service = await buildService(mocks);
 
-      const result = await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
+      const result = await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 43);
 
-      // getLastVoucher returned 42, so next should be 43
       expect(result.numero).toBe(43);
+      expect(mocks.mockGetLastVoucher).not.toHaveBeenCalled();
       const voucherData = mocks.mockCreateVoucher.mock.calls[0][0];
       expect(voucherData.CbteDesde).toBe(43);
       expect(voucherData.CbteHasta).toBe(43);
     });
 
-    it('different getLastVoucher for each issuer → correct increments', async () => {
+    it('each issuer sends its own reserved number', async () => {
       const mocks = buildSuite();
-      // issuer-A: last=10, issuer-B: last=5
-      mocks.mockGetLastVoucher
-        .mockResolvedValueOnce(10)
-        .mockResolvedValueOnce(5);
       const service = await buildService(mocks);
 
-      const resultA = await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD);
-      const resultB = await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD);
+      const resultA = await service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 11);
+      const resultB = await service.emit('tenant-multi', 'issuer-B', BASE_PAYLOAD, 6);
 
       expect(resultA.numero).toBe(11);
       expect(resultB.numero).toBe(6);
@@ -376,7 +371,7 @@ describe('ArcaService — edge cases', () => {
       });
       const service = await buildService(mocks);
 
-      await expect(service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD)).rejects.toThrow('WSFE Error 10001');
+      await expect(service.emit('tenant-multi', 'issuer-A', BASE_PAYLOAD, 101)).rejects.toThrow('WSFE Error 10001');
     });
   });
 });

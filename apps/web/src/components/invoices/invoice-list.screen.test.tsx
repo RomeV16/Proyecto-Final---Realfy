@@ -83,6 +83,28 @@ describe('InvoiceList', () => {
     apiClient.mockResolvedValue(page(items));
   });
 
+  it('CP-2362: un comprobante emitido fuera del sistema se marca como externo y no inventa un receptor', async () => {
+    apiClient.mockResolvedValue(
+      page([{ id: 'x-1', type: 'FacturaB', puntoDeVenta: 1, numero: 2, origin: 'externo', receptorName: null, impTotal: '10.00', cae: '70000000000003', createdAt: '2026-11-03T12:00:00.000Z' }]),
+    );
+    renderEs(<InvoiceList />);
+    expect(await screen.findByText('Externo')).toBeInTheDocument();
+    expect(screen.getAllByText('Sin receptor').length).toBeGreaterThan(0);
+  });
+
+  it('CP-2565: un externo no ofrece el PDF y uno con el cobro anulado se marca «requiere nota de crédito»', async () => {
+    apiClient.mockResolvedValue(
+      page([
+        { id: 'x-1', type: 'FacturaB', puntoDeVenta: 1, numero: 2, origin: 'externo', receptorName: null, impTotal: '10.00', cae: '70000000000003', createdAt: '2026-11-03T12:00:00.000Z' },
+        { id: 'p-1', type: 'FacturaB', puntoDeVenta: 1, numero: 3, requiresCreditNote: true, receptorName: 'Cliente', impTotal: '20.00', cae: '70000000000004', createdAt: '2026-11-03T12:00:00.000Z' },
+      ]),
+    );
+    renderEs(<InvoiceList />);
+    expect((await screen.findAllByText('Requiere nota de crédito')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('button', { name: /Descargar el PDF de 0001-00000002/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('button', { name: /Descargar el PDF de 0001-00000003/ }).length).toBeGreaterThan(0);
+  });
+
   it('lista comprobantes con importes, fechas y números formateados', async () => {
     const { container } = renderEs(<InvoiceList />);
     await waitFor(() => expect(container.textContent).toContain('Cliente de Prueba SA'));
@@ -163,7 +185,7 @@ describe('InvoiceList', () => {
 
   it('con certificado de homologación avisa que se opera contra el ambiente de prueba', async () => {
     apiClient.mockImplementation((path: string) =>
-      Promise.resolve(path === '/invoices/certificate' ? { isProduction: false } : page(items)),
+      Promise.resolve(path === '/invoices/environment' ? { simulated: false, hasCertificate: true, isProduction: false } : page(items)),
     );
     renderEs(<InvoiceList />);
     expect(await screen.findByRole('note')).toHaveTextContent(/Homologación.*no tienen validez fiscal/);
@@ -171,7 +193,7 @@ describe('InvoiceList', () => {
 
   it('con certificado de producción no muestra el aviso', async () => {
     apiClient.mockImplementation((path: string) =>
-      Promise.resolve(path === '/invoices/certificate' ? { isProduction: true } : page(items)),
+      Promise.resolve(path === '/invoices/environment' ? { simulated: false, hasCertificate: true, isProduction: true } : page(items)),
     );
     renderEs(<InvoiceList />);
     await screen.findAllByText('Cliente de Prueba SA');

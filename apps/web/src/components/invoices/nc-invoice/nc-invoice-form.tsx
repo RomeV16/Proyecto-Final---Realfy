@@ -2,15 +2,18 @@
 
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { isDefiniteRejection } from '@/lib/idempotency';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { parseDecimal } from '@realfy/shared';
+import { ErrorNotice } from '@/components/ui/error-notice';
 import type { EmitResult } from '@/lib/schemas/invoices';
 import { formatMoneyFixed, formatLocalDate } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { inputStyles } from '@/components/ui/input';
-import { TestingNotice, useArcaEnvironment } from '../arca-environment';
+import { SimulatedNotice, TestingNotice, useBillingEnvironment } from '../arca-environment';
 import { formatDocNumber, isCreditNote, voucherNumber } from '../voucher';
 import { buildCreditNotePayload, creditableAmount, type OriginalVoucher } from './credit-note-payload';
 
@@ -30,12 +33,12 @@ interface NcInvoiceFormProps {
 export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const t = useTranslations('invoices.nc');
   const tTypes = useTranslations('invoices.typesLong');
-  const environment = useArcaEnvironment();
+  const environment = useBillingEnvironment();
   const router = useRouter();
 
   const [original, setOriginal] = useState<OriginalVoucher | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const [amount, setAmount] = useState('');
   const [descripcion, setDescripcion] = useState('');
@@ -43,17 +46,37 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const [fchServHasta, setFchServHasta] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [clientRequestId] = useState(() => generateId());
+  const [error, setError] = useState<unknown>(null);
+  // La misma clave en cada reintento: si la respuesta se pierde, la API devuelve la nota ya emitida.
+  const [clientRequestId, setClientRequestId] = useState(() => generateId());
+  const keyUsed = useRef(false);
+  const unknownOutcome = useRef(false);
+  const [staleNotice, setStaleNotice] = useState(false);
+  const tShared = useTranslations('invoices');
+
+  // Cambiar el importe o los datos después de intentar emitir es otra nota: otra clave.
+  useEffect(() => {
+    if (keyUsed.current) {
+      keyUsed.current = false;
+      setClientRequestId(generateId());
+      if (unknownOutcome.current) {
+        unknownOutcome.current = false;
+        setStaleNotice(true);
+      }
+    }
+  }, [amount, descripcion, fchServDesde, fchServHasta]);
+  // Un segundo clic antes de que React deshabilite el botón no emite otra nota.
+  const submitLock = useRef(false);
 
   const fetchOriginal = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const res = await apiClient<OriginalVoucher>(`/invoices/${originalInvoiceId}`);
       setOriginal(res);
-      setAmount(creditableAmount(res).toFixed(2));
-    } catch {
-      setNotFound(true);
+      setAmount(creditableAmount(res));
+    } catch (err) {
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -63,23 +86,26 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
     void fetchOriginal();
   }, [fetchOriginal]);
 
-  const maxAmount = original ? creditableAmount(original) : 0;
-  const alreadyCredited = original ? Math.max(0, Number(original.impTotal) - maxAmount) : 0;
-  const parsedAmount = Number(amount);
-  const amountOk = Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= maxAmount + 0.001;
+  const maxAmount = original ? creditableAmount(original) : '0.00';
+  const max = parseDecimal(maxAmount);
+  const alreadyCredited = original ? (parseDecimal(String(original.impTotal))?.minus(maxAmount) ?? null) : null;
+  const parsedAmount = parseDecimal(amount);
+  const amountOk = parsedAmount !== null && max !== null && parsedAmount.greaterThan(0) && parsedAmount.lessThanOrEqualTo(max);
   const isValid = descripcion.trim() !== '' && amountOk;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!original || !isValid) return;
+    if (!original || !isValid || submitLock.current) return;
+    submitLock.current = true;
+    keyUsed.current = true;
     setSubmitting(true);
-    setError('');
+    setError(null);
     try {
       const res = await apiClient<EmitResult>('/invoices/emit-nc', {
         method: 'POST',
         body: JSON.stringify(
           buildCreditNotePayload(original, {
-            amount: parsedAmount,
+            amount,
             description: descripcion.trim(),
             serviceFrom: fchServDesde,
             serviceTo: fchServHasta,
@@ -89,7 +115,15 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
       });
       router.push(`/invoices/${res.id}`);
     } catch (err) {
-      setError(err instanceof ApiRequestError && err.message ? err.message : t('emitError'));
+      setError(err);
+      submitLock.current = false;
+      if (isDefiniteRejection(err)) {
+        keyUsed.current = false;
+        unknownOutcome.current = false;
+        setClientRequestId(generateId());
+      } else {
+        unknownOutcome.current = true;
+      }
     } finally {
       setSubmitting(false);
     }
@@ -104,8 +138,20 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
     );
   }
 
+  // Un fallo de red o un 500 no es "no existe": se avisa y se deja reintentar.
+  if (loadError !== null && !(loadError instanceof ApiRequestError && loadError.status === 404)) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <ErrorNotice error={loadError} onRetry={() => void fetchOriginal()} />
+        <Link href="/invoices" className="text-sm font-medium text-brand-600 hover:text-brand-700">
+          {t('backToList')}
+        </Link>
+      </div>
+    );
+  }
+
   // Una nota de crédito no se acredita con otra: solo se llega acá escribiendo la dirección a mano.
-  if (notFound || !original || isCreditNote(original.type)) {
+  if (loadError !== null || !original || isCreditNote(original.type)) {
     return (
       <div className="flex flex-col items-center justify-center gap-4 py-16 text-center">
         <h2 className="text-lg font-semibold text-[var(--color-text)]">{t('notFound')}</h2>
@@ -132,7 +178,13 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
         <p className="mt-1 text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
       </div>
 
-      <TestingNotice environment={environment} />
+      <SimulatedNotice environment={environment} />
+      <TestingNotice environment={environment.environment} />
+      {staleNotice && (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {tShared('previousMayHaveBeenIssued')}
+        </div>
+      )}
 
       <form
         onSubmit={(e) => void handleSubmit(e)}
@@ -185,11 +237,8 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
             </label>
             <input
               id="ncAmount"
-              type="number"
+              type="text"
               inputMode="decimal"
-              min="0.01"
-              step="0.01"
-              max={maxAmount}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               required
@@ -198,8 +247,8 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
               className={inputStyles({ invalid: amount !== '' && !amountOk, className: 'font-mono tabular-nums' })}
             />
             <p id="ncAmountHint" className="mt-1 text-xs text-[var(--color-muted)]">
-              {maxAmount > 0 ? t('amountHint', { max: formatMoneyFixed(maxAmount) }) : t('fullyCredited')}
-              {alreadyCredited > 0 && maxAmount > 0 && <> {t('creditedHint', { credited: formatMoneyFixed(alreadyCredited) })}</>}
+              {max?.greaterThan(0) ? t('amountHint', { max: formatMoneyFixed(maxAmount) }) : t('fullyCredited')}
+              {alreadyCredited?.greaterThan(0) && max?.greaterThan(0) && <> {t('creditedHint', { credited: formatMoneyFixed(alreadyCredited.toFixed(2)) })}</>}
             </p>
           </div>
 
@@ -230,14 +279,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
             </div>
           </div>
 
-          {error && (
-            <div
-              className="rounded-lg border border-[color-mix(in_oklab,var(--color-danger)_35%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-danger)_8%,var(--color-surface))] p-3 text-sm text-[var(--color-danger)]"
-              role="alert"
-            >
-              {error}
-            </div>
-          )}
+          {error !== null && <ErrorNotice error={error} fallback={t('emitError')} />}
 
           <p className="text-xs text-[var(--color-muted)]">{t('irreversible')}</p>
 

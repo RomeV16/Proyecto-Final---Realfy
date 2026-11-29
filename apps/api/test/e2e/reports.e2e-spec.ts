@@ -240,6 +240,8 @@ describe('Reports (e2e)', () => {
         cbteTipo: 6,
         puntoDeVenta: 1,
         numero: 1,
+        environment: 'produccion',
+        cbteFch: new Date('2026-03-05'),
         concepto: 2,
         docTipo: 96,
         docNro: '20123456780',
