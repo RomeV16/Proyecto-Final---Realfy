@@ -132,8 +132,8 @@ function soapPost(url: string, body: string): Promise<string> {
     };
 
     // Plazo TOTAL de la llamada (no solo de inactividad del socket): un servidor que gotea bytes no la deja abierta para siempre.
-    let timer: NodeJS.Timeout | undefined;
-    const done = () => timer && clearTimeout(timer);
+    const deadline: { timer?: NodeJS.Timeout } = {};
+    const done = () => deadline.timer && clearTimeout(deadline.timer);
     const req = mod.request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
@@ -156,8 +156,8 @@ function soapPost(url: string, body: string): Promise<string> {
       done();
       reject(err);
     });
-    timer = setTimeout(() => req.destroy(new Error('WSAA total deadline exceeded')), totalDeadlineMs());
-    timer.unref?.();
+    deadline.timer = setTimeout(() => req.destroy(new Error('WSAA total deadline exceeded')), totalDeadlineMs());
+    deadline.timer.unref?.();
     req.write(bodyBuf);
     req.end();
   });

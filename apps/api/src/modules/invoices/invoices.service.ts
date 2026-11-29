@@ -582,7 +582,6 @@ export class InvoicesService {
     }
 
     let expired = false;
-    let result: Awaited<ReturnType<ArcaService['emit']>>;
     const operation = voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito' ? 'emitNotaCredito' : 'emit';
     const running = this.arcaService[operation](
       series.tenantId,
@@ -643,7 +642,7 @@ export class InvoicesService {
       }
       throw await this.explainArcaFailure(attempt, err);
     }
-    result = first.value;
+    const result = first.value;
     const comprobante = await this.emission.closeAuthorized(attempt, { cae: result.cae, caeFchVto: result.caeFchVto });
     if (comprobante.requiresCreditNote) {
       throw new ConflictException({
