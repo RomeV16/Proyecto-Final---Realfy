@@ -7,6 +7,8 @@ describe('notificationHref (CP-2016)', () => {
     ['Ticket', 't1', '/tickets/t1'],
     ['Liquidacion', 'l1', '/liquidaciones/l1'],
     ['Contract', 'c1', '/contracts/c1'],
+    // CP-2821: los meses para revisar a mano se ven en la pestaña Ajustes del contrato.
+    ['ContractRentReview', 'c2', '/contracts/c2?tab=ajustes'],
     ['Property', 'p1', '/properties/p1'],
     ['Person', 'pe1', '/persons/pe1'],
     ['Lead', 'le1', '/leads/le1'],

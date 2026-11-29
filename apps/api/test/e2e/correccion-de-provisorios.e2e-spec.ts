@@ -951,6 +951,17 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(generated.legacyToReview).toEqual({ count: 1, contracts: [{ contractId: two.id, periods: ['2026-12'] }] });
     });
 
+    it('CP-2821 — la corrección automática que deja meses anteriores al cambio para revisar lo dice y avisa a Admin y Gerente', async () => {
+      const w = await provisional('aviso-correccion');
+      await legacy(w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      const run = await correct(w.tenantId);
+      expect(run.legacyToReview).toEqual({ count: 1, contracts: [{ contractId: w.contract.id, periods: ['2026-12'] }] });
+      const inbox = (await get(w.tokens[UserRole.Gerente], '/notifications').expect(200)).body;
+      const items = (inbox.items ?? inbox.data ?? inbox) as any[];
+      expect(items).toEqual(expect.arrayContaining([expect.objectContaining({ entityType: 'ContractRentReview', entityId: w.contract.id })]));
+    });
+
     it('CP-2814 — la lista a revisar pide el contrato y la ven los roles de liquidaciones', async () => {
       const base = await agency('roles-revision');
       const contract = await createContract(base.admin);
