@@ -4104,7 +4104,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
 - **Origen:** la revisión del resultado integrado.
-- **Casos que lo detectan:** CP-2772.
+- **Casos que lo detectan:** CP-2772 y CP-2781 (el tope acumulado también es por componente: neto, IVA, no gravado, exento y tributos).
 - **Severidad:** media.
 - **Corrección:** el reparto de las notas parciales y su verificación se formulan sobre el acumulado por alícuota; ver ADR-0022.
 - **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
@@ -4113,7 +4113,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
 - **Origen:** la revisión del resultado integrado.
-- **Casos que lo detectan:** CP-2773.
+- **Casos que lo detectan:** CP-2773 y CP-2782 (un heredado sin CAE no se adueña del comprobante de otra emisión).
 - **Severidad:** media.
 - **Corrección:** los candidatos sin pedido se saltean y un heredado se registra por el camino protegido con lo que devuelve ARCA; ver ADR-0022.
 - **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
@@ -4131,7 +4131,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
 - **Origen:** la revisión del resultado integrado.
-- **Casos que lo detectan:** CP-2775 y CP-2776.
+- **Casos que lo detectan:** CP-2775, CP-2776 y CP-2783 (ninguna transacción de facturación o de anulación usa el cliente global).
 - **Severidad:** media.
 - **Corrección:** solo cuentan los comprobantes del ambiente actual; la conciliación al arrancar se lanza sin esperar y protegida; ver ADR-0022.
 - **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.

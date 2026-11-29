@@ -104,6 +104,11 @@ export class PaymentVoidService {
     const userId = this.tenantContext.getUserId() ?? null;
     const { ownerAccounts } = await this.operationalDefaults.get(tenantId);
 
+    // Solo cuentan los comprobantes del ambiente actual: un comprobante simulado no bloquea la anulación en un servidor real
+    // (no se le puede emitir su nota de crédito desde ahí), ni uno de homologación en producción. Se resuelve ANTES de abrir la
+    // transacción: con el cliente global adentro tomaría otra conexión del pool mientras esta mantiene filas bloqueadas.
+    const environment = await environmentFilter(this.prisma, tenantId);
+
     const summary = await this.prisma.client.$transaction(async (tx: Db) => {
       await this.liquidaciones.lockLiquidacion(tx, tenantId, liquidacionId);
       const lockedPayment: { id: string }[] = await tx.$queryRaw(
@@ -130,9 +135,6 @@ export class PaymentVoidService {
       // Los comprobantes se leen DESPUÉS de mirar las marcas, con la fila del cobro bloqueada: una
       // emisión que terminó entre la lectura del cobro y la de las marcas ya dejó su comprobante
       // guardado antes de quitar la marca, así que esta lectura lo ve (CP-1885).
-      // Solo cuentan los comprobantes del ambiente actual: un comprobante simulado no bloquea la anulación en un servidor real
-      // (no se le puede emitir su nota de crédito desde ahí), ni uno de homologación en producción.
-      const environment = await environmentFilter(this.prisma, tenantId);
       const comprobantes = await tx.comprobante.findMany({
         where: { paymentId: payment.id, ...environment },
         select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } },

@@ -13,7 +13,7 @@ import { ComprobanteStatus, ComprobanteType, voucherTypeInfo } from '@realfy/sha
 import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
-import { INVOICING_CLAIM_TTL_MS, emissionMayBeAlive, lockPayment, notifyManagers } from './payment-invoice-guard';
+import { INVOICING_CLAIM_TTL_MS, emissionMayBeAlive, lockPayment, notifyManagers, notifyUnresolvedClaimOnce } from './payment-invoice-guard';
 import { ArcaService } from './arca/arca.service';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
 import type { WsfevAuthorizedVoucher } from './arca/wsfev1-client';
@@ -472,6 +472,16 @@ export class EmissionService {
     if (found) {
       if (attempt.cae && attempt.cae !== found.CAE) {
         return { kind: 'failed', reason: `ARCA has the voucher ${numero} with another CAE (${found.CAE}) than the mark (${attempt.cae}): verify it in ARCA` };
+      }
+      // Sin CAE conocido, el comprobante que ARCA tiene en ese número puede ser de OTRA emisión: solo se toma como propio si
+      // coincide con lo que se sabe de este cobro y ningún otro intento tiene el número; si no, queda para un Admin, con aviso.
+      const doubt = await this.legacyDoubt(attempt, found);
+      if (doubt) {
+        await this.attempts.updateMany({ where: { id: attempt.id, status: { in: [...UNRESOLVED] } }, data: { lastError: doubt.slice(0, 400) } });
+        await notifyUnresolvedClaimOnce(this.prisma.client, attempt.tenantId, attempt.id).catch((e: Error) =>
+          this.logger.error(`Could not notify the unresolved legacy attempt ${attempt.id}: ${e.message}`),
+        );
+        return { kind: 'failed', reason: doubt };
       }
       return { kind: 'authorized', comprobante: await this.registerLegacy(attempt, found, 'reconciliation') };
     }
@@ -1400,7 +1410,8 @@ export class EmissionService {
       if (Date.now() - startedAt > SYNC_BUDGET_MS) break;
       const found = await this.arca.getVoucher(series.tenantId, series.issuerId, series.puntoDeVenta, series.cbteTipo, numero, series.environment);
       if (!found) throw new ConflictException({ error: 'ARCA_NUMBER_MISSING', message: `ARCA has no voucher number ${numero} below its last one: it cannot be synced automatically` });
-      const legacyOwn = await this.findLegacyAttemptFor(series, found);
+      let legacyOwn = await this.findLegacyAttemptFor(series, found);
+      if (legacyOwn && (await this.legacyDoubt(legacyOwn, found))) legacyOwn = null;
       if (legacyOwn) {
         await this.registerLegacy(legacyOwn, found, 'numbering-sync');
         recovered++;
@@ -1425,6 +1436,34 @@ export class EmissionService {
       done = numero;
     }
     return { recovered, external, remaining: Math.max(0, remote - done), arcaLast: remote };
+  }
+
+  /**
+   * ¿Se puede dar por propio el comprobante que ARCA tiene en el número de un intento heredado? Con el mismo CAE, sí. Sin CAE
+   * conocido, solo si coincide con lo que la marca sabía del cobro (documento del receptor, total y una fecha cercana al pedido,
+   * como `voucherMatchesAttempt`) y ningún otro intento ni comprobante de la serie tiene ese número. Devuelve el motivo de la duda,
+   * o `null` si se puede registrar.
+   */
+  private async legacyDoubt(attempt: AttemptRow, found: WsfevAuthorizedVoucher): Promise<string | null> {
+    if (attempt.cae && attempt.cae === found.CAE) return null;
+    const draft = (attempt.payload as { draft?: { docTipo?: number; docNro?: string; impTotal?: string | number } } | null)?.draft;
+    if (!draft || draft.docNro == null || draft.impTotal == null) {
+      return `ARCA has the voucher ${found.CbteDesde}, but the mark does not say enough to know it is its own: verify it in ARCA and resolve it by hand`;
+    }
+    const expectedDoc = draft.docTipo === 99 ? '0' : digitsNoZeros(String(draft.docNro));
+    const near = Math.abs(new Date(`${found.CbteFch}T00:00:00Z`).getTime() - attempt.reservedAt.getTime()) <= 11 * 24 * 60 * 60_000;
+    if (digitsNoZeros(found.DocNro) !== expectedDoc || !new Decimal(found.ImpTotal).equals(new Decimal(String(draft.impTotal))) || !near) {
+      return `ARCA has the voucher ${found.CbteDesde} but it does not match the receptor, total and date of the mark: it can belong to another emission. Verify it in ARCA and resolve it by hand`;
+    }
+    const series = { tenantId: attempt.tenantId, issuerId: attempt.issuerId, puntoDeVenta: attempt.puntoDeVenta, cbteTipo: attempt.cbteTipo, environment: attempt.environment };
+    const [otherAttempts, taken] = await Promise.all([
+      this.attempts.count({ where: { ...this.seriesWhere(series), numero: found.CbteDesde, id: { not: attempt.id }, status: { in: ['EnCurso', 'SinGuardar', 'Autorizado'] } } }),
+      this.prisma.client.comprobante.count({ where: { ...this.seriesWhere(series), numero: found.CbteDesde } }),
+    ]);
+    if (otherAttempts > 0 || taken > 0) {
+      return `The number ${found.CbteDesde} already belongs to another emission of the series: the mark cannot take it. Verify it in ARCA and resolve it by hand`;
+    }
+    return null;
   }
 
   /** Un intento heredado sin resolver de la serie que conoce este número (y, si ya tenía CAE, el mismo). */

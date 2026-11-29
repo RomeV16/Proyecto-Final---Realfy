@@ -345,6 +345,27 @@ Se ensayan con las verificaciones 41, 42 y 43 de `scripts/migration-rehearsal.sh
 3. Al arrancar y cada 5 minutos, la conciliación resuelve los intentos heredados: consulta a ARCA por su serie y número, los
    registra por el camino protegido si el comprobante existe y los cierra si ARCA confirma dos veces que no existe.
 
+**Antes de desplegar, en un ambiente con ARCA real.** Contar las marcas vivas con una consulta de solo lectura (no cambia nada):
+
+```sql
+SELECT
+  count(*) FILTER (WHERE "authorizedAt" IS NOT NULL AND "cae" IS NOT NULL) AS autorizadas_sin_guardar,
+  count(*) FILTER (WHERE "authorizedAt" IS NULL AND "numero" IS NOT NULL)   AS con_cae_pedido_sin_respuesta,
+  count(*) FILTER (WHERE "numero" IS NULL)                                   AS sin_serie_ni_numero
+FROM payment_invoicing_claims c
+WHERE COALESCE(c."outcome", '') NOT IN ('Rechazado', 'NoEmitido', 'CobroAnulado')
+  AND NOT EXISTS (
+    SELECT 1 FROM comprobantes k
+    WHERE k."paymentId" = c."paymentId" AND c."numero" IS NOT NULL AND k."numero" = c."numero" AND k."cbteTipo" = c."cbteTipo"
+  );
+```
+
+Con todo en cero no hay nada que migrar. Cada marca de la primera columna ya tiene su CAE: se registra sola con el mismo CAE. Las de la
+segunda se consultan en ARCA por serie y número, pero **un heredado sin CAE solo se registra como suyo si lo que devuelve ARCA coincide
+con lo que la marca sabía del cobro** (documento del receptor, total y una fecha cercana al pedido) **y ningún otro intento ni
+comprobante de la serie tiene ese número**: si no, queda para que un Admin lo resuelva a mano y llega un aviso a la gerencia. Es
+mejor esperar a que esas marcas terminen (unos minutos) antes de desplegar que migrarlas.
+
 **Qué mirar después de migrar la tabla de marcas.**
 - *Pantalla «Emisiones sin resolver» (Configuración fiscal):* los intentos heredados (se reconocen por su motivo «marca de emisión
   heredada») tienen que ir desapareciendo solos; los que sigan ahí, verificarlos en ARCA y reintentarlos o liberarlos.

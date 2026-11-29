@@ -69,7 +69,6 @@ export function assertWithinOriginal(
 ): void {
   const remaining = remainingToCredit(original, credited);
   const originalByRate = byAlicuota(original.iva);
-  assertComponentsWithinOriginal(original, credited, note, remaining.total);
   if (new Decimal(note.total).greaterThan(remaining.total)) {
     throw new ConflictException({
       error: 'CREDIT_NOTE_EXCEEDS_ORIGINAL',
@@ -112,6 +111,8 @@ export function assertWithinOriginal(
       }
     }
   }
+  // Lo último: el tope del total y de cada alícuota (409) tiene prioridad; acá se controla cada componente que ellos no ven.
+  assertComponentsWithinOriginal(original, credited, note, remaining.total);
 }
 
 const COMPONENTS = [
