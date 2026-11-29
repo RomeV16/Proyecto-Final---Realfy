@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { LiquidacionesService } from './liquidaciones.service';
@@ -64,26 +65,44 @@ describe('Libro: mes sin año (DEF-268, CP-1812)', () => {
   });
 });
 
-describe('Aprobar en lote (DEF-252, CP-1813)', () => {
-  it('CP-1813 — un borrador pasa por revisión y queda aprobado; otro estado vuelve con su motivo', async () => {
-    const statuses: Record<string, string> = { 'l-1': 'Borrador', 'l-2': 'Enviada' };
+describe('Aprobar en lote (DEF-252, CP-1813, CP-1883)', () => {
+  /** Cliente con transacción: lo escrito dentro solo queda si la transacción termina bien. */
+  function txClient(statuses: Record<string, string>) {
     const client: any = {
+      $queryRaw: jest.fn(async () => [{ id: 'x' }]),
       liquidacion: {
-        findFirst: jest.fn(async ({ where }: any) => ({ id: where.id, status: statuses[where.id], contractId: 'c', period: new Date() })),
+        findFirst: jest.fn(async ({ where }: any) => ({ id: where.id, status: statuses[where.id], contractId: 'c', period: new Date(), lineItems: [] })),
       },
     };
-    const service = build(client);
-    const transition = jest.spyOn(service, 'transition').mockImplementation(async (id: string, data: any) => {
-      statuses[id] = data.status;
-      return {} as any;
+    client.$transaction = jest.fn(async (fn: any) => {
+      const snapshot = { ...statuses };
+      try {
+        return await fn(client);
+      } catch (error) {
+        Object.assign(statuses, snapshot);
+        throw error;
+      }
     });
-    jest.spyOn(service, 'warningsFor').mockResolvedValue([[]]);
+    return client;
+  }
+
+  it('CP-1813 — un borrador pasa por revisión y queda aprobado en una transacción; otro estado vuelve con su motivo', async () => {
+    const statuses: Record<string, string> = { 'l-1': 'Borrador', 'l-2': 'Enviada' };
+    const client = txClient(statuses);
+    const service = build(client);
+    const steps: [string, string][] = [];
+    jest.spyOn(service as any, 'transitionInTx').mockImplementation(async (_tx: any, _t: any, id: any, status: any) => {
+      steps.push([id, status]);
+      statuses[id] = status;
+      return { fromStatus: 'x', updateData: {} };
+    });
 
     const result = await service.bulkApprove(['l-1', 'l-2', 'l-1']);
-    expect(transition.mock.calls.map(([id, data]) => [id, (data as any).status])).toEqual([
+    expect(steps).toEqual([
       ['l-1', 'Revision'],
       ['l-1', 'Aprobada'],
     ]);
+    expect(client.$transaction).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
       processed: 1,
       failed: 1,
@@ -92,15 +111,19 @@ describe('Aprobar en lote (DEF-252, CP-1813)', () => {
     });
   });
 
-  it('un borrador con un ajuste pendiente no se mueve: falla con ADJUSTMENT_PENDING', async () => {
-    const client: any = {
-      liquidacion: { findFirst: jest.fn().mockResolvedValue({ id: 'l-1', status: 'Borrador', contractId: 'c', period: new Date() }) },
-    };
+  it('CP-1883 — si el borrador no llega a Aprobada (ajuste pendiente), la transacción se deshace y queda en Borrador', async () => {
+    const statuses: Record<string, string> = { 'l-1': 'Borrador' };
+    const client = txClient(statuses);
     const service = build(client);
-    const transition = jest.spyOn(service, 'transition');
-    jest.spyOn(service, 'warningsFor').mockResolvedValue([[{ code: 'ADJUSTMENT_PENDING', adjustmentDate: '2026-12-01', scheduleId: 's' } as any]]);
+    jest.spyOn(service as any, 'transitionInTx').mockImplementation(async (_tx: any, _t: any, id: any, status: any) => {
+      if (status === 'Aprobada') {
+        throw new ConflictException({ error: 'ADJUSTMENT_PENDING', message: 'El ajuste de alquiler del 2026-12-01 todavía no se aplicó' });
+      }
+      statuses[id] = status;
+      return { fromStatus: 'Borrador', updateData: {} };
+    });
     const result = await service.bulkApprove(['l-1']);
-    expect(transition).not.toHaveBeenCalled();
     expect(result.failures).toEqual([{ id: 'l-1', error: 'ADJUSTMENT_PENDING', message: expect.stringContaining('2026-12-01') }]);
+    expect(statuses['l-1']).toBe('Borrador');
   });
 });

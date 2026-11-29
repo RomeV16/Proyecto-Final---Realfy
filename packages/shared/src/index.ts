@@ -678,6 +678,7 @@ export type {
 export {
   calculateLineItemsTotal,
   calculateRemainingBalance,
+  discountExcess,
   isFullyPaid,
   InvalidLineAmountError,
   defaultCommissionable,

@@ -190,7 +190,7 @@ export class LiquidacionesController {
 
   /**
    * POST /liquidaciones/:id/close-without-payment — Cierra sin cobro una liquidación emitida con
-   * total cero o negativo (pasa a Pagada sin pago ni recibo, con auditoría).
+   * total cero, enviada o vencida (pasa a Pagada sin pago ni recibo, marcada y con auditoría).
    */
   @Roles(...BILLING_ROLES)
   @Post(':id/close-without-payment')

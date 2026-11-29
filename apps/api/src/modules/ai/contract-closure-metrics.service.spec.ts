@@ -84,6 +84,16 @@ const CONTRACT = {
       paidAt: null,
       payments: [],
     },
+    // Cerrada sin cobro (total cero, Pagada sin pago): no es puntual ni tardía ni pendiente (CP-1881).
+    {
+      id: 'liq-7',
+      dueDate: d('2025-02-10'),
+      total: 0,
+      status: 'Pagada',
+      paidAt: null,
+      closedWithoutPaymentAt: d('2025-03-01'),
+      payments: [],
+    },
     // Anulada: nunca fue una obligación de pago, no entra en ninguna cuenta.
     {
       id: 'liq-6',
