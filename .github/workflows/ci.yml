@@ -251,6 +251,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: [unit, migrations]
+    env:
+      # Clave maestra de datos PÚBLICA, solo para esta base efímera: es
+      # sha256("realfy/ci-smoke-master-key/public") en base64 y no protege nada.
+      # Fuera de test y development la API no habilita los archivos sin una
+      # clave y el chequeo de salud responde 503 (ADR-0021). La API la rechaza
+      # si corre en Railway (CI_SMOKE_MASTER_KEY en keyring.ts).
+      CI_DATA_MASTER_KEY: 2xydjiSzw5J0jOZ3FMkuonYo2ALFwvZ+zZQRAqbXpe8=
 
     services:
       postgres:
@@ -284,6 +291,8 @@ jobs:
             -e DATABASE_URL=postgresql://realfy:realfy@localhost:5432/realfy_smoke \
             -e JWT_SECRET=ci-smoke-jwt-secret-0123456789abcdef \
             -e JWT_REFRESH_SECRET=ci-smoke-jwt-refresh-secret-0123456789 \
+            -e DATA_MASTER_KEY_V1=$CI_DATA_MASTER_KEY \
+            -e DATA_MASTER_KEY_ACTIVE=1 \
             -e CORS_ORIGINS=http://localhost:3000 \
             realfy-api:ci
 
@@ -341,6 +350,8 @@ jobs:
             -e DATABASE_URL=postgresql://realfy:realfy@localhost:5432/realfy_smoke \
             -e JWT_SECRET=ci-smoke-jwt-secret-0123456789abcdef \
             -e JWT_REFRESH_SECRET=ci-smoke-jwt-refresh-secret-0123456789 \
+            -e DATA_MASTER_KEY_V1=$CI_DATA_MASTER_KEY \
+            -e DATA_MASTER_KEY_ACTIVE=1 \
             -e CORS_ORIGINS=http://localhost:3000 \
             realfy-api:ci
           for i in $(seq 1 60); do
