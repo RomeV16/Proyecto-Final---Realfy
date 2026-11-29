@@ -42,7 +42,7 @@ const MAX_LABEL = 28;
 /** `enero de 2026` → `ene 26`; el resto se corta para que entre en el eje. */
 export function shortCategory(value: string): string {
   const month = /^([a-záéíóúñ]+) de (\d{4})$/i.exec(value);
-  if (month) return `${month[1].slice(0, 3)} ${month[2].slice(2)}`;
+  if (month) return `${month[1].slice(0, 3).toLowerCase()} ${month[2].slice(2)}`;
   return value.length > MAX_LABEL ? `${value.slice(0, MAX_LABEL - 1)}…` : value;
 }
 

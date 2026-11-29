@@ -595,6 +595,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
           validFrom: new Date('2026-06-01'),
           adjustmentType: first!.adjustmentType,
           adjustmentPeriod: first!.adjustmentPeriod,
+          dueDay: first!.dueDay,
         },
       });
       const res = await patch(ctx, draft.id, { startDate: '2026-06-01' }).expect(409);
@@ -686,7 +687,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
         where: { entity: 'Contract', entityId: draft.id, action: 'UPDATE' },
       });
       expect(logs).toHaveLength(1);
-      const entry = logs[0] as unknown as { before: Record<string, unknown>; after: Record<string, unknown> };
+      const entry = logs[0].changes as unknown as { before: Record<string, unknown>; after: Record<string, unknown> };
       expect(entry.after).toMatchObject({ notes: 'Nota nueva' });
       expect(entry.before).toMatchObject({ notes: null });
       expect(entry.before).toHaveProperty('rentAmount');

@@ -355,7 +355,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   if (existing && existing.status !== ContractStatus.Borrador) {
     const locked: string[] = [];
     if (existing.propertyId !== propertyId) locked.push('propertyExternalRef');
-    if (existing.rentCurrency !== row.currency) locked.push('currency');
+    if (row.currency !== undefined && existing.rentCurrency !== row.currency) locked.push('currency');
     if (new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0) locked.push('rentAmount');
     const tenants = (list: Array<{ role: string; personId: string }>) =>
       list

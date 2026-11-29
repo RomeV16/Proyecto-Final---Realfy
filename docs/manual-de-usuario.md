@@ -230,7 +230,7 @@ del día*, *Ocupación con contrato vigente* de los últimos doce meses e *Ingre
 gastos por propiedad*.
 
 **Notificaciones** (`/notifications`, y la campana de la barra superior, que muestra la cantidad de avisos sin leer) lista los
-avisos del sistema agrupados por día, con dos pestañas, *Todas* y *Sin leer*; con más de cincuenta avisos, *Ver más avisos* trae el resto, y el contador cuenta todos los no leídos, no solo los que ya se cargaron. Cada aviso lleva a su registro (ticket, liquidación, contrato, propiedad, persona, interesado, caso de cobranza, bandeja o mensajería). Cada
+avisos del sistema agrupados por día, con dos pestañas, *Todas* y *Sin leer*; con más de cincuenta avisos, *Ver más avisos* trae el resto (sigue al último aviso visto, así que marcar avisos como leídos mientras tanto no salta ninguno), y el contador cuenta todos los no leídos, no solo los que ya se cargaron. Cada aviso lleva a su registro (ticket, liquidación, contrato, propiedad, persona, interesado, caso de cobranza, bandeja o mensajería). Cada
 aviso se marca como leído por separado o todos juntos con *Marcar todas como
 leídas*; los que se refieren a un registro tienen un botón *Ver* que lo abre.
 
@@ -491,13 +491,20 @@ se puede reintentar.
 **Editar un contrato** (*Editar* en el detalle, de Admin, Gerente y Ventas). En un
 *borrador* se corrige todo: propiedad, tipo, fechas, alquiler, moneda, ajuste,
 notas, inquilino, garantes, locadores y garantías; las fechas nuevas rehacen el
-cronograma de ajustes. Con el contrato *en curso* solo se corrige lo que no mueve
-liquidaciones ya emitidas: las notas, el fin pactado, la modalidad de ajuste (si
-no hay convenios), los garantes y las garantías (una garantía de un contrato en
-curso se cancela, no se borra). El alquiler, el inicio, la moneda, el tipo, la
-propiedad y el inquilino se cambian por las vías formales: el ajuste, un convenio,
-la prórroga o la renovación. Un contrato cerrado no se edita. El depósito se corrige
-en su propia sección.
+cronograma de ajustes y llevan consigo las cuotas del depósito, y la moneda nueva
+la del depósito y la comisión. Cambiar la propiedad no se puede si el borrador ya
+tiene reglas de cargos de los servicios de la propiedad actual (quitalas primero)
+ni si ya tiene honorarios, cuotas de depósito cobradas o cargos. Con el contrato
+*en curso* solo se corrige lo que no mueve liquidaciones ya emitidas: las notas, el
+fin pactado, los garantes y las garantías (una garantía de un contrato en curso se
+cancela, no se borra). El fin pactado no se puede adelantar antes de hoy, del último
+período liquidado ni del último ajuste: para terminar antes se rescinde el contrato.
+El alquiler, el inicio, la moneda, el tipo, la propiedad, el inquilino y la modalidad
+de ajuste se cambian por las vías formales: el ajuste, un convenio (la pantalla de
+edición enlaza a cargarlo), la prórroga o la renovación. Un contrato cerrado solo
+admite notas. Si dos personas editan el mismo contrato a la vez, o se edita mientras
+se lo activa, el sistema atiende primero a una y después a la otra. El depósito se
+corrige en su propia sección.
 
 La comisión del contrato es la que después
 determina qué se le descuenta al locador en su cuenta corriente, así que conviene
@@ -2023,7 +2030,11 @@ locador exige elegir el locador, y la propiedad, el contrato o el embudo son
 opcionales según el reporte. En la lista, cada envío muestra su último intento: cuándo
 fue, si salió, salió solo a algunos o no salió, y el motivo (por ejemplo, falta un
 dato, el envío de correos está desactivado o el correo fue rechazado). Un envío que
-no llegó a nadie no se da por enviado y se reintenta en la corrida siguiente. La pantalla es de Admin, Gerente y
+no llegó a nadie no se da por enviado y se reintenta en la corrida siguiente; si el ambiente tiene
+el envío de correos frenado, el envío queda *retenido*: no se arma el archivo, se avanza a la
+fecha siguiente y el motivo se ve en la lista. Editar un envío conserva los filtros que
+no se muestran en el formulario. Un estado de cuenta falla si el locador ya no existe,
+está dado de baja o dejó de ser propietario. La pantalla es de Admin, Gerente y
 Liquidaciones; programar un envío periódico es de Admin y Gerente.
 
 ## El portal del inquilino

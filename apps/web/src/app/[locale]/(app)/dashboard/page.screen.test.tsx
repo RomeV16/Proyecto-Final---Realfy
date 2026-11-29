@@ -126,6 +126,36 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Departamento')).toBeInTheDocument();
   });
 
+  it('CP-2059 — los importes en otra moneda van en su propio bloque y la agenda muestra la moneda de cada deuda', async () => {
+    mockApi(
+      stats({
+        byCurrency: [
+          {
+            currency: 'USD',
+            monthlyRentRoll: 1800,
+            activeContracts: 2,
+            collections: { total: 2000, pagada: 1000, pendiente: 600, vencida: 400, rate: 50 },
+            delinquency: { overdueAmount: 400 },
+          },
+        ],
+        agenda: {
+          expiring: [],
+          collections: [
+            { id: 'p9', property: 'Depto Dólares', period: '2026-11-01T00:00:00.000Z', amount: 900, currency: 'USD', status: 'Pendiente' },
+          ],
+          tickets: [],
+        },
+      }),
+    );
+    renderEs(<DashboardPage />);
+    const block = await screen.findByTestId('currency-USD');
+    expect(norm(block.textContent)).toContain('US$ 1.800');
+    expect(screen.getByText('Otras monedas')).toBeInTheDocument();
+    expect(norm(document.body.textContent)).toContain('US$ 900');
+    // Los pesos de arriba no incluyen los dólares.
+    expect(norm(document.body.textContent)).toContain('$ 1.250.000');
+  });
+
   it('saluda sin género y cada indicador dice su unidad y su período', async () => {
     mockApi(stats());
     renderEs(<DashboardPage />);

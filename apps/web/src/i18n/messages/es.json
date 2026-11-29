@@ -4327,6 +4327,7 @@
    "recipientsPlaceholder": "cobranzas@inmobiliaria.com, gerencia@inmobiliaria.com",
    "filterRequired": "Elegí el locador: sin él el estado de cuenta no se puede generar.",
    "filterKept": "Se conserva el locador ya elegido; elegí otro para cambiarlo.",
+   "recipientsOf": "{failed} de {total} destinatarios",
    "neverSent": "Todavía no se envió.",
    "loadFailed": "No se pudieron cargar los envíos programados.",
    "lastStatus": {

@@ -14,7 +14,7 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
   apiClient: (...args: unknown[]) => apiClient(...args),
 }));
 vi.mock('@/lib/auth-context', () => ({
-  useAuth: () => ({ user: { id: 'u1', role: 'Admin' } }),
+  useAuth: () => ({ user: { id: 'u1', role: 'Admin', tenantId: 't1' } }),
   useOptionalAuth: () => ({ user: { id: 'u1', role: 'Admin' } }),
 }));
 vi.mock('next/navigation', async (importOriginal) => ({
@@ -560,6 +560,24 @@ describe('ContractForm — selectores, recuperación y validaciones (CP-1990 a C
     expect(screen.getByPlaceholderText('Buscar propiedad')).toBeInTheDocument();
   });
 
+  it('CP-2060 — el borrador del asistente se guarda con la clave del usuario y la inmobiliaria, y otro usuario no lo recupera', async () => {
+    const user = userEvent.setup();
+    await toPersons(user);
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+
+    const keys = Object.keys(window.sessionStorage);
+    expect(keys).toEqual(['realfy.contract-wizard:t1:u1']);
+
+    // Lo que dejó otro usuario en el mismo navegador no se recupera.
+    const saved = window.sessionStorage.getItem('realfy.contract-wizard:t1:u1')!;
+    window.sessionStorage.clear();
+    window.sessionStorage.setItem('realfy.contract-wizard:t1:otro-usuario', saved);
+    document.body.innerHTML = '';
+    renderEs(<ContractForm />);
+    expect(screen.queryByText('Recuperamos lo que habías cargado en este contrato.')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Buscar propiedad')).toBeInTheDocument();
+  });
+
   it('CP-1995 — un contrato de venta exige al menos una persona y dice cuál es el problema', async () => {
     const user = userEvent.setup();
     await toPersons(user, 'Venta');
@@ -611,6 +629,6 @@ describe('ContractForm — selectores, recuperación y validaciones (CP-1990 a C
     ]);
     expect(lastPost().body.rentAmount).toBe('100000');
     expect(lastPost().body.adjustmentType).toBe('UVA');
-    expect(window.sessionStorage.getItem('realfy.contract-wizard')).toBeNull();
+    expect(window.sessionStorage.getItem('realfy.contract-wizard:t1:u1')).toBeNull();
   });
 });

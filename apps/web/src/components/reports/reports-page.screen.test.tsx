@@ -195,7 +195,10 @@ describe('ReportsPage', () => {
     mockApi();
     await pickType('Flujo de caja mensual');
     expect(await screen.findByRole('img', { name: 'Flujo de caja mensual (ARS)' })).toBeInTheDocument();
-    expect(screen.getByText('En pesos, para el período elegido')).toBeInTheDocument();
+    expect(screen.getByText('Importes en ARS, para el período elegido')).toBeInTheDocument();
+    // Los meses del eje salen abreviados y con el año corto.
+    expect(screen.getByText('oct 26')).toBeInTheDocument();
+    expect(screen.getByText('nov 26')).toBeInTheDocument();
   });
 
   it('no dibuja un gráfico cuando todo el período está en cero', async () => {
@@ -207,14 +210,6 @@ describe('ReportsPage', () => {
     await pickType('Flujo de caja mensual');
     await screen.findByText('1 fila');
     expect(screen.queryByRole('img', { name: /Flujo de caja mensual/ })).not.toBeInTheDocument();
-  });
-
-  it('dibuja el flujo de caja con leyenda, unidad y meses abreviados', async () => {
-    mockApi();
-    await pickType('Flujo de caja mensual');
-    expect(await screen.findByRole('img', { name: /Flujo de caja mensual/ })).toBeInTheDocument();
-    expect(screen.getByText('Importes en ARS, para el período elegido')).toBeInTheDocument();
-    expect(screen.getByText('oct 26')).toBeInTheDocument();
   });
 
   it('CP-1489 — los selectores marcan como eliminadas a las personas y propiedades dadas de baja', async () => {

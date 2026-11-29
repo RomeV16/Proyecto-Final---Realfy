@@ -66,7 +66,13 @@ function mockApi(list: unknown[] = items, pageSize = 50) {
       const params = new URLSearchParams(path.split('?')[1]);
       const page = Number(params.get('page') ?? '1');
       const filtered = params.get('isRead') === 'false' ? all.filter((n) => !n.isRead) : all;
-      const slice = filtered.slice((page - 1) * pageSize, page * pageSize);
+      // Con cursor, sigue después del último aviso visto aunque ese aviso ya no cumpla el filtro.
+      const beforeId = params.get('beforeId');
+      const after = beforeId
+        ? filtered.filter((n) => (list as Array<{ id: string }>).indexOf(n as { id: string; isRead: boolean }) >
+            (list as Array<{ id: string }>).findIndex((x) => x.id === beforeId))
+        : null;
+      const slice = after ? after.slice(0, pageSize) : filtered.slice((page - 1) * pageSize, page * pageSize);
       return Promise.resolve({
         items: slice,
         total: filtered.length,
@@ -190,6 +196,24 @@ describe('NotificationsPage', () => {
     expect(screen.queryByRole('button', { name: /Ver más avisos/ })).not.toBeInTheDocument();
   });
 
+  it('CP-2056 — "Ver más" en Sin leer sigue al último visto y no se saltea avisos marcados como leídos mientras tanto', async () => {
+    const many = Array.from({ length: 5 }, (_, i) => notif({ id: `m${i}`, title: `Aviso ${i}` }));
+    mockApi(many, 2);
+    const user = userEvent.setup();
+    renderEs(<NotificationsPage />);
+    await screen.findByText('Aviso 0');
+    await user.click(screen.getByRole('button', { name: 'Sin leer' }));
+    await screen.findByText('Aviso 1');
+
+    // Se marcan leídos los dos que se ven; con paginación por página, "Ver más" saltearía a los siguientes.
+    const marks = screen.getAllByRole('button', { name: 'Marcar como leída' });
+    await user.click(marks[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Marcar como leída' })[0]);
+    await user.click(screen.getByRole('button', { name: /Ver más avisos/ }));
+    expect(await screen.findByText('Aviso 2')).toBeInTheDocument();
+    expect(screen.getByText('Aviso 3')).toBeInTheDocument();
+  });
+
   it('si traer más avisos falla lo dice y se puede reintentar', async () => {
     const many = Array.from({ length: 3 }, (_, i) => notif({ id: `m${i}`, title: `Aviso ${i}` }));
     mockApi(many, 2);
@@ -198,7 +222,7 @@ describe('NotificationsPage', () => {
     await screen.findByText('Aviso 0');
     const impl = apiClient.getMockImplementation()!;
     apiClient.mockImplementation((path: string, init?: { method?: string }) =>
-      path.includes('page=2') ? Promise.reject(new Error('red')) : impl(path, init),
+      path.includes('beforeId=') ? Promise.reject(new Error('red')) : impl(path, init),
     );
     await user.click(screen.getByRole('button', { name: /Ver más avisos/ }));
     expect(await screen.findByText('No se pudieron cargar más avisos. Intentá de nuevo.')).toBeInTheDocument();

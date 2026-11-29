@@ -4327,6 +4327,7 @@
    "recipientsPlaceholder": "collections@agency.com, management@agency.com",
    "filterRequired": "Choose the lessor: it is required to generate the statement.",
    "filterKept": "The lessor already chosen is kept; choose another one to change it.",
+   "recipientsOf": "{failed} of {total} recipients",
    "neverSent": "Not sent yet.",
    "loadFailed": "The scheduled deliveries could not be loaded.",
    "lastStatus": {

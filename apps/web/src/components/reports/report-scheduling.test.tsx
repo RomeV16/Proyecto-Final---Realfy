@@ -134,21 +134,50 @@ describe('ReportSchedulingSection — parámetros de cada reporte (CP-2023, CP-2
   });
 });
 
+describe('ReportSchedulingSection — filtros ocultos y envíos retenidos (CP-2054, CP-2055)', () => {
+  it('CP-2054 — editar un envío conserva los filtros que el formulario no muestra', async () => {
+    schedules = [schedule({ id: 's-7', reportType: 'cashFlow', filters: { propertyId: 'prop-9' } })];
+    const user = await open();
+    await user.click(await screen.findByRole('button', { name: 'Editar' }));
+    await user.click(screen.getAllByRole('button', { name: 'Editar' })[0]);
+
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body.filters).toEqual({ propertyId: 'prop-9' });
+  });
+
+  it('CP-2055 — un envío retenido por el modo del ambiente se ve como retenido, con su motivo', async () => {
+    schedules = [
+      schedule({ id: 'h', lastStatus: 'held', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'MESSAGING_OFF' }),
+    ];
+    await open();
+    expect(await screen.findByText(/retenido, no se envió/)).toBeInTheDocument();
+    expect(screen.getByText(/El envío de correos está desactivado en este ambiente/)).toBeInTheDocument();
+  });
+
+  it('un estado de cuenta cuyo dueño ya no está disponible muestra su motivo', async () => {
+    schedules = [
+      schedule({ id: 'o', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'OWNER_NOT_AVAILABLE' }),
+    ];
+    await open();
+    expect(await screen.findByText(/El dueño ya no está disponible como propietario/)).toBeInTheDocument();
+  });
+});
+
 describe('ReportSchedulingSection — resultado de cada envío (CP-2025, CP-2026)', () => {
   it('CP-2025 — un envío que falló muestra cuándo y por qué, y uno nunca enviado lo dice', async () => {
     schedules = [
       schedule({ id: 'a', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'FILTERS_INVALID: ownerId' }),
-      schedule({ id: 'b', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'MESSAGING_OFF: x@inmo.test' }),
-      schedule({ id: 'c', lastStatus: 'partial', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'EMAIL_REJECTED: y@inmo.test' }),
+      schedule({ id: 'b', lastStatus: 'failed', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'MESSAGING_OFF' }),
+      schedule({ id: 'c', lastStatus: 'partial', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastError: 'EMAIL_REJECTED: 1 of 2 recipients' }),
       schedule({ id: 'd', lastStatus: 'ok', lastAttemptAt: '2026-11-28T12:00:00.000Z', lastRunAt: '2026-11-28T12:00:00.000Z' }),
       schedule({ id: 'e' }),
     ];
     await open();
 
     expect(await screen.findByText(/Falta un dato que el reporte exige \(ownerId\)/)).toBeInTheDocument();
-    expect(screen.getByText(/El envío de correos está desactivado en este ambiente \(x@inmo.test\)/)).toBeInTheDocument();
+    expect(screen.getByText(/El envío de correos está desactivado en este ambiente/)).toBeInTheDocument();
     expect(screen.getByText(/no llegó a todos/)).toBeInTheDocument();
-    expect(screen.getByText(/El correo fue rechazado \(y@inmo.test\)/)).toBeInTheDocument();
+    expect(screen.getByText(/El correo fue rechazado \(1 de 2 destinatarios\)/)).toBeInTheDocument();
     expect(screen.getAllByText(/Último intento .*: no se envió/)).toHaveLength(2);
     expect(screen.getByText(/enviado/)).toBeInTheDocument();
     expect(screen.getByText('Todavía no se envió.')).toBeInTheDocument();

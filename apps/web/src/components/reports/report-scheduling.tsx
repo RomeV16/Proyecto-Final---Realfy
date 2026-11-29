@@ -443,7 +443,10 @@ function LastResult({ schedule }: { schedule: ReportSchedule }) {
   }
   const attempt = schedule.lastAttemptAt ? formatLocalDate(schedule.lastAttemptAt, 'mediumPadded') : '';
   const [code, ...rest] = (schedule.lastError ?? '').split(': ');
-  const detail = rest.join(': ');
+  const raw = rest.join(': ');
+  // "2 of 5 recipients" es el dato corto que deja la API: se escribe en el idioma de la pantalla.
+  const counts = /^(\d+) of (\d+) recipients$/.exec(raw);
+  const detail = counts ? t('recipientsOf', { failed: counts[1], total: counts[2] }) : raw;
   const reason = code
     ? KNOWN_ERROR_CODES.has(code)
       ? `${t(`errors.${code}`)}${detail ? ` (${detail})` : ''}`

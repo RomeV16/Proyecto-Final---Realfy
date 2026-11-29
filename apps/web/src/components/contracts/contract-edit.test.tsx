@@ -243,6 +243,13 @@ describe('ContractEdit — contrato en curso y permisos (CP-2005 a CP-2007)', ()
     expect(screen.queryByRole('button', { name: /Cambiar la propiedad/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Agregar inquilino')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Agregar garante')).toBeInTheDocument();
+    // La modalidad de ajuste se cambia con un convenio: no hay campos, hay un enlace a las reglas del contrato.
+    expect(screen.queryByLabelText(/^Cada cuánto se ajusta/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Índice o tipo de ajuste/)).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Cargar un convenio' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/contracts/c-1#contract-agreements-title'),
+    );
 
     // Las notas sí se corrigen.
     await user.type(screen.getByLabelText(/^Notas/), '!');

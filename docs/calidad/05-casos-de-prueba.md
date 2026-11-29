@@ -2032,7 +2032,7 @@ Banda CP-1900 a CP-1969 (usados CP-1900 a CP-1969). Origen: DEF-280 a DEF-299. L
 | CP-2783 | Ninguna transacción de facturación o de anulación usa el cliente global | prueba estática: falla si aparece `this.prisma` o `this.attempts` dentro de un callback de `$transaction` en los archivos de facturación y de anulación de cobros (excepciones: ninguna) | `test/unit/transacciones-sin-cliente-global.spec.ts::CP-2783` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 ## Corrección de contratos, reportes, panel y avisos (revisión funcional)
 
-Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2035). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-318. El resultado esperado se fijó antes de ejecutar la prueba.
+Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-329. El resultado esperado se fijó antes de ejecutar la prueba.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2045,7 +2045,7 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2035). Origen: la revisión funcion
 | CP-1976 | Inquilino y garantes de un borrador | se suman y quitan con auditoría; el rol faltante da 400 y el duplicado 409 | e2e/contratos-correccion.e2e-spec.ts::CP-1976 | verde (29 nov) |
 | CP-1977 | Partes de un contrato en curso | los garantes se cambian; el inquilino no (409) | e2e/contratos-correccion.e2e-spec.ts::CP-1977 | verde (29 nov) |
 | CP-1978 | Garantías | en un borrador se agregan, corrigen (`null` vacía un dato) y quitan; en curso se cancelan; más de dos decimales da 400 | e2e/contratos-correccion.e2e-spec.ts::CP-1978 | verde (29 nov) |
-| CP-1979 | Contrato cerrado | no se editan partes ni garantías (409 `CONTRACT_CLOSED`) y sin sesión da 401 | e2e/contratos-correccion.e2e-spec.ts::CP-1979 | verde (29 nov) |
+| CP-1979 | Contrato cerrado y rol Lectura | no se editan partes ni garantías (409 `CONTRACT_CLOSED`), sin sesión da 401 y con rol Lectura las cinco rutas de partes y garantías dan 403 | e2e/contratos-correccion.e2e-spec.ts::CP-1979 | verde (29 nov) |
 | CP-1980 | Resumen de cierre tras rescindir | lo leído antes del cierre no se cachea: la lectura siguiente ve el contrato cerrado, y un fallo de la generación descarta la caché | e2e/contratos-correccion.e2e-spec.ts::CP-1980, `ai/contract-closure.service.spec.ts::CP-1980` | verde (29 nov) |
 | CP-1981 | Filtro de fin del listado | `endDateFrom` y `endDateTo` cuentan el fin efectivo, con la prórroga de palabra | e2e/contratos-correccion.e2e-spec.ts::CP-1981 | verde (29 nov) |
 | CP-1982 | Envío programado sin el dato que su reporte exige | no se envía, queda `FILTERS_INVALID` y no avanza el cronograma | `reports/report-scheduler.service.spec.ts::CP-1982` | verde (29 nov) |
@@ -2102,3 +2102,36 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2035). Origen: la revisión funcion
 | CP-2033 | Corregir un convenio | solo su fin, documento y notas | `components/contracts/contract-agreements.test.tsx::CP-2033` | verde (29 nov) |
 | CP-2034 | Quitar un convenio | pide confirmación y muestra el rechazo de la API | `components/contracts/contract-agreements.test.tsx::CP-2034` | verde (29 nov) |
 | CP-2035 | Enlaces del panel con filtro | cada indicador y cada «Ver todos» llevan a su pantalla con el filtro con que se contó | `app/[locale]/(app)/dashboard/page.screen.test.tsx::CP-2035` | verde (29 nov) |
+| CP-2036 | Borrador con depósito en cuotas | cambiar el inicio mueve las fechas de las cuotas derivadas y cambiar la moneda lleva la del depósito, su regla de devolución y la del contrato | e2e/contratos-correccion.e2e-spec.ts::CP-2036 | verde (29 nov) |
+| CP-2037 | Propiedad con reglas de cargos | cambiar la propiedad de un borrador con reglas de cargos da 409 `CONTRACT_HAS_CHARGE_RULES` y no cambia nada | e2e/contratos-correccion.e2e-spec.ts::CP-2037 | verde (29 nov) |
+| CP-2038 | Inicio contra otra versión de reglas | mover el inicio a la fecha de otra versión de reglas da 409 `TERMS_VERSION_EXISTS` | e2e/contratos-correccion.e2e-spec.ts::CP-2038 | verde (29 nov) |
+| CP-2039 | Dos PATCH concurrentes | contrato, período y reglas terminan con el mismo inicio (la edición corre bajo bloqueo de la fila) | e2e/contratos-correccion.e2e-spec.ts::CP-2039 | verde (29 nov) |
+| CP-2040 | PATCH en paralelo con la activación | el contrato queda activo y solo la propiedad en la que quedó está alquilada; el PATCH perdedor da 409 | e2e/contratos-correccion.e2e-spec.ts::CP-2040 | verde (29 nov) |
+| CP-2041 | Contrato Rescindido o Archivado | solo acepta notas: lo demás da 409 `CONTRACT_CLOSED` y no se arma cronograma | e2e/contratos-correccion.e2e-spec.ts::CP-2041 | verde (29 nov) |
+| CP-2042 | Fin pactado adelantado | no baja de hoy, del último período liquidado ni del último ajuste: 409 `END_DATE_TOO_EARLY` con el mínimo | e2e/contratos-correccion.e2e-spec.ts::CP-2042 | verde (29 nov) |
+| CP-2043 | Seguimiento de renovación | al cambiar el fin, el seguimiento abierto se mueve a la fecha nueva y no se abre otro | e2e/contratos-correccion.e2e-spec.ts::CP-2043 | verde (29 nov) |
+| CP-2044 | Auditoría del PATCH | queda una fila con el antes y el después de lo que cambió | e2e/contratos-correccion.e2e-spec.ts::CP-2044 | verde (29 nov) |
+| CP-2045 | PATCH con rol Lectura | responde 403 | e2e/contratos-correccion.e2e-spec.ts::CP-2045 | verde (29 nov) |
+| CP-2046 | Porcentaje obligatorio | porcentaje fijo o personalizado sin porcentaje lo rechaza el servidor | e2e/contratos-correccion.e2e-spec.ts::CP-2046 | verde (29 nov) |
+| CP-2047 | Modalidad de ajuste en curso | un contrato activo no cambia su modalidad por PATCH (409 `CONTRACT_NOT_DRAFT`): va por convenio | e2e/contratos-correccion.e2e-spec.ts::CP-2047 | verde (29 nov) |
+| CP-2048 | Garante quitado | deja de figurar entre los garantes del período vigente | e2e/contratos-correccion.e2e-spec.ts::CP-2048 | verde (29 nov) |
+| CP-2049 | Fechas de una garantía | una garantía no termina antes de empezar, al crearla ni al corregirla | e2e/contratos-correccion.e2e-spec.ts::CP-2049 | verde (29 nov) |
+| CP-2050 | Tope de la carga masiva de índices | más de 200 filas dan 400 `BULK_TOO_LARGE` antes de abrir la transacción | e2e/contratos-correccion.e2e-spec.ts::CP-2050 | verde (29 nov) |
+| CP-2051 | Locador que no es titular | si la propiedad tiene titulares, un locador que no figura entre ellos impide activar (`LESSOR_NOT_TITULAR`) | e2e/contratos-correccion.e2e-spec.ts::CP-2051 | verde (29 nov) |
+| CP-2052 | Panel por moneda | los alquileres y deudas en dólares van en `byCurrency` y no se suman a los pesos | e2e/contratos-correccion.e2e-spec.ts::CP-2052 | verde (29 nov) |
+| CP-2053 | Avisos por cursor | «Cargar más» sigue al último aviso visto aunque se hayan marcado leídos otros mientras tanto | e2e/contratos-correccion.e2e-spec.ts::CP-2053 | verde (29 nov) |
+| CP-2054 | Edición de un envío programado | conserva los filtros guardados que el formulario no muestra | `components/reports/report-scheduling.test.tsx::CP-2054` | verde (29 nov) |
+| CP-2055 | Envío retenido | un envío frenado por el modo del ambiente se ve como retenido, con su motivo; el cronograma avanza y no se genera el archivo | `components/reports/report-scheduling.test.tsx::CP-2055`, `modules/reports/report-scheduler.service.spec.ts` | verde (29 nov) |
+| CP-2056 | Avisos sin leer, «Ver más» | no saltea avisos si se marcan leídos durante la carga | `app/[locale]/(app)/notifications/page.screen.test.tsx::CP-2056` | verde (29 nov) |
+| CP-2057 | Liquidaciones, respuesta tardía | una respuesta sin filtro que llega después de la filtrada no la pisa | `components/liquidaciones/liquidacion-list.screen.test.tsx::CP-2057` | verde (29 nov) |
+| CP-2058 | Tickets, respuesta tardía | una respuesta sin filtro que llega después de la filtrada no la pisa | `app/[locale]/(app)/tickets/page.screen.test.tsx::CP-2058` | verde (29 nov) |
+| CP-2059 | Panel, otras monedas | un bloque por cada moneda que no es pesos y cada deuda de la agenda con su moneda | `app/[locale]/(app)/dashboard/page.screen.test.tsx::CP-2059` | verde (29 nov) |
+| CP-2060 | Borrador del asistente | se guarda con la clave de usuario e inmobiliaria, otro usuario no lo recupera y la salida de sesión lo borra | `components/contracts/contract-form.test.tsx::CP-2060`, `lib/clear-stored-user.test.ts::CP-2060` | verde (29 nov) |
+| CP-2061 | Carga masiva de índices en pantalla | con más de 200 líneas avisa el tope y no deja guardar | `components/index-data/bulk-paste-dialog.test.tsx::CP-2061` | verde (29 nov) |
+| CP-2062 | Importación sobre un contrato en curso | cambiar alquiler, moneda, propiedad o inquilinos de un contrato que ya no es borrador es error de esa fila (`CONTRACT_NOT_DRAFT`) | e2e/import-batches.e2e-spec.ts::CP-2062 | verde (29 nov) |
+| CP-2063 | «Facturado» por moneda | lo facturado va a la moneda del comprobante y no a la del pago | `modules/reports/reports.service.spec.ts::CP-2063` | verde (29 nov) |
+| CP-2064 | Campos editables por estado | cada campo del esquema de edición está clasificado y cada estado tiene su lista; un campo bloqueado da 409 con su código | `modules/contracts/contract-editable-fields.spec.ts::CP-2064` | verde (29 nov) |
+| CP-2065 | PDF de reportes con fechas | el período y el vencimiento no se imprimen como importe («NaN») | `modules/reports/report-pdf.service.spec.ts::CP-2065` | verde (29 nov) |
+| CP-2066 | Estado en el selector de contratos | se muestra en el idioma de la pantalla | `components/contracts/contract-picker.test.tsx::CP-2066` | verde (29 nov) |
+| CP-2067 | Enlaces de ARCA y Libro IVA | los avisos de certificado, emisor y Libro IVA llevan a su pantalla | `lib/notification-links.test.ts::CP-2067` | verde (29 nov) |
+| CP-2068 | Edición de un contrato en curso | no ofrece los campos de ajuste: enlaza a cargar un convenio | `components/contracts/contract-edit.test.tsx::CP-2005` | verde (29 nov) |

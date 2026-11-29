@@ -58,6 +58,16 @@ describe('BulkPasteDialog', () => {
     expect(toast.success).toHaveBeenCalledWith('2 valores guardados');
   });
 
+  it('CP-2061 — con más de 200 líneas avisa el tope y no deja guardar', async () => {
+    const { user } = setup();
+    await user.click(screen.getByLabelText('Una línea por período'));
+    const lines = Array.from({ length: 201 }, (_, i) => `${2000 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}, 1,5`);
+    await user.paste(lines.join('\n'));
+    expect(await screen.findByText('Hasta 200 valores por carga: dividila en varias')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Guardar/ })).toBeDisabled();
+    expect(apiClient).not.toHaveBeenCalled();
+  });
+
   it('muestra los errores por línea y bloquea el envío', async () => {
     const { user } = setup();
     await user.click(screen.getByLabelText('Una línea por período'));

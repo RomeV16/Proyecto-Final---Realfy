@@ -423,6 +423,27 @@ describe('Importación por lotes (e2e)', () => {
     expect(res.body.counts.byEntity.Contrato.Error).toBe(1);
   });
 
+  it('CP-2062 — recargar un contrato que ya no es borrador con otro alquiler, moneda o inquilino es error de esa fila', async () => {
+    await post({ dryRun: false, ...portfolio() }).expect(201);
+
+    const rent = portfolio();
+    rent.contracts[0].rentAmount = 200000;
+    (rent.contracts[0].adjustmentsHistory as any[])[2].newAmount = 200000;
+    const changedRent = await post({ dryRun: false, ...rent }).expect(201);
+    expect(rowFor(changedRent, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
+    expect(rowFor(changedRent, 'C-1').errors[0].field).toBe('rentAmount');
+
+    const currency = portfolio();
+    currency.contracts[0].currency = 'USD';
+    const changedCurrency = await post({ dryRun: false, ...currency }).expect(201);
+    expect(rowFor(changedCurrency, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
+
+    // El alquiler que quedó guardado es el de siempre.
+    const stored = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
+    expect(Number(stored.rentAmount)).toBe(180000);
+    expect(stored.rentCurrency).toBe('ARS');
+  });
+
   it('un historial que no llega al monto vigente es RENT_MISMATCH y uno cortado es ADJUSTMENT_HISTORY_INVALID', async () => {
     const mismatch = portfolio();
     mismatch.contracts[0].rentAmount = 200000;

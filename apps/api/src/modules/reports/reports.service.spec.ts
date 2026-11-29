@@ -34,7 +34,7 @@ function payment(opts: {
   amount: string;
   title?: string;
   commission?: { percentage?: string; fixedAmount?: string } | null;
-  comprobantes?: Array<{ impTotal: string }>;
+  comprobantes?: Array<{ impTotal: string; currency?: string }>;
   paidAt?: Date;
   currency?: string;
 }) {
@@ -246,6 +246,29 @@ describe('ReportsService', () => {
           values: { cobrado: '230000.00', facturado: '121000.00', comisiones: '17000.00', ingresoNeto: '213000.00' },
         },
       ]);
+    });
+
+    it('CP-2063 — lo facturado va a la moneda del comprobante y no a la del pago', async () => {
+      (prisma.client.payment.findMany as jest.Mock).mockResolvedValue([
+        payment({
+          propertyId: 'prop-1',
+          title: 'Belgrano 100',
+          amount: '100000.00',
+          comprobantes: [
+            { impTotal: '121000.00', currency: 'ARS' },
+            { impTotal: '300.00', currency: 'USD' },
+          ],
+        }),
+      ]);
+
+      const report = await service.getPropertyProfitability({});
+
+      const ars = report.rows.find((r) => r.moneda === 'ARS')!;
+      const usd = report.rows.find((r) => r.moneda === 'USD')!;
+      expect(ars.facturado).toBe('121000.00');
+      expect(usd.facturado).toBe('300.00');
+      expect(usd.cobrado).toBe('0.00');
+      expect(report.totals.find((t) => t.moneda === 'USD')!.values.facturado).toBe('300.00');
     });
 
     it('ignora pagos sin propiedad asociada', async () => {

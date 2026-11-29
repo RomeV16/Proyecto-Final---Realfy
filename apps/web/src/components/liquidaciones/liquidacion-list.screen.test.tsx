@@ -255,6 +255,34 @@ describe('LiquidacionList', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Limpiar filtros' })).not.toBeInTheDocument());
   });
 
+  it('CP-2057 — una respuesta sin filtro que llega tarde no pisa a la filtrada', async () => {
+    let releaseSlow: (value: unknown) => void = () => {};
+    const slow = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    apiClient.mockImplementation((path: string) => {
+      if (path.startsWith('/liquidaciones?')) {
+        if (path.includes('status=Pagada')) {
+          return Promise.resolve(
+            page([item('l-fast', { status: 'Pagada', contract: { id: 'c-1', property: { id: 'p-2', title: 'Depto Filtrado' } } })]),
+          );
+        }
+        return slow;
+      }
+      return Promise.resolve({ items: [], totalPages: 1 });
+    });
+    render(wrap());
+    await screen.findByRole('heading', { level: 1, name: 'Liquidaciones' });
+    const user = userEvent.setup();
+    await user.selectOptions(screen.getByLabelText('Estado'), 'Pagada');
+    await screen.findByText('Depto Filtrado');
+
+    releaseSlow(page([item('l-slow', { contract: { id: 'c-1', property: { id: 'p-1', title: 'Depto Sin Filtro' } } })]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Depto Filtrado')).toBeInTheDocument();
+    expect(screen.queryByText('Depto Sin Filtro')).not.toBeInTheDocument();
+  });
+
   it('con filtros y sin resultados muestra el vacío filtrado', async () => {
     mockList((path) => (path.includes('status=Anulada') ? page([]) : page([item('l-1')])));
     const user = await mount();
