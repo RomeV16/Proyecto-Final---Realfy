@@ -434,7 +434,7 @@
    "PAYMENT_NOT_LAST": "Only the last active payment can be voided: void the later payments first.",
    "PAYMENT_INVOICE_IN_PROGRESS": "An invoice is being issued for this payment: wait for it to finish and try again.",
    "LESSOR_SHARE_ALREADY_DELIVERED": "The lessor's share of this payment was already delivered: confirm to leave the lessor owing it.",
-   "IDEMPOTENCY_KEY_REUSED": "That key was already used with different data: a payment with another amount, method, date or penalties, or a voucher with another amount, issuer, series or recipient. Start again from the list.",
+   "IDEMPOTENCY_KEY_REUSED": "That key was already used with different data: a payment with another amount, method, date or late fees, or a voucher with another amount, issuer, series or recipient. Start again from the list.",
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
