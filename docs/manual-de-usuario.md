@@ -1226,11 +1226,20 @@ Los meses cuya liquidación se aprobó **antes de que el sistema guardara lo que
 aprobar** (los anteriores a este cambio) quedan fuera de esa cuenta: el sistema nunca cobra ni
 acredita nada solo por ellos. Si un ajuste los toca, aparecen en la misma pestaña, en **A revisar a
 mano**, con lo emitido, el provisorio y el definitivo, lo que el sistema generaba entonces y lo que
-correspondería hoy, los renglones y cargos de diferencia que ya hay del mecanismo anterior y una
-**diferencia sugerida**, que es solo una sugerencia (no descuenta lo que se cobró antes sin un mes).
-Admin o Gerente revisa cada mes y elige *Convertir en un cargo* (con el importe sugerido, que se
-puede cambiar, y un motivo) o *Dar por saldada* (con un motivo); el mes sale de la lista y queda
-registrado quién lo decidió, cuándo y por qué.
+correspondería hoy, lo que el mecanismo anterior **probablemente ya cobró por ese mes** (el renglón de
+una corrección en la liquidación que la trajo, o el cargo de un ajuste tardío que dice su mes) y una
+**diferencia sugerida**, que ya lo descuenta. Lo que podría ser de ese mes sin poder saberlo se
+muestra aparte y no se descuenta. Admin o Gerente revisa cada mes y elige *Convertir en un cargo* o
+*Dar por saldada* (con un motivo); el mes sale de la lista y queda registrado quién lo decidió,
+cuándo y por qué. Si hay algo del mecanismo anterior en ese mes, el diálogo del cargo no trae el
+importe: muestra el cálculo (corresponde hoy, se emitió, probablemente ya cobrado, sugerido) y pide
+escribirlo. Los meses que no tienen nada que revisar no se listan; los que sugieren 0 porque lo
+anterior ya los cubrió aparecen juntos, en **Cubiertos por lo cobrado antes del cambio**, y se
+saldan en 0 de a varios con un motivo común. Al aplicar ajustes en *Ajustes del mes* o al generar,
+un aviso dice cuántos meses anteriores al cambio quedaron para revisar, con el enlace a cada
+contrato. Si el contrato ya no tiene una próxima liquidación y su egreso ya se confirmó, el sistema
+no crea un cargo nuevo (ni reactiva uno anulado): no habría dónde cobrarlo; si el inquilino lo pagó,
+se registra el cobro por fuera y se da por saldado con ese motivo.
 
 Los renglones que trae otro módulo (una boleta, un punitorio, un cargo del centro de carga o una
 corrección) no se editan en el borrador: se quitan y se corrigen donde se originaron. En el centro

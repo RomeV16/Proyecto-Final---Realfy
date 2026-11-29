@@ -484,6 +484,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-517 | Un mes puede tener dos saldos vigentes, y anular un cargo de diferencia no toma el bloqueo del contrato | Media | — | CP-2802, CP-2751 | — | Corregido (29 nov) |
 | DEF-518 | Deshacer el saldo de un cargo de diferencia anulado no lo vuelve a cobrar, y fuera de un tramo no se ve para deshacerlo | Media | — | CP-2802, CP-2805, CP-2746 | — | Corregido (29 nov) |
 | DEF-519 | La prueba del mantenimiento ensaya un solo ajuste vencido y lista contratos inactivos | Baja | — | CP-2804, CP-2747 | — | Corregido (29 nov) |
+| DEF-520 | La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada | Media | — | CP-2800, CP-2803, CP-2810, CP-2815, CP-2816 | — | Corregido (29 nov) |
+| DEF-521 | La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices | Baja | — | CP-2809, CP-2811 | — | Corregido (29 nov) |
+| DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814 | — | Corregido (29 nov) |
 
 ---
 
@@ -5558,3 +5561,36 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la prueba calcula en orden todos los ajustes vencidos hasta el mes que se generaría, cada uno desde el alquiler que dejó el anterior, con sus cargos tardíos, y solo lista los contratos activos, como la generación.
 - **Prueba de regresión:** CP-2804, CP-2747.
 - **Evidencia rojo/verde:** la prueba unitaria falló contra la versión anterior (no existía el cálculo de todos los vencidos) y pasa con la corrección (29 nov).
+
+## DEF-520 — La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** octava revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2810, CP-2803.
+- **Severidad:** media.
+- **Descripción:** la diferencia sugerida restaba solo lo cobrado con mes, y el diálogo de cargo la traía cargada. Con un renglón viejo de 6.000 (marzo a mayo) en la Enviada de junio, cada mes sugería 2.000 y aceptar las tres volvía a cobrar 6.000; con un cargo tardío viejo de 10.000 sugería 12.000 en lugar de 2.000. «Ya hay» repetía todo el contrato en cada mes.
+- **Corrección:** lo del mecanismo anterior se atribuye al mes que le corresponde (el renglón de la corrección, a los meses entre la fecha del ajuste y el mes anterior al de su liquidación no anulada, a razón de definitivo − provisorio, si su importe coincide; el cargo tardío, al mes que dice su descripción) y se descuenta, mostrado por mes como «probablemente ya cobrado por <documento>»; lo que no se puede atribuir queda como posible. Si hay algo viejo atribuido o posible, el diálogo no trae el importe: muestra el cálculo y exige escribirlo. Los meses sin nada que revisar no se listan; los que lo anterior cubre se saldan en 0 de a varios con un motivo común.
+- **Prueba de regresión:** CP-2800, CP-2803, CP-2810, CP-2815, CP-2816.
+- **Evidencia rojo/verde:** los e2e y las pruebas de la pantalla fallaron contra la versión anterior (sugerencias de 510 y 5.060, importe cargado) y pasan con la corrección (29 nov).
+
+## DEF-521 — La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices
+
+- **Requisito afectado:** despliegue; lo que se revisa antes de generar es lo que la generación hace.
+- **Origen:** octava revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2811, CP-2809.
+- **Severidad:** baja.
+- **Descripción:** la prueba solo miraba contratos activos (la generación también liquida los que terminan, hasta su fin real), y si un ajuste vencido no se podía calcular no ensayaba ninguno, mientras la generación saltea ese y aplica los demás.
+- **Corrección:** la prueba usa el mismo filtro de contratos que la generación (una sola función) y, como `applyDueAdjustments`, saltea el ajuste sin índices (o que bajaría el alquiler) y sigue con los demás; solo ensaya ajustes en un contrato activo.
+- **Prueba de regresión:** CP-2809, CP-2811.
+- **Evidencia rojo/verde:** la prueba unitaria y el e2e fallaron contra la versión anterior y pasan con la corrección (29 nov).
+
+## DEF-522 — Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera
+
+- **Requisito afectado:** liquidación mensual y egreso; nada queda dado por cobrado sin cobrarse.
+- **Origen:** octava revisión del cambio de DEF-426 (N6 y bajos).
+- **Caso que lo detecta:** CP-2812, CP-2813, CP-2814.
+- **Severidad:** baja.
+- **Descripción:** convertir un mes en cargo, o deshacer un saldo que reactiva un cargo, con el contrato sin próxima liquidación y el egreso confirmado dejaba un cargo pendiente que nadie cobraría y que la cuenta daba por cobrado. Aplicar un ajuste o generar no avisaba los meses anteriores al cambio que quedaban para revisar. La lista a revisar no tenía roles y, sin `contractId`, tomaba el primer contrato.
+- **Corrección:** en ese caso responde 409 `NO_PLACE_TO_COLLECT` con qué hacer (registrar el cobro por fuera y saldarlo con motivo); aplicar ajustes y generar devuelven `legacyToReview` y las pantallas lo avisan con el enlace al contrato; la lista tiene los roles de liquidaciones (con Lectura) y valida el contrato (400 o 404).
+- **Prueba de regresión:** CP-2812, CP-2813, CP-2814.
+- **Evidencia rojo/verde:** los e2e y las pruebas de pantalla fallaron contra la versión anterior y pasan con la corrección (29 nov).

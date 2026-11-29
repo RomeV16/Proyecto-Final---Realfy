@@ -100,9 +100,12 @@ corrige cuando se publica el oficial.
   el tramo anterior). Los meses aprobados antes de este cambio (sin la base
   guardada al aprobar) quedan fuera de la cuenta automática: nunca se cobra ni se
   acredita nada solo por ellos, ni por la generación ni por un cargo de ajuste
-  tardío; se listan «a revisar a mano» con una diferencia sugerida y Admin o
-  Gerente los convierte en un cargo (con el importe que decida) o los da por
-  saldados, con motivo. Ninguna migración deduce meses de descripciones ni salda
+  tardío; se listan «a revisar a mano» con una diferencia sugerida (que descuenta
+  lo del mecanismo anterior atribuible al mes: el renglón de la corrección por
+  los meses que cubrió, el cargo tardío por el mes que dice) y Admin o Gerente
+  los convierte en un cargo (con el importe que decida) o los da por saldados,
+  con motivo (los cubiertos, en 0 de a varios). Sin próxima liquidación y con el
+  egreso confirmado no se crean ni reactivan cargos de diferencia. Ninguna migración deduce meses de descripciones ni salda
   nada por su cuenta: lo cobrado con el mecanismo anterior queda como está y se
   muestra en esa revisión (ver `docs/despliegue.md`). Un mes tiene a lo sumo un
   saldo vigente (índice único); anular un cargo de diferencia toma el bloqueo del
