@@ -27,7 +27,7 @@ vi.mock('@/lib/download', () => ({ downloadFile: vi.fn() }));
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { LiquidacionList } from './liquidacion-list';
 
-const nb = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
+const nb = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
 function item(id: string, title: string, overrides: Record<string, unknown> = {}) {
   return {

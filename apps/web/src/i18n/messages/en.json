@@ -402,10 +402,16 @@
    "PAYMENT_VOIDED": "That payment is voided.",
    "PAYMENT_FROM_DEPOSIT": "The deposit application is not voided here: it is reversed from the move-out settlement.",
    "PAYMENT_HAS_INVOICE": "The payment has an active invoice: issue the credit note first, then void the payment.",
-   "PAYMENT_CUSTODY_DELIVERED": "The lessor share of this payment was already delivered from custody: record the return before voiding the payment.",
    "PAYMENT_REQUEST_REUSED": "That payment key was already used in another settlement.",
    "BULK_INVALID_STATUS": "The settlement is not in a status that allows this action.",
-   "LESSOR_APPROVAL_REQUIRED": "The deposit deductions need the lessor approval."
+   "LESSOR_APPROVAL_REQUIRED": "The deposit deductions need the lessor approval.",
+   "PAYMENT_NOT_LAST": "Only the last active payment can be voided: void the later payments first.",
+   "PAYMENT_INVOICE_IN_PROGRESS": "An invoice is being issued for this payment: wait for it to finish and try again.",
+   "LESSOR_SHARE_ALREADY_DELIVERED": "The lessor's share of this payment was already delivered: confirm to leave the lessor owing it.",
+   "IDEMPOTENCY_KEY_REUSED": "That payment key was already used with another amount, method, date or late fees.",
+   "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
+   "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only an approved, sent or overdue settlement can be closed without payment.",
+   "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment."
   },
   "segment": {
    "loading": "Loading…",
@@ -1959,7 +1965,9 @@
     "receipt": "receipt {number}",
     "howTo": "First void each payment from the payments list (\"Void payment\" button), then void the settlement.",
     "dismiss": "Got it"
-   }
+   },
+   "closeWithoutPayment": "Close without payment",
+   "confirmCloseWithoutPayment": "The settlement has nothing to collect: it becomes paid with no payment and no receipt. Close it?"
   },
   "payments": {
    "title": "Payments",
@@ -2010,8 +2018,14 @@
     "reason": "Reason",
     "reasonRequired": "Write the reason for voiding it.",
     "confirm": "Void payment",
-    "error": "Could not void the payment."
-   }
+    "error": "Could not void the payment.",
+    "deliveredTitle": "The lessor's share of this payment was already delivered:",
+    "deliveredCustody": "{name}: {amount} delivered from custody (the agency covers it).",
+    "deliveredStatement": "{name}: {amount} included in a lessor statement that was already paid.",
+    "deliveredHint": "If you confirm, the lessor owes that amount and it goes into their next lessor statement.",
+    "confirmWithDebt": "Void and leave the lessor owing"
+   },
+   "voidNotLast": "To void this payment, first void the later payments: each payment is split based on the earlier ones."
   },
   "paymentMethods": {
    "Transferencia": "Bank transfer",
@@ -2159,7 +2173,8 @@
    "error": "The compensation could not be recorded",
    "listLabel": "Payment compensations",
    "item": "Compensation: {from} covers {to} for {amount}",
-   "otherLessor": "another lessor"
+   "otherLessor": "another lessor",
+   "voided": "voided"
   },
   "ledger": {
    "issued": "Issued",
@@ -8081,6 +8096,7 @@
   },
   "statuses": {
    "Pendiente": "Pending",
+   "EnCurso": "In progress",
    "Emitido": "Issued",
    "Fallido": "Failed",
    "Omitido": "Nothing to invoice"

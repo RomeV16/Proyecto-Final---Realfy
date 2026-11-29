@@ -32,7 +32,7 @@ export interface InvoiceJob {
   sourceType: 'Payment' | 'OwnerStatement';
   sourceId: string;
   kind: 'Factura' | 'NotaCredito';
-  status: 'Pendiente' | 'Emitido' | 'Fallido' | 'Omitido';
+  status: 'Pendiente' | 'EnCurso' | 'Emitido' | 'Fallido' | 'Omitido';
   attempts: number;
   lastError: string | null;
   lastAttemptAt: string | null;

@@ -37,11 +37,11 @@ interface MonthData {
 
 /** Trae los cobros de un mes, todas las páginas: el extracto filtra y pagina en el servidor. */
 async function loadMonth(month: string): Promise<MonthData> {
-  const first = await apiClient<PaymentsResponse>(`/payments?month=${month}&page=1&limit=${LIMIT}`);
+  const first = await apiClient<PaymentsResponse>(`/payments?month=${month}&includeVoided=true&page=1&limit=${LIMIT}`);
   const items = [...(first?.items ?? [])];
   const pages = Math.min(first?.totalPages ?? 1, MAX_PAGES);
   for (let page = 2; page <= pages; page++) {
-    const next = await apiClient<PaymentsResponse>(`/payments?month=${month}&page=${page}&limit=${LIMIT}`);
+    const next = await apiClient<PaymentsResponse>(`/payments?month=${month}&includeVoided=true&page=${page}&limit=${LIMIT}`);
     items.push(...(next?.items ?? []));
   }
   return { items, total: first?.total ?? items.length, totals: first?.totals ?? [], byMethod: first?.byMethod ?? [] };

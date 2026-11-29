@@ -27,7 +27,7 @@ import { ApiRequestError } from '@/lib/api-client';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { LiquidacionDetail } from './liquidacion-detail';
 
-const nb = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
+const nb = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
 const PAYMENT = {
   id: 'pay-1',
@@ -199,5 +199,72 @@ describe('LiquidacionDetail: cobros coherentes', () => {
         body: JSON.stringify({ type: 'Extra', description: 'Llave', amount: '1500.5' }),
       }),
     );
+  });
+
+  it('CP-1873 (DEF-273) — solo el último cobro vigente ofrece «Anular cobro»; los anteriores explican por qué', async () => {
+    const older = { ...PAYMENT, id: 'pay-0', amount: '50000', createdAt: '2026-11-04T12:00:00.000Z', receipt: null };
+    const newer = { ...PAYMENT, id: 'pay-1', createdAt: '2026-11-05T12:00:00.000Z' };
+    await mount(() => liquidacion({ payments: [older, newer], paidAmount: '150000.10', balance: '100000.20' }));
+    expect(screen.getAllByRole('button', { name: 'Anular cobro' })).toHaveLength(1);
+    expect(screen.getByText(/anulá primero los cobros posteriores/)).toBeInTheDocument();
+  });
+
+  it('CP-1874 (DEF-273) — si la parte del locador ya se entregó, muestra los importes y confirma con la deuda', async () => {
+    const bodies: unknown[] = [];
+    const user = await mount(
+      () => liquidacion(),
+      (_path, init) => {
+        const body = JSON.parse(init.body ?? '{}');
+        bodies.push(body);
+        if (!body.acknowledgeLessorDebt) {
+          return Promise.reject(
+            new ApiRequestError(409, 'LESSOR_SHARE_ALREADY_DELIVERED', 'ya entregada', {
+              error: 'LESSOR_SHARE_ALREADY_DELIVERED',
+              delivered: [{ personId: 'a', name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody' }],
+            }),
+          );
+        }
+        return Promise.resolve({});
+      },
+    );
+    await user.click(screen.getByRole('button', { name: 'Anular cobro' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Anular cobro' });
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'cheque rechazado');
+    await user.click(within(dialog).getByRole('button', { name: 'Anular cobro' }));
+    const warning = await within(dialog).findByText(/ya se le entregó/);
+    expect(nb((warning.closest('[role="alert"]') as HTMLElement).textContent)).toContain('Ana Locadora: $ 46.500,00');
+    await user.click(within(dialog).getByRole('button', { name: 'Anular y dejar al locador debiendo' }));
+    await waitFor(() => expect(bodies).toEqual([{ reason: 'cheque rechazado' }, { reason: 'cheque rechazado', acknowledgeLessorDebt: true }]));
+  });
+
+  it('CP-1875 (DEF-278) — una liquidación sin nada que cobrar se cierra sin cobro, tras confirmar', async () => {
+    const user = await mount(
+      () => liquidacion({ total: '0', lineItems: [], payments: [], paidAmount: '0.00', balance: '0.00' }),
+      () => Promise.resolve({}),
+    );
+    await user.click(screen.getByRole('button', { name: 'Cerrar sin cobro' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/close-without-payment', { method: 'POST' }),
+    );
+  });
+
+  it('CP-1876 (DEF-276) — las compensaciones de un cobro anulado se muestran anuladas', async () => {
+    await mount(() =>
+      liquidacion({
+        payments: [
+          {
+            ...PAYMENT,
+            receivedBy: 'Locador',
+            voidedAt: '2026-11-07T12:00:00.000Z',
+            voidReason: 'error',
+            compensations: [{ id: 'c1', fromLessorId: 'x', toLessorId: 'y', amount: '1000', voidedAt: '2026-11-07T12:00:00.000Z' }],
+          },
+        ],
+        paidAmount: '0.00',
+        balance: '250000.30',
+      }),
+    );
+    expect(screen.getByText(/· anulada/)).toBeInTheDocument();
   });
 });

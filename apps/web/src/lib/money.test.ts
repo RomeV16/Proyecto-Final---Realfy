@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPositiveAmount, newRequestId, subtractAmounts, sumAmounts } from './money';
+import { InvalidAmountError, isPositiveAmount, newRequestId, subtractAmounts, sumAmounts } from './money';
 import { today } from './today';
 
 describe('importes exactos en la pantalla (DEF-254, CP-1840)', () => {
@@ -9,10 +9,13 @@ describe('importes exactos en la pantalla (DEF-254, CP-1840)', () => {
     expect(subtractAmounts(250000.3, 100000.1)).toBe('150000.20');
   });
 
-  it('suma sin residuos y trata vacíos o textos inválidos como cero', () => {
+  it('suma sin residuos; un vacío es cero y un texto que no es número es un error visible (DEF-278)', () => {
     expect(sumAmounts(['0.1', '0.2'])).toBe('0.30');
-    expect(sumAmounts([null, undefined, '', 'x', '5'])).toBe('5.00');
+    expect(sumAmounts([null, undefined, '', '5'])).toBe('5.00');
     expect(sumAmounts([])).toBe('0.00');
+    expect(() => sumAmounts(['x', '5'])).toThrow(InvalidAmountError);
+    expect(() => subtractAmounts('1.234,56', 0)).toThrow('Importe inválido: 1.234,56');
+    expect(() => isPositiveAmount(Number.NaN)).toThrow(InvalidAmountError);
   });
 
   it('un saldo de un centésimo de centavo de residuo no es saldo: se compara exacto', () => {

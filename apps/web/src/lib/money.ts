@@ -6,12 +6,23 @@ import { Money, sumMoney } from '@realfy/shared';
  */
 type Amount = string | number | null | undefined;
 
+/** Un importe que no se lee como número: error visible, no un cero silencioso. */
+export class InvalidAmountError extends Error {
+  constructor(readonly value: unknown) {
+    super(`Importe inválido: ${String(value)}`);
+    this.name = 'InvalidAmountError';
+  }
+}
+
+/** Vacío es cero (un dato que falta); un texto que no es número lanza `InvalidAmountError`. */
 function toMoney(value: Amount) {
   if (value === null || value === undefined || value === '') return new Money(0);
   try {
-    return new Money(value);
+    const money = new Money(value);
+    if (!money.isFinite()) throw new InvalidAmountError(value);
+    return money;
   } catch {
-    return new Money(0);
+    throw new InvalidAmountError(value);
   }
 }
 

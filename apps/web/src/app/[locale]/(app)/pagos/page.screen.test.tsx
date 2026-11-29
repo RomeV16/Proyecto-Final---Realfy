@@ -27,7 +27,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 
 import PagosPage from './page';
 
-const norm = (s: string | null) => (s ?? '').replace(/[  ]/g, ' ');
+const norm = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
 interface Row {
   id: string;
@@ -140,7 +140,7 @@ describe('PagosPage', () => {
     mockApi();
     renderEs(<PagosPage />);
     expect(await screen.findByRole('heading', { name: 'Noviembre de 2026' })).toBeInTheDocument();
-    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&page=1&limit=200');
+    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&includeVoided=true&page=1&limit=200');
     const summary = within(screen.getByRole('region', { name: 'Resumen del mes' }));
     const collected = norm(summary.getByText('Cobrado en el mes').parentElement!.textContent);
     expect(collected).toContain('$ 125.000,50');
@@ -181,7 +181,7 @@ describe('PagosPage', () => {
     expect(screen.getByRole('button', { name: 'Mes siguiente' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Mes anterior' }));
     expect(await screen.findByRole('heading', { name: 'Octubre de 2026' })).toBeInTheDocument();
-    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-10&page=1&limit=200'));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-10&includeVoided=true&page=1&limit=200'));
     const text = norm(document.body.textContent);
     expect(text).toContain('Criptomoneda');
     expect(text).toContain('Además, US$ 1.000,00 en 1 pago');
@@ -195,7 +195,7 @@ describe('PagosPage', () => {
     mockApi(payments, 1);
     renderEs(<PagosPage />);
     await screen.findByText('Depto Sintético');
-    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&page=3&limit=200');
+    expect(apiClient).toHaveBeenCalledWith('/payments?month=2026-11&includeVoided=true&page=3&limit=200');
     expect(norm(document.body.textContent)).toContain('Total del mes · 2 pagos');
   });
 

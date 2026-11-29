@@ -58,7 +58,8 @@ interface Payment {
   account?: { id: string; name: string; kind: string; currency: string } | null;
   /** `label` es el número del recibo como se imprime (lo arma la API). */
   receipt?: { id: string; series: string; number: number; label: string } | null;
-  compensations?: { id: string; fromLessorId: string; toLessorId: string; amount: string | number }[];
+  compensations?: { id: string; fromLessorId: string; toLessorId: string; amount: string | number; voidedAt?: string | null }[];
+  createdAt?: string;
   /** Anulado: queda a la vista, tachado, y no cuenta para el saldo. */
   voidedAt?: string | null;
   voidReason?: string | null;
@@ -233,6 +234,10 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   // Computed: importes exactos (decimal), nunca en coma flotante. El saldo lo calcula la API.
   const totalAmount = data ? subtractAmounts(data.totalAmount || data.total || data.subtotal || 0, 0) : '0.00';
   const activePayments = (data?.payments ?? []).filter((p) => !p.voidedAt);
+  // Solo el último cobro vigente se anula: el reparto de cada cobro sale de los anteriores.
+  const lastActiveId = [...activePayments]
+    .sort((a, b) => (a.createdAt ?? a.paidAt).localeCompare(b.createdAt ?? b.paidAt))
+    .at(-1)?.id;
   const remainingBalance = data
     ? (data.balance ?? subtractAmounts(totalAmount, sumAmounts(activePayments.map((p) => p.amount))))
     : '0.00';
@@ -278,6 +283,21 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       } else {
         setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
       }
+    } finally {
+      setActionLoading('');
+    }
+  }
+
+  async function handleCloseWithoutPayment() {
+    if (!(await confirm({ body: tTransitions('confirmCloseWithoutPayment') }))) return;
+    setActionLoading('close');
+    setFeedback(null);
+    try {
+      await apiClient(`/liquidaciones/${liquidacionId}/close-without-payment`, { method: 'POST' });
+      setFeedback({ type: 'success', msg: tTransitions('success') });
+      void fetchData();
+    } catch (err) {
+      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
     } finally {
       setActionLoading('');
     }
@@ -402,6 +422,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
     !readOnly && canAct && [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
   const isVoided = data.status === LiquidacionStatus.Anulada;
   const isOverdue = data.status === LiquidacionStatus.Vencida;
+  // Una liquidación emitida sin nada que cobrar (total cero o negativo) se cierra a mano: no hay cobro que la salde.
+  const canCloseWithoutPayment =
+    canAct &&
+    !isPositiveAmount(totalAmount) &&
+    [LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
   const dueDay = toUtcDay(data.dueDate);
   const daysLate =
     isOverdue && dueDay !== null
@@ -528,8 +553,14 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
         </dl>
 
         {/* Lo que sigue: cambios de estado */}
-        {!readOnly && validTransitions.length > 0 && (
+        {!readOnly && (validTransitions.length > 0 || canCloseWithoutPayment) && (
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-sunken)] px-5 py-3 sm:px-8">
+            {canCloseWithoutPayment && (
+              <Button size="sm" onClick={() => void handleCloseWithoutPayment()} disabled={!!actionLoading}>
+                {actionLoading === 'close' && <Spinner className="w-4 h-4" />}
+                {tTransitions('closeWithoutPayment')}
+              </Button>
+            )}
             {validTransitions.map((target) => (
               <Button
                 key={target}
@@ -654,7 +685,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                       .join(' · ')
                   : null;
                 const voided = Boolean(p.voidedAt);
-                const canVoid = !voided && canAct && !readOnly && p.method !== 'AplicacionDeposito';
+                const voidable = !voided && canAct && !readOnly && p.method !== 'AplicacionDeposito';
+                const canVoid = voidable && p.id === lastActiveId;
                 const showActions = !voided && (p.receipt || (canCompensate && p.receivedBy === 'Locador') || canVoid);
                 return (
                   <li key={p.id} className={cn('py-2.5', voided && 'opacity-70')}>
@@ -687,6 +719,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                               to: lessorName(c.toLessorId),
                               amount: formatMoneyFixed(c.amount, data.currency),
                             })}
+                            {c.voidedAt && <> · {tComp('voided')}</>}
                           </li>
                         ))}
                       </ul>
@@ -705,6 +738,9 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                           </Button>
                         )}
                       </div>
+                    )}
+                    {voidable && !canVoid && (
+                      <p className="mt-1 text-xs text-[var(--color-muted)] sm:ml-[10.75rem]">{tPayments('voidNotLast')}</p>
                     )}
                   </li>
                 );

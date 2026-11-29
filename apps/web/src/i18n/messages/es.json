@@ -402,10 +402,16 @@
    "PAYMENT_VOIDED": "Ese cobro está anulado.",
    "PAYMENT_FROM_DEPOSIT": "La aplicación del depósito no se anula acá: se revierte desde la liquidación de egreso.",
    "PAYMENT_HAS_INVOICE": "El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.",
-   "PAYMENT_CUSTODY_DELIVERED": "La parte del locador de este cobro ya se entregó desde la custodia: registrá la devolución antes de anular el cobro.",
    "PAYMENT_REQUEST_REUSED": "Esa clave de cobro ya se usó en otra liquidación.",
    "BULK_INVALID_STATUS": "La liquidación no está en un estado que admita esta acción.",
-   "LESSOR_APPROVAL_REQUIRED": "Los descuentos del depósito necesitan la conformidad del locador."
+   "LESSOR_APPROVAL_REQUIRED": "Los descuentos del depósito necesitan la conformidad del locador.",
+   "PAYMENT_NOT_LAST": "Solo se anula el último cobro vigente: anulá primero los cobros posteriores.",
+   "PAYMENT_INVOICE_IN_PROGRESS": "Se está emitiendo un comprobante sobre este cobro: esperá a que termine y volvé a intentar.",
+   "LESSOR_SHARE_ALREADY_DELIVERED": "La parte de este cobro ya se le entregó al locador: confirmá para que quede debiéndola.",
+   "IDEMPOTENCY_KEY_REUSED": "Esa clave de cobro ya se usó con otro importe, medio, fecha o punitorios.",
+   "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
+   "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación aprobada, enviada o vencida.",
+   "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro."
   },
   "segment": {
    "loading": "Cargando…",
@@ -1959,7 +1965,9 @@
     "receipt": "recibo {number}",
     "howTo": "Anulá primero cada cobro desde la lista de pagos (botón «Anular cobro») y después anulá la liquidación.",
     "dismiss": "Entendido"
-   }
+   },
+   "closeWithoutPayment": "Cerrar sin cobro",
+   "confirmCloseWithoutPayment": "La liquidación no tiene nada que cobrar: pasa a pagada sin cobro y sin recibo. ¿Cerrarla?"
   },
   "payments": {
    "title": "Pagos",
@@ -2010,8 +2018,14 @@
     "reason": "Motivo",
     "reasonRequired": "Escribí el motivo de la anulación.",
     "confirm": "Anular cobro",
-    "error": "No se pudo anular el cobro."
-   }
+    "error": "No se pudo anular el cobro.",
+    "deliveredTitle": "La parte del locador de este cobro ya se le entregó:",
+    "deliveredCustody": "{name}: {amount} entregados desde la custodia (los cubre la inmobiliaria).",
+    "deliveredStatement": "{name}: {amount} incluidos en un estado de cuenta que ya se le pagó.",
+    "deliveredHint": "Si confirmás, el locador queda debiendo ese importe y entra en su próximo estado de cuenta.",
+    "confirmWithDebt": "Anular y dejar al locador debiendo"
+   },
+   "voidNotLast": "Para anular este cobro, anulá primero los cobros posteriores: el reparto de cada cobro depende de los anteriores."
   },
   "paymentMethods": {
    "Transferencia": "Transferencia bancaria",
@@ -2159,7 +2173,8 @@
    "error": "No se pudo registrar la compensación",
    "listLabel": "Compensaciones del pago",
    "item": "Compensación: {from} cubre a {to} por {amount}",
-   "otherLessor": "otro locador"
+   "otherLessor": "otro locador",
+   "voided": "anulada"
   },
   "ledger": {
    "issued": "Emitido",
@@ -8081,6 +8096,7 @@
   },
   "statuses": {
    "Pendiente": "Pendiente",
+   "EnCurso": "En curso",
    "Emitido": "Emitido",
    "Fallido": "Fallido",
    "Omitido": "Nada para facturar"

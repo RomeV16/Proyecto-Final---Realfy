@@ -1,3 +1,5 @@
+import { Money, todayIsoInAR } from '@realfy/shared';
+
 /** Un cobro como lo devuelve `GET /payments`. */
 export interface PaymentRow {
   id: string;
@@ -47,13 +49,19 @@ export interface StatementDay {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** Centavos de un importe de la API: las sumas se hacen en enteros. */
+/**
+ * Centavos de un importe de la API, con el decimal del paquete compartido: las sumas se hacen en
+ * enteros exactos. Un importe que no se lee cuenta como cero (la fila igual se muestra).
+ */
 export function toCents(amount: string | number | null | undefined): number {
-  const value = Number(amount ?? 0);
-  return Number.isFinite(value) ? Math.round(value * 100) : 0;
+  try {
+    return new Money(amount ?? 0).times(100).toDecimalPlaces(0, Money.ROUND_HALF_UP).toNumber();
+  } catch {
+    return 0;
+  }
 }
 
-export const fromCents = (cents: number): string => (cents / 100).toFixed(2);
+export const fromCents = (cents: number): string => new Money(cents).div(100).toFixed(2);
 
 /**
  * Día calendario de un cobro (`YYYY-MM-DD`), o null si la fecha no se lee. La fecha de cobro se carga como un día
@@ -71,8 +79,9 @@ export function monthKey(paidAt: string): string | null {
   return dayKey(paidAt)?.slice(0, 7) ?? null;
 }
 
+/** Mes en curso (`YYYY-MM`) en la hora de Buenos Aires, no la del navegador. */
 export function currentMonthKey(now = new Date()): string {
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  return todayIsoInAR(now).slice(0, 7);
 }
 
 /** Meses con cobros, del más reciente al más viejo. */
