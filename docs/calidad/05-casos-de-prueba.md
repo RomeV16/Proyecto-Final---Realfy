@@ -1649,7 +1649,7 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 
 ## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
 
-Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1854). Origen: el revisión funcional del circuito de dinero; DEF-250 a DEF-272. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1877). Origen: la revisión funcional del circuito de dinero y la revisión del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1696,3 +1696,26 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 | CP-1852 | Conformidad del locador en el egreso | ante `LESSOR_APPROVAL_REQUIRED` pregunta y confirma con `lessorApproved` | `components/deposits/move-out-wizard.test.tsx::CP-1852` | verde (29 nov) |
 | CP-1853 | Avisos de lectura de una boleta | los códigos se muestran en palabras | `components/bill-documents/bill-documents.screen.test.tsx::CP-1853` | verde (29 nov) |
 | CP-1854 | Entrada «Cobros» del menú | Ventas no la ve; Liquidaciones y Lectura sí | `components/layout/sidebar.screen.test.tsx::CP-1854` | verde (29 nov) |
+| CP-1855 | Solo el último cobro | anular uno anterior da 409 `PAYMENT_NOT_LAST`; anulados los dos, caja, cuentas y saldo vuelven; volver a cobrar con «primero la inmobiliaria» le da la comisión a la inmobiliaria | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1855` | verde (29 nov) |
+| CP-1856 | Cobro en custodia | se anula y todo vuelve; con la custodia entregada pide confirmar con los importes y la caja cubre lo entregado; la auditoría guarda los ids y la deuda | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1856` | verde (29 nov) |
+| CP-1857 | Cobro directo del locador | sin caja; la cuenta del locador vuelve | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1857` | verde (29 nov) |
+| CP-1858 | Cobro con compensación | se revierte, la compensación queda anulada y no se compensa un cobro anulado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1858` | verde (29 nov) |
+| CP-1859 | Cobro con punitorios | sale el renglón, los punitorios vuelven a pendientes, el total vuelve y el punitorio sigue corriendo | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1859` | verde (29 nov) |
+| CP-1860 | Cobro en dólares | caja y cuenta en USD vuelven | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1860` | verde (29 nov) |
+| CP-1861 | Estado de cuenta emitido y pagado | pide confirmar; el contraasiento entra en un período posterior, sin estado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1861` | verde (29 nov) |
+| CP-1862 | Factura vigente | 409 `PAYMENT_HAS_INVOICE`; con la nota de crédito, se anula | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1862` | verde (29 nov) |
+| CP-1863 | Trabajos de facturación | uno en curso da 409; uno pendiente queda omitido; el cobro anulado no se factura a mano | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1863` | verde (29 nov) |
+| CP-1864 | Anulaciones simultáneas | una entra y otra da 409; un solo contramovimiento | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1864` | verde (29 nov) |
+| CP-1865 | Aplicación del depósito | 409 `PAYMENT_FROM_DEPOSIT` | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1865` | verde (29 nov) |
+| CP-1866 | Liquidación ya anulada | el cobro se anula, todo vuelve y la liquidación sigue anulada | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1866` | verde (29 nov) |
+| CP-1867 | Bordes del cobro | misma clave con otro contenido 409; $0 y más de 13 enteros 400; la fecha con hora es el día de Argentina | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1867` | verde (29 nov) |
+| CP-1868 | Cerrar sin cobro | con total cero queda Pagada sin recibo y con auditoría; Lectura 403; con total a cobrar 409 | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1868` | verde (29 nov) |
+| CP-1869 | Documentos y extracto | el recibo anulado no se envía; el extracto lista los anulados solo con `includeVoided`; el PDF sale | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1869` | verde (29 nov) |
+| CP-1870 | Cola de facturación | un cobro anulado no entra en la cola | `invoices/lessor-invoicing.service.spec.ts::CP-1870` | verde (29 nov) |
+| CP-1871 | Reclamo del trabajo | queda en curso; con el cobro anulado, omitido sin emitir | `invoices/lessor-invoicing.service.spec.ts::CP-1871` | verde (29 nov) |
+| CP-1872 | Comprobante sobre un cobro | bloquea y marca en curso; anulado 409; inexistente 404 | `invoices/payment-invoice-guard.spec.ts` | verde (29 nov) |
+| CP-1873 | Anular desde la pantalla | solo el último cobro ofrece anular; los demás explican por qué | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1873` | verde (29 nov) |
+| CP-1874 | Parte entregada | el diálogo muestra los importes y confirma con la deuda | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1874` | verde (29 nov) |
+| CP-1875 | Cerrar sin cobro en la pantalla | el botón aparece con total cero y confirma | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1875` | verde (29 nov) |
+| CP-1876 | Compensación anulada | se muestra anulada | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1876` | verde (29 nov) |
+| CP-1877 | Comprobante con un cobro anulado | el PDF de la liquidación (y del portal) lista solo los cobros vigentes | `liquidaciones/liquidaciones-recibo.spec.ts::CP-1877` | verde (29 nov) |

@@ -1089,10 +1089,28 @@ recibe el contramovimiento (con la fecha de hoy, en la misma cuenta), la cuenta
 corriente de cada locador se revierte (si su estado de cuenta ya se emitió, la
 reversión entra en el próximo) y el recibo queda anulado; si la liquidación estaba
 pagada, vuelve a Enviada o a Vencida según su vencimiento. Lo hacen los mismos roles
-que registran cobros (Admin, Gerente y Liquidaciones). No se anula desde acá: la
-aplicación del depósito (se revierte desde la liquidación de egreso), un cobro con
-una factura vigente (primero se emite la nota de crédito) ni uno cuya parte en
-custodia ya se le entregó al locador.
+que registran cobros (Admin, Gerente y Liquidaciones). Solo se anula el último cobro
+vigente de la liquidación: el reparto de cada cobro depende de los anteriores, así que para
+anular uno anterior se anulan primero los posteriores (en los demás cobros, la pantalla lo
+explica). Un cobro con punitorios saca además el renglón de punitorios que agregó, y esos
+punitorios vuelven a quedar pendientes; las compensaciones del cobro quedan anuladas.
+
+Si la parte del locador ya se le entregó (salió de su custodia o entró en un estado de cuenta
+que ya se le pagó), la pantalla muestra cuánto y a quién antes de confirmar: con *Anular y dejar
+al locador debiendo*, el locador queda debiendo ese importe en su próximo estado de cuenta y, si
+era efectivo en custodia, la parte entregada la pone la caja de la inmobiliaria. No se anula
+desde acá la aplicación del depósito (se revierte desde la liquidación de egreso), un cobro con
+una factura vigente (primero se emite la nota de crédito) ni un cobro mientras se está emitiendo
+un comprobante sobre él (se vuelve a intentar al terminar). El recibo de un cobro anulado se
+imprime como anulado y no se puede enviar.
+
+**Cerrar sin cobro.** Una liquidación sin nada que cobrar (total cero o negativo, por ejemplo,
+con una bonificación del mes completo) no se salda con un cobro: *Cerrar sin cobro* la deja
+pagada, sin recibo, y queda registrado quién lo hizo. Un cobro de $ 0 no existe.
+
+**Reportes y caja.** Un cobro anulado deja de contar en los reportes y en el panel, también en
+su mes aunque ya haya cerrado; la caja y la cuenta corriente del locador muestran la reversión
+en la fecha de la anulación.
 
 **Quién recibió el cobro.** El mismo formulario pregunta quién recibió el dinero. Sin
 elegir, rige el flujo de pago del contrato (*Reglas vigentes*): *Todo al locador* lo
