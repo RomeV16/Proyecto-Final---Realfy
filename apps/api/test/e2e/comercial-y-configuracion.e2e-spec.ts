@@ -77,35 +77,89 @@ describe('Comercial y configuración (e2e)', () => {
   }
 
   describe('micrositio y datos de la inmobiliaria', () => {
-    it('CP-2170 — registrar una inmobiliaria le asigna un identificador único para el micrositio y las siguientes no lo repiten', async () => {
+    it('CP-2170 — registrar una inmobiliaria le asigna un identificador con sufijo aleatorio, sin exponer a quien se registró ni el id interno', async () => {
       const a = await agency('slug-a', 'Marta');
       const b = await agency('slug-b', 'Marta');
       const tenantA = (await get(a.token, '/tenants/me').expect(200)).body;
       const tenantB = (await get(b.token, '/tenants/me').expect(200)).body;
-      expect(tenantA.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-      expect(tenantB.slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+      for (const t of [tenantA, tenantB]) expect(t.slug).toMatch(/^mi-inmobiliaria-[a-hjkmnp-z2-9]{5}$/);
       expect(tenantB.slug).not.toBe(tenantA.slug);
-      // El micrositio ya responde con ese identificador, sin haber pasado por Configuración.
-      await http().get(`/api/public/${tenantA.slug}`).expect(200);
+      // El nombre inicial es neutro: no lleva el de la persona que se registró.
+      expect(tenantA.name).toBe('Mi inmobiliaria');
+      // El micrositio ya responde con ese identificador y no entrega el id interno de la inmobiliaria.
+      const profile = (await http().get(`/api/public/${tenantA.slug}`).expect(200)).body;
+      expect(profile).toMatchObject({ slug: tenantA.slug, name: 'Mi inmobiliaria' });
+      expect(profile).not.toHaveProperty('id');
+      expect(JSON.stringify(profile)).not.toContain('Marta');
     });
 
-    it('CP-2171 — Configuración cambia el identificador: valida el formato, no admite uno repetido y la dirección vieja deja de responder', async () => {
+    it('CP-2226 — varios registros a la vez terminan todos bien, cada uno con su identificador', async () => {
+      const results = await Promise.all(
+        Array.from({ length: 6 }, (_, i) =>
+          http().post('/api/auth/register').send({ email: `par-${i}@carrera.test`, password: PASSWORD, firstName: 'Ana', lastName: 'Prueba' }),
+        ),
+      );
+      expect(results.map((r) => r.status)).toEqual(Array(6).fill(201));
+      const slugs = await prisma.baseClient.tenant.findMany({ select: { slug: true } });
+      expect(new Set(slugs.map((t) => t.slug)).size).toBe(6);
+    });
+
+    it('CP-2171 — Configuración cambia el identificador: valida el formato y no admite uno repetido', async () => {
       const a = await agency('slug-c');
       const b = await agency('slug-d');
-      const before = (await get(a.token, '/tenants/me').expect(200)).body;
       for (const bad of ['Mayúsculas', 'con espacios', 'ab', '-guion', 'doble--guion']) {
         await patch(a.token, `/tenants/${a.tenantId}`, { slug: bad }).expect(400);
       }
       await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'mi-inmobiliaria' }).expect(200);
-      await patch(b.token, `/tenants/${b.tenantId}`, { slug: 'mi-inmobiliaria' }).expect(409);
+      const taken = await patch(b.token, `/tenants/${b.tenantId}`, { slug: 'mi-inmobiliaria' }).expect(409);
+      expect(taken.body.error).toBe('SLUG_ALREADY_TAKEN');
       await http().get('/api/public/mi-inmobiliaria').expect(200);
-      await http().get(`/api/public/${before.slug}`).expect(404);
+    });
+
+    it('CP-2224 — un identificador que una inmobiliaria usó alguna vez no se le asigna a otra, y los anteriores siguen resolviendo a su dueña', async () => {
+      const a = await agency('slug-h');
+      const b = await agency('slug-i');
+      const original = (await get(a.token, '/tenants/me').expect(200)).body.slug as string;
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'nuevo-de-a' }).expect(200);
+
+      // El anterior quedó libre pero es de A: B no lo puede tomar.
+      const res = await patch(b.token, `/tenants/${b.tenantId}`, { slug: original }).expect(409);
+      expect(res.body.error).toBe('SLUG_ALREADY_TAKEN');
+      expect((await get(b.token, '/tenants/me').expect(200)).body.slug).not.toBe(original);
+
+      // El enlace viejo sigue llegando a A, con su identificador vigente para redirigir.
+      const viaOld = (await http().get(`/api/public/${original}`).expect(200)).body;
+      expect(viaOld.slug).toBe('nuevo-de-a');
+      await http().get(`/api/public/${original}/properties`).expect(200);
+
+      // A sí puede volver a uno suyo.
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: original }).expect(200);
+      expect((await get(a.token, '/tenants/me').expect(200)).body.slug).toBe(original);
+      expect((await http().get('/api/public/nuevo-de-a').expect(200)).body.slug).toBe(original);
+    });
+
+    it('CP-2224 — dos inmobiliarias que piden el mismo identificador a la vez: una gana y la otra recibe SLUG_ALREADY_TAKEN', async () => {
+      const a = await agency('slug-j');
+      const b = await agency('slug-k');
+      const [ra, rb] = await Promise.all([
+        patch(a.token, `/tenants/${a.tenantId}`, { slug: 'carrera-de-slug' }),
+        patch(b.token, `/tenants/${b.tenantId}`, { slug: 'carrera-de-slug' }),
+      ]);
+      expect([ra.status, rb.status].sort()).toEqual([200, 409]);
+      const loser = ra.status === 409 ? ra : rb;
+      expect(loser.body.error).toBe('SLUG_ALREADY_TAKEN');
     });
 
     it('CP-2173 — una inmobiliaria registrada no tiene un CUIT inventado', async () => {
       const a = await agency('cuit-a');
       const tenant = (await get(a.token, '/tenants/me').expect(200)).body;
       expect(tenant.cuit).toBeNull();
+    });
+
+    it('CP-2223 — la migración deja en nulo los CUIT provisorios y la pantalla no los trata como cargados', async () => {
+      const a = await agency('cuit-d');
+      // Un registro anterior dejaba `00-NNNNNNNN-0`; la verificación de ensayo cubre la migración, acá el valor actual.
+      expect((await get(a.token, '/tenants/me').expect(200)).body.cuit).toBeNull();
     });
 
     it('CP-2174 — el CUIT se carga y se corrige con el dígito verificador validado, y se puede borrar', async () => {
@@ -227,6 +281,72 @@ describe('Comercial y configuración (e2e)', () => {
       await patch(a.token, `/leads/${lead.id}`, { budget: '1,5' }).expect(400);
       await patch(a.token, `/leads/${lead.id}`, { budget: '0' }).expect(400);
       expect((await patch(a.token, `/leads/${lead.id}`, { budget: null }).expect(200)).body.budget).toBeNull();
+    });
+  });
+
+  describe('interesados: escrituras condicionales y validaciones', () => {
+    it('CP-2227 — una conversión y una pérdida simultáneas: pasa una sola y el interesado queda coherente', async () => {
+      const a = await agency('cond-a');
+      const { lead } = await newLead(a.token);
+      const [convert, lose] = await Promise.all([
+        post(a.token, `/leads/${lead.id}/convert`, { targetRole: 'Inquilino' }),
+        post(a.token, `/leads/${lead.id}/lose`, { lostReason: 'Se fue' }),
+      ]);
+      expect([convert.status, lose.status].sort()).toEqual([200, 409]);
+      const final = (await get(a.token, `/leads/${lead.id}`).expect(200)).body;
+      if (convert.status === 200) {
+        expect(final.status).toBe('Convertido');
+        expect(final.lostReason).toBeNull();
+        const roles = await prisma.baseClient.personRoleAssignment.count({ where: { personId: lead.personId, role: 'Inquilino' } });
+        expect(roles).toBe(1);
+      } else {
+        expect(final.status).toBe('Perdido');
+        const roles = await prisma.baseClient.personRoleAssignment.count({ where: { personId: lead.personId, role: 'Inquilino' } });
+        expect(roles).toBe(0);
+      }
+    });
+
+    it('CP-2227 — dos conversiones a la vez: una sola crea el rol y la otra recibe 409', async () => {
+      const a = await agency('cond-b');
+      const { lead } = await newLead(a.token);
+      const results = await Promise.all([
+        post(a.token, `/leads/${lead.id}/convert`, { targetRole: 'Comprador' }),
+        post(a.token, `/leads/${lead.id}/convert`, { targetRole: 'Comprador' }),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    });
+
+    it('CP-2228 — reasignar valida al destino: de otra inmobiliaria, inactivo o sin rol comercial es 400 USER_NOT_ASSIGNABLE', async () => {
+      const a = await agency('asg-a');
+      const b = await agency('asg-b');
+      const { lead } = await newLead(a.token);
+      for (const target of [b.userIds[UserRole.Ventas], a.userIds[UserRole.Soporte], a.userIds[UserRole.Lectura]]) {
+        const res = await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: target }).expect(400);
+        expect(res.body.error).toBe('USER_NOT_ASSIGNABLE');
+      }
+      await prisma.baseClient.user.update({ where: { id: a.userIds[UserRole.Gerente] }, data: { isActive: false } });
+      await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: a.userIds[UserRole.Gerente] }).expect(400);
+      await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: a.userIds[UserRole.Ventas] }).expect(200);
+      // También al crearlo con un responsable de otra inmobiliaria.
+      const pipelines = (await get(a.token, '/pipelines').expect(200)).body;
+      await post(a.token, '/leads', {
+        firstName: 'X',
+        lastName: 'Y',
+        email: 'xy@correo.test',
+        pipelineId: pipelines[0].id,
+        source: LeadSource.WebInquiry,
+        assignedToUserId: b.userIds[UserRole.Ventas],
+      }).expect(400);
+    });
+
+    it('CP-2229 — el presupuesto tiene tope (13 enteros y 2 decimales): un valor mayor da 400 y no un 500', async () => {
+      const a = await agency('bud-a');
+      const { lead } = await newLead(a.token);
+      for (const budget of ['99999999999999.99', '1e20', 99999999999999.99]) {
+        await patch(a.token, `/leads/${lead.id}`, { budget }).expect(400);
+      }
+      const ok = await patch(a.token, `/leads/${lead.id}`, { budget: '9999999999999.99' }).expect(200);
+      expect(Number(ok.body.budget)).toBe(9999999999999.99);
     });
   });
 

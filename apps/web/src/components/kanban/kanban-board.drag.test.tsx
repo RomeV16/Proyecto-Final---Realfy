@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import { renderEsWithQuery } from '@/components/index-data/test-utils';
 
@@ -97,12 +97,20 @@ describe('KanbanBoard: arrastre', () => {
     moveMock.mockReset();
   });
 
+  // Sin el proveedor real, dnd-kit deja su región de anuncios en el documento: se quita para no contaminar a las
+  // pantallas de otros archivos que buscan un `role="status"`.
+  afterEach(() => {
+    document.querySelectorAll('[id^="dnd-kit-"]').forEach((el) => el.remove());
+  });
+
   it('CP-2188 — el tablero pide solo los interesados en curso', async () => {
     mockApi(() => ({}));
     renderEsWithQuery(<KanbanBoard />);
     await screen.findByRole('heading', { name: 'Consulta nueva' });
     const url = apiClient.mock.calls.map(([path]) => String(path)).find((path) => path.startsWith('/leads'))!;
     expect(decodeURIComponent(url)).toContain('status=Nuevo,Contactado,Calificado');
+    // No manda `isActive`: lo que ya no está activo lo decide la API (eliminación lógica).
+    expect(url).not.toContain('isActive');
   });
 
   it('CP-2189 — soltar la tarjeta en otra etapa lo guarda con la etapa que quedó tras el arrastre', async () => {

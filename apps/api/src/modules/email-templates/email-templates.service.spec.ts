@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { EmailTemplatesService } from './email-templates.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -226,6 +226,7 @@ describe('EmailTemplatesService', () => {
         name: 'Seguimiento',
         subject: 'Hola {{nombre}}',
         body: '<p>Hola</p>',
+        isActive: true,
       });
       (prisma.client.lead.findFirst as jest.Mock).mockResolvedValue({
         id: LEAD_ID,
@@ -262,6 +263,44 @@ describe('EmailTemplatesService', () => {
 
       expect(err).toBeInstanceOf(BadRequestException);
       expect(err.getResponse()).toMatchObject({ error: 'EMAIL_SEND_FAILED' });
+    });
+
+    it('CP-2222 — una plantilla inactiva no se usa para enviar aunque se la nombre por id', async () => {
+      (prisma.client.emailTemplate.findFirst as jest.Mock).mockResolvedValue({
+        id: TEMPLATE_ID,
+        name: 'Vieja',
+        subject: 'Hola',
+        body: '<p>Hola</p>',
+        isActive: false,
+      });
+
+      const err = await service.sendEmail(LEAD_ID, body()).catch((e) => e);
+
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({ error: 'TEMPLATE_INACTIVE' });
+      expect(emailService.send).not.toHaveBeenCalled();
+    });
+
+    it('CP-2222 — Ventas elige la plantilla y completa variables pero no reemplaza el asunto ni el cuerpo', async () => {
+      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+
+      for (const override of [{ body: '<script>alert(1)</script>' }, { subject: 'Otro asunto' }]) {
+        const err = await service.sendEmail(LEAD_ID, { ...body(), ...override }).catch((e) => e);
+        expect(err).toBeInstanceOf(ForbiddenException);
+        expect(err.getResponse()).toMatchObject({ error: 'TEMPLATE_OVERRIDE_FORBIDDEN' });
+      }
+      expect(emailService.send).not.toHaveBeenCalled();
+    });
+
+    it('Marketing sí puede reemplazar el cuerpo, y Ventas completar variables', async () => {
+      (emailService.send as jest.Mock).mockResolvedValue({ status: 'sent', id: 'r-2' });
+      (prisma.client.$transaction as jest.Mock).mockImplementation(async (fn: any) =>
+        fn({ leadInteraction: { create: jest.fn().mockResolvedValue({ id: 'i-2' }) }, lead: { update: jest.fn() } }),
+      );
+      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Marketing');
+      await expect(service.sendEmail(LEAD_ID, { ...body(), body: '<p>Propio</p>' })).resolves.toBeDefined();
+      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+      await expect(service.sendEmail(LEAD_ID, { ...body(), variables: { precio: '100' } })).resolves.toBeDefined();
     });
 
     it('CP-2214 — el destinatario tiene que ser el correo del interesado', async () => {

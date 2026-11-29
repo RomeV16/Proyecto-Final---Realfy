@@ -41,6 +41,26 @@ const LEAD_INCLUDES = {
   },
 } as const;
 
+/** Estados en los que un interesado sigue en curso: los únicos desde los que se mueve, se convierte o se pierde. */
+const OPEN_STATUSES = [LeadStatus.Nuevo, LeadStatus.Contactado, LeadStatus.Calificado];
+
+/** El 409 que corresponde a un interesado que ya no está en curso. */
+function closedLeadError(status: string | undefined, attempted: 'convert' | 'lose' | 'move'): ConflictException {
+  if (status === LeadStatus.Convertido) {
+    return new ConflictException({
+      error: attempted === 'move' ? 'LEAD_NOT_OPEN' : 'LEAD_ALREADY_CONVERTED',
+      message: attempted === 'lose' ? 'Cannot mark a converted lead as lost' : 'Lead has already been converted',
+    });
+  }
+  if (status === LeadStatus.Perdido) {
+    return new ConflictException({
+      error: attempted === 'move' ? 'LEAD_NOT_OPEN' : 'LEAD_ALREADY_LOST',
+      message: attempted === 'convert' ? 'Cannot convert a lost lead' : 'Lead has already been marked as lost',
+    });
+  }
+  return new ConflictException({ error: 'LEAD_NOT_OPEN', message: 'The lead is no longer open' });
+}
+
 @Injectable()
 export class LeadsService {
   private readonly logger = new Logger(LeadsService.name);
@@ -302,11 +322,16 @@ export class LeadsService {
       });
     }
 
-    const updated = await this.prisma.client.lead.update({
-      where: { id },
+    // Escritura condicional: si otro pedido cerró el interesado entre la lectura y ésta, no se mueve.
+    const moved = await this.prisma.client.lead.updateMany({
+      where: { id, status: { in: OPEN_STATUSES } },
       data: { currentStageId: validated.newStageId },
-      include: LEAD_INCLUDES,
     });
+    if (moved.count === 0) {
+      const current = await this.prisma.client.lead.findFirst({ where: { id }, select: { status: true } });
+      throw closedLeadError(current?.status, 'move');
+    }
+    const updated = await this.prisma.client.lead.findFirst({ where: { id }, include: LEAD_INCLUDES });
 
     this.logger.log(`Moved lead stage`, {
       leadId: id,
@@ -387,19 +412,21 @@ export class LeadsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Set status to Convertido and create the target role on the person
-    const updated = await this.prisma.client.lead.update({
-      where: { id },
-      data: {
-        status: LeadStatus.Convertido,
-        convertedAt: new Date(),
-      },
-      include: LEAD_INCLUDES,
+    // Cierra el interesado con una escritura condicional y crea el rol en la misma transacción: una conversión y una
+    // pérdida simultáneas no pasan las dos, y el rol no queda a medias si algo falla.
+    const updated = await this.prisma.client.$transaction(async (tx: any) => {
+      const claimed = await tx.lead.updateMany({
+        where: { id, status: { in: OPEN_STATUSES } },
+        data: { status: LeadStatus.Convertido, convertedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        const current = await tx.lead.findFirst({ where: { id }, select: { status: true } });
+        throw closedLeadError(current?.status, 'convert');
+      }
+      // Rol de destino (Inquilino o Comprador) en la persona; idempotente si ya lo tiene.
+      await ensureRole(tx, lead.personId, validated.targetRole);
+      return tx.lead.findFirst({ where: { id }, include: LEAD_INCLUDES });
     });
-
-    // Create PersonRoleAssignment for the target role (Inquilino or Comprador)
-    // Ignore if role already exists (idempotent)
-    await ensureRole(this.prisma.client, lead.personId, validated.targetRole);
 
     this.logger.log(`Converted lead`, {
       leadId: id,
@@ -442,15 +469,19 @@ export class LeadsService {
       });
     }
 
-    const updated = await this.prisma.client.lead.update({
-      where: { id },
+    const lost = await this.prisma.client.lead.updateMany({
+      where: { id, status: { in: OPEN_STATUSES } },
       data: {
         status: LeadStatus.Perdido,
         lostReason: validated.lostReason,
         lostAt: new Date(),
       },
-      include: LEAD_INCLUDES,
     });
+    if (lost.count === 0) {
+      const current = await this.prisma.client.lead.findFirst({ where: { id }, select: { status: true } });
+      throw closedLeadError(current?.status, 'lose');
+    }
+    const updated = await this.prisma.client.lead.findFirst({ where: { id }, include: LEAD_INCLUDES });
 
     this.logger.log(`Lead marked as lost`, {
       leadId: id,

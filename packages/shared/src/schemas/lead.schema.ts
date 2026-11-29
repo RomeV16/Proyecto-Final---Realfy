@@ -3,10 +3,14 @@ import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.sche
 import { LeadSource, LeadStatus, Currency, PersonRole } from '../enums';
 import { multiEnum } from './multi-value';
 
-/** Presupuesto: número o texto decimal con hasta dos decimales, mayor que cero. */
+/** Presupuesto: número o texto decimal con hasta 13 enteros y dos decimales (cabe en `Decimal(15,2)`), mayor que cero. */
+const MAX_BUDGET = 9_999_999_999_999.99;
 const budgetInput = z.union([
-  z.number().positive(),
-  z.string().regex(/^\d+(\.\d{1,2})?$/, 'Budget must be a decimal with up to 2 places').refine((v) => Number(v) > 0, 'Budget must be positive'),
+  z.number().positive().max(MAX_BUDGET),
+  z
+    .string()
+    .regex(/^\d{1,13}(\.\d{1,2})?$/, 'Budget must be a decimal with up to 13 integer digits and 2 decimals')
+    .refine((v) => Number(v) > 0, 'Budget must be positive'),
 ]);
 
 // ─── Lead CRUD ──────────────────────────────────────────

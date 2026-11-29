@@ -4,6 +4,7 @@ import {
   BadRequestException,
   NotFoundException,
   ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
@@ -269,6 +270,25 @@ export class EmailTemplatesService {
       throw new NotFoundException({
         error: 'TEMPLATE_NOT_FOUND',
         message: 'Email template not found',
+      });
+    }
+
+    // Una plantilla inactiva no se usa para enviar, aunque se la nombre por id.
+    if (!template.isActive) {
+      throw new BadRequestException({
+        error: 'TEMPLATE_INACTIVE',
+        message: 'The email template is inactive',
+      });
+    }
+
+    // Reemplazar el asunto o el cuerpo es de quien administra las plantillas; Ventas elige la plantilla y completa
+    // las variables.
+    const role = this.tenantContext.getUserRole();
+    const canOverride = !!role && (MARKETING_ROLES as readonly string[]).includes(role);
+    if (!canOverride && (validated.subject !== undefined || validated.body !== undefined)) {
+      throw new ForbiddenException({
+        error: 'TEMPLATE_OVERRIDE_FORBIDDEN',
+        message: 'Only Admin, Gerente and Marketing can replace the subject or the body of a template',
       });
     }
 

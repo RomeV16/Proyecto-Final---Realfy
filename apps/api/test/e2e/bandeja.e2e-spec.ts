@@ -4,6 +4,7 @@ import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole } from '@realfy/shared';
+import { InboxSlaScheduler } from '../../src/modules/inbox/inbox-sla.scheduler';
 
 const PASSWORD = 'Password123!';
 const WA_SECRET = 'secreto-app-bandeja';
@@ -396,5 +397,53 @@ describe('Bandeja de consultas (e2e)', () => {
     process.env.MESSAGING_MODE = 'live';
     await runDispatch(token);
     expect((await detail(token, id)).messages.filter((m: any) => m.direction === 'Out').every((m: any) => m.delivery.status === 'Sent')).toBe(true);
+  });
+
+  it('CP-2220 — con el envío apagado la respuesta queda retenida: la consulta no vence ni avisa, y al salir el mensaje cuenta como respondida', async () => {
+    const { token, tenantId } = await agency('inb-15');
+    await quietHoursOff(tenantId);
+    await waSend(waText('wamid.inb.15', '5493515550123', 'Hola')).expect(200);
+    const id = (await list(token)).items[0].id;
+    const reply = await post(token, `/conversations/${id}/reply`, { body: 'Hola Iris' }).expect(200);
+    expect(reply.body.statusReason).toBe('MESSAGING_OFF');
+
+    // El plazo ya pasó: sin la retención esta consulta figuraría vencida y el vigilante avisaría.
+    await prisma.baseClient.conversation.update({ where: { id }, data: { slaDueAt: new Date(Date.now() - 3_600_000) } });
+    const held = await prisma.baseClient.conversation.findUnique({ where: { id } });
+    expect(held?.firstResponseAt).toBeNull();
+    expect(held?.replyHeldAt).not.toBeNull();
+
+    const scheduler = app.get(InboxSlaScheduler);
+    await scheduler.flagAllTenants();
+    expect((await prisma.baseClient.conversation.findUnique({ where: { id } }))?.slaBreachedAt).toBeNull();
+    expect(await prisma.baseClient.notification.count({ where: { tenantId, type: 'InboxSlaBreached' } })).toBe(0);
+    expect((await get(token, '/conversations/summary').expect(200)).body.breached).toBe(0);
+    expect((await list(token, '?slaBreached=true')).total).toBe(0);
+    const row = (await list(token)).items.find((i: any) => i.id === id);
+    expect(row.slaState).toBe('held');
+    expect((await detail(token, id)).slaState).toBe('held');
+
+    process.env.MESSAGING_MODE = 'live';
+    await runDispatch(token);
+    const sent = await prisma.baseClient.conversation.findUnique({ where: { id } });
+    expect(sent?.firstResponseAt).not.toBeNull();
+    expect(sent?.replyHeldAt).toBeNull();
+    expect((await detail(token, id)).slaState).toBe('met');
+  });
+
+  it('CP-2225 — el correo entrante a un identificador anterior de la inmobiliaria sigue llegando a su dueña', async () => {
+    const { token, tenantId, slug } = await agency('inb-16');
+    await http().patch(`/api/tenants/${tenantId}`).set(auth(token)).send({ slug: 'inmo-inb-16-nuevo' }).expect(200);
+    const body = {
+      tenantSlug: slug,
+      messageId: '<viejo@mail.demo>',
+      from: 'Iris.Demo@Correo.test',
+      fromName: 'Iris Demo',
+      subject: 'Consulta',
+      text: 'Hola',
+      receivedAt: new Date().toISOString(),
+    };
+    await emailIngest(body).expect(200);
+    expect((await list(token, '?channel=Email')).total).toBe(1);
   });
 });

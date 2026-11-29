@@ -42,6 +42,11 @@ describe('Contract Templates (e2e)', () => {
 
   // ─── Helpers ──────────────────────────────────────────
 
+  /** El registro ya crea las plantillas predeterminadas: estas pruebas parten de una inmobiliaria sin plantillas. */
+  async function withoutTemplates(tenantId: string) {
+    await prisma.baseClient.contractTemplate.deleteMany({ where: { tenantId } });
+  }
+
   async function setupContext(emailPrefix = 'ct-test') {
     const admin = await registerUser(app, {
       email: `${emailPrefix}-${Date.now()}@test.com`,
@@ -49,6 +54,7 @@ describe('Contract Templates (e2e)', () => {
       firstName: 'Admin',
       lastName: 'User',
     });
+    await withoutTemplates(admin.user.tenantId);
 
     return { admin };
   }
@@ -94,6 +100,7 @@ describe('Contract Templates (e2e)', () => {
       firstName: 'Admin',
       lastName: 'User',
     });
+    await withoutTemplates(user.user.tenantId);
 
     // Create property
     const propertyRes = await request(app.getHttpServer())
@@ -692,6 +699,13 @@ describe('Contract Templates (e2e)', () => {
     it('Seed defaults → create contract → generate PDF with interpolated variables', async () => {
       const { user, contract } = await setupFullContract('ct-e2e-pdf');
 
+      // El CUIT de la inmobiliaria hay que cargarlo para que el documento lo imprima
+      await request(app.getHttpServer())
+        .patch(`/api/tenants/${user.user.tenantId}`)
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ cuit: '30-71234567-1' })
+        .expect(200);
+
       // Seed default templates
       const seedRes = await request(app.getHttpServer())
         .post('/api/contract-templates/seed-defaults')
@@ -725,6 +739,13 @@ describe('Contract Templates (e2e)', () => {
 
     it('Seed defaults → create contract → generate DOCX with interpolated variables', async () => {
       const { user, contract } = await setupFullContract('ct-e2e-docx');
+
+      // El CUIT de la inmobiliaria hay que cargarlo para que el documento lo imprima
+      await request(app.getHttpServer())
+        .patch(`/api/tenants/${user.user.tenantId}`)
+        .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ cuit: '30-71234567-1' })
+        .expect(200);
 
       // Seed default templates
       const seedRes = await request(app.getHttpServer())

@@ -511,6 +511,9 @@ export default function LeadDetailPage() {
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
   const isClosed = lead.status === 'Convertido' || lead.status === 'Perdido';
+  // Un interesado eliminado se puede abrir pero no se toca: la API ya no lo encuentra para editarlo, asignarlo,
+  // convertirlo ni perderlo. (El campo `deletedAt` llega con la eliminación lógica; hasta entonces no existe.)
+  const canAct = canEdit && !(lead as { deletedAt?: string | null }).deletedAt;
   const phone = lead.person.phone;
 
   return (
@@ -617,7 +620,7 @@ export default function LeadDetailPage() {
       </div>
 
       {/* ── Action bar ── */}
-      {canEdit && (
+      {canAct && (
         <div className="flex flex-wrap gap-3">
           <Button variant="primary" size="sm" onClick={() => setShowInteractionModal(true)}>
             <Icon name="plus" className="h-4 w-4" strokeWidth={2} />
@@ -789,7 +792,7 @@ export default function LeadDetailPage() {
                 subtitle={v.notes || undefined}
                 meta={addr && <EntityRow.Meta items={[{ icon: 'mapPin', label: addr }]} />}
                 actions={
-                  canEdit && (
+                  canAct && (
                     <EntityRow.Action onClick={() => openUpdateVisit(v)} variant="ghost">
                       {t('visits.updateVisit')}
                     </EntityRow.Action>

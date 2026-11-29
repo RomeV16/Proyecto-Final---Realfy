@@ -566,7 +566,17 @@ describe('LeadDetailPage', () => {
       await waitFor(() => expect(apiClient.mock.calls.filter((c) => c[0] === '/leads/l-1' && !c[1]).length).toBeGreaterThan(before));
     });
 
-    it('un interesado convertido o perdido no ofrece reasignar, convertir ni perder; muestra el motivo', async () => {
+    it('CP-2230 — un interesado eliminado se abre pero no ofrece editar, reasignar, convertir, perder ni cargar nada', async () => {
+    mockApi({ lead: () => lead({ deletedAt: '2026-11-29T10:00:00.000Z' }) });
+    await renderPage();
+    for (const name of [/Editar datos/, /Reasignar/, /Convertir/, /Marcar como perdido/, /Registrar interacción/, /Agendar visita/, /Enviar correo/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByRole('button', { name: 'Actualizar visita' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Luis Inventado' })).toBeInTheDocument();
+  });
+
+  it('un interesado convertido o perdido no ofrece reasignar, convertir ni perder; muestra el motivo', async () => {
       mockApi({ lead: () => lead({ status: 'Perdido', lostReason: 'Compró en otra inmobiliaria' }) });
       await renderPage();
       expect(screen.queryByRole('button', { name: 'Reasignar' })).not.toBeInTheDocument();
