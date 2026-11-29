@@ -64,10 +64,36 @@ describe('NotificationsService', () => {
       expect(result).toEqual({
         items: [{ id: 'n1' }],
         total: 1,
+        hasMore: false,
         page: 1,
         limit: 20,
         totalPages: 1,
       });
+    });
+
+    it('CP-2053 — con cursor sigue después del último aviso visto y avisa si hay otra página', async () => {
+      (tenantContext.getUserId as jest.Mock).mockReturnValue(USER_ID);
+      (prisma.client.notification.findMany as jest.Mock).mockResolvedValue([{ id: 'n3' }, { id: 'n2' }, { id: 'n1' }]);
+      (prisma.client.notification.count as jest.Mock).mockResolvedValue(9);
+      const cursor = '2026-11-01T12:04:00.000Z';
+
+      const result = await service.findAll({
+        limit: 2,
+        isRead: 'false',
+        before: cursor,
+        beforeId: '11111111-1111-4111-8111-111111111111',
+      });
+
+      const call = (prisma.client.notification.findMany as jest.Mock).mock.calls.at(-1)![0];
+      expect(call.skip).toBe(0);
+      expect(call.take).toBe(3);
+      expect(call.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }]);
+      expect(call.where.OR).toEqual([
+        { createdAt: { lt: new Date(cursor) } },
+        { createdAt: new Date(cursor), id: { lt: '11111111-1111-4111-8111-111111111111' } },
+      ]);
+      expect(result.items).toEqual([{ id: 'n3' }, { id: 'n2' }]);
+      expect(result.hasMore).toBe(true);
     });
 
     it('applies isRead and type filters when provided', async () => {

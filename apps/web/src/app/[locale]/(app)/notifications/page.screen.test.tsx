@@ -208,9 +208,8 @@ describe('NotificationsPage', () => {
     await screen.findByText('Aviso 1');
 
     // Se marcan leídos los dos que se ven; con paginación por página, "Ver más" saltearía a los siguientes.
-    const marks = screen.getAllByRole('button', { name: 'Marcar como leída' });
-    await user.click(marks[0]);
-    await user.click(screen.getAllByRole('button', { name: 'Marcar como leída' })[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Marcar como leída' }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Marcar como leída' }))[0]);
     await user.click(screen.getByRole('button', { name: /Ver más avisos/ }));
     expect(await screen.findByText('Aviso 2')).toBeInTheDocument();
     expect(screen.getByText('Aviso 3')).toBeInTheDocument();
