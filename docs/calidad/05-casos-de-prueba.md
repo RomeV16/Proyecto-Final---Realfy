@@ -1649,7 +1649,7 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 
 ## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
 
-Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1884 y CP-1886 a CP-1892). Origen: la revisión funcional del circuito de dinero y las dos revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1884 y CP-1886 a CP-1898). Origen: la revisión funcional del circuito de dinero y las tres revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1733,3 +1733,9 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 | CP-1890 | Cerrar sin cobro desde Aprobada | no se ofrece | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1890` | verde (29 nov) |
 | CP-1891 | Cerrada sin cobro en la historia | figura como cerrada sin cobro | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1891` | verde (29 nov) |
 | CP-1892 | Último cobro con la misma fecha | la pantalla elige el de id mayor, como la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1892` | verde (29 nov) |
+| CP-1893 | Clave de un cobro anulado | el reintento responde 409 `PAYMENT_VOIDED` y la pantalla manda una clave nueva | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1893`, `components/liquidaciones/payment-form.test.tsx::CP-1893` | verde (29 nov) |
+| CP-1894 | Lote con excedente de descuentos | no se aprueba en lote: falla con `BULK_DISCOUNT_EXCESS` y no cambia nada | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1894`, `liquidaciones/liquidaciones-coherencia.spec.ts::CP-1894` | verde (29 nov) |
+| CP-1895 | Compensación con un lote anterior vigente | al anular el lote y después el cobro compensado, la compensación vuelve al lote vigente; caja más custodias es lo recibido menos lo entregado | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1895` | verde (29 nov) |
+| CP-1896 | Propiedades de la custodia | escenarios de la revisión y 400 secuencias al azar (semilla fija): custodia nunca negativa ni distinta de lo retenido, caja más custodia = recibido menos entregado, cuenta del locador = lo debido menos lo entregado | `liquidaciones/custody-replay.spec.ts` | verde (29 nov) |
+| CP-1897 | Marca autorizada sin comprobante | bloquea; con el comprobante cargado deja de bloquear; un Admin la libera con motivo y auditoría; otros roles 403 | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1897, invoices/payment-invoicing-claims.service.spec.ts` | verde (29 nov) |
+| CP-1898 | Cuenta del cobro sin movimientos | sin comisión, lo entregado lo cubre la cuenta del cobro y no la caja; el 409 dice la cuenta y el saldo del locador | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1898` | verde (29 nov) |

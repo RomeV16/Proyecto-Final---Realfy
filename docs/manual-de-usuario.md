@@ -1117,7 +1117,8 @@ renglones o la comisión, o anularla. Un cobro de $ 0 no existe.
 
 **Descuentos mayores que el subtotal.** El total nunca es negativo: si los descuentos superan el
 subtotal, el total queda en cero y el excedente se pierde (no pasa al mes siguiente ni se le
-devuelve al inquilino). El borrador lo avisa y aprobarla pide confirmarlo.
+devuelve al inquilino). El borrador lo avisa y aprobarla pide confirmarlo; por eso no se aprueba
+en lote: se aprueba desde su detalle.
 
 **Reportes y caja.** Un cobro anulado deja de contar en los reportes y en el panel, también en
 su mes aunque ya haya cerrado; la caja y la cuenta corriente del locador muestran la reversión
