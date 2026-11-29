@@ -257,3 +257,9 @@ INSERT INTO "inquilino_credentials" ("id", "personId", "tenantId", "passwordHash
 INSERT INTO "portal_refresh_tokens" ("id", "token", "personId", "tenantId", "expiresAt") VALUES
   ('rt-12', 'token-inventado-12', 'p12', 'tenant-a', '2027-01-01 00:00:00'),
   ('rt-13', 'token-inventado-13', 'p13', 'tenant-a', '2027-01-01 00:00:00');
+--   Invitaciones: la de p12 (eliminada) está pendiente y vigente: vence; la de p13 (viva) no cambia; la de p18, ya
+--   aceptada, tampoco.
+INSERT INTO "portal_invitations" ("id", "personId", "tenantId", "invitedByUserId", "token", "expiresAt", "acceptedAt") VALUES
+  ('inv-12', 'p12', 'tenant-a', 'user-a', 'invitacion-inventada-12', '2099-01-01 00:00:00', NULL),
+  ('inv-13', 'p13', 'tenant-a', 'user-a', 'invitacion-inventada-13', '2099-01-01 00:00:00', NULL),
+  ('inv-18', 'p18', 'tenant-a', 'user-a', 'invitacion-inventada-18', '2099-01-01 00:00:00', '2026-07-01 10:00:00');
