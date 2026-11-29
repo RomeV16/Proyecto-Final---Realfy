@@ -481,7 +481,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-519 | La prueba del mantenimiento ensaya un solo ajuste vencido y lista contratos inactivos | Baja | — | CP-2804, CP-2747 | — | Corregido (29 nov) |
 | DEF-520 | La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada | Media | — | CP-2800, CP-2803, CP-2810, CP-2815, CP-2816 | — | Corregido (29 nov) |
 | DEF-521 | La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices | Baja | — | CP-2809, CP-2811 | — | Corregido (29 nov) |
-| DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814 | — | Corregido (29 nov) |
+| DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814, CP-2821 | — | Corregido (29 nov) |
+| DEF-523 | El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados | Media | — | CP-2817, CP-2818, CP-2819, CP-2820 | — | Corregido (29 nov) |
 
 ---
 
@@ -5587,5 +5588,16 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** baja.
 - **Descripción:** convertir un mes en cargo, o deshacer un saldo que reactiva un cargo, con el contrato sin próxima liquidación y el egreso confirmado dejaba un cargo pendiente que nadie cobraría y que la cuenta daba por cobrado. Aplicar un ajuste o generar no avisaba los meses anteriores al cambio que quedaban para revisar. La lista a revisar no tenía roles y, sin `contractId`, tomaba el primer contrato.
 - **Corrección:** en ese caso responde 409 `NO_PLACE_TO_COLLECT` con qué hacer (registrar el cobro por fuera y saldarlo con motivo); aplicar ajustes y generar devuelven `legacyToReview` y las pantallas lo avisan con el enlace al contrato; la lista tiene los roles de liquidaciones (con Lectura) y valida el contrato (400 o 404).
-- **Prueba de regresión:** CP-2812, CP-2813, CP-2814.
+- **Prueba de regresión:** CP-2812, CP-2813, CP-2814 y, para la corrección automática (novena revisión), CP-2821: su resultado trae `legacyToReview` y avisa a Admin y Gerente.
 - **Evidencia rojo/verde:** los e2e y las pruebas de pantalla fallaron contra la versión anterior y pasan con la corrección (29 nov).
+
+## DEF-523 — El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados
+
+- **Requisito afectado:** liquidación mensual; la entrega deja como estaba una liquidación ya emitida y la corrección de un provisorio mide solo el índice.
+- **Origen:** novena revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2817, CP-2818, CP-2820.
+- **Severidad:** media.
+- **Descripción:** con la entrega registrada después de aprobar el mes de la entrega, la cuenta armaba lo que corresponde con el fin real actual: un mes del tramo de un definitivo aprobado por 112.000 quedaba con −74.667 pendientes «a favor del inquilino», y el cierre ofrecía convertirlo en cargo. Lo mismo pasaba en la sugerencia de un mes anterior al cambio y en el cargo de un ajuste tardío.
+- **Corrección:** un mes ya emitido se arma con el fin que tenía al aprobarlo: si la entrega (fin real dentro de ese mes) se registró después de aprobarlo, por el mes entero; si se registró antes, prorrateado con esa fecha. Vale para la cuenta, la lista a revisar y el cargo de un ajuste tardío.
+- **Prueba de regresión:** CP-2817 a CP-2820.
+- **Evidencia rojo/verde:** los e2e de la entrega posterior fallaron contra la versión anterior (−70.659,68 y −71.169,68; sugerencia prorrateada) y pasan con la corrección; el de la entrega anterior (CP-2819) ya pasaba y queda como guarda (29 nov).
