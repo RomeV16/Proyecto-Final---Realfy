@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import es from '@/i18n/messages/es.json';
 
 const { nav } = vi.hoisted(() => ({ nav: { path: '/es/dashboard' } }));
 vi.mock('next/navigation', async (importOriginal) => ({
@@ -67,14 +69,14 @@ describe('GlobalLoadingBar', () => {
   });
 
   const ui = () => (
-    <>
+    <NextIntlClientProvider locale="es" messages={es}>
       <GlobalLoadingBar />
       <Pending />
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- la prueba necesita un enlace nativo */}
       <a href="/es/contracts" onClick={(event) => event.preventDefault()}>
         Contratos
       </a>
-    </>
+    </NextIntlClientProvider>
   );
 
   it('un cambio de pantalla rápido no llega a mostrar la barra', () => {

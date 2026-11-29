@@ -182,7 +182,7 @@ describe('ReportsPage', () => {
       }
       return Promise.resolve(report());
     });
-    await pickType('Estado de cuenta del propietario');
+    await pickType('Estado de cuenta del locador');
     expect(await screen.findByRole('option', { name: 'Baja, Beto (eliminado)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Torres, Ana' })).toBeInTheDocument();
     expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/persons?role=Propietario&limit=100&isActive=all');

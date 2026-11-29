@@ -102,7 +102,7 @@ describe('PdvSection: agregar punto de venta', () => {
   it('abre con el foco en el número y se cierra con Cancelar', async () => {
     const { user } = setup();
     await user.click(screen.getByRole('button', { name: 'Agregar manualmente' }));
-    expect(screen.getByRole('dialog', { name: /Agregar Punto de Venta/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /Agregar punto de venta/ })).toBeInTheDocument();
     expect(screen.getByLabelText(/^Número/)).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
