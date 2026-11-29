@@ -15,6 +15,7 @@
  */
 
 import * as https from 'https';
+import { createCallDeadline } from './call-deadline';
 import * as http from 'http';
 import { Injectable, Logger } from '@nestjs/common';
 import type { TokenAuthorization } from './wsaa/wsaa.service';
@@ -108,8 +109,8 @@ function soapPost(url: string, soapAction: string, body: string): Promise<string
     };
 
     // Plazo TOTAL de la llamada (no solo de inactividad del socket): un servidor que gotea bytes no la deja abierta para siempre.
-    const deadline: { timer?: NodeJS.Timeout } = {};
-    const done = () => deadline.timer && clearTimeout(deadline.timer);
+    const deadline = createCallDeadline();
+    const done = () => deadline.clear();
     const req = mod.request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
@@ -130,8 +131,10 @@ function soapPost(url: string, soapAction: string, body: string): Promise<string
       done();
       reject(err);
     });
-    deadline.timer = setTimeout(() => req.destroy(new Error('WSFEv1 total deadline exceeded')), totalDeadlineMs());
-    deadline.timer.unref?.();
+    // Cualquier cierre de la conexión limpia el plazo (también un corte sin respuesta completa).
+    req.on('close', done);
+    // Se arma después de crear el req; si la llamada ya terminó (una respuesta dentro de request()), no se arma.
+    deadline.arm(totalDeadlineMs(), () => req.destroy(new Error('WSFEv1 total deadline exceeded')));
     req.write(bodyBuf);
     req.end();
   });

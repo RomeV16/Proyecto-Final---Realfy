@@ -609,9 +609,11 @@ export class InvoicesService {
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<'deadline'>((resolve) => {
       timer = setTimeout(() => resolve('deadline'), invoicingTimings.totalMs);
+      timer.unref?.();
     });
-    const first = await Promise.race([running.then((value) => ({ value }), (error) => ({ error })), deadline]);
-    if (timer) clearTimeout(timer);
+    const first = await Promise.race([running.then((value) => ({ value }), (error) => ({ error })), deadline]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
     if (first === 'deadline') {
       // El plazo total venció: el usuario recibe «resultado desconocido», la llamada sigue y su resultado se resuelve solo
       // (si llega un CAE tarde se guarda con el guardado protegido; si ARCA rechaza, el intento se libera).

@@ -159,6 +159,7 @@ jest.mock('https', () => ({
         sent = body.toString('utf8');
       }),
       end: jest.fn(),
+      destroy: jest.fn(),
     };
   }),
 }));

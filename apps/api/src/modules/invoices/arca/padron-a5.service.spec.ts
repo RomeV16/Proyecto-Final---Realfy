@@ -76,7 +76,7 @@ jest.mock('https', () => ({
       }),
     };
     cb(mockRes);
-    return { on: jest.fn(), write: jest.fn(), end: jest.fn() };
+    return { on: jest.fn(), write: jest.fn(), end: jest.fn(), destroy: jest.fn() };
   }),
 }));
 

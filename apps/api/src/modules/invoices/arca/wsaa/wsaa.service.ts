@@ -14,6 +14,7 @@
  */
 
 import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { createCallDeadline } from '../call-deadline';
 import * as https from 'https';
 import * as http from 'http';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
@@ -132,8 +133,8 @@ function soapPost(url: string, body: string): Promise<string> {
     };
 
     // Plazo TOTAL de la llamada (no solo de inactividad del socket): un servidor que gotea bytes no la deja abierta para siempre.
-    const deadline: { timer?: NodeJS.Timeout } = {};
-    const done = () => deadline.timer && clearTimeout(deadline.timer);
+    const deadline = createCallDeadline();
+    const done = () => deadline.clear();
     const req = mod.request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
@@ -156,8 +157,10 @@ function soapPost(url: string, body: string): Promise<string> {
       done();
       reject(err);
     });
-    deadline.timer = setTimeout(() => req.destroy(new Error('WSAA total deadline exceeded')), totalDeadlineMs());
-    deadline.timer.unref?.();
+    // Cualquier cierre de la conexión limpia el plazo (también un corte sin respuesta completa).
+    req.on('close', done);
+    // Se arma después de crear el req; si la llamada ya terminó (una respuesta dentro de request()), no se arma.
+    deadline.arm(totalDeadlineMs(), () => req.destroy(new Error('WSAA total deadline exceeded')));
     req.write(bodyBuf);
     req.end();
   });

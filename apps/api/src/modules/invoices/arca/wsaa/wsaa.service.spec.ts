@@ -120,6 +120,7 @@ jest.mock('https', () => ({
       on: jest.fn(),
       write: jest.fn(),
       end: jest.fn(),
+      destroy: jest.fn(),
     };
   }),
 }));
@@ -224,6 +225,18 @@ describe('WsaaService', () => {
         const ta = await service.getTa('tenant-1', 'wsfe');
         expect(ta).toMatchObject({ token: 'T-GUARDADO', sign: 'S-GUARDADO' });
         expect(https.request).not.toHaveBeenCalled();
+      });
+
+      it('CP-2784: tras una llamada a WSAA que termina bien (aunque conteste dentro de request) no queda ningún temporizador vivo', async () => {
+        jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
+        try {
+          await service.getTa('tenant-1', 'wsfe');
+          expect(jest.getTimerCount()).toBe(0);
+          // El req simulado no tiene destroy: si el plazo siguiera armado, avanzar el reloj lanzaría un TypeError.
+          expect(() => jest.advanceTimersByTime(60 * 60_000)).not.toThrow();
+        } finally {
+          jest.useRealTimers();
+        }
       });
 
       it('un ticket nuevo se guarda cifrado, sin el token ni la firma en claro', async () => {

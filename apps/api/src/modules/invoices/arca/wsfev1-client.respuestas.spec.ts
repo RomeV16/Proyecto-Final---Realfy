@@ -17,7 +17,7 @@ jest.mock('https', () => ({
         if (event === 'end') handler();
       }),
     });
-    return { on: jest.fn(), write: jest.fn(), end: jest.fn() };
+    return { on: jest.fn(), write: jest.fn(), end: jest.fn(), destroy: jest.fn() };
   }),
 }));
 jest.mock('http', () => ({ request: jest.fn() }));
