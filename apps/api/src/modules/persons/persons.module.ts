@@ -7,6 +7,6 @@ import { PersonPowersService } from './person-powers.service';
 @Module({
   controllers: [PersonsController],
   providers: [PersonsService, PersonBankAccountsService, PersonPowersService],
-  exports: [PersonsService],
+  exports: [PersonsService, PersonBankAccountsService],
 })
 export class PersonsModule {}

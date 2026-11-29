@@ -22,7 +22,7 @@ export class ProvidersController {
    */
   @Roles(...SALES_ROLES)
   @Post()
-  async create(@Body() body: Record<string, any>) {
+  async create(@Body() body: unknown) {
     return this.providersService.create(body);
   }
 
@@ -66,7 +66,7 @@ export class ProvidersController {
   @Patch(':id')
   async update(
     @Param('id') id: string,
-    @Body() body: Record<string, any>,
+    @Body() body: unknown,
   ) {
     return this.providersService.update(id, body);
   }

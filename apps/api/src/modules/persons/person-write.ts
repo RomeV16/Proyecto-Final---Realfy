@@ -1,0 +1,84 @@
+import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { cuitDigits } from '@realfy/shared';
+import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
+
+/**
+ * Columnas de `Person` que un pedido puede escribir. Todo lo que llega a Prisma
+ * como datos de una persona pasa por esta lista: ni un campo desconocido ni una
+ * relación anidada (`roles`, `bankAccounts`, `portalCredential`…) la atraviesa,
+ * aunque el cuerpo ya haya pasado por un esquema.
+ */
+export const PERSON_WRITABLE_FIELDS = [
+  'firstName',
+  'lastName',
+  'email',
+  'phone',
+  'phone2',
+  'cuit',
+  'fiscalCondition',
+  'personType',
+  'dni',
+  'address',
+  'maritalStatus',
+  'nationality',
+  'payoutMethod',
+  'externalRef',
+  'notes',
+] as const;
+
+export type PersonWritableField = (typeof PERSON_WRITABLE_FIELDS)[number];
+
+/** Copia solo los campos permitidos y presentes (`undefined` no se escribe). */
+export function pickPersonFields(data: Record<string, unknown>): Partial<Record<PersonWritableField, any>> {
+  const out: Partial<Record<PersonWritableField, any>> = {};
+  for (const key of PERSON_WRITABLE_FIELDS) {
+    if (data[key] !== undefined) out[key] = data[key];
+  }
+  return out;
+}
+
+/** Lo mínimo que hace falta de un cliente de Prisma (o de una transacción) para la consulta. */
+interface RawClient {
+  $queryRaw<T = unknown>(query: Prisma.Sql): Promise<T>;
+}
+
+const cuitTaken = (existingPersonId: string | null) =>
+  new ConflictException({
+    error: 'PERSON_CUIT_EXISTS',
+    message: 'Another person in your organization already has that CUIT/CUIL',
+    ...(existingPersonId ? { personId: existingPersonId } : {}),
+  });
+
+/**
+ * Rechaza el CUIT que otra persona de la inmobiliaria ya tiene. Compara los 11
+ * dígitos, así que alcanza al mismo número escrito con o sin guiones aunque lo
+ * guardado todavía no esté en la forma única. Cuenta también a las personas
+ * dadas de baja: el índice único `(tenantId, cuit)` las incluye.
+ */
+export async function assertCuitAvailable(
+  db: RawClient,
+  tenantId: string,
+  cuit: string | null | undefined,
+  exceptPersonId?: string,
+): Promise<void> {
+  if (!cuit) return;
+  const digits = cuitDigits(cuit);
+  const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT id FROM persons
+    WHERE "tenantId" = ${tenantId}
+      AND cuit IS NOT NULL
+      AND regexp_replace(cuit, '[^0-9]', '', 'g') = ${digits}
+      ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
+    LIMIT 1`);
+  if (rows.length > 0) throw cuitTaken(rows[0].id);
+}
+
+/** Traduce las violaciones de los índices únicos de la persona (CUIT, referencia externa) al 409 que corresponde. */
+export function rethrowPersonConflict(err: unknown, entity: string): never {
+  const e = err as { code?: string; meta?: { target?: unknown } };
+  const target = e?.meta?.target;
+  const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
+  if (e?.code === 'P2002' && targets.some((t) => t.includes('cuit'))) throw cuitTaken(null);
+  return rethrowExternalRefConflict(err, entity);
+}

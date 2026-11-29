@@ -16,6 +16,7 @@ import type {
 } from '@realfy/shared';
 import { CsvParserService, ParsedCsv } from './csv-parser.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
+import { pickPersonFields } from '../persons/person-write';
 
 /** In-memory store for uploaded CSV data (keyed by fileId), bound to the uploading tenant. */
 const uploadStore = new Map<
@@ -189,7 +190,8 @@ export class ImportExportService {
             }
             continue;
           }
-          const { rest, bank } = splitBankShortcut(result.data as Record<string, any>);
+          const { rest: body, bank } = splitBankShortcut(result.data as Record<string, any>);
+          const rest = pickPersonFields(body);
           await this.prisma.client.person.create({
             data: {
               ...rest,
@@ -197,7 +199,7 @@ export class ImportExportService {
               bankAccounts: defaultAccountForCreate(
                 tenantId,
                 bank,
-                personName(rest),
+                personName(rest as { firstName: string; lastName: string }),
               ),
             } as any,
           });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CreatePersonSchema } from './person.schema';
 
 // ─── Provider Profile CRUD ──────────────────────────────
 
@@ -15,6 +16,30 @@ export const UpdateProviderProfileSchema = z.object({
   isActive: z.union([z.boolean(), z.string().transform((v) => v === 'true')]).optional(),
   notes: z.string().max(10000).optional().nullable(),
 });
+
+// ─── Provider (persona + perfil) ────────────────────────
+
+/**
+ * Cuerpo de `POST /providers` y `PATCH /providers/:id`: los datos de la persona
+ * son los mismos que valida `POST /persons` (incluido el dígito verificador del
+ * CUIT) y los del perfil son los propios. `notes` es la nota del perfil; el
+ * resto es de la persona. Cualquier otro campo se rechaza: nada que no esté
+ * listado llega a la base.
+ */
+const providerPersonFields = CreatePersonSchema.omit({ notes: true });
+
+export const CreateProviderSchema = providerPersonFields
+  .extend({
+    rubros: z.array(z.string().min(1).max(200)).min(1),
+    coverageZones: z.array(z.string().min(1).max(200)).min(1),
+    notes: z.string().max(10000).optional().nullable(),
+  })
+  .strict();
+
+export const UpdateProviderSchema = providerPersonFields
+  .partial()
+  .extend(UpdateProviderProfileSchema.shape)
+  .strict();
 
 // ─── Provider Filtering ─────────────────────────────────
 

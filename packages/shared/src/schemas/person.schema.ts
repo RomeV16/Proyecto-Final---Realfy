@@ -37,6 +37,32 @@ export function validateCuit(cuit: string): boolean {
   return digits[10] === checkDigit;
 }
 
+/** Los 11 dígitos de un CUIT/CUIL escrito de cualquier forma (con o sin guiones). */
+export function cuitDigits(cuit: string): string {
+  return cuit.replace(/\D/g, '');
+}
+
+/**
+ * Forma única en que se guarda un CUIT/CUIL: `XX-XXXXXXXX-X`, la misma que
+ * muestra y escribe la pantalla. Lo que no tiene 11 dígitos queda como vino
+ * (la validación lo rechaza antes). Dos escrituras del mismo número dan el
+ * mismo texto, así que el índice único `(tenantId, cuit)` las reconoce.
+ */
+export function canonicalCuit(cuit: string): string {
+  const d = cuitDigits(cuit);
+  if (!/^\d{11}$/.test(d)) return cuit.trim();
+  return `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`;
+}
+
+/** CUIT del cuerpo de un pedido: validado y en su forma única; vacío es "sin CUIT". */
+export const cuitField = z
+  .string()
+  .max(13)
+  .optional()
+  .nullable()
+  .refine((val) => !val || validateCuit(val), { message: 'Invalid CUIT/CUIL check digit' })
+  .transform((val) => (val ? canonicalCuit(val) : val === undefined ? undefined : null));
+
 // ─── Person CRUD ────────────────────────────────────────
 
 const cbuSchema = z.string().regex(/^\d{22}$/, 'CBU must be exactly 22 digits');
@@ -50,15 +76,7 @@ export const CreatePersonSchema = z.object({
   email: z.string().email().max(300).optional().nullable(),
   phone: z.string().max(50).optional().nullable(),
   phone2: z.string().max(50).optional().nullable(),
-  cuit: z
-    .string()
-    .max(13)
-    .optional()
-    .nullable()
-    .refine(
-      (val) => !val || validateCuit(val),
-      { message: 'Invalid CUIT/CUIL check digit' },
-    ),
+  cuit: cuitField,
   fiscalCondition: z.nativeEnum(FiscalCondition).optional().nullable(),
   personType: z.nativeEnum(PersonType).optional(),
   dni: z.string().max(20).optional().nullable(),

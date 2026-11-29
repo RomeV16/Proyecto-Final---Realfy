@@ -22,6 +22,7 @@ import {
   UserRole,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { SALES_ROLES } from '../../common/auth/role-groups';
 
 /** Standard includes for lead queries — person, pipeline, currentStage, assignedToUser. */
 const LEAD_INCLUDES = {
@@ -170,7 +171,9 @@ export class LeadsService {
 
     // Resolve assignedToUserId — use provided or round-robin
     let assignedToUserId = validated.assignedToUserId;
-    if (!assignedToUserId) {
+    if (assignedToUserId) {
+      await this.assertAssignable(assignedToUserId, tenantId);
+    } else {
       assignedToUserId = await this._roundRobinAssign(tenantId);
     }
 
@@ -299,6 +302,8 @@ export class LeadsService {
         message: 'Lead not found',
       });
     }
+
+    await this.assertAssignable(validated.assignedToUserId, lead.tenantId);
 
     const updated = await this.prisma.client.lead.update({
       where: { id },
@@ -446,6 +451,32 @@ export class LeadsService {
     });
 
     return { deleted: true };
+  }
+
+  /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona interesados. */
+  private async assertAssignable(userId: string, tenantId: string) {
+    const assignee = await this.prisma.client.user.findFirst({
+      where: { id: userId, tenantId },
+      select: { id: true, isActive: true, role: true },
+    });
+    if (!assignee) {
+      throw new NotFoundException({
+        error: 'USER_NOT_FOUND',
+        message: `User ${userId} not found`,
+      });
+    }
+    if (!assignee.isActive) {
+      throw new BadRequestException({
+        error: 'USER_INACTIVE',
+        message: 'The user is not active and can not be assigned',
+      });
+    }
+    if (!SALES_ROLES.includes(assignee.role as UserRole)) {
+      throw new BadRequestException({
+        error: 'USER_CANNOT_MANAGE_LEADS',
+        message: 'The user can not manage leads',
+      });
+    }
   }
 
   // ─── Private: Find or Create Person ───────────────────

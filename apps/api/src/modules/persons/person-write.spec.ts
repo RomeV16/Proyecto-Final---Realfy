@@ -1,0 +1,74 @@
+import { ConflictException } from '@nestjs/common';
+import { assertCuitAvailable, pickPersonFields, PERSON_WRITABLE_FIELDS, rethrowPersonConflict } from './person-write';
+
+describe('pickPersonFields (CP-1668)', () => {
+  it('pasa solo las columnas permitidas y descarta relaciones y campos ajenos', () => {
+    const out = pickPersonFields({
+      firstName: 'Ana',
+      lastName: 'Gómez',
+      cuit: '20-12345678-6',
+      notes: null,
+      email: undefined,
+      id: 'forzado',
+      tenantId: 'otra',
+      isActive: false,
+      portalCredential: { create: { passwordHash: 'x' } },
+      roles: { create: [{ role: 'Propietario' }] },
+      bankAccounts: { create: [] },
+      createdAt: new Date(),
+    });
+    expect(out).toEqual({ firstName: 'Ana', lastName: 'Gómez', cuit: '20-12345678-6', notes: null });
+    expect(Object.keys(out).every((k) => (PERSON_WRITABLE_FIELDS as readonly string[]).includes(k))).toBe(true);
+  });
+
+  it('la lista no incluye identidad, inmobiliaria, estado ni relaciones', () => {
+    for (const forbidden of ['id', 'tenantId', 'isActive', 'roles', 'bankAccounts', 'portalCredential', 'documents', 'createdAt']) {
+      expect(PERSON_WRITABLE_FIELDS).not.toContain(forbidden);
+    }
+  });
+});
+
+describe('assertCuitAvailable (CP-1654)', () => {
+  const db = (rows: { id: string }[]) => ({ $queryRaw: jest.fn().mockResolvedValue(rows) });
+
+  it('no consulta nada si no hay CUIT', async () => {
+    const client = db([]);
+    await assertCuitAvailable(client, 't1', null);
+    await assertCuitAvailable(client, 't1', undefined);
+    await assertCuitAvailable(client, 't1', '');
+    expect(client.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('compara los 11 dígitos dentro de la inmobiliaria y excluye a la propia persona', async () => {
+    const client = db([]);
+    await assertCuitAvailable(client, 't1', '20-12345678-6', 'p1');
+    const sql = client.$queryRaw.mock.calls[0][0];
+    expect(sql.values).toEqual(['t1', '20123456786', 'p1']);
+    expect(sql.sql).toContain("regexp_replace(cuit, '[^0-9]', '', 'g')");
+  });
+
+  it('409 PERSON_CUIT_EXISTS con el id de la persona que ya lo tiene', async () => {
+    const err = await assertCuitAvailable(db([{ id: 'p9' }]), 't1', '20123456786').catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.getResponse()).toMatchObject({ error: 'PERSON_CUIT_EXISTS', personId: 'p9' });
+  });
+});
+
+describe('rethrowPersonConflict', () => {
+  it('traduce el índice único del CUIT y el de la referencia externa, y propaga lo demás', () => {
+    const cuit = { code: 'P2002', meta: { target: ['tenantId', 'cuit'] } };
+    expect(() => rethrowPersonConflict(cuit, 'person')).toThrow(ConflictException);
+    try {
+      rethrowPersonConflict(cuit, 'person');
+    } catch (e: any) {
+      expect(e.getResponse().error).toBe('PERSON_CUIT_EXISTS');
+    }
+    try {
+      rethrowPersonConflict({ code: 'P2002', meta: { target: ['tenantId', 'externalRef'] } }, 'person');
+    } catch (e: any) {
+      expect(e.getResponse().error).toBe('EXTERNAL_REF_TAKEN');
+    }
+    const other = new Error('otra cosa');
+    expect(() => rethrowPersonConflict(other, 'person')).toThrow(other);
+  });
+});
