@@ -3,6 +3,9 @@ import { ApiRequestError, createApiClient, type BlobResult } from './create-api-
 
 let portalAccessTokenMem: string | null = null;
 
+/** Vida de la marca de sesión del portal: la de la renovación (7 días). */
+const PORTAL_SESSION_MARK_SECONDS = 7 * 24 * 60 * 60;
+
 // Token management — stored in memory + localStorage for persistence
 export function getPortalAccessToken(): string | null {
   // Lo guardado manda sobre la memoria: otra pestaña pudo renovar la sesión y el token de ésta quedó viejo.
@@ -24,7 +27,9 @@ export function setPortalTokens(access: string, refresh: string) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('portalAccessToken', access);
     localStorage.setItem('portalRefreshToken', refresh);
-    document.cookie = `portalAccessToken=${access}; path=/; max-age=${15 * 60}; SameSite=Lax`;
+    // Marca de sesión para el middleware: dura lo que la renovación (7 días), no los 15 minutos del token, para
+    // que una pantalla inactiva no se redirija al ingreso mientras el cliente todavía puede renovar.
+    document.cookie = `portalAccessToken=${access}; path=/; max-age=${PORTAL_SESSION_MARK_SECONDS}; SameSite=Lax`;
   }
 }
 

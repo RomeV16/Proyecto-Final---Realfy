@@ -98,6 +98,22 @@ describe('Ventas: embudo', () => {
     expect(screen.getAllByText('Recibida').length).toBeGreaterThan(0);
   });
 
+  it('CP-2217 — las señas pendientes se paginan: pasar de página pide la siguiente, sin tope fijo de 100', async () => {
+    setup();
+    const base = apiClient.getMockImplementation()!;
+    apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+      const res = await base(path, init);
+      return path.startsWith('/sales-operations/deposits/pending') ? { ...res, total: 120, totalPages: 3 } : res;
+    });
+    await screen.findAllByText('Casa Sintética');
+    await userEvent.click(screen.getByRole('tab', { name: 'Señas pendientes' }));
+    await screen.findByText('Guarda: Inmobiliaria');
+    await userEvent.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() =>
+      expect(apiClient.mock.calls.some(([p]) => String(p).startsWith('/sales-operations/deposits/pending') && String(p).includes('page=2'))).toBe(true),
+    );
+  });
+
   it('crear una operación: busca la propiedad, la elige y envía', async () => {
     setup();
     await screen.findAllByText('Casa Sintética');

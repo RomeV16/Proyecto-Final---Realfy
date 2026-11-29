@@ -24,6 +24,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { PaginationBar } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useStaffUsers } from '@/components/fees/use-staff-users';
 import { ConversationList } from './conversation-list';
@@ -49,6 +50,7 @@ export function InboxScreen() {
   const summary = useInboxSummary(canAccess);
 
   const [filters, setFilters] = useState<InboxFilters>(EMPTY_INBOX_FILTERS);
+  const [listPage, setListPage] = useState(1);
   const [page, setPage] = useState<ConversationPage | null>(null);
   const [settings, setSettings] = useState(FALLBACK_SETTINGS);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -57,7 +59,7 @@ export function InboxScreen() {
   const [detailError, setDetailError] = useState<unknown>(null);
   const [calling, setCalling] = useState(false);
 
-  const query = inboxQuery(filters);
+  const query = inboxQuery(filters, listPage);
 
   const loadList = useCallback(async () => {
     try {
@@ -119,6 +121,7 @@ export function InboxScreen() {
   }, [loadList, loadDetail, selectedId]);
 
   function setFilter<K extends keyof InboxFilters>(key: K, value: InboxFilters[K]) {
+    setListPage(1);
     setFilters((f) => ({ ...f, [key]: value }));
   }
 
@@ -177,6 +180,7 @@ export function InboxScreen() {
           value={filters.status || filters.scope}
           onChange={(e) => {
             const v = e.target.value;
+            setListPage(1);
             if (v === 'open' || v === 'all') setFilters((f) => ({ ...f, scope: v, status: '' }));
             else setFilters((f) => ({ ...f, status: v as InboxFilters['status'] }));
           }}
@@ -221,7 +225,7 @@ export function InboxScreen() {
         </label>
       </div>
 
-      {listError != null && <ErrorNotice error={listError} fallback={t('loadError')} />}
+      {listError != null && <ErrorNotice error={listError} fallback={t('loadError')} onRetry={() => void loadList()} />}
 
       <div className="grid min-h-[32rem] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] lg:h-[calc(100vh-18rem)] lg:grid-cols-[minmax(18rem,26rem)_1fr]">
         <div className={cn('min-h-0 overflow-y-auto border-[var(--color-border)] lg:border-r', showThread && 'hidden lg:block')}>
@@ -236,6 +240,16 @@ export function InboxScreen() {
               onSelect={setSelectedId}
               slaMinutes={settings.slaMinutes}
               now={now}
+            />
+          )}
+          {page && (
+            <PaginationBar
+              page={page.page}
+              totalPages={page.totalPages}
+              total={page.total}
+              limit={page.limit}
+              onPageChange={setListPage}
+              className="p-3"
             />
           )}
         </div>

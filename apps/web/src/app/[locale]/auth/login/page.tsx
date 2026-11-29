@@ -16,6 +16,17 @@ import { assignLocation } from '@/lib/hard-navigation';
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
+/** Lo que se le dice a quien no pudo ingresar: credenciales mal, demasiados intentos, falla del servidor o de la red. */
+function loginErrorText(
+  err: unknown,
+  text: { generic: string; rateLimited: string; server: string; credentials: string },
+): string {
+  if (!(err instanceof ApiRequestError)) return text.generic;
+  if (err.statusCode === 429) return text.rateLimited;
+  if (err.statusCode >= 500) return text.server;
+  return text.credentials;
+}
+
 export default function LoginPage() {
   const t = useTranslations();
   const router = useRouter();
@@ -54,7 +65,7 @@ export default function LoginPage() {
         body: JSON.stringify({ email, password }),
       });
       if (!loginRes.ok) {
-        throw new ApiRequestError(loginRes.status, 'INVALID_CREDENTIALS', 'Invalid credentials');
+        throw new ApiRequestError(loginRes.status, loginRes.status === 429 ? 'RATE_LIMITED' : 'INVALID_CREDENTIALS', 'Login failed');
       }
       const res = await loginRes.json() as AuthResponse;
       setStoredUser(res.user);
@@ -73,7 +84,14 @@ export default function LoginPage() {
       setExiting(true);
       router.push('/dashboard');
     } catch (err) {
-      setServerError(err instanceof ApiRequestError ? t('auth.login.error') : t('common.error'));
+      setServerError(
+        loginErrorText(err, {
+          generic: t('common.error'),
+          rateLimited: t('auth.login.rateLimited'),
+          server: t('auth.login.serverError'),
+          credentials: t('auth.login.error'),
+        }),
+      );
       setLoading(false);
     }
   };

@@ -3,9 +3,9 @@
 import { useState, useRef, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import type { ImportEntityType } from '@realfy/shared';
+import { apiClient } from '@/lib/api-client';
+import { ErrorNotice } from '@/components/ui/error-notice';
 import type { UploadResult } from './import-wizard';
-
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
 
 interface StepUploadProps {
   initialEntityType: ImportEntityType;
@@ -18,7 +18,7 @@ export function StepUpload({ initialEntityType, onComplete }: StepUploadProps) {
   const [entityType, setEntityType] = useState<ImportEntityType>(initialEntityType);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -62,25 +62,15 @@ export function StepUpload({ initialEntityType, onComplete }: StepUploadProps) {
       const formData = new FormData();
       formData.append('file', selectedFile);
 
-      const res = await fetch(`${API_BASE_URL}/import/upload`, {
-        method: 'POST',
-        credentials: 'include',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.message || t('upload.error'));
-      }
-
-      const result: UploadResult = await res.json();
+      // Por el cliente de la API: renueva la sesión si venció y traduce el error por su código.
+      const result = await apiClient<UploadResult>('/import/upload', { method: 'POST', body: formData });
       onComplete(result, entityType);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('upload.error'));
+      setError(err);
     } finally {
       setUploading(false);
     }
-  }, [selectedFile, entityType, onComplete, t]);
+  }, [selectedFile, entityType, onComplete]);
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-6 space-y-6">
@@ -165,11 +155,7 @@ export function StepUpload({ initialEntityType, onComplete }: StepUploadProps) {
       </div>
 
       {/* Error message */}
-      {error && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error != null && <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : t('upload.error')} />}
 
       {/* Upload button */}
       <div className="flex justify-end">

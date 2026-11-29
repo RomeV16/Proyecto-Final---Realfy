@@ -53,6 +53,16 @@ describe('cliente del personal', () => {
 });
 
 describe('cliente del portal', () => {
+  it('CP-2204 — la marca de sesión que mira el middleware dura lo que la renovación, no los 15 minutos del token', () => {
+    const writes: string[] = [];
+    vi.spyOn(document, 'cookie', 'set').mockImplementation((value: string) => {
+      writes.push(value);
+    });
+    setPortalTokens('acc', 'ref');
+    const mark = writes.find((w) => w.startsWith('portalAccessToken=acc'))!;
+    expect(mark).toContain(`max-age=${7 * 24 * 60 * 60}`);
+  });
+
   it('envía el token Bearer guardado', async () => {
     setPortalTokens('acc', 'ref');
     fetchMock.mockResolvedValueOnce(ok({ a: 1 }));

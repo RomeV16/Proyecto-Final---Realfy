@@ -101,7 +101,7 @@ function mockApi(opts: Opts = {}) {
   apiClient.mockImplementation((path: string, init?: { method?: string }) => {
     if (init?.method) return Promise.resolve().then(() => (opts.mutate ? opts.mutate(path, init) : {}));
     if (path === '/pipelines') return Promise.resolve(opts.paged ? { items: pipelines } : pipelines);
-    if (path === '/users') return Promise.resolve(opts.paged ? { items: users } : users);
+    if (path === '/leads/assignable-users') return Promise.resolve(opts.paged ? { items: users } : users);
     if (path.startsWith('/properties')) {
       return Promise.resolve({ items: [{ id: 'p-1', title: 'Depto de prueba' }] });
     }
@@ -315,16 +315,21 @@ describe('LeadList', () => {
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith(expect.stringContaining('page=1')));
   });
 
-  it('un error de la API cae en el estado vacío', async () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('CP-2192 — si falla la carga lo avisa con un reintento y no dice que no hay interesados', async () => {
+    let fail = true;
     mockApi({
       leads: () => {
-        throw new ApiRequestError(500, 'BOOM', 'falló');
+        if (fail) throw new ApiRequestError(500, 'BOOM', 'falló');
+        return page();
       },
     });
     renderEs(<LeadList />);
-    expect(await screen.findByText('No hay interesados')).toBeInTheDocument();
-    spy.mockRestore();
+    expect(await screen.findByRole('alert')).toHaveTextContent('falló');
+    expect(screen.queryByText('No hay interesados')).not.toBeInTheDocument();
+    fail = false;
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Luis Inventado a')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('si fallan los datos de referencia lo registra y sigue funcionando', async () => {
@@ -338,13 +343,22 @@ describe('LeadList', () => {
     spy.mockRestore();
   });
 
-  it('sin permiso para listar usuarios igual carga los pipelines para filtrar', async () => {
+  it('CP-2178 — Ventas elige responsable con la lista de usuarios asignables, sin pedir /users', async () => {
+    auth.role = 'Ventas';
+    mockApi();
+    await renderList();
+    expect(screen.getByRole('option', { name: 'Carla Ejemplo' })).toBeInTheDocument();
+    const paths = apiClient.mock.calls.map(([path]) => String(path));
+    expect(paths).toContain('/leads/assignable-users');
+    expect(paths).not.toContain('/users');
+  });
+
+  it('si falla la lista de usuarios asignables igual carga los pipelines para filtrar', async () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     auth.role = 'Ventas';
     apiClient.mockImplementation((path: string) => {
-      if (path === '/users') return Promise.reject(new ApiRequestError(403, 'FORBIDDEN', 'sin permiso'));
+      if (path === '/leads/assignable-users') return Promise.reject(new ApiRequestError(500, 'BOOM', 'falló'));
       if (path === '/pipelines') return Promise.resolve(pipelines);
-      if (path.startsWith('/properties')) return Promise.resolve({ items: [] });
       return Promise.resolve(page());
     });
     renderEs(<LeadList />);
@@ -368,9 +382,13 @@ describe('LeadList', () => {
     const combos = scope.getAllByRole('combobox');
     await user.selectOptions(combos[0], 'pi-1');
     await user.selectOptions(combos[2], 'Referral');
-    await user.selectOptions(combos[3], 'p-1');
-    expect(within(combos[4]).queryByRole('option', { name: /Rita Imaginada/ })).not.toBeInTheDocument();
-    await user.selectOptions(combos[4], 'u2');
+    // La propiedad se busca en el servidor: no hay un tope de 100 propiedades ofrecidas.
+    await user.type(scope.getByLabelText(/^Propiedad/), 'Dep');
+    await user.click(await scope.findByRole('button', { name: 'Depto de prueba' }));
+    expect(within(combos[3]).queryByRole('option', { name: /Rita Imaginada/ })).not.toBeInTheDocument();
+    await user.selectOptions(combos[3], 'u2');
+    await user.type(scope.getByLabelText('Presupuesto'), '150000,50');
+    await user.selectOptions(scope.getByLabelText('Moneda del presupuesto'), 'USD');
     await user.type(scope.getByPlaceholderText('Observaciones sobre el interesado…'), 'Nota');
     await user.click(scope.getByRole('button', { name: 'Crear interesado' }));
     await waitFor(() =>
@@ -391,6 +409,8 @@ describe('LeadList', () => {
       propertyId: 'p-1',
       assignedToUserId: 'u2',
       notes: 'Nota',
+      budget: '150000.50',
+      budgetCurrency: 'USD',
     });
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Nuevo interesado' })).not.toBeInTheDocument());
   });
@@ -484,6 +504,34 @@ describe('LeadList', () => {
     await user.type(screen.getByPlaceholderText('Explicá el motivo…'), 'Motivo');
     await user.click(screen.getAllByRole('button', { name: 'Marcar como perdido' }).at(-1)!);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo completar la acción. Probá de nuevo.');
+  });
+
+  it('CP-2213 — un error de la API con código se muestra en español, no con el texto crudo en inglés', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(409, 'LEAD_ALREADY_CONVERTED', 'Lead has already been converted');
+      },
+    });
+    const user = await renderList();
+    await user.click(screen.getAllByTitle('Convertir')[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Convertir' }).at(-1)!);
+    expect(await screen.findByText('Este interesado ya se convirtió.')).toBeInTheDocument();
+    expect(screen.queryByText('Lead has already been converted')).not.toBeInTheDocument();
+  });
+
+  it('CP-2211 — un interesado de un embudo de venta se propone como comprador', async () => {
+    mockApi({
+      leads: () => page({ items: [lead('v', { pipeline: { id: 'pi-9', name: 'Venta', type: 'Venta' } })] }),
+    });
+    renderEs(<LeadList />);
+    await screen.findByText('Luis Inventado v');
+    const user = userEvent.setup();
+    await user.click(screen.getByTitle('Convertir'));
+    expect(await screen.findByLabelText('Comprador')).toBeChecked();
+    await user.click(screen.getAllByRole('button', { name: 'Convertir' }).at(-1)!);
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/leads/v/convert', expect.objectContaining({ body: JSON.stringify({ targetRole: 'Comprador' }) })),
+    );
   });
 
   it('un fallo al convertir se avisa sin cerrar el diálogo', async () => {

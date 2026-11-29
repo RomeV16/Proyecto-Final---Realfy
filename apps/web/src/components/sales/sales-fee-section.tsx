@@ -85,7 +85,7 @@ export function SalesFeeSection({ op, canManage, onChanged }: Props) {
             apiClient(`/sales-operations/${op.id}/fee`, {
               method: 'POST',
               body: JSON.stringify({
-                pct: v.pct,
+                pct: parsePositiveAmount(v.pct),
                 baseAmount: parsePositiveAmount(v.baseAmount),
                 installments: Number(v.installments),
                 firstDueDate: v.firstDueDate,

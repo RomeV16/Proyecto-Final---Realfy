@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
+import { ErrorNotice } from '@/components/ui/error-notice';
 import type { ImportEntityType, ColumnMappingInput } from '@realfy/shared';
 import type { UploadResult, ValidationResult } from './import-wizard';
 
@@ -18,7 +19,7 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
   const t = useTranslations('import');
 
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<ValidationResult | null>(null);
 
   const validate = useCallback(async () => {
@@ -35,11 +36,11 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
       });
       setResult(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('validation.error'));
+      setError(err);
     } finally {
       setLoading(false);
     }
-  }, [uploadResult.fileId, entityType, columnMappings, t]);
+  }, [uploadResult.fileId, entityType, columnMappings]);
 
   useEffect(() => {
     validate();
@@ -70,11 +71,8 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
       )}
 
       {/* Error */}
-      {error && !loading && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
-          {error}
-          <button onClick={validate} className="ml-2 underline hover:text-red-900">{t('validation.retry')}</button>
-        </div>
+      {error != null && !loading && (
+        <ErrorNotice error={error} fallback={t('validation.error')} onRetry={() => void validate()} />
       )}
 
       {/* Results */}
@@ -198,6 +196,9 @@ export function StepValidation({ uploadResult, entityType, columnMappings, onCom
                   </tbody>
                 </table>
               </div>
+              {result.errors.length > 50 && (
+                <p className="text-xs text-red-600">{t('validation.moreErrors', { shown: 50, total: result.errors.length })}</p>
+              )}
             </div>
           )}
         </>

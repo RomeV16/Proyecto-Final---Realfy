@@ -1,4 +1,8 @@
 {
+ "routeAccess": {
+  "forbidden": "No tenés permiso para ver esta pantalla",
+  "forbiddenHint": "Tu rol no incluye esta sección. Si la necesitás, pedile a un administrador que cambie tu rol."
+ },
  "auth": {
   "login": {
    "title": "Iniciar sesión",
@@ -10,7 +14,9 @@
    "error": "Credenciales inválidas. Verificá tu correo electrónico y tu contraseña.",
    "emailRequired": "El correo electrónico es obligatorio",
    "emailInvalid": "Ingresá un correo electrónico válido",
-   "passwordRequired": "La contraseña es obligatoria"
+   "passwordRequired": "La contraseña es obligatoria",
+   "rateLimited": "Hiciste demasiados intentos. Esperá unos minutos y volvé a probar.",
+   "serverError": "No pudimos procesar el ingreso por un problema del servidor. Probá de nuevo en un momento."
   },
   "register": {
    "title": "Crear cuenta",
@@ -201,6 +207,22 @@
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
+   "LEAD_ALREADY_CONVERTED": "Este interesado ya se convirtió.",
+   "LEAD_ALREADY_LOST": "Este interesado ya está marcado como perdido.",
+   "LEAD_NOT_OPEN": "Un interesado convertido o perdido no se puede mover de etapa.",
+   "LEAD_NOT_FOUND": "No encontramos el interesado.",
+   "STAGE_NOT_IN_PIPELINE": "Esa etapa no pertenece al embudo del interesado.",
+   "SLUG_ALREADY_TAKEN": "Ese identificador del micrositio ya lo usa otra inmobiliaria.",
+   "TENANT_CUIT_REQUIRED": "Falta el CUIT de la inmobiliaria: cargalo en Configuración antes de generar este documento.",
+   "MESSAGING_OFF": "El envío de mensajes está apagado en este servidor: el correo no se envió.",
+   "MESSAGING_NOT_ALLOWED": "Esa dirección no está en la lista permitida de este ambiente: el correo no se envió.",
+   "EMAIL_SEND_FAILED": "No se pudo enviar el correo. Probá de nuevo más tarde.",
+   "EMAIL_NOT_CONFIGURED": "El envío de correos no está configurado en este servidor.",
+   "RECIPIENT_NOT_LEAD_EMAIL": "El destinatario tiene que ser el correo del interesado.",
+   "PERSON_NO_EMAIL": "El interesado no tiene correo registrado.",
+   "TEMPLATE_NAME_EXISTS": "Ya existe una plantilla con ese nombre.",
+   "TEMPLATE_NOT_FOUND": "No encontramos la plantilla.",
+   "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PERSON_HAS_OPEN_SALES": "No se puede eliminar: la persona es parte de una operación de venta abierta. Cerrala o cancelala primero.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "No se puede eliminar: la propiedad tiene contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PROPERTY_HAS_OPEN_SALES": "No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.",
@@ -422,7 +444,8 @@
    "EUR": "€ (Euro)"
   },
   "viewDetail": "Ver detalle",
-  "loadingPage": "Cargando página"
+  "loadingPage": "Cargando página",
+  "saving": "Guardando…"
  },
  "dashboard": {
   "welcome": "Bienvenido, {name}",
@@ -700,7 +723,11 @@
    "entityPlaceholder": "Todas las entidades",
    "dateFrom": "Desde",
    "dateTo": "Hasta",
-   "clear": "Limpiar filtros"
+   "clear": "Limpiar filtros",
+   "action": "Acción",
+   "actionPlaceholder": "Todas las acciones",
+   "user": "Persona",
+   "userPlaceholder": "Todo el equipo"
   },
   "table": {
    "timestamp": "Fecha y hora",
@@ -716,6 +743,66 @@
    "CREATE": "Creación",
    "UPDATE": "Actualización",
    "DELETE": "Eliminación"
+  },
+  "loadError": "No se pudo cargar el registro de auditoría",
+  "forbidden": "No tenés permiso para ver la auditoría",
+  "forbiddenHint": "El registro de auditoría es de la administración. Pedile acceso a un administrador.",
+  "system": "Proceso automático",
+  "detail": {
+   "field": "Campo",
+   "before": "Antes",
+   "after": "Después",
+   "value": "Valor",
+   "empty": "—",
+   "none": "Este registro no guardó datos de lo que cambió."
+  },
+  "entities": {
+   "User": "Usuario",
+   "ContractAdjustment": "Ajuste de contrato",
+   "ContractClosureSummary": "Resumen de cierre de contrato",
+   "BillDocument": "Boleta recibida",
+   "CashMovement": "Movimiento de caja",
+   "PendingCharge": "Cargo pendiente",
+   "CollectionCase": "Caso de cobranza",
+   "Compensation": "Compensación",
+   "ContractTemplate": "Plantilla de contrato",
+   "Contract": "Contrato",
+   "Conversation": "Consulta",
+   "FinancialAccount": "Cuenta",
+   "Person": "Persona",
+   "EmailTemplate": "Plantilla de correo",
+   "Fee": "Honorario",
+   "ContractFollowUp": "Vencimiento",
+   "ImportFile": "Importación",
+   "InboundMessage": "Mensaje recibido",
+   "IndexData": "Índice",
+   "Comprobante": "Comprobante",
+   "KeySet": "Juego de llaves",
+   "Lead": "Interesado",
+   "Liquidacion": "Liquidación",
+   "PropertyListing": "Publicación",
+   "MessageOutbox": "Mensaje saliente",
+   "MoveOutSettlement": "Liquidación de egreso",
+   "Notification": "Notificación",
+   "OwnerStatement": "Estado de cuenta",
+   "OwnerLedgerEntry": "Cuenta del locador",
+   "Payment": "Pago",
+   "Penalty": "Punitorio",
+   "Pipeline": "Embudo",
+   "Portal": "Portal",
+   "Property": "Propiedad",
+   "ProviderProfile": "Proveedor",
+   "Receipt": "Recibo",
+   "OwnerRendicion": "Rendición",
+   "ReportSchedule": "Programación de reporte",
+   "SalesOperation": "Operación de venta",
+   "TenantScore": "Puntuación",
+   "ServiceBill": "Boleta de servicio",
+   "Service": "Servicio",
+   "StaffCommission": "Comisión del equipo",
+   "Tenant": "Inmobiliaria",
+   "TicketCategory": "Categoría de ticket",
+   "Ticket": "Ticket"
   }
  },
  "properties": {
@@ -2399,7 +2486,15 @@
    "creating": "Creando…",
    "created": "Interesado creado",
    "error": "No se pudo crear el interesado",
-   "contactRequired": "Se requiere al menos un correo o un teléfono"
+   "contactRequired": "Se requiere al menos un correo o un teléfono",
+   "budget": "Presupuesto",
+   "budgetCurrency": "Moneda del presupuesto",
+   "budgetPlaceholder": "Ej: 150000,50",
+   "budgetInvalid": "El presupuesto tiene que ser un importe mayor a cero, con hasta dos decimales.",
+   "propertyHint": "Escribí al menos dos letras de la dirección o el título.",
+   "changeProperty": "Cambiar propiedad",
+   "noProperties": "No hay propiedades con ese texto.",
+   "propertyResults": "Propiedades encontradas"
   },
   "actions": {
    "reassign": "Reasignar",
@@ -2456,6 +2551,12 @@
    "enteredAgo": "Entró hace {time} y nadie lo contactó",
    "lostNoReason": "Sin motivo cargado",
    "convertedDetail": "Ya es cliente"
+  },
+  "loadError": "No se pudieron cargar los interesados.",
+  "edit": {
+   "button": "Editar datos",
+   "title": "Editar interesado",
+   "error": "No se pudieron guardar los cambios."
   }
  },
  "kanban": {
@@ -2590,7 +2691,15 @@
   "variablesPreview": "Variables del template",
   "notesPlaceholder": "Detalles de la interacción…",
   "emailSubject": "Asunto:",
-  "emailBody": "Cuerpo:"
+  "emailBody": "Cuerpo:",
+  "loadMoreError": "No se pudieron cargar más registros.",
+  "assignableError": "No se pudo cargar la lista de responsables.",
+  "templatesLoadError": "No se pudieron cargar las plantillas de correo.",
+  "noTemplates": "No hay plantillas de correo activas para enviar.",
+  "manageTemplates": "Administrar plantillas",
+  "resolvedOnSend": "se completa al enviar",
+  "loadMoreInteractions": "Ver más interacciones ({shown} de {total})",
+  "loadMoreVisits": "Ver más visitas ({shown} de {total})"
  },
  "emailTemplates": {
   "title": "Plantillas de correo",
@@ -2607,15 +2716,17 @@
    "name": "Nombre",
    "namePlaceholder": "Ej: Bienvenida",
    "subject": "Asunto",
-   "subjectPlaceholder": "Ej: Hola {{nombre}}",
+   "subjectPlaceholder": "Ej: Hola '{{nombre}}'",
    "body": "Cuerpo (HTML)",
-   "bodyPlaceholder": "Escribí el contenido del correo con {{variables}}…",
+   "bodyPlaceholder": "Escribí el contenido del correo con '{{variables}}'…",
    "variables": "Variables detectadas",
    "isActive": "Activa",
    "preview": "Vista previa",
    "previewSubject": "Asunto renderizado",
    "previewBody": "Cuerpo renderizado",
-   "sampleValue": "Valor de ejemplo"
+   "sampleValue": "Valor de ejemplo",
+   "bodyHint": "Es HTML. Las variables entre llaves dobles se completan con los datos del interesado al enviar.",
+   "unknownVariable": "No es una variable conocida: va a salir tal cual, sin completarse."
   },
   "create": {
    "title": "Crear plantilla",
@@ -2631,7 +2742,9 @@
    "title": "Eliminar plantilla",
    "description": "¿Estás seguro de que querés eliminar esta plantilla? Esta acción no se puede deshacer.",
    "success": "Plantilla eliminada",
-   "error": "Error al eliminar la plantilla"
+   "error": "Error al eliminar la plantilla",
+   "confirm": "Eliminar plantilla",
+   "short": "Eliminar"
   },
   "toast": {
    "created": "Plantilla creada exitosamente",
@@ -2649,7 +2762,13 @@
   },
   "rbac": {
    "noAccess": "No tenés permisos para acceder a esta sección."
-  }
+  },
+  "cancel": "Cancelar",
+  "loadError": "No se pudieron cargar las plantillas de correo",
+  "inactive": "Inactiva",
+  "editShort": "Editar",
+  "editLabel": "Editar la plantilla {name}",
+  "deleteLabel": "Eliminar la plantilla {name}"
  },
  "contractTemplates": {
   "title": "Plantillas de contrato",
@@ -2853,6 +2972,13 @@
    "error": "Error al generar el documento",
    "syntaxError": "La plantilla está mal formada: {message}",
    "templateRequired": "Seleccioná una plantilla"
+  },
+  "seed": {
+   "button": "Cargar plantillas predeterminadas",
+   "loading": "Cargando…",
+   "done": "{count, plural, =1 {Se cargó 1 plantilla predeterminada.} other {Se cargaron # plantillas predeterminadas.}}",
+   "already": "Las plantillas predeterminadas ya estaban cargadas.",
+   "error": "No se pudieron cargar las plantillas predeterminadas."
   }
  },
  "scoring": {
@@ -4454,7 +4580,8 @@
    "errorRow": "Fila",
    "errorField": "Campo",
    "errorMessage": "Mensaje",
-   "submit": "Continuar con la importación"
+   "submit": "Continuar con la importación",
+   "moreErrors": "Se muestran los primeros {shown} errores de {total}. Corregí el archivo y volvé a validarlo para ver el resto."
   },
   "confirm": {
    "title": "Confirmar importación",
@@ -5254,7 +5381,7 @@
   "manageTemplates": "Gestionar plantillas",
   "manageTicketCategories": "Gestionar categorías",
   "logoHint": "Pegá el enlace a la imagen del logo.",
-  "cuitHint": "El CUIT no se cambia desde acá.",
+  "cuitHint": "Con guiones o sin ellos: se valida el dígito verificador. Sale impreso en contratos y comprobantes.",
   "organization": {
    "title": "Datos de la inmobiliaria",
    "subtitle": "Aparecen en los recibos, los contratos y los mensajes que salen del sistema."
@@ -5270,7 +5397,27 @@
    "communication": "Comunicación",
    "support": "Soporte",
    "data": "Datos"
-  }
+  },
+  "cuitMissing": "Todavía no está cargado: los documentos que lo necesitan avisan que falta en lugar de imprimir uno.",
+  "cuitInvalid": "El CUIT no es válido: revisá los 11 dígitos y el dígito verificador.",
+  "micrositeInvalid": "El identificador del micrositio usa minúsculas, números y guiones simples, de 3 a 60 caracteres.",
+  "micrositeTaken": "Ese identificador ya lo usa otra inmobiliaria: elegí otro.",
+  "micrositeChangeTitle": "Cambiar la dirección del micrositio",
+  "micrositeChangeBody": "La dirección pública pasa de «{old}» a «{next}». Los enlaces que ya compartiste con la anterior dejan de funcionar.",
+  "micrositeChangeConfirm": "Cambiar dirección",
+  "microsite": {
+   "title": "Micrositio",
+   "subtitle": "La página pública con las propiedades que publicás en el micrositio.",
+   "slug": "Identificador del micrositio",
+   "slugHint": "Minúsculas, números y guiones. Forma la dirección pública.",
+   "changeWarning": "Al guardar cambia la dirección pública del micrositio.",
+   "address": "Dirección pública:",
+   "noSlug": "Todavía no tiene identificador: cargalo para publicar el micrositio.",
+   "brandNote": "El micrositio usa el nombre, los colores y el logo de la sección de marca."
+  },
+  "manageEmailTemplates": "Gestionar plantillas de correo",
+  "manageAudit": "Ver la auditoría",
+  "cuitStoredInvalid": "El CUIT cargado no es válido (puede ser un valor provisorio del registro): corregilo, porque sale impreso en los documentos."
  },
  "ticketCategories": {
   "title": "Categorías de tickets",
@@ -8967,7 +9114,8 @@
    "send": "Enviar",
    "sending": "Enviando…",
    "sent": "Respuesta enviada a la bandeja de salida.",
-   "error": "No pudimos completar la acción."
+   "error": "No pudimos completar la acción.",
+   "heldOff": "El envío está apagado en este servidor: el mensaje quedó en la bandeja de salida y todavía no salió."
   },
   "blocked": {
    "CONTACT_OPTED_OUT": "Esta persona pidió no recibir mensajes por los canales disponibles: no se le puede responder desde acá.",

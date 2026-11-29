@@ -1,4 +1,8 @@
 {
+ "routeAccess": {
+  "forbidden": "You do not have permission to view this screen",
+  "forbiddenHint": "Your role does not include this section. If you need it, ask an administrator to change your role."
+ },
  "auth": {
   "login": {
    "title": "Sign in",
@@ -10,7 +14,9 @@
    "error": "Invalid credentials. Check your email and password.",
    "emailRequired": "Email is required",
    "emailInvalid": "Enter a valid email address",
-   "passwordRequired": "Password is required"
+   "passwordRequired": "Password is required",
+   "rateLimited": "Too many attempts. Wait a few minutes and try again.",
+   "serverError": "We could not process the sign-in because of a server problem. Try again in a moment."
   },
   "register": {
    "title": "Create account",
@@ -201,6 +207,22 @@
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
+   "LEAD_ALREADY_CONVERTED": "This lead has already been converted.",
+   "LEAD_ALREADY_LOST": "This lead is already marked as lost.",
+   "LEAD_NOT_OPEN": "A converted or lost lead cannot change stage.",
+   "LEAD_NOT_FOUND": "We could not find the lead.",
+   "STAGE_NOT_IN_PIPELINE": "That stage does not belong to the lead pipeline.",
+   "SLUG_ALREADY_TAKEN": "That microsite identifier is already used by another agency.",
+   "TENANT_CUIT_REQUIRED": "The agency CUIT is missing: set it in Settings before generating this document.",
+   "MESSAGING_OFF": "Messaging is turned off on this server: the email was not sent.",
+   "MESSAGING_NOT_ALLOWED": "That address is not on the allowed list of this environment: the email was not sent.",
+   "EMAIL_SEND_FAILED": "The email could not be sent. Try again later.",
+   "EMAIL_NOT_CONFIGURED": "Email sending is not configured on this server.",
+   "RECIPIENT_NOT_LEAD_EMAIL": "The recipient must be the lead email.",
+   "PERSON_NO_EMAIL": "The lead has no email registered.",
+   "TEMPLATE_NAME_EXISTS": "A template with that name already exists.",
+   "TEMPLATE_NOT_FOUND": "We could not find the template.",
+   "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party to open contracts (Active, Expired or Draft). Resolve them first.",
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
@@ -422,7 +444,8 @@
    "EUR": "€ (Euro)"
   },
   "viewDetail": "View details",
-  "loadingPage": "Loading page"
+  "loadingPage": "Loading page",
+  "saving": "Saving…"
  },
  "dashboard": {
   "welcome": "Welcome, {name}",
@@ -700,7 +723,11 @@
    "entityPlaceholder": "All entities",
    "dateFrom": "From",
    "dateTo": "To",
-   "clear": "Clear filters"
+   "clear": "Clear filters",
+   "action": "Action",
+   "actionPlaceholder": "All actions",
+   "user": "Person",
+   "userPlaceholder": "Whole team"
   },
   "table": {
    "timestamp": "Date and time",
@@ -716,6 +743,66 @@
    "CREATE": "Created",
    "UPDATE": "Updated",
    "DELETE": "Deleted"
+  },
+  "loadError": "The audit log could not be loaded",
+  "forbidden": "You do not have permission to view the audit log",
+  "forbiddenHint": "The audit log is for administration. Ask an administrator for access.",
+  "system": "Automatic process",
+  "detail": {
+   "field": "Field",
+   "before": "Before",
+   "after": "After",
+   "value": "Value",
+   "empty": "—",
+   "none": "This entry did not store what changed."
+  },
+  "entities": {
+   "User": "User",
+   "ContractAdjustment": "Contract adjustment",
+   "ContractClosureSummary": "Contract closure summary",
+   "BillDocument": "Received bill",
+   "CashMovement": "Cash movement",
+   "PendingCharge": "Pending charge",
+   "CollectionCase": "Collection case",
+   "Compensation": "Compensation",
+   "ContractTemplate": "Contract template",
+   "Contract": "Contract",
+   "Conversation": "Inquiry",
+   "FinancialAccount": "Account",
+   "Person": "Person",
+   "EmailTemplate": "Email template",
+   "Fee": "Fee",
+   "ContractFollowUp": "Expiration",
+   "ImportFile": "Import",
+   "InboundMessage": "Received message",
+   "IndexData": "Index",
+   "Comprobante": "Invoice",
+   "KeySet": "Key set",
+   "Lead": "Lead",
+   "Liquidacion": "Settlement",
+   "PropertyListing": "Listing",
+   "MessageOutbox": "Outgoing message",
+   "MoveOutSettlement": "Move-out settlement",
+   "Notification": "Notification",
+   "OwnerStatement": "Account statement",
+   "OwnerLedgerEntry": "Lessor account",
+   "Payment": "Payment",
+   "Penalty": "Late fee",
+   "Pipeline": "Pipeline",
+   "Portal": "Portal",
+   "Property": "Property",
+   "ProviderProfile": "Provider",
+   "Receipt": "Receipt",
+   "OwnerRendicion": "Lessor settlement",
+   "ReportSchedule": "Report schedule",
+   "SalesOperation": "Sales operation",
+   "TenantScore": "Score",
+   "ServiceBill": "Service bill",
+   "Service": "Service",
+   "StaffCommission": "Team commission",
+   "Tenant": "Agency",
+   "TicketCategory": "Ticket category",
+   "Ticket": "Ticket"
   }
  },
  "properties": {
@@ -2399,7 +2486,15 @@
    "creating": "Creating…",
    "created": "Lead created",
    "error": "Could not create the lead",
-   "contactRequired": "At least an email or a phone is required"
+   "contactRequired": "At least an email or a phone is required",
+   "budget": "Budget",
+   "budgetCurrency": "Budget currency",
+   "budgetPlaceholder": "E.g. 150000.50",
+   "budgetInvalid": "The budget must be an amount above zero, with up to two decimals.",
+   "propertyHint": "Type at least two letters of the address or title.",
+   "changeProperty": "Change property",
+   "noProperties": "No properties match that text.",
+   "propertyResults": "Properties found"
   },
   "actions": {
    "reassign": "Reassign",
@@ -2456,6 +2551,12 @@
    "enteredAgo": "Came in {time} ago, not contacted yet",
    "lostNoReason": "No reason recorded",
    "convertedDetail": "Already a client"
+  },
+  "loadError": "The leads could not be loaded.",
+  "edit": {
+   "button": "Edit details",
+   "title": "Edit lead",
+   "error": "The changes could not be saved."
   }
  },
  "kanban": {
@@ -2590,7 +2691,15 @@
   "variablesPreview": "Template variables",
   "notesPlaceholder": "Details of the interaction…",
   "emailSubject": "Subject:",
-  "emailBody": "Body:"
+  "emailBody": "Body:",
+  "loadMoreError": "More entries could not be loaded.",
+  "assignableError": "The list of assignees could not be loaded.",
+  "templatesLoadError": "The email templates could not be loaded.",
+  "noTemplates": "There are no active email templates to send.",
+  "manageTemplates": "Manage templates",
+  "resolvedOnSend": "filled in when sent",
+  "loadMoreInteractions": "Show more interactions ({shown} of {total})",
+  "loadMoreVisits": "Show more visits ({shown} of {total})"
  },
  "emailTemplates": {
   "title": "Email templates",
@@ -2615,7 +2724,9 @@
    "preview": "Preview",
    "previewSubject": "Rendered subject",
    "previewBody": "Rendered body",
-   "sampleValue": "Sample value"
+   "sampleValue": "Sample value",
+   "bodyHint": "It is HTML. Variables in double braces are filled in with the lead data when sending.",
+   "unknownVariable": "Not a known variable: it will go out as written, without being filled in."
   },
   "create": {
    "title": "Create template",
@@ -2631,7 +2742,9 @@
    "title": "Delete template",
    "description": "Delete this template? This cannot be undone.",
    "success": "Template deleted",
-   "error": "Could not delete the template"
+   "error": "Could not delete the template",
+   "confirm": "Delete template",
+   "short": "Delete"
   },
   "toast": {
    "created": "Template created",
@@ -2649,7 +2762,13 @@
   },
   "rbac": {
    "noAccess": "You don't have permission to access this section."
-  }
+  },
+  "cancel": "Cancel",
+  "loadError": "The email templates could not be loaded",
+  "inactive": "Inactive",
+  "editShort": "Edit",
+  "editLabel": "Edit the template {name}",
+  "deleteLabel": "Delete the template {name}"
  },
  "contractTemplates": {
   "title": "Contract templates",
@@ -2853,6 +2972,13 @@
    "error": "Error generating the document",
    "syntaxError": "The template is malformed: {message}",
    "templateRequired": "Select a template"
+  },
+  "seed": {
+   "button": "Load default templates",
+   "loading": "Loading…",
+   "done": "{count, plural, =1 {1 default template was loaded.} other {# default templates were loaded.}}",
+   "already": "The default templates were already loaded.",
+   "error": "The default templates could not be loaded."
   }
  },
  "scoring": {
@@ -4454,7 +4580,8 @@
    "errorRow": "Row",
    "errorField": "Field",
    "errorMessage": "Message",
-   "submit": "Continue with the import"
+   "submit": "Continue with the import",
+   "moreErrors": "Showing the first {shown} errors of {total}. Fix the file and validate it again to see the rest."
   },
   "confirm": {
    "title": "Confirm import",
@@ -5254,7 +5381,7 @@
   "manageTemplates": "Manage templates",
   "manageTicketCategories": "Manage categories",
   "logoHint": "Paste the link to the logo image.",
-  "cuitHint": "The CUIT cannot be changed here.",
+  "cuitHint": "With or without dashes: the check digit is validated. It is printed on contracts and receipts.",
   "organization": {
    "title": "Agency details",
    "subtitle": "Shown on receipts, contracts and the messages the system sends."
@@ -5270,7 +5397,27 @@
    "communication": "Communication",
    "support": "Support",
    "data": "Data"
-  }
+  },
+  "cuitMissing": "Not set yet: documents that need it warn that it is missing instead of printing one.",
+  "cuitInvalid": "The CUIT is not valid: check the 11 digits and the check digit.",
+  "micrositeInvalid": "The microsite identifier uses lowercase letters, numbers and single hyphens, 3 to 60 characters.",
+  "micrositeTaken": "That identifier is already used by another agency: choose another one.",
+  "micrositeChangeTitle": "Change the microsite address",
+  "micrositeChangeBody": "The public address changes from \"{old}\" to \"{next}\". Links you already shared with the previous one stop working.",
+  "micrositeChangeConfirm": "Change address",
+  "microsite": {
+   "title": "Microsite",
+   "subtitle": "The public page with the properties you publish on the microsite.",
+   "slug": "Microsite identifier",
+   "slugHint": "Lowercase letters, numbers and hyphens. It forms the public address.",
+   "changeWarning": "Saving changes the public address of the microsite.",
+   "address": "Public address:",
+   "noSlug": "It has no identifier yet: set one to publish the microsite.",
+   "brandNote": "The microsite uses the name, colors and logo from the brand section."
+  },
+  "manageEmailTemplates": "Manage email templates",
+  "manageAudit": "View the audit log",
+  "cuitStoredInvalid": "The stored CUIT is not valid (it may be a provisional value from sign-up): fix it, because it is printed on documents."
  },
  "ticketCategories": {
   "title": "Ticket categories",
@@ -8967,7 +9114,8 @@
    "send": "Send",
    "sending": "Sending…",
    "sent": "Reply queued in the outbox.",
-   "error": "We could not complete the action."
+   "error": "We could not complete the action.",
+   "heldOff": "Sending is turned off on this server: the message stayed in the outbox and has not gone out yet."
   },
   "blocked": {
    "CONTACT_OPTED_OUT": "This person asked not to receive messages on the available channels: you cannot reply from here.",

@@ -1,21 +1,28 @@
 'use client';
 
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from '@/i18n/navigation';
 import { apiClient } from '@/lib/api-client';
 import { personName, type PendingDeposit, type PendingDepositsResponse } from '@/lib/sales';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
+import { PaginationBar } from '@/components/ui/pagination';
 import { MoneyText } from '@/components/ui/money-text';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { ExpiryBadge } from './expiry-badge';
 
+/** Señas que se muestran por página. */
+const LIMIT = 50;
+
 /** Señas pendientes: lo prometido y no cobrado, el dinero recibido sin resolver y cuánto guarda cada uno, por moneda. */
 export function PendingDepositsPanel() {
   const t = useTranslations('sales');
+  const [page, setPage] = useState(1);
   const query = useQuery({
-    queryKey: ['sales', 'pending-deposits'],
-    queryFn: () => apiClient<PendingDepositsResponse>('/sales-operations/deposits/pending?limit=100'),
+    queryKey: ['sales', 'pending-deposits', page],
+    queryFn: () => apiClient<PendingDepositsResponse>(`/sales-operations/deposits/pending?limit=${LIMIT}&page=${page}`),
+    placeholderData: keepPreviousData,
   });
   const data = query.data;
 
@@ -72,6 +79,7 @@ export function PendingDepositsPanel() {
         error={query.error}
         empty={{ title: t('pending.empty'), subtitle: t('pending.emptySubtitle'), iconName: 'wallet' }}
       />
+      {data && <PaginationBar page={page} totalPages={data.totalPages} total={data.total} limit={LIMIT} onPageChange={setPage} />}
     </div>
   );
 }

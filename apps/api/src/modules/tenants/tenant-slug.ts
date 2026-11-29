@@ -15,7 +15,7 @@ export function slugify(value: string): string {
 }
 
 /** Lo mínimo del cliente de Prisma (o de una transacción) que necesita la búsqueda. */
-export interface TenantSlugDb {
+interface TenantSlugDb {
   tenant: { findUnique(args: any): Promise<{ id: string } | null> };
 }
 

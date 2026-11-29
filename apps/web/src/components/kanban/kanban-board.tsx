@@ -46,6 +46,9 @@ interface PaginatedLeads {
 
 /* ──────────── Helpers ──────────── */
 
+/** Estados en los que un interesado sigue en el embudo y se puede mover de etapa. */
+const OPEN_STATUSES = ['Nuevo', 'Contactado', 'Calificado'];
+
 function daysAgo(dateStr: string): number {
   const now = new Date();
   const d = new Date(dateStr);
@@ -133,6 +136,8 @@ export function KanbanBoard() {
   // ─── Estado de dnd-kit: Record<stageId, leadId[]> ──
   const [items, setItems] = useState<Record<UniqueIdentifier, UniqueIdentifier[]>>({});
   const snapshotRef = useRef<Record<UniqueIdentifier, UniqueIdentifier[]>>({});
+  // Lo último que dejó el arrastre, leído al soltar sin esperar al siguiente render.
+  const itemsRef = useRef<Record<UniqueIdentifier, UniqueIdentifier[]>>({});
 
   // ─── Error de movimiento, para el toast ─────────
   const [moveError, setMoveError] = useState<string | null>(null);
@@ -184,9 +189,11 @@ export function KanbanBoard() {
     async function loadLeads() {
       setLeadsLoading(true);
       try {
+        // Solo los interesados en curso: uno convertido o perdido ya no se mueve de etapa.
         const params = new URLSearchParams({
           pipelineId: selectedPipelineId,
           limit: '500',
+          status: OPEN_STATUSES.join(','),
         });
         const data = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
         if (cancelled) return;
@@ -212,11 +219,13 @@ export function KanbanBoard() {
             grouped[stageId].push(lead.id);
           }
         }
+        itemsRef.current = grouped;
         setItems(grouped);
       } catch (err) {
         console.error('[KanbanBoard] leads fetch error:', err);
         if (!cancelled) {
           setLeadMap(new Map());
+          itemsRef.current = {};
           setItems({});
           setLoadError(true);
         }
@@ -236,8 +245,17 @@ export function KanbanBoard() {
         body: JSON.stringify({ newStageId }),
       });
     },
+    onSuccess: (updated, variables) => {
+      // La API devuelve el interesado con lo que cambió al moverlo (último movimiento, fecha de cambio).
+      setLeadMap((prev) => {
+        const current = prev.get(variables.leadId);
+        if (!current || !updated || typeof updated !== 'object') return prev;
+        return new Map(prev).set(variables.leadId, { ...current, ...(updated as Partial<KanbanLead>) });
+      });
+    },
     onError: (error, variables) => {
       // Vuelve al snapshot ante un error
+      itemsRef.current = snapshotRef.current;
       setItems(snapshotRef.current);
 
       const stageName = selectedPipeline?.stages.find(s => s.id === variables.newStageId)?.name || variables.newStageId;
@@ -257,20 +275,23 @@ export function KanbanBoard() {
   // solo se dispara cuando una tarjeta efectivamente cambia de columna.
 
   const handleDragStart = useCallback(() => {
-    snapshotRef.current = { ...items };
+    snapshotRef.current = { ...itemsRef.current };
     for (const key of Object.keys(snapshotRef.current)) {
       snapshotRef.current[key] = [...snapshotRef.current[key]];
     }
-  }, [items]);
+  }, []);
 
   const handleDragOver = useCallback((event: any) => {
     // No maneja arrastres de columna (las columnas no son arrastrables)
     if (event.source?.type === 'column') return;
-    setItems(currentItems => move(currentItems, event));
+    const next = move(itemsRef.current, event);
+    itemsRef.current = next;
+    setItems(next);
   }, []);
 
   const handleDragEnd = useCallback((event: any) => {
     if (event.canceled) {
+      itemsRef.current = snapshotRef.current;
       setItems(snapshotRef.current);
       return;
     }
@@ -279,7 +300,7 @@ export function KanbanBoard() {
     if (!leadId) return;
 
     let newStageId = '';
-    for (const [stageId, leadIds] of Object.entries(items)) {
+    for (const [stageId, leadIds] of Object.entries(itemsRef.current)) {
       if ((leadIds as string[]).includes(leadId)) {
         newStageId = stageId;
         break;
@@ -294,10 +315,17 @@ export function KanbanBoard() {
       }
     }
 
-    if (newStageId && newStageId !== originalStageId) {
+    // Solo se mueve a una etapa de este embudo; soltar en cualquier otro lado deja la tarjeta donde estaba.
+    const validStage = !!selectedPipeline?.stages.some((s) => s.id === newStageId);
+    if (!newStageId || !validStage) {
+      itemsRef.current = snapshotRef.current;
+      setItems(snapshotRef.current);
+      return;
+    }
+    if (newStageId !== originalStageId) {
       stageMoveMutation.mutate({ leadId, newStageId });
     }
-  }, [items, stageMoveMutation]);
+  }, [selectedPipeline, stageMoveMutation]);
 
   const handlePipelineSelect = useCallback((pipelineId: string) => {
     setSelectedPipelineId(pipelineId);

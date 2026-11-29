@@ -99,7 +99,12 @@ export default function middleware(request: NextRequest) {
     request.cookies.get('accessToken')?.value ||
     request.headers.get('authorization')?.replace('Bearer ', '');
 
-  if (!token) {
+  // La cookie de acceso vive 15 minutos y la de renovación 7 días: con la de renovación vigente se deja pasar,
+  // y el cliente renueva la sesión en su primer pedido (un 401 dispara `/auth/refresh`). Solo se redirige al
+  // ingreso cuando no queda ninguna de las dos.
+  const hasRefresh = Boolean(request.cookies.get('refresh_token')?.value);
+
+  if (!token && !hasRefresh) {
     const loginUrl = new URL(`/${locale}/auth/login`, request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);

@@ -6,6 +6,7 @@ import { Toaster } from 'sonner';
 import { AuthProvider } from '@/lib/auth-context';
 import { ErrorBoundary } from '@/components/error-boundary';
 import { AppLayout } from '@/components/layout/app-layout';
+import { RouteGuard } from '@/components/layout/route-guard';
 import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { GlobalLoadingBar } from '@/components/layout/global-loading-bar';
 
@@ -34,7 +35,9 @@ export default function ProtectedLayout({
         <ErrorBoundary>
           <ConfirmProvider>
             <GlobalLoadingBar />
-            <AppLayout>{children}</AppLayout>
+            <AppLayout>
+              <RouteGuard>{children}</RouteGuard>
+            </AppLayout>
           </ConfirmProvider>
         </ErrorBoundary>
       </QueryClientProvider>
