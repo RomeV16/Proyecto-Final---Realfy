@@ -207,7 +207,6 @@
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
-   "FISCAL_ISSUER_DATA_MISSING": "El emisor del comprobante no tiene razón social para imprimir: completala antes de generar el PDF.",
    "FISCAL_ISSUER_DATA_MISSING": "El emisor del comprobante necesita razón social y un CUIT válido para imprimir (el domicilio es opcional): completalos antes de generar el PDF.",
    "SLUG_RESERVED": "Ese identificador está reservado por la plataforma: elegí otro.",
    "SLUG_CHANGE_TOO_SOON": "El identificador del micrositio ya se cambió hace menos de 24 horas: probá de nuevo más tarde.",
@@ -238,7 +237,6 @@
    "PERSON_NO_EMAIL": "El interesado no tiene correo registrado.",
    "TEMPLATE_NAME_EXISTS": "Ya existe una plantilla con ese nombre.",
    "TEMPLATE_NOT_FOUND": "No encontramos la plantilla.",
-   "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PERSON_HAS_OPEN_SALES": "No se puede eliminar: la persona es parte de una operación de venta abierta. Cerrala o cancelala primero.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "No se puede eliminar: la propiedad tiene contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PROPERTY_HAS_OPEN_SALES": "No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.",

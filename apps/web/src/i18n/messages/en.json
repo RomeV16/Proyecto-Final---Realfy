@@ -207,7 +207,6 @@
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
-   "FISCAL_ISSUER_DATA_MISSING": "The voucher issuer has no business name to print: complete it before generating the PDF.",
    "FISCAL_ISSUER_DATA_MISSING": "The voucher issuer needs a business name and a valid CUIT to print (the address is optional): complete them before generating the PDF.",
    "SLUG_RESERVED": "That identifier is reserved by the platform: choose another one.",
    "SLUG_CHANGE_TOO_SOON": "The microsite identifier was changed less than 24 hours ago: try again later.",
@@ -238,7 +237,6 @@
    "PERSON_NO_EMAIL": "The lead has no email registered.",
    "TEMPLATE_NAME_EXISTS": "A template with that name already exists.",
    "TEMPLATE_NOT_FOUND": "We could not find the template.",
-   "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party to open contracts (Active, Expired or Draft). Resolve them first.",
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
