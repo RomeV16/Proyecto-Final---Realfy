@@ -20,6 +20,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { CashService } from '../cash/cash.service';
 import { auditJson, conflict, notFound } from '../cash/cash.errors';
 import { withReceiptLabel } from '../cash/receipts.service';
+import { hasInvoicingInProgress, INVOICING_CLAIM_TTL_MS } from '../invoices/payment-invoice-guard';
 import { writeEntries } from '../owner-accounts/ledger-posting';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { LiquidacionesService } from './liquidaciones.service';
@@ -30,11 +31,14 @@ type Db = any;
 /** Origen de los contramovimientos y contraasientos de una anulación. */
 const PAYMENT_VOID_SOURCE = 'PaymentVoid';
 
-/** Una emisión de comprobante sobre el cobro cuenta como en curso durante este tiempo. */
-export const INVOICING_IN_PROGRESS_MS = 15 * 60_000;
+/** Un trabajo de facturación «en curso» bloquea la anulación durante el mismo tiempo que una emisión. */
+export const INVOICING_IN_PROGRESS_MS = INVOICING_CLAIM_TTL_MS;
 
-/** Pagos al locador: lo que, después de emitido su estado de cuenta, muestra que ya cobró su parte. */
+/** Pagos al locador (transferencia o entrega, también la entrega desde la custodia). */
 const PAYOUT_TYPES = [OwnerLedgerEntryType.Transferencia, OwnerLedgerEntryType.EntregaEfectivo];
+
+/** Estados de cuenta emitidos: un asiento que ya entró en uno no cambia de período. */
+const ISSUED_STATEMENTS = ['Emitido', 'Enviado'];
 
 /** Una factura del cobro que sigue vigente: emitida y sin una nota de crédito emitida que la anule. */
 function isActiveInvoice(c: { status: string; originalComprobanteId: string | null; creditNotes?: { status: string }[] }) {
@@ -47,8 +51,11 @@ interface DeliveredShare {
   name: string;
   currency: string;
   amount: string;
-  /** `custody`: salió de la custodia; `statement`: entró en un estado de cuenta que ya se le pagó. */
-  via: 'custody' | 'statement';
+  /**
+   * `custody`: salió de la custodia (la cubre la cuenta de la inmobiliaria); `payout`: el locador
+   * ya cobró esa parte por otra vía (estado de cuenta pagado, transferencia o entrega).
+   */
+  via: 'custody' | 'payout';
 }
 
 /**
@@ -61,12 +68,12 @@ interface DeliveredShare {
  *   una factura vigente (409 `PAYMENT_HAS_INVOICE`) ni la aplicación del depósito;
  * - cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento, con la
  *   fecha de hoy, y las compensaciones quedan anuladas;
- * - cada asiento de la cuenta corriente de los locadores recibe su contraasiento (si el estado de
- *   cuenta ya se emitió, el contraasiento entra en el próximo);
- * - si la parte del locador ya se le entregó (custodia entregada o estado de cuenta pagado), hace
- *   falta `acknowledgeLessorDebt` (si no, 409 `LESSOR_SHARE_ALREADY_DELIVERED` con los importes):
- *   el locador queda debiendo y, en custodia, la parte entregada sale de la cuenta de la
- *   inmobiliaria con su movimiento;
+ * - cada asiento de la cuenta corriente de los locadores recibe su contraasiento: en el mismo
+ *   período si el asiento todavía no entró en un estado emitido, y si no en el próximo;
+ * - si la parte del locador ya se le entregó (salió de la custodia o el locador ya la cobró por
+ *   otra vía), hace falta `acknowledgeLessorDebt` (si no, 409 `LESSOR_SHARE_ALREADY_DELIVERED` con
+ *   los importes): el locador queda debiendo y, en custodia, la parte entregada sale de la cuenta
+ *   de la inmobiliaria en la que entró el cobro, o de su caja de esa moneda;
  * - el renglón de punitorios que agregó el cobro sale, sus punitorios vuelven a pendientes y el
  *   total se recalcula;
  * - el recibo queda anulado, los trabajos de facturación sin emitir se omiten y la liquidación
@@ -111,7 +118,7 @@ export class PaymentVoidService {
       if (payment.method === PaymentMethod.AplicacionDeposito) {
         throw conflict(
           'PAYMENT_FROM_DEPOSIT',
-          'La aplicación del depósito no se anula acá: se revierte desde la liquidación de egreso.',
+          'La aplicación del depósito no se anula. Mientras exista, los cobros anteriores de esta liquidación tampoco se pueden anular.',
         );
       }
       await this.assertIsLastActive(tx, liquidacionId, payment);
@@ -141,14 +148,18 @@ export class PaymentVoidService {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
-      // Cuentas que se tocan, bloqueadas en orden de id: dos anulaciones a la vez no se cruzan.
-      const accountIds = [...new Set(movements.map((m) => m.accountId as string))].sort((a, b) => a.localeCompare(b));
+      // Cuentas que se tocan, bloqueadas en orden de id: dos anulaciones a la vez no se cruzan. Entre
+      // ellas, la que cubriría una parte de custodia ya entregada (N9).
+      const coverAccounts = await this.coverAccounts(tx, movements);
+      const accountIds = [...new Set([...movements.map((m) => m.accountId as string), ...[...coverAccounts.values()].map((a) => a.id)])].sort(
+        (a, b) => a.localeCompare(b),
+      );
       for (const accountId of accountIds) await this.cash.lockAccount(tx, tenantId, accountId);
 
       // Lo que ya se le entregó al locador: con confirmación, queda debiéndolo.
       const custodyDelivered = await this.custodyDelivered(tx, movements);
-      const statementDelivered = payment.inCustody ? [] : await this.statementDelivered(tx, payment, entries);
-      const delivered = await this.describe(tx, [...custodyDelivered, ...statementDelivered]);
+      const paidOut = await this.paidOut(tx, entries, custodyDelivered);
+      const delivered = await this.describe(tx, [...custodyDelivered, ...paidOut]);
       if (delivered.length > 0 && !acknowledgeLessorDebt) {
         throw conflictWith('LESSOR_SHARE_ALREADY_DELIVERED', {
           message:
@@ -182,10 +193,13 @@ export class PaymentVoidService {
           counterMovements.push(reversed.id);
         }
         if (deliveredHere.gt(0)) {
-          const agency = await this.cash.resolveAgencyAccount(tx, tenantId, {
-            currency: m.currency,
-            method: PaymentMethod.Efectivo,
-          });
+          const agency = coverAccounts.get(m.currency);
+          if (!agency) {
+            throw conflict(
+              'AGENCY_ACCOUNT_REQUIRED',
+              `La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una cuenta en ${m.currency}: creá su caja en esa moneda y volvé a anular.`,
+            );
+          }
           const covered = await this.cash.recordMovement(tx, {
             tenantId,
             accountId: agency.id,
@@ -204,7 +218,10 @@ export class PaymentVoidService {
         }
       }
 
-      // Cuenta corriente: un contraasiento por asiento, con fecha de hoy (el locador queda debiendo lo entregado).
+      // Cuenta corriente: un contraasiento por asiento, con fecha de hoy (el locador queda debiendo lo
+      // entregado). Un asiento que todavía no entró en un estado emitido se revierte en su mismo
+      // período: el estado de ese mes no le acredita al locador un cobro anulado.
+      const issued = await this.issuedStatementIds(tx, entries);
       await writeEntries(
         tx,
         { tenantId, closeDay: ownerAccounts.statementCloseDay, userId },
@@ -220,6 +237,7 @@ export class PaymentVoidService {
           sourceId: e.id,
           contractId: e.contractId,
           propertyId: e.propertyId,
+          ...(e.statementId && issued.has(e.statementId) ? {} : { period: e.period }),
         })),
       );
       const reversalEntries: { id: string }[] =
@@ -309,9 +327,12 @@ export class PaymentVoidService {
       include: { receipt: { select: { id: true, series: true, number: true } }, account: { select: { name: true } } },
     });
     if (last && last.id !== payment.id) {
+      const fromDeposit = last.method === PaymentMethod.AplicacionDeposito;
       throw conflictWith('PAYMENT_NOT_LAST', {
-        message:
-          'Solo se anula el último cobro vigente: el reparto de cada cobro depende de los anteriores. Anulá primero los cobros posteriores.',
+        message: fromDeposit
+          ? 'El último cobro es la aplicación del depósito, que no se anula: mientras exista, los cobros anteriores de esta liquidación tampoco se pueden anular.'
+          : 'Solo se anula el último cobro vigente: el reparto de cada cobro depende de los anteriores. Anulá primero los cobros posteriores.',
+        fromDeposit,
         mustVoidFirst: {
           id: last.id,
           amount: new Decimal(last.amount.toString()).toFixed(2),
@@ -324,12 +345,12 @@ export class PaymentVoidService {
   }
 
   /** Una emisión de comprobante sobre el cobro que está corriendo: la anulación espera. */
-  private async assertNoInvoicingInProgress(tx: Db, payment: { id: string; invoicingStartedAt?: Date | null }) {
+  private async assertNoInvoicingInProgress(tx: Db, payment: { id: string }) {
     const since = new Date(Date.now() - INVOICING_IN_PROGRESS_MS);
     const running = await tx.lessorInvoiceJob.count({
       where: { sourceType: 'Payment', sourceId: payment.id, status: 'EnCurso', lastAttemptAt: { gt: since } },
     });
-    if (running > 0 || (payment.invoicingStartedAt && payment.invoicingStartedAt.getTime() > since.getTime())) {
+    if (running > 0 || (await hasInvoicingInProgress(tx, payment.id))) {
       throw conflict(
         'PAYMENT_INVOICE_IN_PROGRESS',
         'Se está emitiendo un comprobante sobre este cobro: esperá a que termine y volvé a intentar.',
@@ -338,67 +359,148 @@ export class PaymentVoidService {
   }
 
   /**
-   * Lo que de este cobro ya salió de cada custodia. La custodia es una por locador y moneda, así
-   * que se mide la parte de ESTE cobro: las salidas consumen primero lo que entró antes (sin
-   * contar los cobros anulados ni sus reversiones).
+   * Cuenta de la inmobiliaria que cubre, por moneda, la parte en custodia ya entregada (N9): la
+   * cuenta en la que entró el cobro si es de la inmobiliaria; si no, su caja de esa moneda. Nunca
+   * crea una cuenta: sin ninguna, la anulación responde 409 al necesitarla.
+   */
+  private async coverAccounts(tx: Db, movements: any[]) {
+    const out = new Map<string, { id: string }>();
+    const custodyCurrencies = new Set(
+      movements.filter((m) => m.account?.kind === FinancialAccountKind.Custodia && m.direction === CashDirection.In).map((m) => m.currency as string),
+    );
+    for (const currency of custodyCurrencies) {
+      const own = movements.find(
+        (m) =>
+          m.sourceType === 'Payment' &&
+          m.direction === CashDirection.In &&
+          m.currency === currency &&
+          m.account?.kind !== FinancialAccountKind.Custodia,
+      );
+      if (own) {
+        out.set(currency, { id: own.accountId });
+        continue;
+      }
+      const caja = await tx.financialAccount.findFirst({
+        where: { kind: FinancialAccountKind.Caja, currency, ownerPersonId: null, isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (caja) out.set(currency, caja);
+    }
+    return out;
+  }
+
+  /**
+   * Lo que de este cobro ya salió de cada custodia (N1). La custodia es una por locador y moneda,
+   * así que se mide la parte de ESTE cobro por orden de llegada sobre todos los movimientos reales
+   * de la cuenta. Una anulación anterior no se saca: su contramovimiento achica la entrada del
+   * cobro que anuló (lo que no se había entregado) y cancela las salidas de sus compensaciones,
+   * así que lo que esa entrada tenía ya entregado sigue consumiendo las salidas que lo entregaron.
    */
   private async custodyDelivered(tx: Db, movements: any[]) {
     const out: { movementId: string; personId: string; currency: string; amount: Decimal }[] = [];
     for (const m of movements) {
       if (m.account?.kind !== FinancialAccountKind.Custodia || m.direction !== CashDirection.In || m.sourceType !== 'Payment') continue;
       const all: any[] = await tx.cashMovement.findMany({
-        where: { accountId: m.accountId, NOT: { sourceType: PAYMENT_VOID_SOURCE } },
+        where: { accountId: m.accountId },
         select: { id: true, direction: true, amount: true, createdAt: true, sourceType: true, sourceId: true },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
-      const paymentIds = [...new Set(all.filter((x) => x.sourceType === 'Payment' && x.sourceId).map((x) => x.sourceId as string))];
-      const voided = new Set<string>(
-        paymentIds.length
-          ? (await tx.payment.findMany({ where: { id: { in: paymentIds }, voidedAt: { not: null } }, select: { id: true } })).map(
-              (p: { id: string }) => p.id,
+      const compensationIds = [...new Set(all.filter((x) => x.sourceType === 'Compensation').map((x) => x.sourceId as string))];
+      const paymentOfCompensation = new Map<string, string>(
+        compensationIds.length
+          ? (await tx.compensation.findMany({ where: { id: { in: compensationIds } }, select: { id: true, paymentId: true } })).map(
+              (c: { id: string; paymentId: string }) => [c.id, c.paymentId],
             )
           : [],
       );
-      const counts = (x: any) => !(x.sourceType === 'Payment' && voided.has(x.sourceId));
-      const before = (x: any) => x.createdAt.getTime() < m.createdAt.getTime() || (x.createdAt.getTime() === m.createdAt.getTime() && x.id < m.id);
-      const inBefore = all
-        .filter((x) => x.direction === CashDirection.In && counts(x) && x.id !== m.id && before(x))
-        .reduce((acc, x) => acc.plus(x.amount.toString()), new Decimal(0));
-      const totalOut = all.filter((x) => x.direction === CashDirection.Out).reduce((acc, x) => acc.plus(x.amount.toString()), new Decimal(0));
-      const amount = new Decimal(m.amount.toString());
-      const consumed = Decimal.min(amount, Decimal.max(new Decimal(0), totalOut.minus(inBefore)));
+      const paymentOf = (x: any): string | null =>
+        x.sourceType === 'Payment' ? x.sourceId : x.sourceType === 'Compensation' ? (paymentOfCompensation.get(x.sourceId) ?? null) : null;
+      // Contramovimientos de cada anulación: una salida revierte la entrada de ese cobro y una
+      // entrada revierte las salidas de sus compensaciones.
+      const reversedIn = new Map<string, Decimal>();
+      const reversedOut = new Map<string, Decimal>();
+      for (const x of all.filter((y) => y.sourceType === PAYMENT_VOID_SOURCE)) {
+        const target = x.direction === CashDirection.Out ? reversedIn : reversedOut;
+        target.set(x.sourceId, (target.get(x.sourceId) ?? new Decimal(0)).plus(x.amount.toString()));
+      }
+      const take = (pool: Map<string, Decimal>, owner: string | null, amount: Decimal) => {
+        const left = owner ? pool.get(owner) : undefined;
+        if (!left || !left.gt(0)) return amount;
+        const cut = Decimal.min(left, amount);
+        pool.set(owner!, left.minus(cut));
+        return amount.minus(cut);
+      };
+      let outs = new Decimal(0);
+      let before = new Decimal(0);
+      let lot = new Decimal(0);
+      for (const x of all.filter((y) => y.sourceType !== PAYMENT_VOID_SOURCE)) {
+        const amount = new Decimal(x.amount.toString());
+        if (x.direction === CashDirection.In) {
+          const kept = take(reversedIn, paymentOf(x), amount);
+          if (x.id === m.id) lot = kept;
+          else if (x.createdAt.getTime() < m.createdAt.getTime() || (x.createdAt.getTime() === m.createdAt.getTime() && x.id < m.id)) {
+            before = before.plus(kept);
+          }
+        } else {
+          outs = outs.plus(take(reversedOut, paymentOf(x), amount));
+        }
+      }
+      // Por orden de llegada: las salidas consumen primero lo que entró antes.
+      const consumed = Decimal.min(lot, Decimal.max(new Decimal(0), outs.minus(before)));
       if (consumed.gt(0)) out.push({ movementId: m.id, personId: m.counterpartyId, currency: m.currency, amount: consumed });
     }
     return out;
   }
 
   /**
-   * Cobro que no pasó por la custodia: la parte del locador ya se le pagó si su asiento entró en
-   * un estado de cuenta emitido y después de emitirlo se le hizo un pago (transferencia o entrega).
+   * Lo que el locador ya cobró de su parte de ESTE cobro por otra vía (N6): estado de cuenta
+   * pagado, transferencia, entrega o adelanto. La cuenta corriente no vincula un pago al locador
+   * con el cobro que paga, así que se mide por orden de llegada: los pagos al locador posteriores
+   * al cobro consumen primero lo que tenía a favor antes del cobro y después su parte de este
+   * cobro. Se informa el mínimo entre su parte y lo que esos pagos tomaron de ella, menos lo que
+   * ya se informa como salido de la custodia. Una deuda que el locador ya tenía antes del cobro no
+   * cuenta: no es parte de este cobro. Un pago al locador cargado solo como movimiento de caja,
+   * sin asiento, no se ve; la cuenta corriente cierra igual con los contraasientos.
    */
-  private async statementDelivered(tx: Db, payment: { id: string }, entries: any[]) {
+  private async paidOut(tx: Db, entries: any[], custody: { personId: string; currency: string; amount: Decimal }[]) {
     const out: { personId: string; currency: string; amount: Decimal }[] = [];
-    const own = entries.filter((e) => e.sourceType === 'Payment' && e.sourceId === payment.id);
-    const byPerson = new Map<string, any[]>();
-    for (const e of own) byPerson.set(`${e.personId}|${e.currency}`, [...(byPerson.get(`${e.personId}|${e.currency}`) ?? []), e]);
-    for (const [key, rows] of byPerson) {
-      const [personId, currency] = key.split('|');
+    const groups = new Map<string, any[]>();
+    for (const e of entries) groups.set(`${e.personId}|${e.currency}`, [...(groups.get(`${e.personId}|${e.currency}`) ?? []), e]);
+    for (const [key, rows] of groups) {
       const share = rows.reduce((acc, e) => acc.plus(e.amount.toString()), new Decimal(0));
       if (!share.gt(0)) continue;
-      const statementIds = [...new Set(rows.map((e) => e.statementId).filter(Boolean))];
-      if (statementIds.length === 0) continue;
-      const statements: any[] = await tx.ownerStatement.findMany({
-        where: { id: { in: statementIds }, status: { in: ['Emitido', 'Enviado'] } },
-        select: { issuedAt: true },
-      });
-      const issuedAt = statements.map((s) => s.issuedAt).filter(Boolean).sort((a: Date, b: Date) => a.getTime() - b.getTime())[0];
-      if (!issuedAt) continue;
-      const paidAfter = await tx.ownerLedgerEntry.count({
-        where: { personId, currency, type: { in: PAYOUT_TYPES }, createdAt: { gte: issuedAt } },
-      });
-      if (paidAfter > 0) out.push({ personId, currency, amount: share });
+      const [personId, currency] = key.split('|');
+      const since = rows.reduce((min: Date, e) => (e.createdAt < min ? e.createdAt : min), rows[0].createdAt);
+      const own = rows.map((e) => e.id);
+      const [before, payouts] = await Promise.all([
+        tx.ownerLedgerEntry.aggregate({ where: { personId, currency, createdAt: { lt: since }, id: { notIn: own } }, _sum: { amount: true } }),
+        tx.ownerLedgerEntry.aggregate({
+          where: { personId, currency, createdAt: { gte: since }, id: { notIn: own }, type: { in: PAYOUT_TYPES } },
+          _sum: { amount: true },
+        }),
+      ]);
+      const available = Decimal.max(new Decimal(0), new Decimal(before?._sum?.amount?.toString() ?? '0'));
+      const paid = new Decimal(payouts?._sum?.amount?.toString() ?? '0').abs();
+      const taken = Decimal.min(share, Decimal.max(new Decimal(0), paid.minus(available)));
+      const fromCustody = custody
+        .filter((c) => c.personId === personId && c.currency === currency)
+        .reduce((acc, c) => acc.plus(c.amount), new Decimal(0));
+      const rest = taken.minus(fromCustody);
+      if (rest.gt(0)) out.push({ personId, currency, amount: rest });
     }
     return out;
+  }
+
+  /** Estados de cuenta ya emitidos entre los de los asientos que se revierten. */
+  private async issuedStatementIds(tx: Db, entries: any[]): Promise<Set<string>> {
+    const ids = [...new Set(entries.map((e) => e.statementId).filter(Boolean))];
+    if (ids.length === 0) return new Set();
+    const rows: { id: string }[] = await tx.ownerStatement.findMany({
+      where: { id: { in: ids }, status: { in: ISSUED_STATEMENTS } },
+      select: { id: true },
+    });
+    return new Set(rows.map((r) => r.id));
   }
 
   /** Nombre del locador e importe como texto, agrupado por locador, moneda y vía. */
@@ -410,7 +512,7 @@ export class PaymentVoidService {
     });
     const grouped = new Map<string, DeliveredShare & { total: Decimal }>();
     for (const r of rows) {
-      const via = r.movementId ? 'custody' : 'statement';
+      const via = r.movementId ? 'custody' : 'payout';
       const key = `${r.personId}|${r.currency}|${via}`;
       const acc = grouped.get(key) ?? {
         personId: r.personId,
