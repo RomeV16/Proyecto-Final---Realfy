@@ -83,6 +83,7 @@ export class PersonMergeService {
       const discardedRows: DiscardedRows[] = [];
       await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes, discardedRows);
       for (const o of outcomes) await this.apply(tx, o, keepId, mergeIds, discardedRows);
+      await this.repointPeriodGuarantors(tx, keepId, mergeIds);
 
       const fill: Record<string, unknown> = {};
       for (const field of MERGE_FILL_FIELDS) {
@@ -192,6 +193,8 @@ export class PersonMergeService {
       if (moved) items.push({ entity: o.rule.delegate, field: o.rule.field, count: moved });
       if (dropped) discarded.push({ entity: o.rule.delegate, field: o.rule.field, count: dropped });
     }
+    const guarantorPeriods = await client.contractPeriod.count({ where: { guarantorPersonIds: { hasSome: mergeIds } } });
+    if (guarantorPeriods) items.push({ entity: 'contractPeriod', field: 'guarantorPersonIds', count: guarantorPeriods });
     if (accountDiscards.length) {
       const idx = items.findIndex((i) => i.entity === 'personBankAccount');
       if (idx >= 0) {
@@ -248,6 +251,22 @@ export class PersonMergeService {
     }
     if (o.moveIds.length) {
       await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds } }, data: { [rule.field]: keepId } });
+    }
+  }
+
+  /**
+   * Los garantes que reafirmaron un período de renovación se guardan como lista de ids, no como
+   * relación: se reemplaza cada unida por la conservada, sin repetirla.
+   */
+  private async repointPeriodGuarantors(tx: any, keepId: string, mergeIds: string[]) {
+    const periods: { id: string; guarantorPersonIds: string[] }[] = await tx.contractPeriod.findMany({
+      where: { guarantorPersonIds: { hasSome: mergeIds } },
+      select: { id: true, guarantorPersonIds: true },
+    });
+    const merged = new Set(mergeIds);
+    for (const p of periods) {
+      const next = [...new Set(p.guarantorPersonIds.map((id) => (merged.has(id) ? keepId : id)))];
+      await tx.contractPeriod.update({ where: { id: p.id }, data: { guarantorPersonIds: next } });
     }
   }
 

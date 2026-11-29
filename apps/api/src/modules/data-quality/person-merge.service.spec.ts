@@ -11,14 +11,20 @@ type Row = Record<string, any>;
 // El centinela de includeDeleted() no filtra: la extensión lo quita antes del motor.
 const matches = (row: Row, where: Row = {}): boolean =>
   Object.entries(where).every(([k, v]) =>
-    typeof v === 'symbol' ? true : v && typeof v === 'object' && 'in' in v ? (v.in as unknown[]).includes(row[k]) : row[k] === v,
+    typeof v === 'symbol'
+      ? true
+      : v && typeof v === 'object' && 'in' in v
+        ? (v.in as unknown[]).includes(row[k])
+        : v && typeof v === 'object' && 'hasSome' in v
+          ? ((row[k] ?? []) as unknown[]).some((x) => (v.hasSome as unknown[]).includes(x))
+          : row[k] === v,
   );
 
 /** Base en memoria con las operaciones que usa la unión. */
 function fakeDb(seed: Record<string, Row[]>) {
   const tables: Record<string, Row[]> = {};
   const db: Record<string, any> = { tables, audit: [] as Row[] };
-  const names = new Set([...Object.keys(seed), ...MERGE_RULES.map((r) => r.delegate), 'person', 'personBankAccount', 'contractLessor', 'powerOfAttorney']);
+  const names = new Set([...Object.keys(seed), ...MERGE_RULES.map((r) => r.delegate), 'person', 'personBankAccount', 'contractLessor', 'powerOfAttorney', 'contractPeriod']);
   for (const name of names) {
     tables[name] = (seed[name] ?? []).map((r) => ({ ...r }));
     db[name] = {
@@ -260,5 +266,19 @@ describe('PersonMergeService', () => {
     const err = await service.preview({ keepId: KEEP, mergeIds: [A] }).catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse().conflicts).toEqual([{ entity: 'powerOfAttorney', field: 'principalId', count: 1 }]);
+  });
+
+  it('CP-1772 — reemplaza a las unidas en los garantes de los períodos, sin repetir a la conservada, y lo cuenta en la vista previa', async () => {
+    const { db, service } = setup({
+      contractPeriod: [
+        { id: 'pe1', guarantorPersonIds: [A, 'otro'] },
+        { id: 'pe2', guarantorPersonIds: [KEEP, A, B] },
+        { id: 'pe3', guarantorPersonIds: ['otro'] },
+      ],
+    });
+    const preview = await service.preview({ keepId: KEEP, mergeIds: [A, B] });
+    expect(preview.items).toContainEqual({ entity: 'contractPeriod', field: 'guarantorPersonIds', count: 2 });
+    await service.merge({ keepId: KEEP, mergeIds: [A, B] });
+    expect(db.tables.contractPeriod.map((p: Row) => p.guarantorPersonIds)).toEqual([[KEEP, 'otro'], [KEEP], ['otro']]);
   });
 });
