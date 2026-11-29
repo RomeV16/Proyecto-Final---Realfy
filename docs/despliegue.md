@@ -1175,10 +1175,25 @@ pasos:
 4. **Antes de la primera generación (obligatorio), revisar `nextDifferences`.** La migración
    `20261129165910_diferencias_cobradas_antes_del_cambio` ya dio por saldados los meses que cobró
    el mecanismo anterior (un solo renglón por toda la corrección, con el definitivo sellado en
-   `trueUpBilledAt`): motivo «cobrada antes del cambio en la liquidación <id>»; y les completó el
-   mes a los cargos viejos de ajuste tardío que lo dicen en la descripción («… no incluida en la
-   liquidación de AAAA-MM»), o saldó los meses que pudo cubrir uno que no lo dice. Con eso, lo
-   esperado es que `nextDifferences` esté vacía o traiga solo meses que nadie cobró todavía. Si
+   `trueUpBilledAt`) cuando la liquidación que lo trajo está emitida y vigente: motivo «cobrada antes
+   del cambio en la liquidación <id>», sin pasar del ajuste siguiente. Si esa liquidación es un
+   borrador (o está en revisión), repartió el renglón en uno por mes con su mes (así, borrarlo o
+   volver a generarlo deja los meses pendientes); si su importe se había editado y no se puede
+   repartir, lo dejó, saldó los meses («… en el borrador <id>: importe editado, revisar») y la prueba
+   lo lista. A los cargos viejos de ajuste tardío les completó el mes cuando lo dice la descripción
+   con que se dieron de alta («… no incluida en la liquidación de AAAA-MM», leída del registro de
+   auditoría si está); si no se deduce (o el mes es inválido), no adivina: el cargo queda como está y
+   la prueba lo lista. La prueba calcula como la generación (aplica en prueba el ajuste vencido del
+   mes, con su cargo tardío) y solo lista los contratos que se van a generar. Además de
+   `nextDifferences`, devuelve `toReview`: esos borradores y cargos, y las liquidaciones emitidas
+   antes del cambio en el tramo de un definitivo con el alquiler o una bonificación editados a mano
+   (la cuenta toma como base lo que generó el sistema: el provisorio si salieron con él; una rebaja
+   manual de entonces no se revierte, pero conviene confirmarlo con la inmobiliaria). Antes de migrar
+   el ambiente con clientes reales conviene revisar en una copia: borradores con un renglón de
+   corrección sin mes, cargos de ajuste tardío sin el patrón en la descripción, meses del tramo con
+   importes editados, contratos con un convenio en el mes de un provisorio y egresos pendientes con
+   cargos de diferencia. Con eso, lo esperado es que `nextDifferences` esté vacía o traiga solo meses
+   que nadie cobró todavía, y que `toReview` esté revisada. Si
    aparece algo inesperado (un mes que la inmobiliaria ya cobró por fuera del sistema, un importe
    que no coincide con la corrección del índice, o un contrato que no tuvo provisorio), **no se
    genera**: se revisa el mes con la inmobiliaria en la pestaña *Ajustes* del contrato y, si ya está

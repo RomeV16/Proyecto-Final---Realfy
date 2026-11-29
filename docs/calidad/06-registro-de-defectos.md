@@ -469,6 +469,16 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-492 | Dos generaciones simultáneas cobran la misma diferencia, y un saldo se cruza con el cobro | Media | — | CP-2731, CP-2732 | — | Corregido (29 nov) |
 | DEF-493 | Una diferencia pendiente sin próxima liquidación queda en silencio | Media | — | CP-2729, CP-2739 | — | Corregido (29 nov) |
 | DEF-494 | Bajas de la quinta revisión: crédito por el centro de carga sin control, informe incompleto y documentación del sello anterior | Baja | — | CP-2726, CP-2730, CP-2735, CP-2736, CP-2738 | — | Corregido (29 nov) |
+| DEF-505 | El egreso vuelve a dejar pendiente una diferencia ya cobrada | Alta | — | CP-2741 | — | Corregido (29 nov) |
+| DEF-506 | Una corrección vieja en un borrador se pierde si el borrador se borra o se vuelve a generar | Media | — | CP-2744, CP-2753 | — | Corregido (29 nov) |
+| DEF-507 | Un ajuste aplicado tarde corta el tramo y el resultado depende del orden | Media | — | CP-2743, CP-2751 | — | Corregido (29 nov) |
+| DEF-508 | La casilla de cobrar la diferencia toma todo lo que tiene el borrador, con el signo cambiado | Media | — | CP-2742, CP-2751 | — | Corregido (29 nov) |
+| DEF-509 | Las liquidaciones aprobadas antes del cambio toman como base lo emitido, editado a mano | Media | — | CP-2745 | — | Corregido (29 nov) |
+| DEF-510 | Liquidaciones salda un mes sin motivo anulando el cargo de su diferencia, y no se puede deshacer | Media | — | CP-2746 | — | Corregido (29 nov) |
+| DEF-511 | El relleno de la migración adivina meses de los cargos viejos, no corta en el ajuste siguiente y aborta con un mes inválido | Baja | — | CP-2753 | — | Corregido (29 nov) |
+| DEF-512 | Un convenio del mismo mes que el provisorio no corta el tramo, y la prueba del mantenimiento no es la de la generación | Baja | — | CP-2747, CP-2751 | — | Corregido (29 nov) |
+| DEF-513 | El motivo de un crédito se pierde al editar, y una aprobada antes del cambio sin retroactivo cobra al enviarse | Baja | — | CP-2748, CP-2749 | — | Corregido (29 nov) |
+| DEF-514 | El cargo tardío de un ajuste cambia con un convenio retroactivo cargado después | Baja | — | CP-2750, CP-2751 | — | Corregido (29 nov) |
 
 ---
 
@@ -5374,3 +5384,113 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** un crédito al inquilino fuera de una devolución pide motivo y Admin o Gerente; el informe trae los meses anulados y saldados (con quién, cuándo y por qué), se devuelve completo y Admin deshace un saldo con motivo; dos saldos a la vez dan 409; `emittedNotConforming` deja afuera lo que resuelve la corrección; la documentación describe la cuenta mes por mes; los espacios se escriben con escapes.
 - **Prueba de regresión:** CP-2726, CP-2730, CP-2735 y CP-2736 en el e2e; CP-2738 en la pantalla.
 - **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-505 — El egreso vuelve a dejar pendiente una diferencia ya cobrada
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2741.
+- **Severidad:** alta.
+- **Descripción:** el egreso pasa los cargos pendientes a imputados sin escribir un renglón, y la cuenta solo contaba los cargos pendientes o cobrados por adelantado: convertida en cargo y cobrada en el egreso, la diferencia (8.000 en el ejemplo del revisor) volvía a figurar pendiente y la ficha ofrecía convertirla otra vez; lo mismo con el cargo tardío de un provisorio.
+- **Corrección:** la cuenta toma como cobrado un cargo de ese mes pendiente, cobrado por adelantado o imputado (en una liquidación o en el egreso) y, como renglones, solo los de una corrección (origen `ContractAdjustment`).
+- **Prueba de regresión:** CP-2741.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (la diferencia volvía a pendiente) y pasa con la corrección (29 nov).
+
+## DEF-506 — Una corrección vieja en un borrador se pierde si el borrador se borra o se vuelve a generar
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2744, CP-2753.
+- **Severidad:** media.
+- **Descripción:** el relleno saldaba los meses de una corrección que estaba en un borrador: borrado o vuelto a generar, esos meses quedaban saldados y la diferencia (6.000 en el ejemplo) se perdía.
+- **Corrección:** en un borrador o en revisión, el renglón se parte en uno por mes con su mes, por la diferencia mensual; si el importe se editó y no se puede repartir, se deja, se saldan los meses con un motivo de revisión y la prueba del mantenimiento lo lista.
+- **Prueba de regresión:** CP-2744, CP-2753.
+- **Evidencia rojo/verde:** el e2e y el ensayo fallaron con el relleno anterior y pasan con el nuevo (29 nov).
+
+## DEF-507 — Un ajuste aplicado tarde corta el tramo y el resultado depende del orden
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2743, CP-2751.
+- **Severidad:** media.
+- **Descripción:** el ajuste siguiente cortaba el tramo de un definitivo para todos los meses: aplicado tarde, un mes emitido con el provisorio perdía su corrección y cobraba 110.980,51 en lugar de 111.490,51.
+- **Corrección:** un ajuste (o un convenio) corta el tramo solo para los meses aprobados después de aplicarse; con cobro retroactivo lo que corresponde es el contrato de hoy y el cargo tardío del ajuste se descuenta como cobrado, así que el mes cobra el alquiler del ajuste en cualquier orden.
+- **Prueba de regresión:** CP-2743, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior en los dos órdenes y pasa con la corrección; la prueba de propiedades también (29 nov).
+
+## DEF-508 — La casilla de cobrar la diferencia toma todo lo que tiene el borrador, con el signo cambiado
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2742, CP-2751.
+- **Severidad:** media.
+- **Descripción:** con la casilla, la base era lo emitido: una rebaja confirmada en el mismo borrador se revertía (marzo sumaba 96.030 en lugar de 91.030 en el ejemplo) y la casilla mostraba el importe con el signo opuesto; además se ofrecía cuando lo que cambió el alquiler era un convenio.
+- **Corrección:** la casilla se ofrece solo si la liquidación salió con un provisorio y el mes está en el tramo de su definitivo; muestra el definitivo menos el provisorio, netos, con su signo; la base es lo que correspondía con el provisorio.
+- **Prueba de regresión:** CP-2742, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-509 — Las liquidaciones aprobadas antes del cambio toman como base lo emitido, editado a mano
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2745.
+- **Severidad:** media.
+- **Descripción:** sin `approvedRentNet`, la base era lo emitido: una rebaja manual anterior al despliegue volvía como corrección (5.000 en el ejemplo).
+- **Corrección:** para esas filas, la base es lo que generó el sistema: el provisorio si salieron con él; si no, la cuenta no las corrige. La prueba del mantenimiento las lista si tienen importes editados a mano.
+- **Prueba de regresión:** CP-2745.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior (5.060 en lugar de 510) y pasa con la corrección (29 nov).
+
+## DEF-510 — Liquidaciones salda un mes sin motivo anulando el cargo de su diferencia, y no se puede deshacer
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2746.
+- **Severidad:** media.
+- **Descripción:** anular un cargo estaba abierto a Liquidaciones sin motivo, y un cargo de diferencia anulado saldaba el mes para siempre.
+- **Corrección:** el cargo de una diferencia lo anula Admin o Gerente, con motivo, y queda como saldo del mes con el cargo nombrado; deshacerlo es un borrado lógico con su historial y el mes vuelve a la cuenta.
+- **Prueba de regresión:** CP-2746.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de la pantalla es nueva y pasa (29 nov).
+
+## DEF-511 — El relleno de la migración adivina meses de los cargos viejos, no corta en el ajuste siguiente y aborta con un mes inválido
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2753.
+- **Severidad:** baja.
+- **Descripción:** el paso de los cargos sin mes saldaba de la fecha del ajuste al mes anterior al alta (de más o de menos), la serie de la corrección no se cortaba en el ajuste siguiente, y una descripción con «2026-13» abortaba la migración.
+- **Corrección:** se toma la descripción con que el cargo se dio de alta (de la auditoría); si el mes no se deduce o es inválido, no se adivina ni se salda: la prueba del mantenimiento lo lista; la serie se corta en el ajuste siguiente.
+- **Prueba de regresión:** CP-2753.
+- **Evidencia rojo/verde:** el ensayo falló con el relleno anterior (abortó con el mes inválido; sin él, meses de más y cargos sin mes) y pasa con el nuevo (29 nov).
+
+## DEF-512 — Un convenio del mismo mes que el provisorio no corta el tramo, y la prueba del mantenimiento no es la de la generación
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2747, CP-2751.
+- **Severidad:** baja.
+- **Descripción:** el corte usaba «después del mes» y un convenio que fija el alquiler desde el mismo mes del provisorio no lo pisaba; `nextDifferences` listaba contratos que ya no se generan y no aplicaba antes el ajuste vencido.
+- **Corrección:** un convenio desde el mismo mes corta el tramo; la prueba aplica en prueba el ajuste vencido del mes (con su cargo tardío), solo lista lo que se genera y suma la lista para revisar a mano.
+- **Prueba de regresión:** CP-2747, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección; la prueba de propiedades cubre el convenio del mismo mes (29 nov).
+
+## DEF-513 — El motivo de un crédito se pierde al editar, y una aprobada antes del cambio sin retroactivo cobra al enviarse
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2748, CP-2749.
+- **Severidad:** baja.
+- **Descripción:** el motivo de un crédito vivía en las notas y editar el importe lo pedía de nuevo (o se podía borrar); una Aprobada antes del despliegue y enviada después tomaba el envío como aprobación y, sin retroactivo, cobraba la corrección entera.
+- **Corrección:** el motivo tiene su columna y se conserva; una liquidación aprobada antes del cambio que no salió con el provisorio no se corrige por esta vía.
+- **Prueba de regresión:** CP-2748, CP-2749.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).
+
+## DEF-514 — El cargo tardío de un ajuste cambia con un convenio retroactivo cargado después
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes lo que corresponde, una sola vez.
+- **Origen:** sexta revisión del cambio de DEF-426.
+- **Caso que lo detecta:** CP-2750, CP-2751.
+- **Severidad:** baja.
+- **Descripción:** el cargo tardío se calculaba con las reglas de hoy: una bonificación del 10 % cargada después de emitir el mes lo bajaba a 4.095 (o le podía invertir el signo).
+- **Corrección:** el cargo tardío se calcula con las reglas con que se aprobó el mes.
+- **Prueba de regresión:** CP-2750, CP-2751.
+- **Evidencia rojo/verde:** el e2e falló contra la versión anterior y pasa con la corrección (29 nov).

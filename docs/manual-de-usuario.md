@@ -1180,12 +1180,17 @@ Si la liquidación salió con un **ajuste provisorio** (con un índice estimado)
 tienen consecuencias distintas y las dos son válidas: *Restablecer* cobra el importe definitivo
 ahora y no habrá diferencia después; *Confirmar* deja el importe que tiene el borrador como la
 decisión sobre ese mes. El diálogo de confirmación trae, desmarcada, la casilla *Cobrar la
-diferencia con el definitivo (importe) en la próxima liquidación*: solo si se marca, esa diferencia
-queda pendiente y se cobra en la primera liquidación que se genere después de emitir esta (si la del
-mes siguiente ya está generada, en la siguiente a esa). Sin marcarla, no queda nada por cobrar.
+diferencia con el definitivo (importe) en la próxima liquidación* (o *Acreditar*, si el definitivo es
+menor): el importe es exactamente el definitivo menos el provisorio de ese mes. Solo si se marca, esa
+diferencia queda pendiente y se cobra en la primera liquidación que se genere después de emitir esta
+(si la del mes siguiente ya está generada, en la siguiente a esa); cualquier otra rebaja o recargo
+confirmado en el mismo borrador se respeta. Sin marcarla, no queda nada por cobrar. La casilla no
+aparece si lo que cambió el alquiler es un convenio.
 
 El sistema lleva esa cuenta mes por mes. Cada corrección cubre los meses desde su ajuste hasta el
-ajuste siguiente (o un convenio que cambie el alquiler); fuera de ellos no opina. Para cada mes
+ajuste siguiente (o un convenio que cambie el alquiler, también desde el mismo mes); fuera de ellos no
+opina. Un ajuste que se aplica tarde no le quita la corrección a un mes que ya estaba aprobado: ese
+mes termina cobrando el alquiler del ajuste, en cualquier orden. Para cada mes
 cubierto: lo que corresponde hoy por el definitivo menos **lo que correspondía cuando se aprobó** la
 liquidación de ese mes menos lo que ya se cobró como diferencia de ese mes. Por eso un mes que salió
 con el provisorio se corrige; uno restablecido o editado al definitivo no deja diferencia; y una
@@ -1197,8 +1202,8 @@ ya estaba aprobado cuando se aplicó el provisorio tampoco se corrige. Un conven
 aprobar un mes no genera diferencias por esta vía. Anular un cobro no cambia la cuenta: cuenta lo
 aprobado, no lo cobrado. Nada se cobra dos veces ni se pierde: si se anula la liquidación que traía
 una diferencia, o se quita ese renglón, vuelve a quedar pendiente; si se cancela el cargo de la
-diferencia de un mes, ese mes queda saldado (alguien decidió no cobrarlo), y si se cobró por
-adelantado, cuenta como cobrado. Un mes **sin liquidación emitida** en el sistema (por ejemplo,
+diferencia de un mes, ese mes queda saldado (lo decide Admin o Gerente, con motivo, y queda como un
+saldo que se puede deshacer), y si se cobró por adelantado o en el egreso, cuenta como cobrado. Un mes **sin liquidación emitida** en el sistema (por ejemplo,
 anterior a la carga del contrato) no genera diferencia: espera a que se emita, o a que Admin o Gerente
 la dé por saldada, con un motivo.
 
@@ -1207,7 +1212,8 @@ provisorios**: cada mes con lo que falta cobrar o acreditar en la próxima liqui
 esperan una liquidación emitida, los que tienen su liquidación anulada después de cobrarse algo por
 ellos (con lo cobrado) y los saldados (quién, cuándo y por qué). Admin o Gerente puede tocar *Dar por
 saldada* en un mes, escribir el motivo y confirmar: desde entonces ese mes no genera ni consume
-diferencia. Un Admin puede *Deshacer el saldo*, también con motivo. Si el contrato **ya no tiene una
+diferencia. Un Admin puede *Deshacer el saldo*, también con motivo; el saldo deshecho queda en el
+historial del mes (quién lo saldó, quién lo deshizo, cuándo y por qué). Si el contrato **ya no tiene una
 próxima liquidación** (terminó, se rescindió o se entregó), la diferencia no queda en silencio: el
 aviso lo dice, aparece en la ficha del contrato cerrado, en el diálogo de rescisión y en la
 liquidación de egreso, y Admin o Gerente la convierte en un **cargo al inquilino** (*Convertir en un
