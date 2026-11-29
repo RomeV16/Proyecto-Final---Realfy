@@ -1,3 +1,4 @@
+import { byCode } from '../../common/compare';
 import { Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { Money, OwnerLedgerEntryType, monthStartUTC, periodKey, personName, propertyLabel, sumMoney, todayInAR } from '@realfy/shared';
@@ -217,7 +218,7 @@ export class DashboardService {
       ]),
     ]
       .filter((cur) => cur && cur !== 'ARS')
-      .sort()
+      .sort(byCode)
       .map((cur) =>
         foreignCurrencyFigures(
           cur,

@@ -1,3 +1,4 @@
+import { byCode } from '../../../common/compare';
 import Decimal from 'decimal.js';
 import {
   ContractPeriodKind,
@@ -396,7 +397,7 @@ async function assertImportAllowed(
     list
       .filter((p) => p.role === PersonRole.Inquilino)
       .map((p) => p.personId)
-      .sort()
+      .sort(byCode)
       .join(',');
   if (row.tenants && tenants(existing.persons) !== tenants(parties)) throw reject('The tenants of a contract in force do not change by an import', 'tenants');
 

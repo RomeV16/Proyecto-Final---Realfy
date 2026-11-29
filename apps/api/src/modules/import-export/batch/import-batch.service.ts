@@ -1,3 +1,4 @@
+import { byId } from '../../../common/compare';
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   ImportBatchRequestSchema,
@@ -283,7 +284,6 @@ export class ImportBatchService {
         propertyRefs.add(raw.externalRef);
       }
     }
-    const byId = (a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id);
     if (contractRefs.size > 0) {
       const contracts: { id: string }[] = await tx.contract.findMany({
         where: { tenantId, externalRef: { in: [...contractRefs] } },
