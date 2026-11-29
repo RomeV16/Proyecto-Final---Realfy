@@ -32,6 +32,7 @@ export interface ConversationListItem {
   slaDueAt: string | null;
   slaBreachedAt: string | null;
   firstResponseAt: string | null;
+  replyHeldAt?: string | null;
   slaState: SlaState;
   lastMessageAt: string;
   preview: string | null;
@@ -70,6 +71,7 @@ export interface ConversationDetail {
   related: { type: 'Property' | 'Contract'; id: string } | null;
   unread: number;
   firstResponseAt: string | null;
+  replyHeldAt?: string | null;
   slaDueAt: string | null;
   slaBreachedAt: string | null;
   slaState: SlaState;

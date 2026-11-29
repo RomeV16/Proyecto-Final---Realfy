@@ -158,8 +158,10 @@ export class OutboxDispatcherService extends CronBaseService {
     const db = this.prisma.client;
     const hold = (statusReason: string, nextAttemptAt: Date | null = null) =>
       db.messageOutbox.update({ where: { id: message.id }, data: { statusReason, nextAttemptAt } });
-    const block = (statusReason: string) =>
-      db.messageOutbox.update({ where: { id: message.id }, data: { status: MessageStatus.Blocked, statusReason } });
+    const block = async (statusReason: string) => {
+      await db.messageOutbox.update({ where: { id: message.id }, data: { status: MessageStatus.Blocked, statusReason } });
+      await this.releaseReplyHold(message.id);
+    };
 
     const provider = this.provider(message.channel);
     if (!provider?.isConfigured()) {
@@ -242,6 +244,7 @@ export class OutboxDispatcherService extends CronBaseService {
       },
     });
     this.logger.warn(`Message failed: id=${message.id} attempts=${attempts} error=${result.error}`);
+    await this.releaseReplyHold(message.id);
     await notifyManagement(this.prisma, this.notifications, message.tenantId, {
       type: 'MessageFailed',
       title: 'Un mensaje no se pudo enviar',
@@ -250,6 +253,22 @@ export class OutboxDispatcherService extends CronBaseService {
       entityId: message.id,
     });
     return 'failed';
+  }
+
+  /**
+   * Una respuesta de la bandeja que termina bloqueada o fallida no cuenta como respuesta: la consulta deja de estar
+   * «retenida» y su plazo vuelve a vigilarse.
+   */
+  private async releaseReplyHold(outboxMessageId: string): Promise<void> {
+    const reply = await this.prisma.client.conversationMessage.findFirst({
+      where: { outboxMessageId },
+      select: { conversationId: true },
+    });
+    if (!reply) return;
+    await this.prisma.client.conversation.updateMany({
+      where: { id: reply.conversationId, firstResponseAt: null, replyHeldAt: { not: null } },
+      data: { replyHeldAt: null },
+    });
   }
 
   /**
@@ -265,7 +284,7 @@ export class OutboxDispatcherService extends CronBaseService {
     if (reply) {
       await this.prisma.client.conversation.updateMany({
         where: { id: reply.conversationId, firstResponseAt: null },
-        data: { firstResponseAt: now },
+        data: { firstResponseAt: now, replyHeldAt: null },
       });
     }
     if (message.relatedType !== 'OwnerStatement' || !message.relatedId) return;

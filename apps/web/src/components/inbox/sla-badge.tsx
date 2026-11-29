@@ -6,13 +6,13 @@ import { formatCountdown, slaState } from '@/lib/inbox';
 import { useElapsedText } from '@/components/tickets/elapsed';
 
 interface SlaBadgeProps {
-  conversation: { slaDueAt: string | null; firstResponseAt: string | null; status: string };
+  conversation: { slaDueAt: string | null; firstResponseAt: string | null; replyHeldAt?: string | null; status: string };
   slaMinutes: number;
   /** Reloj de la pantalla: una sola fuente para toda la lista, así los plazos cambian a la vez. */
   now: Date;
 }
 
-const TONE: Record<string, BadgeVariant> = { ok: 'info', warning: 'warning', breached: 'danger', met: 'success' };
+const TONE: Record<string, BadgeVariant> = { ok: 'info', warning: 'warning', breached: 'danger', met: 'success', held: 'warning' };
 
 /** Plazo de primera respuesta: cuenta regresiva mientras corre, "sin responder hace" si pasó y "respondida" si ya se contestó. */
 export function SlaBadge({ conversation, slaMinutes, now }: SlaBadgeProps) {
@@ -24,6 +24,14 @@ export function SlaBadge({ conversation, slaMinutes, now }: SlaBadgeProps) {
     return (
       <Badge variant={TONE.met} size="sm">
         {t('met')}
+      </Badge>
+    );
+  }
+  // El equipo respondió pero el envío está apagado: el mensaje no salió, así que no hay plazo que vigilar.
+  if (state === 'held') {
+    return (
+      <Badge variant={TONE.held} size="sm">
+        {t('held')}
       </Badge>
     );
   }

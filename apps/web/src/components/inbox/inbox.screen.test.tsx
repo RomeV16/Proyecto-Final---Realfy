@@ -197,6 +197,18 @@ describe('Bandeja de consultas: lista', () => {
     await waitFor(() => expect(String(apiClient.mock.calls.filter(([p]) => String(p).startsWith('/conversations?')).at(-1)?.[0])).toContain('page=1'));
   });
 
+  it('CP-2232 — una consulta con la respuesta retenida por el envío apagado lo dice y no figura vencida', async () => {
+    route({ list: [item({ slaDueAt: PAST, slaState: 'held', replyHeldAt: PAST, status: 'Esperando' })], detail: detail({ slaDueAt: PAST, slaState: 'held', replyHeldAt: PAST, status: 'Esperando' }) });
+    const user = userEvent.setup();
+    renderEs(<InboxPage />);
+    await screen.findByRole('list', { name: 'Consultas' });
+    expect(screen.getByText('Respuesta retenida: el envío está apagado')).toBeInTheDocument();
+    expect(screen.queryByText(/sin responder/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Iris Demo/ }));
+    await screen.findByRole('region', { name: 'Consulta' });
+    expect(screen.getAllByText('Respuesta retenida: el envío está apagado').length).toBeGreaterThan(1);
+  });
+
   it('si falla la carga de la lista ofrece reintentar', async () => {
     route({ fail: { 'GET /conversations': new ApiRequestError(500, 'ERR_500', 'Falló') } });
     renderEs(<InboxPage />);

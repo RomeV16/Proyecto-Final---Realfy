@@ -105,6 +105,13 @@ describe('slaState', () => {
     expect(slaState({ ...base, slaDueAt: at('2026-11-03T12:00:00Z'), firstResponseAt: at('2026-11-03T12:30:00Z') }, 15, now)).toBe('met');
   });
 
+  it('CP-2220 — con la respuesta retenida por el envío apagado no vence, aunque el plazo haya pasado; si salió, está cumplido', () => {
+    const held = { ...base, slaDueAt: at('2026-11-03T12:00:00Z'), replyHeldAt: at('2026-11-03T12:05:00Z') };
+    expect(slaState(held, 15, now)).toBe('held');
+    expect(slaState({ ...held, firstResponseAt: at('2026-11-03T12:50:00Z') }, 15, now)).toBe('met');
+    expect(slaState({ ...held, status: 'Resuelta' }, 15, now)).toBe('none');
+  });
+
   it('cerrada o sin vencimiento no tiene plazo', () => {
     expect(slaState({ ...base, slaDueAt: null }, 15, now)).toBe('none');
     expect(slaState({ ...base, slaDueAt: at('2026-11-03T14:00:00Z'), status: 'Resuelta' }, 15, now)).toBe('none');

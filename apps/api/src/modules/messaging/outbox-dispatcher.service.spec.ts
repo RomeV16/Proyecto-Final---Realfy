@@ -295,7 +295,21 @@ describe('OutboxDispatcherService', () => {
   it('CP-2197 — la respuesta de una consulta de la bandeja cumple el plazo de primera respuesta recién cuando el mensaje sale', async () => {
     const { dispatcher, client } = build({ rows: [message({ id: 'm-reply', templateKey: 'inbox_message', relatedType: 'Conversation', relatedId: 'conv-1', idempotencyKey: 'k-reply' })] });
     await dispatcher.dispatchTenant('t-1', NOON);
-    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'conv-1', firstResponseAt: null }, data: { firstResponseAt: NOON } });
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'conv-1', firstResponseAt: null }, data: { firstResponseAt: NOON, replyHeldAt: null } });
+  });
+
+  it('CP-2221 — una respuesta de la bandeja que termina bloqueada deja de estar retenida: su plazo vuelve a vigilarse', async () => {
+    const { dispatcher, client } = build({
+      env: { MESSAGING_MODE: 'allowlist' },
+      rows: [message({ id: 'm-reply', to: 'afuera@example.com', templateKey: 'inbox_message', relatedType: 'Conversation', relatedId: 'conv-1', idempotencyKey: 'k-b' })],
+    });
+    await dispatcher.dispatchTenant('t-1', NOON);
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'conv-1', firstResponseAt: null, replyHeldAt: { not: null } },
+      data: { replyHeldAt: null },
+    });
+    // Bloqueado no es respondido: no se marca la primera respuesta.
+    expect(client.conversation.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ firstResponseAt: expect.anything() }) }));
   });
 
   it('un mensaje que no es una respuesta de la bandeja no toca el plazo de ninguna consulta', async () => {

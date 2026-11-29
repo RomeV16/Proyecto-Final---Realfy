@@ -97,7 +97,7 @@ export class InboxService {
     else if (f.assignee === 'me') where.assigneeUserId = this.userId() ?? '';
     else if (f.assignee) where.assigneeUserId = f.assignee;
     if (f.slaBreached === true) {
-      Object.assign(where, { firstResponseAt: null, slaDueAt: { lte: now } });
+      Object.assign(where, { firstResponseAt: null, replyHeldAt: null, slaDueAt: { lte: now } });
       and.push({ status: { notIn: CLOSED_STATUSES } });
     }
     if (f.search) {
@@ -139,6 +139,7 @@ export class InboxService {
         slaDueAt: r.slaDueAt,
         slaBreachedAt: r.slaBreachedAt,
         firstResponseAt: r.firstResponseAt,
+        replyHeldAt: r.replyHeldAt,
         slaState: slaState(r, settings.slaMinutes, now),
         lastMessageAt: r.lastMessageAt,
         preview: r.messages[0]?.body.slice(0, PREVIEW_CHARS) ?? null,
@@ -157,7 +158,7 @@ export class InboxService {
     const open = { status: { notIn: CLOSED_STATUSES } };
     const [unread, breached, unassigned] = await Promise.all([
       db.conversation.count({ where: { ...open, unread: { gt: 0 }, OR: [{ assigneeUserId: me }, { assigneeUserId: null }] } }),
-      db.conversation.count({ where: { ...open, firstResponseAt: null, slaDueAt: { lte: new Date() } } }),
+      db.conversation.count({ where: { ...open, firstResponseAt: null, replyHeldAt: null, slaDueAt: { lte: new Date() } } }),
       db.conversation.count({ where: { ...open, assigneeUserId: null } }),
     ]);
     return { unread, breached, unassigned };
@@ -201,6 +202,7 @@ export class InboxService {
       related: conv.relatedType && conv.relatedId ? { type: conv.relatedType, id: conv.relatedId } : null,
       unread: conv.unread,
       firstResponseAt: conv.firstResponseAt,
+      replyHeldAt: conv.replyHeldAt,
       slaDueAt: conv.slaDueAt,
       slaBreachedAt: conv.slaBreachedAt,
       slaState: slaState(conv, settings.slaMinutes, new Date()),
@@ -274,8 +276,10 @@ export class InboxService {
         await tx.conversation.update({
           where: { id },
           data: {
-            // Con el envío apagado el mensaje no salió: no cuenta como respuesta; lo marca el despacho al enviarlo.
-            firstResponseAt: conv.firstResponseAt ?? (enqueued.statusReason === 'MESSAGING_OFF' ? null : now),
+            // La respuesta cuenta cuando el mensaje sale de verdad (lo marca el despacho al enviarlo), en todos los
+            // modos. Con el envío apagado queda registrado que el equipo respondió y que el mensaje está retenido:
+            // no se vigila el plazo ni se avisa por esa consulta.
+            ...(enqueued.statusReason === 'MESSAGING_OFF' && !conv.firstResponseAt ? { replyHeldAt: now } : {}),
             lastMessageAt: now,
             unread: 0,
             status: MANUAL_REPLY_STATUSES.includes(conv.status) ? ConversationStatus.Esperando : conv.status,

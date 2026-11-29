@@ -64,6 +64,8 @@ export class InboxSlaScheduler extends CronBaseService {
       where: {
         slaBreachedAt: null,
         firstResponseAt: null,
+        // Con la respuesta retenida por el envío apagado el equipo ya respondió: no está vencida ni se avisa.
+        replyHeldAt: null,
         slaDueAt: { lte: now },
         status: { notIn: CLOSED_STATUSES },
       },
@@ -77,7 +79,7 @@ export class InboxSlaScheduler extends CronBaseService {
     let flagged = 0;
     for (const c of due) {
       const { count } = await db.conversation.updateMany({
-        where: { id: c.id, slaBreachedAt: null },
+        where: { id: c.id, slaBreachedAt: null, replyHeldAt: null },
         data: { slaBreachedAt: now },
       });
       if (count === 0) continue;

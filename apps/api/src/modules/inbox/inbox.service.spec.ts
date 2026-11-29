@@ -241,26 +241,32 @@ describe('InboxService.reply', () => {
       authorUserId: USER,
       body: 'Sí, está disponible',
     });
-    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({
-      firstResponseAt: expect.any(Date),
+    const data = tx.conversation.update.mock.calls[0][0].data;
+    // La respuesta cuenta cuando sale (lo marca el despacho), no al encolarla, ni siquiera con el envío activo.
+    expect(data).not.toHaveProperty('firstResponseAt');
+    expect(data).not.toHaveProperty('replyHeldAt');
+    expect(data).toMatchObject({
       unread: 0,
       status: 'Esperando',
       assigneeUserId: USER, // quien contesta una consulta sin responsable se la queda
     });
   });
 
-  it('CP-2197 — con el envío apagado el mensaje no salió: la respuesta no cumple el plazo de primera respuesta', async () => {
+  it('CP-2197 — con el envío apagado el mensaje no salió: la consulta queda con la respuesta retenida y sin primera respuesta', async () => {
     const { service, tx, run } = build();
     const result = await run(() => service.reply(CONV, { body: 'Sí, está disponible' }));
     expect(result.statusReason).toBe('MESSAGING_OFF');
-    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({ firstResponseAt: null, unread: 0, status: 'Esperando' });
+    const data = tx.conversation.update.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('firstResponseAt');
+    expect(data).toMatchObject({ replyHeldAt: expect.any(Date), unread: 0, status: 'Esperando' });
   });
 
   it('no pisa la primera respuesta ni el responsable que ya había, ni el estado de una consulta ya en espera', async () => {
     const first = new Date('2026-11-03T13:05:00Z');
     const { service, tx, run } = build({ conv: conversation({ status: 'Esperando', assigneeUserId: OTHER, firstResponseAt: first }) });
     await run(() => service.reply(CONV, { body: 'Hola', subject: 'Asunto propio' }));
-    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({ firstResponseAt: first, status: 'Esperando', assigneeUserId: OTHER });
+    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({ status: 'Esperando', assigneeUserId: OTHER });
+    expect(tx.conversation.update.mock.calls[0][0].data).not.toHaveProperty('firstResponseAt');
   });
 
   it('el mismo envío repetido (doble clic) no agrega otro mensaje al hilo', async () => {
