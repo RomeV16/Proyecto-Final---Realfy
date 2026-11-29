@@ -977,6 +977,8 @@ export class EmissionService {
         ...notes.map(creditedOfVoucher),
         ...inProgress.map((a: any) => creditedOfRequest(a.impTotal.toString(), (a.payload as AttemptPayload).dto, (a.payload as AttemptPayload).ivaArray)),
       ],
+      // El detalle de tributos de cada nota, en el mismo orden que `credited` (lo usa «Anular» para repartir lo pendiente).
+      tributos: [...notes.map((n: any) => n.tributos ?? null), ...inProgress.map((a: any) => (a.payload as AttemptPayload).dto.tributos ?? null)] as unknown[],
     };
   }
 

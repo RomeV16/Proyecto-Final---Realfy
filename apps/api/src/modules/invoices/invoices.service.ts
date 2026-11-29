@@ -30,7 +30,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { EmissionService, hashRequest, isDbTimeout } from './emission.service';
 import { clearRequiresCreditNote, invoicingTimings, notifyManagers } from './payment-invoice-guard';
 import type { AttemptPayload, AttemptRow, SeriesRef } from './emission.service';
-import { assertWithinOriginal, creditedOfRequest, outstandingCredit } from './credit-note-cap';
+import { assertWithinOriginal, creditedOfRequest, pendingCreditNote } from './credit-note-cap';
 import type { IvaLine } from './credit-note-cap';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -922,36 +922,14 @@ export class InvoicesService {
   private async pendingToCredit(tenantId: string, original: any) {
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
     const state = await this.emission.creditState(this.prisma.client, tenantId, environment, original.id, null);
-    const remaining = outstandingCredit(state.original, state.credited);
-    if (!remaining.total.greaterThan(0)) {
+    const pending = pendingCreditNote(original, state.credited.map((amount, i) => ({ amount, tributos: state.tributos[i] })));
+    if (!pending) {
       throw new ConflictException({
         error: 'ALREADY_FULLY_CREDITED',
         message: 'The voucher has already been fully credited',
       });
     }
-    const fixed = (value: Decimal) => value.toDecimalPlaces(2).toFixed(2);
-    const left = (component: 'neto' | 'ivaTotal' | 'conc' | 'opEx' | 'trib') => remaining.components[component] ?? new Decimal(0);
-
-    const iva = [...remaining.iva.entries()]
-      .filter(([, v]) => v.base.greaterThan(0) || v.iva.greaterThan(0))
-      .map(([ivaId, v]) => ({ id: ivaId, baseImp: fixed(v.base), importe: fixed(v.iva) }));
-    // Los tributos pendientes se informan con el detalle del original, por el importe que falta.
-    const impTrib = left('trib');
-    const originalTributos = Array.isArray(original.tributos) ? (original.tributos as any[]) : [];
-    const tributos =
-      impTrib.greaterThan(0) && originalTributos.length > 0
-        ? [{ ...originalTributos[0], baseImp: fixed(left('neto')), importe: fixed(impTrib) }]
-        : [];
-    return {
-      total: fixed(remaining.total),
-      impNeto: fixed(left('neto')),
-      impIVA: fixed(left('ivaTotal')),
-      impTotConc: fixed(left('conc')),
-      impOpEx: fixed(left('opEx')),
-      impTrib: fixed(impTrib),
-      iva,
-      tributos,
-    };
+    return pending;
   }
 
   // ─── findOneWithLogs ──────────────────────────────────────────────────────

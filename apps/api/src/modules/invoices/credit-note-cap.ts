@@ -130,6 +130,84 @@ export function creditedOfRequest(
   };
 }
 
+/** Un tributo tal como se guarda en el comprobante (y se informa a ARCA). */
+export interface TributoLine {
+  id: number;
+  desc?: string;
+  baseImp: string | number;
+  alic: string | number;
+  importe: string | number;
+}
+
+/** La nota de crédito por todo lo pendiente de un comprobante («Anular»), componente por componente. */
+export interface PendingCreditNote {
+  total: string;
+  impNeto: string;
+  impIVA: string;
+  impTotConc: string;
+  impOpEx: string;
+  impTrib: string;
+  iva: Array<{ id: number; baseImp: string; importe: string }>;
+  tributos: TributoLine[];
+}
+
+/**
+ * Lo pendiente de un comprobante armado como nota de crédito, con la misma cuenta que el tope (`outstandingCredit`): el total,
+ * cada componente y cada alícuota. `null` si ya no queda nada por acreditar. `credited` son las notas emitidas y en curso, con
+ * su detalle de tributos.
+ */
+export function pendingCreditNote(
+  original: Parameters<typeof creditedOfVoucher>[0],
+  credited: Array<{ amount: CreditedAmount; tributos?: unknown }>,
+): PendingCreditNote | null {
+  const remaining = outstandingCredit(creditedOfVoucher(original), credited.map((c) => c.amount));
+  if (!remaining.total.greaterThan(0)) return null;
+  const fixed = (value: Decimal) => value.toDecimalPlaces(2).toFixed(2);
+  const left = (component: CreditComponent) => remaining.components[component] ?? new Decimal(0);
+  const iva = [...remaining.iva.entries()]
+    .filter(([, v]) => v.base.greaterThan(0) || v.iva.greaterThan(0))
+    .map(([ivaId, v]) => ({ id: ivaId, baseImp: fixed(v.base), importe: fixed(v.iva) }));
+  const impTrib = left('trib');
+  const tributos = pendingTributos(original.tributos, credited.map((c) => c.tributos));
+  return {
+    total: fixed(remaining.total),
+    impNeto: fixed(left('neto')),
+    impIVA: fixed(left('ivaTotal')),
+    impTotConc: fixed(left('conc')),
+    impOpEx: fixed(left('opEx')),
+    impTrib: fixed(impTrib),
+    iva,
+    tributos,
+  };
+}
+
+/**
+ * Lo pendiente de cada tributo del original, cada código con lo suyo (importe y base), menos lo que acreditaron las notas en
+ * ese mismo código. Ninguno se junta en otro: el tope controla cada tributo por separado. La suma de los importes es lo
+ * pendiente de `impTrib`.
+ */
+function pendingTributos(originalList: unknown, creditedLists: unknown[]): TributoLine[] {
+  const lines = (list: unknown) => (Array.isArray(list) ? (list as TributoLine[]) : []);
+  const left = new Map<number, { src: TributoLine; base: Decimal; importe: Decimal }>();
+  for (const t of lines(originalList)) {
+    const id = Number(t.id);
+    const current = left.get(id) ?? { src: t, base: new Decimal(0), importe: new Decimal(0) };
+    left.set(id, { src: current.src, base: current.base.plus(t.baseImp ?? 0), importe: current.importe.plus(t.importe ?? 0) });
+  }
+  for (const list of creditedLists) {
+    for (const t of lines(list)) {
+      const current = left.get(Number(t.id));
+      if (!current) continue;
+      current.base = current.base.minus(t.baseImp ?? 0);
+      current.importe = current.importe.minus(t.importe ?? 0);
+    }
+  }
+  const zero = new Decimal(0);
+  return [...left.values()]
+    .filter((t) => t.importe.greaterThan(0))
+    .map((t) => ({ ...t.src, baseImp: Decimal.max(zero, t.base).toFixed(2), importe: t.importe.toFixed(2) }));
+}
+
 function tributosOf(list: unknown): TributoAmount[] {
   return Array.isArray(list) ? (list as Array<{ id: number; importe: string | number }>).map((t) => ({ id: Number(t.id), importe: t.importe })) : [];
 }
