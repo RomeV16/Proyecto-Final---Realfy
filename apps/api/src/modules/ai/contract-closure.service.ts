@@ -158,7 +158,11 @@ export class ContractClosureService {
       summary: this.toRecord(contract.closureSummary),
     };
 
-    this.cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, value: result });
+    // Solo se guarda lo definitivo: un contrato abierto o sin resumen puede cambiar en cualquier
+    // momento (se rescinde, termina de redactarse) y la ficha tiene que verlo en la próxima lectura.
+    if (result.closed && result.summary) {
+      this.cache.set(key, { expiresAt: Date.now() + CACHE_TTL_MS, value: result });
+    }
     return result;
   }
 
@@ -209,6 +213,9 @@ export class ContractClosureService {
           err instanceof Error ? err.message : String(err)
         }`,
       );
+    } finally {
+      // Si la generación falló, lo cacheado antes del cierre no puede seguir vigente.
+      this.bust(tenantId, contractId);
     }
   }
 
