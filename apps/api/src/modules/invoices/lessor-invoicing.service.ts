@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   FiscalCondition,
+  LessorInvoiceScope,
   LessorInvoiceWhen,
   LessorInvoiceJobFilterSchema,
   LessorInvoicingOverrideSchema,
@@ -48,6 +49,29 @@ const BATCH = 50;
 const VAT_ID: Record<number, number> = { 0: 3, 2.5: 9, 5: 8, 10.5: 4, 21: 5, 27: 6 };
 
 const AUTO_WHEN: string[] = [LessorInvoiceWhen.AlPagar, LessorInvoiceWhen.AlEmitirEstado];
+
+/** De menos a más: lo que se factura. */
+const SCOPE_RANK: Record<string, number> = {
+  [LessorInvoiceScope.Alquiler]: 0,
+  [LessorInvoiceScope.AlquilerPunitorios]: 1,
+  [LessorInvoiceScope.TodoLocador]: 2,
+};
+
+/**
+ * Para un locador eliminado (ADR-0020): la configuración nueva solo puede apagar la facturación
+ * automática o dejarla como estaba, y facturar lo mismo o menos, con el mismo IVA.
+ */
+function assertOnlyNarrows(before: InvoicingSettings, next: InvoicingSettings, personId: string): void {
+  const whenOk = next.when === before.when || next.when === LessorInvoiceWhen.Manual;
+  const scopeOk = SCOPE_RANK[next.scope] <= SCOPE_RANK[before.scope];
+  if (!whenOk || !scopeOk || next.vatPct !== before.vatPct) {
+    throw new ConflictException({
+      error: 'LESSOR_DELETED_INVOICING_OFF_ONLY',
+      message: 'The lessor is deleted: automatic invoicing can only be turned off or narrowed, not turned on or widened',
+      personId,
+    });
+  }
+}
 
 export interface JobResult {
   jobId: string;
@@ -203,7 +227,7 @@ export class LessorInvoicingService {
   /** Guarda lo que define el locador (cada campo vacío vuelve al valor de la inmobiliaria). */
   async saveSettings(personId: string, body: unknown) {
     const input = parseOrThrow(LessorInvoicingOverrideSchema, body ?? {}, 'Invalid invoicing settings');
-    await this.requirePerson(personId, { write: true });
+    const person = await this.requirePerson(personId);
     const issuer = await this.findIssuer(personId);
     if (!issuer) throw conflict('LESSOR_ISSUER_REQUIRED', 'Create the delegated issuer of the lessor first');
     const agency = (await this.operationalDefaults.get(this.tenantId)).invoicing;
@@ -212,6 +236,8 @@ export class LessorInvoicingService {
     if (input.scope) next.scope = input.scope;
     if (input.when) next.when = input.when;
     if (input.vatPct !== undefined && input.vatPct !== null) next.vatPct = input.vatPct;
+    // De un locador eliminado se puede apagar la facturación, no encenderla ni ampliarla.
+    if (person.deletedAt) assertOnlyNarrows(resolveInvoicingSettings(agency, before), resolveInvoicingSettings(agency, next), personId);
     const wasAuto = AUTO_WHEN.includes(resolveInvoicingSettings(agency, before).when);
     const isAuto = AUTO_WHEN.includes(resolveInvoicingSettings(agency, next).when);
     // Desde cuándo factura solo: no se factura lo anterior a activarlo.

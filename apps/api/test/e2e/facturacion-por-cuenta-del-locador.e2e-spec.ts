@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import {
   UserRole,
@@ -265,5 +266,25 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     expect((await get(two.token, `/invoices?personId=${a}`).expect(200)).body.total).toBe(0);
     await get(one.tokens[UserRole.Ventas], '/invoices/pending').expect(403);
     await post(one.tokens[UserRole.Lectura], '/invoices/pending/run').expect(403);
+  });
+
+  it('CP-1771 — de un locador eliminado se lee la configuración y se apaga la facturación automática; no se enciende ni se amplía', async () => {
+    const { token } = await agency('fac-6');
+    const { a } = await contractWithLessors(token);
+    await delegatedIssuer(token, a);
+    await put(token, `/persons/${a}/invoicing-settings`, { when: 'AlPagar', scope: 'AlquilerPunitorios' }).expect(200);
+    await rawPrisma().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
+
+    expect((await get(token, `/persons/${a}/invoicing-settings`).expect(200)).body.effective).toMatchObject({ when: 'AlPagar' });
+    for (const widen of [{ when: 'AlPagar', scope: 'TodoLocador' }, { when: 'AlEmitirEstado', scope: 'AlquilerPunitorios' }, { when: 'AlPagar', scope: 'AlquilerPunitorios', vatPct: 21 }]) {
+      const res = await put(token, `/persons/${a}/invoicing-settings`, widen).expect(409);
+      expect(res.body).toMatchObject({ error: 'LESSOR_DELETED_INVOICING_OFF_ONLY', personId: a });
+    }
+    const off = (await put(token, `/persons/${a}/invoicing-settings`, { when: 'Manual', scope: 'Alquiler' }).expect(200)).body;
+    expect(off.effective).toMatchObject({ when: 'Manual', scope: 'Alquiler' });
+    // Apagada, no se vuelve a encender.
+    expect((await put(token, `/persons/${a}/invoicing-settings`, { when: 'AlPagar' }).expect(409)).body.error).toBe('LESSOR_DELETED_INVOICING_OFF_ONLY');
+    // Tampoco se le crea un emisor nuevo.
+    expect((await post(token, `/persons/${a}/invoicing-issuer`).expect(409)).body.error).toBe('PERSON_INACTIVE');
   });
 });
