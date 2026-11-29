@@ -1209,8 +1209,9 @@ pasos:
    **Una liquidación Aprobada sin enviar al momento de desplegar** queda para siempre como anterior al
    cambio (no tiene la base guardada) y la revisión toma su fecha de generación como la de aprobación:
    un ajuste aplicado entre que se generó y que se aprobó figura como tardío, con una sugerencia de
-   más. Conviene **enviarlas, o devolverlas a revisión, antes de desplegar** (la consulta del punto 2
-   las lista); las que queden aparecen en la lista para revisar a mano.
+   más. Conviene **enviarlas antes de desplegar** (una Aprobada no vuelve a revisión; si no
+   corresponde enviarla, se anula); la consulta del punto 2 las lista y las que queden aparecen en
+   la lista para revisar a mano.
 
    Comprobaciones, en este orden, para alguien que no conoce el código. Las consultas son de solo
    lectura y se corren con `psql "<URL de la base>"` contra el ambiente (o su copia); `<api>` es el
@@ -1233,8 +1234,8 @@ pasos:
       WHERE l.status = 'Aprobada' ORDER BY l.period;
       ```
 
-      Esperado: ninguna fila. Si hay, enviarlas o devolverlas a revisión desde la pantalla de
-      liquidaciones; si no se puede, anotarlas: van a aparecer para revisar a mano.
+      Esperado: ninguna fila. Si hay, enviarlas desde la pantalla de liquidaciones (o anularlas si
+      no corresponden); si no se puede, anotarlas: van a aparecer para revisar a mano.
    3. **Ensayo de las migraciones** (en una máquina con el repositorio, sobre una base vacía):
 
       ```bash
@@ -1246,8 +1247,14 @@ pasos:
       Esperado: termina con «El ensayo de migraciones pasó» (y las verificaciones 40 y 48 en `ok`).
       Si falla, no desplegar: el nombre de la verificación que falla dice qué quedó mal.
    4. **Copia del ambiente migrada.** Restaurar una copia (`pg_dump -Fc "<URL>" -f copia.dump`,
-      `createdb realfy_copia`, `pg_restore -d realfy_copia copia.dump`), migrarla
-      (`DATABASE_URL=<URL de la copia> apps/api/node_modules/.bin/prisma migrate deploy`) y correr:
+      `createdb realfy_copia`, `pg_restore -d realfy_copia copia.dump`), migrarla desde la raíz del
+      repositorio:
+
+      ```bash
+      cd apps/api && DATABASE_URL="<URL de la copia>" ./node_modules/.bin/prisma migrate deploy && cd ../..
+      ```
+
+      y correr:
 
       ```bash
       psql "<URL de la copia>" -f apps/api/test/migration-data/checks/40_diferencias_de_alquiler_por_mes.sql

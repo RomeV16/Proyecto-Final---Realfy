@@ -1,4 +1,4 @@
--- migracion: 20261129181800_saldos_con_historial_y_motivo_del_credito
+-- migracion: 20261129224000_saldos_con_historial_y_motivo_del_credito
 -- Saldos con historial y motivo del crédito: los saldos que ya había siguen vigentes (sin deshacer
 -- ni atados a un cargo), ningún cargo recibe un motivo de crédito que nadie escribió, y un mes puede
 -- tener más de un saldo en su historial (el índice único del mes ya no está).

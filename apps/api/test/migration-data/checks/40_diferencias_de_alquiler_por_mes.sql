@@ -1,4 +1,4 @@
--- migracion: 20261129155500_diferencias_de_alquiler_por_mes
+-- migracion: 20261129223800_diferencias_de_alquiler_por_mes
 -- Diferencias de alquiler mes por mes: las columnas nuevas nacen vacías y la tabla de diferencias
 -- dadas por saldadas, sin filas. Ningún renglón ni cargo existente queda atribuido a un mes, tampoco
 -- los del mecanismo anterior (la semilla los trae): los meses aprobados antes del cambio quedan fuera
