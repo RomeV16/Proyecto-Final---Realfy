@@ -9,8 +9,9 @@ import { Icon, type IconName } from './icon';
  * Cover surfaces for record cards.
  *
  * `SmartImage` deliberately stays on a plain <img> rather than next/image:
- * media URLs are presigned links generated per-request by the API, so the host
- * isn't known at build time and `images.remotePatterns` can't cover them. We
+ * media URLs point at the object-storage host, which is configured per
+ * environment and isn't known at build time, so `images.remotePatterns` can't
+ * cover it. We
  * get the parts that actually matter for perceived quality — lazy loading,
  * async decode, a shimmer underneath, and a fade-in instead of a pop — without
  * the optimiser.
