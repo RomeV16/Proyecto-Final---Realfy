@@ -5,6 +5,7 @@ import {
   formatPeriodAR,
   onBehalfOfText,
   propertyLabel,
+  todayInAR,
   type PropertyLabelInput,
 } from '@realfy/shared';
 import {
@@ -15,7 +16,7 @@ import {
   pageFooter,
 } from '../../common/pdf/pdf-renderer.service';
 import { cuitLine } from '../../common/documents/tenant-cuit';
-import { outstandingBalance } from './receivables';
+import { isOverdue, outstandingBalance } from './receivables';
 
 interface PdfLineItem {
   type: string;
@@ -65,6 +66,15 @@ interface PdfLiquidacion {
   balance?: string | number | null;
   /** Locadores vigentes: "por cuenta y orden de ..."; vacío si no hay ninguno cargado. */
   lessorNames?: string[];
+}
+
+/**
+ * El estado que se imprime es el que muestra la pantalla: una Enviada con el vencimiento ya pasado (día de Buenos Aires) está
+ * Vencida aunque el proceso diario todavía no la haya marcado (`isOverdue`, la misma regla de la API).
+ */
+function shownStatus(status: string, dueDate: Date | string, today: Date): string {
+  if (status === 'Enviada' && isOverdue({ status: status as any, dueDate: new Date(dueDate) }, today)) return 'Vencida';
+  return status;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -137,8 +147,14 @@ export class PdfService {
         ...(liquidacion.liquidacionNumber
           ? [{ text: `Liquidación Nº ${liquidacion.liquidacionNumber}`, alignment: 'center', margin: [0, 0, 0, 3] }]
           : []),
-        ...(liquidacion.status && STATUS_LABELS[liquidacion.status]
-          ? [{ text: `Estado: ${STATUS_LABELS[liquidacion.status]}`, alignment: 'center', margin: [0, 0, 0, 3] }]
+        ...(liquidacion.status && STATUS_LABELS[shownStatus(liquidacion.status, liquidacion.dueDate, todayInAR())]
+          ? [
+              {
+                text: `Estado: ${STATUS_LABELS[shownStatus(liquidacion.status, liquidacion.dueDate, todayInAR())]}`,
+                alignment: 'center',
+                margin: [0, 0, 0, 3],
+              },
+            ]
           : []),
         ...(liquidacion.closedWithoutPayment
           ? [{ text: 'Cerrada sin cobro', bold: true, alignment: 'center', margin: [0, 0, 0, 5] }]
