@@ -242,7 +242,7 @@ describe('Importación por lotes (e2e)', () => {
     expect(rowFor(again, 'C-1').errors ?? []).toEqual([]);
     expect(counts(again, 'Contrato').SinCambios).toBe(2);
     // Un cambio real sobre el contrato existente también pasa.
-    const changed = await post({ dryRun: false, contracts: [{ ...contracts[0], rentAmount: 190000 }] }).expect(201);
+    const changed = await post({ dryRun: false, contracts: [{ ...contracts[0], notes: 'Reenviado con una nota' }] }).expect(201);
     expect(counts(changed, 'Contrato').Actualizado).toBe(1);
 
     // Contrato nuevo con la inquilina eliminada, o el existente con un garante nuevo eliminado: no.

@@ -562,17 +562,19 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
           adjustmentType: AdjustmentType.IPC,
           adjustmentPeriod: AdjustmentPeriod.Trimestral,
           persons: [{ personId: tenant.id, role: PersonRole.Inquilino }],
-          lessors: [{ personId: owner.id, payoutPct: '100', payeePersonId: cobradora.id }],
+          lessors: [{ personId: owner.id, payoutPct: '100' }],
         })
         .expect(201)
     ).body;
+    // El cobrador necesita un poder para cargarse por la API: acá basta con la fila.
+    await db.contractLessor.updateMany({ where: { contractId: draft.id }, data: { payeePersonId: cobradora.id } });
     await expectBlocked(cobradora.id, 'PERSON_HAS_OPEN_CONTRACTS', new RegExp(`/contracts/${draft.id}$`));
 
     // Inquilina con una liquidación impaga de un contrato ya cerrado.
     const deudora = await persona(token, 'Deudora', {}, PersonRole.Inquilino);
     const cerrado = await contratoCerrado(token, (await propiedad(token, 'Casa B')).id, owner.id, deudora.id);
     const liq = await db.liquidacion.create({
-      data: { tenantId, contractId: cerrado.id, period: new Date('2025-12-01'), status: 'Vencida', subtotal: '1', total: '1' },
+      data: { tenantId, contractId: cerrado.id, period: new Date('2025-12-01'), dueDate: new Date('2025-12-10'), status: 'Vencida', subtotal: '1', total: '1' },
     });
     await expectBlocked(deudora.id, 'PERSON_HAS_UNPAID_LIQUIDACIONES', new RegExp(`/liquidaciones/${liq.id}$`));
     await db.liquidacion.update({ where: { id: liq.id }, data: { status: 'Pagada' } });

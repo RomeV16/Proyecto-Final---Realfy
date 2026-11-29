@@ -526,7 +526,10 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
       (await http().get('/api/dashboard/stats').set(auth(token)).expect(200)).body;
     expect(JSON.stringify(await abiertos())).toContain('Gotera');
 
-    await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(200);
+    // Un reclamo abierto bloquea una baja nueva (CP-1775): la propiedad queda eliminada como la
+    // convierte el despliegue, con el reclamo de antes todavía abierto.
+    expect((await http().delete(`/api/properties/${property.id}`).set(auth(token)).expect(409)).body.error).toBe('PROPERTY_HAS_OPEN_TICKETS');
+    await rawPrisma().property.update({ where: { id: property.id }, data: { isActive: false, deletedAt: new Date() } });
 
     const mayo = await http().get('/api/service-bills/sheet?period=2026-05').set(auth(token)).expect(200);
     expect(JSON.stringify(mayo.body)).toContain(servicio.id);
