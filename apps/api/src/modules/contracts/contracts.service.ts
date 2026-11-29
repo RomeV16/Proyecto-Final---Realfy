@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import { resolveAdjustmentWindow } from '../index-data/adjustment-window';
@@ -67,8 +67,12 @@ export interface ActivationProblem {
     | 'LESSOR_SHARES_INVALID'
     | 'INVALID_DATES'
     | 'OVERLAPPING_CONTRACT'
-    | 'RENTAL_OPERATION_ARCHIVED';
+    | 'RENTAL_OPERATION_ARCHIVED'
+    | 'PARTY_INACTIVE'
+    | 'LESSOR_INACTIVE';
   contractId?: string;
+  /** Para PARTY_INACTIVE y LESSOR_INACTIVE: las personas eliminadas que hay que reemplazar. */
+  personIds?: string[];
   startDate?: Date;
   endDate?: Date;
   /** Para LESSOR_SHARES_INVALID: fechas en que los locadores vigentes no suman 100 %. */
@@ -84,6 +88,11 @@ export interface ActivationCandidate {
   endDate: Date;
   /** Roles de las partes que no son locadores (inquilino, garante...). */
   roles: string[];
+}
+
+/** Locadores sin vigencia cerrada antes de `at`: los vigentes en esa fecha o que entran después. */
+function currentLessorWhere(at: Date) {
+  return { OR: [{ validTo: null }, { validTo: { gt: at } }] };
 }
 
 /** Los contratos que no son de venta necesitan inquilino además de locadores. */
@@ -926,11 +935,16 @@ export class ContractsService {
     effectiveEnd: Date,
   ): Promise<void> {
     this.assertTransition(contract.status, ContractStatus.Activo);
-    // Un contrato vencido no vuelve a correr sobre una propiedad o personas dadas de baja.
+    // Un contrato vencido no vuelve a correr sobre una propiedad o personas eliminadas. De los
+    // locadores cuentan solo los vigentes desde hoy: uno que ya salió (cedió su parte) es
+    // historia y puede estar eliminado.
     await assertPropertyActive(tx, contract.propertyId);
     const [parties, lessors] = await Promise.all([
       tx.contractPerson.findMany({ where: { contractId: contract.id }, select: { personId: true } }),
-      tx.contractLessor.findMany({ where: { contractId: contract.id }, select: { personId: true, payeePersonId: true } }),
+      tx.contractLessor.findMany({
+        where: { contractId: contract.id, ...currentLessorWhere(new Date()) },
+        select: { personId: true, payeePersonId: true },
+      }),
     ]);
     await assertPersonsActive(tx, [
       ...parties.map((p: { personId: string }) => p.personId),
@@ -997,6 +1011,7 @@ export class ContractsService {
     ) {
       problems.push({ code: 'MISSING_INQUILINO' });
     }
+    if (candidate.id) problems.push(...(await this.deletedPeopleProblems(tx, candidate.id, candidate.startDate)));
 
     const datesValid =
       candidate.endDate.getTime() > candidate.startDate.getTime();
@@ -1027,6 +1042,35 @@ export class ContractsService {
       }
     }
 
+    return problems;
+  }
+
+  /**
+   * Un borrador puede arrastrar personas eliminadas después de cargarlo: inquilinos, garantes,
+   * locadores que siguen vigentes al empezar o sus cobradores. Activarlo es un vínculo nuevo
+   * con todos ellos, así que cada grupo es un motivo con las personas a reemplazar.
+   */
+  private async deletedPeopleProblems(tx: any, contractId: string, startDate: Date): Promise<ActivationProblem[]> {
+    const [parties, lessors] = await Promise.all([
+      tx.contractPerson.findMany({ where: { contractId }, select: { personId: true } }),
+      tx.contractLessor.findMany({
+        where: { contractId, ...currentLessorWhere(startDate) },
+        select: { personId: true, payeePersonId: true },
+      }),
+    ]);
+    const partyIds: string[] = parties.map((p: { personId: string }) => p.personId);
+    const lessorIds: string[] = lessors.flatMap((l: { personId: string; payeePersonId: string | null }) =>
+      [l.personId, l.payeePersonId].filter((id): id is string => !!id),
+    );
+    const ids = [...new Set([...partyIds, ...lessorIds])];
+    if (!ids.length) return [];
+    const rows: { id: string }[] = await tx.person.findMany({ where: { id: { in: ids }, ...onlyDeleted() }, select: { id: true } });
+    const deleted = new Set<string>(rows.map((p) => p.id));
+    const problems: ActivationProblem[] = [];
+    const deletedParties = [...new Set(partyIds.filter((id) => deleted.has(id)))];
+    const deletedLessors = [...new Set(lessorIds.filter((id) => deleted.has(id)))];
+    if (deletedParties.length) problems.push({ code: 'PARTY_INACTIVE', personIds: deletedParties });
+    if (deletedLessors.length) problems.push({ code: 'LESSOR_INACTIVE', personIds: deletedLessors });
     return problems;
   }
 

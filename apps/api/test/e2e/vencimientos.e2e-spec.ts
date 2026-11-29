@@ -575,6 +575,45 @@ describe('Vencimientos (e2e)', () => {
       expect(entry.changes.reactivated).toBe(true);
     });
 
+    it('CP-1769: la prórroga y la renovación de un vencido no miran al locador que ya salió y eliminado; sí al vigente', async () => {
+      const { token, admin } = await agency('vhist');
+      const tenantId = admin.user.tenantId as string;
+      const eliminar = (id: string) =>
+        rawPrisma().person.update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+      // Un locador que cedió su parte hace un año (vigencia cerrada) y después se eliminó.
+      const withFormer = async (prefix: string) => {
+        const id = await expiredContract(token, prefix, -40);
+        const contract = await contractOf(token, id);
+        const former = await person(token, PersonRole.Propietario, `${prefix}-ex@venc.test`);
+        // El actual entra cuando sale el anterior: el reparto suma 100 % en cada fecha.
+        await prisma.baseClient.contractLessor.updateMany({ where: { contractId: id }, data: { validFrom: inDays(-400) } });
+        await prisma.baseClient.contractLessor.create({
+          data: {
+            tenantId,
+            contractId: id,
+            personId: former,
+            payoutPct: '100',
+            validFrom: new Date(contract.startDate),
+            validTo: inDays(-400),
+          },
+        });
+        await eliminar(former);
+        return { id, contract };
+      };
+
+      const a = await withFormer('vhist-a');
+      await http().post(`/api/contracts/${a.id}/oral-extension`).set(auth(token)).send({ until: iso(inDays(120)), note: 'Sigue' }).expect(201);
+      const b = await withFormer('vhist-b');
+      await http().post(`/api/contracts/${b.id}/renew`).set(auth(token)).send({ start: iso(inDays(-39)), end: iso(inDays(-39 + 365)), rent: '150000' }).expect(201);
+
+      // El locador vigente eliminado sí bloquea.
+      const c = await withFormer('vhist-c');
+      const current = c.contract.lessors.find((l: any) => !l.validTo).personId;
+      await eliminar(current);
+      const res = await http().post(`/api/contracts/${c.id}/oral-extension`).set(auth(token)).send({ until: iso(inDays(120)), note: 'Sigue' }).expect(409);
+      expect(res.body).toMatchObject({ error: 'PERSON_INACTIVE', personIds: [current] });
+    });
+
     it('CP-492: la renovación reactiva el vencido y un rescindido sigue sin poder renovarse', async () => {
       const { token } = await agency('vrn');
       const id = await expiredContract(token, 'vrn', -40);

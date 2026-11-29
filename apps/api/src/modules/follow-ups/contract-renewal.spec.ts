@@ -20,6 +20,8 @@ function build(over: { contract?: any; last?: any; laterTerms?: number; guaranto
       contractPerson: {
         findMany: jest.fn().mockResolvedValue((over.guarantors ?? []).map((personId) => ({ personId }))),
       },
+      // Garantes reafirmados eliminados (ninguno por defecto).
+      person: { findMany: jest.fn().mockResolvedValue([]) },
     },
   };
   const rules = {
@@ -49,6 +51,16 @@ function build(over: { contract?: any; last?: any; laterTerms?: number; guaranto
 }
 
 describe('ContractRenewalService', () => {
+  it('CP-1769 — un garante eliminado no reafirma la garantía de un período nuevo: 409 PERSON_INACTIVE y no se crea nada', async () => {
+    const g = '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11';
+    const b = build({ guarantors: [g] });
+    b.prisma.client.person.findMany.mockResolvedValue([{ id: g }]);
+    await expect(b.service.renew('c1', { ...input, guarantorPersonIds: [g] })).rejects.toMatchObject({
+      response: { error: 'PERSON_INACTIVE', personIds: [g] },
+    });
+    expect(b.rules.createAgreement).not.toHaveBeenCalled();
+  });
+
   it('crea el convenio con el alquiler y la regla, agrega el período y cierra el seguimiento', async () => {
     const stranger = build({ guarantors: [] });
     await expect(
