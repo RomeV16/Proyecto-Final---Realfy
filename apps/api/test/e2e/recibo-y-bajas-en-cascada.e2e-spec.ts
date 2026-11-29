@@ -98,38 +98,60 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     return (await get(token, `/liquidaciones/${liq.id}`).expect(200)).body;
   }
 
-  /** Textos del último PDF que armó el servidor para esa liquidación. */
-  async function titulos(token: string, id: string): Promise<string[]> {
+  /** Textos y contenido completo del PDF que armó el servidor para esa liquidación. */
+  async function documento(token: string, id: string): Promise<{ textos: string[]; flat: string }> {
     docs = [];
     const pdf = await get(token, `/liquidaciones/${id}/pdf`).expect(200);
     expect(pdf.headers['content-type']).toContain('application/pdf');
-    return docs[0].content.flatMap((c: any) => (typeof c.text === 'string' ? [c.text] : []));
+    const textos = docs[0].content.flatMap((c: any) => (typeof c.text === 'string' ? [c.text] : []));
+    return { textos, flat: JSON.stringify(docs[0].content) };
   }
 
-  it('CP-2830 (DEF-523) — una liquidación enviada sin cobros se titula liquidación, sin número de recibo', async () => {
+  it('CP-2830 (DEF-523) — una liquidación enviada sin cobros se titula liquidación, con su número rotulado y «A cobrar», sin recibo ni cobros', async () => {
     const token = await agency('def523-a');
     const contract = await contrato(token);
     const jan = await enviada(token, contract.id, 1);
     expect(jan.receiptNumber).toBe('00000001');
-    const textos = await titulos(token, jan.id);
-    expect(textos).toContain('LIQUIDACIÓN');
-    expect(textos.some((t) => /RECIBO/i.test(t) || t.includes('00000001'))).toBe(false);
+    const { textos, flat } = await documento(token, jan.id);
+    expect(textos).toEqual(expect.arrayContaining(['LIQUIDACIÓN', 'Liquidación Nº 00000001', 'Estado: Enviada']));
+    expect(textos.some((t) => t.startsWith('Total: '))).toBe(true);
+    expect(textos).toContain('A cobrar por cuenta y orden de Ana Locadora.');
+    expect(textos.some((t) => t.startsWith('Son:') || t.includes('Cobrado'))).toBe(false);
+    expect(flat).not.toMatch(/RECIBO|Cobros registrados/);
   });
 
-  it('CP-2831 (DEF-523) — con un cobro vigente el documento es el recibo; anulado el cobro vuelve a ser la liquidación', async () => {
+  it('CP-2831 (DEF-523) — con un cobro vigente la liquidación lista el cobro con su recibo y el saldo; anulado el cobro vuelve a «A cobrar»', async () => {
     const token = await agency('def523-b');
     const contract = await contrato(token);
     const jan = await enviada(token, contract.id, 1);
-    const p = (await post(token, `/liquidaciones/${jan.id}/payments`, { method: 'Efectivo', paidAt: '2026-01-08', amount: '100000' }).expect(200)).body
+    const parcial = (await post(token, `/liquidaciones/${jan.id}/payments`, { method: 'Efectivo', paidAt: '2026-01-08', amount: '40000' }).expect(200)).body
       .registeredPayment;
-    expect(await titulos(token, jan.id)).toContain('RECIBO Nº 00000001');
-    await post(token, `/liquidaciones/${jan.id}/payments/${p.id}/void`, { reason: 'cheque rechazado' }).expect(200);
-    const textos = await titulos(token, jan.id);
-    expect(textos).toContain('LIQUIDACIÓN');
-    expect(textos.some((t) => /RECIBO/i.test(t))).toBe(false);
+    const parte = await documento(token, jan.id);
+    expect(parte.textos).toContain('LIQUIDACIÓN');
+    expect(parte.textos).toContain('Cobros registrados');
+    expect(parte.textos).toContain('A cobrar por cuenta y orden de Ana Locadora.');
+    expect(parte.flat).toContain('Saldo pendiente:');
+    expect(parte.flat).toContain('$ 60.000,00');
+    expect(parte.flat).toContain(`"${parcial.receipt.label}"`);
+    expect(parte.flat).not.toMatch(/RECIBO/);
+
+    const segundo = (await post(token, `/liquidaciones/${jan.id}/payments`, { method: 'Transferencia', paidAt: '2026-01-09', amount: '60000' }).expect(200)).body
+      .registeredPayment;
+    const saldada = await documento(token, jan.id);
+    expect(saldada.textos).toContain('Cobrado por cuenta y orden de Ana Locadora.');
+    expect(saldada.flat).toContain('Transferencia bancaria');
+    expect(saldada.flat).toContain('$ 0,00');
+
+    // Se anula el último cobro: ya no cuenta y la liquidación vuelve a «A cobrar» con el saldo que faltaba.
+    await post(token, `/liquidaciones/${jan.id}/payments/${segundo.id}/void`, { reason: 'cheque rechazado' }).expect(200);
+    const anulado = await documento(token, jan.id);
+    expect(anulado.textos).toContain('A cobrar por cuenta y orden de Ana Locadora.');
+    expect(anulado.flat).toContain(`"${parcial.receipt.label}"`);
+    expect(anulado.flat).not.toContain(`"${segundo.receipt.label}"`);
+    expect(anulado.flat).toContain('$ 60.000,00');
   });
 
-  it('CP-2832 (DEF-523) — una liquidación cerrada sin cobro no es un recibo', async () => {
+  it('CP-2832 (DEF-523) — una liquidación cerrada sin cobro lo dice y no afirma ningún cobro', async () => {
     const token = await agency('def523-c');
     const contract = await contrato(token);
     await post(token, '/liquidaciones/generate', { month: 3, year: 2026 }).expect(201);
@@ -138,9 +160,10 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     await post(token, `/liquidaciones/${mar.id}/line-items`, { type: 'Descuento', description: 'Bonificación total', amount: '100000' }).expect(201);
     for (const status of ['Revision', 'Aprobada', 'Enviada']) await post(token, `/liquidaciones/${mar.id}/transition`, { status }).expect(200);
     await post(token, `/liquidaciones/${mar.id}/close-without-payment`).expect(200);
-    const textos = await titulos(token, mar.id);
-    expect(textos).toContain('LIQUIDACIÓN');
-    expect(textos.some((t) => /RECIBO/i.test(t))).toBe(false);
+    const { textos, flat } = await documento(token, mar.id);
+    expect(textos).toEqual(expect.arrayContaining(['LIQUIDACIÓN', 'Cerrada sin cobro', 'Estado: Pagada']));
+    expect(textos.some((t) => t.includes('Cobrado') || t.includes('A cobrar'))).toBe(false);
+    expect(flat).not.toMatch(/RECIBO|Cobros registrados/);
   });
 
   it('CP-2833 (DEF-524) — eliminar a una persona con rol Proveedor deja el perfil con la misma baja y sin tocar su pausa, con auditoría', async () => {
