@@ -108,7 +108,6 @@ export function assertAllowedContent(
  * Caracteres que no se muestran o que cambian cómo se lee un nombre: controles C0 y C1,
  * marcas y aislamientos de dirección, y los de ancho cero.
  */
-// eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
 
 /**
