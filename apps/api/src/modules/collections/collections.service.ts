@@ -28,6 +28,7 @@ import {
   type CollectionPolicy,
   type LetterFields,
 } from '@realfy/shared';
+import Decimal from 'decimal.js';
 import { AuditService } from '../../common/audit/audit.service';
 import { assertTransition } from '../../common/errors/assert-transition';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -93,7 +94,39 @@ export class CollectionsService {
     ]);
     const items: CollectionCaseItem[] = [];
     for (const row of rows) items.push((await this.present(db, row, today)).item);
-    return { items, total, page: q.page, limit: q.limit, totalPages: Math.max(1, Math.ceil(total / q.limit)) };
+    return {
+      items,
+      total,
+      page: q.page,
+      limit: q.limit,
+      totalPages: Math.max(1, Math.ceil(total / q.limit)),
+      totals: await this.payoffTotals(db, where, rows, items, today),
+    };
+  }
+
+  /**
+   * Lo adeudado hoy de todos los casos del filtro, por moneda (DEF-260): junto a "N casos" la
+   * pantalla mostraba la suma de la página. Los casos de la página ya están calculados; el resto
+   * se calcula igual que en la cola.
+   */
+  private async payoffTotals(
+    db: Db,
+    where: Prisma.CollectionCaseWhereInput,
+    rows: CaseRow[],
+    items: CollectionCaseItem[],
+    today: Date,
+  ): Promise<{ currency: string; payoffToday: string }[]> {
+    const onPage = new Set(rows.map((r) => r.id));
+    const others: CaseRow[] = await db.collectionCase.findMany({ where: { ...where, id: { notIn: [...onPage] } } });
+    const all = [...items];
+    for (const row of others) all.push((await this.present(db, row, today)).item);
+    const byCurrency = new Map<string, Decimal>();
+    for (const item of all) {
+      byCurrency.set(item.currency, (byCurrency.get(item.currency) ?? new Decimal(0)).plus(item.payoffToday));
+    }
+    return [...byCurrency.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([currency, amount]) => ({ currency, payoffToday: amount.toFixed(2) }));
   }
 
   /** `GET /collection-cases/:id`: el caso con su deuda de hoy y su línea de tiempo. */

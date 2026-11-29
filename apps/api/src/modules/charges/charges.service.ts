@@ -85,6 +85,7 @@ export class ChargesService {
     if (filters.propertyId) where.propertyId = filters.propertyId;
     if (filters.status) where.status = filters.status;
     if (filters.chargedTo) where.chargedTo = filters.chargedTo;
+    if (filters.kind) where.kind = filters.kind;
     if (filters.requiresUpfront !== undefined) where.requiresUpfront = filters.requiresUpfront;
     if (filters.period) {
       const from = parsePeriod(filters.period);

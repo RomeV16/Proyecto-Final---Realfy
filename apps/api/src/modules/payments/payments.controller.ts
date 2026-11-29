@@ -7,15 +7,14 @@ import { BILLING_READ_ROLES } from '../../common/auth/role-groups';
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
+  /** GET /payments?month=YYYY-MM&page&limit — Extracto de cobros del mes, con los totales del período. */
   @Get()
   @Roles(...BILLING_READ_ROLES)
-  list(@Query('page') page?: string, @Query('limit') limit?: string) {
-    return this.paymentsService.list(
-      page ? parseInt(page, 10) : 1,
-      limit ? parseInt(limit, 10) : 20,
-    );
+  list(@Query() query: Record<string, unknown>) {
+    return this.paymentsService.list(query);
   }
 
+  /** GET /payments/debt — Deuda vencida y pendiente por moneda. */
   @Get('debt')
   @Roles(...BILLING_READ_ROLES)
   debt() {

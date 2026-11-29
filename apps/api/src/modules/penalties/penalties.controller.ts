@@ -27,7 +27,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import { PenaltiesService, parseDay } from './penalties.service';
 import { PenaltiesScheduler } from './penalties.scheduler';
 import { ZodValidationPipe, parseOrThrow } from '../../common/validation/zod';
-import { outstandingBalance } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
 @Controller()
@@ -97,7 +97,7 @@ export class PenaltiesController {
         dueDate: { lt: today },
       },
       include: {
-        payments: { select: { amount: true } },
+        payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
         penalties: {
           // Lo ya cobrado en otra liquidación está en el saldo de esa: no se suma dos veces.
           where: { status: 'active', settledLiquidacionId: null },
@@ -127,6 +127,7 @@ export class PenaltiesController {
         fullName: string;
         propertyId?: string;
         propertyLabel?: string;
+        currency: string;
         totalDebt: Decimal;
         totalPenalty: Decimal;
         daysOverdueMax: number;
@@ -156,7 +157,8 @@ export class PenaltiesController {
         new Decimal(0),
       );
 
-      const key = `${personId}-${propertyId ?? 'noprop'}`;
+      // Una fila por inquilino, propiedad y moneda: una deuda en dólares no se suma a una en pesos.
+      const key = `${personId}-${propertyId ?? 'noprop'}-${liq.currency}`;
 
       if (grouped.has(key)) {
         const entry = grouped.get(key)!;
@@ -169,6 +171,7 @@ export class PenaltiesController {
           fullName,
           propertyId,
           propertyLabel,
+          currency: liq.currency,
           totalDebt: new Decimal(balance.toString()),
           totalPenalty: penaltySum,
           daysOverdueMax: daysOverdue,
@@ -181,6 +184,7 @@ export class PenaltiesController {
       fullName: entry.fullName,
       propertyId: entry.propertyId,
       propertyLabel: entry.propertyLabel,
+      currency: entry.currency,
       totalDebt: entry.totalDebt.toFixed(2),
       totalPenalty: entry.totalPenalty.toFixed(2),
       daysOverdueMax: entry.daysOverdueMax,
