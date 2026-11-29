@@ -193,16 +193,27 @@
  "errors": {
   "generic": "Ocurrió un error inesperado.",
   "blockingContracts": "Contratos que impiden la baja",
+  "blockingItems": "Lo que impide la baja",
   "code": "Código",
   "reference": "Referencia",
   "copyReference": "Copiar referencia",
   "retry": "Reintentar",
   "copied": "Copiada",
   "codes": {
-   "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
+   "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PERSON_HAS_OPEN_SALES": "No se puede eliminar: la persona es parte de una operación de venta abierta. Cerrala o cancelala primero.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "No se puede eliminar: la propiedad tiene contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PROPERTY_HAS_OPEN_SALES": "No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.",
+   "PERSON_HAS_UNPAID_LIQUIDACIONES": "No se puede eliminar: la persona tiene liquidaciones impagas como inquilina (enviadas o vencidas), aunque el contrato esté cerrado. Cobralas o anulalas primero.",
+   "PERSON_HAS_BALANCE": "No se puede eliminar: la persona tiene saldo en su cuenta corriente o en una custodia. Pagalo o ajustalo primero.",
+   "PERSON_HOLDS_DEPOSIT": "No se puede eliminar: la persona tiene en su poder un depósito sin devolver. Registrá la devolución o cambiá quién lo tiene primero.",
+   "PERSON_HOLDS_KEYS": "No se puede eliminar: la persona tiene un juego de llaves. Registrá la devolución a la oficina primero.",
+   "PROVIDER_HAS_OPEN_WORK": "No se puede eliminar: el proveedor tiene reclamos abiertos o presupuestos pendientes. Cerralos o reasignalos primero.",
+   "PERSON_HAS_AUTO_INVOICING": "No se puede eliminar: la persona es un emisor fiscal con la facturación automática encendida. Apagala primero.",
+   "PERSON_HAS_ACTIVE_POWERS": "No se puede eliminar: la persona es apoderada en un poder vigente. Cerrá su vigencia primero.",
+   "PROPERTY_HAS_OPEN_TICKETS": "No se puede eliminar: la propiedad tiene reclamos abiertos. Cerralos primero.",
+   "PROPERTY_KEYS_OUT": "No se puede eliminar: hay llaves de la propiedad fuera de la oficina. Registrá su devolución primero.",
+   "LESSOR_DELETED_INVOICING_OFF_ONLY": "El locador está eliminado: su facturación automática solo se puede apagar o achicar, no encender ni ampliar.",
    "FILE_TYPE_NOT_ALLOWED": "El archivo no es de un tipo permitido. Subí una imagen (JPG, PNG, WebP, GIF, AVIF o TIFF) o, donde se admite, un PDF.",
    "HEIC_NOT_SUPPORTED": "Las fotos HEIC (iPhone) no se pueden subir: convertila a JPG o PNG antes.",
    "IMAGE_TOO_LARGE": "La imagen tiene demasiados píxeles. Subí una foto más chica.",
@@ -882,6 +893,7 @@
    "createdAt": "Alta",
    "updatedAt": "Última actualización",
    "active": "Activa",
+   "deletedBadge": "Eliminada",
    "inactive": "Inactiva",
    "noDescription": "Sin descripción cargada",
    "noAmenities": "Sin amenidades cargadas",
@@ -1616,6 +1628,7 @@
   "activation": {
    "problemsTitle": "No se puede activar el contrato:",
    "viewContract": "Ver contrato",
+   "fixSection": "Ir a la sección",
    "problems": {
     "PROPERTY_NOT_FOUND": "La propiedad del contrato no existe.",
     "PROPERTY_INACTIVE": "La propiedad del contrato está eliminada.",
@@ -1624,6 +1637,8 @@
     "INVALID_DATES": "La fecha de fin tiene que ser posterior a la de inicio.",
     "OVERLAPPING_CONTRACT": "La propiedad ya tiene un contrato de alquiler activo del {start} al {end}, que se superpone con estas fechas.",
     "RENTAL_OPERATION_ARCHIVED": "La operación de alquiler de la propiedad está archivada; reactivala antes de activar el contrato.",
+    "PARTY_INACTIVE": "Hay inquilinos o garantes eliminados: reemplazalos antes de activar el contrato.",
+    "LESSOR_INACTIVE": "Hay locadores vigentes o cobradores eliminados: reemplazalos antes de activar el contrato.",
     "UNKNOWN": "El contrato no cumple las condiciones para activarse."
    }
   },

@@ -11,6 +11,7 @@ export interface ActivationProblem {
   contractId?: string;
   startDate?: string;
   endDate?: string;
+  personIds?: string[];
 }
 
 /**
@@ -32,11 +33,29 @@ const KNOWN_CODES = new Set([
   'INVALID_DATES',
   'OVERLAPPING_CONTRACT',
   'RENTAL_OPERATION_ARCHIVED',
+  'PARTY_INACTIVE',
+  'LESSOR_INACTIVE',
 ]);
 
+/** Sección de la ficha del contrato donde se corrige cada motivo (ancla de la página). */
+export const PROBLEM_SECTION: Record<string, string> = {
+  PARTY_INACTIVE: 'contract-persons',
+  MISSING_INQUILINO: 'contract-persons',
+  LESSOR_INACTIVE: 'contract-lessors',
+  LESSOR_SHARES_INVALID: 'contract-lessors',
+};
 
-/** Lista, en lenguaje llano, de lo que impide activar el contrato. */
-export function ActivationProblems({ problems }: { problems: ActivationProblem[] }) {
+/**
+ * Lista, en lenguaje llano, de lo que impide activar el contrato. Con `sectionLinks` (en la
+ * ficha del contrato) cada motivo enlaza a la sección donde se corrige.
+ */
+export function ActivationProblems({
+  problems,
+  sectionLinks = false,
+}: {
+  problems: ActivationProblem[];
+  sectionLinks?: boolean;
+}) {
   const t = useTranslations('contracts.activation');
 
   return (
@@ -57,6 +76,14 @@ export function ActivationProblems({ problems }: { problems: ActivationProblem[]
                   end: formatDate(p.endDate, 'medium'),
                 })
               : t('problems.UNKNOWN')}
+            {sectionLinks && PROBLEM_SECTION[p.code] && (
+              <>
+                {' '}
+                <a href={`#${PROBLEM_SECTION[p.code]}`} className="font-medium underline hover:text-red-900">
+                  {t('fixSection')}
+                </a>
+              </>
+            )}
             {p.code === 'OVERLAPPING_CONTRACT' && p.contractId && (
               <>
                 {' '}

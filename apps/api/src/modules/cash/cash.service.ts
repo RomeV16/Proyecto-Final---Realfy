@@ -51,7 +51,8 @@ export interface MovementInput {
 /** Origen del asiento de apertura de una cuenta (uno por cuenta). */
 const OPENING_SOURCE = 'OpeningBalance';
 
-const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true } } as const;
+// `deletedAt`: la contraparte eliminada se sigue mostrando, marcada (ADR-0020).
+const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true, deletedAt: true } } as const;
 const ACCOUNT_SELECT = { select: { id: true, name: true, kind: true, currency: true, ownerPersonId: true } } as const;
 
 /**

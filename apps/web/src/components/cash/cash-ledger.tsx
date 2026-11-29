@@ -9,6 +9,7 @@ import { DateText } from '@/components/ui/date-text';
 import { inputStyles } from '@/components/ui/input';
 import { MoneyText } from '@/components/ui/money-text';
 import { compareCount, ledgerTotals, type LedgerBalances } from './ledger';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 
 interface LedgerProps {
   rows: CashMovementRow[];
@@ -34,6 +35,7 @@ const NUM = 'font-mono text-[13px] tabular-nums';
  */
 export function CashLedger({ rows, singleAccount, balances }: LedgerProps) {
   const t = useTranslations('cash');
+  const deletedLabel = useDeletedLabel();
   const grid = balances ? GRID.balance : singleAccount ? GRID.single : GRID.all;
   const totals = ledgerTotals(rows);
 
@@ -70,7 +72,7 @@ export function CashLedger({ rows, singleAccount, balances }: LedgerProps) {
 
       {rows.map((m, i) => {
         const isIn = m.direction !== CashDirection.Out;
-        const person = personLabel(m.counterparty);
+        const person = m.counterparty ? deletedLabel(personLabel(m.counterparty), m.counterparty.deletedAt) : '';
         const source =
           m.sourceType && m.sourceType !== 'Manual'
             ? `${t.has(`sources.${m.sourceType}`) ? t(`sources.${m.sourceType}`) : m.sourceType}${m.rate ? ` · ${t('movements.rate', { rate: m.rate })}` : ''}`

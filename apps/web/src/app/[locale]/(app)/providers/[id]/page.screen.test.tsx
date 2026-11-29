@@ -134,3 +134,20 @@ describe('ProviderDetailPage', () => {
     expect(await screen.findByText('Proveedor no encontrado')).toBeInTheDocument();
   });
 });
+
+describe('ProviderDetailPage eliminado (CP-1776)', () => {
+  it('muestra el aviso de eliminado, la marca en lugar de Activo y sin enlaces de contacto', async () => {
+    apiClient.mockResolvedValue(
+      provider({ deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Gerente Prueba' } }),
+    );
+    renderEs(<ProviderDetailPage />);
+    expect(
+      await screen.findByText('Registro eliminado: se muestra solo para consulta y no se puede modificar.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/por Gerente Prueba/)).toBeInTheDocument();
+    expect(screen.getByText('Proveedor eliminado')).toBeInTheDocument();
+    expect(screen.queryByText('Activo')).not.toBeInTheDocument();
+    expect(screen.getByText('tomas@prueba.test').closest('a')).toBeNull();
+    expect(screen.getByText('1155550000').closest('a')).toBeNull();
+  });
+});

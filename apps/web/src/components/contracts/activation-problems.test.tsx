@@ -83,3 +83,20 @@ describe('ActivationProblems', () => {
     expect(screen.getByText(generic)).toBeInTheDocument();
   });
 });
+
+describe('ActivationProblems con personas eliminadas (CP-1768)', () => {
+  it('en la ficha cada motivo enlaza a la sección que lo corrige; fuera de ella, sin enlaces', () => {
+    const problems = [
+      { code: 'PARTY_INACTIVE', personIds: ['p-1'] },
+      { code: 'LESSOR_INACTIVE', personIds: ['p-2'] },
+    ];
+    const { unmount } = renderEs(<ActivationProblems problems={problems} sectionLinks />);
+    expect(screen.getByText(/Hay inquilinos o garantes eliminados/)).toBeInTheDocument();
+    expect(screen.getByText(/Hay locadores vigentes o cobradores eliminados/)).toBeInTheDocument();
+    const links = screen.getAllByRole('link', { name: 'Ir a la sección' });
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['#contract-persons', '#contract-lessors']);
+    unmount();
+    renderEs(<ActivationProblems problems={problems} />);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+});

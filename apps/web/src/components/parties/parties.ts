@@ -16,6 +16,8 @@ export interface PartyPerson {
   lastName: string;
   cuit?: string | null;
   dni?: string | null;
+  /** Eliminada (ADR-0020): sigue en el contrato, marcada. */
+  deletedAt?: string | null;
 }
 
 export interface BankAccount {

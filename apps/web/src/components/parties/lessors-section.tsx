@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
 import { DateText } from '@/components/ui/date-text';
+import { DeletedMark } from '@/components/ui/deleted-mark';
 import { LessorsEditor, type LessorsEditorContract } from './lessors-editor';
 import { personName, type ContractLessor, type PartyPerson } from './parties';
 
@@ -22,9 +23,12 @@ interface LessorsSectionProps {
 
 function PersonLink({ person }: { person: PartyPerson }) {
   return (
-    <Link href={`/persons/${person.id}`} className="font-medium text-brand-600 hover:text-brand-700">
-      {personName(person)}
-    </Link>
+    <>
+      <Link href={`/persons/${person.id}`} className="font-medium text-brand-600 hover:text-brand-700">
+        {personName(person)}
+      </Link>
+      <DeletedMark deletedAt={person.deletedAt} />
+    </>
   );
 }
 

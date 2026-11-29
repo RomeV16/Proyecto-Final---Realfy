@@ -35,6 +35,7 @@ import {
 import { formatMoneyFixed, formatDate, formatLocalDate } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
 import { LessorsSection } from '@/components/parties/lessors-section';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { ContractPowersSection } from '@/components/parties/contract-powers-section';
 import type { ContractLessor, PowerOfAttorney } from '@/components/parties/parties';
 
@@ -43,7 +44,7 @@ import type { ContractLessor, PowerOfAttorney } from '@/components/parties/parti
 interface ContractPerson {
   id: string;
   role: string;
-  person: { id: string; firstName: string; lastName: string; cuit?: string };
+  person: { id: string; firstName: string; lastName: string; cuit?: string; deletedAt?: string | null };
 }
 
 interface ContractGuarantee {
@@ -95,7 +96,7 @@ interface ContractDetail {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  property?: { id: string; title: string; street?: string; city?: string; type?: string };
+  property?: { id: string; title: string; street?: string; city?: string; type?: string; deletedAt?: string | null };
   persons: ContractPerson[];
   propertyId?: string;
   /** Locadores del contrato: reemplazan a las partes con rol Propietario. */
@@ -431,6 +432,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const [confirming, setConfirming] = useState<'' | 'activate' | 'terminate'>('');
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'ajustes'>('resumen');
+  const deletedLabel = useDeletedLabel();
   const cancelConfirmRef = useRef<HTMLButtonElement>(null);
 
   const isAdmin = useCan('contracts.administer');
@@ -723,7 +725,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         {/* Feedback messages */}
         {activationProblems && (
           <div className="mt-3">
-            <ActivationProblems problems={activationProblems} />
+            <ActivationProblems problems={activationProblems} sectionLinks />
           </div>
         )}
         {actionError != null && <ErrorNotice error={actionError} className="mt-3" />}
@@ -763,7 +765,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-slate-900">
-                    {contract.property.title}
+                    {deletedLabel(contract.property.title, contract.property.deletedAt)}
                   </p>
                   {contract.property.street && (
                     <p className="text-xs text-slate-500 mt-0.5">
@@ -789,7 +791,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           )}
 
           {/* Persons section */}
-          <div className="bg-white rounded-xl border border-slate-200 p-6">
+          <div id="contract-persons" className="bg-white rounded-xl border border-slate-200 p-6 scroll-mt-4">
             <h2 className="text-sm font-semibold text-slate-900 mb-3">
               {t('persons')}
             </h2>
@@ -799,7 +801,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
                 { people: garantes, label: tContracts('detail.garantes'), accent: 'warning' as const },
               ].flatMap((group) =>
                 group.people.map((p) => {
-                  const fullName = `${p.person.firstName} ${p.person.lastName}`;
+                  const fullName = deletedLabel(`${p.person.firstName} ${p.person.lastName}`, p.person.deletedAt);
                   return (
                     <EntityRow
                       key={p.id}
@@ -817,6 +819,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           </div>
 
           {/* Locadores y apoderados */}
+          <div id="contract-lessors" className="scroll-mt-4">
           <LessorsSection
             contract={{
               id: contract.id,
@@ -829,6 +832,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
             canEdit={canManage}
             onSaved={fetchContract}
           />
+          </div>
           <ContractPowersSection powers={contract.apoderados ?? []} />
 
           {/* Pricing section */}

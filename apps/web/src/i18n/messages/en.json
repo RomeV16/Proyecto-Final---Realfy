@@ -193,16 +193,27 @@
  "errors": {
   "generic": "An unexpected error occurred.",
   "blockingContracts": "Contracts blocking the deletion",
+  "blockingItems": "What blocks the deletion",
   "code": "Code",
   "reference": "Reference",
   "copyReference": "Copy reference",
   "retry": "Retry",
   "copied": "Copied",
   "codes": {
-   "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party to open contracts (Active, Expired or Draft). Resolve them first.",
+   "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
+   "PERSON_HAS_UNPAID_LIQUIDACIONES": "It cannot be deleted: the person has unpaid statements as a tenant (sent or overdue), even if the contract is closed. Collect or void them first.",
+   "PERSON_HAS_BALANCE": "It cannot be deleted: the person has a balance in their current account or in a custody account. Pay it or adjust it first.",
+   "PERSON_HOLDS_DEPOSIT": "It cannot be deleted: the person holds a deposit that has not been returned. Record the refund or change who holds it first.",
+   "PERSON_HOLDS_KEYS": "It cannot be deleted: the person has a set of keys. Record their return to the office first.",
+   "PROVIDER_HAS_OPEN_WORK": "It cannot be deleted: the provider has open tickets or pending quotes. Close or reassign them first.",
+   "PERSON_HAS_AUTO_INVOICING": "It cannot be deleted: the person is a tax issuer with automatic invoicing turned on. Turn it off first.",
+   "PERSON_HAS_ACTIVE_POWERS": "It cannot be deleted: the person is the agent in a current power of attorney. End it first.",
+   "PROPERTY_HAS_OPEN_TICKETS": "It cannot be deleted: the property has open tickets. Close them first.",
+   "PROPERTY_KEYS_OUT": "It cannot be deleted: some keys of the property are out of the office. Record their return first.",
+   "LESSOR_DELETED_INVOICING_OFF_ONLY": "The lessor has been deleted: automatic invoicing can only be turned off or narrowed, not turned on or widened.",
    "FILE_TYPE_NOT_ALLOWED": "The file is not an allowed type. Upload an image (JPG, PNG, WebP, GIF, AVIF or TIFF) or, where accepted, a PDF.",
    "HEIC_NOT_SUPPORTED": "HEIC photos (iPhone) cannot be uploaded: convert the photo to JPG or PNG first.",
    "IMAGE_TOO_LARGE": "The image has too many pixels. Upload a smaller photo.",
@@ -882,6 +893,7 @@
    "createdAt": "Created",
    "updatedAt": "Last updated",
    "active": "Active",
+   "deletedBadge": "Deleted",
    "inactive": "Inactive",
    "noDescription": "No description yet",
    "noAmenities": "No amenities yet",
@@ -1616,6 +1628,7 @@
   "activation": {
    "problemsTitle": "The contract cannot be activated:",
    "viewContract": "View contract",
+   "fixSection": "Go to the section",
    "problems": {
     "PROPERTY_NOT_FOUND": "The contract property does not exist.",
     "PROPERTY_INACTIVE": "The contract property has been deleted.",
@@ -1624,6 +1637,8 @@
     "INVALID_DATES": "The end date must be after the start date.",
     "OVERLAPPING_CONTRACT": "The property already has an active rental contract from {start} to {end} that overlaps these dates.",
     "RENTAL_OPERATION_ARCHIVED": "The property rental operation is archived; reactivate it before activating the contract.",
+    "PARTY_INACTIVE": "Some tenants or guarantors have been deleted: replace them before activating the contract.",
+    "LESSOR_INACTIVE": "Some current lessors or payees have been deleted: replace them before activating the contract.",
     "UNKNOWN": "The contract does not meet the conditions to be activated."
    }
   },
