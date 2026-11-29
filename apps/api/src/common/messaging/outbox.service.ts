@@ -109,13 +109,15 @@ export class OutboxService {
   /**
    * Canal para avisarle algo a una persona de la cartera: WhatsApp si tiene
    * teléfono y dio el alta; si no, mail si tiene y no pidió la baja. Null si
-   * no hay forma de avisarle.
+   * no hay forma de avisarle. A una persona eliminada no se le escribe: tampoco
+   * hay canal (los envíos automáticos la saltean y dejan constancia).
    */
   async pickChannel(
     db: Db,
-    person: { id: string; email?: string | null; phone?: string | null },
+    person: { id: string; email?: string | null; phone?: string | null; deletedAt?: Date | null },
     templateKey: MessageTemplateKey,
   ): Promise<MessageChannel | null> {
+    if (person.deletedAt) return null;
     const channels = MESSAGE_TEMPLATES[templateKey].channels;
     const phone = normalizeAddress(MessageChannel.WhatsApp, person.phone);
     if (channels.includes(MessageChannel.WhatsApp) && phone) {

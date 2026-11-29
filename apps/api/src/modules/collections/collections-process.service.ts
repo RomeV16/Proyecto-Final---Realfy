@@ -278,9 +278,29 @@ export class CollectionsProcessService {
 
     let queued = 0;
     for (const person of parties) {
+      const key = `${kind}:${level}:${isoDay(today)}:${person.id}`;
+      if (person.deletedAt) {
+        // A una persona eliminada no se le escribe (ADR-0020): queda la constancia y el caso
+        // sigue con los demás inquilinos y con su curso, en lugar de fallar entero.
+        if (!(await db.collectionAction.findFirst({ where: { caseId: row.id, key }, select: { id: true } }))) {
+          await db.collectionAction.create({
+            data: {
+              tenantId: row.tenantId,
+              caseId: row.id,
+              kind,
+              level,
+              amount: debt.payoff.toFixed(2),
+              onDate: today,
+              key,
+              note: 'Sin contacto: la persona está eliminada y no se le escribe',
+              data: { recipient: personName(person), skipped: 'PERSON_DELETED' },
+            },
+          });
+        }
+        continue;
+      }
       const channel = await this.outbox.pickChannel(db, person, templateKey);
       if (!channel) continue;
-      const key = `${kind}:${level}:${isoDay(today)}:${person.id}`;
       if (await db.collectionAction.findFirst({ where: { caseId: row.id, key }, select: { id: true } })) continue;
       const message = await this.outbox.enqueue(db, {
         channel,
@@ -381,7 +401,7 @@ export class CollectionsProcessService {
           where: { role: 'Inquilino' },
           select: {
             role: true,
-            person: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, address: true } },
+            person: { select: { id: true, firstName: true, lastName: true, email: true, phone: true, address: true, deletedAt: true } },
           },
         },
       },

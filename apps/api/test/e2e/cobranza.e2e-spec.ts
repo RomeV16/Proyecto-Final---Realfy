@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -296,5 +297,49 @@ describe('Cobranza escalonada (e2e)', () => {
     await get(a.token, '/collection-cases?stage=Nada').expect(400);
     expect((await cases(a.token, '?minDays=3000')).total).toBe(0);
     expect((await cases(a.token, '?minDays=1')).total).toBe(1);
+  });
+
+  it('CP-1765 — contrato rescindido con deuda y la inquilina eliminada: se la saltea con constancia y el caso sigue con la co-inquilina hasta la carta documento', async () => {
+    const a = await agency('cob-8');
+    const d = await debtor(a, 'cob-8');
+    const carla = (await post(a.token, '/persons', { firstName: 'Carla', lastName: 'Coinquilina', email: 'carla@cob-8.test' }).expect(201)).body.id;
+    await prisma.baseClient.contractPerson.create({ data: { tenantId: a.tenantId, contractId: d.contractId, personId: carla, role: 'Inquilino' } });
+    // Contrato cerrado con deuda, y la inquilina eliminada como la convierte el despliegue
+    // (directo en la base: la baja por la API la bloquean sus liquidaciones impagas).
+    await prisma.baseClient.contract.update({ where: { id: d.contractId }, data: { status: 'Rescindido' } });
+    await rawPrisma().person.update({ where: { id: d.tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
+
+    expect(await runOn(a.token, '2026-03-14')).toMatchObject({ opened: 1, failed: 0 });
+    expect(await runOn(a.token, '2026-03-15')).toMatchObject({ remindersQueued: 1, failed: 0 });
+    const id = (await cases(a.token)).items[0].id;
+    let messages = await queued(a.tenantId);
+    expect(messages.map((m) => [m.personId, m.to])).toEqual([[carla, 'carla@cob-8.test']]);
+    let detail = (await get(a.token, `/collection-cases/${id}`).expect(200)).body;
+    const skipped = detail.actions.filter((x: any) => x.level === 1 && x.channel === null);
+    expect(skipped).toHaveLength(1);
+    expect(skipped[0].note).toContain('eliminada');
+    // Correrlo de nuevo el mismo día no repite la constancia.
+    await runOn(a.token, '2026-03-15');
+    detail = (await get(a.token, `/collection-cases/${id}`).expect(200)).body;
+    expect(detail.actions.filter((x: any) => x.level === 1 && x.channel === null)).toHaveLength(1);
+
+    // El curso sigue: más recordatorios a la co-inquilina y, al vencer el siguiente, la carta documento.
+    for (const day of ['2026-03-20', '2026-03-25', '2026-03-30', '2026-04-04', '2026-04-09', '2026-04-10']) {
+      expect(await runOn(a.token, day)).toMatchObject({ failed: 0 });
+    }
+    expect(await runOn(a.token, '2026-04-11')).toMatchObject({ lettersPrepared: 1, failed: 0 });
+    messages = await queued(a.tenantId);
+    expect(messages.length).toBeGreaterThanOrEqual(3);
+    expect(messages.every((m) => m.personId === carla)).toBe(true);
+    detail = (await get(a.token, `/collection-cases/${id}`).expect(200)).body;
+    expect(detail).toMatchObject({ stage: 'Prejudicial', nextAction: 'CartaDocumento' });
+
+    // Si no queda nadie vivo, se registra «sin medio de contacto» y no falla.
+    const b = await agency('cob-9');
+    const e = await debtor(b, 'cob-9');
+    await rawPrisma().person.update({ where: { id: e.tenantPerson }, data: { isActive: false, deletedAt: new Date() } });
+    await runOn(b.token, '2026-03-14');
+    expect(await runOn(b.token, '2026-03-15')).toMatchObject({ remindersQueued: 0, failed: 0 });
+    expect(await queued(b.tenantId)).toHaveLength(0);
   });
 });

@@ -328,6 +328,8 @@ describe('Cuenta corriente del locador (e2e)', () => {
     const tenantPerson = contract.persons.find((p: any) => p.role === PersonRole.Inquilino).personId;
     const eliminar = async (model: 'person' | 'property', id: string) =>
       (rawPrisma() as any)[model].update({ where: { id }, data: { isActive: false, deletedAt: new Date('2026-01-02T00:00:00Z') } });
+    // Con mail: el de la liquidación igual no le sale, porque está eliminado (CP-1766).
+    await rawPrisma().person.update({ where: { id: tenantPerson }, data: { email: 'ines@cc-eliminados.test' } });
     for (const id of [b, x, tenantPerson]) await eliminar('person', id);
     await eliminar('property', propertyId);
 
@@ -336,6 +338,7 @@ describe('Cuenta corriente del locador (e2e)', () => {
     // Liquidar, emitir y cobrar sobre el contrato con el inquilino y la propiedad eliminados.
     await prisma.baseClient.contractTermsVersion.updateMany({ where: { contractId: contract.id }, data: { paymentFlow: 'TodoLocador' } });
     const jan = await sent(token, contract.id, 1);
+    expect(await prisma.baseClient.messageOutbox.count({ where: { relatedType: 'Liquidacion', relatedId: jan.id } })).toBe(0);
     const payment = (await pay(token, jan.id, { amount: '100000', method: 'Transferencia' }).expect(200)).body.registeredPayment;
     // Compensación con un locador eliminado.
     await post(token, '/compensations', { paymentId: payment.id, fromLessorId: x, toLessorId: a }).expect(201);
