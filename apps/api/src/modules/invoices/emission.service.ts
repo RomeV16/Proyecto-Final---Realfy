@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -392,7 +392,7 @@ export class EmissionService {
   /** Toma el arrendamiento con una escritura condicional atómica; devuelve la marca que lo identifica, o `null` si lo tiene otra instancia. */
   private async claim(id: string): Promise<Date | null> {
     const now = new Date();
-    const until = new Date(now.getTime() + CLAIM_MS + Math.floor(Math.random() * 1000));
+    const until = new Date(now.getTime() + CLAIM_MS + randomInt(1000));
     const result = await this.attempts.updateMany({
       where: {
         id,
