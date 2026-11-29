@@ -8,13 +8,35 @@ import {
   type MoneyInput,
 } from '@realfy/shared';
 
+/**
+ * Filtro de los cobros que cuentan, para el `where` de una relación `payments`: un cobro
+ * anulado queda visible en el detalle pero no salda nada, no suma en la caja ni en la deuda.
+ */
+export const ACTIVE_PAYMENTS = { voidedAt: null } as const;
+
+/** Un cobro tal como lo leen las sumas: el importe y, si se anuló, cuándo. */
+interface PaymentAmount {
+  amount: MoneyInput;
+  voidedAt?: Date | string | null;
+}
+
+/** Los cobros vigentes de una lista (descarta los anulados). */
+export function activePayments<T extends { voidedAt?: Date | string | null }>(payments: readonly T[] | null | undefined): T[] {
+  return (payments ?? []).filter((p) => !p.voidedAt);
+}
+
+/** Suma exacta de los cobros vigentes. */
+export function paidAmount(payments: ReadonlyArray<PaymentAmount> | null | undefined): Money {
+  return sumMoney(activePayments(payments).map((p) => new Money(p.amount)));
+}
+
 /** Lo mínimo de una liquidación para saber cuánto falta cobrarle. */
 export interface ReceivableInput {
   status: string;
   dueDate: Date;
   total: MoneyInput;
-  /** Pagos registrados; sin pagos (o sin cargar) el saldo es el total. */
-  payments?: ReadonlyArray<{ amount: MoneyInput }> | null;
+  /** Pagos registrados; sin pagos (o sin cargar) el saldo es el total. Los anulados no cuentan. */
+  payments?: ReadonlyArray<PaymentAmount> | null;
 }
 
 /** La liquidación espera cobro (grupo `RECEIVABLE_STATUSES`). */
@@ -30,7 +52,7 @@ export function outstandingBalance(liquidacion: Pick<ReceivableInput, 'total' | 
   const remaining = new Money(
     calculateRemainingBalance(
       new Money(liquidacion.total),
-      (liquidacion.payments ?? []).map((p) => ({ amount: new Money(p.amount) })),
+      activePayments(liquidacion.payments).map((p) => ({ amount: new Money(p.amount) })),
     ),
   );
   return Money.max(remaining, new Money(0));

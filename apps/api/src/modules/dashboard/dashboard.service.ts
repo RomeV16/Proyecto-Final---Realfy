@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { Money, OwnerLedgerEntryType, monthStartUTC, periodKey, personName, propertyLabel, sumMoney, todayInAR } from '@realfy/shared';
-import {
+import { ACTIVE_PAYMENTS,
   isOverdue,
   isReceivable,
   outstandingBalance,
@@ -121,7 +121,7 @@ export class DashboardService {
           dueDate: true,
           total: true,
           status: true,
-          payments: { select: { amount: true } },
+          payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
           contract: { select: { property: { select: { title: true } } } },
         },
       }),
@@ -456,6 +456,7 @@ export class DashboardService {
       where: {
         tenantId,
         paidAt: { gte: range.from, lte: range.to },
+        ...ACTIVE_PAYMENTS,
       },
       select: {
         amount: true,
@@ -570,6 +571,7 @@ export class DashboardService {
         where: {
           tenantId,
           paidAt: { gte: range.from, lte: range.to },
+          ...ACTIVE_PAYMENTS,
         },
         select: { amount: true, paidAt: true },
       }),

@@ -261,8 +261,10 @@ export class LessorInvoicingService {
 
   /** Factura un cobro por cuenta de cada locador con emisor delegado (o del indicado). */
   async invoicePayment(paymentId: string, body: { personId?: string } = {}) {
-    const payment = await this.prisma.client.payment.findFirst({ where: { id: paymentId }, select: { id: true } });
+    const payment = await this.prisma.client.payment.findFirst({ where: { id: paymentId }, select: { id: true, voidedAt: true } });
     if (!payment) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+    // Un cobro anulado no se factura.
+    if (payment.voidedAt) throw conflict('PAYMENT_VOIDED', 'The payment was voided');
     return this.invoiceSource('Payment', paymentId, body.personId);
   }
 

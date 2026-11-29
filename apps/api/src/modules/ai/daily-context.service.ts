@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty } from '../contracts/contract-parties';
 import { RECEIVABLE_STATUSES, TICKET_SLA_HOURS, TicketPriority, personName, todayInAR } from '@realfy/shared';
-import { isOverdue, isReceivable, outstandingBalance, sumOutstanding } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, isOverdue, isReceivable, outstandingBalance, sumOutstanding } from '../liquidaciones/receivables';
 import {
   DailyContext,
   DailyContextItem,
@@ -84,7 +84,7 @@ export class DailyContextService {
           total: true,
           currency: true,
           status: true,
-          payments: { select: { amount: true } },
+          payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
           contract: {
             select: {
               property: { select: { title: true } },

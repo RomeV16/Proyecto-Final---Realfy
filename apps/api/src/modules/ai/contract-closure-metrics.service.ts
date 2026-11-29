@@ -10,6 +10,7 @@ import {
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { daysBetween } from './daily-context';
+import { ACTIVE_PAYMENTS } from '../liquidaciones/receivables';
 
 /** Liquidaciones anuladas: no llegaron a existir como obligación de pago. */
 const VOID_LIQUIDACION_STATUS = 'Anulada';
@@ -88,7 +89,7 @@ export class ContractClosureMetricsService {
             total: true,
             status: true,
             paidAt: true,
-            payments: { select: { amount: true, paidAt: true } },
+            payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } },
           },
         },
         adjustments: {

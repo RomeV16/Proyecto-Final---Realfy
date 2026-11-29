@@ -2,7 +2,7 @@ import { ChargeTarget, ChargePayer, LiquidacionStatus, Money, MoveOutItemKind, O
 import type { ProrationMode, RentStep } from '@realfy/shared';
 import type { MoveOutItem } from '@realfy/shared';
 import { badRequest } from '../cash/cash.errors';
-import { outstandingBalance } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 import type { PenaltiesService } from '../penalties/penalties.service';
 
 type Db = any;
@@ -50,7 +50,7 @@ export async function collectMoveOutItems(
 
   const liquidaciones = await db.liquidacion.findMany({
     where: { contractId, status: { in: [...RECEIVABLE_STATUSES] } },
-    include: { payments: { select: { amount: true, paidAt: true } }, lineItems: { select: { type: true, amount: true, sourceType: true, sourceId: true } } },
+    include: { payments: { where: ACTIVE_PAYMENTS, select: { amount: true, paidAt: true } }, lineItems: { select: { type: true, amount: true, sourceType: true, sourceId: true } } },
     orderBy: [{ period: 'asc' }, { id: 'asc' }],
   });
   const overdue = new Set<string>(OVERDUE_STATUSES);

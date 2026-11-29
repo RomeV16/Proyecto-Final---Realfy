@@ -28,7 +28,7 @@ import {
 } from '@realfy/shared';
 import Decimal from 'decimal.js';
 import { REPORT_REGISTRY } from './report-registry';
-import { outstandingBalance } from '../liquidaciones/receivables';
+import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 import { parseOrThrow } from '../../common/validation/zod';
 
 // ─── Row types for each report ──────────────────────────
@@ -283,7 +283,7 @@ export class ReportsService {
     }
 
     const payments = await this.prisma.client.payment.findMany({
-      where: paymentWhere,
+      where: { ...paymentWhere, ...ACTIVE_PAYMENTS },
       include: {
         liquidacion: {
           include: {
@@ -396,6 +396,7 @@ export class ReportsService {
       where: {
         liquidacion: { contract: { tenantId } },
         paidAt: { gte: fromDate, lte: toDate },
+        ...ACTIVE_PAYMENTS,
       },
       include: {
         comprobantes: true,
@@ -779,7 +780,7 @@ export class ReportsService {
     const withPayments = await this.prisma.client.liquidacion.findMany({
       where,
       include: {
-        payments: { select: { amount: true } },
+        payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
         contract: {
           include: {
             property: true,

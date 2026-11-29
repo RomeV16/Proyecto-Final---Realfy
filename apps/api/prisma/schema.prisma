@@ -1585,6 +1585,12 @@ model Payment {
   externalRef      String?
   /// Reparto del cobro (settlement-engine) al momento de registrarlo.
   settlement       Json?
+  /// Clave de idempotencia del formulario: un reintento con la misma clave devuelve este cobro.
+  clientRequestId  String?
+  /// Anulación: el cobro queda visible pero deja de contar (saldo, caja, cuenta del locador).
+  voidedAt         DateTime?
+  voidedById       String?
+  voidReason       String?
   createdAt        DateTime        @default(now())
 
   liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
@@ -1595,6 +1601,7 @@ model Payment {
   compensations  Compensation[]
 
   @@unique([tenantId, externalRef])
+  @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([liquidacionId])
   @@map("payments")
@@ -1609,6 +1616,8 @@ model Receipt {
   issuedAt  DateTime
   amount    Decimal  @db.Decimal(15, 2)
   currency  Currency
+  /// El cobro del recibo se anuló: el número no se reasigna y el recibo se imprime como anulado.
+  voidedAt  DateTime?
   createdAt DateTime @default(now())
 
   payment Payment?

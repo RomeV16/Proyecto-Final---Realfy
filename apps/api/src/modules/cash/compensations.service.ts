@@ -65,6 +65,8 @@ export class CompensationsService {
         include: { liquidacion: { include: { contract: { include: { lessors: true } } } }, compensations: true },
       });
       if (!payment) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+      // Un cobro anulado ya no reparte nada.
+      if (payment.voidedAt) throw conflict('PAYMENT_VOIDED', 'The payment was voided');
       // Compensa sobre un pago que ya existe: el locador puede haberse eliminado después.
       const from = await tx.person.findFirst({
         where: { id: input.fromLessorId, ...includeDeleted() },
