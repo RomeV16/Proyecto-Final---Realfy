@@ -1741,3 +1741,24 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 | CP-1897 | Marca autorizada sin comprobante | bloquea; con el comprobante cargado deja de bloquear; un Admin la libera con motivo y auditoría; otros roles 403 | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1897, invoices/payment-invoicing-claims.service.spec.ts` | verde (29 nov) |
 | CP-1898 | Cuenta del cobro sin movimientos | sin comisión, lo entregado lo cubre la cuenta del cobro y no la caja; el 409 dice la cuenta y el saldo del locador | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1898` | verde (29 nov) |
 | CP-1899 | Otra factura del cobro no resuelve la marca | con F1 anulada por su nota de crédito y F2 autorizada sin guardar, la anulación responde 409; con F2 guardada (mismo CAE) pasa | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1899`, `invoices/payment-invoice-guard.spec.ts::CP-1899` | verde (29 nov) |
+
+## Emisión de comprobantes y anulación de cobros en carrera (verificación independiente)
+
+Banda CP-2500 a CP-2519 (usados CP-2500 a CP-2513). Origen: verificación independiente de la marca de emisión; DEF-435 a DEF-439.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2500 | Guardado protegido del comprobante | con el cobro vigente guarda y quita la marca en una transacción con la fila bloqueada; anulado, guarda marcado «requiere nota de crédito», audita y avisa | `invoices/payment-invoice-guard.spec.ts::CP-2500` | verde (29 nov) |
+| CP-2501 | Plazo total de ARCA | sin margen no se pide el CAE; sin respuesta en el plazo total la marca queda «desconocido» | `invoices/payment-invoice-guard.spec.ts::CP-2501` | verde (29 nov) |
+| CP-2502 | Fallo al marcar la autorización | se reintenta tres veces y se registra con el CAE | `invoices/payment-invoice-guard.spec.ts::CP-2502` | verde (29 nov) |
+| CP-2503 | Marca resuelta por su comprobante | coinciden CAE, tipo, punto de venta, número y cobro | `invoices/payment-invoice-guard.spec.ts::CP-2503` | verde (29 nov) |
+| CP-2504 | Otra emisión con una marca vigente | 409; una abandonada no frena | `invoices/payment-invoice-guard.spec.ts::CP-2504` | verde (29 nov) |
+| CP-2505 | Emisión que puede seguir viva | sin fin y más joven que el plazo total: no se libera a mano | `invoices/payment-invoice-guard.spec.ts::CP-2505, invoices/payment-invoicing-claims.service.spec.ts::CP-2505` | verde (29 nov) |
+| CP-2506 | Anulación primero, emisión empezando | la emisión ve el cobro anulado y responde 409 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2506` | verde (29 nov) |
+| CP-2507 | Fallo al guardar y recuperación | la anulación espera; con el comprobante recuperado la frena la factura vigente; con su nota de crédito pasa | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2507` | verde (29 nov) |
+| CP-2508 | Emisión más larga que la vigencia de la marca | la anulación pasa, el comprobante queda marcado «requiere nota de crédito», con auditoría y aviso, y la emisión responde un error | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2508` | verde (29 nov) |
+| CP-2509 | Liberación antes de guardar | la liberación y la anulación responden 409; la emisión termina | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2509` | verde (29 nov) |
+| CP-2510 | Dos emisiones a la vez | la segunda responde 409; un solo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2510` | verde (29 nov) |
+| CP-2511 | Facturación por cuenta del locador en carrera | la anulación responde 409 y el trabajo termina emitido | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2511` | verde (29 nov) |
+| CP-2512 | Nota de crédito previa con el simulador | una factura anterior del cobro con el mismo CAE no resuelve la marca de la nueva | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2512` | verde (29 nov) |
+| CP-2513 | Requiere nota de crédito en la pantalla | el listado lo marca y el detalle lo avisa | `components/invoices/invoice-list.screen.test.tsx::CP-2513, components/invoices/invoice-detail.screen.test.tsx::CP-2513` | verde (29 nov) |

@@ -490,7 +490,8 @@ describe('LessorInvoicingService — cola y facturación automática', () => {
 
     client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob());
     await service.process('j-1', false);
-    expect(client.lessorInvoiceJob.updateMany.mock.calls.at(-1)[0].data).toMatchObject({ status: 'EnCurso' });
+    const claimed = client.lessorInvoiceJob.updateMany.mock.calls.map(([a]: any[]) => a.data).find((d: any) => d.status === 'EnCurso');
+    expect(claimed).toMatchObject({ status: 'EnCurso', lastAttemptAt: expect.any(Date) });
   });
 
   it('por estado de cuenta toma los emitidos; manual no pone nada en cola', async () => {

@@ -317,6 +317,11 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
           <Badge variant={STATE_TONE[state]} size="md" dot>
             {tState(state)}
           </Badge>
+          {data.requiresCreditNote && (
+            <p role="alert" className="w-full text-sm font-medium text-[var(--color-danger)]">
+              {tInvoices('requiresCreditNoteHint')}
+            </p>
+          )}
         </footer>
       </article>
 

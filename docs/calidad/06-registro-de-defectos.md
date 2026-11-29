@@ -213,6 +213,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-277 | El PDF de la liquidación y del portal lista los cobros anulados y un recibo anulado se puede enviar | Media | — | CP-1869, CP-1877 | — | Corregido (29 nov) |
 | DEF-278 | Bordes del cobro: la misma clave con otro contenido, cobros de $0, importes sin tope, fechas con hora tomadas en UTC, aprobación en lote a medias, renglones leídos antes del bloqueo, liquidaciones sin saldo sin forma de cerrarse e importes inválidos tomados como cero en la pantalla | Baja | — | CP-1867, CP-1868, CP-1875, CP-1880, CP-1881, CP-1883, CP-1889 a CP-1894 | — | Corregido (29 nov) |
 | DEF-279 | Reportes y totales con cobros anulados: el criterio no estaba definido, el extracto no podía separarlos y el total de la cobranza recalculaba cada caso | Media | — | CP-1869 | — | Corregido (29 nov) |
+| DEF-435 | Guardar el comprobante de un cobro no volvía a leer si el cobro se anuló: la protección dependía de que la anulación hubiera visto la marca y del bloqueo de la clave foránea | Alta | — | CP-2500, CP-2508, CP-2513 | — | Corregido (29 nov) |
+| DEF-436 | La marca de una emisión podía vencer con la emisión viva: la llamada a ARCA no tenía un plazo total | Alta | — | CP-2501, CP-2508 | — | Corregido (29 nov) |
+| DEF-437 | Liberar a mano una marca cuya emisión no terminó, y no reintentar ni registrar el fallo al marcar la autorización | Media | — | CP-2502, CP-2505, CP-2507, CP-2509 | — | Corregido (29 nov) |
+| DEF-438 | Dos emisiones a la vez sobre el mismo cobro, y una clave de emisión reutilizada con otro cobro devolvía un comprobante ajeno | Media | — | CP-2504, CP-2510 | — | Corregido (29 nov) |
+| DEF-439 | Una factura anterior del mismo cobro (anulada por su nota de crédito) resolvía la marca de la nueva cuando el CAE se repetía | Media | — | CP-2503, CP-2512 | — | Corregido (29 nov) |
 
 ---
 
@@ -2934,4 +2939,69 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** criterio en `docs/api.md` y en el manual; `GET /payments?includeVoided=true`; `payoffTotals` con dos consultas para todo el filtro. En la segunda revisión, el mensaje de la aplicación del depósito decía que se revertía desde la liquidación de egreso, y esa reversión no existe: ahora dice que no se anula y que, mientras exista, los cobros anteriores tampoco; queda como limitación conocida en el manual.
 - **Prueba de regresión:** CP-1869 en `anulacion-de-cobros.e2e-spec.ts` y CP-1808 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
 - **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+
+## DEF-435 — Guardar el comprobante de un cobro no volvía a leer si se anuló
+
+- **Requisito afectado:** nunca un cobro anulado con un comprobante vigente que no esté marcado «requiere nota de crédito».
+- **Origen:** verificación independiente del cambio de liquidaciones y cobros (17 entrelazados de emisión y anulación).
+- **Caso que lo detecta:** CP-2500, CP-2508, CP-2513.
+- **Severidad:** alta.
+- **Pasos para reproducir:** una emisión llega a guardar su comprobante después de que el cobro se anuló (por ejemplo, porque la marca venció).
+- **Resultado esperado:** el comprobante se guarda (el CAE existe en ARCA) marcado «requiere nota de crédito», queda en la auditoría, se avisa a la gerencia y la emisión responde un error claro.
+- **Resultado obtenido:** se guardaba como un comprobante vigente más, sin aviso.
+- **Corrección:** el guardado va en una transacción que bloquea la fila del cobro y relee `voidedAt` (`storePaymentComprobante`); con el cobro vigente guarda y quita la marca en esa misma transacción; con el cobro anulado guarda con `requiresCreditNote`, deja la marca `CobroAnulado`, audita `comprobante.requires-credit-note`, avisa a Admin y Gerente y responde 409 `PAYMENT_VOIDED_DURING_INVOICING`. La pantalla de comprobantes lo muestra en el listado y en el detalle.
+- **Prueba de regresión:** CP-2500 en `payment-invoice-guard.spec.ts`; CP-2508 en `anulacion-y-emision-en-carrera.e2e-spec.ts`; CP-2513 en `invoice-list.screen.test.tsx` e `invoice-detail.screen.test.tsx`.
+- **Evidencia:** CP-2508 se corrió con los servicios de 1aee8114 y falló (la emisión respondió 201 sobre el cobro anulado); con la corrección pasa.
+
+## DEF-436 — La marca de una emisión podía vencer con la emisión viva
+
+- **Requisito afectado:** una marca no vence mientras su emisión sigue viva.
+- **Origen:** verificación independiente del cambio de liquidaciones y cobros (17 entrelazados de emisión y anulación).
+- **Caso que lo detecta:** CP-2501, CP-2508.
+- **Severidad:** alta.
+- **Pasos para reproducir:** ARCA tarda más que la vigencia de la marca: la anulación la da por abandonada.
+- **Resultado esperado:** la llamada completa a ARCA tiene un plazo total menor que la vigencia de la marca; sin margen no se pide el CAE; si ARCA no responde en el plazo, la marca queda «desconocido» y sigue bloqueando.
+- **Resultado obtenido:** solo había plazos por inactividad del socket.
+- **Corrección:** `runArcaWithinClaim`: plazo total de 3 minutos (la marca vale 15), aborto antes de pedir el CAE si no queda el plazo más un minuto, y marca `Desconocido` si se cumple. El trabajo por cuenta del locador renueva su «en curso» antes de cada emisión (latido); cada emisión dura menos que su vencimiento.
+- **Prueba de regresión:** CP-2501 en `payment-invoice-guard.spec.ts`; CP-2508 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Evidencia:** CP-2508 se corrió con los servicios de 1aee8114 y falló; con la corrección pasa. CP-2501: causa confirmada leyendo el código; prueba nueva en verde.
+
+## DEF-437 — Liberar a mano una marca cuya emisión no terminó; fallo al marcar la autorización
+
+- **Requisito afectado:** una marca solo se libera cuando su emisión terminó, y el fallo al marcar la autorización no pasa en silencio.
+- **Origen:** verificación independiente del cambio de liquidaciones y cobros (17 entrelazados de emisión y anulación).
+- **Caso que lo detecta:** CP-2502, CP-2505, CP-2507, CP-2509.
+- **Severidad:** media.
+- **Pasos para reproducir:** ARCA autorizó y el comprobante todavía no se guardó: un Admin libera la marca y se anula el cobro.
+- **Resultado esperado:** la liberación responde 409 mientras la emisión pueda seguir viva; el fallo al marcar se reintenta y se registra con el CAE.
+- **Resultado obtenido:** la liberación se aceptaba; el fallo al marcar se registraba una sola vez.
+- **Corrección:** la marca registra su fin (`finishedAt`) y su resultado (`outcome`); sin fin y con menos antigüedad que el plazo total, la liberación responde 409; `markPaymentInvoicingAuthorized` reintenta tres veces y, si no puede, lo registra con el CAE (el guardado protegido cubre el resto).
+- **Prueba de regresión:** CP-2502 y CP-2505 en `payment-invoice-guard.spec.ts` y `payment-invoicing-claims.service.spec.ts`; CP-2507 y CP-2509 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Evidencia:** CP-2509 se corrió con los servicios de 1aee8114 y falló (la liberación respondió 200); con la corrección pasa. CP-2507 falló solo porque el código anterior no registraba el resultado de la marca.
+
+## DEF-438 — Dos emisiones a la vez; clave de emisión con otro cobro
+
+- **Requisito afectado:** una emisión por cobro a la vez, y una clave no devuelve un comprobante ajeno.
+- **Origen:** verificación independiente del cambio de liquidaciones y cobros (17 entrelazados de emisión y anulación).
+- **Caso que lo detecta:** CP-2504, CP-2510.
+- **Severidad:** media.
+- **Pasos para reproducir:** dos emisiones simultáneas sobre el mismo cobro con claves distintas; o la misma clave con otro cobro.
+- **Resultado esperado:** la segunda responde 409 mientras la primera siga; la clave con otro cobro responde 409.
+- **Resultado obtenido:** se emitían dos comprobantes; la clave devolvía el de otro cobro como reintento.
+- **Corrección:** `beginPaymentInvoicing` rechaza con 409 `PAYMENT_INVOICE_IN_PROGRESS` si hay otra marca vigente para el cobro; `emitFromDto` responde 409 `IDEMPOTENCY_KEY_REUSED` si la clave ya se usó con otro cobro.
+- **Prueba de regresión:** CP-2504 en `payment-invoice-guard.spec.ts`; CP-2510 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Evidencia:** CP-2510 se corrió con los servicios de 1aee8114 y falló (la segunda emisión respondió 201); con la corrección pasa.
+
+## DEF-439 — Una factura anterior del cobro resolvía la marca de la nueva
+
+- **Requisito afectado:** una marca autorizada solo se resuelve con el comprobante de su emisión.
+- **Origen:** verificación independiente del cambio de liquidaciones y cobros (17 entrelazados de emisión y anulación).
+- **Caso que lo detecta:** CP-2503, CP-2512.
+- **Severidad:** media.
+- **Pasos para reproducir:** con el simulador de ARCA (que repite el CAE), F1 del cobro anulada por su nota de crédito y F2 autorizada sin guardar: se anula el cobro.
+- **Resultado esperado:** la anulación responde 409 hasta que F2 esté guardada.
+- **Resultado obtenido:** la anulación pasaba: F1 tenía el mismo CAE.
+- **Corrección:** si la marca tiene CAE, tipo, punto de venta y número, el comprobante que la resuelve tiene que coincidir en todos y ser de ese cobro.
+- **Prueba de regresión:** CP-2503 en `payment-invoice-guard.spec.ts`; CP-2512 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Evidencia:** CP-2512 se corrió con los servicios de 1aee8114 y falló (la anulación respondió 200); con la corrección pasa.
 

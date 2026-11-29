@@ -112,9 +112,12 @@ export function InvoiceList() {
   const stateBadge = (item: Voucher) => {
     const state = voucherState(item);
     return (
-      <Badge variant={STATE_TONE[state]} dot>
-        {tState(state)}
-      </Badge>
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <Badge variant={STATE_TONE[state]} dot>
+          {tState(state)}
+        </Badge>
+        {item.requiresCreditNote && <Badge variant="danger">{t('requiresCreditNote')}</Badge>}
+      </span>
     );
   };
 

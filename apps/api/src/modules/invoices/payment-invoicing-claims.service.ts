@@ -5,7 +5,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { INVOICING_CLAIM_TTL_MS } from './payment-invoice-guard';
+import { emissionMayBeAlive } from './payment-invoice-guard';
 
 const ReleaseClaimSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 
@@ -39,18 +39,31 @@ export class PaymentInvoicingClaimsService {
         cbteTipo: number | null;
         puntoDeVenta: number | null;
         numero: number | null;
+        finishedAt: Date | null;
+        outcome: string | null;
       }[] = await tx.paymentInvoicingClaim.findMany({
         where: { paymentId },
-        select: { id: true, startedAt: true, authorizedAt: true, cae: true, cbteTipo: true, puntoDeVenta: true, numero: true },
+        select: {
+          id: true,
+          startedAt: true,
+          authorizedAt: true,
+          finishedAt: true,
+          outcome: true,
+          cae: true,
+          cbteTipo: true,
+          puntoDeVenta: true,
+          numero: true,
+        },
       });
       if (claims.length === 0) {
         throw new NotFoundException({ error: 'NO_INVOICING_CLAIM', message: 'El cobro no tiene ninguna emisión de comprobante marcada.' });
       }
-      const since = Date.now() - INVOICING_CLAIM_TTL_MS;
-      if (claims.some((c) => !c.authorizedAt && c.startedAt.getTime() > since)) {
+      // Una emisión sin su fin registrado y más joven que el plazo total de ARCA puede seguir viva:
+      // liberarla dejaría anular el cobro antes de que guarde su comprobante (DEF-437).
+      if (claims.some((c) => emissionMayBeAlive(c))) {
         throw new ConflictException({
           error: 'PAYMENT_INVOICE_IN_PROGRESS',
-          message: 'Hay una emisión de comprobante en curso sobre este cobro: esperá a que termine.',
+          message: 'La emisión de comprobante sobre este cobro todavía no terminó: esperá a que termine.',
         });
       }
       await tx.paymentInvoicingClaim.deleteMany({ where: { id: { in: claims.map((c) => c.id) } } });

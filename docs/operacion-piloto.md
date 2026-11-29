@@ -194,6 +194,12 @@ vencer: hay un CAE real que el sistema no tiene.
    anulación posterior del cobro lo menciona en su auditoría). Con una emisión todavía en curso
    responde 409; sin marca, 404 `NO_INVOICING_CLAIM`.
 
+Si el comprobante se guardó marcado **«requiere nota de crédito»** (el cobro se anuló mientras se
+emitía), llega un aviso a la gerencia y el comprobante lo dice en el listado y en el detalle:
+emitir su nota de crédito. Una marca con resultado «desconocido» (ARCA no respondió en el plazo
+total) se trata igual que una autorizada sin guardar: verificar en ARCA antes de liberarla. Una
+marca cuya emisión no terminó no se puede liberar (409).
+
 **Advertencia:** liberar la marca sin verificar en ARCA permite anular un cobro que tiene un
 comprobante vigente que nadie anuló.
 

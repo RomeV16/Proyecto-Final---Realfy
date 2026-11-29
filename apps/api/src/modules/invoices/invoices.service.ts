@@ -3,6 +3,7 @@ import {
   Logger,
   InternalServerErrorException,
   BadRequestException,
+  ConflictException,
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
@@ -21,7 +22,13 @@ import type {
   EmitNotaCreditoDto,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
-import { beginPaymentInvoicing, endPaymentInvoicing, markPaymentInvoicingAuthorized } from './payment-invoice-guard';
+import {
+  beginPaymentInvoicing,
+  endPaymentInvoicing,
+  markPaymentInvoicingAuthorized,
+  runArcaWithinClaim,
+  storePaymentComprobante,
+} from './payment-invoice-guard';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -250,7 +257,13 @@ export class InvoicesService {
         where: { tenantId, clientRequestId: dto.clientRequestId },
         include: { payment: true, originalComprobante: true, creditNotes: true },
       });
-      if (existing) return { comprobante: existing, isIdempotentReplay: true };
+      if (existing) {
+        // La misma clave sobre otro cobro no es un reintento: no devuelve un comprobante ajeno (DEF-438).
+        if ((existing.paymentId ?? null) !== (dto.paymentId ?? null)) {
+          throw new ConflictException({ error: 'IDEMPOTENCY_KEY_REUSED', message: 'Esa clave de emisión ya se usó para otro cobro.' });
+        }
+        return { comprobante: existing, isIdempotentReplay: true };
+      }
     }
 
     if (dto.feeInstallmentId) {
@@ -299,7 +312,8 @@ export class InvoicesService {
     try {
       let result: any;
       try {
-        result = await this.arcaService.emit(tenantId, issuer.id, emitPayload);
+        const call = () => this.arcaService.emit(tenantId, issuer.id, emitPayload);
+        result = claimId ? await runArcaWithinClaim(this.prisma.client, claimId, call) : await call();
       } catch (err: any) {
         const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
         throw new UnprocessableEntityException({
@@ -352,8 +366,17 @@ export class InvoicesService {
           { paymentId: dto.paymentId },
         );
       }
-      const comprobante = await this.persistAuthorized(comprobanteData, result);
+      const comprobante = await this.persistAuthorized(comprobanteData, result, (data) =>
+        claimId ? storePaymentComprobante(this.prisma.client, claimId, data) : this.prisma.client.comprobante.create({ data }),
+      );
       authorizedNotStored = false;
+      if (comprobante.requiresCreditNote) {
+        throw new ConflictException({
+          error: 'PAYMENT_VOIDED_DURING_INVOICING',
+          message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
+          comprobanteId: comprobante.id,
+        });
+      }
 
       return { comprobante, isIdempotentReplay: false };
     } finally {
@@ -561,11 +584,15 @@ export class InvoicesService {
    * the authorisation is written to the ARCA request log and reported to the
    * caller so the voucher can be recovered by hand instead of being lost.
    */
-  private async persistAuthorized(data: any, result: { cae: string; numero: number; caeFchVto: string }) {
+  private async persistAuthorized(
+    data: any,
+    result: { cae: string; numero: number; caeFchVto: string },
+    create: (data: any) => Promise<any> = (d) => this.prisma.client.comprobante.create({ data: d }),
+  ) {
     let lastError: unknown;
     for (let attempt = 1; attempt <= PERSIST_ATTEMPTS; attempt++) {
       try {
-        return await this.prisma.client.comprobante.create({ data });
+        return await create(data);
       } catch (err) {
         lastError = err;
         this.logger.warn(`Comprobante insert failed (attempt ${attempt}/${PERSIST_ATTEMPTS}): ${(err as Error)?.message}`);

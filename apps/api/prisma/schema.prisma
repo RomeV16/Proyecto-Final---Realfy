@@ -1630,6 +1630,11 @@ model PaymentInvoicingClaim {
   cbteTipo     Int?
   puntoDeVenta Int?
   numero       Int?
+  /// Fin de la emisión (bien o mal). Sin esto, la emisión puede seguir viva: no se libera a mano.
+  finishedAt   DateTime?
+  /// Cómo quedó si no se resolvió sola: `Desconocido` (ARCA no respondió a tiempo), `AutorizadoSinGuardar`
+  /// o `CobroAnulado` (el comprobante se guardó marcado «requiere nota de crédito»).
+  outcome      String?
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 
@@ -3069,6 +3074,9 @@ model Comprobante {
   id                      String            @id @default(uuid())
   tenantId                String
   paymentId               String?
+  /// ARCA lo autorizó sobre un cobro que se anuló mientras tanto: hay que emitir su nota de crédito.
+  requiresCreditNote      Boolean           @default(false)
+  requiresCreditNoteReason String?
   issuerId                String
   clientRequestId         String?
   type                    ComprobanteType

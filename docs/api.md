@@ -1116,6 +1116,27 @@ pantalla lo avisa en el borrador y al aprobar, y la aprobación lo deja en la au
 
 ### Emisión de un comprobante sobre un cobro
 
+Reglas desde DEF-435 a DEF-439:
+
+- **Guardado protegido.** El comprobante de un cobro se guarda en una transacción que bloquea la
+  fila del cobro y relee `voidedAt`. Si el cobro se anuló mientras se emitía, se guarda igual (el
+  CAE existe en ARCA) con `requiresCreditNote: true` y `requiresCreditNoteReason`, la marca queda
+  `CobroAnulado`, se audita `comprobante.requires-credit-note`, se avisa a Admin y Gerente y la
+  emisión responde 409 `PAYMENT_VOIDED_DURING_INVOICING` con `comprobanteId`.
+- **Plazo total.** La llamada completa a ARCA tiene un plazo total de 3 minutos (la marca vale 15);
+  sin ese margen no se pide el CAE (422 `INVOICING_CLAIM_EXPIRING`); si ARCA no responde en el
+  plazo, 422 `ARCA_TIMEOUT` y la marca queda `Desconocido`, que bloquea la anulación hasta que se
+  verifique en ARCA y un Admin la libere. El trabajo por cuenta del locador renueva su «en curso»
+  antes de cada emisión.
+- **Una emisión por cobro.** Con otra marca vigente para el cobro, otra emisión responde 409
+  `PAYMENT_INVOICE_IN_PROGRESS`. Una `clientRequestId` ya usada con otro cobro responde 409
+  `IDEMPOTENCY_KEY_REUSED`.
+- **Resolver la marca.** Una marca autorizada se resuelve solo con el comprobante de ese cobro que
+  coincida en CAE, tipo, punto de venta y número.
+- **Liberarla.** La liberación manual responde 409 mientras la emisión pueda seguir viva (sin fin
+  registrado y con menos antigüedad que el plazo total).
+
+
 `POST /invoices/emit` con `paymentId` (y la facturación por cuenta del locador, que pasa por el
 mismo camino) bloquea el cobro, lo relee y rechaza uno anulado (409 `PAYMENT_VOIDED`). Antes de
 pedir el CAE deja una marca de emisión en curso, una por emisión (dos emisiones a la vez no se

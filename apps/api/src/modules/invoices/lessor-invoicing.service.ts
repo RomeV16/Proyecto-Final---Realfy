@@ -630,6 +630,10 @@ export class LessorInvoicingService {
         throw badRequest('CURRENCY_NOT_SUPPORTED', `Invoicing in ${currency} needs an exchange rate and is not supported yet`);
       }
       const dto = await this.buildInvoice({ issuer, settings, job, contractId, total, source, puntoDeVenta });
+      // Latido: el trabajo sigue «en curso» mientras emite cada comprobante. Cada emisión tiene un
+      // plazo total menor que el vencimiento del estado, así que un trabajo vivo nunca se da por
+      // abandonado ni lo reclama otro proceso (DEF-436).
+      await this.prisma.client.lessorInvoiceJob.updateMany({ where: { id: job.id, status: 'EnCurso' }, data: { lastAttemptAt: new Date() } });
       const { comprobante } = await this.invoices.emitFromDto(dto);
       ids.push(comprobante.id);
     }

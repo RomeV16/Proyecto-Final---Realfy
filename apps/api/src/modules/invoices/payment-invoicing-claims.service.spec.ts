@@ -45,4 +45,12 @@ describe('liberar la marca de una emisión (CP-1897)', () => {
     expect(running.client.paymentInvoicingClaim.deleteMany).not.toHaveBeenCalled();
     await expect(build([], false).service.release('pay-1', { reason: 'motivo' })).rejects.toMatchObject({ response: { error: 'PAYMENT_NOT_FOUND' } });
   });
+
+  it('CP-2505 (DEF-437) — una marca autorizada cuya emisión no terminó (sin fin y más joven que el plazo total) no se libera', async () => {
+    const young = build([{ id: 'c-1', startedAt: new Date(), authorizedAt: new Date(), finishedAt: null } as any]);
+    await expect(young.service.release('pay-1', { reason: 'motivo' })).rejects.toMatchObject({ response: { error: 'PAYMENT_INVOICE_IN_PROGRESS' } });
+    expect(young.client.paymentInvoicingClaim.deleteMany).not.toHaveBeenCalled();
+    const finished = build([{ id: 'c-1', startedAt: new Date(), authorizedAt: new Date(), finishedAt: new Date(), outcome: 'AutorizadoSinGuardar' } as any]);
+    expect(await finished.service.release('pay-1', { reason: 'verificado en ARCA' })).toEqual({ released: 1 });
+  });
 });

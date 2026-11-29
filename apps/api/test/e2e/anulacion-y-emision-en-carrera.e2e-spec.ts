@@ -1,11 +1,11 @@
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, InternalServerErrorException } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { InvoicesService } from '../../src/modules/invoices/invoices.service';
 import { ArcaService } from '../../src/modules/invoices/arca/arca.service';
 import { PaymentVoidService } from '../../src/modules/liquidaciones/payment-void.service';
-import { PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod } from '@realfy/shared';
+import { PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, FiscalCondition } from '@realfy/shared';
 
 /**
  * Emisión de un comprobante sobre un cobro contra su anulación, en cada entrelazado (CP-1885):
@@ -38,6 +38,8 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 type Point = 'enArca' | 'antesDeGuardar' | 'despuesDeGuardar';
 const gates: Partial<Record<Point | 'anulacion', Gate>> = {};
+/** Si está puesto, el próximo guardado del comprobante falla como si la base no respondiera. */
+const faults = { failStore: false };
 /** Espera en la barrera del punto si está puesta (una sola vez por barrera). */
 async function at(point: Point | 'anulacion') {
   const g = gates[point];
@@ -68,6 +70,10 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     spies.push(
       jest.spyOn(InvoicesService.prototype as any, 'persistAuthorized').mockImplementation(async function (this: any, ...args: any[]) {
         await at('antesDeGuardar');
+        if (faults.failStore) {
+          faults.failStore = false;
+          throw new InternalServerErrorException({ errorCode: 'COMPROBANTE_PERSIST_FAILED', message: 'no se pudo guardar' });
+        }
         const saved = await persist.apply(this, args);
         await at('despuesDeGuardar');
         return saved;
@@ -102,7 +108,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
   async function setupPayment(tag: string, opts: { otherInvoice?: boolean } = {}) {
     const admin = await registerUser(app, { email: `admin@${tag}.test`, password: 'Password123!', firstName: 'Admin', lastName: 'Prueba' });
     const token = admin.accessToken as string;
-    const lessor = (await post(token, '/persons', { firstName: 'Ana', lastName: 'Locadora' }).expect(201)).body.id;
+    const lessor = (await post(token, '/persons', { firstName: 'Ana', lastName: 'Locadora' }).expect(201)).body.id as string;
     const tenant = (await post(token, '/persons', { firstName: 'Ines', lastName: 'Inquilina' }).expect(201)).body.id;
     await post(token, `/persons/${tenant}/roles`, { role: PersonRole.Inquilino }).expect(201);
     const property = await post(token, '/properties', { title: 'Unidad', type: PropertyType.Departamento }).expect(201);
@@ -139,7 +145,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       await post(token, '/invoices/issuers', { cuit: '20111111112', businessName: 'Inmobiliaria de prueba', fiscalCondition: 'Monotributista' }).expect(201)
     ).body;
     await post(token, `/invoices/issuers/${issuer.id}/pdv`, { number: 1 }).expect(201);
-    const emitFor = (paymentId: string) =>
+    const emitFor = (paymentId: string, extra: Record<string, unknown> = {}) =>
       post(token, '/invoices/emit', {
         issuerId: issuer.id,
         ptoVta: 1,
@@ -154,6 +160,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
         fchVtoPago: '2026-01-10',
         paymentId,
         description: 'Alquiler 01/2026',
+        ...extra,
       }).then((r) => r);
     const emit = () => emitFor(payment.id);
     if (opts.otherInvoice) {
@@ -166,7 +173,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       expect((await emitFor(other.id)).status).toBe(201);
     }
     const voidIt = () => post(token, `/liquidaciones/${liq.id}/payments/${payment.id}/void`, { reason: 'cheque rechazado' }).then((r) => r);
-    return { payment, emit, voidIt };
+    return { payment, emit, emitFor, voidIt, token, tenantId: admin.user.tenantId as string, lessor, liq };
   }
 
   /** Nunca un cobro anulado con un comprobante vigente (emitido y sin nota de crédito emitida). */
@@ -178,7 +185,11 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
     const active = (p?.comprobantes ?? []).filter(
       (c) => c.status === 'Emitido' && !c.originalComprobanteId && !c.creditNotes.some((n) => n.status === 'Emitido'),
     );
-    return { voided: Boolean(p?.voidedAt), activeInvoices: active.length };
+    return {
+      voided: Boolean(p?.voidedAt),
+      activeInvoices: active.filter((c) => !c.requiresCreditNote).length,
+      flagged: active.filter((c) => c.requiresCreditNote).length,
+    };
   }
 
   const cases: [Point, 'libre' | 'detenida', 'sola' | 'con otra factura del mismo CAE'][] = [];
@@ -224,5 +235,161 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       expect(['PAYMENT_INVOICE_IN_PROGRESS', 'PAYMENT_HAS_INVOICE']).toContain(voided.body.error);
     }
     expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })).toBe(0);
+  });
+
+  const broken = async (paymentId: string) => {
+    const end = await invariant(paymentId);
+    return end.voided && end.activeInvoices > 0;
+  };
+
+  it('CP-2506 — la anulación detenida con el cobro bloqueado y la emisión empezando: la emisión ve el cobro anulado', async () => {
+    const { payment, emit, voidIt } = await setupPayment('anulacion-primero');
+    const voidGate = gate();
+    gates.anulacion = voidGate;
+    const voiding = voidIt();
+    await voidGate.reached;
+    const emitting = emit();
+    await sleep(400);
+    voidGate.open();
+    const [voided, emitted] = await Promise.all([voiding, emitting]);
+    expect(voided.status).toBe(200);
+    expect(emitted.status).toBe(409);
+    expect(emitted.body.error).toBe('PAYMENT_VOIDED');
+    expect(await broken(payment.id)).toBe(false);
+  });
+
+  it('CP-2507 — si guardar falla después de autorizar, la anulación espera; recuperado el comprobante, la factura vigente la frena y con su nota de crédito pasa', async () => {
+    const { payment, emit, voidIt, tenantId } = await setupPayment('fallo-al-guardar');
+    faults.failStore = true;
+    const failed = await emit();
+    expect(failed.status).toBe(500);
+    const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
+    expect(mark).toMatchObject({ outcome: 'AutorizadoSinGuardar', cae: '12345678901234' });
+    expect(mark.finishedAt).toBeTruthy();
+    expect((await voidIt()).body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+    // Recuperación: quien administra la base carga el comprobante de esa emisión.
+    const issuer = await prisma.baseClient.arcaIssuer.findFirstOrThrow({ where: { tenantId } });
+    const base = {
+      tenantId,
+      issuerId: issuer.id,
+      status: 'Emitido',
+      concepto: 2,
+      docTipo: 99,
+      docNro: '0',
+      receptorName: 'Ines Inquilina',
+      receptorFiscalCondition: 'ConsumidorFinal',
+      impTotal: '40000.00',
+      impNeto: '40000.00',
+      impIva: '0.00',
+      impExento: '0.00',
+      currency: 'ARS',
+      caeFchVto: new Date('2026-02-01'),
+      emittedAt: new Date(),
+    } as any;
+    const recovered = await prisma.baseClient.comprobante.create({
+      data: { ...base, paymentId: payment.id, type: 'FacturaC', cbteTipo: mark.cbteTipo!, puntoDeVenta: mark.puntoDeVenta!, numero: mark.numero!, cae: mark.cae! },
+    });
+    expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
+    await prisma.baseClient.comprobante.create({
+      data: { ...base, type: 'NotaCreditoC', cbteTipo: 13, puntoDeVenta: 1, numero: 1, cae: '99', originalComprobanteId: recovered.id },
+    });
+    expect((await voidIt()).status).toBe(200);
+    expect(await broken(payment.id)).toBe(false);
+  });
+
+  it('CP-2508 — una emisión que supera la vigencia de su marca: la anulación pasa, pero el comprobante queda marcado «requiere nota de crédito» y la emisión responde con un error', async () => {
+    const { payment, emit, voidIt } = await setupPayment('vencida');
+    const inArca = gate();
+    gates.enArca = inArca;
+    const emitting = emit();
+    await inArca.reached;
+    // La marca ya venció mientras ARCA respondía (como con el reloj adelantado).
+    await prisma.baseClient.paymentInvoicingClaim.updateMany({ where: { paymentId: payment.id }, data: { startedAt: new Date(Date.now() - 20 * 60_000) } });
+    const voided = await voidIt();
+    inArca.open();
+    const emitted = await emitting;
+    expect(voided.status).toBe(200);
+    expect(emitted.status).toBe(409);
+    expect(emitted.body.error).toBe('PAYMENT_VOIDED_DURING_INVOICING');
+    const end = await invariant(payment.id);
+    expect(end).toMatchObject({ voided: true, activeInvoices: 0, flagged: 1 });
+    const flagged = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
+    const audit = await prisma.baseClient.auditLog.findFirst({ where: { entity: 'Comprobante', entityId: flagged.id } });
+    expect((audit?.changes as any).operation).toBe('comprobante.requires-credit-note');
+    expect(await prisma.baseClient.notification.count({ where: { entityType: 'Comprobante', entityId: flagged.id } })).toBeGreaterThan(0);
+  });
+
+  it('CP-2509 — un Admin no libera la marca de una emisión que no terminó (ARCA ya autorizó y falta guardar)', async () => {
+    const { payment, emit, voidIt, token } = await setupPayment('liberar-antes');
+    const beforeStore = gate();
+    gates.antesDeGuardar = beforeStore;
+    const emitting = emit();
+    await beforeStore.reached;
+    const release = await post(token, `/payments/${payment.id}/invoicing-claims/release`, { reason: 'verificado en ARCA' });
+    const voided = await voidIt();
+    beforeStore.open();
+    const emitted = await emitting;
+    expect(release.status).toBe(409);
+    expect(voided.status).toBe(409);
+    expect(emitted.status).toBe(201);
+    expect(await broken(payment.id)).toBe(false);
+  });
+
+  it('CP-2510 — dos emisiones a la vez sobre el mismo cobro: la segunda responde 409 mientras la primera sigue', async () => {
+    const { payment, emit, emitFor } = await setupPayment('dos-emisiones');
+    const inArca = gate();
+    gates.enArca = inArca;
+    const first = emit();
+    await inArca.reached;
+    const second = await emitFor(payment.id, { clientRequestId: '3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' });
+    inArca.open();
+    expect((await first).status).toBe(201);
+    expect(second.status).toBe(409);
+    expect(second.body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+    expect(await prisma.baseClient.comprobante.count({ where: { paymentId: payment.id } })).toBe(1);
+  });
+
+  it('CP-2511 — facturación por cuenta del locador detenida en ARCA: la anulación responde 409 y el trabajo termina emitido', async () => {
+    const { payment, voidIt, token, lessor } = await setupPayment('locador');
+    await prisma.baseClient.person.update({ where: { id: lessor }, data: { cuit: '20-12345678-6', fiscalCondition: FiscalCondition.Monotributista } });
+    const issuer = (await post(token, `/persons/${lessor}/invoicing-issuer`).expect(201)).body;
+    await post(token, `/invoices/issuers/${issuer.id}/pdv`, { number: 1 }).expect(201);
+    await prisma.baseClient.arcaIssuer.update({ where: { id: issuer.id }, data: { delegationStatus: 'Active' } });
+    const inArca = gate();
+    gates.enArca = inArca;
+    const invoicing = post(token, `/payments/${payment.id}/invoices`).then((r) => r);
+    await inArca.reached;
+    const voided = await voidIt();
+    inArca.open();
+    const done = await invoicing;
+    expect(voided.status).toBe(409);
+    expect(voided.body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+    expect(done.status).toBe(200);
+    expect(done.body.results[0]).toMatchObject({ status: 'Emitido' });
+    expect(await broken(payment.id)).toBe(false);
+  });
+
+  it('CP-2512 — con el simulador, que repite el CAE: una factura anterior del mismo cobro anulada por nota de crédito no resuelve la marca de la nueva', async () => {
+    const { payment, emit, voidIt } = await setupPayment('nota-previa');
+    const f1 = await emit();
+    expect(f1.status).toBe(201);
+    // Su nota de crédito (la anulación de F1): F1 deja de estar vigente y tiene el CAE que el simulador repite.
+    const original = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { id: f1.body.id } });
+    const { id: _id, createdAt: _c, paymentId: _p, clientRequestId: _k, ...rest } = original as any;
+    const copy = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== null));
+    await prisma.baseClient.comprobante.create({
+      data: { ...copy, type: 'NotaCreditoC', cbteTipo: 13, numero: 1, cae: '99999999999999', originalComprobanteId: original.id } as any,
+    });
+    const beforeStore = gate();
+    gates.antesDeGuardar = beforeStore;
+    const f2 = emit();
+    await beforeStore.reached;
+    const voided = await voidIt();
+    beforeStore.open();
+    const emitted = await f2;
+    expect(voided.status).toBe(409);
+    expect(voided.body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+    expect(emitted.status).toBe(201);
+    expect(await broken(payment.id)).toBe(false);
   });
 });

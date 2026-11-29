@@ -811,16 +811,18 @@ describe('Anulación de cobros (e2e)', () => {
     const [emitted, voiding] = await Promise.all([emit(r.id), voidPayment(token, feb.id, r.id)]);
     const final = await prisma.baseClient.payment.findFirst({ where: { id: r.id }, include: { comprobantes: true } });
     if (voiding.status === 200) {
+      // Si la anulación ganó, la emisión responde 409: o ni empezó, o ARCA ya había autorizado y el
+      // comprobante quedó marcado «requiere nota de crédito» (DEF-435). Nunca uno vigente sin marcar.
       expect(emitted.status).toBe(409);
       expect(final?.voidedAt).toBeTruthy();
-      expect(final?.comprobantes).toHaveLength(0);
+      expect((final?.comprobantes ?? []).filter((c: any) => !c.requiresCreditNote)).toHaveLength(0);
     } else {
       expect(['PAYMENT_INVOICE_IN_PROGRESS', 'PAYMENT_HAS_INVOICE']).toContain(voiding.body.error);
       expect(emitted.status).toBe(201);
       expect(final?.voidedAt).toBeNull();
       expect(final?.comprobantes).toHaveLength(1);
     }
-    expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: r.id } })).toBe(0);
+    expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: r.id, OR: [{ outcome: null }, { outcome: { not: 'CobroAnulado' } }] } })).toBe(0);
   });
 
   it('CP-1893 — reintentar con la clave de un cobro anulado responde 409 PAYMENT_VOIDED; con clave nueva se registra', async () => {

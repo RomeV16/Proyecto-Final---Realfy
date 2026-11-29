@@ -223,4 +223,11 @@ describe('InvoiceList', () => {
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/invoices?page=1&limit=20'));
     expect(within(container).getByRole('button', { name: 'Siguiente' })).toBeEnabled();
   });
+
+  it('CP-2513 (DEF-435) — un comprobante sobre un cobro anulado mientras se emitía se ve marcado «requiere nota de crédito»', async () => {
+    apiClient.mockResolvedValue(page([{ ...items[0], requiresCreditNote: true }]));
+    renderEs(<InvoiceList />);
+    await screen.findAllByText('Cliente de Prueba SA');
+    expect(screen.getAllByText('Requiere nota de crédito').length).toBeGreaterThan(0);
+  });
 });

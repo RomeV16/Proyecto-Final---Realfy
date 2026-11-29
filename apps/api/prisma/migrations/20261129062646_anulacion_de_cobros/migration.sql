@@ -19,6 +19,10 @@ ALTER TABLE "receipts" ADD COLUMN     "voidedAt" TIMESTAMP(3);
 -- AlterTable
 ALTER TABLE "compensations" ADD COLUMN     "voidedAt" TIMESTAMP(3);
 
+-- AlterTable
+ALTER TABLE "comprobantes" ADD COLUMN     "requiresCreditNote" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "requiresCreditNoteReason" TEXT;
+
 -- CreateTable
 CREATE TABLE "payment_invoicing_claims" (
     "id" TEXT NOT NULL,
@@ -30,6 +34,8 @@ CREATE TABLE "payment_invoicing_claims" (
     "cbteTipo" INTEGER,
     "puntoDeVenta" INTEGER,
     "numero" INTEGER,
+    "finishedAt" TIMESTAMP(3),
+    "outcome" TEXT,
 
     CONSTRAINT "payment_invoicing_claims_pkey" PRIMARY KEY ("id")
 );

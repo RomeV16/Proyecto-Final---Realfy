@@ -412,6 +412,9 @@
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
+   "INVOICING_CLAIM_EXPIRING": "There was no time left to request the CAE: try again.",
+   "ARCA_TIMEOUT": "ARCA did not answer in time: it is unknown whether the invoice was authorized. Check ARCA before trying again.",
+   "PAYMENT_VOIDED_DURING_INVOICING": "ARCA authorized the invoice, but the payment was voided meanwhile: it was saved and marked as needing a credit note.",
    "NO_INVOICING_CLAIM": "The payment has no marked invoice issuance.",
    "BULK_DISCOUNT_EXCESS": "Discounts exceed the subtotal: approve it from the detail page, which asks you to confirm that the excess is lost.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "With a zero total the settlement still accrues an amount for the agency or utilities that nobody would pay: fix the line items or the commission, or void it.",
@@ -3109,6 +3112,8 @@
   "cardSubtitle": "How much each factor weighs when scoring a lead."
  },
  "invoices": {
+  "requiresCreditNote": "Needs a credit note",
+  "requiresCreditNoteHint": "ARCA authorized this invoice on a payment that was voided while it was being issued: issue its credit note.",
   "environment": {
    "testingTag": "Testing",
    "testingBody": "You are working against ARCA's testing environment: fiscal documents and their CAE are not legally valid.",

@@ -412,6 +412,9 @@
    "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación enviada o vencida: una aprobada se envía primero.",
    "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro.",
+   "INVOICING_CLAIM_EXPIRING": "No quedó tiempo para pedir el CAE: volvé a intentar.",
+   "ARCA_TIMEOUT": "ARCA no respondió a tiempo: no se sabe si autorizó el comprobante. Verificalo en ARCA antes de volver a intentar.",
+   "PAYMENT_VOIDED_DURING_INVOICING": "ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».",
    "NO_INVOICING_CLAIM": "El cobro no tiene ninguna emisión de comprobante marcada.",
    "BULK_DISCOUNT_EXCESS": "Los descuentos superan el subtotal: aprobala desde el detalle, que pide confirmar que el excedente se pierde.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "Con total cero la liquidación igual devenga algo para la inmobiliaria o los entes, que nadie pagaría: corregí los renglones o la comisión, o anulala.",
@@ -3109,6 +3112,8 @@
   "cardSubtitle": "Cuánto pesa cada factor al puntuar a un interesado."
  },
  "invoices": {
+  "requiresCreditNote": "Requiere nota de crédito",
+  "requiresCreditNoteHint": "ARCA autorizó este comprobante sobre un cobro que se anuló mientras se emitía: emití su nota de crédito.",
   "environment": {
    "testingTag": "Homologación",
    "testingBody": "Estás operando contra el ambiente de prueba de ARCA: los comprobantes y sus CAE no tienen validez fiscal.",
