@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PortalAuthService, PORTAL_REFRESH_GRACE_MS } from './portal-auth.service';
 
@@ -50,6 +50,55 @@ describe('PortalAuthService', () => {
       configService,
       tenantContext,
     );
+  });
+
+  describe('setPassword', () => {
+    const invitation = {
+      id: 'inv-1',
+      personId: 'person-1',
+      tenantId: 'tenant-1',
+      acceptedAt: null,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      person: { id: 'person-1', email: 'a@b.com' },
+    };
+
+    function txWith(claimed: number) {
+      const tx = {
+        portalInvitation: { updateMany: jest.fn().mockResolvedValue({ count: claimed }) },
+        inquilinoCredential: { upsert: jest.fn().mockResolvedValue({ id: 'cred-1' }) },
+      };
+      prisma.baseClient.$transaction.mockImplementation(async (fn: any) => fn(tx));
+      return tx;
+    }
+
+    beforeEach(() => {
+      prisma.baseClient.portalInvitation.findUnique.mockResolvedValue(invitation);
+      (bcrypt.hash as jest.Mock).mockResolvedValue('hash');
+    });
+
+    it('B-16 — reclama la invitación de forma condicional: si otro pedido ya la aceptó, falla y no crea la credencial', async () => {
+      const tx = txWith(0);
+
+      const err = await service.setPassword('token', 'Password123!').catch((e) => e);
+
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(err.getResponse()).toMatchObject({ error: 'INVITATION_ALREADY_ACCEPTED' });
+      expect(tx.portalInvitation.updateMany).toHaveBeenCalledWith({
+        where: { id: 'inv-1', acceptedAt: null },
+        data: { acceptedAt: expect.any(Date) },
+      });
+      expect(tx.inquilinoCredential.upsert).not.toHaveBeenCalled();
+    });
+
+    it('si la reclama, crea la credencial', async () => {
+      const tx = txWith(1);
+      jwtService.sign.mockReturnValue('signed.jwt.token');
+      prisma.baseClient.portalRefreshToken.create.mockResolvedValue({});
+
+      await service.setPassword('token', 'Password123!').catch(() => undefined);
+
+      expect(tx.inquilinoCredential.upsert).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('login', () => {

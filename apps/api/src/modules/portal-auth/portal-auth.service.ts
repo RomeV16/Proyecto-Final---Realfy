@@ -278,6 +278,18 @@ export class PortalAuthService {
 
       // Create or update credential + accept invitation in a transaction
       const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
+        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos.
+        const claimed = await tx.portalInvitation.updateMany({
+          where: { id: invitation.id, acceptedAt: null },
+          data: { acceptedAt: new Date() },
+        });
+        if (claimed.count === 0) {
+          throw new BadRequestException({
+            error: 'INVITATION_ALREADY_ACCEPTED',
+            message: 'This invitation has already been used',
+          });
+        }
+
         // Upsert credential — person may already have one from a previous invitation
         const credential = await tx.inquilinoCredential.upsert({
           where: { personId: invitation.personId },
@@ -291,12 +303,6 @@ export class PortalAuthService {
             passwordHash,
             isActive: true,
           },
-        });
-
-        // Mark invitation as accepted
-        await tx.portalInvitation.update({
-          where: { id: invitation.id },
-          data: { acceptedAt: new Date() },
         });
 
         return credential;
