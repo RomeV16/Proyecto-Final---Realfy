@@ -2374,7 +2374,7 @@ Banda CP-2400 a CP-2449 (usados CP-2400 a CP-2411). Origen: la cuarta revisión 
 
 ## Corrección de un provisorio: fin de la cuenta, decisiones, carreras y despliegue (DEF-487 a DEF-494)
 
-Banda CP-2720 a CP-2769 (usados CP-2720 a CP-2739). Origen: la quinta revisión del cambio de DEF-426 corrió la función de la cuenta en 40.000 secuencias contra una verdad escrita aparte y encontró que las correcciones ya cobradas con el mecanismo anterior se volvían a cobrar al desplegar, que la cuenta no tenía fin (revertía confirmaciones y cobraba lo que la convención no cobra), una carrera entre generaciones y una diferencia que quedaba en silencio sin próxima liquidación. Datos sintéticos; las secuencias S1 a S6 son las del revisor.
+Banda CP-2720 a CP-2769 (usados CP-2720 a CP-2740). Origen: la quinta revisión del cambio de DEF-426 corrió la función de la cuenta en 40.000 secuencias contra una verdad escrita aparte y encontró que las correcciones ya cobradas con el mecanismo anterior se volvían a cobrar al desplegar, que la cuenta no tenía fin (revertía confirmaciones y cobraba lo que la convención no cobra), una carrera entre generaciones y una diferencia que quedaba en silencio sin próxima liquidación. Datos sintéticos; las secuencias S1 a S6 son las del revisor.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2398,3 +2398,4 @@ Banda CP-2720 a CP-2769 (usados CP-2720 a CP-2739). Origen: la quinta revisión 
 | CP-2737 | Casilla de cobrar la diferencia | empieza desmarcada, muestra el importe y viaja como `collectDifference` según se marque | `components/liquidaciones/liquidacion-detail.screen.test.tsx::CP-2737` | verde (29 nov) |
 | CP-2738 | Pantalla: saldados y anulados | muestra quién saldó, cuándo y por qué, los anulados con lo ya cobrado, y Admin deshace un saldo con motivo | `components/contracts/rent-differences.test.tsx::CP-2738` | verde (29 nov) |
 | CP-2739 | Pantalla: sin próxima liquidación | en el cierre avisa y ofrece convertir en un cargo (con motivo); sin nada pendiente no muestra nada; Gerente no deshace saldos | `components/contracts/rent-differences.test.tsx::CP-2739` | verde (29 nov) |
+| CP-2740 | Convenio retroactivo | una bonificación del 10 % cargada después de emitir diciembre, con efecto desde diciembre, no le acredita nada por esta vía: enero corrige solo el índice (510; con las reglas de hoy, −9.996) | `e2e/correccion-de-provisorios.e2e-spec.ts::CP-2740` | verde (29 nov) |

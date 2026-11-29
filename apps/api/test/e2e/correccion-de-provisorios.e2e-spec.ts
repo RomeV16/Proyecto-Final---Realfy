@@ -179,6 +179,22 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(await differencesFor(w.admin, w.contract.id, '2026-12')).toBe(D - P);
     });
 
+    it('CP-2740 — un convenio cargado después con efecto retroactivo no genera diferencias por esta vía', async () => {
+      const w = await provisional('conv');
+      await send(w.admin, w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      // Después de emitido diciembre, una bonificación del 10 % pactada desde diciembre.
+      await post(w.admin, `/contracts/${w.contract.id}/agreements`, {
+        kind: 'Bonificacion',
+        effectiveFrom: '2026-12-01T00:00:00.000Z',
+        termsPatch: { discountPct: '10' },
+      }).expect(201);
+      await generate(w.admin, 1, 2027);
+      // Diciembre se corrige solo por el índice (510), no se le acredita la bonificación.
+      expect(await differencesFor(w.admin, w.contract.id, '2026-12')).toBe(D - P);
+    });
+
     it('CP-2722 — una bonificación confirmada en un mes del provisorio no vuelve como cargo', async () => {
       const w = await provisional('s1b');
       await send(w.admin, w.dec.id);

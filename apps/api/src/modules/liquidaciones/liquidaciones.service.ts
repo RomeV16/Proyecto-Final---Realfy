@@ -105,9 +105,9 @@ import {
   rentOriginOf,
   rentStateOf,
   totalOf,
+  LINE_TYPE_CLASS,
 } from './rent-lines';
 import type { RentEntry, RentState } from './rent-lines';
-import { LINE_TYPE_CLASS } from './rent-lines';
 import { rentDifferences } from './rent-differences';
 import {
   ADJUSTMENT_PENDING,
@@ -2177,8 +2177,9 @@ export class LiquidacionesService implements OnModuleInit {
   /** El informe completo tras una decisión (no cortado en el mes decidido). */
   private async reportAfter(contractId: string, period: string) {
     const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
-    const candidates = [period, periodKey(todayInAR()), last ? periodKey(last.period) : period].sort();
-    return this.rentDifferenceReport(contractId, candidates[candidates.length - 1]);
+    // El más tardío de los tres meses (`YYYY-MM` se ordena como texto).
+    const latest = [period, periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a));
+    return this.rentDifferenceReport(contractId, latest);
   }
 
   /**

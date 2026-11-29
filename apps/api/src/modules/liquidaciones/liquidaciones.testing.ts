@@ -139,7 +139,7 @@ export function fakeDb(init: {
       findMany: jest.fn(async ({ where }: Row = {}) => sorted(lines.filter((l) => matches(l, where, parentOf)))),
       findFirst: jest.fn(async ({ where, orderBy }: Row = {}) => {
         const rows = sorted(lines.filter((l) => matches(l, where)));
-        return (orderBy?.sortOrder === 'desc' ? rows.reverse() : rows)[0] ?? null;
+        return (orderBy?.sortOrder === 'desc' ? [...rows].reverse() : rows)[0] ?? null;
       }),
       create: jest.fn(async ({ data }: Row) => {
         const row = { id: `li-new-${++seq}`, sourceId: null, rentOrigin: null, ...data };

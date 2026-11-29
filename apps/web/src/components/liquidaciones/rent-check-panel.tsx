@@ -101,7 +101,7 @@ interface EntryListProps {
 }
 
 /** Una columna de la diferencia: lo que corresponde por contrato o lo que tiene el borrador. */
-function EntryList({ title, entries, unmatched, flag, money }: EntryListProps) {
+function EntryList({ title, entries, unmatched, flag, money }: Readonly<EntryListProps>) {
   const t = useTranslations('liquidaciones.rentCheck');
   const tTypes = useTranslations('liquidaciones.lineItemTypes');
   const marks = flagged(entries, unmatched);
@@ -144,7 +144,7 @@ export function RentCheckPanel({
   approved = false,
   onChanged,
   onFeedback,
-}: RentCheckPanelProps) {
+}: Readonly<RentCheckPanelProps>) {
   const t = useTranslations('liquidaciones.rentCheck');
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);

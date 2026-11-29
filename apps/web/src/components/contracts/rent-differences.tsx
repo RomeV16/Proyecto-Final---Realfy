@@ -71,12 +71,12 @@ export function RentDifferences({
   currency,
   pendingOnly = false,
   readOnly = false,
-}: {
+}: Readonly<{
   contractId: string;
   currency?: string;
   pendingOnly?: boolean;
   readOnly?: boolean;
-}) {
+}>) {
   const t = useTranslations('contracts.rentDifferences');
   const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
   const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
@@ -165,11 +165,7 @@ export function RentDifferences({
         </h2>
         <p className="mt-1 text-sm text-[var(--color-muted)]">{pendingOnly ? t('pendingIntro') : t('intro')}</p>
       </div>
-      {feedback && (
-        <p role="status" className="text-sm text-[var(--color-success)]">
-          {feedback}
-        </p>
-      )}
+      {feedback && <output className="block text-sm text-[var(--color-success)]">{feedback}</output>}
       {shown.length === 0 && <p className="text-sm text-[var(--color-muted)]">{t('none')}</p>}
 
       {shown.map((report) => (

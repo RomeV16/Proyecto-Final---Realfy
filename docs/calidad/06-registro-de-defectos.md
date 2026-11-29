@@ -462,7 +462,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-425 | El mantenimiento no informa las Vencidas que no coinciden ni los ajustes retroactivos cargados a mano | Baja | — | CP-2406 | — | Corregido (29 nov) |
 | DEF-486 | Con una bonificación porcentual, la corrección de un provisorio cobra también la parte bonificada de la diferencia | Media | — | CP-2408 | — | Corregido (29 nov) |
 | DEF-487 | Al desplegar, las correcciones de provisorios ya cobradas con el mecanismo anterior y los cargos tardíos viejos se vuelven a cobrar | Alta | — | CP-2733, CP-2734 | — | Corregido (29 nov) |
-| DEF-488 | La cuenta de la corrección no tiene fin: cobra como corrección cualquier diferencia de meses que el provisorio ya no cubre | Alta | — | CP-2720, CP-2721 | — | Corregido (29 nov) |
+| DEF-488 | La cuenta de la corrección no tiene fin: cobra como corrección cualquier diferencia de meses que el provisorio ya no cubre | Alta | — | CP-2720, CP-2721, CP-2740 | — | Corregido (29 nov) |
 | DEF-489 | Una bonificación o un importe que Admin o Gerente confirmó se revierte al mes siguiente | Media | — | CP-2722, CP-2727, CP-2728, CP-2737 | — | Corregido (29 nov) |
 | DEF-490 | Sin cobro retroactivo de lo emitido, la corrección cobra igual lo anterior a la aplicación | Media | — | CP-2723, CP-2724 | — | Corregido (29 nov) |
 | DEF-491 | Un cargo de diferencia cancelado se vuelve a cobrar, y uno cobrado por adelantado se cobra dos veces | Media | — | CP-2725 | — | Corregido (29 nov) |
@@ -5306,7 +5306,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** alta.
 - **Descripción:** la cuenta revisaba todos los meses desde el primer definitivo, para siempre: una rebaja confirmada en julio, después de otro ajuste, volvía en agosto como «Corrección del ajuste provisorio» (7.600 en el ejemplo del revisor; 11.490,51 en el e2e).
 - **Corrección:** cada definitivo cubre solo los meses entre la fecha de su ajuste y el siguiente cambio de alquiler (otro ajuste aplicado o un convenio que fija el alquiler); un convenio cargado después de aprobar un mes no cambia lo que corresponde para ese mes.
-- **Prueba de regresión:** CP-2721 en el e2e; CP-2720 en la prueba de propiedades.
+- **Prueba de regresión:** CP-2721 y CP-2740 (convenio retroactivo) en el e2e; CP-2720 en la prueba de propiedades.
 - **Evidencia rojo/verde:** el e2e y la prueba de propiedades fallaron con las reglas anteriores (3.234 roturas en 40.000 secuencias) y pasan con la corrección (29 nov).
 
 ## DEF-489 — Una bonificación o un importe que Admin o Gerente confirmó se revierte al mes siguiente

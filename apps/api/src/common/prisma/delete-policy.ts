@@ -143,6 +143,11 @@ export interface HardDeleteException {
  * tiene borrados en el código hace fallar la prueba: la lista solo se achica.
  */
 export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, HardDeleteException>>> = {
+  RentDifferenceSettlement: {
+    kind: 'internal',
+    reason:
+      'Deshacer el saldo de la diferencia de alquiler de un mes (solo Admin, con motivo) quita la marca para que el mes vuelva a la cuenta; la auditoría guarda la fila completa, quién y por qué (liquidaciones.service, liquidacion.rent-difference.unsettle).',
+  },
   FollowUpTask: {
     kind: 'internal',
     reason:

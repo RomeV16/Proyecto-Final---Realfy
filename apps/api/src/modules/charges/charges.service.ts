@@ -68,6 +68,12 @@ const INCLUDE = {
  * (ADR-0010). Un cargo al inquilino que supera el umbral de anticipo no entra solo
  * en la liquidación: queda marcado para pedir el anticipo.
  */
+/** Las notas del cargo, con el motivo de un crédito al inquilino (una nota de crédito) si lo hay. */
+function notesWithCredit(input: { notes?: string | null; creditReason?: string | null }): string | null {
+  const credit = input.creditReason ? `Crédito: ${input.creditReason}` : null;
+  return [input.notes, credit].filter(Boolean).join('\n') || null;
+}
+
 @Injectable()
 export class ChargesService {
   private readonly logger = new Logger(ChargesService.name);
@@ -223,8 +229,7 @@ export class ChargesService {
           installmentGroupId: groupId,
           sourceType: input.sourceType ?? null,
           sourceId: input.sourceId ?? null,
-          // El motivo de un crédito al inquilino (una nota de crédito) queda en las notas.
-          notes: [input.notes, (input as { creditReason?: string | null }).creditReason ? `Crédito: ${(input as { creditReason?: string | null }).creditReason}` : null].filter(Boolean).join('\n') || null,
+          notes: notesWithCredit(input),
           createdById: this.tenantContext.getUserId() ?? null,
           ...(opts.settled ? { status: PendingChargeStatus.Imputado, imputedAt: new Date() } : {}),
         },
