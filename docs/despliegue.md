@@ -776,7 +776,7 @@ WHERE relname IN ('persons','properties','leads','audit_logs');
 ```
 
 Después de migrar la copia se corre la verificación
-`apps/api/test/migration-data/checks/31_eliminacion_logica_personas_propiedades_interesados.sql`
+`apps/api/test/migration-data/checks/32_eliminacion_logica_personas_propiedades_interesados.sql`
 completa y se comprueba que ninguna fecha sea imposible:
 `SELECT id FROM persons WHERE "deletedAt" > now() OR "deletedAt" < "createdAt"` (y lo
 mismo en `properties` y `leads`).
