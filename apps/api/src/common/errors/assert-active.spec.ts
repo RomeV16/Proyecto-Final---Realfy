@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from './assert-active';
+import { assertChangedPersonsActive, assertPersonsActive, assertPropertyActive, changedIds } from './assert-active';
 
 describe('assert-active', () => {
   const client = (inactive: string[]) => ({
@@ -40,5 +40,17 @@ describe('assert-active', () => {
     const err = await assertPropertyActive(client(['p']), 'p').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_INACTIVE' });
+  });
+
+  it('CP-1767 — changedIds deja solo lo que no estaba guardado; assertChangedPersonsActive valida solo eso', async () => {
+    expect(changedIds(['a', null, 'b'], ['a', 'c', undefined, 'c', 'b'])).toEqual(['c']);
+    expect(changedIds(new Set(['a']), ['a'])).toEqual([]);
+    expect(changedIds([], ['a', 'b'])).toEqual(['a', 'b']);
+    const c = client(['c']);
+    await expect(assertChangedPersonsActive(c, ['a'], ['a'])).resolves.toBeUndefined();
+    expect(c.person.findMany).not.toHaveBeenCalled();
+    const err = await assertChangedPersonsActive(c, ['a'], ['a', 'c']).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PERSON_INACTIVE', personIds: ['c'] });
+    expect(c.person.findMany.mock.calls[0][0].where.id).toEqual({ in: ['c'] });
   });
 });

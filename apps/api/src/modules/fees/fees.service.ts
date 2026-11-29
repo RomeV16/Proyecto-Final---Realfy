@@ -24,7 +24,7 @@ import { randomUUID } from 'crypto';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertChangedPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
@@ -392,7 +392,7 @@ export class FeesService {
         const salesParties = await tx.salesParty.findMany({ where: { salesOpId: scope.salesOpId }, select: { personId: true } });
         for (const p of salesParties) parties.add(p.personId);
       }
-      await assertPersonsActive(tx, personIds.filter((id) => !parties.has(id)));
+      await assertChangedPersonsActive(tx, parties, personIds);
     }
     const userIds = [...new Set((input.staff ?? []).flatMap((s) => (s.userId ? [s.userId] : [])))];
     if (userIds.length) {

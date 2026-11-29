@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertChangedPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { Prisma } from '@prisma/client';
 import {
@@ -328,7 +328,7 @@ export class SalesService {
     // Las partes que ya estaban pueden haberse eliminado después: cuentan como existentes.
     const found = await tx.person.count({ where: { id: { in: unique }, ...includeDeleted() } });
     if (found !== unique.length) throw notFound('PERSON_NOT_FOUND', 'Person not found');
-    await assertPersonsActive(tx, unique.filter((id) => !alreadyParties.has(id)));
+    await assertChangedPersonsActive(tx, alreadyParties, unique);
   }
 
   private async assertUser(tx: Db, userId?: string | null) {

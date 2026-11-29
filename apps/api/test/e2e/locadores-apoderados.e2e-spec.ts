@@ -424,6 +424,21 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
         .set(auth(token))
         .send({ lessors: [{ id: aRow.id, personId: a, payoutPct: '50' }, { personId: c, payoutPct: '50' }] });
       expect([nueva.status, nueva.body.error]).toEqual([409, 'PERSON_INACTIVE']);
+
+      // CP-1767 — la fila existente de B con otra persona (eliminada) como locador o como
+      // cobrador es un vínculo nuevo: 409, y nada cambia.
+      for (const change of [{ personId: c }, { personId: b, payeePersonId: c }]) {
+        const swap = await http()
+          .put(`/api/contracts/${created.id}/lessors`)
+          .set(auth(token))
+          .send({ lessors: [{ id: aRow.id, personId: a, payoutPct: '50' }, { id: bRow.id, payoutPct: '50', ...change }] });
+        expect([swap.status, swap.body.error, swap.body.personIds]).toEqual([409, 'PERSON_INACTIVE', [c]]);
+      }
+      const payee = await http().patch(`/api/contracts/${created.id}/lessors/${bRow.id}`).set(auth(token)).send({ payeePersonId: c });
+      expect([payee.status, payee.body.error]).toEqual([409, 'PERSON_INACTIVE']);
+      expect((await lessorsOf(token, created.id)).map((l) => [l.personId, l.payeePersonId ?? null]).sort()).toEqual(
+        [[a, null], [b, null]].sort(),
+      );
     });
   });
 

@@ -36,6 +36,32 @@ export async function assertPersonsActive(
   }
 }
 
+type MaybeId = string | null | undefined;
+
+/**
+ * Ids de `next` que no figuran en `saved`. En un reemplazo de conjunto (locadores, partes,
+ * pagadores) o en una fila cuyo `personId` cambia, esos son los vínculos nuevos: solo ellos
+ * tienen que estar vivos. Lo ya guardado se conserva aunque se haya eliminado después
+ * (ADR-0020).
+ */
+export function changedIds(saved: Iterable<MaybeId>, next: Iterable<MaybeId>): string[] {
+  const had = new Set([...saved].filter((id): id is string => !!id));
+  return [...new Set([...next].filter((id): id is string => !!id && !had.has(id)))];
+}
+
+/**
+ * {@link assertPersonsActive} solo sobre los ids que cambian respecto de lo guardado: un
+ * vínculo que ya existía con una persona eliminada después sigue valiendo; uno nuevo con
+ * ella da 409 `PERSON_INACTIVE`.
+ */
+export async function assertChangedPersonsActive(
+  client: PersonClient,
+  saved: Iterable<MaybeId>,
+  next: Iterable<MaybeId>,
+): Promise<void> {
+  await assertPersonsActive(client, changedIds(saved, next));
+}
+
 const DELETED_ERRORS = {
   person: { error: 'PERSON_INACTIVE', message: 'La persona está eliminada y no se puede usar.', key: 'personId' },
   property: { error: 'PROPERTY_INACTIVE', message: 'La propiedad está eliminada y no se puede usar.', key: 'propertyId' },
