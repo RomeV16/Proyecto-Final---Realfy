@@ -1692,6 +1692,6 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** baja.
 - **Resultado esperado:** el ingreso con un correo sin cuenta tarda lo mismo que con una cuenta real.
 - **Resultado obtenido:** sin cuenta no se comparaba la contraseña (bcrypt de costo 12), así que la respuesta salía mucho antes.
-- **Corrección:** sin cuenta se compara la contraseña contra un hash fijo (`TIMING_EQUALIZER_HASH`), en el ingreso del equipo y en el del portal.
+- **Corrección:** sin cuenta se compara la contraseña contra `TIMING_EQUALIZER_HASH`, un hash con formato de bcrypt de costo 12 que se arma al arrancar con bytes aleatorios (no hay un hash escrito en el código), en el ingreso del equipo y en el del portal.
 - **Prueba de regresión:** CP-1679 en `auth.service.login.spec.ts` y `portal-auth.service.spec.ts`.
 - **Evidencia rojo/verde:** las pruebas fallan contra el código anterior (no se llama a la comparación) y pasan con la corrección (29 nov).
