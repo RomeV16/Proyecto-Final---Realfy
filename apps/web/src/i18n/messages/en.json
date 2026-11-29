@@ -2116,12 +2116,23 @@
    "chargeError": "The charge could not be created",
    "unsettle": "Undo the settlement",
    "unsettleTitle": "Undo the settlement of {month}",
-   "unsettleBody": "The month goes back into the count: if it has a difference, it is billed or credited in the next settlement. Who decided it and why is recorded.",
+   "unsettleBody": "The month goes back into the count: if it has a difference, it is billed or credited in the next settlement. If it was settled by cancelling a charge, that charge is pending again. Who decided it and why is recorded.",
    "unsettleSubmit": "Undo",
    "unsettleDone": "The settlement of {month} was undone.",
    "unsettleError": "The settlement could not be undone",
    "reason": "Reason",
    "reasonPlaceholder": "For example: that month was collected before the contract was entered in the system",
+   "reviewTitle": "To review by hand: months approved before the change",
+   "reviewIntro": "These months were approved before the system stored what was due at approval: the count does not correct them on its own, and nothing is ever billed or credited for them unless someone decides it. The difference shown is only a suggestion: check what the previous mechanism already billed and turn the month into a charge for the right amount, or mark it as settled.",
+   "reviewAmounts": "Issued {emitted}; the system generated {generated}; today it would be {expected}.",
+   "reviewAdjustment": "Provisional {provisional}, final {official}.",
+   "reviewLate": "Adjustment of {date} ({amount}) applied after it was issued.",
+   "reviewExistingLine": "There is already a line in the {month} settlement: “{description}”, {amount}.",
+   "reviewExistingCharge": "There is already a charge: “{description}”, {amount} ({status}).",
+   "reviewSuggested": "Suggested difference (not a debt): {amount}.",
+   "reviewChargeBody": "A charge to the tenant is created for the amount you enter (a credit, if negative). The suggestion does not deduct what the previous mechanism billed without a month: check it first. Who decided it and why is recorded.",
+   "amount": "Amount",
+   "amountHint": "Prefilled with the suggestion; change it if part was already billed.",
    "cancel": "Cancel"
   }
  },
@@ -7318,6 +7329,7 @@
      "title": "Cancel a rent difference charge",
      "body": "“{description}” is a month’s rent difference: cancelling it marks that month as settled, with who, when and why, and it can be undone from the contract’s Adjustments tab.",
      "reason": "Reason",
+     "alreadySettled": "That month already has a live settlement (another cancelled charge, or it was marked as settled): undo it from the contract’s Adjustments tab before cancelling this charge.",
      "cancel": "Back"
     },
     "markPaidUpfront": {

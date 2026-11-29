@@ -2116,12 +2116,23 @@
    "chargeError": "No se pudo crear el cargo",
    "unsettle": "Deshacer el saldo",
    "unsettleTitle": "Deshacer el saldo de {month}",
-   "unsettleBody": "El mes vuelve a la cuenta: si tiene una diferencia, se cobra o se acredita en la próxima liquidación. Queda registrado quién lo decidió y por qué.",
+   "unsettleBody": "El mes vuelve a la cuenta: si tiene una diferencia, se cobra o se acredita en la próxima liquidación. Si el saldo nació de anular un cargo, el cargo vuelve a quedar pendiente. Queda registrado quién lo decidió y por qué.",
    "unsettleSubmit": "Deshacer",
    "unsettleDone": "Se deshizo el saldo de {month}.",
    "unsettleError": "No se pudo deshacer el saldo",
    "reason": "Motivo",
    "reasonPlaceholder": "Por ejemplo: ese mes se cobró antes de cargar el contrato en el sistema",
+   "reviewTitle": "A revisar a mano: meses aprobados antes del cambio",
+   "reviewIntro": "Estos meses se aprobaron antes de que el sistema guardara lo que correspondía al aprobar: la cuenta no los corrige sola y nunca se cobra ni se acredita nada por ellos sin que alguien lo decida. La diferencia que se muestra es solo una sugerencia: revisá lo que ya se cobró con el mecanismo anterior y convertí el mes en un cargo con el importe que corresponda, o dalo por saldado.",
+   "reviewAmounts": "Emitido {emitted}; el sistema generaba {generated}; hoy correspondería {expected}.",
+   "reviewAdjustment": "Provisorio {provisional}, definitivo {official}.",
+   "reviewLate": "Ajuste del {date} ({amount}) aplicado después de emitirlo.",
+   "reviewExistingLine": "Ya hay un renglón en la liquidación de {month}: «{description}», {amount}.",
+   "reviewExistingCharge": "Ya hay un cargo: «{description}», {amount} ({status}).",
+   "reviewSuggested": "Diferencia sugerida (no es una deuda): {amount}.",
+   "reviewChargeBody": "Se crea un cargo al inquilino por el importe que indiques (un crédito, si es negativo). La sugerencia no descuenta lo que se cobró con el mecanismo anterior sin un mes: revisalo antes. Queda registrado quién lo decidió y por qué.",
+   "amount": "Importe",
+   "amountHint": "Prellenado con la sugerencia; cambialo si ya se cobró una parte.",
    "cancel": "Cancelar"
   }
  },
@@ -7318,6 +7329,7 @@
      "title": "Anular el cargo de una diferencia de alquiler",
      "body": "«{description}» es la diferencia de alquiler de un mes: anularlo deja ese mes saldado, con quién, cuándo y por qué, y se puede deshacer desde la pestaña Ajustes del contrato.",
      "reason": "Motivo",
+     "alreadySettled": "Ese mes ya tiene un saldo vigente (por otro cargo anulado o porque se dio por saldado): deshacelo desde la pestaña Ajustes del contrato antes de anular este cargo.",
      "cancel": "Volver"
     },
     "markPaidUpfront": {

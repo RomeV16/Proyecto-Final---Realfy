@@ -23,8 +23,8 @@ export interface RentDifferenceMonth {
   status: 'pending' | 'waiting' | 'annulled' | 'settled';
   /** Lo que falta cobrar (positivo) o acreditar (negativo). */
   delta: string;
-  /** Lo que corresponde hoy por el definitivo, neto de bonificaciones. */
-  expected: string;
+  /** Lo que corresponde hoy por el definitivo, neto de bonificaciones (nulo en un saldo fuera de la cuenta). */
+  expected: string | null;
   /** Lo que correspondía al aprobar la liquidación del mes; null si no hay. */
   base: string | null;
   charged: string;
@@ -60,6 +60,30 @@ export interface RentDifferenceReport {
   total: string;
 }
 
+/**
+ * Un mes aprobado antes del cambio que un ajuste toca (`GET /liquidaciones/rent-differences/review`):
+ * fuera de la cuenta automática, para resolverlo a mano.
+ */
+export interface RentDifferenceReview {
+  period: string;
+  liquidacionId: string;
+  /** Lo emitido: alquiler neto de la liquidación del mes. */
+  emitted: string;
+  provisionalRent: string | null;
+  officialRent: string | null;
+  /** Lo que el sistema generaba para el mes cuando se emitió y lo que correspondería hoy. */
+  generatedThen: string;
+  expectedNow: string;
+  lateAdjustments: { id: string; adjustmentDate: string; newAmount: string }[];
+  /** Lo que ya hay del mecanismo anterior, sin mes: se muestra, no se descuenta de la sugerencia. */
+  existing: {
+    lines: { id: string; liquidacionId: string; period: string; type: string; amount: string; description: string }[];
+    charges: { id: string; amount: string; status: string; description: string }[];
+  };
+  /** Diferencia SUGERIDA: lo que correspondería hoy menos lo generado entonces y lo cobrado con su mes. */
+  suggested: string;
+}
+
 type Action = 'settle' | 'unsettle' | 'charge';
 
 /** `YYYY-MM` como `MM/YYYY`, igual que en las descripciones de los renglones. */
@@ -70,6 +94,9 @@ const monthLabel = (period: string) => period.split('-').reverse().join('/');
  * los meses que esperan una liquidación emitida, los anulados después de cobrarse algo por ellos y
  * los saldados. Admin o Gerente puede dar por saldada la diferencia de un mes, con motivo, o, sin
  * una próxima liquidación, convertirla en un cargo al inquilino; Admin puede deshacer un saldo.
+ * Los meses aprobados antes del cambio que un ajuste toca quedan aparte, «a revisar a mano», con una
+ * diferencia sugerida: Admin o Gerente los convierte en un cargo (con el importe que decida) o los da
+ * por saldados, con motivo.
  * `pendingOnly` (cierre, rescisión y egreso) muestra solo lo pendiente, con sus acciones, y no
  * muestra nada si no hay. Dentro de otro diálogo (rescisión, egreso) va con `readOnly`: lo muestra y
  * dice dónde se resuelve, sin abrir un diálogo encima.
@@ -89,9 +116,11 @@ export function RentDifferences({
   const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
   const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
   const [reports, setReports] = useState<RentDifferenceReport[] | null>(null);
+  const [review, setReview] = useState<RentDifferenceReview[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [action, setAction] = useState<{ kind: Action; period: string } | null>(null);
+  const [action, setAction] = useState<{ kind: Action; period: string; manual?: boolean } | null>(null);
   const [reason, setReason] = useState('');
+  const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -99,8 +128,12 @@ export function RentDifferences({
   const load = useCallback(async () => {
     setError(null);
     try {
-      const data = await apiClient<RentDifferenceReport[]>(`/contracts/${contractId}/adjustments?pendingTrueUp=true`);
+      const [data, manual] = await Promise.all([
+        apiClient<RentDifferenceReport[]>(`/contracts/${contractId}/adjustments?pendingTrueUp=true`),
+        apiClient<RentDifferenceReview[]>(`/liquidaciones/rent-differences/review?contractId=${contractId}`),
+      ]);
       setReports(Array.isArray(data) ? data : []);
+      setReview(Array.isArray(manual) ? manual : []);
     } catch (err) {
       setError(err);
     }
@@ -112,9 +145,10 @@ export function RentDifferences({
 
   const money = (value: string) => formatMoneyFixed(value, currency);
 
-  function open(kind: Action, period: string) {
-    setAction({ kind, period });
+  function open(kind: Action, period: string, suggested?: string) {
+    setAction({ kind, period, manual: suggested !== undefined });
     setReason('');
+    setAmount(suggested ?? '');
     setDialogError(null);
     setFeedback(null);
   }
@@ -124,11 +158,13 @@ export function RentDifferences({
     setBusy(true);
     setDialogError(null);
     try {
+      const body = { contractId, period: action.period, reason: reason.trim(), ...(action.manual && action.kind === 'charge' ? { amount: amount.trim() } : {}) };
       const next = await apiClient<RentDifferenceReport[]>(`/liquidaciones/rent-differences/${action.kind}`, {
         method: 'POST',
-        body: JSON.stringify({ contractId, period: action.period, reason: reason.trim() }),
+        body: JSON.stringify(body),
       });
       setReports(Array.isArray(next) ? next : []);
+      if (action.manual) setReview((rows) => rows.filter((r) => r.period !== action.period));
       setFeedback(t(`${action.kind}Done`, { month: monthLabel(action.period) }));
       setAction(null);
     } catch (err) {
@@ -144,7 +180,9 @@ export function RentDifferences({
   const shown = reports
     .map((r) => ({ ...r, months: pendingOnly ? r.months.filter((m) => m.status === 'pending') : r.months }))
     .filter((r) => r.months.length > 0);
-  if (shown.length === 0 && !feedback) return null;
+  if (shown.length === 0 && review.length === 0 && !feedback) return null;
+  const amountValid = /^-?\d+(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) !== 0;
+  const canSubmit = reason.trim().length >= 3 && (!action?.manual || action.kind !== 'charge' || amountValid);
 
   function describe(m: RentDifferenceMonth) {
     if (m.status === 'waiting') return t('waiting');
@@ -174,7 +212,7 @@ export function RentDifferences({
         <p className="mt-1 text-sm text-[var(--color-muted)]">{pendingOnly ? t('pendingIntro') : t('intro')}</p>
       </div>
       {feedback && <output className="block text-sm text-[var(--color-success)]">{feedback}</output>}
-      {shown.length === 0 && <p className="text-sm text-[var(--color-muted)]">{t('none')}</p>}
+      {shown.length === 0 && review.length === 0 && <p className="text-sm text-[var(--color-muted)]">{t('none')}</p>}
 
       {shown.map((report) => (
         <div key={report.adjustmentId} className="space-y-2">
@@ -232,8 +270,55 @@ export function RentDifferences({
           </ul>
         </div>
       ))}
-      {readOnly && shown.length > 0 && <p className="text-xs text-[var(--color-muted)]">{t('resolveInContract')}</p>}
-      {!readOnly && !canSettle && shown.some((r) => r.months.some((m) => m.status === 'pending' || m.status === 'waiting')) && (
+      {review.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('reviewTitle')}</h3>
+          <p className="text-sm text-[var(--color-muted)]">{t('reviewIntro')}</p>
+          <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">
+            {review.map((r) => (
+              <li key={r.period} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm">
+                <div className="space-y-1">
+                  <span className="font-medium text-[var(--color-text)]">{monthLabel(r.period)}</span>
+                  <p className="text-[var(--color-muted)]">
+                    {t('reviewAmounts', { emitted: money(r.emitted), generated: money(r.generatedThen), expected: money(r.expectedNow) })}
+                  </p>
+                  {r.provisionalRent && r.officialRent && (
+                    <p className="text-[var(--color-muted)]">{t('reviewAdjustment', { provisional: money(r.provisionalRent), official: money(r.officialRent) })}</p>
+                  )}
+                  {r.lateAdjustments.map((a) => (
+                    <p key={a.id} className="text-xs text-[var(--color-muted)]">
+                      {t('reviewLate', { date: formatLocalDate(a.adjustmentDate, 'long'), amount: money(a.newAmount) })}
+                    </p>
+                  ))}
+                  {r.existing.lines.map((l) => (
+                    <p key={l.id} className="text-xs text-[var(--color-muted)]">
+                      {t('reviewExistingLine', { month: monthLabel(l.period), description: l.description, amount: money(l.amount) })}
+                    </p>
+                  ))}
+                  {r.existing.charges.map((c) => (
+                    <p key={c.id} className="text-xs text-[var(--color-muted)]">
+                      {t('reviewExistingCharge', { description: c.description, amount: money(c.amount), status: c.status })}
+                    </p>
+                  ))}
+                  <p className="font-medium text-[var(--color-text)]">{t('reviewSuggested', { amount: money(r.suggested) })}</p>
+                </div>
+                {canSettle && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button size="sm" onClick={() => open('charge', r.period, r.suggested)}>
+                      {t('charge')}
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => open('settle', r.period, r.suggested)}>
+                      {t('settle')}
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {readOnly && (shown.length > 0 || review.length > 0) && <p className="text-xs text-[var(--color-muted)]">{t('resolveInContract')}</p>}
+      {!readOnly && !canSettle && (review.length > 0 || shown.some((r) => r.months.some((m) => m.status === 'pending' || m.status === 'waiting'))) && (
         <p className="text-xs text-[var(--color-muted)]">{t('settleOnlyManagers')}</p>
       )}
 
@@ -250,7 +335,20 @@ export function RentDifferences({
             </h3>
           </DialogHeader>
           <DialogBody className="space-y-3">
-            <p className="text-sm text-[var(--color-text)]">{action ? t(`${action.kind}Body`) : ''}</p>
+            <p className="text-sm text-[var(--color-text)]">{action ? t(action.manual && action.kind === 'charge' ? 'reviewChargeBody' : `${action.kind}Body`) : ''}</p>
+            {action?.manual && action.kind === 'charge' && (
+              <label className="block text-xs font-medium text-[var(--color-muted)]">
+                {t('amount')}
+                <input
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  inputMode="decimal"
+                  required
+                  className="mt-1 block w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
+                />
+                <span className="mt-1 block font-normal">{t('amountHint')}</span>
+              </label>
+            )}
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('reason')}
               <textarea
@@ -274,7 +372,7 @@ export function RentDifferences({
             <Button type="button" variant="secondary" size="sm" onClick={() => setAction(null)}>
               {t('cancel')}
             </Button>
-            <Button type="submit" size="sm" disabled={busy || reason.trim().length < 3}>
+            <Button type="submit" size="sm" disabled={busy || !canSubmit}>
               {busy && <Spinner className="h-3 w-3 text-white" />}
               {action ? t(`${action.kind}Submit`) : ''}
             </Button>

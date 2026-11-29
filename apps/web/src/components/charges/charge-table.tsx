@@ -85,7 +85,8 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
       setCancelling(null);
       onChanged();
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
+      if (err instanceof ApiRequestError && err.errorCode === 'MONTH_ALREADY_SETTLED') toast.error(t('confirm.cancelDifference.alreadySettled'));
+      else toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
     } finally {
       setBusyId(null);
     }

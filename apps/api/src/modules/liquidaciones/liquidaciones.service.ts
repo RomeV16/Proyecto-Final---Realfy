@@ -2170,17 +2170,18 @@ export class LiquidacionesService implements OnModuleInit {
       if (last && last.period.getTime() > asked.getTime()) asked = last.period;
     }
     const until = addMonthsClamped(asked, 1);
-    const months = (await this.rentDifferenceMonths(contract, until, defaults, db)).filter(
+    const inLedger: any[] = (await this.rentDifferenceMonths(contract, until, defaults, db)).filter(
       (m) =>
         m.status === 'pending' ||
         m.status === 'waiting' ||
         m.status === 'settled' ||
         (m.status === 'annulled' && !new Money(m.charged).isZero()),
     );
+    const months = [...inLedger, ...(await this.settledOutsideTheLedger(contractId, new Set(inLedger.map((m) => m.period)), db))];
     if (months.length === 0) return [];
     const finals = [...new Map(months.map((m) => [m.adjustment.id, m.adjustment])).values()];
     const [provisionals, nextBillable, users] = await Promise.all([
-      db.contractAdjustment.findMany({ where: { id: { in: finals.map((f: any) => f.trueUpOfId) } } }),
+      db.contractAdjustment.findMany({ where: { id: { in: finals.map((f: any) => f.trueUpOfId).filter(Boolean) } } }),
       this.hasNextLiquidacion(contract, defaults, db),
       this.namesOf(
         months.flatMap((m) => m.history.flatMap((x: any) => [x.settledById, x.revokedById].filter(Boolean) as string[])),
@@ -2237,6 +2238,28 @@ export class LiquidacionesService implements OnModuleInit {
         },
       ];
     });
+  }
+
+  /**
+   * Los saldos vigentes que nacieron de anular un cargo de diferencia de un mes que la cuenta no
+   * recorre (un cargo tardío fuera de un tramo): se muestran como saldados, con el ajuste que dejó el
+   * cargo, para poder deshacerlos (lo que reactiva el cargo).
+   */
+  private async settledOutsideTheLedger(contractId: string, inLedger: Set<string>, db: any) {
+    const rows: any[] = await db.rentDifferenceSettlement.findMany({
+      where: { contractId, revokedAt: null, pendingChargeId: { not: null } },
+      orderBy: { period: 'asc' },
+    });
+    const out = [];
+    for (const row of rows) {
+      const period = periodKey(row.period);
+      if (inLedger.has(period)) continue;
+      const charge = await db.pendingCharge.findFirst({ where: { id: row.pendingChargeId } });
+      const adjustment = charge?.sourceId ? await db.contractAdjustment.findFirst({ where: { id: charge.sourceId, contractId } }) : null;
+      if (!adjustment) continue;
+      out.push({ period, status: 'settled', amount: '0.00', expected: null, base: null, charged: '0.00', adjustment, liquidacionId: null, settlement: row, history: [], cancelledChargeId: null });
+    }
+    return out;
   }
 
   /** Si al contrato le queda una próxima liquidación: el mes siguiente a la última generada todavía se factura. */
