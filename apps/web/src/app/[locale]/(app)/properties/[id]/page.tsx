@@ -1,24 +1,22 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
-import {
-  BlockingContracts,
-  BlockingItems,
-  blockingContractsOf,
-  blockingItemsOf,
-  type BlockingContract,
-  type BlockingItem,
-} from '@/components/ui/blocking-contracts';
+import { LoadFailure } from '@/components/ui/load-failure';
+import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
 import {
   PropertyOperationType,
   PropertyState,
-  getValidTransitions,
+  getManualTransitions,
+  formatEditableNumber,
+  type NumberLocale,
+  type TransitionOperationBody,
 } from '@realfy/shared';
 import { useState, useEffect, useCallback } from 'react';
 import { PropertyForm, type PropertyData } from '@/components/properties/property-form';
@@ -41,7 +39,6 @@ import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { EntityRow } from '@/components/ui/entity-card';
 import { Avatar } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { EmptyState } from '@/components/ui/empty-state';
 import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
@@ -111,6 +108,7 @@ interface PropertyDetail {
   deletedBy?: { id: string; name: string } | null;
   /** Edificio al que pertenece la unidad. */
   parentPropertyId?: string | null;
+  cadastralId?: string | null;
   operations: PropertyOperation[];
   media: PropertyMedia[];
   priceHistory: PriceHistoryEntry[];
@@ -138,7 +136,9 @@ interface PropertyPersonRole {
 
 
 
-function toFormData(detail: PropertyDetail): PropertyData {
+/** Los números se muestran como se escriben en el idioma de la interfaz (65,5 en español, 65.5 en inglés). */
+function toFormData(detail: PropertyDetail, locale: NumberLocale): PropertyData {
+  const num = (value: string | number | null | undefined) => formatEditableNumber(value, locale);
   return {
     id: detail.id,
     title: detail.title,
@@ -151,16 +151,18 @@ function toFormData(detail: PropertyDetail): PropertyData {
     city: detail.city || '',
     province: detail.province || '',
     postalCode: detail.zipCode || detail.postalCode || '',
-    latitude: detail.latitude ?? undefined,
-    longitude: detail.longitude ?? undefined,
-    totalArea: detail.area?.toString() || '',
-    rooms: detail.rooms?.toString() || '',
-    bedrooms: detail.bedrooms?.toString() || '',
-    bathrooms: detail.bathrooms?.toString() || '',
-    garages: detail.garages?.toString() || '',
-    age: detail.age?.toString() || '',
+    latitude: detail.latitude?.toString() ?? '',
+    longitude: detail.longitude?.toString() ?? '',
+    cadastralId: detail.cadastralId || '',
+    parentPropertyId: detail.parentPropertyId || '',
+    totalArea: num(detail.area),
+    rooms: num(detail.rooms),
+    bedrooms: num(detail.bedrooms),
+    bathrooms: num(detail.bathrooms),
+    garages: num(detail.garages),
+    age: num(detail.age),
     orientation: detail.orientation || '',
-    price: detail.price?.toString() || '',
+    price: num(detail.price),
     currency: detail.currency || 'USD',
     amenities: detail.amenities || [],
     // La API deja `price` en null cuando la operación no fija uno propio.
@@ -171,11 +173,11 @@ function toFormData(detail: PropertyDetail): PropertyData {
 }
 
 /** Calle 1234, Piso 4, Depto. A */
-function streetLine(property: PropertyDetail): string {
+function streetLine(property: PropertyDetail, t: ReturnType<typeof useTranslations>): string {
   return [
     [property.street, property.number].filter(Boolean).join(' '),
-    property.floor && `Piso ${property.floor}`,
-    property.apartment && `Depto. ${property.apartment}`,
+    property.floor && t('detail.floorLine', { value: property.floor }),
+    property.apartment && t('detail.apartmentLine', { value: property.apartment }),
   ]
     .filter(Boolean)
     .join(', ');
@@ -234,18 +236,21 @@ function DetailView({
   const [operations, setOperations] = useState(property.operations || []);
   const [mediaItems, setMediaItems] = useState(property.media || []);
   const [error, setError] = useState<unknown>(null);
+  const queryClient = useQueryClient();
 
-  async function handleTransition(opId: string, toState: string) {
+  async function handleTransition(opId: string, toState: PropertyState) {
     setTransitionLoading(opId);
     setError(null);
     try {
       await apiClient(`/properties/${property.id}/operations/${opId}/state`, {
         method: 'PATCH',
-        body: JSON.stringify({ state: toState }),
+        body: JSON.stringify({ toState } satisfies TransitionOperationBody),
       });
       setOperations((prev) =>
         prev.map((op) => (op.id === opId ? { ...op, state: toState } : op))
       );
+      // El listado y los tableros que muestran el estado de la operación se vuelven a pedir.
+      await queryClient.invalidateQueries({ queryKey: ['properties'] });
     } catch (err) {
       if (err instanceof ApiRequestError) {
         setError(err);
@@ -277,7 +282,7 @@ function DetailView({
   if (property.age != null) specs.push({ icon: 'clock', label: t('form.age'), value: property.age });
   if (property.orientation) specs.push({ icon: 'orientation', label: t('form.orientation'), value: property.orientation });
 
-  const street = streetLine(property);
+  const street = streetLine(property, t);
   const locality = localityLine(property);
 
   const facts: Fact[] = [{ label: t('form.type'), value: t(`types.${property.type}`) }];
@@ -288,6 +293,7 @@ function DetailView({
     facts.push({ label: t('form.postalCode'), value: property.zipCode || property.postalCode });
   }
   if (property.country) facts.push({ label: t('detail.country'), value: property.country });
+  if (property.cadastralId) facts.push({ label: t('form.cadastralId'), value: property.cadastralId });
   if (property.latitude != null && property.longitude != null) {
     facts.push({
       label: t('map.coordinates'),
@@ -366,7 +372,7 @@ function DetailView({
             ) : (
               <ul className="space-y-3">
                 {operations.map((op) => {
-                  const validNext = getValidTransitions(
+                  const validNext = getManualTransitions(
                     op.operationType as PropertyOperationType,
                     op.state as PropertyState,
                   );
@@ -398,7 +404,7 @@ function DetailView({
                                 key={next}
                                 type="button"
                                 disabled={transitionLoading === op.id}
-                                onClick={() => handleTransition(op.id, next)}
+                                onClick={() => void handleTransition(op.id, next)}
                                 className={cn(
                                   BUTTON_BASE,
                                   BUTTON_GHOST,
@@ -510,7 +516,8 @@ function DetailView({
           </DetailSection>
 
           <DetailSection title={tPub('card.title')} icon="sparkles">
-            <PropertyPublication propertyId={property.id} />
+            {/* Cambia de clave cuando cambia el estado de una operación: la tarjeta vuelve a pedir sus avisos. */}
+            <PropertyPublication key={operations.map((op) => `${op.id}:${op.state}`).join('|')} propertyId={property.id} />
           </DetailSection>
 
           <DetailSection title={t('detail.ownerships')} icon="persons">
@@ -628,6 +635,7 @@ function DetailSkeleton() {
 export default function PropertyDetailPage() {
   const t = useTranslations('properties');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
   const router = useRouter();
   const params = useParams();
   const propertyId = params.id as string;
@@ -635,13 +643,10 @@ export default function PropertyDetailPage() {
 
   const [property, setProperty] = useState<PropertyDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [editing, setEditing] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [blockingContracts, setBlockingContracts] = useState<BlockingContract[]>([]);
-  const [blockingItems, setBlockingItems] = useState<BlockingItem[]>([]);
-  const tErrors = useTranslations('errors');
+  const [deleteError, setDeleteError] = useState<unknown>(null);
+  const confirm = useConfirm();
 
   const canEdit = useCan('properties.manage');
   const queryClient = useQueryClient();
@@ -651,39 +656,33 @@ export default function PropertyDetailPage() {
     try {
       const data = await apiClient<PropertyDetail>(`/properties/${propertyId}`);
       setProperty(data);
+      setLoadError(null);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.statusCode === 404) {
-        setNotFound(true);
-      }
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
   }, [propertyId]);
 
   useEffect(() => {
-    loadProperty();
+    void loadProperty();
   }, [loadProperty]);
+
+  function retryLoad() {
+    setLoading(true);
+    void loadProperty();
+  }
 
   async function handleDelete() {
     setDeleteError(null);
-    setBlockingContracts([]);
-    setBlockingItems([]);
+    const ok = await confirm({ body: t('detail.deleteConfirm'), confirmLabel: tCommon('delete'), tone: 'danger' });
+    if (!ok) return;
     try {
       await apiClient(`/properties/${propertyId}`, { method: 'DELETE' });
       await queryClient.invalidateQueries({ queryKey: ['properties'] });
       router.push(listHref);
     } catch (err) {
-      const contracts = blockingContractsOf(err);
-      setBlockingContracts(contracts);
-      setBlockingItems(contracts.length === 0 ? blockingItemsOf(err) : []);
-      const code = err instanceof ApiRequestError ? err.errorCode : '';
-      setDeleteError(
-        code === 'PROPERTY_HAS_ACTIVE_CONTRACTS'
-          ? t('detail.deleteHasActiveContracts')
-          : code && tErrors.has(`codes.${code}`)
-            ? tErrors(`codes.${code}`)
-            : t('detail.deleteError'),
-      );
+      setDeleteError(err);
     }
   }
 
@@ -712,13 +711,15 @@ export default function PropertyDetailPage() {
     );
   }
 
-  if (notFound || !property) {
+  if (loadError != null || !property) {
     return (
       <div className="space-y-6">
         <div className="flex items-start gap-4">{backLink}</div>
-        <EmptyState
+        <LoadFailure
+          error={loadError}
+          onRetry={retryLoad}
           iconName="properties"
-          title={t('empty.detail')}
+          notFoundTitle={t('empty.detail')}
           action={
             <Link href={listHref} className={cn(BUTTON_BASE, BUTTON_GHOST)}>
               <Icon name="arrowLeft" className="h-4 w-4" strokeWidth={2} />
@@ -730,7 +731,7 @@ export default function PropertyDetailPage() {
     );
   }
 
-  const street = streetLine(property);
+  const street = streetLine(property, t);
   const locality = localityLine(property);
   const headerAddress = [street, locality].filter(Boolean).join(' · ');
 
@@ -751,39 +752,7 @@ export default function PropertyDetailPage() {
         </div>
       </header>
 
-      {deleteConfirm && (
-        <div className="flex flex-col items-start gap-3 rounded-[var(--radius-xl)] border border-[color-mix(in_oklab,var(--color-danger)_28%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-danger)_10%,var(--color-surface))] p-4 sm:flex-row sm:items-center">
-          <div className="min-w-0 flex-1 text-sm text-[color-mix(in_oklab,var(--color-danger)_78%,var(--color-text))]">
-            <p>{deleteError ?? t('detail.deleteConfirm')}</p>
-            <BlockingContracts contracts={blockingContracts} className="mt-2" />
-            <BlockingItems items={blockingItems} className="mt-2" />
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            {!deleteError && (
-            <button
-              onClick={handleDelete}
-              className={cn(
-                BUTTON_BASE,
-                'bg-[var(--color-danger)] text-white shadow-sm hover:opacity-90',
-              )}
-            >
-              {tCommon('confirm')}
-            </button>
-            )}
-            <button
-              onClick={() => {
-                setDeleteConfirm(false);
-                setDeleteError(null);
-                setBlockingContracts([]);
-                setBlockingItems([]);
-              }}
-              className={cn(BUTTON_BASE, BUTTON_GHOST, 'bg-[var(--color-surface)]')}
-            >
-              {tCommon('cancel')}
-            </button>
-          </div>
-        </div>
-      )}
+      {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={t('detail.deleteError')} />}
 
       <DeletedNotice deletedAt={property.deletedAt} deletedBy={property.deletedBy} />
 
@@ -791,10 +760,11 @@ export default function PropertyDetailPage() {
         <PropertyForm
           mode="edit"
           propertyId={property.id}
-          initialData={toFormData(property)}
+          initialData={toFormData(property, locale)}
           onSuccess={() => {
             setEditing(false);
-            loadProperty();
+            void queryClient.invalidateQueries({ queryKey: ['properties'] });
+            void loadProperty();
           }}
           onCancel={() => setEditing(false)}
         />
@@ -802,7 +772,7 @@ export default function PropertyDetailPage() {
         <DetailView
           property={property}
           onEdit={() => setEditing(true)}
-          onDelete={() => setDeleteConfirm(true)}
+          onDelete={() => void handleDelete()}
           canEdit={canEdit && !property.deletedAt}
           canDelete={canDelete && !property.deletedAt}
         />

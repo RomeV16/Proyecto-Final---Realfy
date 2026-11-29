@@ -2,7 +2,8 @@
 
 import { useTranslations } from 'next-intl';
 import { useState, useRef, useCallback, type DragEvent } from 'react';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
+import { useErrorText } from '@/lib/use-error-text';
 import { cn } from '@/lib/cn';
 import { SmartImage } from '@/components/ui/entity-cover';
 import { Badge } from '@/components/ui/badge';
@@ -24,57 +25,22 @@ interface UploadingFile {
   id: string;
   file: File;
   preview: string;
-  progress: number; // 0–100
   error?: string;
 }
+
+/** Acepta la lista nueva o una función de la lista actual (como un `setState`). */
+type MediaUpdate = MediaItem[] | ((prev: MediaItem[]) => MediaItem[]);
 
 interface PropertyMediaUploadProps {
   propertyId: string;
   media: MediaItem[];
-  onMediaChange: (media: MediaItem[]) => void;
+  onMediaChange: (update: MediaUpdate) => void;
   readOnly?: boolean;
 }
 
-/* ──────────── Upload transport ──────────── */
-
-/**
- * XHR rather than fetch so we get real `upload.onprogress` events — the only
- * way to drive a per-file progress bar instead of a fake one.
- */
-function uploadWithProgress(
-  url: string,
-  formData: FormData,
-  onProgress: (pct: number) => void,
-): Promise<MediaItem> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-    xhr.withCredentials = true;
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-    };
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as MediaItem);
-        } catch {
-          reject(new Error('Invalid response'));
-        }
-      } else {
-        let body: Record<string, unknown> = {};
-        try {
-          body = JSON.parse(xhr.responseText) ?? {};
-        } catch {
-          /* ignore parse errors, fall back to statusText */
-        }
-        const code = typeof body.error === 'string' ? body.error : '';
-        const text = typeof body.message === 'string' && body.message ? body.message : xhr.statusText;
-        reject(new ApiRequestError(xhr.status, code, text, body));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Network error'));
-    xhr.send(formData);
-  });
+/** La primera imagen de la lista es la portada y `sortOrder` sigue la posición. */
+function normalize(items: MediaItem[]): MediaItem[] {
+  return items.map((m, i) => ({ ...m, sortOrder: i, isPrimary: i === 0 }));
 }
 
 /* ──────────── Component ──────────── */
@@ -86,8 +52,8 @@ export function PropertyMediaUpload({
   readOnly = false,
 }: PropertyMediaUploadProps) {
   const t = useTranslations('properties.media');
-  const tErrors = useTranslations('errors');
   const confirm = useConfirm();
+  const errorText = useErrorText();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<UploadingFile[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -96,54 +62,52 @@ export function PropertyMediaUpload({
 
   /* ── Upload logic ── */
 
+  /**
+   * Sube un archivo con el cliente de la API (renueva la sesión si venció y trae el mensaje
+   * real del servidor). Se agrega a la lista actual, no a la que había al elegir los archivos.
+   */
   const uploadFile = useCallback(async (file: File) => {
     const tempId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const preview = URL.createObjectURL(file);
 
-    const uploadEntry: UploadingFile = { id: tempId, file, preview, progress: 0 };
-    setUploading((prev) => [...prev, uploadEntry]);
+    setUploading((prev) => [...prev, { id: tempId, file, preview }]);
 
     try {
       const formData = new FormData();
       formData.append('file', file);
-
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-      const newMedia = await uploadWithProgress(
-        `${baseUrl}/properties/${propertyId}/media`,
-        formData,
-        (pct) => setUploading((prev) => prev.map((u) => (u.id === tempId ? { ...u, progress: pct } : u))),
-      );
+      const newMedia = await apiClient<MediaItem>(`/properties/${propertyId}/media`, {
+        method: 'POST',
+        body: formData,
+      });
 
       setUploading((prev) => prev.filter((u) => u.id !== tempId));
       URL.revokeObjectURL(preview);
-      onMediaChange([...media, newMedia]);
+      onMediaChange((prev) => [...prev, newMedia]);
     } catch (err) {
-      // El texto sale del código de error de la API (en el idioma activo), no del mensaje en inglés
-      const message =
-        err instanceof ApiRequestError && err.errorCode && tErrors.has(`codes.${err.errorCode}`)
-          ? tErrors(`codes.${err.errorCode}`)
-          : t('uploadError');
-      setUploading((prev) =>
-        prev.map((u) => (u.id === tempId ? { ...u, error: message, progress: 0 } : u))
-      );
-      console.error(`[PropertyMediaUpload] Upload failed for ${file.name}:`, message);
+      const message = errorText(err, t('uploadError'), { apiMessage: false });
+      setUploading((prev) => prev.map((u) => (u.id === tempId ? { ...u, error: message } : u)));
     }
-  }, [propertyId, media, onMediaChange, t, tErrors]);
+  }, [propertyId, onMediaChange, t, errorText]);
+
+  /** Las fotos se suben de a una: así cada una toma su posición y solo la primera es portada. */
+  async function uploadInOrder(files: File[]) {
+    for (const file of files) await uploadFile(file);
+  }
 
   function handleFiles(files: FileList | null) {
     if (!files) return;
     setError('');
-    Array.from(files).forEach((file) => {
+    const valid: File[] = [];
+    for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) {
         setError(t('invalidType'));
-        return;
-      }
-      if (file.size > 10 * 1024 * 1024) {
+      } else if (file.size > 10 * 1024 * 1024) {
         setError(t('fileTooLarge'));
-        return;
+      } else {
+        valid.push(file);
       }
-      uploadFile(file);
-    });
+    }
+    if (valid.length > 0) void uploadInOrder(valid);
   }
 
   /* ── Drag-drop zone ── */
@@ -176,29 +140,44 @@ export function PropertyMediaUpload({
     if (!ok) return;
     try {
       await apiClient(`/properties/${propertyId}/media/${mediaId}`, { method: 'DELETE' });
-      onMediaChange(media.filter((m) => m.id !== mediaId));
+      // Si se borra la portada, la siguiente imagen pasa a serlo (igual que en el servidor).
+      onMediaChange((prev) => normalize(prev.filter((m) => m.id !== mediaId)));
     } catch (err) {
-      const msg = err instanceof ApiRequestError ? err.message : t('deleteError');
-      setError(msg);
-      console.error(`[PropertyMediaUpload] Delete failed for ${mediaId}:`, msg);
+      setError(errorText(err, t('deleteError')));
+    }
+  }
+
+  /** Guarda el orden (la primera es la portada) y se queda con lo que dejó el servidor. */
+  async function saveOrder(ordered: MediaItem[], previous: MediaItem[]) {
+    onMediaChange(normalize(ordered));
+    try {
+      const saved = await apiClient<MediaItem[]>(`/properties/${propertyId}/media/reorder`, {
+        method: 'PATCH',
+        body: JSON.stringify({ mediaIds: ordered.map((m) => m.id) }),
+      });
+      if (Array.isArray(saved)) onMediaChange(saved);
+    } catch (err) {
+      onMediaChange(previous);
+      setError(errorText(err, t('reorderError')));
     }
   }
 
   async function handleSetPrimary(mediaId: string) {
-    // Optimistic update
-    const updated = media.map((m) => ({ ...m, isPrimary: m.id === mediaId }));
-    onMediaChange(updated);
-    try {
-      await apiClient(`/properties/${propertyId}/media/reorder`, {
-        method: 'PATCH',
-        body: JSON.stringify({ mediaIds: [mediaId, ...media.filter((m) => m.id !== mediaId).map((m) => m.id)] }),
-      });
-    } catch (err) {
-      // Revert on failure
-      onMediaChange(media);
-      const msg = err instanceof ApiRequestError ? err.message : t('reorderError');
-      setError(msg);
-    }
+    const current = [...media].sort((a, b) => a.sortOrder - b.sortOrder);
+    const chosen = current.find((m) => m.id === mediaId);
+    if (!chosen) return;
+    await saveOrder([chosen, ...current.filter((m) => m.id !== mediaId)], media);
+  }
+
+  /** Mueve una foto una posición (alternativa al arrastre, que no sirve con teclado ni en el celular). */
+  async function handleMove(mediaId: string, delta: -1 | 1) {
+    const current = [...media].sort((a, b) => a.sortOrder - b.sortOrder);
+    const from = current.findIndex((m) => m.id === mediaId);
+    const to = from + delta;
+    if (from === -1 || to < 0 || to >= current.length) return;
+    const [moved] = current.splice(from, 1);
+    current.splice(to, 0, moved);
+    await saveOrder(current, media);
   }
 
   function dismissUploadError(uploadId: string) {
@@ -216,26 +195,15 @@ export function PropertyMediaUpload({
       setDragSourceId(null);
       return;
     }
-    const items = [...media];
+    const items = [...media].sort((a, b) => a.sortOrder - b.sortOrder);
     const srcIdx = items.findIndex((m) => m.id === dragSourceId);
     const tgtIdx = items.findIndex((m) => m.id === targetId);
+    setDragSourceId(null);
     if (srcIdx === -1 || tgtIdx === -1) return;
 
     const [moved] = items.splice(srcIdx, 1);
     items.splice(tgtIdx, 0, moved);
-
-    const reordered = items.map((m, i) => ({ ...m, sortOrder: i }));
-    onMediaChange(reordered);
-    setDragSourceId(null);
-
-    try {
-      await apiClient(`/properties/${propertyId}/media/reorder`, {
-        method: 'PATCH',
-        body: JSON.stringify({ mediaIds: reordered.map((m) => m.id) }),
-      });
-    } catch {
-      onMediaChange(media); // revert
-    }
+    await saveOrder(items, media);
   }
 
   /* ── Render ── */
@@ -335,12 +303,9 @@ export function PropertyMediaUpload({
                     </button>
                   </>
                 ) : (
-                  <span className="w-9/12 max-w-[8rem]">
+                  <span className="w-9/12 max-w-[8rem]" role="status" aria-label={t('uploading')}>
                     <span className="block h-1 w-full overflow-hidden rounded-full bg-white/30">
-                      <span
-                        className="block h-full rounded-full bg-white transition-[width] duration-200 ease-out"
-                        style={{ width: `${Math.max(u.progress, 6)}%` }}
-                      />
+                      <span className="block h-full w-1/2 animate-pulse rounded-full bg-white" />
                     </span>
                   </span>
                 )}
@@ -359,7 +324,7 @@ export function PropertyMediaUpload({
       {/* Gallery — primary tile dominant, rest in a tidy grid */}
       {sortedMedia.length > 0 && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
-          {sortedMedia.map((m) => {
+          {sortedMedia.map((m, index) => {
             const isPrimary = m.id === primaryId;
             return (
               <div
@@ -367,7 +332,7 @@ export function PropertyMediaUpload({
                 draggable={!readOnly}
                 onDragStart={() => handleMediaDragStart(m.id)}
                 onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                onDrop={(e) => { e.preventDefault(); e.stopPropagation(); handleMediaDrop(m.id); }}
+                onDrop={(e) => { e.preventDefault(); e.stopPropagation(); void handleMediaDrop(m.id); }}
                 className={cn(
                   'group relative overflow-hidden rounded-[var(--radius-lg)] bg-[var(--color-bg)] transition-all duration-150',
                   isPrimary
@@ -401,10 +366,30 @@ export function PropertyMediaUpload({
 
                 {/* Hover actions */}
                 {!readOnly && (
-                  <div className="absolute inset-0 z-[1] flex items-center justify-center gap-2 bg-black/0 opacity-0 transition-all duration-200 group-hover:bg-black/30 group-hover:opacity-100">
+                  <div className="absolute inset-0 z-[1] flex items-center justify-center gap-2 bg-black/0 opacity-0 transition-all duration-200 group-hover:bg-black/30 group-hover:opacity-100 focus-within:bg-black/30 focus-within:opacity-100">
+                    {index > 0 && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); void handleMove(m.id, -1); }}
+                        title={t('moveEarlier')}
+                        aria-label={t('moveEarlier')}
+                        className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+                      >
+                        <Icon name="arrowLeft" className="h-4 w-4" strokeWidth={2} />
+                      </button>
+                    )}
+                    {index < sortedMedia.length - 1 && (
+                      <button
+                        onClick={(e) => { e.stopPropagation(); void handleMove(m.id, 1); }}
+                        title={t('moveLater')}
+                        aria-label={t('moveLater')}
+                        className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-slate-700 shadow-sm transition-colors hover:bg-slate-50"
+                      >
+                        <Icon name="arrowRight" className="h-4 w-4" strokeWidth={2} />
+                      </button>
+                    )}
                     {!isPrimary && (
                       <button
-                        onClick={(e) => { e.stopPropagation(); handleSetPrimary(m.id); }}
+                        onClick={(e) => { e.stopPropagation(); void handleSetPrimary(m.id); }}
                         title={t('setPrimary')}
                         aria-label={t('setPrimary')}
                         className="flex h-8 w-8 items-center justify-center rounded-full bg-white/90 text-amber-500 shadow-sm transition-colors hover:bg-amber-50"

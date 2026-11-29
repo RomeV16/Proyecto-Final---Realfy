@@ -2,12 +2,21 @@
 
 import { useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
-import { Link } from '@/i18n/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { Link, useRouter } from '@/i18n/navigation';
 import { useState, useEffect, useCallback } from 'react';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 import { Reveal } from '@/components/ui/reveal';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { LoadFailure } from '@/components/ui/load-failure';
+import { ProviderForm } from '@/components/providers/provider-form';
 import { formatLocalDate } from '@/lib/format';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { toast } from '@/lib/toast';
+import { useCan } from '@/lib/permissions';
 
 /* ──────────── Types ──────────── */
 
@@ -25,6 +34,7 @@ interface ProviderDetail {
   lastName: string;
   email?: string | null;
   phone?: string | null;
+  cuit?: string | null;
   notes?: string | null;
   isActive: boolean;
   /** Proveedor eliminado (ADR-0020): la ficha se ve, solo para consulta. */
@@ -43,29 +53,78 @@ interface ProviderDetail {
 export default function ProviderDetailPage() {
   const t = useTranslations('providers');
   const tDetail = useTranslations('providers.detail');
+  const tCommon = useTranslations('common');
   const params = useParams();
+  const router = useRouter();
+  const confirm = useConfirm();
+  const queryClient = useQueryClient();
   const providerId = params.id as string;
+  const canManage = useCan('providers.manage');
+  const canDelete = useCan('providers.delete');
 
   const [provider, setProvider] = useState<ProviderDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [deleteError, setDeleteError] = useState<unknown>(null);
 
   const loadProvider = useCallback(async () => {
     try {
       const data = await apiClient<ProviderDetail>(`/providers/${providerId}`);
       setProvider(data);
+      setLoadError(null);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.statusCode === 404) {
-        setNotFound(true);
-      }
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
   }, [providerId]);
 
   useEffect(() => {
-    loadProvider();
+    void loadProvider();
   }, [loadProvider]);
+
+  function retryLoad() {
+    setLoading(true);
+    void loadProvider();
+  }
+
+  /** Pausa o reanuda al proveedor: un proveedor pausado no se ofrece para asignar tickets. */
+  async function setActive(active: boolean) {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await apiClient(`/providers/${providerId}`, { method: 'PATCH', body: JSON.stringify({ isActive: active }) });
+      toast.success(active ? tDetail('resumed') : tDetail('paused'));
+      await loadProvider();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleteError(null);
+    const ok = await confirm({
+      body: tDetail('deleteConfirm'),
+      confirmLabel: tCommon('delete'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await apiClient(`/providers/${providerId}`, { method: 'DELETE' });
+      await queryClient.invalidateQueries({ queryKey: ['providers'] });
+      toast.success(tDetail('deleted'));
+      router.push('/providers');
+    } catch (err) {
+      setDeleteError(err);
+      setBusy(false);
+    }
+  }
 
   // Loading
   if (loading) {
@@ -76,23 +135,23 @@ export default function ProviderDetailPage() {
     );
   }
 
-  // Not found
-  if (notFound || !provider) {
+  // No existe, sin permiso o error de carga (con reintento)
+  if (loadError != null || !provider) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-[var(--color-surface-sunken)] flex items-center justify-center mb-4">
-          <svg className="w-8 h-8 text-[var(--color-muted)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-          </svg>
-        </div>
-        <h2 className="h3">{t('empty.detail')}</h2>
-        <Link
-          href={'/providers'}
-          className="mt-4 px-4 py-2 rounded-lg border border-[var(--color-border)] text-sm text-[var(--color-text)] hover:bg-[var(--color-surface-sunken)] transition-colors"
-        >
-          {t('backToList')}
-        </Link>
-      </div>
+      <LoadFailure
+        error={loadError}
+        onRetry={retryLoad}
+        iconName="providers"
+        notFoundTitle={t('empty.detail')}
+        action={
+          <Link
+            href={'/providers'}
+            className="px-4 py-2 rounded-lg border border-[var(--color-border)] text-sm text-[var(--color-text)] hover:bg-[var(--color-surface-sunken)] transition-colors"
+          >
+            {t('backToList')}
+          </Link>
+        }
+      />
     );
   }
 
@@ -117,11 +176,39 @@ export default function ProviderDetailPage() {
             <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18" />
           </svg>
         </Link>
-        <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">{t('detailTitle')}</h1>
+        <h1 className="text-2xl font-bold tracking-tight text-[var(--color-text)]">
+          {editing ? t('editTitle') : t('detailTitle')}
+        </h1>
       </div>
 
+      {editing ? (
+        <Reveal>
+          <ProviderForm
+            mode="edit"
+            providerId={provider.id}
+            initial={{
+              firstName: provider.firstName,
+              lastName: provider.lastName,
+              email: provider.email ?? '',
+              phone: provider.phone ?? '',
+              cuit: provider.cuit ?? '',
+              rubros: (profile?.rubros ?? []).join(', '),
+              coverageZones: (profile?.coverageZones ?? []).join(', '),
+              notes: notes ?? '',
+            }}
+            onSaved={() => {
+              setEditing(false);
+              void queryClient.invalidateQueries({ queryKey: ['providers'] });
+              void loadProvider();
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        </Reveal>
+      ) : (
       <Reveal className="w-full max-w-2xl space-y-6">
         <DeletedNotice deletedAt={provider.deletedAt} deletedBy={provider.deletedBy} />
+        {actionError != null && <ErrorNotice error={actionError} fallback={tDetail('actionError')} />}
+        {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={tDetail('deleteError')} />}
         {/* Summary card */}
         <div className="card-lux p-6">
           <div className="flex items-start gap-4">
@@ -164,6 +251,25 @@ export default function ProviderDetailPage() {
                 )}
               </div>
             </div>
+            {!deleted && (canManage || canDelete) && (
+              <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                {canManage && (
+                  <Button variant="primary" size="sm" onClick={() => setEditing(true)} disabled={busy}>
+                    {tDetail('edit')}
+                  </Button>
+                )}
+                {canManage && (
+                  <Button variant="secondary" size="sm" onClick={() => void setActive(!isActive)} disabled={busy}>
+                    {isActive ? tDetail('pause') : tDetail('resume')}
+                  </Button>
+                )}
+                {canDelete && (
+                  <Button variant="danger" size="sm" onClick={() => void handleDelete()} disabled={busy}>
+                    {tCommon('delete')}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </div>
 
@@ -229,6 +335,7 @@ export default function ProviderDetailPage() {
           </div>
         </div>
       </Reveal>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { EntityRow, Badge } from '@/components/ui/entity-card';
 import { RowList } from '@/components/ui/card-grid';
@@ -13,6 +13,7 @@ import { Icon } from '@/components/ui/icon';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { PaginationBar } from '@/components/ui/pagination';
 import { inputStyles } from '@/components/ui/input';
+import { useCan } from '@/lib/permissions';
 
 interface ProviderProfile {
   id: string;
@@ -123,6 +124,7 @@ function ProviderRow({ provider }: { provider: ProviderItem }) {
 export default function ProviderListPage() {
   const t = useTranslations('providers');
   const tCommon = useTranslations('common');
+  const canManage = useCan('providers.manage');
 
   const [items, setItems] = useState<ProviderItem[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -134,7 +136,11 @@ export default function ProviderListPage() {
   const [activeOnly, setActiveOnly] = useState(false);
   const limit = 20;
 
+  const latest = useRef(0);
+
   const loadProviders = useCallback(async () => {
+    // Si se escribe rápido, solo vale la respuesta del último pedido.
+    const mine = ++latest.current;
     setLoading(true);
     setError(null);
     try {
@@ -145,15 +151,19 @@ export default function ProviderListPage() {
       if (activeOnly) params.set('isActive', 'true');
 
       const res = await apiClient<ListResponse>(`/providers?${params.toString()}`);
+      if (mine !== latest.current) return;
       setItems(res.data || []);
       setTotal(res.meta?.total || 0);
     } catch (err) {
+      if (mine !== latest.current) return;
       setError(err);
       setItems([]);
       setTotal(0);
     } finally {
-      setLoading(false);
-      setLoaded(true);
+      if (mine === latest.current) {
+        setLoading(false);
+        setLoaded(true);
+      }
     }
   }, [page, searchFilter, activeOnly]);
 
@@ -177,12 +187,14 @@ export default function ProviderListPage() {
           <h1 className="h1">{t('title')}</h1>
           <p className="mt-0.5 text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
         </div>
-        <Link href={'/providers/new'} className="shrink-0">
-          <Button variant="primary">
-            <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
-            {t('newProvider')}
-          </Button>
-        </Link>
+        {canManage && (
+          <Link href={'/providers/new'} className="shrink-0">
+            <Button variant="primary">
+              <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
+              {t('newProvider')}
+            </Button>
+          </Link>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -223,7 +235,7 @@ export default function ProviderListPage() {
         )}
       </div>
 
-      {error != null && <ErrorNotice error={error} />}
+      {error != null && <ErrorNotice error={error} onRetry={() => void loadProviders()} />}
 
       {/* Row list — owns the loading → content → empty transition */}
       <div className={error != null ? 'hidden' : undefined}>
@@ -254,12 +266,14 @@ export default function ProviderListPage() {
                 subtitle={t('empty.subtitle')}
                 steps={[t('empty.step1'), t('empty.step2'), t('empty.step3')]}
                 action={
-                  <Link href={'/providers/new'}>
-                    <Button variant="primary">
-                      <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
-                      {t('newProvider')}
-                    </Button>
-                  </Link>
+                  canManage ? (
+                    <Link href={'/providers/new'}>
+                      <Button variant="primary">
+                        <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
+                        {t('newProvider')}
+                      </Button>
+                    </Link>
+                  ) : undefined
                 }
               />
             )

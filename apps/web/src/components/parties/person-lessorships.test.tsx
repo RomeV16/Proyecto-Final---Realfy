@@ -36,7 +36,7 @@ describe('PersonLessorships', () => {
 
   it('lista los contratos donde la persona es locadora, con su porcentaje y enlace', async () => {
     apiClient.mockImplementation((path: string) => {
-      if (path === `/contracts?personId=${ME}&limit=50`) {
+      if (path === `/contracts?personId=${ME}&limit=100&page=1`) {
         return Promise.resolve({
           items: [
             { id: 'c-1', status: 'Activo', property: { title: 'Depto de prueba' } },
@@ -75,5 +75,22 @@ describe('PersonLessorships', () => {
     renderEs(<PersonLessorships personId={ME} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('El servidor tuvo un problema');
     expect(screen.queryByText('No es locadora en ningún contrato')).not.toBeInTheDocument();
+  });
+
+  it('CP-2141 — recorre todas las páginas de contratos de la persona, no solo las primeras', async () => {
+    apiClient.mockImplementation((path: string) => {
+      if (path === `/contracts?personId=${ME}&limit=100&page=1`) {
+        return Promise.resolve({ items: [{ id: 'c-1', status: 'Activo', property: { title: 'Depto de prueba' } }], totalPages: 2 });
+      }
+      if (path === `/contracts?personId=${ME}&limit=100&page=2`) {
+        return Promise.resolve({ items: [{ id: 'c-9', status: 'Activo', property: { title: 'Casa lejana' } }], totalPages: 2 });
+      }
+      if (path === '/contracts/c-1/lessors') return Promise.resolve([lessor('l-1', ME, '100.0000')]);
+      if (path === '/contracts/c-9/lessors') return Promise.resolve([lessor('l-9', ME, '100.0000')]);
+      return Promise.resolve({});
+    });
+    renderEs(<PersonLessorships personId={ME} />);
+    expect((await screen.findAllByRole('link', { name: 'Casa lejana' })).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Depto de prueba' }).length).toBeGreaterThan(0);
   });
 });

@@ -7,21 +7,27 @@ import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { PersonRole } from '@realfy/shared';
 import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { fetchRoleTargetName } from '@/components/persons/role-target-name';
 import { PersonForm, type PersonFormData } from '@/components/persons/person-form';
 import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { PersonConsents } from '@/components/persons/person-consents';
 import { EntityRow } from '@/components/ui/entity-card';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { LoadFailure } from '@/components/ui/load-failure';
 import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { useCan, useCanRead } from '@/lib/permissions';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { ReadGate } from '@/components/ui/read-gate';
 import { PersonBankAccounts } from '@/components/parties/person-bank-accounts';
 import { PersonPowers } from '@/components/parties/person-powers';
 import { PersonLessorships } from '@/components/parties/person-lessorships';
+import { PersonPicker } from '@/components/parties/person-picker';
+import type { PartyPerson } from '@/components/parties/parties';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
 
 /* ──────────── Types ──────────── */
 
@@ -33,28 +39,14 @@ interface PersonRoleAssignment {
   guarantorForPersonId?: string | null;
 }
 
-interface PropertyOption {
-  id: string;
-  title: string;
-  deletedAt?: string | null;
-  street?: string;
-  city?: string;
-}
-
-interface PersonOption {
-  id: string;
-  firstName: string;
-  lastName: string;
-  deletedAt?: string | null;
-}
-
 interface PersonDocument {
   id: string;
   fileName: string;
-  fileSize: number;
+  /** Tamaño en bytes (la API puede no tenerlo). */
+  sizeBytes?: number | null;
   mimeType: string;
   url: string;
-  createdAt: string;
+  uploadedAt: string;
 }
 
 interface PersonBankAccount {
@@ -95,14 +87,7 @@ interface PersonDetail {
 
 /* ──────────── Helpers ──────────── */
 
-/** Cuenta que alimenta los campos bancarios del formulario: la predeterminada en pesos. */
-function formAccount(detail: PersonDetail): PersonBankAccount | undefined {
-  const accounts = detail.bankAccounts ?? [];
-  return accounts.find((a) => a.currency === 'ARS' && a.isDefault) ?? accounts.find((a) => a.isDefault);
-}
-
 function toFormData(detail: PersonDetail): PersonFormData {
-  const account = formAccount(detail);
   return {
     id: detail.id,
     firstName: detail.firstName,
@@ -118,14 +103,16 @@ function toFormData(detail: PersonDetail): PersonFormData {
     maritalStatus: detail.maritalStatus || '',
     nationality: detail.nationality || '',
     payoutMethod: detail.payoutMethod || '',
-    bankName: account?.bankName || '',
-    cbu: account?.cbu || '',
-    bankAlias: account?.alias || '',
+    // Las cuentas bancarias se editan una por una en su sección: el formulario de la ficha no las toca.
+    bankName: '',
+    cbu: '',
+    bankAlias: '',
     notes: detail.notes || '',
   };
 }
 
-function formatFileSize(bytes: number): string {
+function formatFileSize(bytes?: number | null): string {
+  if (bytes == null || !Number.isFinite(bytes)) return '—';
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -150,79 +137,66 @@ function RoleSection({
   const t = useTranslations('persons');
   const tRoles = useTranslations('persons.roles');
   const tCommon = useTranslations('common');
+  const deletedLabel = useDeletedLabel();
   const confirm = useConfirm();
+  const queryClient = useQueryClient();
   const [newRole, setNewRole] = useState('');
-  const [propertyId, setPropertyId] = useState('');
-  const [guarantorForPersonId, setGuarantorForPersonId] = useState('');
-  const [properties, setProperties] = useState<PropertyOption[]>([]);
-  const [propietarios, setPropietarios] = useState<PersonOption[]>([]);
+  const [property, setProperty] = useState<PickerProperty | null>(null);
+  const [guarantorFor, setGuarantorFor] = useState<PartyPerson | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [adding, setAdding] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   const assignedRoles = roles.map((r) => r.role);
+  // Proveedor no se asigna desde acá: sin su perfil (rubros y zonas) no es un proveedor; se da de alta en Proveedores.
   const availableRoles = Object.values(PersonRole).filter(
-    (r) => !assignedRoles.includes(r)
+    (r) => r !== PersonRole.Proveedor && !assignedRoles.includes(r)
   );
 
   const needsProperty = ROLES_NEED_PROPERTY.includes(newRole as PersonRole);
   const needsGuarantee = ROLES_NEED_GUARANTEE.includes(newRole as PersonRole);
 
-  // Load properties when role needs one
+  // Los nombres de lo vinculado a los roles ya asignados se piden de a uno (también lo dado de baja):
+  // no dependen de que la propiedad o el titular entren en una lista con tope.
+  const propertyIds = [...new Set(roles.map((r) => r.propertyId).filter((id): id is string => !!id))];
+  const guarantorIds = [...new Set(roles.map((r) => r.guarantorForPersonId).filter((id): id is string => !!id))];
+  const wantedKey = [...propertyIds.map((id) => `p:${id}`), ...guarantorIds.map((id) => `g:${id}`)].join(',');
+  const requested = useRef(new Set<string>());
+  const [failedNames, setFailedNames] = useState<string[]>([]);
+  const [nameAttempt, setNameAttempt] = useState(0);
   useEffect(() => {
-    if (!needsProperty && !needsGuarantee) return;
-    if (needsProperty && properties.length === 0) {
-      apiClient<{ items: PropertyOption[] }>('/properties?limit=100')
-        .then((r) => setProperties(r.items))
-        .catch(() => {});
-    }
-    if (needsGuarantee && propietarios.length === 0) {
-      apiClient<{ items: { id: string; firstName: string; lastName: string }[] }>(
-        '/persons?limit=100&role=Propietario'
-      )
-        .then((r) => setPropietarios(r.items))
-        .catch(() => {});
-    }
-  }, [needsProperty, needsGuarantee, properties.length, propietarios.length]);
+    const missing = (wantedKey ? wantedKey.split(',') : []).filter((key) => !requested.current.has(key));
+    if (missing.length === 0) return;
+    missing.forEach((key) => requested.current.add(key));
+    void Promise.all(
+      missing.map(async (key) => {
+        try {
+          const target = await fetchRoleTargetName(key.startsWith('p:') ? 'property' : 'person', key.slice(2));
+          return [key, deletedLabel(target.label, target.deletedAt)] as const;
+        } catch {
+          // Un pedido que falló se puede reintentar: deja de figurar como pedido.
+          requested.current.delete(key);
+          return [key, null] as const;
+        }
+      }),
+    ).then((found) => {
+      const resolved = found.filter((f): f is readonly [string, string] => f[1] !== null);
+      if (resolved.length > 0) setNames((prev) => ({ ...prev, ...Object.fromEntries(resolved) }));
+      setFailedNames((prev) => [...prev.filter((k) => !found.some(([key]) => key === k)), ...found.filter((f) => f[1] === null).map((f) => f[0])]);
+    });
+  }, [wantedKey, deletedLabel, nameAttempt]);
 
-  // Eagerly resolve names shown in existing role badges (property / guarantor)
-  const hasPropertyRole = roles.some((r) => r.propertyId);
-  const hasGuarantorRole = roles.some((r) => r.guarantorForPersonId);
-  useEffect(() => {
-    // Los nombres de los roles ya asignados se resuelven también para lo dado de baja.
-    if (hasPropertyRole && properties.length === 0) {
-      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&deleted=include')
-        .then((r) => setProperties(r.items))
-        .catch(() => {});
-    }
-    if (hasGuarantorRole && propietarios.length === 0) {
-      apiClient<{ items: PersonOption[] }>('/persons?limit=100&role=Propietario&deleted=include')
-        .then((r) => setPropietarios(r.items))
-        .catch(() => {});
-    }
-  }, [hasPropertyRole, hasGuarantorRole, properties.length, propietarios.length]);
-
-  const propertyName = (id?: string | null) => {
-    if (!id) return '';
-    const p = properties.find((x) => x.id === id);
-    if (!p) return `#${id.slice(0, 8)}`;
-    return p.deletedAt ? `${p.title} ${tCommon('deletedSuffix')}` : p.title;
-  };
-  const guarantorName = (id?: string | null) => {
-    if (!id) return '';
-    const g = propietarios.find((p) => p.id === id);
-    if (!g) return `#${id.slice(0, 8)}`;
-    const name = `${g.firstName} ${g.lastName}`;
-    return g.deletedAt ? `${name} ${tCommon('deletedSuffix')}` : name;
-  };
+  const propertyName = (id?: string | null) => (id ? (names[`p:${id}`] ?? `#${id.slice(0, 8)}`) : '');
+  const guarantorName = (id?: string | null) => (id ? (names[`g:${id}`] ?? `#${id.slice(0, 8)}`) : '');
 
   async function handleAddRole() {
     if (!newRole) return;
-    if (needsProperty && !propertyId) {
+    if (needsProperty && !property) {
       setError(tRoles('propertyRequired'));
       return;
     }
-    if (needsGuarantee && !guarantorForPersonId) {
+    if (needsGuarantee && !guarantorFor) {
       setError(tRoles('guarantorRequired'));
       return;
     }
@@ -230,18 +204,21 @@ function RoleSection({
     setError(null);
     try {
       const payload: Record<string, unknown> = { role: newRole };
-      if (needsProperty && propertyId) payload.propertyId = propertyId;
-      if (needsGuarantee && guarantorForPersonId) payload.guarantorForPersonId = guarantorForPersonId;
+      if (needsProperty && property) payload.propertyId = property.id;
+      if (needsGuarantee && guarantorFor) payload.guarantorForPersonId = guarantorFor.id;
       const res = await apiClient<PersonRoleAssignment>(`/persons/${personId}/roles`, {
         method: 'POST',
         body: JSON.stringify(payload),
       });
       onRolesChange([...roles, res]);
       setNewRole('');
-      setPropertyId('');
-      setGuarantorForPersonId('');
+      setProperty(null);
+      setGuarantorFor(null);
+      // Un rol nuevo cambia el listado de personas (filtro por rol) y, si es titular, la propiedad vinculada.
+      void queryClient.invalidateQueries({ queryKey: ['persons'] });
+      void queryClient.invalidateQueries({ queryKey: ['properties'] });
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err);
+      setError(err);
     } finally {
       setAdding(false);
     }
@@ -259,8 +236,9 @@ function RoleSection({
     try {
       await apiClient(`/persons/${personId}/roles/${roleId}`, { method: 'DELETE' });
       onRolesChange(roles.filter((r) => r.id !== roleId));
+      void queryClient.invalidateQueries({ queryKey: ['persons'] });
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err);
+      setError(err);
     } finally {
       setRemovingId(null);
     }
@@ -273,6 +251,15 @@ function RoleSection({
       </h3>
 
       {error != null && <ErrorNotice error={error} className="mb-3" />}
+
+      {failedNames.length > 0 && (
+        <p className="mb-3 text-xs text-slate-500">
+          {tRoles('namesFailed')}{' '}
+          <button type="button" className="font-medium text-brand-600 hover:underline" onClick={() => setNameAttempt((n) => n + 1)}>
+            {tRoles('retryNames')}
+          </button>
+        </p>
+      )}
 
       {roles.length === 0 ? (
         <p className="text-sm text-slate-400 mb-4">{tRoles('noRoles')}</p>
@@ -294,9 +281,10 @@ function RoleSection({
                 <button
                   type="button"
                   disabled={removingId === r.id}
-                  onClick={() => handleRemoveRole(r.id)}
+                  onClick={() => void handleRemoveRole(r.id)}
                   className="w-5 h-5 flex items-center justify-center rounded-full text-slate-400 hover:text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50"
                   title={tRoles('remove')}
+                  aria-label={tRoles('remove')}
                 >
                   <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
@@ -306,6 +294,16 @@ function RoleSection({
             </div>
           ))}
         </div>
+      )}
+
+      {canEdit && !assignedRoles.includes(PersonRole.Proveedor) && (
+        <p className="mb-3 text-xs text-slate-500">
+          {tRoles('providerHint')}{' '}
+          <Link href="/providers/new" className="font-medium text-brand-600 hover:underline">
+            {tRoles('providerHintLink')}
+          </Link>
+          .
+        </p>
       )}
 
       {canEdit && availableRoles.length > 0 && (
@@ -318,7 +316,7 @@ function RoleSection({
               <select
                 id="newRole"
                 value={newRole}
-                onChange={(e) => { setNewRole(e.target.value); setPropertyId(''); setGuarantorForPersonId(''); }}
+                onChange={(e) => { setNewRole(e.target.value); setProperty(null); setGuarantorFor(null); }}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
               >
                 <option value="">{tRoles('addPlaceholder')}</option>
@@ -329,41 +327,22 @@ function RoleSection({
             </div>
 
             {needsProperty && (
-              <div>
-                <label htmlFor="roleProperty" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  {tRoles('property')}
-                </label>
-                <select
-                  id="roleProperty"
-                  value={propertyId}
-                  onChange={(e) => setPropertyId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-                >
-                  <option value="">{tRoles('propertyPlaceholder')}</option>
-                  {properties.filter((p) => !p.deletedAt).map((p) => (
-                    <option key={p.id} value={p.id}>{p.title}{p.street ? ` — ${p.street}` : ''}</option>
-                  ))}
-                </select>
-              </div>
+              <PropertyPicker
+                label={tRoles('property')}
+                value={property}
+                onChange={setProperty}
+                required
+              />
             )}
 
             {needsGuarantee && (
-              <div>
-                <label htmlFor="roleGuarantee" className="block text-sm font-medium text-slate-700 mb-1.5">
-                  {tRoles('guarantorFor')}
-                </label>
-                <select
-                  id="roleGuarantee"
-                  value={guarantorForPersonId}
-                  onChange={(e) => setGuarantorForPersonId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-                >
-                  <option value="">{tRoles('guarantorForPlaceholder')}</option>
-                  {propietarios.filter((p) => !p.deletedAt).map((p) => (
-                    <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
-                  ))}
-                </select>
-              </div>
+              <PersonPicker
+                label={tRoles('guarantorFor')}
+                value={guarantorFor}
+                onChange={setGuarantorFor}
+                role={PersonRole.Propietario}
+                excludeIds={[personId]}
+              />
             )}
           </div>
 
@@ -371,11 +350,11 @@ function RoleSection({
             type="button"
             disabled={
               !newRole ||
-              (needsProperty && !propertyId) ||
-              (needsGuarantee && !guarantorForPersonId) ||
+              (needsProperty && !property) ||
+              (needsGuarantee && !guarantorFor) ||
               adding
             }
-            onClick={handleAddRole}
+            onClick={() => void handleAddRole()}
             className="px-4 py-2.5 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {tRoles('add')}
@@ -416,22 +395,11 @@ function DocumentsSection({
       const formData = new FormData();
       formData.append('file', file);
 
-      // Use fetch directly for multipart — apiClient sets Content-Type to JSON
-      const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
-      const rawRes = await fetch(`${baseUrl}/persons/${personId}/documents`, {
+      // El cliente de la API renueva la sesión si venció y devuelve el motivo real del rechazo.
+      const res = await apiClient<PersonDocument>(`/persons/${personId}/documents`, {
         method: 'POST',
-        credentials: 'include' as RequestCredentials,
         body: formData,
       });
-
-      if (!rawRes.ok) {
-        const body = await rawRes.json().catch(() => ({ message: rawRes.statusText }));
-        const code = typeof body.error === 'string' ? body.error : '';
-        const text = typeof body.message === 'string' && body.message ? body.message : rawRes.statusText;
-        throw new ApiRequestError(rawRes.status, code, text, body);
-      }
-
-      const res = await rawRes.json() as PersonDocument;
       onDocumentsChange([...documents, res]);
     } catch (err) {
       if (err instanceof ApiRequestError) setError(err);
@@ -500,7 +468,7 @@ function DocumentsSection({
                   {doc.fileName}
                 </a>
               }
-              subtitle={`${formatFileSize(doc.fileSize)} · ${formatLocalDate(doc.createdAt, 'numeric')}`}
+              subtitle={`${formatFileSize(doc.sizeBytes)} · ${formatLocalDate(doc.uploadedAt, 'numeric')}`}
               actions={
                 <>
                   <EntityRow.Action
@@ -515,7 +483,7 @@ function DocumentsSection({
                     <EntityRow.Action
                       variant="quiet"
                       disabled={deletingId === doc.id}
-                      onClick={() => handleDelete(doc.id)}
+                      onClick={() => void handleDelete(doc.id)}
                       title={t('delete')}
                       className="text-[var(--color-danger)] hover:bg-[color-mix(in_oklab,var(--color-danger)_10%,var(--color-surface))]"
                     >
@@ -841,10 +809,10 @@ export default function PersonDetailPage() {
 
   const [person, setPerson] = useState<PersonDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [editing, setEditing] = useState(false);
-  const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [deleteError, setDeleteError] = useState<unknown>(null);
+  const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'data' | 'accounts' | 'powers' | 'lessorships'>('data');
 
@@ -859,28 +827,33 @@ export default function PersonDetailPage() {
     try {
       const data = await apiClient<PersonDetail>(`/persons/${personId}`);
       setPerson(data);
+      setLoadError(null);
     } catch (err) {
-      if (err instanceof ApiRequestError && err.statusCode === 404) {
-        setNotFound(true);
-      }
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
   }, [personId]);
 
   useEffect(() => {
-    loadPerson();
+    void loadPerson();
   }, [loadPerson]);
+
+  function retryLoad() {
+    setLoading(true);
+    void loadPerson();
+  }
 
   async function handleDelete() {
     setDeleteError(null);
+    const ok = await confirm({ body: t('detail.deleteConfirm'), confirmLabel: tCommon('delete'), tone: 'danger' });
+    if (!ok) return;
     try {
       await apiClient(`/persons/${personId}`, { method: 'DELETE' });
       // El listado vuelve a pedirse: la persona eliminada ya no tiene que verse.
       await queryClient.invalidateQueries({ queryKey: ['persons'] });
       router.push('/persons');
     } catch (err) {
-      setDeleteConfirm(false);
       setDeleteError(err);
     }
   }
@@ -894,23 +867,23 @@ export default function PersonDetailPage() {
     );
   }
 
-  // Not found
-  if (notFound || !person) {
+  // No existe, sin permiso o error de carga (con reintento)
+  if (loadError != null || !person) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mb-4">
-          <svg className="w-8 h-8 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z" />
-          </svg>
-        </div>
-        <h2 className="text-lg font-semibold text-slate-900">{t('empty.detail')}</h2>
-        <Link
-          href={'/persons'}
-          className="mt-4 px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
-        >
-          {t('backToList')}
-        </Link>
-      </div>
+      <LoadFailure
+        error={loadError}
+        onRetry={retryLoad}
+        iconName="persons"
+        notFoundTitle={t('empty.detail')}
+        action={
+          <Link
+            href={'/persons'}
+            className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors"
+          >
+            {t('backToList')}
+          </Link>
+        }
+      />
     );
   }
 
@@ -936,27 +909,6 @@ export default function PersonDetailPage() {
 
       {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={t('detail.deleteError')} />}
 
-      {/* Delete confirmation */}
-      {deleteConfirm && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-          <p className="text-sm text-red-700 flex-1">{t('detail.deleteConfirm')}</p>
-          <div className="flex gap-2">
-            <button
-              onClick={handleDelete}
-              className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 transition-colors"
-            >
-              {tCommon('confirm')}
-            </button>
-            <button
-              onClick={() => setDeleteConfirm(false)}
-              className="px-4 py-2 rounded-lg border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-50 transition-colors"
-            >
-              {tCommon('cancel')}
-            </button>
-          </div>
-        </div>
-      )}
-
       {editing ? (
         <PersonForm
           mode="edit"
@@ -964,7 +916,8 @@ export default function PersonDetailPage() {
           initialData={toFormData(person)}
           onSuccess={() => {
             setEditing(false);
-            loadPerson();
+            void queryClient.invalidateQueries({ queryKey: ['persons'] });
+            void loadPerson();
           }}
           onCancel={() => setEditing(false)}
         />
@@ -1002,7 +955,7 @@ export default function PersonDetailPage() {
                 )}
                 {canDelete && (
                   <button
-                    onClick={() => setDeleteConfirm(true)}
+                    onClick={() => void handleDelete()}
                     className="px-4 py-2 rounded-lg border border-red-200 text-red-600 text-sm font-medium hover:bg-red-50 transition-colors"
                   >
                     {tCommon('delete')}

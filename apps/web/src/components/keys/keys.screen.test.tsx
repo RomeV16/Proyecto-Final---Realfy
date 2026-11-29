@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { renderEsWithQuery } from '../index-data/test-utils';
 import type { KeyMovement, KeyOut, KeySet } from '@/lib/sales';
 
-const { apiClient, auth } = vi.hoisted(() => ({ apiClient: vi.fn(), auth: { role: 'Admin' } }));
+const { apiClient, auth, toastError } = vi.hoisted(() => ({ apiClient: vi.fn(), auth: { role: 'Admin' }, toastError: vi.fn() }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -15,7 +15,7 @@ vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: { id: 'u1', role: auth.role } }),
   useOptionalAuth: () => ({ user: { id: 'u1', role: auth.role } }),
 }));
-vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: (...a: unknown[]) => toastError(...a), info: vi.fn() } }));
 vi.mock('@/i18n/navigation', () => ({
   Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -163,6 +163,93 @@ describe('Llaves de la propiedad', () => {
     await userEvent.type(dialog().getByLabelText(/^Dónde se guardan/), 'Gancho 5');
     await userEvent.click(dialog().getByRole('button', { name: 'Registrar devolución' }));
     await waitFor(() => expect(lastWrite()).toMatchObject({ path: '/keys/k1/check-in', method: 'POST', body: { location: 'Gancho 5' } }));
+  });
+
+  it('CP-2166 — las copias de un juego son un entero: «2,5» se rechaza y «3» se manda como 3', async () => {
+    setupCard([keySet()]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    await screen.findByRole('dialog');
+    await userEvent.clear(dialog().getByLabelText(/^Copias/));
+    await userEvent.type(dialog().getByLabelText(/^Copias/), '2,5');
+    await userEvent.click(dialog().getByRole('button', { name: 'Guardar' }));
+    expect(await dialog().findByText('Tiene que ser un número entero, sin decimales.')).toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+    await userEvent.clear(dialog().getByLabelText(/^Copias/));
+    await userEvent.type(dialog().getByLabelText(/^Copias/), '3');
+    await userEvent.click(dialog().getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: '/keys/k1', method: 'PATCH', body: { copies: 3 } }));
+  });
+
+  it('CP-2137 — la fecha de salida propuesta es el día de Buenos Aires: de noche no es mañana', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T01:30:00Z'));
+    try {
+      setupCard([keySet()]);
+      await userEvent.click(await screen.findByRole('button', { name: 'Registrar salida' }));
+      await screen.findByRole('dialog');
+      expect(dialog().getByLabelText(/^Fecha de salida/)).toHaveValue('2026-11-29');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('CP-2133 — edita el nombre, las copias y el lugar de un juego', async () => {
+    setupCard([keySet()]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    await screen.findByRole('dialog');
+    await userEvent.clear(dialog().getByLabelText(/^Nombre del juego/));
+    await userEvent.type(dialog().getByLabelText(/^Nombre del juego/), 'Cochera');
+    await userEvent.clear(dialog().getByLabelText(/^Copias/));
+    await userEvent.type(dialog().getByLabelText(/^Copias/), '3');
+    await userEvent.clear(dialog().getByLabelText(/^Dónde se guardan/));
+    await userEvent.click(dialog().getByRole('button', { name: 'Guardar' }));
+    await waitFor(() =>
+      expect(lastWrite()).toMatchObject({ path: '/keys/k1', method: 'PATCH', body: { label: 'Cochera', copies: 3, location: null } }),
+    );
+  });
+
+  it('CP-2134 — da de baja un juego con confirmación y lo reactiva', async () => {
+    setupCard([keySet()]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar de baja' }));
+    expect(await screen.findByText(/¿Dar de baja el juego «Principal»\?/)).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancelar' }));
+    expect(writes()).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Dar de baja' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Dar de baja' }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: '/keys/k1', method: 'PATCH', body: { isActive: false } }));
+
+    setupCard([keySet({ isActive: false })]);
+    await userEvent.click(await screen.findByRole('button', { name: 'Reactivar' }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: '/keys/k1', method: 'PATCH', body: { isActive: true } }));
+  });
+
+  it('CP-2168 — un juego que está afuera no ofrece Dar de baja', async () => {
+    setupCard([keySet({ holder: 'Empleado', openMovement: movement() })]);
+    await screen.findByText('Principal');
+    expect(screen.queryByRole('button', { name: 'Dar de baja' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+  });
+
+  it('CP-2168 — si la API igual rechaza la baja (KEY_SET_OUT) el aviso sale en español', async () => {
+    setupCard([keySet()]);
+    apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === 'PATCH') {
+        const { ApiRequestError } = await import('@/lib/api-client');
+        throw new ApiRequestError(409, 'KEY_SET_OUT', 'Return the keys before deactivating the set');
+      }
+      if (path === `/properties/${PROPERTY_ID}/keys`) return { items: [keySet()] };
+      return {};
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Dar de baja' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Dar de baja' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('El juego de llaves está afuera: registrá su devolución antes de darlo de baja.'));
+  });
+
+  it('CP-2134 — Lectura no ve editar ni dar de baja', async () => {
+    setupCard([keySet()], 'Lectura');
+    await screen.findByText('Principal');
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dar de baja' })).not.toBeInTheDocument();
   });
 
   it('un juego dado de baja no ofrece movimientos y Lectura no puede cargar nada', async () => {

@@ -25,6 +25,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
+import { markOperationSold } from './sale-closes-operation';
 import { Db, OPERATION_INCLUDE, assertOpen, findOperation, lockOperation, presentOperation } from './sales.helpers';
 
 /**
@@ -267,6 +268,10 @@ export class SalesService {
 
       await this.closeDeposits(tx, op, input.to, patch.escrituraDate as Date | undefined);
       const updated = await tx.salesOperation.update({ where: { id }, data: patch });
+      // Escriturar cierra la propiedad: su operación de venta pasa a Vendido y deja de publicarse.
+      if (input.to === SalesOperationStatus.Escriturada) {
+        await markOperationSold(tx, this.audit, tenantId, op.propertyId, id);
+      }
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'SalesOperation',

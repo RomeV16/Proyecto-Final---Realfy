@@ -111,7 +111,11 @@ describe('Listados y filtros (e2e)', () => {
     const token = await agency('lf-4');
     async function property(title: string, type: PropertyType, operationType: PropertyOperationType, state: PropertyState) {
       const created = (await post(token, '/properties', { title, type }).expect(201)).body;
-      await post(token, `/properties/${created.id}/operations`, { operationType, state }).expect(201);
+      // Una operación solo nace en Borrador o Disponible; los demás estados los fijan un contrato o una venta.
+      const op = (await post(token, `/properties/${created.id}/operations`, { operationType, state: PropertyState.Disponible }).expect(201)).body;
+      if (state !== PropertyState.Disponible) {
+        await rawPrisma().propertyOperation.update({ where: { id: op.id }, data: { state } });
+      }
       return created.id as string;
     }
     const casa = await property('Casa A', PropertyType.Casa, PropertyOperationType.Alquiler, PropertyState.Disponible);

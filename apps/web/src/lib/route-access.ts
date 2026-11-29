@@ -16,6 +16,8 @@ const EXTRA_ROUTES: readonly { href: string; action: Action }[] = [
   { href: '/configuracion/tickets', action: 'tickets.categories' },
   { href: '/configuracion/importaciones', action: 'imports.manage' },
   { href: '/configuracion/fiscal', action: 'fiscal.configure' },
+  // El alta de proveedor: la API la deja a Admin, Gerente y Ventas; el listado y la ficha son de todo el personal.
+  { href: '/providers/new', action: 'providers.manage' },
 ];
 
 /** Cada ruta protegida con la acción que la habilita: el menú más las subpáginas de Configuración. */

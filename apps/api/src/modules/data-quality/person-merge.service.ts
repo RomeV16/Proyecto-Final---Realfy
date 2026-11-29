@@ -9,7 +9,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
@@ -29,6 +29,8 @@ interface RuleOutcome {
   moveIds: string[];
   discardIds: string[];
   conflicts: number;
+  /** Perfil de proveedor eliminado de la persona conservada que se reactiva con los datos del perfil vivo de una unida. */
+  revive?: { keepProfileId: string; fromId: string };
 }
 
 /** Filas completas que la unión borró por estar repetidas. */
@@ -188,7 +190,7 @@ export class PersonMergeService {
     const items: MergePersonsPlanItem[] = [];
     const discarded: MergePersonsPlanItem[] = [];
     for (const o of outcomes) {
-      const moved = o.moveIds.length;
+      const moved = o.moveIds.length + (o.revive ? 1 : 0);
       const dropped = o.discardIds.length;
       if (moved) items.push({ entity: o.rule.delegate, field: o.rule.field, count: moved });
       if (dropped) discarded.push({ entity: o.rule.delegate, field: o.rule.field, count: dropped });
@@ -207,6 +209,7 @@ export class PersonMergeService {
   }
 
   private async planRule(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
+    if (rule.delegate === 'providerProfile') return this.planProviderProfile(client, rule, keepId, mergeIds);
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
       const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) }, select: { id: true } });
@@ -235,6 +238,33 @@ export class PersonMergeService {
     return outcome;
   }
 
+  /**
+   * El perfil de proveedor es uno por persona y puede estar eliminado (la persona dejó de ser proveedor y sigue con otros
+   * roles). Los eliminados no cuentan como choque: el perfil vivo de una unida pasa a la conservada si esta no tiene
+   * perfil, y si tiene uno eliminado lo reactiva con los datos del vivo (la restricción única no deja tener dos). Solo
+   * dos perfiles vivos son un choque.
+   */
+  private async planProviderProfile(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
+    const rows: { id: string; personId: string; deletedAt: Date | null }[] = await client.providerProfile.findMany({
+      where: { personId: { in: [keepId, ...mergeIds] }, ...includeDeleted() },
+      select: { id: true, personId: true, deletedAt: true },
+    });
+    const keepRow = rows.find((r) => r.personId === keepId);
+    const live = rows.filter((r) => r.personId !== keepId && !r.deletedAt);
+    const outcome: RuleOutcome = { rule, moveIds: [], discardIds: [], conflicts: 0 };
+    if (keepRow && !keepRow.deletedAt) {
+      outcome.conflicts = live.length;
+      return outcome;
+    }
+    const [first, ...rest] = live;
+    outcome.conflicts = rest.length;
+    if (first) {
+      if (keepRow) outcome.revive = { keepProfileId: keepRow.id, fromId: first.id };
+      else outcome.moveIds.push(first.id);
+    }
+    return outcome;
+  }
+
   private async apply(tx: any, o: RuleOutcome, keepId: string, mergeIds: string[], discardedRows: DiscardedRows[]) {
     const { rule } = o;
     if (rule.kind === 'repoint') {
@@ -243,6 +273,19 @@ export class PersonMergeService {
         data: { [rule.field]: keepId },
       });
       return;
+    }
+    if (o.revive) {
+      const from = await tx.providerProfile.findFirst({ where: { id: o.revive.fromId } });
+      await tx.providerProfile.update({
+        where: { id: o.revive.keepProfileId, ...includeDeleted() },
+        data: {
+          rubros: from.rubros,
+          coverageZones: from.coverageZones,
+          notes: from.notes,
+          isActive: from.isActive,
+          ...restoreData(),
+        },
+      });
     }
     if (o.discardIds.length) {
       const where = { id: { in: o.discardIds } };

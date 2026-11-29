@@ -58,6 +58,7 @@ const SCREEN_API: Record<string, string> = {
   '/configuracion/plantillas': 'contract-templates/contract-templates.controller.ts#ContractTemplatesController.findAll',
   '/delinquency': 'penalties/penalties.controller.ts#PenaltiesController.getDelinquentTenants',
   '/import': 'import-export/import-export.controller.ts#ImportExportController.upload',
+  '/providers/new': 'providers/providers.controller.ts#ProvidersController.create',
 };
 
 /**
@@ -124,6 +125,14 @@ describe('pantallas por rol frente a los @Roles de la API', () => {
     expect(canOpenRoute('Ventas', '/pagos')).toBe(false);
     expect(canOpenRoute('Soporte', '/pagos')).toBe(false);
     expect(canOpenRoute('Marketing', '/pagos')).toBe(false);
+  });
+
+  it('CP-2479 — el alta de proveedor solo se abre para quien la API deja crearlo; el listado y la ficha, para todo el personal', () => {
+    expect(requiredAction('/providers/new')).toBe('providers.manage');
+    expect(webRoles('/providers/new')).toEqual(['Admin', 'Gerente', 'Ventas']);
+    expect(canOpenRoute('Lectura', '/providers/new')).toBe(false);
+    expect(canOpenRoute('Lectura', '/providers')).toBe(true);
+    expect(canOpenRoute('Lectura', '/providers/9c3f')).toBe(true);
   });
 
   it('el asistente de importación solo se abre para quien la API deja cargar archivos', () => {

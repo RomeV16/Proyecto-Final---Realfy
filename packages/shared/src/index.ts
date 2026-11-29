@@ -213,7 +213,9 @@ export {
   PropertyFilterSchema,
   CreatePropertyOperationSchema,
   TransitionPropertyStateSchema,
+  INITIAL_OPERATION_STATES,
 } from './schemas/property.schema';
+export type { TransitionOperationBody } from './schemas/property.schema';
 
 // Schemas — personas
 export {
@@ -532,7 +534,18 @@ export type UpdateVisitInput = z.infer<typeof _UpdateVisitSchema>;
 export type InteractionFilterInput = z.infer<typeof _InteractionFilterSchema>;
 
 // Schema de formulario de propiedades (frontend)
-export { propertyFormSchema } from './schemas/property.form';
+export { createPropertyFormSchema } from './schemas/property.form';
+export {
+  readUserNumber,
+  readCoordinate,
+  formatEditableNumber,
+  MAX_MONEY_AMOUNT,
+  MAX_MONEY_INTEGER_DIGITS,
+  type NumberLocale,
+  type NumberReadError,
+  type NumberReadOptions,
+  type NumberReadResult,
+} from './number-input';
 export type { PropertyFormInput } from './schemas/property.form';
 
 // Schema de formulario de personas (frontend)
@@ -547,6 +560,7 @@ export {
   PROPERTY_TRANSITIONS,
   validateTransition,
   getValidTransitions,
+  getManualTransitions,
   findTransitionPath,
   getPropertyMachine,
 } from './state-machine/property-state-machine';

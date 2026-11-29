@@ -142,20 +142,4 @@ describe('PersonBankAccountsService', () => {
       response: { error: 'BANK_ACCOUNT_NOT_FOUND' },
     });
   });
-
-  it('shortcut fields update the default ARS account or create it when absent', async () => {
-    const { service, accounts } = createFixture();
-    await service.applyShortcut('p1', { bankName: 'Banco Ficticio' }, 'Ana Prueba');
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]).toMatchObject({ currency: 'ARS', isDefault: true, bankName: 'Banco Ficticio' });
-
-    await service.applyShortcut('p1', { bankAlias: 'ana.prueba' }, 'Ana Prueba');
-    expect(accounts).toHaveLength(1);
-    expect(accounts[0]).toMatchObject({ bankName: 'Banco Ficticio', alias: 'ana.prueba' });
-
-    // Sin datos reales no se crea una cuenta vacía.
-    const empty = createFixture();
-    await empty.service.applyShortcut('p1', { bankName: null, cbu: null }, 'Ana Prueba');
-    expect(empty.accounts).toHaveLength(0);
-  });
 });

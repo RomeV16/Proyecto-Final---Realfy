@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   BadRequestException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ClsService } from 'nestjs-cls';
@@ -18,6 +19,18 @@ import { VALIDATION_MESSAGE } from '../validation/zod';
 const PRISMA_UNIQUE_VIOLATION = 'P2002';
 const PRISMA_NOT_FOUND = 'P2025';
 const PRISMA_FOREIGN_KEY_VIOLATION = 'P2003';
+const PRISMA_WRITE_CONFLICT = 'P2034';
+
+/**
+ * Interbloqueo (40P01) o tiempo de espera de un bloqueo (55P03, lock timeout): dos operaciones sobre lo mismo se
+ * cruzaron y Postgres abortó una. No es un error del servidor: quien llama puede repetir el pedido.
+ */
+function isLockConflict(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  if ((err as { code?: unknown }).code === PRISMA_WRITE_CONFLICT) return true;
+  const text = String((err as { message?: unknown }).message ?? '');
+  return /40P01|55P03|deadlock detected|could not obtain lock|lock timeout/i.test(text);
+}
 
 /** Shape returned on every error. */
 export interface ErrorResponseBody {
@@ -165,6 +178,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
       return { statusCode: HttpStatus.NOT_FOUND, message: exception.message, errorCode: 'NOT_FOUND' };
     }
 
+    // El límite de tamaño de una subida (multer) llega sin código: se le da el de los archivos demasiado grandes.
+    if (exception instanceof PayloadTooLargeException) {
+      return { statusCode: HttpStatus.PAYLOAD_TOO_LARGE, message: exception.message, errorCode: 'FILE_TOO_LARGE' };
+    }
+
     if (exception instanceof HttpException) {
       const resp = exception.getResponse();
       const message =
@@ -172,6 +190,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
           ? (resp as any).message
           : exception.message;
       return { statusCode: exception.getStatus(), message };
+    }
+
+    if (isLockConflict(exception)) {
+      return {
+        statusCode: HttpStatus.CONFLICT,
+        message: 'Otra operación está modificando lo mismo en este momento. Esperá unos segundos e intentá de nuevo.',
+        errorCode: 'LOCK_CONFLICT',
+      };
     }
 
     // --- Prisma errors ---

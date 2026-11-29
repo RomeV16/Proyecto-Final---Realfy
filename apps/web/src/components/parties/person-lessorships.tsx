@@ -20,6 +20,10 @@ interface Lessorship extends ContractLessor {
   contract: ContractSummary;
 }
 
+/** Contratos por página (el máximo de la API) y tope de páginas. */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 20;
+
 /** Contratos en los que la persona es locadora, con su porcentaje de cobro. */
 export function PersonLessorships({ personId }: { personId: string }) {
   const t = useTranslations('parties.lessorships');
@@ -33,15 +37,24 @@ export function PersonLessorships({ personId }: { personId: string }) {
     let cancelled = false;
     void (async () => {
       try {
-        const list = await apiClient<{ items: ContractSummary[] }>(`/contracts?personId=${personId}&limit=50`);
-        const found = await Promise.all(
-          (list.items ?? []).map(async (contract) => {
-            const lessors = await apiClient<ContractLessor[]>(`/contracts/${contract.id}/lessors`);
-            return (Array.isArray(lessors) ? lessors : [])
-              .filter((l) => l.personId === personId)
-              .map((l) => ({ ...l, contract }));
-          }),
-        );
+        // Se recorren todas las páginas de contratos de la persona: ninguno queda fuera por un tope.
+        const found: Lessorship[][] = [];
+        for (let page = 1; page <= MAX_PAGES; page++) {
+          const list = await apiClient<{ items: ContractSummary[]; totalPages?: number }>(
+            `/contracts?personId=${personId}&limit=${PAGE_SIZE}&page=${page}`,
+          );
+          found.push(
+            ...(await Promise.all(
+              (list.items ?? []).map(async (contract) => {
+                const lessors = await apiClient<ContractLessor[]>(`/contracts/${contract.id}/lessors`);
+                return (Array.isArray(lessors) ? lessors : [])
+                  .filter((l) => l.personId === personId)
+                  .map((l) => ({ ...l, contract }));
+              }),
+            )),
+          );
+          if (page >= (list.totalPages ?? 1)) break;
+        }
         if (!cancelled) setRows(found.flat());
       } catch (err) {
         if (!cancelled) setError(err);

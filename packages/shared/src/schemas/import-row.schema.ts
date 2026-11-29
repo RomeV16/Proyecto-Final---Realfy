@@ -5,6 +5,7 @@ import {
   FiscalCondition,
 } from '../enums';
 import { cuitField } from './person.schema';
+import { MAX_MONEY_AMOUNT } from '../number-input';
 
 /**
  * Relaxed import schemas — coerce strings to numbers (CSV values are always strings),
@@ -60,7 +61,12 @@ export const PropertyImportRowSchema = z.object({
   garages: numeric(z.coerce.number().int().min(0).optional()),
   age: numeric(z.coerce.number().int().min(0).optional()),
   orientation: z.string().max(50).optional().default(''),
-  price: numeric(z.coerce.number().nonnegative().optional()),
+  // Igual que el formulario y la API: un precio es mayor que cero (vacío es «sin precio») y entra en la columna.
+  // Una celda vacía es «sin precio» (no 0).
+  price: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : normalizeNumericString(value)),
+    z.coerce.number().positive().max(MAX_MONEY_AMOUNT).optional(),
+  ),
   currency: z.nativeEnum(Currency).optional(),
 });
 

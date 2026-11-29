@@ -2,6 +2,7 @@ import { PropertyOperationType as Op, PropertyState as S } from '../enums';
 import {
   PROPERTY_TRANSITIONS,
   findTransitionPath,
+  getManualTransitions,
   getValidTransitions,
   validateTransition,
 } from './property-state-machine';
@@ -150,6 +151,27 @@ describe('máquina de estados de propiedad — findTransitionPath', () => {
     for (const to of path) {
       expect(validateTransition(Op.Alquiler, from, to)).toBe(true);
       from = to;
+    }
+  });
+});
+
+describe('getManualTransitions', () => {
+  it('CP-2157 — no ofrece a mano los estados que fijan los contratos y las ventas', () => {
+    expect(getManualTransitions(Op.Alquiler, S.Reservado)).toEqual([S.Disponible, S.Archivado]);
+    expect(getManualTransitions(Op.Venta, S.Reservado)).toEqual([S.Disponible, S.Archivado]);
+    expect(getManualTransitions(Op.Temporario, S.Disponible)).toEqual([S.Suspendido, S.Archivado]);
+    expect(getManualTransitions(Op.Alquiler, S.Alquilado)).toEqual([S.Disponible, S.Archivado]);
+  });
+
+  it('CP-2157 — para cualquier estado es un subconjunto de los válidos sin Alquilado, Ocupado ni Vendido', () => {
+    for (const op of Object.values(Op)) {
+      for (const from of Object.values(S)) {
+        const manual = getManualTransitions(op, from);
+        expect(getValidTransitions(op, from)).toEqual(expect.arrayContaining(manual));
+        expect(manual).not.toContain(S.Alquilado);
+        expect(manual).not.toContain(S.Ocupado);
+        expect(manual).not.toContain(S.Vendido);
+      }
     }
   });
 });

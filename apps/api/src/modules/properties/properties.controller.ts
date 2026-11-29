@@ -131,7 +131,7 @@ export class PropertiesController {
       limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
       fileFilter: (_req: any, file: any, cb: any) => {
         if (!file.mimetype.startsWith('image/')) {
-          cb(new BadRequestException('Only image files are allowed'), false);
+          cb(new BadRequestException({ error: 'FILE_TYPE_NOT_ALLOWED', message: 'Only image files are allowed' }), false);
         } else {
           cb(null, true);
         }

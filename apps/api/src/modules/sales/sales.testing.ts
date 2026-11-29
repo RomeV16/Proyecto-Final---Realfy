@@ -37,6 +37,8 @@ export function makeDb() {
     cashMovement: model(),
     keySet: model(),
     keyMovement: model(),
+    propertyOperation: model(),
+    propertyListing: model(),
     $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
   };
   db.$transaction = (fn: any) => fn(db);

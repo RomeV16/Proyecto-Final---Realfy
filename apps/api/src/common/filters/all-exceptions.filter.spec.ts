@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, PayloadTooLargeException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { AllExceptionsFilter, ErrorResponseBody } from './all-exceptions.filter';
 import { TenantIsolationError } from '../tenant/tenant-isolation.error';
 
@@ -65,6 +65,19 @@ describe('AllExceptionsFilter', () => {
     expect(body.message).toContain('name must be a string');
   });
 
+  it('CP-2455 — el límite de tamaño de una subida (413 de multer) sale con el código FILE_TOO_LARGE', () => {
+    const { host, status, json } = buildHost('POST', '/api/properties/p/media');
+    filter.catch(new PayloadTooLargeException('File too large'), host);
+    expect(status).toHaveBeenCalledWith(413);
+    expect(json.mock.calls[0][0]).toMatchObject({ statusCode: 413, errorCode: 'FILE_TOO_LARGE', error: 'FILE_TOO_LARGE' });
+  });
+
+  it('CP-2455 — un tipo de archivo no permitido conserva su propio código', () => {
+    const { host, json } = buildHost('POST', '/api/properties/p/media');
+    filter.catch(new BadRequestException({ error: 'FILE_TYPE_NOT_ALLOWED', message: 'Only image files are allowed' }), host);
+    expect(json.mock.calls[0][0]).toMatchObject({ statusCode: 400, errorCode: 'FILE_TYPE_NOT_ALLOWED' });
+  });
+
   it('maps UnauthorizedException → 401', () => {
     const { host, status, json } = buildHost();
     filter.catch(new UnauthorizedException('Invalid token'), host);
@@ -112,6 +125,19 @@ describe('AllExceptionsFilter', () => {
     expect(status).toHaveBeenCalledWith(404);
     const body: ErrorResponseBody = json.mock.calls[0][0];
     expect(body.errorCode).toBe('NOT_FOUND');
+  });
+
+  it.each([
+    ['un interbloqueo de Postgres', Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010' })],
+    ['un tiempo de espera de bloqueo', Object.assign(new Error('Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`'), { code: 'P2010' })],
+    ['un conflicto de escritura de Prisma', Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' })],
+  ])('CP-2465 — %s se responde 409 LOCK_CONFLICT, nunca 500', (_name, err) => {
+    const { host, status, json } = buildHost('POST', '/api/contracts');
+    filter.catch(err, host);
+
+    expect(status).toHaveBeenCalledWith(409);
+    const body: ErrorResponseBody = json.mock.calls[0][0];
+    expect(body.errorCode).toBe('LOCK_CONFLICT');
   });
 
   it('maps unknown errors → 500 with sanitized message (no stack leak)', () => {

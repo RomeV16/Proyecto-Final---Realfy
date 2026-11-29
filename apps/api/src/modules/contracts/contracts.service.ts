@@ -50,9 +50,11 @@ import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
 import {
   occupiesRentalOperation,
+  occupationOf,
   occupyRentalOperation,
   releaseRentalOperation,
 } from './property-occupancy';
+import { lockPropertyRow } from '../properties/property-lock';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 
 /**
@@ -349,6 +351,9 @@ export class ContractsService {
     const contract = await this.prisma.client.$transaction(async (tx: any) => {
       // Ni la propiedad ni las personas del contrato pueden estar eliminadas. Dentro de la
       // transacción, con las filas bloqueadas: una baja simultánea espera o falla.
+      if (validated.status === ContractStatus.Activo) {
+        await this.lockRentalProperty(tx, validated.propertyId, validated.contractType);
+      }
       await assertPropertyActive(tx, validated.propertyId);
       await assertPersonsActive(tx, [
         ...otherEntries.map((cp: { personId: string }) => cp.personId),
@@ -649,9 +654,11 @@ export class ContractsService {
 
     await this.prisma.client.$transaction(async (tx: any) => {
       if (extendsActive) {
+        await this.lockRentalProperty(tx, existing.propertyId, existing.contractType);
         await this.assertNoOverlap(tx, {
           id,
           propertyId: existing.propertyId,
+          contractType: existing.contractType,
           startDate: existing.startDate,
           endDate: newEffectiveEnd,
         });
@@ -906,6 +913,7 @@ export class ContractsService {
     };
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockRentalProperty(tx, candidate.propertyId, candidate.contractType);
       await this.assertActivatable(tx, candidate);
       await tx.contract.update({
         where: { id },
@@ -935,6 +943,7 @@ export class ContractsService {
     effectiveEnd: Date,
   ): Promise<void> {
     this.assertTransition(contract.status, ContractStatus.Activo);
+    await this.lockRentalProperty(tx, contract.propertyId, contract.contractType);
     // Un contrato vencido no vuelve a correr sobre una propiedad o personas eliminadas. De los
     // locadores cuentan solo los vigentes desde hoy: uno que ya salió (cedió su parte) es
     // historia y puede estar eliminado.
@@ -953,6 +962,7 @@ export class ContractsService {
     await this.assertNoOverlap(tx, {
       id: contract.id,
       propertyId: contract.propertyId,
+      contractType: contract.contractType,
       startDate: contract.startDate,
       endDate: effectiveEnd,
     });
@@ -1024,18 +1034,19 @@ export class ContractsService {
         problems.push(...(await this.overlapProblems(tx, candidate)));
       }
 
+      const target = occupationOf(candidate.contractType)!;
       const operation = await tx.propertyOperation.findFirst({
         where: {
           propertyId: candidate.propertyId,
-          operationType: PropertyOperationType.Alquiler,
+          operationType: target.operationType,
         },
       });
       if (
         operation &&
         findTransitionPath(
-          PropertyOperationType.Alquiler,
+          target.operationType,
           operation.state as PropertyState,
-          PropertyState.Alquilado,
+          target.state,
         ) === null
       ) {
         problems.push({ code: 'RENTAL_OPERATION_ARCHIVED' });
@@ -1081,12 +1092,12 @@ export class ContractsService {
    */
   private async overlapProblems(
     tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'startDate' | 'endDate'>,
+    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<ActivationProblem[]> {
     const overlapping = await tx.contract.findMany({
       where: {
         propertyId: candidate.propertyId,
-        contractType: ContractType.Alquiler,
+        contractType: candidate.contractType as ContractType,
         status: ContractStatus.Activo,
         ...(candidate.id ? { id: { not: candidate.id } } : {}),
         startDate: { lt: candidate.endDate },
@@ -1128,10 +1139,22 @@ export class ContractsService {
 
   private async assertNoOverlap(
     tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'startDate' | 'endDate'>,
+    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<void> {
     const problems = await this.overlapProblems(tx, candidate);
     if (problems.length > 0) this.throwNotActivatable(problems);
+  }
+
+  /**
+   * Bloqueo exclusivo de la fila de la propiedad para todo lo que la ocupa (crear activo, activar, reactivar,
+   * extender, prorrogar y renovar). Va AL PRINCIPIO de la transacción: antes de cualquier lectura `FOR SHARE` de la
+   * misma propiedad y antes del control de superposición. Si dos pedidos tomaran primero `FOR SHARE` y después
+   * `FOR UPDATE`, Postgres abortaría uno por interbloqueo. Es el único lugar donde se toma, para poder reordenarlo
+   * si otro bloqueo (por contrato) tiene que ir antes.
+   */
+  async lockRentalProperty(tx: any, propertyId: string, contractType: string): Promise<void> {
+    if (!occupiesRentalOperation(contractType)) return;
+    await lockPropertyRow(tx, propertyId);
   }
 
   /** Ocupa la operación de alquiler al activar (ver `occupyRentalOperation`). */
@@ -1142,7 +1165,7 @@ export class ContractsService {
   ): Promise<void> {
     if (!occupiesRentalOperation(candidate.contractType)) return;
     // `unreachable` ya se rechazó al validar la activación.
-    const result = await occupyRentalOperation(tx, tenantId, candidate.propertyId);
+    const result = await occupyRentalOperation(tx, tenantId, candidate.propertyId, candidate.contractType);
     if (result.outcome === 'created') {
       this.logger.log(
         `Rental operation created as Alquilado: propertyId=${candidate.propertyId} contractId=${candidate.id}`,
@@ -1162,7 +1185,7 @@ export class ContractsService {
     const released = await releaseRentalOperation(tx, contract);
     if (released) {
       this.logger.log(
-        `State transition: operationId=${released.operationId} Alquilado → Disponible (contractId=${contract.id})`,
+        `State transition: operationId=${released.operationId} ${released.from} → Disponible (contractId=${contract.id})`,
       );
     }
   }

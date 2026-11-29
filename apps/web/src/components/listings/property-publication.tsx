@@ -48,7 +48,7 @@ export function PropertyPublication({ propertyId }: Props) {
     void load();
   }, [load]);
 
-  if (error != null) return <ErrorNotice error={error} fallback={t('loadError')} />;
+  if (error != null) return <ErrorNotice error={error} fallback={t('loadError')} onRetry={() => void load()} />;
   if (!data) return <Skeleton className="h-24 w-full" />;
   if (data.operations.length === 0) {
     return <p className="text-sm text-[var(--color-muted)]">{t('card.noOperations')}</p>;

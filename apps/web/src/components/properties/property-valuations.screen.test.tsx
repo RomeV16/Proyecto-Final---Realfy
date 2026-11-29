@@ -65,7 +65,15 @@ beforeEach(() => {
     if (init?.method === 'POST') return post();
     if (init?.method === 'DELETE') return del();
     if (path.endsWith('/comparables')) return comparables();
-    return Promise.resolve({ items: list, total: list.length, page: 1, limit: 50 });
+    const page = Number(/page=(\d+)/.exec(path)?.[1] ?? 1);
+    const size = Number(/limit=(\d+)/.exec(path)?.[1] ?? 100);
+    return Promise.resolve({
+      items: list.slice((page - 1) * size, page * size),
+      total: list.length,
+      page,
+      limit: size,
+      totalPages: Math.max(1, Math.ceil(list.length / size)),
+    });
   });
 });
 
@@ -81,7 +89,7 @@ describe('PropertyValuations', () => {
     expect(text).toMatch(/15 de jun de 2026/);
     expect(text).toMatch(/10 de ene de 2026/);
     expect(text).toContain('Costo');
-    expect(apiClient).toHaveBeenCalledWith('/properties/p-1/valuations?limit=50');
+    expect(apiClient).toHaveBeenCalledWith('/properties/p-1/valuations?limit=100&page=1');
   });
 
   it('sin tasaciones muestra el estado vacío', async () => {
@@ -130,8 +138,8 @@ describe('PropertyValuations', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Nueva tasación' }));
     const form = document.querySelector('form')!;
-    const number = form.querySelector('input[type="number"]') as HTMLInputElement;
-    const texts = form.querySelectorAll('input[type="text"]');
+    const number = form.querySelector('input[inputmode="decimal"]') as HTMLInputElement;
+    const texts = form.querySelectorAll('input[type="text"]:not([inputmode])');
     const selects = form.querySelectorAll('select');
     await user.type(number, '150000');
     await user.selectOptions(selects[0], 'USD');
@@ -170,7 +178,7 @@ describe('PropertyValuations', () => {
     renderEs(<PropertyValuations propertyId="p-1" canEdit />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Nueva tasación' }));
-    await user.type(document.querySelector('input[type="number"]')!, '5');
+    await user.type(document.querySelector('form input[inputmode="decimal"]')!, '5');
     await user.click(screen.getByRole('button', { name: 'Guardar tasación' }));
     expect(await screen.findByText('Valor inválido')).toBeInTheDocument();
 
@@ -214,7 +222,7 @@ describe('PropertyValuations', () => {
           type: 'Departamento',
           city: 'Ciudad Ejemplo',
           rooms: 3,
-          totalArea: 65,
+          area: 65,
           latestValuation: { value: 90000, currency: 'USD', valuationDate: '2026-03-05T00:00:00.000Z' },
         },
         { id: 'cp-2', title: 'Casa sin tasar', type: 'Casa', latestValuation: null },
@@ -225,7 +233,7 @@ describe('PropertyValuations', () => {
     await screen.findByText('Depto comparable');
     const text = norm(container.textContent);
     expect(text).toContain('US$ 90.000');
-    expect(text).toContain('3 amb.');
+    expect(text).toContain('3 ambientes');
     expect(text).toContain('65 m²');
     expect(text).toMatch(/05 de mar de 2026/);
     expect(screen.getByText('Sin tasación')).toBeInTheDocument();
@@ -244,5 +252,89 @@ describe('PropertyValuations', () => {
     renderEs(<PropertyValuations propertyId="p-1" canEdit />);
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Ver comparables' }));
     expect(await screen.findByText('Sin comparables ahora')).toBeInTheDocument();
+  });
+
+  it('CP-2130 — trae todas las páginas: la primera tasación y la variación salen de la serie completa', async () => {
+    // 120 tasaciones: la más vieja (50.000) queda fuera de una sola página de 100.
+    list = Array.from({ length: 120 }, (_, i) => ({
+      id: `v-${i}`,
+      valuationDate: new Date(Date.UTC(2020, 0, 1 + i)).toISOString(),
+      value: 50000 + i * 1000,
+      currency: 'USD',
+      method: 'Comparativo',
+      appraiser: null,
+      notes: null,
+      createdAt: '2026-01-10T00:00:00.000Z',
+    }));
+    const { container } = renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    await screen.findByText('vs. primera tasación');
+    // (169.000 − 50.000) / 50.000 = 238 %: solo sale así si la primera de la serie es la de 50.000.
+    expect(norm(container.textContent)).toContain('238');
+    const pages = apiClient.mock.calls.filter(([path]) => String(path).includes('/valuations?')).map(([path]) => path);
+    expect(pages).toEqual([
+      '/properties/p-1/valuations?limit=100&page=1',
+      '/properties/p-1/valuations?limit=100&page=2',
+    ]);
+  });
+
+  it('CP-2131 — no compara importes de monedas distintas: sin variación entre una tasación en pesos y otra en dólares', async () => {
+    list = [
+      { ...valuations[0], currency: 'ARS', value: 100000 },
+      { ...valuations[1], currency: 'USD', value: 120000 },
+    ];
+    const { container } = renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    await screen.findByText('Tasador de Prueba', { exact: false });
+    expect(norm(container.textContent)).not.toContain('vs. primera tasación');
+  });
+
+  it('CP-2136 — los comparables muestran la superficie de la API, el tipo traducido y los ambientes en el idioma activo', async () => {
+    comparables = () =>
+      Promise.resolve([{ id: 'cp-1', title: 'Depto comparable', type: 'Departamento', rooms: 1, area: 42, latestValuation: null }]);
+    const { container } = renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Ver comparables' }));
+    await screen.findByText('Depto comparable');
+    expect(norm(container.textContent)).toContain('1 ambiente');
+    expect(norm(container.textContent)).toContain('42 m²');
+  });
+
+  it('CP-2132 — la fecha propuesta para una tasación nueva es el día de Buenos Aires, no el de UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-30T01:30:00Z'));
+    try {
+      renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+      const user = userEvent.setup({ advanceTimers: () => undefined });
+      await user.click(await screen.findByRole('button', { name: 'Nueva tasación' }));
+      expect((document.querySelector('input[type="date"]') as HTMLInputElement).value).toBe('2026-11-29');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('CP-2166 — el valor de una tasación acepta coma decimal y uno ilegible no se manda', async () => {
+    renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Nueva tasación' }));
+    const value = document.querySelector('form input[inputmode="decimal"]') as HTMLInputElement;
+    await user.type(value, '150000x');
+    await user.click(screen.getByRole('button', { name: 'Guardar tasación' }));
+    expect(await screen.findByText(/Ingresá un valor mayor que cero/)).toBeInTheDocument();
+    expect(apiClient.mock.calls.some((c) => c[1]?.method === 'POST')).toBe(false);
+    await user.clear(value);
+    await user.type(value, '150.000,50');
+    await user.click(screen.getByRole('button', { name: 'Guardar tasación' }));
+    await waitFor(() => {
+      const call = apiClient.mock.calls.find((c) => c[1]?.method === 'POST');
+      expect(JSON.parse(call![1].body).value).toBe(150000.5);
+    });
+  });
+
+  it('CP-2167 — un error de la API con código se muestra traducido, no con el texto en inglés', async () => {
+    post = () => Promise.reject(new ApiRequestError(404, 'PROPERTY_NOT_FOUND', 'Property not found'));
+    renderEs(<PropertyValuations propertyId="p-1" canEdit />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Nueva tasación' }));
+    await user.type(document.querySelector('form input[inputmode="decimal"]') as HTMLInputElement, '1000');
+    await user.click(screen.getByRole('button', { name: 'Guardar tasación' }));
+    expect(await screen.findByText('La propiedad no existe.')).toBeInTheDocument();
   });
 });

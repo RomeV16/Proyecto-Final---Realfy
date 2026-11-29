@@ -12,6 +12,8 @@ vi.mock('@/lib/api-client', async (importOriginal) => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
+import { CreatePersonSchema, UpdatePersonSchema } from '@realfy/shared';
+import { expectValidBody, sentBody } from '@/test-support/api-body';
 import { PersonForm, type PersonFormData } from './person-form';
 
 const existing: PersonFormData = {
@@ -176,5 +178,66 @@ describe('PersonForm', () => {
     await waitFor(() => expect(apiClient).toHaveBeenCalled());
     const body = JSON.parse(apiClient.mock.calls[0][1].body);
     expect(body).toMatchObject({ personType: 'Fisica', dni: '111', address: null, maritalStatus: null, nationality: 'Argentina', payoutMethod: 'Efectivo' });
+  });
+
+  it('CP-2100 — al editar no se muestra ni se manda el atajo bancario: las cuentas se editan en su sección', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({});
+    renderEs(
+      <PersonForm
+        mode="edit"
+        personId="pe-1"
+        // Los campos bancarios del formulario venían de la cuenta predeterminada (una en dólares).
+        initialData={{ ...existing, phone: '1111', bankName: 'Banco Dólar', cbu: '0000000000000000000099', bankAlias: 'usd' }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    expect(screen.queryByLabelText(/^CBU/)).not.toBeInTheDocument();
+    await user.clear(screen.getByLabelText(/^Teléfono principal/));
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH');
+    expect(body).not.toHaveProperty('bankName');
+    expect(body).not.toHaveProperty('cbu');
+    expect(body).not.toHaveProperty('bankAlias');
+    expectValidBody(UpdatePersonSchema, body);
+  });
+
+  it('CP-2101 — al editar, vaciar el teléfono, el correo, el CUIT y las notas manda null', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({});
+    renderEs(
+      <PersonForm
+        mode="edit"
+        personId="pe-1"
+        initialData={{ ...existing, phone: '1111', cuit: '20-12345678-6', notes: 'algo', fiscalCondition: 'Monotributista' }}
+        onSuccess={vi.fn()}
+      />,
+    );
+    await user.clear(screen.getByLabelText(/^Teléfono principal/));
+    await user.clear(screen.getByLabelText(/^Correo electrónico/));
+    await user.clear(screen.getByLabelText(/^CUIT/));
+    await user.clear(screen.getByLabelText(/^Notas/));
+    await user.selectOptions(screen.getByLabelText(/Condición frente al IVA/), '');
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH');
+    expect(body).toMatchObject({ phone: null, email: null, cuit: null, notes: null, fiscalCondition: null });
+    expectValidBody(UpdatePersonSchema, body);
+  });
+
+  it('CP-2102 — el alta sigue mandando el atajo bancario y cumple el esquema de alta', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({ id: 'pe-9' });
+    renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+    await user.type(screen.getByLabelText(/^Nombre/), 'Ana');
+    await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+    await user.type(screen.getByLabelText(/^Banco/), 'Banco de Prueba');
+    await user.type(screen.getByLabelText(/^CBU/), '0000000000000000000001');
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons', 'POST');
+    expect(body).toMatchObject({ bankName: 'Banco de Prueba', cbu: '0000000000000000000001' });
+    expectValidBody(CreatePersonSchema, body);
   });
 });

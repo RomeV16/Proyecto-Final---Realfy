@@ -13,7 +13,7 @@ describe('PropertiesService.softDelete', () => {
       property: { findFirst: jest.fn().mockResolvedValue(property), update: tx.property.update },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
-    const service = new PropertiesService({ client } as any, { getUserId: () => 'u-1' } as any, {} as any);
+    const service = new PropertiesService({ client } as any, { getUserId: () => 'u-1' } as any, {} as any, {} as any);
     return { service, client, tx };
   }
 

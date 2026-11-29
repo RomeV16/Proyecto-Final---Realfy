@@ -36,7 +36,9 @@ import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from './person-removal';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
 import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
-import { PersonBankAccountsService } from './person-bank-accounts.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { removeProvider } from '../providers/provider-removal';
+import { auditJson } from '../cash/cash.errors';
 import { ensureRole } from './person-roles.service';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
 
@@ -62,7 +64,7 @@ export class PersonsService {
     private readonly tenantContext: TenantContextService,
     private readonly media: MediaService,
     private readonly s3: S3Service,
-    private readonly bankAccounts: PersonBankAccountsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── List ───────────────────────────────────────────
@@ -207,6 +209,15 @@ export class PersonsService {
     assertNotDeleted(existing, 'person');
 
     const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
+    // El atajo bancario solo vale al crear la persona. Al editar, las cuentas se tocan una
+    // por una en `/persons/:id/bank-accounts`: así un guardado de la ficha no puede crear,
+    // duplicar ni pisar una cuenta.
+    if (bank) {
+      throw new BadRequestException({
+        error: 'BANK_FIELDS_NOT_ON_UPDATE',
+        message: 'Bank fields are only accepted when creating a person; use /persons/:id/bank-accounts',
+      });
+    }
     const wanted = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
@@ -227,13 +238,6 @@ export class PersonsService {
       rethrowPersonConflict(err, 'person');
     }
 
-    if (bank) {
-      await this.bankAccounts.applyShortcut(
-        id,
-        bank,
-        personName(updated),
-      );
-    }
     updated = await this.prisma.client.person.findFirstOrThrow({
       where: { id },
       include: {
@@ -350,8 +354,45 @@ export class PersonsService {
       });
     }
 
-    await this.prisma.client.personRoleAssignment.delete({
-      where: { id: roleId },
+    // Dejar de ser proveedor es la misma baja que `DELETE /providers/:id`: mismos bloqueos y misma auditoría.
+    if (assignment.role === PersonRole.Proveedor) {
+      const person = await this.prisma.client.person.findFirst({
+        where: { id: personId },
+        include: { providerProfile: true, roles: true },
+      });
+      const profileAlive = !!person?.providerProfile && !person.providerProfile.deletedAt;
+      if (!profileAlive) {
+        // Rol suelto, sin perfil vivo (dato anterior o rol agregado a mano): solo se quita el rol, con auditoría.
+        await this.prisma.client.$transaction(async (tx: any) => {
+          await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
+          await tx.personRoleAssignment.delete({ where: { id: roleId } });
+          await this.audit.record(tx, {
+            action: 'DELETE',
+            entity: 'PersonRoleAssignment',
+            entityId: roleId,
+            before: auditJson(assignment),
+            after: null,
+            metadata: { operation: 'provider-role-without-profile', personId },
+          });
+        });
+        return { deleted: true };
+      }
+      await removeProvider(
+        this.prisma,
+        this.audit,
+        { tenantId: this.tenantContext.getTenantId()!, userId: this.tenantContext.getUserId() },
+        personId,
+        // Desde la ficha de la persona nunca se elimina a la persona: con Proveedor como único rol, 409.
+        { profileOnly: true },
+      );
+      return { deleted: true };
+    }
+
+    // Quitar cualquier otro rol también bloquea antes la fila de la persona: una quita simultánea de Proveedor
+    // recalcula sus roles con esta ya confirmada.
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', this.tenantContext.getTenantId()!, personId);
+      await tx.personRoleAssignment.delete({ where: { id: roleId } });
     });
 
     this.logger.log(

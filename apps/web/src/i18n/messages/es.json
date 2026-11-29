@@ -197,6 +197,8 @@
   "action": "Imprimir"
  },
  "errors": {
+  "loadFailed": "No pudimos cargar la información.",
+  "forbidden": "Tu rol no tiene permiso para ver esto.",
   "generic": "Ocurrió un error inesperado.",
   "blockingContracts": "Contratos que impiden la baja",
   "blockingItems": "Lo que impide la baja",
@@ -237,6 +239,29 @@
    "PERSON_NO_EMAIL": "El interesado no tiene correo registrado.",
    "TEMPLATE_NAME_EXISTS": "Ya existe una plantilla con ese nombre.",
    "TEMPLATE_NOT_FOUND": "No encontramos la plantilla.",
+   "INTEGER_REQUIRED": "Ese campo tiene que ser un número entero, sin decimales.",
+   "MUST_BE_POSITIVE": "Ese campo tiene que ser mayor que cero.",
+   "OPERATION_STATE_CHANGED": "La operación cambió de estado mientras tanto. Actualizá la pantalla y volvé a intentar.",
+   "PROVIDER_ALREADY_EXISTS": "Ya hay un proveedor con ese CUIT.",
+   "FILE_TOO_LARGE": "El archivo supera el tamaño máximo (10 MB).",
+   "STATE_NEEDS_ACTIVE_CONTRACT": "No se puede pasar a ese estado: la propiedad no tiene un contrato activo. Lo fija el contrato al activarse.",
+   "STATE_HELD_BY_ACTIVE_CONTRACT": "No se puede salir de ese estado: la propiedad tiene un contrato activo. Finalizá o rescindí el contrato primero.",
+   "ARCHIVE_WITH_ACTIVE_CONTRACT": "No se puede archivar: la propiedad tiene un contrato activo. Finalizá o rescindí el contrato primero.",
+   "STATE_NEEDS_CLOSED_SALE": "No se puede pasar a Vendido: la propiedad no tiene una venta escriturada. Lo fija la venta al cerrarse.",
+   "OPERATION_NOT_FOUND": "La operación ya no existe. Actualizá la pantalla.",
+   "MEDIA_NOT_FOUND": "La foto ya no existe. Actualizá la pantalla.",
+   "PROVIDER_NOT_FOUND": "El proveedor ya no existe. Actualizá la pantalla.",
+   "LOCK_CONFLICT": "Otra operación está modificando lo mismo en este momento. Esperá unos segundos e intentá de nuevo.",
+   "LAST_ROLE_USE_PERSON_REMOVAL": "Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.",
+   "BANK_FIELDS_NOT_ON_UPDATE": "El banco, el CBU y el alias se cargan solo al crear; para cambiarlos usá la sección Cuentas bancarias.",
+   "EMPTY_FILE": "El archivo está vacío.",
+   "KEY_SET_OUT": "El juego de llaves está afuera: registrá su devolución antes de darlo de baja.",
+   "KEY_SET_INACTIVE": "El juego de llaves está dado de baja.",
+   "KEY_ALREADY_OUT": "El juego ya está afuera: registrá primero su devolución.",
+   "KEY_NOT_OUT": "El juego ya está en la oficina.",
+   "KEY_SET_NOT_FOUND": "El juego de llaves ya no existe. Actualizá la pantalla.",
+   "DATE_IN_FUTURE": "La fecha no puede ser futura.",
+   "RETURN_BEFORE_OUT": "La devolución prevista es anterior a la salida.",
    "PERSON_HAS_OPEN_SALES": "No se puede eliminar: la persona es parte de una operación de venta abierta. Cerrala o cancelala primero.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "No se puede eliminar: la propiedad tiene contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PROPERTY_HAS_OPEN_SALES": "No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.",
@@ -879,6 +904,11 @@
    "clear": "Limpiar filtros"
   },
   "form": {
+   "cadastralId": "Nomenclatura catastral",
+   "cadastralIdPlaceholder": "Ej.: Circ. 1 - Secc. 5 - Parcela 12",
+   "latitude": "Latitud",
+   "longitude": "Longitud",
+   "parentProperty": "Edificio al que pertenece (si es una unidad)",
    "basicInfo": "Información básica",
    "titleField": "Título",
    "titlePlaceholder": "Ej.: Departamento de 3 ambientes en Palermo",
@@ -998,6 +1028,8 @@
    "noPhotos": "Sin fotos"
   },
   "detail": {
+   "floorLine": "Piso {value}",
+   "apartmentLine": "Depto. {value}",
    "sales": "Ventas",
    "keys": "Llaves",
    "operations": "Operaciones",
@@ -1014,7 +1046,6 @@
    "deleteConfirm": "¿Estás seguro de eliminar esta propiedad?",
    "deleted": "Propiedad eliminada",
    "deleteError": "No se pudo eliminar la propiedad",
-   "deleteHasActiveContracts": "La propiedad tiene contratos activos o en borrador. Para darla de baja, primero finalizá, rescindí o descartá esos contratos.",
    "linkedPersons": "Personas vinculadas",
    "noLinkedPersons": "No hay personas vinculadas a esta propiedad",
    "factSheet": "Ficha técnica",
@@ -1058,6 +1089,9 @@
    "next": "Siguiente"
   },
   "media": {
+   "uploading": "Subiendo imagen",
+   "moveEarlier": "Mover antes",
+   "moveLater": "Mover después",
    "title": "Fotos de la propiedad",
    "dropOrClick": "Arrastrá imágenes acá o hacé clic para seleccionar",
    "formats": "JPG, PNG, WebP, GIF, AVIF o TIFF — máx. 10 MB por imagen",
@@ -1088,6 +1122,8 @@
    "vsFirstPrice": "vs. precio inicial"
   },
   "valuations": {
+   "invalidValue": "Ingresá un valor mayor que cero (por ejemplo 150000 o 150000,50).",
+   "roomsCount": "{count, plural, one {# ambiente} other {# ambientes}}",
    "title": "Tasaciones",
    "empty": "Sin tasaciones registradas",
    "add": "Nueva tasación",
@@ -1259,6 +1295,8 @@
    "payoutMethodPlaceholder": "Seleccioná una forma"
   },
   "roles": {
+   "namesFailed": "No pudimos cargar algunos nombres.",
+   "retryNames": "Reintentar",
    "title": "Roles asignados",
    "Propietario": "Titular",
    "Inquilino": "Inquilino",
@@ -1270,6 +1308,8 @@
    "addPlaceholder": "Seleccioná un rol",
    "remove": "Quitar rol",
    "removeConfirm": "¿Quitar este rol de la persona?",
+   "providerHint": "Para dar de alta a alguien como proveedor se carga su perfil en",
+   "providerHintLink": "Nuevo proveedor",
    "noRoles": "Sin roles asignados",
    "alreadyAssigned": "Este rol ya está asignado",
    "property": "Propiedad vinculada",
@@ -4417,6 +4457,10 @@
    "phonePlaceholder": "Ej: +54 11 4567-8900",
    "cuit": "CUIT / CUIL",
    "cuitPlaceholder": "XX-XXXXXXXX-X",
+   "cuitInvalid": "El CUIT o CUIL no es válido: revisá los números (el último es un dígito verificador).",
+   "reusedNotice": "Ya había una persona con ese CUIT: se reutilizó su ficha y se le sumó el perfil de proveedor (rubros, zonas y notas).",
+   "reusedIgnored": "No se cambiaron sus datos actuales ({fields}): si hace falta, editá su ficha.",
+   "reusedContinue": "Ir al proveedor",
    "providerInfo": "Datos del proveedor",
    "rubros": "Rubros",
    "rubrosPlaceholder": "Ej.: Plomería, Electricidad",
@@ -4452,6 +4496,11 @@
    "sendEmail": "Escribirle un correo"
   },
   "detail": {
+   "pause": "Pausar",
+   "resume": "Reanudar",
+   "paused": "Proveedor pausado: ya no se ofrece para asignar tickets.",
+   "resumed": "Proveedor reanudado.",
+   "actionError": "No se pudo actualizar el proveedor.",
    "edit": "Editar",
    "rubros": "Rubros",
    "coverageZones": "Zonas de cobertura",
@@ -4461,7 +4510,7 @@
    "status": "Estado",
    "createdAt": "Creado el",
    "updatedAt": "Última modificación",
-   "deleteConfirm": "¿Eliminar este proveedor? No se puede deshacer.",
+   "deleteConfirm": "¿Eliminar este proveedor? Si solo es proveedor, se da de baja a la persona; si tiene otros roles, solo deja de ser proveedor y la persona sigue activa. La baja queda registrada.",
    "deleted": "Proveedor eliminado",
    "deleteError": "No se pudo eliminar el proveedor",
    "noRubros": "Sin rubros cargados.",
@@ -5298,6 +5347,11 @@
   }
  },
  "validation": {
+  "numberSeparator": "Usá coma para los decimales y punto para los miles (por ejemplo 1.500,25): «65.5» es ambiguo.",
+  "numberTooManyDecimals": "Tiene demasiados decimales.",
+  "numberTooLarge": "El importe es demasiado grande (hasta 13 cifras enteras).",
+  "integerOnly": "Tiene que ser un número entero, sin decimales.",
+  "coordinateSeparator": "En las coordenadas el decimal es un punto (por ejemplo -34.6037).",
   "required": "Este campo es obligatorio",
   "email": {
    "invalid": "Ingresá un correo electrónico válido"
@@ -5645,6 +5699,7 @@
  },
  "parties": {
   "picker": {
+   "searchError": "No se pudo buscar personas. Intentá de nuevo.",
    "change": "Cambiar a {name}",
    "changeShort": "Cambiar",
    "hint": "Escribí al menos 2 letras del nombre o del documento",
@@ -8853,6 +8908,12 @@
    "Tercero": "Tercero"
   },
   "card": {
+   "edit": "Editar",
+   "deactivate": "Dar de baja",
+   "reactivate": "Reactivar",
+   "deactivateConfirm": "¿Dar de baja el juego «{label}»? Queda en el historial y se puede reactivar. Tiene que estar en la oficina.",
+   "deactivated": "Juego dado de baja.",
+   "reactivated": "Juego reactivado.",
    "title": "Llaves",
    "add": "Agregar juego de llaves",
    "loadError": "No se pudieron cargar las llaves.",
@@ -8871,6 +8932,8 @@
    "expected": "vuelven el"
   },
   "dialog": {
+   "editTitle": "Editar {label}",
+   "edited": "Juego actualizado.",
    "label": "Nombre del juego",
    "labelHint": "Por ejemplo: principal, cochera, baulera.",
    "copies": "Copias",

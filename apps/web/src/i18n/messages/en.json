@@ -197,6 +197,8 @@
   "action": "Print"
  },
  "errors": {
+  "loadFailed": "We could not load this information.",
+  "forbidden": "Your role does not have permission to view this.",
   "generic": "An unexpected error occurred.",
   "blockingContracts": "Contracts blocking the deletion",
   "blockingItems": "What blocks the deletion",
@@ -237,6 +239,29 @@
    "PERSON_NO_EMAIL": "The lead has no email registered.",
    "TEMPLATE_NAME_EXISTS": "A template with that name already exists.",
    "TEMPLATE_NOT_FOUND": "We could not find the template.",
+   "INTEGER_REQUIRED": "That field must be a whole number, without decimals.",
+   "MUST_BE_POSITIVE": "That field must be greater than zero.",
+   "OPERATION_STATE_CHANGED": "The operation changed state in the meantime. Refresh the page and try again.",
+   "PROVIDER_ALREADY_EXISTS": "There is already a provider with that CUIT.",
+   "FILE_TOO_LARGE": "The file exceeds the maximum size (10 MB).",
+   "STATE_NEEDS_ACTIVE_CONTRACT": "The property cannot move to that state: it has no active contract. The contract sets it when it is activated.",
+   "STATE_HELD_BY_ACTIVE_CONTRACT": "The property cannot leave that state: it has an active contract. End or terminate the contract first.",
+   "ARCHIVE_WITH_ACTIVE_CONTRACT": "The property cannot be archived: it has an active contract. End or terminate the contract first.",
+   "STATE_NEEDS_CLOSED_SALE": "The property cannot move to Sold: it has no closed sale. The sale sets it when it closes.",
+   "OPERATION_NOT_FOUND": "The operation no longer exists. Refresh the page.",
+   "MEDIA_NOT_FOUND": "The photo no longer exists. Refresh the page.",
+   "PROVIDER_NOT_FOUND": "The provider no longer exists. Refresh the page.",
+   "LOCK_CONFLICT": "Another operation is changing the same record right now. Wait a few seconds and try again.",
+   "LAST_ROLE_USE_PERSON_REMOVAL": "Provider is the person's only role: to remove it, delete the person from their sheet or the provider from Providers.",
+   "BANK_FIELDS_NOT_ON_UPDATE": "The bank, CBU and alias are entered only on creation; to change them use the Bank accounts section.",
+   "EMPTY_FILE": "The file is empty.",
+   "KEY_SET_OUT": "The key set is out: check it in before deactivating it.",
+   "KEY_SET_INACTIVE": "The key set is deactivated.",
+   "KEY_ALREADY_OUT": "The key set is already out: check it in first.",
+   "KEY_NOT_OUT": "The key set is already at the office.",
+   "KEY_SET_NOT_FOUND": "The key set no longer exists. Refresh the page.",
+   "DATE_IN_FUTURE": "The date cannot be in the future.",
+   "RETURN_BEFORE_OUT": "The expected return is before the check-out.",
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
@@ -879,6 +904,11 @@
    "clear": "Clear filters"
   },
   "form": {
+   "cadastralId": "Cadastral ID",
+   "cadastralIdPlaceholder": "E.g.: Circ. 1 - Sect. 5 - Parcel 12",
+   "latitude": "Latitude",
+   "longitude": "Longitude",
+   "parentProperty": "Building it belongs to (if it is a unit)",
    "basicInfo": "Basic information",
    "titleField": "Title",
    "titlePlaceholder": "E.g. 2-bedroom apartment in Palermo",
@@ -998,6 +1028,8 @@
    "noPhotos": "No photos"
   },
   "detail": {
+   "floorLine": "Floor {value}",
+   "apartmentLine": "Apt. {value}",
    "sales": "Sales",
    "keys": "Keys",
    "operations": "Operations",
@@ -1014,7 +1046,6 @@
    "deleteConfirm": "Delete this property?",
    "deleted": "Property deleted",
    "deleteError": "Could not delete the property",
-   "deleteHasActiveContracts": "This property has active or draft contracts. End, terminate or discard them before removing it.",
    "linkedPersons": "Linked people",
    "noLinkedPersons": "No people linked to this property",
    "factSheet": "Fact sheet",
@@ -1058,6 +1089,9 @@
    "next": "Next"
   },
   "media": {
+   "uploading": "Uploading image",
+   "moveEarlier": "Move earlier",
+   "moveLater": "Move later",
    "title": "Property photos",
    "dropOrClick": "Drag images here or click to select",
    "formats": "JPG, PNG, WebP, GIF, AVIF or TIFF — max 10 MB per image",
@@ -1088,6 +1122,8 @@
    "vsFirstPrice": "vs. initial price"
   },
   "valuations": {
+   "invalidValue": "Enter a value greater than zero (for example 150000 or 150000.50).",
+   "roomsCount": "{count, plural, one {# room} other {# rooms}}",
    "title": "Valuations",
    "empty": "No valuations recorded",
    "add": "New valuation",
@@ -1259,6 +1295,8 @@
    "payoutMethodPlaceholder": "Select a method"
   },
   "roles": {
+   "namesFailed": "Some names could not be loaded.",
+   "retryNames": "Retry",
    "title": "Assigned roles",
    "Propietario": "Owner",
    "Inquilino": "Tenant",
@@ -1270,6 +1308,8 @@
    "addPlaceholder": "Select a role",
    "remove": "Remove role",
    "removeConfirm": "Remove this role from the person?",
+   "providerHint": "To register someone as a provider, create their provider profile in",
+   "providerHintLink": "New provider",
    "noRoles": "No roles assigned",
    "alreadyAssigned": "This role is already assigned",
    "property": "Linked property",
@@ -4417,6 +4457,10 @@
    "phonePlaceholder": "E.g. +54 11 4567-8900",
    "cuit": "CUIT / CUIL",
    "cuitPlaceholder": "XX-XXXXXXXX-X",
+   "cuitInvalid": "The CUIT or CUIL is not valid: check the digits (the last one is a check digit).",
+   "reusedNotice": "A person with that CUIT already existed: their record was reused and the provider profile (trades, zones and notes) was added.",
+   "reusedIgnored": "Their current details were not changed ({fields}): edit their record if needed.",
+   "reusedContinue": "Go to the provider",
    "providerInfo": "Provider details",
    "rubros": "Trades",
    "rubrosPlaceholder": "E.g. Plumbing, Electrical",
@@ -4452,6 +4496,11 @@
    "sendEmail": "Send an email"
   },
   "detail": {
+   "pause": "Pause",
+   "resume": "Resume",
+   "paused": "Provider paused: it is no longer offered for ticket assignment.",
+   "resumed": "Provider resumed.",
+   "actionError": "The provider could not be updated.",
    "edit": "Edit",
    "rubros": "Trades",
    "coverageZones": "Coverage zones",
@@ -4461,7 +4510,7 @@
    "status": "Status",
    "createdAt": "Created on",
    "updatedAt": "Last modified",
-   "deleteConfirm": "Delete this provider? This cannot be undone.",
+   "deleteConfirm": "Delete this provider? If it is only a provider, the person is deactivated; if it has other roles, it just stops being a provider and the person stays active. The deletion is recorded.",
    "deleted": "Provider deleted",
    "deleteError": "Could not delete the provider",
    "noRubros": "No trades added.",
@@ -5298,6 +5347,11 @@
   }
  },
  "validation": {
+  "numberSeparator": "Use a dot for decimals and a comma for thousands (for example 1,500.25): «65,5» is ambiguous.",
+  "numberTooManyDecimals": "It has too many decimals.",
+  "numberTooLarge": "The amount is too large (up to 13 integer digits).",
+  "integerOnly": "It must be a whole number, without decimals.",
+  "coordinateSeparator": "In coordinates the decimal separator is a dot (for example -34.6037).",
   "required": "This field is required",
   "email": {
    "invalid": "Enter a valid email address"
@@ -5645,6 +5699,7 @@
  },
  "parties": {
   "picker": {
+   "searchError": "People could not be searched. Try again.",
    "change": "Change {name}",
    "changeShort": "Change",
    "hint": "Type at least 2 letters of the name or document",
@@ -8853,6 +8908,12 @@
    "Tercero": "Third party"
   },
   "card": {
+   "edit": "Edit",
+   "deactivate": "Deactivate",
+   "reactivate": "Reactivate",
+   "deactivateConfirm": "Deactivate the key set \"{label}\"? It stays in the history and can be reactivated. It has to be at the office.",
+   "deactivated": "Key set deactivated.",
+   "reactivated": "Key set reactivated.",
    "title": "Keys",
    "add": "Add key set",
    "loadError": "The keys could not be loaded.",
@@ -8871,6 +8932,8 @@
    "expected": "due back"
   },
   "dialog": {
+   "editTitle": "Edit {label}",
+   "edited": "Key set updated.",
    "label": "Key set name",
    "labelHint": "For example: main, garage, storage room.",
    "copies": "Copies",

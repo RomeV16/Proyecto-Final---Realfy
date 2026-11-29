@@ -26,6 +26,9 @@ export const ACTION_ROLES = {
   'persons.manage': [Admin, Gerente, Ventas],
   'persons.delete': [Admin, Gerente],
   'persons.scoring': [Admin, Gerente],
+  /** Proveedores: alta, edición y pausa; la baja es de `providers.delete`. */
+  'providers.manage': [Admin, Gerente, Ventas],
+  'providers.delete': [Admin, Gerente],
   'leads.manage': [Admin, Gerente, Ventas],
   /** Usuarios a los que se les puede asignar un lead. */
   'leads.assignable': [Admin, Gerente, Ventas],

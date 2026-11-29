@@ -12,7 +12,7 @@ import {
 import type { ImportContractRow } from '@realfy/shared';
 import { auditJson } from '../../cash/cash.errors';
 import { ensureRole } from '../../persons/person-roles.service';
-import { occupyRentalOperation, releaseRentalOperation } from '../../contracts/property-occupancy';
+import { occupiesRentalOperation, occupyRentalOperation, releaseRentalOperation } from '../../contracts/property-occupancy';
 import {
   IMPORTED_NOTE,
   adjustmentPercentage,
@@ -405,8 +405,8 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
 
   // El estado de la propiedad sólo se mueve cuando cambia el del contrato; no se envía ningún aviso.
   const wasActive = existing?.status === ContractStatus.Activo && existing.propertyId === propertyId;
-  if (row.status === ContractStatus.Activo && !wasActive && row.contractType === ContractType.Alquiler) {
-    const result = await occupyRentalOperation(db, ctx.tenantId, propertyId);
+  if (row.status === ContractStatus.Activo && !wasActive && occupiesRentalOperation(row.contractType)) {
+    const result = await occupyRentalOperation(db, ctx.tenantId, propertyId, row.contractType);
     if (result.outcome === 'unreachable') {
       throw new ImportRowError(
         'PROPERTY_STATE_CONFLICT',

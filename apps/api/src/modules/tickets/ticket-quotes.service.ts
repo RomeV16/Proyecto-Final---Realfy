@@ -1,3 +1,4 @@
+import { PROVIDER_ROLE_AND_PROFILE } from '../providers/provider-removal';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   ApproveTicketQuoteSchema,
@@ -17,7 +18,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { assertTransition } from '../../common/errors/assert-transition';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { includeDeleted } from '../../common/prisma/soft-delete';
-import { assertNotDeleted } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive } from '../../common/errors/assert-active';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { getTermsAt, resolveRepairPreauthLimit } from '../contracts/contract-terms';
@@ -158,9 +159,9 @@ export class TicketQuotesService {
       throw conflict('TICKET_NOT_AWAITING_AUTHORIZATION', 'The ticket is not waiting for an authorization');
     }
     assertTransition(ticketMachine, ticket.status, TicketStatus.Presupuestado);
-    await this.assertPerson(input.approvedByPersonId);
 
     const updated = await this.prisma.client.$transaction(async (tx: Db) => {
+      await this.assertPerson(tx, input.approvedByPersonId);
       const row = await tx.ticket.update({
         where: { id: ticketId },
         data: {
@@ -207,11 +208,11 @@ export class TicketQuotesService {
     if (!QUOTING_STATUSES.includes(ticket.status)) {
       throw conflict('TICKET_NOT_QUOTABLE', `A ticket in ${ticket.status} does not take quotes`);
     }
-    await this.assertProvider(input.providerId);
     const moveTo = ticket.status === TicketStatus.Presupuestado ? null : TicketStatus.Presupuestado;
     if (moveTo) assertTransition(ticketMachine, ticket.status, moveTo);
 
     return this.prisma.client.$transaction(async (tx: Db) => {
+      await this.assertProvider(tx, input.providerId);
       const quote = await tx.ticketQuote.create({
         data: {
           tenantId,
@@ -301,9 +302,9 @@ export class TicketQuotesService {
     const input = parseOrThrow(ApproveTicketQuoteSchema, body, 'Invalid approval');
     const { ticket, quote } = await this.openQuote(ticketId, quoteId);
     assertTransition(ticketMachine, ticket.status, TicketStatus.PresupuestoAprobado);
-    await this.assertPerson(input.approvedByPersonId);
 
     return this.prisma.client.$transaction(async (tx: Db) => {
+      await this.assertPerson(tx, input.approvedByPersonId);
       const claimed = await tx.ticketQuote.updateMany({
         where: { id: quoteId, status: TicketQuoteStatus.Pendiente },
         data: {
@@ -376,16 +377,21 @@ export class TicketQuotesService {
     return { ticket, quote };
   }
 
-  /** Quien aprueba o quien presupuesta es un vínculo nuevo: 404 si no existe, 409 si está eliminado. */
-  private async assertPerson(personId: string) {
-    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
+  /**
+   * Quien aprueba o quien presupuesta es un vínculo nuevo: 404 si no existe, 409 si está eliminado. Se lee dentro de la
+   * transacción del cambio y con la fila bloqueada (`FOR SHARE`): una baja simultánea espera o se ve acá.
+   */
+  private async assertPerson(db: Db, personId: string) {
+    await assertPersonsActive(db, [personId]);
+    const person = await db.person.findFirst({ where: { id: personId, ...includeDeleted() }, select: { id: true, deletedAt: true } });
     if (!person) throw notFound('PERSON_NOT_FOUND', `Person ${personId} not found`);
     assertNotDeleted(person, 'person');
   }
 
-  private async assertProvider(providerId: string) {
-    const provider = await this.prisma.client.person.findFirst({
-      where: { id: providerId, providerProfile: { isNot: null }, ...includeDeleted() },
+  private async assertProvider(db: Db, providerId: string) {
+    await assertPersonsActive(db, [providerId]);
+    const provider = await db.person.findFirst({
+      where: { id: providerId, ...PROVIDER_ROLE_AND_PROFILE, ...includeDeleted() },
       select: { id: true, deletedAt: true },
     });
     if (!provider) throw notFound('PROVIDER_NOT_FOUND', `Provider ${providerId} not found`);

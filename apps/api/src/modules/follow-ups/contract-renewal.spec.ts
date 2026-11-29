@@ -34,6 +34,7 @@ function build(over: { contract?: any; last?: any; laterTerms?: number; guaranto
     rebuildPendingSchedule: jest.fn(),
     findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
     reactivateExpired: jest.fn(),
+    lockRentalProperty: jest.fn(),
   };
   const followUps = { closeOpenForContract: jest.fn().mockResolvedValue(1) };
   const audit = { record: jest.fn() };

@@ -349,7 +349,7 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     expect(await list('?isActive=false')).toEqual([pausado.id]);
   });
 
-  it('CP-1487 — eliminar un proveedor con un contrato abierto da 409 como con cualquier persona', async () => {
+  it('CP-1487 — la persona que además es proveedor y tiene un contrato abierto: eliminarla da 409, dejar de ser proveedor no', async () => {
     const user = await admin('admin@eliminados-prov-contrato.test');
     const token = user.accessToken;
     const owner = await persona(token, 'Duenio', PersonRole.Propietario);
@@ -363,8 +363,14 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     ).body;
     await http().post(`/api/persons/${proveedor.id}/roles`).set(auth(token)).send({ role: PersonRole.Inquilino }).expect(201);
     await http().post('/api/contracts').set(auth(token)).send(contratoBody(property.id, owner.id, proveedor.id)).expect(201);
+    // Eliminar a la persona entera sigue bloqueado por su contrato abierto.
+    const person = await http().delete(`/api/persons/${proveedor.id}`).set(auth(token));
+    expect([person.status, person.body.error]).toEqual([409, 'PERSON_HAS_OPEN_CONTRACTS']);
+    // Dejar de ser proveedor es otra cosa: la persona tiene otros roles, sigue activa y su contrato no lo impide.
     const res = await http().delete(`/api/providers/${proveedor.id}`).set(auth(token));
-    expect([res.status, res.body.error]).toEqual([409, 'PERSON_HAS_OPEN_CONTRACTS']);
+    expect([res.status, res.body.scope]).toEqual([200, 'profile']);
+    const after = await http().get(`/api/persons/${proveedor.id}`).set(auth(token)).expect(200);
+    expect(after.body.isActive).toBe(true);
   });
 
   it('CP-1484 — un contrato Vencido bloquea la baja de sus partes y de su propiedad', async () => {

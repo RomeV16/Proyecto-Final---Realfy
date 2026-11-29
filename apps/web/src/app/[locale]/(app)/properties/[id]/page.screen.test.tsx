@@ -2,12 +2,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { QueryClient } from '@tanstack/react-query';
 import { renderEsWithQuery } from '@/components/index-data/test-utils';
 
-const { apiClient, auth, push } = vi.hoisted(() => ({
+const { apiClient, auth, push, mounts } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   auth: { role: 'Admin' },
   push: vi.fn(),
+  mounts: { publication: 0 },
 }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -56,9 +58,17 @@ vi.mock('@/components/properties/property-services', () => ({
   PropertyServices: ({ propertyId }: { propertyId: string }) => <div>Servicios de {propertyId}</div>,
 }));
 
-vi.mock('@/components/listings/property-publication', () => ({
-  PropertyPublication: ({ propertyId }: { propertyId: string }) => <div>Publicación de {propertyId}</div>,
-}));
+vi.mock('@/components/listings/property-publication', async () => {
+  const { useEffect } = await import('react');
+  return {
+    PropertyPublication: ({ propertyId }: { propertyId: string }) => {
+      useEffect(() => {
+        mounts.publication += 1;
+      }, []);
+      return <div>Publicación de {propertyId}</div>;
+    },
+  };
+});
 
 vi.mock('@/components/keys/property-keys-card', () => ({
   PropertyKeysCard: ({ propertyId }: { propertyId: string }) => <div>Llaves de {propertyId}</div>,
@@ -68,6 +78,8 @@ vi.mock('@/components/sales/property-sales-card', () => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
+import { TransitionPropertyStateSchema } from '@realfy/shared';
+import { expectValidBody, sentBody } from '@/test-support/api-body';
 import PropertyDetailPage from './page';
 
 function property(overrides: Record<string, unknown> = {}) {
@@ -137,6 +149,11 @@ async function renderPage() {
   return userEvent.setup();
 }
 
+/** Responde en el diálogo de confirmación compartido. */
+async function answerDialog(user: Awaited<ReturnType<typeof renderPage>>, label: string) {
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: label }));
+}
+
 describe('PropertyDetailPage', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -204,7 +221,22 @@ describe('PropertyDetailPage', () => {
     expect(screen.getByText('Tasaciones de lectura')).toBeInTheDocument();
   });
 
-  it('cambia el estado de una operación', async () => {
+  it('CP-2157 — la ficha no ofrece a mano Alquilado, Ocupado ni Vendido', async () => {
+    mockApi(() =>
+      property({
+        operations: [
+          { id: 'op-1', operationType: 'Alquiler', state: 'Reservado', price: '100000', currency: 'ARS' },
+          { id: 'op-2', operationType: 'Venta', state: 'Reservado', price: null, currency: 'USD' },
+        ],
+      }),
+    );
+    await renderPage();
+    expect(screen.queryByRole('button', { name: 'Alquilado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vendido' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Disponible' }).length).toBeGreaterThan(0);
+  });
+
+  it('CP-2096 — cambia el estado de una operación', async () => {
     mockApi(
       () => property(),
       () => ({}),
@@ -214,8 +246,11 @@ describe('PropertyDetailPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Reservado' })[0]);
     expect(apiClient).toHaveBeenCalledWith(
       '/properties/p-1/operations/op-1/state',
-      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'Reservado' }) }),
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ toState: 'Reservado' }) }),
     );
+    // CP-2096: el cuerpo real cumple el esquema que valida la API (que suma el id de la operación de la ruta).
+    const body = sentBody(apiClient.mock.calls, '/properties/p-1/operations/op-1/state', 'PATCH');
+    expectValidBody(TransitionPropertyStateSchema, { ...body, operationId: '2f1b9a58-6d1c-4b43-9a7e-0f3f5d3a1c11' });
     await waitFor(() => expect(screen.getAllByText('Reservado').length).toBeGreaterThan(0));
     expect(before).toBeGreaterThan(0);
   });
@@ -244,39 +279,37 @@ describe('PropertyDetailPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cambiar el estado');
   });
 
-  it('elimina y vuelve al listado', async () => {
+  it('CP-2117 — eliminar pide confirmación con el diálogo compartido y vuelve al listado', async () => {
     mockApi(
       () => property(),
       () => ({}),
     );
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    expect(screen.getByText('¿Estás seguro de eliminar esta propiedad?')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText('¿Estás seguro de eliminar esta propiedad?')).toBeInTheDocument();
+    await answerDialog(user, 'Cancelar');
+    expect(apiClient).not.toHaveBeenCalledWith('/properties/p-1', { method: 'DELETE' });
+    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
+    await answerDialog(user, 'Eliminar');
     await waitFor(() => expect(push).toHaveBeenCalledWith('/properties'));
     expect(apiClient).toHaveBeenCalledWith('/properties/p-1', { method: 'DELETE' });
   });
 
-  it('cancelar la eliminación oculta el aviso', async () => {
-    mockApi(() => property());
-    const user = await renderPage();
-    await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.queryByText('¿Estás seguro de eliminar esta propiedad?')).not.toBeInTheDocument();
-  });
-
-  it('eliminar con contratos activos muestra el motivo y oculta Confirmar', async () => {
+  it('eliminar con contratos activos muestra el motivo y enlaza los contratos', async () => {
     mockApi(
       () => property(),
       () => {
-        throw new ApiRequestError(409, 'PROPERTY_HAS_ACTIVE_CONTRACTS', 'x');
+        throw new ApiRequestError(409, 'PROPERTY_HAS_ACTIVE_CONTRACTS', 'x', {
+          contracts: [{ id: 'c-7', status: 'Activo', property: 'Depto de prueba' }],
+        });
       },
     );
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
-    expect(await screen.findByText(/tiene contratos activos/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Confirmar' })).not.toBeInTheDocument();
+    await answerDialog(user, 'Eliminar');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/contratos abiertos/);
+    expect(screen.getByRole('link', { name: /Depto de prueba · Activo/ }).getAttribute('href')).toBe('/es/contracts/c-7');
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('otro fallo al eliminar muestra el error genérico', async () => {
@@ -288,7 +321,7 @@ describe('PropertyDetailPage', () => {
     );
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     expect(await screen.findByText('No se pudo eliminar la propiedad')).toBeInTheDocument();
   });
 
@@ -356,10 +389,47 @@ describe('PropertyDetailPage', () => {
     expect(within(document.body).getAllByRole('link').length).toBeGreaterThan(0);
   });
 
-  it('un error de red al cargar también cae en el estado vacío', async () => {
-    apiClient.mockImplementation(() => Promise.reject(new Error('red')));
+  it('CP-2107 — un error de red al cargar no se lee como "no existe": ofrece reintentar y recupera la ficha', async () => {
+    let calls = 0;
+    apiClient.mockImplementation((path: string) => {
+      if (path !== '/properties/p-1') return Promise.resolve({});
+      calls += 1;
+      return calls === 1 ? Promise.reject(new Error('red')) : Promise.resolve(property());
+    });
     renderEsWithQuery(<PropertyDetailPage />);
-    expect(await screen.findByText('Propiedad no encontrada')).toBeInTheDocument();
+    expect(await screen.findByText('No pudimos cargar la información.')).toBeInTheDocument();
+    expect(screen.queryByText('Propiedad no encontrada')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('heading', { name: 'Depto de prueba' })).toBeInTheDocument();
+  });
+
+  it('CP-2107 — sin permiso para ver la propiedad muestra el aviso de permiso', async () => {
+    apiClient.mockImplementation(() => Promise.reject(new ApiRequestError(403, 'FORBIDDEN', 'Forbidden resource')));
+    renderEsWithQuery(<PropertyDetailPage />);
+    expect(await screen.findByText('Tu rol no tiene permiso para ver esto.')).toBeInTheDocument();
+    expect(screen.queryByText('Propiedad no encontrada')).not.toBeInTheDocument();
+  });
+
+  it('CP-2118 — tras cambiar el estado de una operación la tarjeta de publicación vuelve a pedir sus avisos', async () => {
+    mockApi(
+      () => property(),
+      () => ({}),
+    );
+    const user = await renderPage();
+    const before = mounts.publication;
+    await user.click(screen.getAllByRole('button', { name: 'Reservado' })[0]);
+    await waitFor(() => expect(mounts.publication).toBeGreaterThan(before));
+  });
+
+  it('CP-2108 — tras cambiar el estado de una operación se vuelve a pedir el listado de propiedades', async () => {
+    mockApi(
+      () => property(),
+      () => ({}),
+    );
+    const user = await renderPage();
+    const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    await user.click(screen.getAllByRole('button', { name: 'Reservado' })[0]);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['properties'] }));
   });
 
   it('la sección Titulares lista los titulares y avisa, sin bloquear, si los porcentajes no suman 100', async () => {
@@ -420,10 +490,8 @@ describe('PropertyDetailPage eliminada (CP-1759, CP-1773)', () => {
     );
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     expect(await screen.findByText(/la propiedad tiene tickets abiertos/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Gotera' }).getAttribute('href')).toBe('/es/tickets/t-1');
-    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.queryByRole('link', { name: 'Gotera' })).not.toBeInTheDocument();
   });
 });

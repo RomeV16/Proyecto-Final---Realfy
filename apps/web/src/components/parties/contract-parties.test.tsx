@@ -257,10 +257,12 @@ describe('PersonPicker', () => {
     renderEs(<PersonPicker label="Persona" value={null} onChange={() => {}} error="Elegí una persona" />);
     expect(screen.getByLabelText('Persona')).toHaveAttribute('aria-invalid', 'true');
     await user.type(screen.getByLabelText('Persona'), 'zz');
-    expect(await screen.findByText('No hay personas con ese dato')).toBeInTheDocument();
-    // Borrar el texto limpia los resultados.
-    await user.clear(screen.getByLabelText('Persona'));
+    // CP-2142: una búsqueda que falla se avisa; no se confunde con "no hay personas".
+    expect(await screen.findByText('No se pudo buscar personas. Intentá de nuevo.')).toBeInTheDocument();
     expect(screen.queryByText('No hay personas con ese dato')).not.toBeInTheDocument();
+    // Borrar el texto limpia el aviso.
+    await user.clear(screen.getByLabelText('Persona'));
+    expect(screen.queryByText('No se pudo buscar personas. Intentá de nuevo.')).not.toBeInTheDocument();
   });
 
   it('con una persona elegida permite cambiarla, salvo si está deshabilitado', async () => {
