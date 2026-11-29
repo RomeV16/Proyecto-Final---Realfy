@@ -220,6 +220,9 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
 
     const porCuit = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Nueva', lastName: 'X', cuit: '20123456786' }).expect(409);
     expect(porCuit.body).toMatchObject({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', personId: vieja.id });
+    // Se compara por dígitos: escrito con guiones choca igual con la eliminada.
+    const conGuiones = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Nueva', lastName: 'X', cuit: '20-12345678-6' }).expect(409);
+    expect(conGuiones.body).toMatchObject({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', personId: vieja.id });
     const porRef = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Nueva', lastName: 'X', externalRef: 'P-VIEJA' }).expect(409);
     expect(porRef.body).toMatchObject({ error: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED', personId: vieja.id });
     const otra = await persona(token, 'Otra');
@@ -385,12 +388,12 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
       ).rejects.toBeInstanceOf(PhysicalDeleteForbiddenError);
     }
     const base: any = prisma.baseClient;
-    // Por clave única: el id y el CUIT (tenantId + cuit) no encuentran a la eliminada...
+    // Por clave única: el id y el CUIT (tenantId + cuit, guardado normalizado) no encuentran a la eliminada...
     expect(await base.person.findUnique({ where: { id: p.id } })).toBeNull();
-    expect(await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20123456786' } } })).toBeNull();
+    expect(await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20-12345678-6' } } })).toBeNull();
     expect(await base.lead.findUnique({ where: { id: lead.id } })).toBeNull();
     // ...salvo que se pida con includeDeleted(), que llega al motor sin el centinela.
-    const found = await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20123456786' }, ...includeDeleted() } });
+    const found = await base.person.findUnique({ where: { tenantId_cuit: { tenantId, cuit: '20-12345678-6' }, ...includeDeleted() } });
     expect(found!.id).toBe(p.id);
     expect(found!.deletedAt).toBeInstanceOf(Date);
     // Una actualización por clave única de algo eliminado no lo toca (P2025).
