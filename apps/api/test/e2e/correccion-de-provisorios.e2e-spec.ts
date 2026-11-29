@@ -655,8 +655,6 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
     async function review(token: string, contractId: string) {
       return (await get(token, `/liquidaciones/rent-differences/review?contractId=${contractId}`).expect(200)).body as any[];
     }
-    const newLinesFor = async (token: string, contractId: string, period: string) =>
-      ((await of(token, contractId, period)).lineItems as any[]).filter((l) => l.forPeriod);
 
     it('CP-2800 — con datos del mecanismo anterior, la generación no agrega diferencias por meses anteriores; todos quedan para revisar con su sugerencia', async () => {
       // Diciembre con el provisorio y enero rebajado a mano a 100.000, emitidos antes del cambio; la

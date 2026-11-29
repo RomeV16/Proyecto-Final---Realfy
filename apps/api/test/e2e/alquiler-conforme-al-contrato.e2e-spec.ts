@@ -1142,7 +1142,8 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       await generate(admin, 12, 2026);
       await generate(admin, 1, 2027);
       const dec = await liquidacionOf(admin, contract.id, '2026-12');
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1 } });
+      // Emitida después del cambio (con su base): la diferencia de un ajuste tardío se cobra como cargo.
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date() } as any });
       const service = app.get(LiquidacionesService) as any;
       const original = service.rentInput;
       const spy = jest.spyOn(service, 'rentInput').mockImplementation(async function (this: unknown, ...args: any[]) {

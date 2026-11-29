@@ -1,6 +1,6 @@
 -- migracion: 20261129191900_un_saldo_vigente_por_mes
 -- Un saldo vigente por mes: ningún saldo nace sin decidir, la marca de vigente coincide con
--- `revokedAt` y el índice único (contrato, mes, vigente) existe. Los datos del mecanismo anterior de
+-- `revokedAt` (con su restricción) y el índice único (contrato, mes, vigente) existe. Los datos del mecanismo anterior de
 -- la semilla siguen como estaban (sin mes y sin saldos).
 -- Devuelve filas SOLO si algo salió mal.
 
@@ -14,6 +14,10 @@ WHERE NOT EXISTS (
   SELECT 1 FROM pg_indexes i
   WHERE i.tablename = 'rent_difference_settlements' AND i.indexname = 'rent_difference_settlements_contractId_period_active_key'
 )
+
+UNION ALL
+SELECT 'falta la restricción que ata la marca de vigente a revokedAt', 'rent_difference_settlements_active_check'
+WHERE NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conname = 'rent_difference_settlements_active_check')
 
 UNION ALL
 SELECT 'el mecanismo anterior ganó un mes o un saldo', x.id

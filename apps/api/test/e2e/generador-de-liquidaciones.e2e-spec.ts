@@ -668,6 +668,9 @@ describe('Generador de liquidaciones (e2e)', () => {
             subtotal: rent,
             total: rent,
             isProvisional: true,
+            // Aprobadas después del cambio, con la base guardada (lo que correspondía con el provisorio).
+            approvedRentNet: rent,
+            approvedAt: new Date(),
             receiptSeq: 900 + i,
             lineItems: {
               create: [{ tenantId, type: 'Alquiler', description: `Alquiler ${month}`, amount: rent, commissionable: true, beneficiary: 'Locador' }],
