@@ -444,11 +444,6 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-482 | Detalles de la cuarta revisión | Baja | — | CP-2660, CP-2673, CP-2674, CP-2666 | — | Corregido (29 nov) |
 | DEF-483 | El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado | Media | — | CP-2680 | — | Corregido (29 nov) |
 | DEF-484 | Deshacer la entrega tomaba la propiedad con FOR SHARE antes de ocuparla con FOR UPDATE | Baja | — | CP-2690, CP-2691 | — | Corregido (29 nov) |
-| DEF-245 | Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto | Alta | — | CP-1629, CP-1780 a CP-1785, CP-1787 a CP-1799 | — | Corregido (29 nov) |
-| DEF-246 | «Guardando...» de la ficha de interesado está escrito en el código y no sale en inglés | Baja | — | CP-1786 | — | Corregido (29 nov) |
-| DEF-247 | La tabla de suites de integración de `pruebas.md` omite cuatro suites y la cuenta de archivos quedó vieja | Baja | — | — | — | Corregido (29 nov) |
-| DEF-248 | El manual de usuario, el guion de la demo, la API y la privacidad describen pantallas anteriores y usan términos descartados del glosario | Media | — | — | — | Corregido (29 nov) |
-| DEF-249 | Un ajuste que se aplica mientras se aprueba un borrador ya recalculado deja además el cargo de la diferencia: el ajuste se cobra dos veces | Media | — | CP-1795 | — | Corregido (29 nov) |
 | DEF-426 | Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto | Alta | — | CP-1629, CP-1780 a CP-1785, CP-1787 a CP-1799 | — | Corregido (29 nov) |
 | DEF-427 | «Guardando...» de la ficha de interesado está escrito en el código y no sale en inglés | Baja | — | CP-1786 | — | Corregido (29 nov) |
 | DEF-428 | La tabla de suites de integración de `pruebas.md` omite cuatro suites y la cuenta de archivos quedó vieja | Baja | — | — | — | Corregido (29 nov) |
