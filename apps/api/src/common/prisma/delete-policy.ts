@@ -42,161 +42,90 @@ export type DeleteEndpointPolicy =
       pr: number;
     };
 
+type PendingToday = Extract<DeleteEndpointPolicy, { treatment: 'pending' }>['today'];
+type Routes = Readonly<Record<string, Prisma.ModelName>>;
+
+/** Endpoints `pending` que hoy hacen lo mismo (`today`), los migra el mismo PR del plan y van al mismo tratamiento. */
+function pending(
+  today: PendingToday,
+  pr: number,
+  routes: Routes,
+  target: Exclude<DeleteTreatment, 'pending'> = 'soft',
+): Record<string, DeleteEndpointPolicy> {
+  return Object.fromEntries(
+    Object.entries(routes).map(([route, model]) => [route, { model, treatment: 'pending', target, today, pr }]),
+  );
+}
+
+/** Partes internas que se quitan en duro dentro de una transacción que las audita. */
+function audited(routes: Routes): Record<string, DeleteEndpointPolicy> {
+  return Object.fromEntries(
+    Object.entries(routes).map(([route, model]) => [route, { model, treatment: 'internal-audited' }]),
+  );
+}
+
 /** Cada `DELETE` del API (sin el prefijo `/api`), con la ruta como la declara Nest. */
 export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = {
   // Personas, propiedades, interesados y proveedores
-  'DELETE /persons/:id': { model: 'Person', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 3 },
-  'DELETE /providers/:id': { model: 'Person', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 3 },
-  'DELETE /properties/:id': { model: 'Property', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 3 },
-  'DELETE /leads/:id': { model: 'Lead', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 3 },
+  ...pending('isActive=false', 3, {
+    'DELETE /persons/:id': 'Person',
+    'DELETE /providers/:id': 'Person',
+    'DELETE /properties/:id': 'Property',
+    'DELETE /leads/:id': 'Lead',
+  }),
 
   // Catálogos y configuración
-  'DELETE /services/:id': { model: 'Service', treatment: 'pending', target: 'soft', today: 'isActive=false', pr: 5 },
-  'DELETE /ticket-categories/:id': {
-    model: 'TicketCategory',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'isActive=false',
-    pr: 5,
-  },
-  'DELETE /pipelines/:id': { model: 'Pipeline', treatment: 'pending', target: 'soft', today: 'borrado físico', pr: 5 },
-  'DELETE /pipelines/:pipelineId/stages/:stageId': {
-    model: 'PipelineStage',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
-  'DELETE /contract-templates/:id': {
-    model: 'ContractTemplate',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
-  'DELETE /email-templates/:id': {
-    model: 'EmailTemplate',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
-  'DELETE /report-schedules/:id': {
-    model: 'ReportSchedule',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
-  'DELETE /index-data/:id': { model: 'IndexData', treatment: 'pending', target: 'soft', today: 'borrado físico', pr: 5 },
-  'DELETE /invoices/issuers/:id': {
-    model: 'ArcaIssuer',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'isActive=false',
-    pr: 5,
-  },
-  'DELETE /invoices/pdv/:id': {
-    model: 'ArcaPuntoDeVenta',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
-  'DELETE /invoices/certificate': {
-    model: 'ArcaCertificate',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 5,
-  },
+  ...pending('isActive=false', 5, {
+    'DELETE /services/:id': 'Service',
+    'DELETE /ticket-categories/:id': 'TicketCategory',
+    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
+  }),
+  ...pending('borrado físico', 5, {
+    'DELETE /pipelines/:id': 'Pipeline',
+    'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
+    'DELETE /contract-templates/:id': 'ContractTemplate',
+    'DELETE /email-templates/:id': 'EmailTemplate',
+    'DELETE /report-schedules/:id': 'ReportSchedule',
+    'DELETE /index-data/:id': 'IndexData',
+    'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
+    'DELETE /invoices/certificate': 'ArcaCertificate',
+  }),
 
   // Adjuntos y datos de persona y propiedad
-  'DELETE /properties/:id/media/:mediaId': {
-    model: 'PropertyMedia',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico y del archivo',
-    pr: 6,
-  },
-  'DELETE /persons/:id/documents/:docId': {
-    model: 'PersonDocument',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico y del archivo',
-    pr: 6,
-  },
-  'DELETE /persons/:id/bank-accounts/:accountId': {
-    model: 'PersonBankAccount',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 6,
-  },
-  'DELETE /persons/:id/powers/:powerId': {
-    model: 'PowerOfAttorney',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 6,
-  },
-  'DELETE /persons/:id/roles/:roleId': {
-    model: 'PersonRoleAssignment',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 6,
-  },
-  'DELETE /properties/:id/ownerships/:ownershipId': {
-    model: 'PropertyOwnership',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 6,
-  },
-  'DELETE /properties/:propertyId/valuations/:valuationId': {
-    model: 'PropertyValuation',
-    treatment: 'pending',
-    target: 'soft',
-    today: 'borrado físico',
-    pr: 6,
-  },
+  ...pending('borrado físico y del archivo', 6, {
+    'DELETE /properties/:id/media/:mediaId': 'PropertyMedia',
+    'DELETE /persons/:id/documents/:docId': 'PersonDocument',
+  }),
+  ...pending('borrado físico', 6, {
+    'DELETE /persons/:id/bank-accounts/:accountId': 'PersonBankAccount',
+    'DELETE /persons/:id/powers/:powerId': 'PowerOfAttorney',
+    'DELETE /persons/:id/roles/:roleId': 'PersonRoleAssignment',
+    'DELETE /properties/:id/ownerships/:ownershipId': 'PropertyOwnership',
+    'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
+  }),
 
   // Borradores de liquidación
-  'DELETE /liquidaciones/:id': { model: 'Liquidacion', treatment: 'pending', target: 'soft', today: 'borrado físico', pr: 7 },
+  ...pending('borrado físico', 7, {
+    'DELETE /liquidaciones/:id': 'Liquidacion',
+  }),
 
   // Partes internas: se quitan en duro con auditoría
-  'DELETE /tickets/:id/quotes/:quoteId': { model: 'TicketQuote', treatment: 'internal-audited' },
-  'DELETE /fees/:id/shares/:shareId': { model: 'FeeShare', treatment: 'internal-audited' },
-  'DELETE /fees/:id/staff-commissions/:commissionId': { model: 'StaffCommission', treatment: 'internal-audited' },
-  'DELETE /liquidaciones/:id/line-items/:lineItemId': {
-    model: 'LiquidacionLineItem',
-    treatment: 'pending',
-    target: 'internal-audited',
-    today: 'borrado físico',
-    pr: 8,
-  },
-  'DELETE /contracts/:id/lessors/:lessorId': {
-    model: 'ContractLessor',
-    treatment: 'pending',
-    target: 'internal-audited',
-    today: 'borrado físico',
-    pr: 8,
-  },
-  'DELETE /contracts/:id/agreements/:agreementId': {
-    model: 'ContractAgreement',
-    treatment: 'pending',
-    target: 'internal-audited',
-    today: 'borrado físico',
-    pr: 8,
-  },
-  'DELETE /contracts/:contractId/commission': {
-    model: 'ContractCommission',
-    treatment: 'pending',
-    target: 'internal-audited',
-    today: 'borrado físico',
-    pr: 8,
-  },
+  ...audited({
+    'DELETE /tickets/:id/quotes/:quoteId': 'TicketQuote',
+    'DELETE /fees/:id/shares/:shareId': 'FeeShare',
+    'DELETE /fees/:id/staff-commissions/:commissionId': 'StaffCommission',
+  }),
+  ...pending(
+    'borrado físico',
+    8,
+    {
+      'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
+      'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
+      'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
+      'DELETE /contracts/:contractId/commission': 'ContractCommission',
+    },
+    'internal-audited',
+  ),
 };
 
 /**
