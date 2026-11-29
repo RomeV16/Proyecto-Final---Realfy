@@ -49,7 +49,7 @@ interface PdfLiquidacion {
   dueDate: Date | string;
   kind?: string | null;
   isProvisional?: boolean | null;
-  /** Número de recibo con ceros ("00000042"); null si todavía no se aprobó. */
+  /** Número de recibo con ceros ("00000042"); null si todavía no se aprobó. Solo se imprime si hay cobros vigentes. */
   receiptNumber?: string | null;
   amountInWords?: string | null;
   /** "Cobrado por cuenta y orden de ..."; vacío si no hay locadores cargados. */
@@ -70,7 +70,7 @@ export class PdfService {
   constructor(private readonly renderer: PdfRendererService) {}
 
   /**
-   * Generate a PDF receipt buffer for a liquidación.
+   * PDF de la liquidación: recibo numerado si tiene cobros vigentes, liquidación sin número si no.
    */
   async generateReceipt(
     liquidacion: PdfLiquidacion,
@@ -92,7 +92,9 @@ export class PdfService {
         },
         { text: cuitLine(tenant.cuit) ?? '', alignment: 'center', margin: [0, 0, 0, 10] },
         {
-          text: liquidacion.receiptNumber ? `RECIBO Nº ${liquidacion.receiptNumber}` : 'LIQUIDACIÓN',
+          // Solo un documento con cobros vigentes es un recibo: sin cobros (o con todos anulados, o
+          // cerrada sin cobro) es la liquidación y no lleva número de recibo.
+          text: liquidacion.receiptNumber && payments.length > 0 ? `RECIBO Nº ${liquidacion.receiptNumber}` : 'LIQUIDACIÓN',
           style: 'title',
           alignment: 'center',
           margin: [0, 10, 0, 5],

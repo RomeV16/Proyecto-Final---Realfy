@@ -228,7 +228,7 @@ describe('recibo: PDF', () => {
     def.content.flatMap((c: any) => (typeof c.text === 'string' ? [c.text] : []));
 
   it('lleva el número, el monto en letras y por cuenta y orden de los locadores vigentes', async () => {
-    const { service } = build(liquidacion({ receiptSeq: 42 }));
+    const { service } = build(liquidacion({ receiptSeq: 42, payments: [{ id: 'p-1', method: 'Efectivo', amount: '312000.00', paidAt: d('2026-11-05'), reference: null, voidedAt: null }] }));
     await service.generatePdf('liq-1');
     const all = texts(docs[0]);
     expect(all).toContain('RECIBO Nº 00000042');
@@ -236,6 +236,33 @@ describe('recibo: PDF', () => {
     expect(all).toContain('Cobrado por cuenta y orden de Ana Pérez y Luis Gómez.');
     const columns = docs[0].content.find((c: any) => Array.isArray(c.columns));
     expect(columns.columns.map((c: any) => c.text)).toEqual(['Período: noviembre de 2026', 'Vencimiento: 10/11/2026']);
+  });
+
+  it.each(['Enviada', 'Vencida', 'Aprobada'])(
+    'una liquidación %s sin cobros se titula liquidación y no lleva número de recibo (DEF-523)',
+    async (status) => {
+      const { service } = build(liquidacion({ status, receiptSeq: 1 }));
+      await service.generatePdf('liq-1');
+      const all = texts(docs[0]);
+      expect(all).toContain('LIQUIDACIÓN');
+      expect(all.some((t) => /RECIBO/i.test(t))).toBe(false);
+      expect(all.some((t) => t.includes('00000001'))).toBe(false);
+    },
+  );
+
+  it('un cobro anulado no vuelve recibo a la liquidación (DEF-523)', async () => {
+    const voided = { id: 'p-1', method: 'Efectivo', amount: '312000.00', paidAt: d('2026-11-05'), reference: null, voidedAt: d('2026-11-06') };
+    const { service } = build(liquidacion({ status: 'Vencida', receiptSeq: 1, payments: [voided] }));
+    await service.generatePdf('liq-1');
+    const all = texts(docs[0]);
+    expect(all).toContain('LIQUIDACIÓN');
+    expect(all.some((t) => /RECIBO/i.test(t))).toBe(false);
+  });
+
+  it('una liquidación cerrada sin cobro no es un recibo (DEF-523)', async () => {
+    const { service } = build(liquidacion({ status: 'Pagada', receiptSeq: 3, total: '0.00', subtotal: '0.00', lineItems: [] }));
+    await service.generatePdf('liq-1');
+    expect(texts(docs[0]).some((t) => /RECIBO/i.test(t))).toBe(false);
   });
 
   it('agrupa los renglones por destino con su título', async () => {
