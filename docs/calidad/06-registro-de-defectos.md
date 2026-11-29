@@ -443,6 +443,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-481 | El panel y la lista de tickets abiertos no coincidían en la documentación ni en el enlace | Baja | — | CP-2675 | — | Corregido (29 nov) |
 | DEF-482 | Detalles de la cuarta revisión | Baja | — | CP-2660, CP-2673, CP-2674, CP-2666 | — | Corregido (29 nov) |
 | DEF-483 | El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado | Media | — | CP-2680 | — | Corregido (29 nov) |
+| DEF-484 | Deshacer la entrega tomaba la propiedad con FOR SHARE antes de ocuparla con FOR UPDATE | Baja | — | CP-2690, CP-2691 | — | Corregido (29 nov) |
 
 ---
 
@@ -4900,3 +4901,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Los dos reportes descartan juntos el renglón de un cobro anulado y su contrarrenglón (`PaymentVoid`), y el panel no cuenta como cobrada una liquidación cerrada sin cobro.
 - **Prueba de regresión:** CP-2680.
 - **Evidencia:** la prueba que registra y anula un cobro falló sobre el estado de cuenta y las comisiones antes de la corrección; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-484 — Deshacer la entrega tomaba la propiedad con FOR SHARE antes de ocuparla con FOR UPDATE
+
+- **Requisito afectado:** que dos operaciones a la vez sobre la misma propiedad terminen bien o con un aviso claro, nunca con un error del servidor.
+- **Origen:** integración de la rama de corrección de contratos con la de fichas de propiedad (bloqueo de la propiedad).
+- **Caso que lo detecta:** CP-2690, CP-2691.
+- **Severidad:** baja.
+- **Resultado obtenido:** Dos pedidos sobre la misma propiedad podían interbloquearse (uno lee la propiedad con FOR SHARE y después la bloquea para ocuparla) y la contención se informaba con dos códigos según quién la detectara.
+- **Causa raíz:** La entrega y su deshacer no seguían el orden de bloqueos del módulo (contrato, propiedad, personas, liquidación) y la conversión de errores de bloqueo estaba repartida.
+- **Corrección:** Deshacer la entrega, la prórroga, la edición del fin y la renovación toman la propiedad (`lockRentalProperty`) antes de cualquier lectura compartida; `CONTRACT_BUSY` es la contención del contrato y `LOCK_CONFLICT` la de cualquier otro recurso, con una sola conversión.
+- **Prueba de regresión:** CP-2690, CP-2691.
+- **Evidencia:** la causa se confirmó leyendo el orden de bloqueos contra el de la rama de fichas; las pruebas de dos operaciones con la propiedad retenida corrieron después de la última edición.

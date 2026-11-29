@@ -57,6 +57,7 @@ export class OralExtensionService {
         await this.contracts.assertNoOverlap(tx, {
           id: contractId,
           propertyId: contract.propertyId,
+          contractType: contract.contractType,
           startDate: contract.startDate,
           endDate: until,
         });

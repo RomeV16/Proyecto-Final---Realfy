@@ -17,6 +17,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import { ContractsService } from '../contracts/contracts.service';
+import { occupiesRentalOperation, occupyRentalOperation } from '../contracts/property-occupancy';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { FollowUpsService } from './follow-ups.service';
 
@@ -227,11 +228,14 @@ export class ContractHandoverService {
       const restoredEnd = getEffectiveEndDate({ endDate: contract.endDate, actualEndDate: previousActual });
 
       if (previousActive) {
-        // La propiedad vuelve a estar ocupada: tiene que seguir viva y sin otro alquiler que la pise.
+        // La propiedad vuelve a estar ocupada: se bloquea primero (antes de cualquier FOR SHARE sobre ella), tiene que
+        // seguir viva y sin otro alquiler que la pise.
+        await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
         await assertPropertyActive(tx, contract.propertyId);
         await this.contracts.assertNoOverlap(tx, {
           id: contract.id,
           propertyId: contract.propertyId,
+          contractType: contract.contractType,
           startDate: contract.startDate,
           endDate: restoredEnd,
         });
@@ -248,8 +252,12 @@ export class ContractHandoverService {
         });
       }
       const reopened = await this.followUps.reopen(tx, meta.followUpIds ?? []);
-      if (previousActive && previousStatus === ContractStatus.Activo) {
-        await this.contracts.occupyProperty(tx, tenantId, { ...contract, endDate: restoredEnd, roles: [] });
+      if (previousActive && previousStatus === ContractStatus.Activo && occupiesRentalOperation(contract.contractType)) {
+        // Con las funciones de ocupación de la propiedad (también el alquiler temporario) y bajo su bloqueo.
+        const occupied = await occupyRentalOperation(tx, tenantId, contract.propertyId, contract.contractType);
+        if (occupied.outcome === 'unreachable') {
+          throw conflict('RENTAL_OPERATION_ARCHIVED', 'The rental operation of the property cannot be occupied again');
+        }
       }
       // El borrador del mes de la entrega vuelve al mes entero.
       const drafts = await this.liquidaciones.recalculateDraftRent(tx, tenantId, contractId, monthStart(deliveredAt), 'handover-undo');

@@ -298,6 +298,7 @@
    "OPERATION_NOT_FOUND": "The operation no longer exists. Refresh the page.",
    "MEDIA_NOT_FOUND": "The photo no longer exists. Refresh the page.",
    "PROVIDER_NOT_FOUND": "The provider no longer exists. Refresh the page.",
+   "RENTAL_OPERATION_ARCHIVED": "The rental operation of the property is archived: it cannot be occupied again.",
    "LOCK_CONFLICT": "Another operation is changing the same record right now. Wait a few seconds and try again.",
    "LAST_ROLE_USE_PERSON_REMOVAL": "Provider is the person's only role: to remove it, delete the person from their sheet or the provider from Providers.",
    "BANK_FIELDS_NOT_ON_UPDATE": "The bank, CBU and alias are entered only on creation; to change them use the Bank accounts section.",
@@ -6124,7 +6125,6 @@
    "searching": "Searching…",
    "noResults": "No people match",
    "results": "Search results",
-   "searchError": "People could not be searched. Try again.",
    "moreResults": "There are more results: type more letters to narrow the search."
   },
   "capacity": {

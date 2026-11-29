@@ -951,5 +951,112 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect(res.body.error).toBe('REPORT_FILTERS_INVALID');
       expect(res.body.fields).toEqual(['ownerId']);
     });
+
+    // ─── Orden de bloqueos: contrato → propiedad → personas → liquidación ───
+
+    /** Retiene la fila de la propiedad (como la ocupación de otro contrato) mientras `launch` lanza los pedidos; los suelta juntos. */
+    async function holdingProperty<T>(propertyId: string, launch: () => PromiseLike<T>[]): Promise<T[]> {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const gotLock = new Promise<void>((resolve) => (locked = resolve));
+      const holder = prisma.baseClient.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT id FROM properties WHERE id = ${propertyId} FOR UPDATE`;
+          locked();
+          await released;
+        },
+        { timeout: 60_000, maxWait: 30_000 },
+      );
+      await gotLock;
+      try {
+        const pending = launch().map((r) => Promise.resolve(r));
+        await sleep(900);
+        release();
+        return await Promise.all(pending);
+      } finally {
+        release();
+        await holder;
+      }
+    }
+
+    it('CP-2690 — activar un contrato y registrar la entrega de otro de la misma propiedad, con la propiedad retenida, no se interbloquean: los dos terminan en 2xx o 409, nunca 500', async () => {
+      const ctx = await context('orden-activar-entregar');
+      const first = await create(ctx, { status: ContractStatus.Activo, startDate: '2026-10-01', endDate: '2027-03-31', adjustmentPeriod: AdjustmentPeriod.Anual });
+      const second = await create(ctx, { startDate: '2027-04-01', endDate: '2028-03-31', adjustmentPeriod: AdjustmentPeriod.Anual });
+      const [handover, activate] = await holdingProperty(ctx.property.id, () => [
+        post(ctx, `contracts/${first.id}/handover`, { deliveredAt: '2026-11-15' }),
+        post(ctx, `contracts/${second.id}/activate`),
+      ]);
+      for (const res of [handover, activate]) expect([200, 201, 400, 409]).toContain(res.status);
+      expect(handover.status).toBe(201);
+      // Con la entrega registrada o no, el estado final es coherente: la propiedad está alquilada si y solo si algún contrato sigue activo.
+      const active = await prisma.baseClient.contract.count({ where: { propertyId: ctx.property.id, status: 'Activo' } });
+      const op = await prisma.baseClient.propertyOperation.findFirstOrThrow({ where: { propertyId: ctx.property.id, operationType: 'Alquiler' } });
+      expect(op.state === 'Alquilado').toBe(active > 0);
+    });
+
+    it('CP-2691 — el alta de un contrato activo y la prórroga de otro de la misma propiedad que se pisan, con la propiedad retenida, no se interbloquean: gana uno y el otro responde 4xx', async () => {
+      const ctx = await context('orden-alta-prorroga');
+      const first = await create(ctx, { status: ContractStatus.Activo, startDate: '2026-01-01', endDate: '2026-12-31', adjustmentPeriod: AdjustmentPeriod.Anual });
+      const body = {
+        propertyId: ctx.property.id,
+        contractType: ContractType.Alquiler,
+        status: ContractStatus.Activo,
+        startDate: '2027-01-01',
+        endDate: '2028-01-01',
+        rentAmount: '100000.00',
+        rentCurrency: 'ARS',
+        adjustmentType: AdjustmentType.FixedPercent,
+        adjustmentPeriod: AdjustmentPeriod.Anual,
+        customAdjustmentPct: '15.00',
+        persons: [
+          { personId: ctx.owner.id, role: PersonRole.Propietario },
+          { personId: ctx.tenant.id, role: PersonRole.Inquilino },
+        ],
+        guarantees: [],
+      };
+      const [created, extended] = await holdingProperty(ctx.property.id, () => [
+        post(ctx, 'contracts', body),
+        post(ctx, `contracts/${first.id}/oral-extension`, { until: '2027-06-30', note: 'De palabra' }),
+      ]);
+      const statuses = [created.status, extended.status].sort();
+      for (const status of statuses) expect(status).not.toBe(500);
+      // Se pisan: exactamente uno de los dos se hizo.
+      expect([created.status, extended.status].filter((x) => x === 201)).toHaveLength(1);
+      expect([created.status, extended.status].filter((x) => x >= 400 && x < 500)).toHaveLength(1);
+    });
+
+    it('CP-2692 — la entrega y la rescisión de un alquiler (y de un temporario) dejan la propiedad libre y publicable; deshacer la entrega la vuelve a ocupar con el estado de su operación', async () => {
+      const ctx = await context('estado-propiedad');
+      const stateOf = async (type: string) =>
+        (await prisma.baseClient.propertyOperation.findFirstOrThrow({ where: { propertyId: ctx.property.id, operationType: type as any } }));
+      const manual = (opId: string, state: string) => http().patch(`/api/properties/${ctx.property.id}/operations/${opId}/state`).set(ctx.auth).send({ toState: state });
+
+      for (const [contractType, operationType, busy] of [
+        [ContractType.Alquiler, 'Alquiler', 'Alquilado'],
+        [ContractType.AlquilerTemporario, 'Temporario', 'Ocupado'],
+      ] as const) {
+        const contract = await create(ctx, { status: ContractStatus.Activo, contractType, startDate: '2026-10-01', endDate: '2027-03-31', adjustmentPeriod: AdjustmentPeriod.Anual });
+        expect((await stateOf(operationType)).state).toBe(busy);
+        // Con un contrato activo, sacarla de ese estado a mano se rechaza.
+        const op = await stateOf(operationType);
+        expect((await manual(op.id, 'Disponible')).status).toBeGreaterThanOrEqual(400);
+
+        await post(ctx, `contracts/${contract.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+        expect((await stateOf(operationType)).state).toBe('Disponible');
+        // Libre y publicable: desde Disponible se la puede suspender y volver a publicar a mano.
+        await manual(op.id, 'Suspendido').expect(200);
+        await manual(op.id, 'Disponible').expect(200);
+
+        await post(ctx, `contracts/${contract.id}/handover/undo`).expect(201);
+        expect((await stateOf(operationType)).state).toBe(busy);
+
+        await post(ctx, `contracts/${contract.id}/terminate`).expect(201);
+        expect((await stateOf(operationType)).state).toBe('Disponible');
+        await manual(op.id, 'Suspendido').expect(200);
+        await manual(op.id, 'Disponible').expect(200);
+      }
+    });
   });
 });

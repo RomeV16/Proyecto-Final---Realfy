@@ -732,9 +732,12 @@ export class ContractsService {
 
     // Extender un contrato activo no puede pisar a otro alquiler activo.
     if (active && endChanged && newEffectiveEnd.getTime() > oldEffectiveEnd.getTime() && occupiesRentalOperation(existing.contractType)) {
+      // Orden de bloqueos: contrato (ya tomado) → propiedad → control de superposición.
+      await this.lockRentalProperty(tx, existing.propertyId, existing.contractType);
       await this.assertNoOverlap(tx, {
         id,
         propertyId: existing.propertyId,
+        contractType: existing.contractType,
         startDate: existing.startDate,
         endDate: newEffectiveEnd,
       });

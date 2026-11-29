@@ -298,6 +298,7 @@
    "OPERATION_NOT_FOUND": "La operación ya no existe. Actualizá la pantalla.",
    "MEDIA_NOT_FOUND": "La foto ya no existe. Actualizá la pantalla.",
    "PROVIDER_NOT_FOUND": "El proveedor ya no existe. Actualizá la pantalla.",
+   "RENTAL_OPERATION_ARCHIVED": "La operación de alquiler de la propiedad está archivada: no se puede volver a ocupar.",
    "LOCK_CONFLICT": "Otra operación está modificando lo mismo en este momento. Esperá unos segundos e intentá de nuevo.",
    "LAST_ROLE_USE_PERSON_REMOVAL": "Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.",
    "BANK_FIELDS_NOT_ON_UPDATE": "El banco, el CBU y el alias se cargan solo al crear; para cambiarlos usá la sección Cuentas bancarias.",
@@ -6124,7 +6125,6 @@
    "searching": "Buscando…",
    "noResults": "No hay personas con ese dato",
    "results": "Resultados de la búsqueda",
-   "searchError": "No se pudo buscar personas. Intentá de nuevo.",
    "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda."
   },
   "capacity": {

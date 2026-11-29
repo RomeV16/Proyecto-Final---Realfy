@@ -1,4 +1,4 @@
-import { ConflictException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
+import { ConflictException, HttpException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { ContractStatus } from '@realfy/shared';
@@ -140,7 +140,13 @@ export function assertFieldsEditable(status: string, changed: readonly string[])
  */
 export async function lockContract(tx: any, tenantId: string, id: string, include?: Record<string, unknown>) {
   await tx.$queryRaw(Prisma.sql`SELECT set_config('lock_timeout', ${`${lockTimeoutMs()}ms`}, true)`);
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM contracts WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
+  try {
+    await tx.$queryRaw(Prisma.sql`SELECT id FROM contracts WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
+  } catch (err) {
+    // La contención por el CONTRATO se responde acá, con su código: CONTRACT_BUSY. (Ver «Criterio de bloqueos».)
+    if (isRawLockConflict(err)) throw contractBusy();
+    throw err;
+  }
   return tx.contract.findFirst({ where: { id }, ...(include ? { include } : {}) });
 }
 
@@ -152,25 +158,36 @@ export function lockTimeoutMs(): number {
 
 const isTransactionError = (err: unknown) => `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''}`.includes('P2028');
 
+/** Interbloqueo (40P01), tiempo de espera de un bloqueo (55P03) o conflicto de escritura (P2034): lo que Postgres aborta. */
+function isRawLockConflict(err: unknown): boolean {
+  const text = `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''} ${(err as any)?.message ?? ''}`;
+  return /40P01|55P03|P2034|deadlock detected|lock timeout|could not obtain lock/i.test(text);
+}
+
+const contractBusy = () =>
+  new ConflictException({ error: 'CONTRACT_BUSY', message: 'The contract is being changed by another request: try again' });
+
 /**
- * El error es de contención real: interbloqueo, tiempo de espera del bloqueo, conflicto de escritura o una
- * transacción que venció esperando (el tiempo de la transacción corrió mientras otra tenía el bloqueo). Los demás
- * P2028 (no se pudo abrir la transacción a tiempo, transacción inexistente) no son contención.
+ * El error es de contención: un conflicto de bloqueo de Postgres o una transacción que venció esperando (el tiempo de
+ * la transacción corrió mientras otra tenía el bloqueo). Los demás P2028 (no se pudo abrir la transacción a tiempo,
+ * transacción inexistente) no son contención.
  */
 export function isLockContention(err: unknown): boolean {
-  const text = `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''} ${(err as any)?.message ?? ''}`;
-  if (/40P01|55P03|P2034|deadlock detected|lock timeout|could not obtain lock/i.test(text)) return true;
+  if (isRawLockConflict(err)) return true;
+  const text = `${(err as any)?.message ?? ''}`;
   return isTransactionError(err) && /timeout for this transaction|expired transaction|Transaction already closed/i.test(text);
 }
 
-/** Un interbloqueo o un tiempo de espera (del bloqueo o de la transacción) se responde 409 (reintentar), nunca 500. */
+/**
+ * Una sola conversión de errores de bloqueo, un código por recurso (ambos 409 y traducidos):
+ * - `CONTRACT_BUSY`: se esperó el bloqueo del CONTRATO (lo lanza `lockContract`) o la transacción venció esperando;
+ * - `LOCK_CONFLICT`: cualquier otro conflicto de bloqueo (la fila de la propiedad, una persona, una liquidación): el
+ *   error crudo sigue de largo y el filtro global de excepciones lo responde.
+ * Un P2028 que no es contención responde 503 `TRANSACTION_UNAVAILABLE`. Nunca 500.
+ */
 export function rethrowLockContention(err: unknown): never {
-  if (isLockContention(err)) {
-    throw new ConflictException({
-      error: 'CONTRACT_BUSY',
-      message: 'The contract is being changed by another request: try again',
-    });
-  }
+  if (err instanceof HttpException) throw err;
+  if (isLockContention(err) && !isRawLockConflict(err)) throw contractBusy();
   if (isTransactionError(err)) {
     // No es contención sino que no se pudo abrir la transacción: su propio aviso, no «contrato ocupado».
     throw new ServiceUnavailableException({

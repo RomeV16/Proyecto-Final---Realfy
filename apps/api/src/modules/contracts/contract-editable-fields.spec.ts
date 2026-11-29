@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { ContractStatus, UpdateContractSchema } from '@realfy/shared';
 import {
   CONTRACT_FIELD_SPECS,
@@ -7,6 +8,8 @@ import {
   assertFieldsEditable,
   changedFieldsOf,
   dataToWrite,
+  lockContract,
+  isLockContention,
   rethrowLockContention,
 } from './contract-editable-fields';
 
@@ -121,13 +124,25 @@ describe('campos editables del contrato por estado (CP-2064, CP-2350)', () => {
     for (const status of ['Borrador', 'Activo', 'Vencido']) expect(() => assertContractOpen(status)).not.toThrow();
   });
 
-  it('un interbloqueo o un tiempo de espera de bloqueo se responde 409 CONTRACT_BUSY, nunca 500', () => {
+  it('CP-2350 — esperar el bloqueo del contrato y no obtenerlo responde 409 CONTRACT_BUSY; un conflicto de otro recurso sigue crudo hasta el filtro (LOCK_CONFLICT)', async () => {
     for (const err of [{ code: '40P01' }, { message: 'deadlock detected' }, { meta: { code: '55P03' } }, { code: 'P2034' }]) {
-      expect(() => rethrowLockContention(err)).toThrow(
-        expect.objectContaining({ response: expect.objectContaining({ error: 'CONTRACT_BUSY' }) }),
-      );
+      // El del contrato lo convierte `lockContract` en CONTRACT_BUSY...
+      const tx: any = { $queryRaw: jest.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(err) };
+      await expect(lockContract(tx, 't1', 'c1')).rejects.toMatchObject({ response: { error: 'CONTRACT_BUSY' } });
+      // ...y el de cualquier otro recurso (la fila de la propiedad, una persona) sigue su camino: lo responde el filtro global.
+      expect(() => rethrowLockContention(err)).toThrow(expect.objectContaining(err as object));
     }
     const other = new Error('otra cosa');
     expect(() => rethrowLockContention(other)).toThrow(other);
+    const busy = new ConflictException({ error: 'CONTRACT_BUSY' });
+    expect(() => rethrowLockContention(busy)).toThrow(busy);
+  });
+
+  it('CP-2676 — un P2028 que venció esperando es contención (CONTRACT_BUSY); otro P2028 (no se pudo abrir la transacción) tiene su propio aviso', () => {
+    const expired = { code: 'P2028', message: 'Transaction API error: Transaction already closed: A query cannot be executed on an expired transaction. The timeout for this transaction was 30000 ms' };
+    expect(() => rethrowLockContention(expired)).toThrow(expect.objectContaining({ response: expect.objectContaining({ error: 'CONTRACT_BUSY' }) }));
+    const notStarted = { code: 'P2028', message: 'Unable to start a transaction in the given time.' };
+    expect(isLockContention(notStarted)).toBe(false);
+    expect(() => rethrowLockContention(notStarted)).toThrow(expect.objectContaining({ response: expect.objectContaining({ error: 'TRANSACTION_UNAVAILABLE' }) }));
   });
 });

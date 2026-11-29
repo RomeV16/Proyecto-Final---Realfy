@@ -276,6 +276,10 @@ de plantillas y el de comisiones.
 | POST | `/contracts/:contractId/commission` | Define la comisión (`type`, `percentage`, `fixedAmount`, `adminFee`, `currency`, `notes`) y, opcional, `repairMgmtFeePct`: honorario por gestión de una reparación a cargo del locador, en % de su importe (0 a 100, `null` = sin honorario; ADR-0009). | Admin, Gerente |
 | DELETE | `/contracts/:contractId/commission` | Quita la comisión; la auditoría guarda la fila completa. | Admin, Gerente |
 
+**Orden de bloqueos del módulo de contratos.** Toda operación que escribe un contrato o sus piezas toma los bloqueos en un solo orden: (1) la fila del contrato (`lockContract`, cuando el contrato ya existe; es siempre el primer paso de la transacción), (2) la fila de la propiedad (`lockRentalProperty` / `lockPropertyRow`, para lo que la ocupa o la libera, antes de cualquier lectura `FOR SHARE` sobre esa propiedad y del control de superposición), (3) las lecturas `FOR SHARE` de personas y propiedades vigentes, (4) la fila de la liquidación (`lockLiquidacion`). Lo cumplen el alta de un contrato activo (sin contrato todavía: arranca en la propiedad), activar, reactivar un vencido, extender el fin, la prórroga de palabra, la renovación, rescindir, archivar, registrar y deshacer la entrega, deshacer una prórroga y el importador. Una baja de persona o propiedad bloquea su propia fila y solo lee contratos, así que no forma ciclo con ninguna.
+
+**Dos códigos de contención, uno por recurso, ambos 409 y traducidos.** `CONTRACT_BUSY`: se esperó el bloqueo del contrato (`lockContract` lo convierte en el momento) o la transacción venció esperando. `LOCK_CONFLICT`: cualquier otro conflicto de bloqueo de Postgres (la fila de la propiedad, una persona, una liquidación): el error crudo sigue de largo y el filtro global de excepciones lo responde. La conversión es una sola (`rethrowLockContention` + el filtro): ningún conflicto de bloqueo sale como 500. Un `P2028` que no es contención responde 503 `TRANSACTION_UNAVAILABLE`.
+
 ### Plantillas de contrato
 
 | Método | Ruta | Para qué | Acceso |
