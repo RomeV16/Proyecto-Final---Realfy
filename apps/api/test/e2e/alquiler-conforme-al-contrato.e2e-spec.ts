@@ -780,7 +780,10 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
 
     it('CP-1790 — si el contrato cambió de moneda, el borrador no se aprueba ni se restablece y se pide volver a generarlo', async () => {
       const { admin, contract, nov } = await november('ac-b2');
-      await http().patch(`/api/contracts/${contract.id}`).set(auth(admin)).send({ rentCurrency: 'USD' }).expect(200);
+      // Un contrato en curso ya no cambia de moneda por la API (solo en borrador): se simula un contrato
+      // que la cambió antes (o por la base), que es lo que este borde cubre.
+      await http().patch(`/api/contracts/${contract.id}`).set(auth(admin)).send({ rentCurrency: 'USD' }).expect(409);
+      await rawPrisma().contract.update({ where: { id: contract.id }, data: { rentCurrency: 'USD' } });
       expect((await detail(admin, nov.id)).rentCheck).toMatchObject({ approvable: false, currencyMismatch: true });
       const blocked = await approve(admin, nov.id).expect(409);
       expect(blocked.body).toMatchObject({ error: 'CONTRACT_CURRENCY_CHANGED', contractCurrency: 'USD', liquidacionCurrency: 'ARS' });

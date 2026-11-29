@@ -140,13 +140,15 @@ describe('ContractAdjustmentsTab (CP-1985)', () => {
     renderTab({ canAdminister: false });
     await screen.findByText('Historial de ajustes');
     expect(screen.queryByText('Próximo ajuste proyectado')).not.toBeInTheDocument();
-    expect(apiClient).not.toHaveBeenCalled();
+    // La vista previa no se pide (las correcciones de provisorios del contrato se leen aparte).
+    expect(apiClient.mock.calls.map(([path]) => path).filter((path) => String(path).endsWith('/preview-adjustment'))).toEqual([]);
   });
 
   it('en un contrato que no está activo no pide la vista previa y lo explica (CP-1987)', async () => {
     renderTab({ contractStatus: 'Borrador', adjustments: [] });
     expect(await screen.findByText('El contrato no está activo.')).toBeInTheDocument();
-    expect(apiClient).not.toHaveBeenCalled();
+    // La vista previa no se pide (las correcciones de provisorios del contrato se leen aparte).
+    expect(apiClient.mock.calls.map(([path]) => path).filter((path) => String(path).endsWith('/preview-adjustment'))).toEqual([]);
     expect(screen.queryByText('El contrato no tiene configurado un ajuste por índice.')).not.toBeInTheDocument();
   });
 

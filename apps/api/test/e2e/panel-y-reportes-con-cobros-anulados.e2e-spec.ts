@@ -149,7 +149,11 @@ describe('Panel y reportes con cobros anulados (e2e)', () => {
     await ctx.post('/liquidaciones/generate', { month: start.getUTCMonth() + 1, year: start.getUTCFullYear() }).expect(201);
     const liq = ((await ctx.get(`/liquidaciones?contractId=${ctx.contract.id}&limit=50`).expect(200)).body.items as any[]).find((l) => l.period.startsWith(ymd(start).slice(0, 7)));
     await ctx.post(`/liquidaciones/${liq.id}/line-items`, { type: 'Descuento', description: 'Bonificación total', amount: '100000' }).expect(201);
-    for (const next of ['Revision', 'Aprobada', 'Enviada']) await ctx.post(`/liquidaciones/${liq.id}/transition`, { status: next }).expect(200);
+    await ctx.post(`/liquidaciones/${liq.id}/transition`, { status: 'Revision' }).expect(200);
+    // Una bonificación cargada a mano no coincide con el contrato: se confirma con su motivo antes de aprobar.
+    const { fingerprint } = (await ctx.get(`/liquidaciones/${liq.id}`).expect(200)).body.rentCheck;
+    await ctx.post(`/liquidaciones/${liq.id}/rent-lines/confirm`, { reason: 'Bonificación total acordada', fingerprint }).expect(200);
+    for (const next of ['Aprobada', 'Enviada']) await ctx.post(`/liquidaciones/${liq.id}/transition`, { status: next }).expect(200);
     const before = (await snapshot(ctx))['/dashboard/stats'];
     await ctx.post(`/liquidaciones/${liq.id}/close-without-payment`).expect(200);
     const closed = (await ctx.get(`/liquidaciones/${liq.id}`).expect(200)).body;
