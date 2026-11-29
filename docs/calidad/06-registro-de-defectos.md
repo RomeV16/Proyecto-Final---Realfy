@@ -126,7 +126,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-238 | El ingreso al portal distingue mayúsculas y espacios del correo | Baja | — | CP-1665, CP-1667 | — | Corregido (29 nov) |
 | DEF-239 | El ingreso revela por el tiempo de respuesta si un correo tiene cuenta | Baja | — | CP-1679 | — | Corregido (29 nov) |
 | DEF-225 | La extensión de un documento de persona salía del nombre que manda el usuario: un PDF llamado `a./properties/x` producía una clave dentro de la lectura anónima del bucket | Alta | — | CP-1630, CP-1631, CP-1641 | sin issue | Corregido (29 nov) |
-| DEF-226 | El tipo de un archivo subido se tomaba del `Content-Type` declarado: un PDF o HTML declarado como imagen terminaba en un 500 de `sharp` y el tipo guardado en la base era el declarado | Media | — | CP-1632 a CP-1634, CP-1643 a CP-1649 | sin issue | Corregido (29 nov) |
+| DEF-226 | El tipo de un archivo subido se tomaba del `Content-Type` declarado: un PDF o HTML declarado como imagen terminaba en un 500 de `sharp` y el tipo guardado en la base era el declarado | Media | — | CP-1632 a CP-1635, CP-1643 a CP-1649 | sin issue | Corregido (29 nov) |
 | DEF-227 | La documentación decía que las URL de lectura de los archivos se firman y vencen; solo las boletas usan URL firmada | Media | — | — | sin issue | Corregido (29 nov) |
 
 ---
@@ -1712,17 +1712,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-1630 a CP-1634 (`persons.documents.spec.ts`), CP-1635 a CP-1640 (`file-signature.spec.ts`, `object-key.spec.ts`) y CP-1641 a CP-1649 (`archivos-seguros.e2e-spec.ts`, `portal-tickets.e2e-spec.ts`).
 - **Evidencia rojo/verde:** sin la corrección la clave resultante contiene `/properties/`; con ella, solo ids y `.pdf`.
 
-## DEF-226 — Se confiaba en el tipo que declara el cliente
+## DEF-226 — Se confiaba en el tipo que declara el cliente y se procesaba la imagen tarde
 
 - **Requisito afectado:** documentos de personas, fotos de propiedades y fotos de reclamos.
 - **Origen:** revisión de seguridad de los archivos.
-- **Caso que lo detecta:** CP-1632 a CP-1634, CP-1643 a CP-1649.
+- **Caso que lo detecta:** CP-1632 a CP-1635, CP-1643 a CP-1649.
 - **Severidad:** media.
-- **Resultado esperado:** 400 `FILE_TYPE_NOT_ALLOWED` si el contenido no es de un tipo permitido y 400 `INVALID_IMAGE` si la imagen no se puede leer; en los reclamos, sin dejar un comentario o un reclamo sin foto.
-- **Resultado obtenido:** el filtro miraba solo el tipo declarado; un PDF o HTML declarado como imagen daba 500, y en un documento de persona se guardaba el tipo declarado.
-- **Corrección:** lista blanca por contenido en cada subida (imágenes: JPEG, PNG, WebP; documentos de persona: además PDF; boletas: PDF), comprobada antes de crear el comentario o el reclamo.
-- **Prueba de regresión:** las de DEF-225.
-- **Evidencia rojo/verde:** sin la corrección el contenido no permitido llega a `sharp` y responde 500; con ella, 400 con el código.
+- **Resultado esperado:** 400 `FILE_TYPE_NOT_ALLOWED` (o `HEIC_NOT_SUPPORTED`) si el contenido no es de un tipo permitido, 400 `INVALID_IMAGE` si la imagen no se puede leer y 400 `IMAGE_TOO_LARGE` si supera los 40 millones de píxeles; en todos los casos sin crear ningún registro ni subir nada.
+- **Resultado obtenido:** el filtro miraba solo el tipo declarado; un PDF o HTML declarado como imagen daba 500, y en un documento de persona se guardaba el tipo declarado. La imagen se leía después de crear el reclamo o el comentario del portal, de modo que un archivo ilegible dejaba el registro creado y el reintento lo duplicaba. Una imagen chica en bytes y enorme en píxeles se decodificaba dos veces.
+- **Corrección:** lista blanca por contenido en cada subida (fotos: JPEG, PNG, WebP, GIF, AVIF y TIFF; documentos de persona: JPEG, PNG, WebP, TIFF y PDF; boletas: PDF). `MediaService.processImage` valida, decodifica una sola vez con tope de píxeles, respeta la orientación EXIF y recodifica a JPEG antes de cualquier escritura en la base; la subida es un paso aparte. Los PDF se guardan con `Content-Disposition: attachment` y un nombre fijo.
+- **Garantía que queda:** un archivo ilegible, enorme o de un tipo no permitido se rechaza antes de crear registros. Si la subida al almacenamiento falla después de crear el reclamo (el portal lo crea antes de subir la foto), el registro queda sin foto: eso no está cubierto.
+- **Prueba de regresión:** las de DEF-225 y CP-1633 a CP-1635 (`media.service.spec.ts`, `portal-tickets.e2e-spec.ts`, `archivos-seguros.e2e-spec.ts`).
+- **Evidencia rojo/verde:** sin la corrección el contenido no permitido llega a `sharp` y responde 500, y el reclamo queda creado; con ella, 400 con el código y sin registros.
 
 ## DEF-227 — La documentación afirmaba enlaces de lectura firmados
 

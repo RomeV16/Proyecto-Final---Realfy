@@ -385,8 +385,11 @@ está; si eso falla, registra la advertencia y sigue, para no impedir el arranqu
 
 Las claves de los objetos se arman solo con identificadores que genera el
 servidor (inmobiliaria, persona, propiedad, reclamo y un UUID por archivo); el
-nombre que trae el archivo no entra en la clave y el tipo (JPEG, PNG, WebP o PDF)
-se decide por los primeros bytes del contenido. `S3Service.upload` valida la
+nombre que trae el archivo no entra en la clave y el tipo (fotos: JPEG, PNG, WebP,
+GIF, AVIF o TIFF; documentos de persona: además PDF; boletas: PDF) se decide por
+los primeros bytes del contenido. Las imágenes se recodifican siempre a JPEG; los
+PDF y el Libro IVA se guardan con `Content-Disposition: attachment` y un nombre
+fijo. `S3Service.upload` valida la
 forma de toda clave antes de escribir y rechaza, con un error de programación, la
 que lleve el segmento `properties` si no es una foto de propiedad.
 
@@ -412,10 +415,22 @@ hay que aplicarla al crear un ambiente nuevo:
 
 Se aplica con un `PUT https://<storage>/realfy-media?policy` firmado con las
 credenciales de administración del almacenamiento (por ejemplo,
-`curl -X PUT --aws-sigv4 "aws:amz:us-east-1:s3" --user "<usuario>:<clave>" --data @politica.json "https://<storage>/realfy-media?policy"`).
+`curl -X PUT --aws-sigv4 "aws:amz:<S3_REGION>:s3" --user "<usuario>:<clave>" --data-binary @politica.json "https://<storage>/realfy-media?policy"`;
+la región del `--aws-sigv4` tiene que coincidir con `S3_REGION`, y se usa
+`--data-binary` para que el JSON llegue sin cambios).
 `MINIO_DEFAULT_BUCKETS` va sin el sufijo `:public`, que haría legible todo el
-bucket. Se comprueba con un `HEAD` anónimo a `fiscal/<uuid>/x.xlsx`, que tiene que
-dar 403, y con otro a una foto de propiedad, que tiene que dar 200.
+bucket.
+
+Cómo se comprueba: un `HEAD` anónimo a una clave que no existe da 403 aunque el
+bucket permita leer todo (sin permiso de listado, el almacenamiento no distingue
+«no existe» de «no permitido»), así que esa prueba no sirve. Hay que probar contra
+objetos que existen: un `HEAD` anónimo a un objeto privado real (por ejemplo, el
+PDF de un documento de persona o un Libro IVA ya generado) tiene que dar 403, y
+uno a una foto de propiedad real tiene que dar 200.
+
+Limitación conocida: con la política aplicada, los enlaces directos a documentos
+de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
+desde el navegador, hasta que la descarga pase por la API (está planificado).
 
 Lo que sigue pendiente: los archivos privados todavía no se cifran ni se descargan
 solo a través de la API con control de acceso; está planificado y no hay un ADR
