@@ -1159,14 +1159,32 @@ pasos:
    y el total antes y después; `emittedNotConforming`, las liquidaciones Aprobadas, Enviadas y
    Vencidas cuyo alquiler no coincide con su contrato; `manualRentCharges`, los cargos de *ajuste
    retroactivo* que no creó el sistema (antes de este cambio se podían cargar a mano y quedaban
-   fuera de la comparación con el contrato), y `failed`, los borradores que no se pudieron tratar.
+   fuera de la comparación con el contrato), `failed`, los borradores que no se pudieron tratar,
+   y `nextDifferences`: la lista exacta de las diferencias de alquiler que la **próxima
+   generación** de cada contrato cobraría o acreditaría como corrección de un ajuste provisorio,
+   por contrato y mes (`contractId`, `billedIn` = el mes que se generaría, `period` = el mes de la
+   diferencia, `amount` con signo, y de dónde sale: `expected` lo que corresponde hoy, `base` lo
+   que correspondía al aprobar, `charged` lo ya cobrado, `adjustmentId` y `liquidacionId`). Las Aprobadas, Enviadas y Vencidas de un provisorio ya corregido no figuran en
+   `emittedNotConforming`: su diferencia la resuelve esta cuenta.
 2. **Revisar el listado** de `changes`. Un borrador que ya coincide con el contrato nunca cambia
    (solo se anota su huella), y no se agrega un alquiler al lado del que alguien ya puso a mano.
 3. **Aplicar**, con el mismo pedido y `{"dryRun": false}`. Deja una fila de auditoría por
    borrador recalculado (`refresh-rent-lines-maintenance`) y una del total
    (`liquidacion.maintenance.recalculate-drafts`). Es idempotente: correrlo de nuevo responde
    `refreshed: 0`.
-4. **Revisar a mano las emitidas** de `emittedNotConforming` y los cargos de `manualRentCharges`
+4. **Antes de la primera generación (obligatorio), revisar `nextDifferences`.** La migración
+   `20261129165910_diferencias_cobradas_antes_del_cambio` ya dio por saldados los meses que cobró
+   el mecanismo anterior (un solo renglón por toda la corrección, con el definitivo sellado en
+   `trueUpBilledAt`): motivo «cobrada antes del cambio en la liquidación <id>»; y les completó el
+   mes a los cargos viejos de ajuste tardío que lo dicen en la descripción («… no incluida en la
+   liquidación de AAAA-MM»), o saldó los meses que pudo cubrir uno que no lo dice. Con eso, lo
+   esperado es que `nextDifferences` esté vacía o traiga solo meses que nadie cobró todavía. Si
+   aparece algo inesperado (un mes que la inmobiliaria ya cobró por fuera del sistema, un importe
+   que no coincide con la corrección del índice, o un contrato que no tuvo provisorio), **no se
+   genera**: se revisa el mes con la inmobiliaria en la pestaña *Ajustes* del contrato y, si ya está
+   cobrado, Admin o Gerente lo da por saldado con su motivo; recién cuando la lista es la que
+   corresponde se genera. El relleno es idempotente; correr de nuevo la migración no cambia nada.
+5. **Revisar a mano las emitidas** de `emittedNotConforming` y los cargos de `manualRentCharges`
    (en el ambiente con clientes reales, antes de dar por terminado el despliegue): el
    mantenimiento no los toca. Una Aprobada anterior al despliegue que no coincide no se envía
    hasta que Admin o Gerente confirme sus importes; si no corresponden, se puede anular, y el
@@ -1175,7 +1193,7 @@ pasos:
    esa diferencia se cobra aparte, como cargo, si el contrato tiene la convención retroactiva. Un
    cargo de ajuste retroactivo cargado a mano que todavía está pendiente se cancela si no
    corresponde (no se edita).
-5. **Meses de correcciones provisorias sin liquidación en el sistema**: los que muestra
+6. **Meses de correcciones provisorias sin liquidación en el sistema**: los que muestra
    `GET /api/contracts/:id/adjustments?pendingTrueUp=true` como `waiting` no se cobran hasta que
    tengan una liquidación emitida; los anteriores a la carga del contrato se dan por saldados con
    `POST /api/liquidaciones/rent-differences/settle` (Admin o Gerente, con motivo).

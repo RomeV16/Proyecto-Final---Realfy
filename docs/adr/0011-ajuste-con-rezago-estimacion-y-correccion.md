@@ -88,9 +88,15 @@ corrige cuando se publica el oficial.
   (`rentUpdated: false`). La diferencia retroactiva (oficial menos provisorio, por
   cada mes facturado con el provisorio) no genera ningún cargo acá: queda como dato
   (`getPendingTrueUps`, `GET /contracts/:id/adjustments?pendingTrueUp=true`) que el
-  armado de liquidaciones lee, y se marca facturada con `markTrueUpBilled`
-  (`ContractAdjustment.trueUpBilledAt`). Con eso una corrección no se factura dos
-  veces.
+  armado de liquidaciones lee. *Actualización (29 nov):* la diferencia ya no se
+  sella por definitivo (`trueUpBilledAt` quedó del mecanismo anterior); se lleva
+  mes por mes (`rent-differences.ts`): cada definitivo cubre hasta el siguiente
+  cambio de alquiler, y cada mes se mide contra lo que correspondía al aprobarlo,
+  neto de bonificaciones, menos lo ya cobrado como diferencia de ese mes (renglones
+  y cargos con su `forPeriod`). La generación bloquea el contrato y cuenta adentro,
+  así una corrección no se factura dos veces. Lo cobrado con el mecanismo anterior
+  lo reconoce la migración `20261129165910_diferencias_cobradas_antes_del_cambio`
+  (ver `docs/despliegue.md`).
 - **Proceso diario y aplicación masiva.** `adjustments-daily` corre a las 07:00 de
   Buenos Aires, después de la lectura de índices de las 06:00, por inmobiliaria
   (`TenantCron`): aplica los vencidos, corrige los provisorios, escribe el

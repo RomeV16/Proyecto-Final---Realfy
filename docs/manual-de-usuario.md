@@ -949,6 +949,11 @@ gasto se imputa una sola vez.
 - Un gasto al inquilino entra como renglón de su próxima liquidación, sin comisión.
   Uno al locador se descuenta en su estado, no en la liquidación del inquilino. Uno
   a la inmobiliaria solo queda registrado.
+- Un **crédito al inquilino** (un importe negativo) entra como bonificación en su próxima
+  liquidación, fuera de la comparación del alquiler con el contrato. El camino legítimo es la
+  clase *Devolución*, que siempre es un crédito. En otra clase es una **nota de crédito**: la carga
+  Admin o Gerente, con el motivo del crédito (queda en las notas y en el registro); Liquidaciones
+  no puede, y el formulario se lo explica.
 - El detalle de cada contrato muestra sus *Cargos pendientes*.
 
 El listado es una planilla con un renglón por gasto: mes, propiedad, concepto con su
@@ -1146,7 +1151,7 @@ descripción. Qué cuenta, por tipo de renglón:
 |---|---|---|
 | Alquiler | Alquiler | Nunca deja de contar |
 | Ajuste, Ajuste retroactivo | Diferencia de alquiler | Cuando lo trae el sistema desde otro lado: la corrección de un ajuste provisorio o la diferencia de un ajuste que llegó tarde |
-| Descuento | Bonificación | Cuando lo trae el sistema desde otro lado: un crédito por un ajuste, la devolución de un cargo o la diferencia de una boleta |
+| Descuento | Bonificación | Cuando lo trae el sistema desde otro lado: un crédito por un ajuste, un crédito del centro de carga (una devolución o una nota de crédito) o la diferencia de una boleta |
 | Extra, Punitorio, Impuesto, Servicio, Cargo, Honorario | Cargo ajeno al alquiler | Nunca cuenta |
 
 Un cargo ajeno al alquiler (una llave, una reparación) no cuenta. Si todo coincide no hay nada
@@ -1173,26 +1178,41 @@ Hay dos salidas, cada una con su confirmación y auditada:
 Si la liquidación salió con un **ajuste provisorio** (con un índice estimado) y después el
 índice oficial lo corrigió, el borrador tampoco coincide, y el aviso lo explica. Las dos salidas
 tienen consecuencias distintas y las dos son válidas: *Restablecer* cobra el importe definitivo
-ahora y no habrá diferencia después; *Confirmar* deja el importe que tiene el borrador, y la
-diferencia con el definitivo se cobra en la primera liquidación que se genere después de emitir
-esta (si la del mes siguiente ya está generada, en la siguiente a esa).
+ahora y no habrá diferencia después; *Confirmar* deja el importe que tiene el borrador como la
+decisión sobre ese mes. El diálogo de confirmación trae, desmarcada, la casilla *Cobrar la
+diferencia con el definitivo (importe) en la próxima liquidación*: solo si se marca, esa diferencia
+queda pendiente y se cobra en la primera liquidación que se genere después de emitir esta (si la del
+mes siguiente ya está generada, en la siguiente a esa). Sin marcarla, no queda nada por cobrar.
 
-El sistema lleva esa cuenta mes por mes: para cada mes cubierto por la corrección, lo que
-corresponde por el definitivo menos lo que se emitió como alquiler ese mes (con el provisorio, con
-el definitivo, editado a mano o con un importe confirmado) menos lo que ya se cobró como diferencia
-de ese mes. Las dos puntas se miden netas de las bonificaciones: con una bonificación del 10 %, la
+El sistema lleva esa cuenta mes por mes. Cada corrección cubre los meses desde su ajuste hasta el
+ajuste siguiente (o un convenio que cambie el alquiler); fuera de ellos no opina. Para cada mes
+cubierto: lo que corresponde hoy por el definitivo menos **lo que correspondía cuando se aprobó** la
+liquidación de ese mes menos lo que ya se cobró como diferencia de ese mes. Por eso un mes que salió
+con el provisorio se corrige; uno restablecido o editado al definitivo no deja diferencia; y una
+bonificación o una rebaja que Admin o Gerente confirmó con su motivo **no vuelve como cargo** al mes
+siguiente. Las dos puntas se miden netas de las bonificaciones: con una bonificación del 10 %, la
 diferencia que se cobra es la del alquiler menos ese 10 %, igual que el cargo de un ajuste que se
-aplicó tarde. Anular un cobro no cambia esa cuenta: cuenta lo emitido, no lo cobrado. Por eso editar a mano el alquiler al definitivo no deja diferencia, confirmar otro
-importe deja la diferencia contra ese importe, y nada se cobra dos veces ni se pierde: si se anula
-la liquidación que traía una diferencia, o se quita ese renglón, vuelve a quedar pendiente. Un mes
-**sin liquidación emitida** en el sistema (por ejemplo, anterior a la carga del contrato) no genera
-diferencia: espera a que se emita, o a que Admin o Gerente la dé por saldada, con un motivo.
+aplicó tarde. Con la convención de no cobrar retroactivamente un ajuste que llegó tarde, un mes que
+ya estaba aprobado cuando se aplicó el provisorio tampoco se corrige. Un convenio cargado después de
+aprobar un mes no genera diferencias por esta vía. Anular un cobro no cambia la cuenta: cuenta lo
+aprobado, no lo cobrado. Nada se cobra dos veces ni se pierde: si se anula la liquidación que traía
+una diferencia, o se quita ese renglón, vuelve a quedar pendiente; si se cancela el cargo de la
+diferencia de un mes, ese mes queda saldado (alguien decidió no cobrarlo), y si se cobró por
+adelantado, cuenta como cobrado. Un mes **sin liquidación emitida** en el sistema (por ejemplo,
+anterior a la carga del contrato) no genera diferencia: espera a que se emita, o a que Admin o Gerente
+la dé por saldada, con un motivo.
 
 Esa cuenta se ve en la ficha del contrato, pestaña *Ajustes*, en **Correcciones de ajustes
-provisorios**: cada mes con lo que falta cobrar o acreditar en la próxima liquidación, y los que
-esperan una liquidación emitida. Admin o Gerente puede tocar *Dar por saldada* en un mes, escribir
-el motivo y confirmar: desde entonces ese mes no genera ni consume diferencia, y queda registrado
-quién lo decidió, cuándo y por qué. Los demás roles ven los meses, pero no los dan por saldados.
+provisorios**: cada mes con lo que falta cobrar o acreditar en la próxima liquidación, los que
+esperan una liquidación emitida, los que tienen su liquidación anulada después de cobrarse algo por
+ellos (con lo cobrado) y los saldados (quién, cuándo y por qué). Admin o Gerente puede tocar *Dar por
+saldada* en un mes, escribir el motivo y confirmar: desde entonces ese mes no genera ni consume
+diferencia. Un Admin puede *Deshacer el saldo*, también con motivo. Si el contrato **ya no tiene una
+próxima liquidación** (terminó, se rescindió o se entregó), la diferencia no queda en silencio: el
+aviso lo dice, aparece en la ficha del contrato cerrado, en el diálogo de rescisión y en la
+liquidación de egreso, y Admin o Gerente la convierte en un **cargo al inquilino** (*Convertir en un
+cargo*, con motivo: lo toma el egreso como cualquier cargo pendiente) o la da por saldada. Los demás
+roles ven los meses, pero no deciden sobre ellos.
 
 Los renglones que trae otro módulo (una boleta, un punitorio, un cargo del centro de carga o una
 corrección) no se editan en el borrador: se quitan y se corrigen donde se originaron. En el centro

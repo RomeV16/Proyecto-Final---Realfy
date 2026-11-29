@@ -238,8 +238,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 81 archivos `*.e2e-spec.ts`: cuatro en la raíz de
-`apps/api/test` y 77 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 84 archivos `*.e2e-spec.ts`: cuatro en la raíz de
+`apps/api/test` y 80 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
@@ -306,6 +306,7 @@ piloto.
 | `e2e/ajuste-masivo.e2e-spec.ts` | Ajustes del mes: proceso diario, aplicación masiva, provisorios y corrección. |
 | `e2e/ajuste-del-mes-en-la-liquidacion.e2e-spec.ts` | El ajuste que vence en el mes se aplica antes de liquidarlo, la liquidación queda bloqueada si falta el índice y un ajuste posterior recalcula los borradores. |
 | `e2e/alquiler-conforme-al-contrato.e2e-spec.ts` | El alquiler y las bonificaciones del borrador frente a lo que corresponde por contrato: alquiler de más, de menos o con otro importe, mes partido, primer mes diferido y dos bonificaciones; restablecer lo calculado y confirmar los importes con su huella; recálculo tras uno y dos ajustes, mantenimiento de los borradores salteados, carreras con la aprobación y entre recálculos, envío de una aprobada y aprobación en lote; la corrección de un provisorio mes por mes, con bonificaciones porcentuales, con un cobro anulado y con la liquidación que traía la diferencia anulada. |
+| `e2e/correccion-de-provisorios.e2e-spec.ts` | La corrección de un ajuste provisorio de punta a punta con los casos de la quinta revisión: la cuenta termina en el ajuste siguiente, se mide contra lo que correspondía al aprobar (una confirmación no se revierte; la casilla de cobrar la diferencia con el definitivo), respeta la convención sin retroactivo, reconoce cargos cancelados y cobrados por adelantado, no cobra dos veces con generaciones simultáneas ni con un saldo en carrera (con barrera), no queda en silencio sin próxima liquidación (cargo o saldo), reconoce lo cobrado con el mecanismo anterior (relleno de la migración) y lista lo que cobraría la próxima generación; créditos del centro de carga. |
 | `e2e/prorroga-y-lote.e2e-spec.ts` | Prórroga de palabra y aplicación masiva de ajustes sobre contratos importados. |
 | `e2e/generador-de-liquidaciones.e2e-spec.ts` | Generación del mes con alquiler a la fecha, fin efectivo, prorrateo y recibo numerado. |
 | `e2e/boletas-y-reglas.e2e-spec.ts` | Boletas de servicios y reglas de traslado a los tres pagadores. |
@@ -337,6 +338,8 @@ piloto.
 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts` | La emisión de un comprobante contra la anulación del mismo cobro, en cada entrelazado: nunca queda un cobro anulado con un comprobante vigente. |
 | `e2e/archivos-seguros.e2e-spec.ts` | Las claves de los archivos subidos no llevan texto del usuario y el tipo sale del contenido. |
 | `e2e/comercial-y-configuracion.e2e-spec.ts` | Identificador del micrositio, CUIT de la inmobiliaria, usuarios asignables a un interesado, plantillas de correo, tablero del embudo, plantillas de contrato iniciales y filtros de la auditoría. |
+| `e2e/fichas-propiedad-persona.e2e-spec.ts` | Las fichas de propiedad, persona y proveedor guardan lo que muestran: alta con operación inicial, estados de la operación, vaciar campos, cuentas bancarias de la persona, documentos y baja de proveedor. |
+| `e2e/fichas-estados-y-fotos.e2e-spec.ts` | Cambios de estado de la operación frente a contratos y ventas, fotos de la propiedad sin carreras (portada única, orden) y bajas de proveedor, con barreras que cruzan los pedidos. |
 | `e2e/reconciliacion.e2e-spec.ts` | El ciclo sintético de la reconciliación cargado por la API (ver la sección siguiente). |
 
 Los servicios de ARCA no se consultan de verdad. Las pruebas unitarias simulan

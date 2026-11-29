@@ -188,7 +188,9 @@ renglones `AjusteRetroactivo` (comisionables, al locador; `sourceType`
 `ContractAdjustment`). Una corrección negativa sale como `Descuento` a favor del
 inquilino, porque los renglones no admiten importes negativos. La liquidación y
 `markTrueUpBilled` van en la misma transacción: si la liquidación no se crea no se
-marca, y dos generaciones simultáneas no la facturan dos veces.
+marca, y dos generaciones simultáneas no la facturan dos veces. *Actualización (29 nov):*
+la corrección ya no se marca; se cuenta mes por mes dentro de la transacción de la
+generación, con el contrato bloqueado (ver ADR-0011).
 
 Punitorios: opciones configurables, decidido por Manuel. La regla de punitorios
 (`penaltyConfig`, de la inmobiliaria o de la versión de reglas de un contrato) lleva las
