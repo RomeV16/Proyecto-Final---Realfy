@@ -29,6 +29,7 @@ import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { EmissionService, hashRequest, isDbTimeout } from './emission.service';
 import { clearRequiresCreditNote, invoicingTimings, notifyManagers } from './payment-invoice-guard';
+import { isCreditable } from './payment-fiscal-status';
 import type { AttemptPayload, AttemptRow, SeriesRef } from './emission.service';
 import { assertWithinOriginal, creditedOfRequest, pendingCreditNote } from './credit-note-cap';
 import type { IvaLine } from './credit-note-cap';
@@ -379,8 +380,16 @@ export class InvoicesService {
    * del cobro y la anulación del cobro la ve como vigente hasta que se acredite). Una nota de crédito no lleva el cobro.
    */
   private withInheritedPayment<T extends AnyDto>(dto: T, original: { paymentId: string | null } | null): T {
-    if (!original?.paymentId || dto.paymentId || voucherTypeInfo(dto.cbteTipo)?.kind !== 'debito') return dto;
-    return { ...dto, paymentId: original.paymentId };
+    if (!original || voucherTypeInfo(dto.cbteTipo)?.kind !== 'debito') return dto;
+    // El cobro de la nota de débito es el de su comprobante: uno distinto (o uno cuando el comprobante no tiene) es un error.
+    if (dto.paymentId && dto.paymentId !== original.paymentId) {
+      throw new BadRequestException({
+        error: 'DEBIT_NOTE_PAYMENT_MISMATCH',
+        message: 'A debit note belongs to the payment of the voucher it refers to: send that paymentId or none',
+        expectedPaymentId: original.paymentId,
+      });
+    }
+    return original.paymentId ? { ...dto, paymentId: original.paymentId } : dto;
   }
 
   /**
@@ -485,8 +494,9 @@ export class InvoicesService {
     const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, validated.ptoVta);
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
 
-    // El cobro, el estado de cuenta y la cuota de honorario se validan dentro de la transacción de reserva.
-    this.assertEmittable(issuer, validated);
+    // El cobro, el estado de cuenta y la cuota de honorario se validan dentro de la transacción de reserva. El tipo y la fecha
+    // (`assertEmittable`) se controlan DESPUÉS de buscar el reintento: repetir un pedido ya resuelto devuelve lo que quedó
+    // guardado aunque su fecha ya esté fuera de la ventana de ARCA.
     assertSupportedCurrency(validated.monId);
     const original = await this.resolveOriginal(tenantId, issuer.id, environment, validated);
     const dto = this.withInheritedPayment(validated, original);
@@ -539,10 +549,12 @@ export class InvoicesService {
       { issuerId: issuer.id, puntoDeVenta, cbteTipo: dto.cbteTipo, docNro: dto.receptor.docNro, impTotal: dto.impTotal },
     );
     if (replay) return { comprobante: this.replayOf(replay), isIdempotentReplay: true };
+    this.assertEmittable(issuer, dto);
 
     // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar
-    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada.
-    if (dto.paymentId) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
+    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada. Una nota de crédito no toma el cobro:
+    // acreditar el comprobante de un cobro anulado es justo lo que hace falta.
+    if (dto.paymentId && isCreditable(dto.cbteTipo)) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
 
     return this.inQueue(`${series.tenantId}:${series.issuerId}:${series.puntoDeVenta}:${series.cbteTipo}:${series.environment}`, () =>
       this.runEmission({ series, key, hash, payload, emitPayload, impTotal: dto.impTotal }),

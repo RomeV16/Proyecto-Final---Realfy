@@ -280,6 +280,39 @@ describe('Facturación después del despliegue (e2e)', () => {
     });
   });
 
+  it('CP-2907 (DEF-537) — una nota de débito con un cobro distinto del de su comprobante responde 400', async () => {
+    const { token, issuerId, invoice } = await invoiced('debito-otro-cobro');
+    const res = await post(token, '/invoices/emit', { ...noteBody(issuerId, invoice, 12, '500.00'), paymentId: randomUUID() }).expect(400);
+    expect(res.body.error).toBe('DEBIT_NOTE_PAYMENT_MISMATCH');
+  });
+
+  it('CP-2908 (DEF-537) — una nota de crédito con el cobro (anulado) de su factura se emite: no toma el cobro y apaga «requiere nota de crédito»', async () => {
+    const { token, paymentId, issuerId, invoice } = await invoiced('credito-cobro-anulado');
+    // Como queda cuando ARCA autorizó la factura mientras se anulaba el cobro.
+    await prisma.baseClient.payment.update({ where: { id: paymentId }, data: { voidedAt: new Date(), voidReason: 'prueba' } });
+    await prisma.baseClient.comprobante.update({ where: { id: invoice.id }, data: { requiresCreditNote: true } });
+    const note = await post(token, '/invoices/emit-nc', { ...noteBody(issuerId, invoice, 13, '10000.00'), paymentId }).expect(201);
+    expect(note.body.originalComprobanteId).toBe(invoice.id);
+    expect((await prisma.baseClient.comprobante.findFirst({ where: { id: invoice.id } }))?.requiresCreditNote).toBe(false);
+  });
+
+  it('CP-2909 (DEF-533) — «Anular» repetido con la misma clave días después devuelve la nota emitida antes de mirar la fecha', async () => {
+    const { token, tenantId, invoice } = await invoiced('anular-tarde');
+    const key = randomUUID();
+    const first = await post(token, `/invoices/${invoice.id}/void`, { clientRequestId: key }).expect(201);
+    // El pedido guardado en el intento queda con una fecha fuera de la ventana de ARCA (como un reintento a los 15 días).
+    const attempt = await prisma.baseClient.emissionAttempt.findFirst({ where: { tenantId, clientRequestId: key } });
+    const old = new Date(Date.now() - 15 * 86_400_000).toISOString().slice(0, 10);
+    const payload = attempt!.payload as any;
+    await prisma.baseClient.emissionAttempt.update({
+      where: { id: attempt!.id },
+      data: { payload: { ...payload, dto: { ...payload.dto, cbteFch: old, fchVtoPago: old } } },
+    });
+    const again = await post(token, `/invoices/${invoice.id}/void`, { clientRequestId: key }).expect(201);
+    expect(again.headers['x-idempotent-replay']).toBe('true');
+    expect(again.body.id).toBe(first.body.id);
+  });
+
   it('CP-2884 (DEF-533) — «Anular» repetido con la misma clave devuelve la misma nota como reintento; con otra clave, 409', async () => {
     const { token, invoice } = await invoiced('anular-dos-veces');
     const key = randomUUID();

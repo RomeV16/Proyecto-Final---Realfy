@@ -718,7 +718,7 @@ export class LessorInvoicingService {
     };
   }
 
-  /** Notas de crédito de las facturas del origen que no tienen una. */
+  /** Notas de crédito por lo pendiente de las facturas y notas de débito del origen que no están acreditadas por completo. */
   private async emitCreditNotes(job: any): Promise<{ status: 'Emitido' | 'Omitido'; ids: string[]; note?: string }> {
     // Solo las facturas del ambiente actual: una simulada no se acredita en uno real (su nota no podría emitirse).
     const envFilter = await environmentFilter(this.prisma, this.tenantId);
@@ -727,7 +727,8 @@ export class LessorInvoicingService {
         ...envFilter,
         issuer: { personId: job.personId },
         ...(job.sourceType === 'Payment' ? { paymentId: job.sourceId } : { ownerStatementId: job.sourceId }),
-        type: { in: FACTURA_TYPES },
+        // Lo que se acredita: las facturas y las notas de débito del origen (una nota de débito también deja saldo).
+        type: { in: [...FACTURA_TYPES, ...ND_TYPES] },
       },
       include: { creditNotes: { where: { status: 'Emitido' }, select: { id: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -812,3 +813,4 @@ export class LessorInvoicingService {
 
 const FACTURA_TYPES: any[] = ['FacturaA', 'FacturaB', 'FacturaC'];
 const NC_TYPES: any[] = ['NotaCreditoA', 'NotaCreditoB', 'NotaCreditoC'];
+const ND_TYPES: any[] = ['NotaDebitoA', 'NotaDebitoB', 'NotaDebitoC'];

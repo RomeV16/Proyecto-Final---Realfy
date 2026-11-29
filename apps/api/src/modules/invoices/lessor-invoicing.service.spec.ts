@@ -361,6 +361,15 @@ describe('LessorInvoicingService — emisión', () => {
     expect(invoices.voidComprobante).toHaveBeenCalledWith('cmp-1', { clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 
+  it('CP-2906 — la nota de crédito del locador también acredita las notas de débito del origen', async () => {
+    const { service, client, invoices } = build();
+    client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob({ kind: 'NotaCredito', sourceType: 'OwnerStatement', sourceId: 'st-1' }));
+    client.comprobante.findMany.mockResolvedValueOnce([{ id: 'nd-1', type: 'NotaDebitoC', impTotal: '500.00', creditNotes: [] }]);
+    await service.process('j-1', false);
+    expect(client.comprobante.findMany.mock.calls[0][0].where.type.in).toEqual(expect.arrayContaining(['FacturaC', 'NotaDebitoC']));
+    expect(invoices.voidComprobante).toHaveBeenCalledWith('nd-1', { clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
   it('CP-2890 — una factura del origen acreditada solo en parte sigue vigente: se emite la nota por lo pendiente', async () => {
     const { service, client, invoices } = build();
     client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob({ kind: 'NotaCredito', sourceType: 'OwnerStatement', sourceId: 'st-1' }));

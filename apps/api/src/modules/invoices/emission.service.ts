@@ -869,7 +869,9 @@ export class EmissionService {
    * acá la comprobación de que el cobro no esté anulado.
    */
   private async assertReferences(tx: any, tenantId: string, payload: AttemptPayload, ownAttemptId: string | null): Promise<void> {
-    const paymentId = payload.dto.paymentId;
+    // Una nota de crédito no toma el cobro (su `paymentId` es solo una referencia): acreditar el comprobante de un cobro anulado
+    // tiene que poder hacerse, y no frena ni la frena otra emisión sobre el cobro.
+    const paymentId = isCreditable(payload.dto.cbteTipo) ? payload.dto.paymentId : undefined;
     if (paymentId) {
       // Se bloquea la fila del cobro (la misma que bloquea la anulación) y se vuelve a leer: ningún comprobante sobre un cobro
       // anulado, y una sola emisión viva por cobro.
@@ -1137,9 +1139,11 @@ export class EmissionService {
       // El guardado de un comprobante de un cobro bloquea la fila del cobro y relee `voidedAt`: si se anuló mientras tanto, el
       // comprobante existe igual (ARCA ya lo autorizó y el CAE no puede perderse) pero queda marcado «requiere nota de crédito»,
       // con auditoría y aviso a la gerencia; quien emitió recibe el 409 de la anulación durante la emisión.
-      const lockedVoidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
-      // Solo una factura o una nota de débito requiere su nota de crédito (la regla única de `payment-fiscal-status`).
-      const voidedAt = lockedVoidedAt && isCreditable(data.cbteTipo) ? lockedVoidedAt : null;
+      // Solo una factura o una nota de débito requiere su nota de crédito (la regla única de `payment-fiscal-status`); una nota de
+      // crédito no toma el cobro.
+      const lockedVoidedAt =
+        attempt.paymentId && isCreditable(data.cbteTipo) ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      const voidedAt = lockedVoidedAt;
       const reason = 'ARCA lo autorizó sobre un cobro que se anuló mientras se emitía: hay que emitir su nota de crédito.';
       const comprobante =
         existing ??
