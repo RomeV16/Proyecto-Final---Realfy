@@ -9,7 +9,6 @@ export interface IvaLine {
   Importe: number | string;
 }
 
-/** Lo que una nota de crédito (ya emitida o en curso) acredita. */
 /** Un tributo del comprobante (por su código) y su importe. */
 export interface TributoAmount {
   id: number;
@@ -56,6 +55,83 @@ export function remainingToCredit(
     }
   }
   return { total, iva };
+}
+
+/** Los componentes que el tope controla uno por uno (los de `CreditedAmount`, con el nombre de ARCA). */
+export type CreditComponent = 'neto' | 'ivaTotal' | 'conc' | 'opEx' | 'trib';
+
+/**
+ * Lo que queda por acreditar de un comprobante: el total y cada alícuota (`remainingToCredit`, la misma cuenta que el tope) y
+ * cada componente que el original informa. La usan el tope de las notas de crédito, «Anular» (la nota por lo pendiente) y la
+ * decisión de si un comprobante sigue vigente: ninguno suma por su cuenta.
+ */
+export function outstandingCredit(
+  original: CreditedAmount,
+  credited: CreditedAmount[],
+): { total: Decimal; iva: Map<number, { base: Decimal; iva: Decimal }>; components: Partial<Record<CreditComponent, Decimal>> } {
+  const { total, iva } = remainingToCredit(original, credited);
+  const components: Partial<Record<CreditComponent, Decimal>> = {};
+  for (const [key] of COMPONENTS) {
+    const base = original[key];
+    if (base === undefined || base === null) continue;
+    components[key] = credited.reduce((acc, c) => acc.minus(c[key] ?? 0), new Decimal(base));
+  }
+  return { total, iva, components };
+}
+
+/**
+ * ¿El comprobante sigue vigente? Mientras quede algo por acreditar. El tope no deja acreditar un componente por encima del
+ * original y cada nota suma en sus componentes su total, así que «el total ya se acreditó» es lo mismo que «cada componente
+ * quedó en el original»; con el total acreditado no se puede emitir ninguna nota más, así que tampoco queda nada que pedir.
+ */
+export function isFullyCredited(original: CreditedAmount, credited: CreditedAmount[]): boolean {
+  return !outstandingCredit(original, credited).total.greaterThan(0);
+}
+
+/** Lo que un comprobante guardado (original o nota) informa, en el formato del tope. */
+export function creditedOfVoucher(row: {
+  impTotal: unknown;
+  impNeto?: unknown;
+  impIva?: unknown;
+  impTotConc?: unknown;
+  impOpEx?: unknown;
+  impTrib?: unknown;
+  ivaArray?: unknown;
+  tributos?: unknown;
+}): CreditedAmount {
+  const text = (value: unknown) => (value === undefined || value === null ? undefined : String(value));
+  return {
+    total: String(row.impTotal),
+    iva: Array.isArray(row.ivaArray) ? (row.ivaArray as IvaLine[]) : null,
+    neto: text(row.impNeto),
+    ivaTotal: text(row.impIva),
+    conc: text(row.impTotConc),
+    opEx: text(row.impOpEx),
+    trib: text(row.impTrib),
+    tributos: tributosOf(row.tributos),
+  };
+}
+
+/** Lo que acredita una nota todavía sin guardar (en curso), a partir de su pedido. */
+export function creditedOfRequest(
+  total: string,
+  dto: { impNeto?: string; impIVA?: string; impTotConc?: string; impOpEx?: string; impTrib?: string; tributos?: unknown },
+  iva: IvaLine[] | null,
+): CreditedAmount {
+  return {
+    total,
+    iva,
+    neto: dto.impNeto,
+    ivaTotal: dto.impIVA,
+    conc: dto.impTotConc,
+    opEx: dto.impOpEx,
+    trib: dto.impTrib,
+    tributos: tributosOf(dto.tributos),
+  };
+}
+
+function tributosOf(list: unknown): TributoAmount[] {
+  return Array.isArray(list) ? (list as Array<{ id: number; importe: string | number }>).map((t) => ({ id: Number(t.id), importe: t.importe })) : [];
 }
 
 /**
@@ -141,12 +217,14 @@ function exceeds(component: string, credited: Decimal, original: Decimal, remain
  */
 function assertComponentsWithinOriginal(original: CreditedAmount, credited: CreditedAmount[], note: CreditedAmount, remainingTotal: Decimal): void {
   const zero = new Decimal(0);
+  const left = outstandingCredit(original, credited).components;
   for (const [key, name] of COMPONENTS) {
     const base = original[key];
-    if (base === undefined || base === null) continue;
-    const before = credited.reduce((acc, c) => acc.plus(c[key] ?? 0), zero);
-    const total = before.plus(note[key] ?? 0);
-    if (total.greaterThan(base)) exceeds(name, total, new Decimal(base), remainingTotal);
+    const remaining = left[key];
+    if (base === undefined || base === null || !remaining) continue;
+    if (new Decimal(note[key] ?? 0).greaterThan(remaining)) {
+      exceeds(name, new Decimal(base).minus(remaining).plus(note[key] ?? 0), new Decimal(base), remainingTotal);
+    }
   }
   const ids = new Set<number>([...(original.tributos ?? []).map((t) => Number(t.id)), ...(note.tributos ?? []).map((t) => Number(t.id))]);
   for (const id of ids) {

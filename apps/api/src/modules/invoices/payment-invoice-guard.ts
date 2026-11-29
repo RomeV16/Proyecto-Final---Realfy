@@ -1,7 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import Decimal from 'decimal.js';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { fullyCreditedVoucher } from './payment-fiscal-status';
 
 type Db = any;
 
@@ -134,22 +134,17 @@ export async function notifyUnresolvedClaimOnce(db: Db, tenantId: string, attemp
 }
 
 /**
- * Cuando las notas de crédito emitidas de un comprobante marcado «requiere nota de crédito» suman su total, se apaga esa marca
- * (y la insignia de la pantalla), con auditoría.
+ * Cuando las notas de crédito emitidas de un comprobante marcado «requiere nota de crédito» lo acreditan por completo (la regla
+ * única de `payment-fiscal-status`), se apaga esa marca (y la insignia de la pantalla), con auditoría.
  */
 export async function clearRequiresCreditNote(
   db: Db,
-  original: { id: string; tenantId: string; requiresCreditNote?: boolean | null; impTotal: unknown },
+  original: { id: string; tenantId: string; requiresCreditNote?: boolean | null; impTotal: unknown } & Record<string, unknown>,
   creditNote: { id: string; impTotal: unknown },
   ctx: { userId?: string | null } = {},
 ): Promise<boolean> {
   if (!original.requiresCreditNote) return false;
-  const notes: { impTotal: unknown }[] = await db.comprobante.findMany({
-    where: { originalComprobanteId: original.id, status: 'Emitido' },
-    select: { impTotal: true },
-  });
-  const credited = notes.reduce((acc: Decimal, n) => acc.plus(String(n.impTotal)), new Decimal(0));
-  if (credited.lt(String(original.impTotal))) return false;
+  if (!(await fullyCreditedVoucher(db, original))) return false;
   await db.comprobante.update({ where: { id: original.id }, data: { requiresCreditNote: false } });
   await db.auditLog.create({
     data: {

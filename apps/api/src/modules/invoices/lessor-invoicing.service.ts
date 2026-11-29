@@ -37,6 +37,7 @@ import { InvoicesService } from './invoices.service';
 import { environmentFilter } from './arca/arca-environment';
 import { IssuersService } from './issuers.service';
 import { creditNoteRequestId, invoiceRequestId } from './lessor-invoice-queue';
+import { fullyCreditedVoucher } from './payment-fiscal-status';
 import type { LessorInvoiceSourceType } from './lessor-invoice-queue';
 
 type Db = any;
@@ -728,12 +729,13 @@ export class LessorInvoicingService {
         ...(job.sourceType === 'Payment' ? { paymentId: job.sourceId } : { ownerStatementId: job.sourceId }),
         type: { in: FACTURA_TYPES },
       },
-      include: { creditNotes: { select: { id: true } } },
+      include: { creditNotes: { where: { status: 'Emitido' }, select: { id: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const ids: string[] = [];
     for (const original of originals) {
-      if (original.creditNotes.length > 0) {
+      // Una factura acreditada solo en parte sigue vigente: se acredita lo pendiente (la regla única de `payment-fiscal-status`).
+      if (original.creditNotes.length > 0 && (await fullyCreditedVoucher(this.prisma.client, original))) {
         ids.push(original.creditNotes[0].id);
         continue;
       }

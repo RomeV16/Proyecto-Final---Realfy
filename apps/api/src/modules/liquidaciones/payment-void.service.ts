@@ -23,6 +23,7 @@ import { includeDeleted } from '../../common/prisma/soft-delete';
 import { auditJson, conflict, notFound } from '../cash/cash.errors';
 import { withReceiptLabel } from '../cash/receipts.service';
 import { INVOICING_CLAIM_TTL_MS, invoicingBlock, notifyUnresolvedClaimOnce } from '../invoices/payment-invoice-guard';
+import { pendingVouchersOfPayment } from '../invoices/payment-fiscal-status';
 import { writeEntries } from '../owner-accounts/ledger-posting';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { CustodyVoidPlan, PAYMENT_VOID_SOURCE, planCustodyVoid } from './custody-replay';
@@ -40,11 +41,6 @@ const PAYOUT_TYPES = [OwnerLedgerEntryType.Transferencia, OwnerLedgerEntryType.E
 
 /** Estados de cuenta emitidos: un asiento que ya entró en uno no cambia de período. */
 const ISSUED_STATEMENTS = ['Emitido', 'Enviado'];
-
-/** Una factura del cobro que sigue vigente: emitida y sin una nota de crédito emitida que la anule. */
-function isActiveInvoice(c: { status: string; originalComprobanteId: string | null; creditNotes?: { status: string }[] }) {
-  return c.status === 'Emitido' && !c.originalComprobanteId && !(c.creditNotes ?? []).some((n) => n.status === 'Emitido');
-}
 
 /** Parte de un locador que ya se le entregó y que la anulación le deja debiendo. */
 interface DeliveredShare {
@@ -132,19 +128,7 @@ export class PaymentVoidService {
       }
       await this.assertIsLastActive(tx, liquidacionId, payment);
       await this.assertNoInvoicingInProgress(tx, payment);
-      // Los comprobantes se leen DESPUÉS de mirar las marcas, con la fila del cobro bloqueada: una
-      // emisión que terminó entre la lectura del cobro y la de las marcas ya dejó su comprobante
-      // guardado antes de quitar la marca, así que esta lectura lo ve (CP-1885).
-      const comprobantes = await tx.comprobante.findMany({
-        where: { paymentId: payment.id, ...environment },
-        select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } },
-      });
-      if (comprobantes.some(isActiveInvoice)) {
-        throw conflict(
-          'PAYMENT_HAS_INVOICE',
-          'El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.',
-        );
-      }
+      await this.assertNoActiveInvoice(tx, payment, environment);
 
       const today = todayInAR();
       const note = `Anulación del cobro: ${reason}`;
@@ -405,6 +389,26 @@ export class PaymentVoidService {
           paidAt: last.paidAt,
           receipt: withReceiptLabel(last).receipt ?? null,
         },
+      });
+    }
+  }
+
+  /**
+   * Un comprobante vigente del cobro (factura o nota de débito con algo por acreditar, aunque sea en parte) frena la
+   * anulación: 409 `PAYMENT_HAS_INVOICE` con lo pendiente de cada uno, para que la pantalla ofrezca «Anular comprobante» (la
+   * nota de crédito por lo pendiente) antes. Los comprobantes se leen DESPUÉS de mirar los intentos de emisión, con la fila del
+   * cobro bloqueada y dentro de la transacción: una emisión que terminó entre la lectura del cobro y la de los intentos ya dejó
+   * su comprobante guardado antes de cerrar el intento, así que esta lectura lo ve (CP-1885); una factura o nota de débito nueva
+   * sobre el cobro espera este bloqueo y después ve el cobro anulado; una nota de crédito que termina mientras tanto solo baja
+   * lo pendiente (CP-2888, CP-2889).
+   */
+  private async assertNoActiveInvoice(tx: Db, payment: { id: string }, environment: Record<string, unknown>) {
+    const pending = await pendingVouchersOfPayment(tx, payment.id, environment);
+    if (pending.length > 0) {
+      throw conflictWith('PAYMENT_HAS_INVOICE', {
+        message:
+          'El cobro tiene un comprobante vigente (una factura o una nota de débito sin acreditar del todo): emití primero la nota de crédito por lo pendiente («Anular comprobante») y después anulá el cobro.',
+        invoices: pending,
       });
     }
   }
