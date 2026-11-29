@@ -20,7 +20,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { CashService } from '../cash/cash.service';
 import { auditJson, conflict, notFound } from '../cash/cash.errors';
 import { withReceiptLabel } from '../cash/receipts.service';
-import { hasInvoicingInProgress, INVOICING_CLAIM_TTL_MS } from '../invoices/payment-invoice-guard';
+import { INVOICING_CLAIM_TTL_MS, invoicingBlock, notifyUnresolvedClaimOnce } from '../invoices/payment-invoice-guard';
 import { writeEntries } from '../owner-accounts/ledger-posting';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { CustodyVoidPlan, PAYMENT_VOID_SOURCE, planCustodyVoid } from './custody-replay';
@@ -353,6 +353,16 @@ export class PaymentVoidService {
         },
       });
       return { payment: updated, statusAfter, movements: counterMovements.length, ledgerEntries: reversalEntries.length, delivered };
+    }).catch(async (error: unknown) => {
+      // Una emisión sin resultado que ya no se resuelve sola: aviso a la gerencia, una vez, fuera de
+      // la transacción (que se deshizo con el 409).
+      const body = (error as { getResponse?: () => any }).getResponse?.();
+      if (body?.error === 'PAYMENT_INVOICE_RESULT_UNKNOWN' && body.stuck) {
+        await notifyUnresolvedClaimOnce(this.prisma.client, tenantId, body.claimId).catch((e: Error) =>
+          this.logger.error('No se pudo avisar de una emisión sin resultado', { claimId: body.claimId, error: e.message }),
+        );
+      }
+      throw error;
     });
 
     this.logger.log('Payment voided', {
@@ -396,7 +406,18 @@ export class PaymentVoidService {
     const running = await tx.lessorInvoiceJob.count({
       where: { sourceType: 'Payment', sourceId: payment.id, status: 'EnCurso', lastAttemptAt: { gt: since } },
     });
-    if (running > 0 || (await hasInvoicingInProgress(tx, payment.id))) {
+    const block = running > 0 ? ({ code: 'IN_PROGRESS' } as const) : await invoicingBlock(tx, payment.id);
+    if (block?.code === 'RESULT_UNKNOWN') {
+      // Una emisión cuyo resultado no se sabe (ARCA no respondió a tiempo): su propio código.
+      throw conflictWith('PAYMENT_INVOICE_RESULT_UNKNOWN', {
+        message: block.stuck
+          ? 'No se sabe si ARCA autorizó el comprobante de este cobro y ya no se va a resolver solo: verificá en ARCA y pedí a un Admin que libere la marca (manual de operación).'
+          : 'ARCA todavía no respondió una emisión de comprobante sobre este cobro: el sistema lo resuelve solo; volvé a intentar en unos minutos.',
+        claimId: block.claimId,
+        stuck: block.stuck,
+      });
+    }
+    if (block) {
       throw conflict(
         'PAYMENT_INVOICE_IN_PROGRESS',
         'Se está emitiendo un comprobante sobre este cobro: esperá a que termine y volvé a intentar.',

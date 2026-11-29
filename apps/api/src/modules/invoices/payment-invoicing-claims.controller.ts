@@ -17,4 +17,15 @@ export class PaymentInvoicingClaimsController {
   release(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
     return this.claims.release(id, body);
   }
+
+  /**
+   * POST /payments/:id/invoicing-claims/recover — Guarda, por el camino que revisa el cobro, el
+   * comprobante que ARCA autorizó y no se pudo guardar (`{ reason }`). Solo Admin.
+   */
+  @Roles(...ADMIN_ONLY)
+  @Post('payments/:id/invoicing-claims/recover')
+  @HttpCode(200)
+  recover(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.claims.recover(id, body);
+  }
 }

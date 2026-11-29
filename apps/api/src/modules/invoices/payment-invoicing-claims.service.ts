@@ -5,7 +5,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { emissionMayBeAlive } from './payment-invoice-guard';
+import { emissionMayBeAlive, storePaymentComprobante } from './payment-invoice-guard';
 
 const ReleaseClaimSchema = z.object({ reason: z.string().trim().min(3).max(500) }).strict();
 
@@ -81,6 +81,46 @@ export class PaymentInvoicingClaimsService {
         },
       });
       return { released: claims.length };
+    });
+  }
+
+  /**
+   * Recupera el comprobante que ARCA autorizó y no se pudo guardar (R3, H1): toma lo que quedó
+   * registrado de esa emisión (`persistComprobante` fallido, con el mismo CAE y número que la marca)
+   * y lo guarda por el camino que revisa el cobro (`storePaymentComprobante`): con la fila del cobro
+   * bloqueada, y marcado «requiere nota de crédito» si el cobro está anulado. Nunca por SQL directo.
+   */
+  async recover(paymentId: string, data: unknown) {
+    const { reason } = parseOrThrow(ReleaseClaimSchema, data, 'Invalid recover data');
+    const tenantId = this.tenantContext.getTenantId()!;
+    const userId = this.tenantContext.getUserId?.() ?? null;
+    const claims: { id: string; cae: string | null; numero: number | null }[] = await this.prisma.client.paymentInvoicingClaim.findMany({
+      where: { paymentId, authorizedAt: { not: null }, cae: { not: null } },
+      select: { id: true, cae: true, numero: true },
+    });
+    for (const claim of claims) {
+      const logs: { requestPayload: any; responsePayload: any }[] = await this.prisma.client.arcaRequestLog.findMany({
+        where: { tenantId, operation: 'persistComprobante', success: false, responsePayload: { path: ['cae'], equals: claim.cae! } },
+        select: { requestPayload: true, responsePayload: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const logged = logs.find((l) => l.responsePayload?.numero === claim.numero && l.requestPayload?.paymentId === paymentId);
+      if (!logged) continue;
+      const comprobante = await storePaymentComprobante(this.prisma.client, claim.id, logged.requestPayload, { userId });
+      await this.prisma.client.$transaction(async (tx: any) =>
+        this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'Payment',
+          entityId: paymentId,
+          after: { comprobanteId: comprobante.id },
+          metadata: { operation: 'payment.invoicing-claim.recover', reason, cae: claim.cae, numero: claim.numero, claimId: claim.id },
+        }),
+      );
+      return { comprobanteId: comprobante.id, requiresCreditNote: Boolean(comprobante.requiresCreditNote) };
+    }
+    throw new NotFoundException({
+      error: 'NO_RECOVERABLE_EMISSION',
+      message: 'No hay una emisión autorizada de este cobro con sus datos registrados para recuperar: verificá en ARCA.',
     });
   }
 }

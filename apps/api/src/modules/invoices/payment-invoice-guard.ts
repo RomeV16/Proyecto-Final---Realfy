@@ -1,5 +1,6 @@
 import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
 type Db = any;
@@ -7,23 +8,26 @@ type Db = any;
 const logger = new Logger('PaymentInvoiceGuard');
 
 /**
- * Vigencia de la marca de una emisión. Pasado este tiempo sin que la emisión haya terminado, la
- * marca se da por abandonada (el proceso se cayó antes de que ARCA respondiera).
+ * Vigencia de la marca de una emisión. Pasado este tiempo sin que la emisión haya empezado a
+ * llamar a ARCA ni terminado, la marca se da por abandonada (el proceso se cayó).
  */
 export const INVOICING_CLAIM_TTL_MS = 15 * 60_000;
 
 /**
- * Plazo TOTAL de la llamada a ARCA (ticket de WSAA, último número autorizado y CAE), no por
- * inactividad del socket: claramente menor que la vigencia de la marca, así una emisión viva nunca
- * ve vencer su marca y no hace falta renovarla.
+ * Tiempos de la emisión (DEF-436). Un objeto, no constantes, para que las pruebas los acorten.
+ * - `totalMs`: plazo TOTAL de la llamada a ARCA (ticket, último número y CAE). Al vencer, el usuario
+ *   recibe «resultado desconocido» y la llamada sigue: su resultado se resuelve solo.
+ * - `startWindowMs`: la llamada solo empieza dentro de este margen desde que se creó la marca.
+ * - `lateGraceMs`: lo que puede tardar todavía una respuesta de ARCA ya pedida (el CAE se pide solo
+ *   antes de que venza el plazo; la espera del socket de la solicitud es de 60 s) más el guardado.
  */
-export const ARCA_TOTAL_TIMEOUT_MS = 3 * 60_000;
+export const invoicingTimings = { totalMs: 3 * 60_000, startWindowMs: 60_000, lateGraceMs: 90_000 };
 
-/** Margen que tiene que quedarle a la marca, además del plazo total, para pedir el CAE. */
-const ARCA_MARGIN_MS = 60_000;
+/** Lo más que puede vivir una emisión: empezar, el plazo total y una respuesta tardía. */
+export const emissionMaxLifetimeMs = () => invoicingTimings.startWindowMs + invoicingTimings.totalMs + invoicingTimings.lateGraceMs;
 
 /** Cómo quedó una marca que no se resolvió sola. */
-export type ClaimOutcome = 'Desconocido' | 'AutorizadoSinGuardar' | 'CobroAnulado';
+export type ClaimOutcome = 'Desconocido' | 'AutorizadoSinGuardar' | 'CobroAnulado' | 'Rechazado';
 
 /** Lo que ARCA respondió al autorizar: identifica el comprobante de ESTA emisión. */
 export interface AuthorizedEmission {
@@ -53,8 +57,9 @@ const CLAIM_SELECT = {
   numero: true,
 } as const;
 
-/** Una marca que todavía cuenta: en curso, autorizada o con un resultado que hay que resolver. */
+/** Una marca que todavía cuenta para otra emisión: en curso, autorizada o sin resolver. */
 function isLive(claim: ClaimRow, now: Date): boolean {
+  if (claim.outcome === 'Rechazado') return false;
   if (claim.outcome || claim.authorizedAt) return true;
   return !claim.finishedAt && claim.startedAt.getTime() > now.getTime() - INVOICING_CLAIM_TTL_MS;
 }
@@ -69,12 +74,23 @@ class EmissionError extends Error {
   }
 }
 
+/** Aviso en la bandeja de Admin y Gerente de la inmobiliaria. */
+async function notifyManagers(db: Db, tenantId: string, notice: { title: string; message: string; entityType: string; entityId: string }) {
+  const managers: { id: string }[] = await db.user.findMany({
+    where: { tenantId, isActive: true, role: { in: [...MANAGEMENT_ROLES] } },
+    select: { id: true },
+  });
+  if (managers.length === 0) return;
+  await db.notification.createMany({
+    data: managers.map((m) => ({ tenantId, userId: m.id, type: 'SystemAlert', ...notice })),
+  });
+}
+
 /**
  * Comprobante sobre un cobro (DEF-274, DEF-435): ninguno se emite sobre un cobro anulado. Antes de
  * pedir el CAE se bloquea el cobro, se vuelve a leer y se deja una marca de emisión en curso, una
  * fila por emisión. Mientras haya otra marca vigente para ese cobro, otra emisión responde 409
- * (DEF-438). Mientras la marca exista y cuente, la anulación responde 409
- * `PAYMENT_INVOICE_IN_PROGRESS`. Devuelve el id de la marca.
+ * (DEF-438). Devuelve el id de la marca.
  */
 export async function beginPaymentInvoicing(db: Db, tenantId: string, paymentId: string): Promise<string> {
   return db.$transaction(async (tx: Db) => {
@@ -96,41 +112,97 @@ export async function beginPaymentInvoicing(db: Db, tenantId: string, paymentId:
 }
 
 /**
- * La llamada a ARCA dentro de la vigencia de la marca (DEF-436). Antes de pedir el CAE se aborta si
- * a la marca no le alcanza el plazo total más un margen; la llamada completa tiene un plazo total y,
- * si se cumple sin respuesta, la marca queda «desconocido» (ARCA pudo haber autorizado): sigue
- * bloqueando la anulación sin vencer hasta que alguien verifique en ARCA.
+ * La llamada a ARCA dentro de la vida de la marca (DEF-436, H1, H2):
+ * - solo empieza dentro de `startWindowMs` desde la marca;
+ * - el CAE se pide solo si el plazo total no venció (`beforeCae`);
+ * - si el plazo total vence, el usuario recibe «resultado desconocido» y la marca queda
+ *   `Desconocido` SIN fin: la llamada no se abandona. Si después llega un CAE, se guarda con el
+ *   guardado protegido (`onLate`) y se avisa; si termina en rechazo, la marca se cierra como
+ *   `Rechazado`. El fin de la marca se escribe solo cuando la llamada termina de verdad.
  */
-export async function runArcaWithinClaim<T>(db: Db, claimId: string, call: () => Promise<T>, now = () => Date.now()): Promise<T> {
-  const claim = await db.paymentInvoicingClaim.findFirst({ where: { id: claimId }, select: { startedAt: true } });
-  const deadline = (claim?.startedAt?.getTime() ?? now()) + INVOICING_CLAIM_TTL_MS;
-  if (now() + ARCA_TOTAL_TIMEOUT_MS + ARCA_MARGIN_MS > deadline) {
-    throw new EmissionError('INVOICING_CLAIM_EXPIRING', 'A la marca de la emisión no le queda tiempo para pedir el CAE: volvé a intentar.');
+export async function runArcaWithinClaim<T>(
+  db: Db,
+  claimId: string,
+  call: (options: { beforeCae: () => void }) => Promise<T>,
+  onLate: (result: T) => Promise<void>,
+  now = () => Date.now(),
+): Promise<T> {
+  const claim = await db.paymentInvoicingClaim.findFirst({ where: { id: claimId }, select: { startedAt: true, tenantId: true, paymentId: true } });
+  const startedAt = claim?.startedAt?.getTime() ?? now();
+  if (now() - startedAt > invoicingTimings.startWindowMs) {
+    throw new EmissionError('INVOICING_CLAIM_EXPIRING', 'Pasó demasiado tiempo desde que empezó la emisión para pedir el CAE: volvé a intentar.');
   }
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new EmissionError('ARCA_TIMEOUT', 'ARCA no respondió dentro del plazo total.')), ARCA_TOTAL_TIMEOUT_MS);
+  let expired = false;
+  const running = call({
+    beforeCae: () => {
+      if (expired) throw new EmissionError('ARCA_DEADLINE_PASSED', 'El plazo total venció antes de pedir el CAE: no se pidió.');
+    },
   });
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<'deadline'>((resolve) => {
+    timer = setTimeout(() => resolve('deadline'), invoicingTimings.totalMs);
+  });
+  const first = await Promise.race([running.then((value) => ({ value }), (error) => ({ error })), deadline]);
+  if (timer) clearTimeout(timer);
+  if (first !== 'deadline') {
+    if ('error' in first) throw first.error;
+    return first.value;
+  }
+
+  expired = true;
+  logger.warn('ARCA no respondió dentro del plazo total: la emisión sigue y su resultado se resuelve solo', { claimId });
+  await db.paymentInvoicingClaim
+    .update({ where: { id: claimId }, data: { outcome: 'Desconocido' } })
+    .catch((e: Error) => logger.error('No se pudo marcar la emisión como desconocida', { claimId, error: e.message }));
+  void settleLate(db, claimId, claim?.tenantId, running, onLate);
+  throw new EmissionError(
+    'ARCA_RESULT_PENDING',
+    'ARCA no respondió a tiempo: todavía no se sabe si autorizó el comprobante. El sistema lo resuelve solo: si lo autoriza, lo guarda; no lo vuelvas a emitir.',
+  );
+}
+
+/** La respuesta tardía de una emisión cuyo plazo venció: nunca se descarta. */
+async function settleLate<T>(db: Db, claimId: string, tenantId: string | undefined, running: Promise<T>, onLate: (result: T) => Promise<void>) {
+  let result: T;
   try {
-    return await Promise.race([call(), timeout]);
+    result = await running;
   } catch (error) {
-    if (error instanceof EmissionError && error.code === 'ARCA_TIMEOUT') {
-      logger.error('ARCA no respondió dentro del plazo total: la emisión queda con resultado desconocido y el cobro no se anula', { claimId });
-      await db.paymentInvoicingClaim
-        .update({ where: { id: claimId }, data: { outcome: 'Desconocido', finishedAt: new Date() } })
-        .catch((e: Error) => logger.error('No se pudo marcar la emisión como desconocida', { claimId, error: e.message }));
+    logger.warn('La emisión que venció el plazo terminó sin CAE: la marca se cierra como rechazada', {
+      claimId,
+      error: (error as Error)?.message,
+    });
+    await db.paymentInvoicingClaim
+      .update({ where: { id: claimId }, data: { outcome: 'Rechazado', finishedAt: new Date() } })
+      .catch((e: Error) => logger.error('No se pudo cerrar la marca rechazada', { claimId, error: e.message }));
+    return;
+  }
+  try {
+    await onLate(result);
+    logger.warn('ARCA autorizó tarde un comprobante sobre un cobro: quedó guardado', { claimId, cae: (result as any)?.cae });
+    if (tenantId) {
+      await notifyManagers(db, tenantId, {
+        title: 'Comprobante autorizado tarde',
+        message: `ARCA autorizó tarde el comprobante (CAE ${(result as any)?.cae ?? '—'}) sobre un cobro: quedó guardado. Revisá que el cobro esté vigente.`,
+        entityType: 'PaymentInvoicingClaim',
+        entityId: claimId,
+      });
     }
-    throw error;
-  } finally {
-    if (timer) clearTimeout(timer);
+  } catch (error) {
+    logger.error('ARCA autorizó tarde un comprobante que no se pudo guardar: la anulación del cobro queda bloqueada', {
+      claimId,
+      cae: (result as any)?.cae,
+      error: (error as Error)?.message,
+    });
+    await db.paymentInvoicingClaim
+      .updateMany({ where: { id: claimId }, data: { outcome: 'AutorizadoSinGuardar', finishedAt: new Date(), authorizedAt: new Date() } })
+      .catch((e: Error) => logger.error('No se pudo marcar la emisión como autorizada sin guardar', { claimId, error: e.message }));
   }
 }
 
 /**
  * ARCA autorizó: la marca pasa a autorizada, con el CAE, el tipo, el punto de venta y el número,
  * antes de guardar el comprobante. Se reintenta; si igual no se puede escribir, se registra como
- * error con el CAE y devuelve `false`: el guardado (`storePaymentComprobante`) igual relee el cobro
- * con la fila bloqueada, así que la emisión no queda desprotegida (DEF-437).
+ * error con el CAE y devuelve `false`: el guardado protegido igual relee el cobro (DEF-437).
  */
 export async function markPaymentInvoicingAuthorized(
   db: Db,
@@ -163,9 +235,10 @@ export async function markPaymentInvoicingAuthorized(
  * vuelve a leer `voidedAt`. Si el cobro sigue vigente, guarda el comprobante y quita la marca en la
  * misma transacción. Si el cobro se anuló mientras tanto, el comprobante se guarda igual (el CAE
  * existe en ARCA y no puede perderse) marcado «requiere nota de crédito», la marca queda
- * autorizada, queda en la auditoría y se avisa a la gerencia; el que llama responde con un error.
+ * `CobroAnulado`, queda en la auditoría (con el usuario que disparó la emisión) y se avisa a la
+ * gerencia; el que llama responde con un error.
  */
-export async function storePaymentComprobante(db: Db, claimId: string | null, data: any): Promise<any> {
+export async function storePaymentComprobante(db: Db, claimId: string | null, data: any, ctx: { userId?: string | null } = {}): Promise<any> {
   return db.$transaction(async (tx: Db) => {
     const rows: { voidedAt: Date | null }[] = await tx.$queryRaw(
       Prisma.sql`SELECT "voidedAt" FROM payments WHERE id = ${data.paymentId} AND "tenantId" = ${data.tenantId} FOR UPDATE`,
@@ -186,6 +259,7 @@ export async function storePaymentComprobante(db: Db, claimId: string | null, da
     await tx.auditLog.create({
       data: {
         tenantId: data.tenantId,
+        userId: ctx.userId ?? null,
         action: 'CREATE',
         entity: 'Comprobante',
         entityId: comprobante.id,
@@ -200,23 +274,12 @@ export async function storePaymentComprobante(db: Db, claimId: string | null, da
         },
       },
     });
-    const managers: { id: string }[] = await tx.user.findMany({
-      where: { tenantId: data.tenantId, isActive: true, role: { in: [...MANAGEMENT_ROLES] } },
-      select: { id: true },
+    await notifyManagers(tx, data.tenantId, {
+      title: 'Comprobante sobre un cobro anulado',
+      message: `ARCA autorizó el comprobante ${data.puntoDeVenta}-${data.numero} (CAE ${data.cae}) sobre un cobro que se anuló mientras se emitía. Quedó guardado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
+      entityType: 'Comprobante',
+      entityId: comprobante.id,
     });
-    if (managers.length > 0) {
-      await tx.notification.createMany({
-        data: managers.map((m) => ({
-          tenantId: data.tenantId,
-          userId: m.id,
-          type: 'SystemAlert',
-          title: 'Comprobante sobre un cobro anulado',
-          message: `ARCA autorizó el comprobante ${data.puntoDeVenta}-${data.numero} (CAE ${data.cae}) sobre un cobro que se anuló mientras se emitía. Quedó guardado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
-          entityType: 'Comprobante',
-          entityId: comprobante.id,
-        })),
-      });
-    }
     logger.error('Comprobante autorizado sobre un cobro anulado: queda marcado «requiere nota de crédito»', {
       comprobanteId: comprobante.id,
       paymentId: data.paymentId,
@@ -227,10 +290,36 @@ export async function storePaymentComprobante(db: Db, claimId: string | null, da
 }
 
 /**
+ * La nota de crédito que anula por completo un comprobante marcado «requiere nota de crédito»
+ * apaga esa marca (y la insignia de la pantalla), con auditoría.
+ */
+export async function clearRequiresCreditNote(
+  db: Db,
+  original: { id: string; tenantId: string; requiresCreditNote?: boolean | null; impTotal: unknown },
+  creditNote: { id: string; impTotal: unknown },
+  ctx: { userId?: string | null } = {},
+): Promise<boolean> {
+  if (!original.requiresCreditNote) return false;
+  if (!new Decimal(String(creditNote.impTotal)).eq(String(original.impTotal))) return false;
+  await db.comprobante.update({ where: { id: original.id }, data: { requiresCreditNote: false } });
+  await db.auditLog.create({
+    data: {
+      tenantId: original.tenantId,
+      userId: ctx.userId ?? null,
+      action: 'UPDATE',
+      entity: 'Comprobante',
+      entityId: original.id,
+      changes: { operation: 'comprobante.credit-note-issued', creditNoteId: creditNote.id },
+    },
+  });
+  return true;
+}
+
+/**
  * Fin de la emisión. Sin CAE (ARCA rechazó o falló) la marca se quita, con la fila del cobro
- * bloqueada; con el comprobante guardado ya se quitó al guardarlo. Si la marca quedó autorizada o
- * con un resultado desconocido, queda con su fin registrado y sigue contando. Un error se registra:
- * no se traga.
+ * bloqueada; con el comprobante guardado ya se quitó al guardarlo. Si quedó autorizada sin guardar,
+ * queda con su fin. Una marca con resultado pendiente o ya cerrada por la respuesta tardía no se
+ * toca: la cierra la propia llamada cuando termina. Un error se registra: no se traga.
  */
 export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { authorizedNotStored?: boolean } = {}): Promise<void> {
   try {
@@ -240,7 +329,8 @@ export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { au
         select: { paymentId: true, tenantId: true, authorizedAt: true, outcome: true },
       });
       if (!claim) return;
-      if (outcome.authorizedNotStored || claim.authorizedAt || claim.outcome) {
+      if (claim.outcome) return;
+      if (outcome.authorizedNotStored || claim.authorizedAt) {
         if (outcome.authorizedNotStored) {
           logger.error('ARCA autorizó un comprobante sobre un cobro que no se pudo guardar: la anulación del cobro queda bloqueada', {
             claimId,
@@ -249,11 +339,7 @@ export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { au
         }
         await tx.paymentInvoicingClaim.update({
           where: { id: claimId },
-          data: {
-            finishedAt: new Date(),
-            ...(claim.outcome ? {} : { outcome: 'AutorizadoSinGuardar' }),
-            ...(claim.authorizedAt ? {} : { authorizedAt: new Date() }),
-          },
+          data: { finishedAt: new Date(), outcome: 'AutorizadoSinGuardar', ...(claim.authorizedAt ? {} : { authorizedAt: new Date() }) },
         });
         return;
       }
@@ -269,32 +355,61 @@ export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { au
   }
 }
 
+/** Una emisión que puede seguir viva: sin fin registrado y más joven que la vida máxima de una emisión. */
+export function emissionMayBeAlive(claim: { startedAt: Date; finishedAt: Date | null }, now = new Date()): boolean {
+  return !claim.finishedAt && claim.startedAt.getTime() > now.getTime() - emissionMaxLifetimeMs();
+}
+
+/** Por qué una marca frena la anulación del cobro. */
+export type InvoicingBlock = { code: 'IN_PROGRESS' } | { code: 'RESULT_UNKNOWN'; claimId: string; stuck: boolean };
+
 /**
- * Hay una emisión en curso sobre el cobro, o una que no se resolvió: una marca reciente sin
- * terminar, una con resultado desconocido, o una autorizada cuyo comprobante no está. La autorizada
- * deja de contar solo con el comprobante de ESA emisión sobre ese mismo cobro: si la marca tiene el
- * CAE, el tipo, el punto de venta y el número, tienen que coincidir TODOS (el simulador de ARCA
- * repite el CAE, y una factura anterior del cobro no resuelve la marca de la nueva; DEF-439). Una
- * marca abandonada (sin terminar y más vieja que su vigencia) ya no cuenta.
+ * Lo que frena la anulación del cobro: una emisión en curso (marca reciente sin terminar), una
+ * autorizada cuyo comprobante no está, o una con resultado desconocido. Esta última tiene su propio
+ * código: si la llamada puede seguir viva, se resuelve sola; si no (el proceso se cayó), hay que
+ * verificar en ARCA y liberarla (`stuck`). La autorizada deja de contar solo con el comprobante de
+ * ESA emisión sobre ese cobro, que coincida en CAE, tipo, punto de venta y número (DEF-439). Una
+ * marca abandonada o rechazada ya no cuenta.
  */
-export async function hasInvoicingInProgress(db: Db, paymentId: string, now = new Date()): Promise<boolean> {
+export async function invoicingBlock(db: Db, paymentId: string, now = new Date()): Promise<InvoicingBlock | null> {
   const claims: ClaimRow[] = await db.paymentInvoicingClaim.findMany({ where: { paymentId }, select: CLAIM_SELECT });
+  let block: InvoicingBlock | null = null;
   for (const claim of claims) {
-    if (claim.outcome === 'Desconocido' || claim.outcome === 'CobroAnulado') return true;
+    if (claim.outcome === 'Rechazado') continue;
+    if (claim.outcome === 'Desconocido') {
+      return { code: 'RESULT_UNKNOWN', claimId: claim.id, stuck: !emissionMayBeAlive(claim, now) };
+    }
+    if (claim.outcome === 'CobroAnulado') {
+      block = { code: 'IN_PROGRESS' };
+      continue;
+    }
     if (!claim.authorizedAt) {
-      if (!claim.finishedAt && claim.startedAt.getTime() > now.getTime() - INVOICING_CLAIM_TTL_MS) return true;
+      if (!claim.finishedAt && claim.startedAt.getTime() > now.getTime() - INVOICING_CLAIM_TTL_MS) block = { code: 'IN_PROGRESS' };
       continue;
     }
     const match: Record<string, unknown> = { paymentId };
     for (const key of ['cae', 'cbteTipo', 'puntoDeVenta', 'numero'] as const) if (claim[key] != null) match[key] = claim[key];
-    if (Object.keys(match).length === 1) return true;
-    const stored = await db.comprobante.count({ where: match });
-    if (stored === 0) return true;
+    if (Object.keys(match).length === 1 || (await db.comprobante.count({ where: match })) === 0) block = { code: 'IN_PROGRESS' };
   }
-  return false;
+  return block;
 }
 
-/** Una marca cuya emisión puede seguir viva: sin fin registrado y más joven que el plazo total. */
-export function emissionMayBeAlive(claim: { startedAt: Date; finishedAt: Date | null }, now = new Date()): boolean {
-  return !claim.finishedAt && claim.startedAt.getTime() > now.getTime() - (ARCA_TOTAL_TIMEOUT_MS + ARCA_MARGIN_MS);
+export async function hasInvoicingInProgress(db: Db, paymentId: string, now = new Date()): Promise<boolean> {
+  return (await invoicingBlock(db, paymentId, now)) !== null;
+}
+
+/**
+ * Una marca «desconocido» que no se resuelve sola (la llamada ya no puede seguir viva): aviso a la
+ * gerencia, una sola vez por marca, para que verifiquen en ARCA y la liberen.
+ */
+export async function notifyUnresolvedClaimOnce(db: Db, tenantId: string, claimId: string): Promise<void> {
+  const already = await db.notification.count({ where: { tenantId, entityType: 'PaymentInvoicingClaim', entityId: claimId } });
+  if (already > 0) return;
+  await notifyManagers(db, tenantId, {
+    title: 'Emisión de comprobante sin resultado',
+    message:
+      'Una emisión de comprobante sobre un cobro quedó sin resultado (ARCA no respondió y el proceso ya no sigue). Verificá en ARCA si el comprobante existe y, después, liberá la marca desde la operación (ver el manual de operación).',
+    entityType: 'PaymentInvoicingClaim',
+    entityId: claimId,
+  });
 }

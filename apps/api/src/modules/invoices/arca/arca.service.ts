@@ -244,6 +244,8 @@ export class ArcaService {
     tenantId: string,
     issuerId: string,
     payload: ArcaEmitPayload,
+    /** Se llama justo antes de pedir el CAE: si lanza, el CAE no se pide (plazo vencido, DEF-436). */
+    options: { beforeCae?: () => void } = {},
   ): Promise<ArcaEmitResult> {
     const issuer = await this.resolveIssuer(tenantId, issuerId);
 
@@ -266,6 +268,7 @@ export class ArcaService {
 
     const nextNumber = (lastVoucher as number) + 1;
     const voucherData = this.buildVoucherData(issuer.cuit, payload.puntoDeVenta, payload, nextNumber);
+    options.beforeCae?.();
 
     const result = await this.requestLog.wrap(
       {

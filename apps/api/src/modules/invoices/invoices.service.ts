@@ -24,6 +24,7 @@ import type {
 import { parseOrThrow } from '../../common/validation/zod';
 import {
   beginPaymentInvoicing,
+  clearRequiresCreditNote,
   endPaymentInvoicing,
   markPaymentInvoicingAuthorized,
   runArcaWithinClaim,
@@ -308,21 +309,9 @@ export class InvoicesService {
 
     // Ningún comprobante sobre un cobro anulado, y la anulación espera mientras se emite (DEF-274).
     const claimId = dto.paymentId ? await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId) : null;
-    let authorizedNotStored = false;
-    try {
-      let result: any;
-      try {
-        const call = () => this.arcaService.emit(tenantId, issuer.id, emitPayload);
-        result = claimId ? await runArcaWithinClaim(this.prisma.client, claimId, call) : await call();
-      } catch (err: any) {
-        const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
-        throw new UnprocessableEntityException({
-          errorCode: afipCode,
-          message: err?.message ?? 'AFIP emission failed',
-          detail: err?.detail ?? null,
-        });
-      }
-
+    const userId = this.tenantContext.getUserId?.() ?? null;
+    // Guardar lo que ARCA autorizó: lo usan la respuesta a tiempo y la que llega tarde (DEF-435, H1).
+    const saveAuthorized = async (result: any) => {
       const comprobanteData: any = {
         tenantId,
         issuerId: issuer.id,
@@ -357,7 +346,6 @@ export class InvoicesService {
         ivaArray: emitPayload.ivaArray ?? null,
         cbtesAsoc: dto.cbtesAsoc ?? null,
       };
-      authorizedNotStored = true;
       if (claimId) {
         await markPaymentInvoicingAuthorized(
           this.prisma.client,
@@ -366,9 +354,31 @@ export class InvoicesService {
           { paymentId: dto.paymentId },
         );
       }
-      const comprobante = await this.persistAuthorized(comprobanteData, result, (data) =>
-        claimId ? storePaymentComprobante(this.prisma.client, claimId, data) : this.prisma.client.comprobante.create({ data }),
+      return this.persistAuthorized(comprobanteData, result, (data) =>
+        claimId ? storePaymentComprobante(this.prisma.client, claimId, data, { userId }) : this.prisma.client.comprobante.create({ data }),
       );
+    };
+    let authorizedNotStored = false;
+    try {
+      let result: any;
+      try {
+        const call = (options: { beforeCae?: () => void } = {}) => this.arcaService.emit(tenantId, issuer.id, emitPayload, options);
+        result = claimId
+          ? await runArcaWithinClaim(this.prisma.client, claimId, call, async (late) => {
+              await saveAuthorized(late);
+            })
+          : await call();
+      } catch (err: any) {
+        const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
+        throw new UnprocessableEntityException({
+          errorCode: afipCode,
+          message: err?.message ?? 'AFIP emission failed',
+          detail: err?.detail ?? null,
+        });
+      }
+
+      authorizedNotStored = true;
+      const comprobante = await saveAuthorized(result);
       authorizedNotStored = false;
       if (comprobante.requiresCreditNote) {
         throw new ConflictException({
@@ -550,6 +560,8 @@ export class InvoicesService {
       where: { id: comprobante.id },
       data: { originalComprobanteId: original.id },
     });
+    // Anulado por completo: el comprobante deja de requerir su nota de crédito.
+    await clearRequiresCreditNote(this.prisma.client, original, comprobante, { userId: this.tenantContext.getUserId?.() ?? null });
 
     return comprobante;
   }

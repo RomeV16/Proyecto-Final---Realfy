@@ -1,12 +1,16 @@
 import { Logger } from '@nestjs/common';
 import {
-  ARCA_TOTAL_TIMEOUT_MS,
   beginPaymentInvoicing,
+  clearRequiresCreditNote,
+  emissionMaxLifetimeMs,
   emissionMayBeAlive,
   endPaymentInvoicing,
   hasInvoicingInProgress,
   INVOICING_CLAIM_TTL_MS,
+  invoicingBlock,
+  invoicingTimings,
   markPaymentInvoicingAuthorized,
+  notifyUnresolvedClaimOnce,
   runArcaWithinClaim,
   storePaymentComprobante,
 } from './payment-invoice-guard';
@@ -27,10 +31,14 @@ function db(voidedAt: Date | null | undefined, claims: any[] = []) {
       findMany: jest.fn(async () => claims),
       findFirst: jest.fn(async () => ({ paymentId: 'pay-1', tenantId: 't-1', authorizedAt: null, outcome: null, startedAt: new Date() })),
     },
-    comprobante: { count: jest.fn(async () => 0), create: jest.fn(async ({ data }: any) => ({ id: 'cmp-1', ...data })) },
+    comprobante: {
+      count: jest.fn(async () => 0),
+      create: jest.fn(async ({ data }: any) => ({ id: 'cmp-1', ...data })),
+      update: jest.fn(async () => ({})),
+    },
     auditLog: { create: jest.fn(async () => ({})) },
     user: { findMany: jest.fn(async () => [{ id: 'u-admin' }, { id: 'u-gerente' }]) },
-    notification: { createMany: jest.fn(async () => ({ count: 2 })) },
+    notification: { createMany: jest.fn(async () => ({ count: 2 })), count: jest.fn(async () => 0) },
   };
   client.$transaction = jest.fn((fn: any) => fn(client));
   return client;
@@ -131,11 +139,14 @@ describe('marca de emisión sobre un cobro', () => {
       data: { finishedAt: expect.any(Date), outcome: 'AutorizadoSinGuardar', authorizedAt: expect.any(Date) },
     });
 
-    const unknown = db(null);
-    unknown.paymentInvoicingClaim.findFirst.mockResolvedValue({ paymentId: 'pay-1', tenantId: 't-1', authorizedAt: null, outcome: 'Desconocido' });
-    await endPaymentInvoicing(unknown, 'claim-1');
-    expect(unknown.paymentInvoicingClaim.delete).not.toHaveBeenCalled();
-    expect(unknown.paymentInvoicingClaim.update).toHaveBeenCalledWith({ where: { id: 'claim-1' }, data: { finishedAt: expect.any(Date), authorizedAt: expect.any(Date) } });
+    // Con resultado pendiente (la llamada sigue) o ya cerrada por la respuesta tardía, no se toca (H1).
+    for (const pending of ['Desconocido', 'Rechazado', 'CobroAnulado']) {
+      const unknown = db(null);
+      unknown.paymentInvoicingClaim.findFirst.mockResolvedValue({ paymentId: 'pay-1', tenantId: 't-1', authorizedAt: null, outcome: pending });
+      await endPaymentInvoicing(unknown, 'claim-1');
+      expect(unknown.paymentInvoicingClaim.delete).not.toHaveBeenCalled();
+      expect(unknown.paymentInvoicingClaim.update).not.toHaveBeenCalled();
+    }
 
     const failing = db(null);
     failing.paymentInvoicingClaim.delete.mockRejectedValue(new Error('gone'));
@@ -163,35 +174,122 @@ describe('marca de emisión sobre un cobro', () => {
     expect(await hasInvoicingInProgress(db(null, []), 'pay-1', now)).toBe(false);
   });
 
-  it('CP-2501 (DEF-436) — sin margen para el plazo total no se pide el CAE; si ARCA no responde en el plazo total la marca queda «desconocido»', async () => {
-    expect(ARCA_TOTAL_TIMEOUT_MS).toBeLessThan(INVOICING_CLAIM_TTL_MS / 3);
-    const late = db(null);
-    late.paymentInvoicingClaim.findFirst.mockResolvedValue({ startedAt: new Date(Date.now() - INVOICING_CLAIM_TTL_MS + 30_000) });
-    const call = jest.fn(async () => 'cae');
-    await expect(runArcaWithinClaim(late, 'claim-1', call)).rejects.toMatchObject({ code: 'INVOICING_CLAIM_EXPIRING' });
-    expect(call).not.toHaveBeenCalled();
+  it('CP-2501 (DEF-436) — el plazo total es claramente menor que la vigencia de la marca y la vida de una emisión cabe en ella', () => {
+    expect(invoicingTimings.totalMs).toBeLessThan(INVOICING_CLAIM_TTL_MS / 3);
+    expect(emissionMaxLifetimeMs()).toBeLessThan(INVOICING_CLAIM_TTL_MS);
+  });
 
-    jest.useFakeTimers();
-    try {
-      const slow = db(null);
-      slow.paymentInvoicingClaim.findFirst.mockResolvedValue({ startedAt: new Date() });
-      const pending = runArcaWithinClaim(slow, 'claim-1', () => new Promise(() => undefined));
-      const outcome = pending.catch((e) => e);
-      await jest.advanceTimersByTimeAsync(ARCA_TOTAL_TIMEOUT_MS + 1);
-      expect(await outcome).toMatchObject({ code: 'ARCA_TIMEOUT' });
-      expect(slow.paymentInvoicingClaim.update).toHaveBeenCalledWith({ where: { id: 'claim-1' }, data: { outcome: 'Desconocido', finishedAt: expect.any(Date) } });
-    } finally {
-      jest.useRealTimers();
-    }
+  describe('CP-2515 (H1, H2) — la llamada a ARCA no se abandona al vencer el plazo', () => {
+    const saved = { ...invoicingTimings };
+    beforeEach(() => Object.assign(invoicingTimings, { totalMs: 50, startWindowMs: 60_000, lateGraceMs: 90_000 }));
+    afterEach(() => Object.assign(invoicingTimings, saved));
+    const claimDb = (startedAt = new Date()) => {
+      const client = db(null);
+      client.paymentInvoicingClaim.findFirst.mockResolvedValue({ startedAt, tenantId: 't-1', paymentId: 'pay-1' });
+      return client;
+    };
+    const settled = () => new Promise((r) => setTimeout(r, 30));
 
-    const fine = db(null);
-    fine.paymentInvoicingClaim.findFirst.mockResolvedValue({ startedAt: new Date() });
-    expect(await runArcaWithinClaim(fine, 'claim-1', async () => 'ok')).toBe('ok');
+    it('a tiempo devuelve el resultado; un rechazo a tiempo se propaga', async () => {
+      expect(await runArcaWithinClaim(claimDb(), 'claim-1', async () => 'cae', jest.fn())).toBe('cae');
+      await expect(runArcaWithinClaim(claimDb(), 'claim-1', async () => Promise.reject(new Error('10016')), jest.fn())).rejects.toThrow('10016');
+    });
+
+    it('fuera de la ventana de inicio (H2) no se llama a ARCA', async () => {
+      const call = jest.fn(async () => 'cae');
+      const late = claimDb(new Date(Date.now() - invoicingTimings.startWindowMs - 1));
+      await expect(runArcaWithinClaim(late, 'claim-1', call, jest.fn())).rejects.toMatchObject({ code: 'INVOICING_CLAIM_EXPIRING' });
+      expect(call).not.toHaveBeenCalled();
+    });
+
+    it('al vencer: resultado desconocido SIN fin; el CAE que llega tarde se guarda y se avisa', async () => {
+      const client = claimDb();
+      let answer!: (v: string) => void;
+      const onLate = jest.fn(async () => undefined);
+      const pending = runArcaWithinClaim(client, 'claim-1', () => new Promise<string>((r) => (answer = r)), onLate);
+      await expect(pending).rejects.toMatchObject({ code: 'ARCA_RESULT_PENDING', message: expect.stringContaining('lo resuelve solo') });
+      expect(client.paymentInvoicingClaim.update).toHaveBeenCalledWith({ where: { id: 'claim-1' }, data: { outcome: 'Desconocido' } });
+      answer('cae-tarde');
+      await settled();
+      expect(onLate).toHaveBeenCalledWith('cae-tarde');
+      expect(client.notification.createMany.mock.calls[0][0].data[0]).toMatchObject({ entityType: 'PaymentInvoicingClaim', entityId: 'claim-1' });
+    });
+
+    it('al vencer y terminar en rechazo, la marca se cierra como rechazada; si el CAE tardío no se puede guardar, queda autorizada sin guardar', async () => {
+      const rejected = claimDb();
+      let fail!: (e: Error) => void;
+      await expect(runArcaWithinClaim(rejected, 'claim-1', () => new Promise<string>((_, j) => (fail = j)), jest.fn())).rejects.toMatchObject({
+        code: 'ARCA_RESULT_PENDING',
+      });
+      fail(new Error('ARCA rechazó'));
+      await settled();
+      expect(rejected.paymentInvoicingClaim.update).toHaveBeenLastCalledWith({
+        where: { id: 'claim-1' },
+        data: { outcome: 'Rechazado', finishedAt: expect.any(Date) },
+      });
+
+      const unsaved = claimDb();
+      let answer!: (v: string) => void;
+      const onLate = jest.fn(async () => Promise.reject(new Error('db down')));
+      await expect(runArcaWithinClaim(unsaved, 'claim-1', () => new Promise<string>((r) => (answer = r)), onLate)).rejects.toBeTruthy();
+      answer('cae-tarde');
+      await settled();
+      expect(unsaved.paymentInvoicingClaim.updateMany).toHaveBeenCalledWith({
+        where: { id: 'claim-1' },
+        data: { outcome: 'AutorizadoSinGuardar', finishedAt: expect.any(Date), authorizedAt: expect.any(Date) },
+      });
+    });
+
+    it('con el plazo vencido no se pide el CAE (señal antes de pedirlo)', async () => {
+      const client = claimDb();
+      let check!: () => void;
+      let resume!: () => void;
+      const gateBeforeCae = new Promise<void>((r) => (resume = r));
+      const cae = jest.fn(() => 'cae');
+      const call = async ({ beforeCae }: { beforeCae: () => void }) => {
+        check = beforeCae;
+        await gateBeforeCae;
+        check();
+        return cae();
+      };
+      await expect(runArcaWithinClaim(client, 'claim-1', call, jest.fn())).rejects.toMatchObject({ code: 'ARCA_RESULT_PENDING' });
+      resume();
+      await settled();
+      expect(cae).not.toHaveBeenCalled();
+      expect(client.paymentInvoicingClaim.update).toHaveBeenLastCalledWith({ where: { id: 'claim-1' }, data: { outcome: 'Rechazado', finishedAt: expect.any(Date) } });
+    });
+  });
+
+  it('CP-2516 — una marca «desconocido» frena con su propio motivo; sin poder seguir viva está trabada y se avisa una sola vez', async () => {
+    const alive = db(null, [claim({ outcome: 'Desconocido', startedAt: new Date() })]);
+    expect(await invoicingBlock(alive, 'pay-1')).toEqual({ code: 'RESULT_UNKNOWN', claimId: 'claim-1', stuck: false });
+    const stuck = db(null, [claim({ outcome: 'Desconocido', startedAt: new Date(Date.now() - emissionMaxLifetimeMs() - 1) })]);
+    expect(await invoicingBlock(stuck, 'pay-1')).toEqual({ code: 'RESULT_UNKNOWN', claimId: 'claim-1', stuck: true });
+    expect(await invoicingBlock(db(null, [claim({ outcome: 'Rechazado', finishedAt: now })]), 'pay-1', now)).toBeNull();
+
+    const notify = db(null);
+    await notifyUnresolvedClaimOnce(notify, 't-1', 'claim-1');
+    expect(notify.notification.createMany).toHaveBeenCalledTimes(1);
+    notify.notification.count.mockResolvedValue(2);
+    await notifyUnresolvedClaimOnce(notify, 't-1', 'claim-1');
+    expect(notify.notification.createMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('CP-2517 — la nota de crédito que anula por completo un comprobante marcado apaga la marca, con auditoría y usuario', async () => {
+    const client = db(null);
+    const original = { id: 'f-1', tenantId: 't-1', requiresCreditNote: true, impTotal: '40000.00' };
+    expect(await clearRequiresCreditNote(client, original, { id: 'nc-1', impTotal: '40000' }, { userId: 'u-1' })).toBe(true);
+    expect(client.comprobante.update).toHaveBeenCalledWith({ where: { id: 'f-1' }, data: { requiresCreditNote: false } });
+    expect(client.auditLog.create.mock.calls[0][0].data).toMatchObject({ userId: 'u-1', changes: { operation: 'comprobante.credit-note-issued', creditNoteId: 'nc-1' } });
+    expect(await clearRequiresCreditNote(client, original, { id: 'nc-2', impTotal: '10000' })).toBe(false);
+    expect(await clearRequiresCreditNote(client, { ...original, requiresCreditNote: false }, { id: 'nc-3', impTotal: '40000' })).toBe(false);
   });
 
   it('CP-2505 (DEF-437) — una emisión sin su fin registrado y más joven que el plazo total puede seguir viva', () => {
     expect(emissionMayBeAlive({ startedAt: new Date(), finishedAt: null })).toBe(true);
     expect(emissionMayBeAlive({ startedAt: new Date(), finishedAt: new Date() })).toBe(false);
     expect(emissionMayBeAlive({ startedAt: new Date(Date.now() - 60 * 60_000), finishedAt: null })).toBe(false);
+    // H2: una emisión sin fin cuenta como viva durante toda su vida posible (inicio, plazo y respuesta tardía).
+    expect(emissionMayBeAlive({ startedAt: new Date(Date.now() - invoicingTimings.totalMs), finishedAt: null })).toBe(true);
   });
 });

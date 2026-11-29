@@ -1726,6 +1726,9 @@
   "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.release": [
     "Admin"
   ],
+  "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.recover": [
+    "Admin"
+  ],
   "src/modules/keys/keys.controller.ts#PropertyKeysController.list": [
     "Admin",
     "Gerente",
