@@ -238,6 +238,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   // Computed: importes exactos (decimal), nunca en coma flotante. El saldo lo calcula la API.
   const totalAmount = data ? subtractAmounts(data.totalAmount || data.total || data.subtotal || 0, 0) : '0.00';
   const activePayments = (data?.payments ?? []).filter((p) => !p.voidedAt);
+  // Solo una liquidación con cobros vigentes tiene recibo; sin ellos el documento es la liquidación.
+  const receiptNumber = activePayments.length > 0 ? (data?.receiptNumber ?? null) : null;
   // Solo el último cobro vigente se anula: el reparto de cada cobro sale de los anteriores. El
   // último es el de creación más reciente y, a igualdad, el de id mayor (el mismo orden que la API).
   const lastActiveId = [...activePayments]
@@ -463,13 +465,16 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             variant="secondary"
             size="sm"
             onClick={() =>
-              downloadFile(`/liquidaciones/${liquidacionId}/pdf`, `recibo-${data.receiptNumber ?? liquidacionId}.pdf`).catch(() =>
+              downloadFile(
+                `/liquidaciones/${liquidacionId}/pdf`,
+                receiptNumber ? `recibo-${receiptNumber}.pdf` : `liquidacion-${liquidacionId}.pdf`,
+              ).catch(() =>
                 toast.error(tCommon('downloadFailed')),
               )
             }
           >
             <Icon name="download" className="h-4 w-4" strokeWidth={2} />
-            {tReceipt('print')}
+            {receiptNumber ? tReceipt('print') : tReceipt('download')}
           </Button>
         )}
       </div>
@@ -519,9 +524,9 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             </div>
           </div>
           <div className="sm:text-right">
-            <p className="font-mono text-xs tabular-nums text-[var(--color-muted)]">
-              {data.receiptNumber ? tReceipt('number', { number: data.receiptNumber }) : tReceipt('pending')}
-            </p>
+            {receiptNumber && (
+              <p className="font-mono text-xs tabular-nums text-[var(--color-muted)]">{tReceipt('number', { number: receiptNumber })}</p>
+            )}
             <p className="mt-2 text-[11px] uppercase tracking-wider text-[var(--color-muted)]">{tTotals('total')}</p>
             <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--color-text)]">{money(totalAmount)}</p>
           </div>
