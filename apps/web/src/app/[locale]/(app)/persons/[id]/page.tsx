@@ -149,8 +149,9 @@ function RoleSection({
   const [error, setError] = useState<unknown>(null);
 
   const assignedRoles = roles.map((r) => r.role);
+  // Proveedor no se asigna desde acá: sin su perfil (rubros y zonas) no es un proveedor; se da de alta en Proveedores.
   const availableRoles = Object.values(PersonRole).filter(
-    (r) => !assignedRoles.includes(r)
+    (r) => r !== PersonRole.Proveedor && !assignedRoles.includes(r)
   );
 
   const needsProperty = ROLES_NEED_PROPERTY.includes(newRole as PersonRole);
@@ -293,6 +294,16 @@ function RoleSection({
             </div>
           ))}
         </div>
+      )}
+
+      {canEdit && !assignedRoles.includes(PersonRole.Proveedor) && (
+        <p className="mb-3 text-xs text-slate-500">
+          {tRoles('providerHint')}{' '}
+          <Link href="/providers/new" className="font-medium text-brand-600 hover:underline">
+            {tRoles('providerHintLink')}
+          </Link>
+          .
+        </p>
       )}
 
       {canEdit && availableRoles.length > 0 && (

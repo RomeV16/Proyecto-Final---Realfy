@@ -22,7 +22,9 @@ export type NumberReadError =
   /** El campo exige un valor mayor que cero. */
   | 'positive'
   /** El campo no admite negativos. */
-  | 'negative';
+  | 'negative'
+  /** Más cifras enteras de las que entran en la columna. */
+  | 'tooLarge';
 
 export type NumberReadResult =
   | { ok: true; value: string }
@@ -39,7 +41,13 @@ export interface NumberReadOptions {
   positive?: boolean;
   /** Admite negativos (por defecto no). */
   allowNegative?: boolean;
+  /** Cantidad máxima de cifras enteras (sin ceros a la izquierda): lo que entra en la columna. */
+  maxIntegerDigits?: number;
 }
+
+/** Importe máximo que entra en una columna `Decimal(15, 2)`: 13 enteros y 2 decimales. */
+export const MAX_MONEY_INTEGER_DIGITS = 13;
+export const MAX_MONEY_AMOUNT = 9999999999999.99;
 
 const SEPARATORS: Record<NumberLocale, { decimal: string; group: string }> = {
   es: { decimal: ',', group: '.' },
@@ -86,6 +94,9 @@ export function readUserNumber(
   if (options.positive && isZero) return { ok: false, reason: 'positive' };
 
   const normalizedInt = intPart.replace(/^0+(?=\d)/, '');
+  if (options.maxIntegerDigits !== undefined && normalizedInt.length > options.maxIntegerDigits) {
+    return { ok: false, reason: 'tooLarge' };
+  }
   const value = `${isZero ? '' : sign}${normalizedInt}${fraction ? `.${fraction}` : ''}`;
   return { ok: true, value };
 }

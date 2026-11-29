@@ -54,6 +54,7 @@ import {
   occupyRentalOperation,
   releaseRentalOperation,
 } from './property-occupancy';
+import { lockPropertyRow } from '../properties/property-lock';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 
 /**
@@ -350,6 +351,9 @@ export class ContractsService {
     const contract = await this.prisma.client.$transaction(async (tx: any) => {
       // Ni la propiedad ni las personas del contrato pueden estar eliminadas. Dentro de la
       // transacción, con las filas bloqueadas: una baja simultánea espera o falla.
+      if (validated.status === ContractStatus.Activo) {
+        await this.lockRentalProperty(tx, validated.propertyId, validated.contractType);
+      }
       await assertPropertyActive(tx, validated.propertyId);
       await assertPersonsActive(tx, [
         ...otherEntries.map((cp: { personId: string }) => cp.personId),
@@ -650,6 +654,7 @@ export class ContractsService {
 
     await this.prisma.client.$transaction(async (tx: any) => {
       if (extendsActive) {
+        await this.lockRentalProperty(tx, existing.propertyId, existing.contractType);
         await this.assertNoOverlap(tx, {
           id,
           propertyId: existing.propertyId,
@@ -908,6 +913,7 @@ export class ContractsService {
     };
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockRentalProperty(tx, candidate.propertyId, candidate.contractType);
       await this.assertActivatable(tx, candidate);
       await tx.contract.update({
         where: { id },
@@ -937,6 +943,7 @@ export class ContractsService {
     effectiveEnd: Date,
   ): Promise<void> {
     this.assertTransition(contract.status, ContractStatus.Activo);
+    await this.lockRentalProperty(tx, contract.propertyId, contract.contractType);
     // Un contrato vencido no vuelve a correr sobre una propiedad o personas eliminadas. De los
     // locadores cuentan solo los vigentes desde hoy: uno que ya salió (cedió su parte) es
     // historia y puede estar eliminado.
@@ -1136,6 +1143,18 @@ export class ContractsService {
   ): Promise<void> {
     const problems = await this.overlapProblems(tx, candidate);
     if (problems.length > 0) this.throwNotActivatable(problems);
+  }
+
+  /**
+   * Bloqueo exclusivo de la fila de la propiedad para todo lo que la ocupa (crear activo, activar, reactivar,
+   * extender, prorrogar y renovar). Va AL PRINCIPIO de la transacción: antes de cualquier lectura `FOR SHARE` de la
+   * misma propiedad y antes del control de superposición. Si dos pedidos tomaran primero `FOR SHARE` y después
+   * `FOR UPDATE`, Postgres abortaría uno por interbloqueo. Es el único lugar donde se toma, para poder reordenarlo
+   * si otro bloqueo (por contrato) tiene que ir antes.
+   */
+  async lockRentalProperty(tx: any, propertyId: string, contractType: string): Promise<void> {
+    if (!occupiesRentalOperation(contractType)) return;
+    await lockPropertyRow(tx, propertyId);
   }
 
   /** Ocupa la operación de alquiler al activar (ver `occupyRentalOperation`). */

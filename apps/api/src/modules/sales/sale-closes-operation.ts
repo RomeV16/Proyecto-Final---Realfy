@@ -9,7 +9,8 @@ export type SoldOutcome = 'moved' | 'created' | 'unchanged' | 'unreachable';
 /**
  * Al escriturar una venta, la operación de venta de la propiedad pasa a Vendido en la misma transacción y sus avisos
  * dejan de publicarse. Si la propiedad no tenía operación de venta se crea ya vendida; si no hay camino hasta Vendido
- * (operación archivada) no se toca. Escriturada es un estado final: la venta no se revierte, así que Vendido tampoco.
+ * (operación archivada) el estado no se toca, pero igual se pausan los avisos y queda la auditoría con el resultado.
+ * Escriturada es un estado final: la venta no se revierte, así que Vendido tampoco.
  */
 export async function markOperationSold(
   tx: any,
@@ -34,14 +35,18 @@ export async function markOperationSold(
   } else {
     before = operation;
     const path = findTransitionPath(PropertyOperationType.Venta, operation.state as PropertyState, PropertyState.Vendido);
-    if (path === null) return 'unreachable';
-    if (path.length === 0) return 'unchanged';
     let current = operation;
-    for (const step of path) {
-      current = await applyOperationTransition(tx, current, step);
+    if (path === null) {
+      outcome = 'unreachable';
+    } else if (path.length === 0) {
+      outcome = 'unchanged';
+    } else {
+      for (const step of path) {
+        current = await applyOperationTransition(tx, current, step);
+      }
+      outcome = 'moved';
     }
     after = current;
-    outcome = 'moved';
   }
 
   // Una propiedad vendida no se ofrece más: los avisos publicados de la venta se pausan.
@@ -56,7 +61,7 @@ export async function markOperationSold(
     entityId: (after as { id: string }).id,
     before: auditJson(before),
     after: auditJson(after),
-    metadata: { operation: 'property-operation-sold', propertyId, salesOpId },
+    metadata: { operation: 'property-operation-sold', propertyId, salesOpId, outcome },
   });
   return outcome;
 }

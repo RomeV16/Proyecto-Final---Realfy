@@ -175,6 +175,8 @@ describe('ProvidersService.create: volver a dar de alta a quien ya existe', () =
       expect.objectContaining({ where: expect.objectContaining({ id: 'prof-1' }), data: expect.objectContaining({ isActive: true, rubros: ['Gas'], deletedAt: null, deletedById: null }) }),
     );
     expect(result).toMatchObject({ id: 'a0000000-0000-4000-8000-000000000001', reused: true });
+    // Los datos recibidos no pisan los de la persona que ya existía, y la respuesta dice cuáles quedaron sin aplicar.
+    expect(result.ignoredFields).toEqual(['firstName', 'lastName']);
     expect(audit.record).toHaveBeenCalled();
   });
 

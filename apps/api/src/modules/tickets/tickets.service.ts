@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -775,52 +775,57 @@ export class TicketsService {
       });
     }
 
-    // Verify provider person exists and has a provider profile
-    const provider = await this.prisma.client.person.findFirst({
-      where: {
-        id: validated.providerId,
-        tenantId: ticket.tenantId,
-        ...PROVIDER_ROLE_AND_PROFILE,
-        ...includeDeleted(),
-      },
-      include: { providerProfile: true },
-    });
-    if (!provider) {
-      throw new NotFoundException({
-        error: 'PROVIDER_NOT_FOUND',
-        message: `Provider ${validated.providerId} not found`,
-      });
-    }
-    // Asignar un proveedor es un vínculo nuevo: uno eliminado da 409 claro.
-    assertNotDeleted(provider, 'person');
-
-    // Validate state transition to ProveedorAsignado
     const currentStatus = ticket.status as TicketStatus;
     const targetStatus = TicketStatus.ProveedorAsignado;
 
-    assertTransition(ticketMachine, currentStatus, targetStatus);
+    // Todo en una transacción y con la persona bloqueada (`FOR SHARE`): una baja de proveedor simultánea espera o se ve.
+    const updated = await this.prisma.client.$transaction(async (tx: any) => {
+      await assertPersonsActive(tx, [validated.providerId]);
 
-    // Update ticket: set provider, transition status, optionally set notes
-    const updated = await this.prisma.client.ticket.update({
-      where: { id: ticketId },
-      data: {
-        providerId: validated.providerId,
-        status: targetStatus,
-        providerNotes: validated.providerNotes ?? null,
-      },
-      include: {
-        property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
-        category: true,
-        createdBy: {
-          select: { id: true, firstName: true, lastName: true, email: true },
+      // Verify provider person exists and has a provider profile
+      const provider = await tx.person.findFirst({
+        where: {
+          id: validated.providerId,
+          tenantId: ticket.tenantId,
+          ...PROVIDER_ROLE_AND_PROFILE,
+          ...includeDeleted(),
         },
-        assignedTo: {
-          select: { id: true, firstName: true, lastName: true, email: true },
+        include: { providerProfile: true },
+      });
+      if (!provider) {
+        throw new NotFoundException({
+          error: 'PROVIDER_NOT_FOUND',
+          message: `Provider ${validated.providerId} not found`,
+        });
+      }
+      // Asignar un proveedor es un vínculo nuevo: uno eliminado da 409 claro.
+      assertNotDeleted(provider, 'person');
+
+      // Validate state transition to ProveedorAsignado
+      assertTransition(ticketMachine, currentStatus, targetStatus);
+
+      // Update ticket: set provider, transition status, optionally set notes
+      return tx.ticket.update({
+        where: { id: ticketId },
+        data: {
+          providerId: validated.providerId,
+          status: targetStatus,
+          providerNotes: validated.providerNotes ?? null,
         },
-        provider: {
-          select: { id: true, firstName: true, lastName: true },
+        include: {
+          property: { select: { id: true, title: true, street: true, number: true, city: true, deletedAt: true } },
+          category: true,
+          createdBy: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+          assignedTo: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+          provider: {
+            select: { id: true, firstName: true, lastName: true },
+          },
         },
-      },
+      });
     });
 
     this.logger.log(

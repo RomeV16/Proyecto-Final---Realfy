@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { Currency, ValuationMethod } from '../enums';
+import { MAX_MONEY_AMOUNT } from '../number-input';
 
 // ─── Valuation CRUD ─────────────────────────────────────
 
 export const CreateValuationSchema = z.object({
   propertyId: z.string().uuid(),
   valuationDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
-  value: z.number().positive(),
+  value: z.number().positive().max(MAX_MONEY_AMOUNT),
   currency: z.nativeEnum(Currency).default(Currency.ARS),
   method: z.nativeEnum(ValuationMethod),
   appraiser: z.string().max(300).optional().nullable(),

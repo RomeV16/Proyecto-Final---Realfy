@@ -149,7 +149,7 @@ La baja y el cambio de rol rigen desde el pedido siguiente: el token de acceso s
 |---|---|---|---|
 | GET | `/properties` | Listado paginado y filtrable (también por `externalRef` y `parentPropertyId`). | Autenticado |
 | GET | `/properties/:id` | Detalle con operaciones, media y personas vinculadas. | Autenticado |
-| POST | `/properties` | Alta. Rechaza con 400 `INTEGER_REQUIRED` (ambientes, dormitorios, baños, cocheras, antigüedad con decimales) y `MUST_BE_POSITIVE` (superficie o precio en cero o negativos), con el `field`. Acepta `initialOperation` (`operationType`, `state`, `price`, `currency`): la propiedad, su primer precio y la operación se crean en una sola transacción, así que un fallo no deja una propiedad a medias. El estado inicial solo puede ser `Borrador` (por defecto) o `Disponible`; cualquier otro responde 400. | Admin, Gerente, Ventas |
+| POST | `/properties` | Alta. El precio (y el de una operación o el valor de una tasación) no puede pasar de 9.999.999.999.999,99 (13 enteros y 2 decimales, la columna). Rechaza con 400 `INTEGER_REQUIRED` (ambientes, dormitorios, baños, cocheras, antigüedad con decimales) y `MUST_BE_POSITIVE` (superficie o precio en cero o negativos), con el `field`. Acepta `initialOperation` (`operationType`, `state`, `price`, `currency`): la propiedad, su primer precio y la operación se crean en una sola transacción, así que un fallo no deja una propiedad a medias. El estado inicial solo puede ser `Borrador` (por defecto) o `Disponible`; cualquier otro responde 400. | Admin, Gerente, Ventas |
 | PATCH | `/properties/:id` | Edición. Un campo ausente no se toca; `null` vacía los opcionales (`description`, dirección, `zipCode`, coordenadas, `cadastralId`, `parentPropertyId`, superficie, ambientes, dormitorios, baños, cocheras, antigüedad, orientación y `price`) y `amenities: []` quita todas las comodidades. `title`, `type`, `country` y `currency` no se vacían (400). Vaciar el precio no agrega un renglón al historial de precios. | Admin, Gerente, Ventas |
 | DELETE | `/properties/:id` | Baja. Responde 409 `PROPERTY_HAS_ACTIVE_CONTRACTS` si tiene contratos activos. | Admin, Gerente |
 | GET | `/properties/:id/ownerships` | Titulares de la propiedad. | Autenticado |
@@ -200,7 +200,7 @@ La baja de una persona (o de un proveedor) responde 409 `PERSON_HAS_OPEN_CONTRAC
 | PATCH | `/persons/:id` | Edición. Un campo ausente no se toca y `null` vacía los opcionales (correo, teléfonos, CUIT, condición fiscal, datos de la parte y notas). No acepta `bankName`, `cbu` ni `bankAlias`: responde 400 `BANK_FIELDS_NOT_ON_UPDATE`; las cuentas se editan en `/persons/:id/bank-accounts`. | Admin, Gerente, Ventas |
 | DELETE | `/persons/:id` | Baja. | Admin, Gerente |
 | POST | `/persons/:id/roles` | Asigna un rol (propietario, inquilino, garante, proveedor, comprador, apoderado). Con rol `Propietario` y `propertyId` crea la titularidad de esa propiedad; `propertyId` de la asignación ya no se guarda. | Admin, Gerente, Ventas |
-| DELETE | `/persons/:id/roles/:roleId` | Quita una asignación de rol. | Admin, Gerente, Ventas |
+| DELETE | `/persons/:id/roles/:roleId` | Quita una asignación de rol. Para el rol `Proveedor` es la baja de proveedor (la de `DELETE /providers/:id`). Si es el único rol de la persona responde 409 `LAST_ROLE_USE_PERSON_REMOVAL` y no cambia nada (para eso se elimina a la persona o al proveedor). Un rol `Proveedor` sin perfil vivo se quita sin más y queda auditado. | Admin, Gerente, Ventas |
 | POST | `/persons/:id/documents` | Sube un documento. Multipart, campo `file`. Cada documento trae `fileName`, `mimeType`, `url`, `sizeBytes` (puede ser `null`) y `uploadedAt`. | Admin, Gerente, Ventas |
 | DELETE | `/persons/:id/documents/:docId` | Borra un documento. | Admin, Gerente, Ventas |
 | GET | `/persons/:id/bank-accounts` | Cuentas bancarias de la persona, ordenadas por moneda y con la predeterminada primero. 404 `PERSON_NOT_FOUND` si la persona es de otra inmobiliaria. | Autenticado |
@@ -230,6 +230,8 @@ La baja de una persona (o de un proveedor) responde 409 `PERSON_HAS_OPEN_CONTRAC
 
 Tres controladores distintos aportan rutas bajo `/contracts`: el de contratos, el
 de plantillas y el de comisiones.
+
+**Altas y activaciones simultáneas.** Crear un contrato ya activo, activarlo, reactivar uno vencido (prórroga de palabra o renovación) y extender uno activo toman el bloqueo exclusivo de la fila de la propiedad al empezar la transacción (`lockRentalProperty`, un solo lugar), antes de cualquier lectura de esa propiedad y del control de superposición. Dos pedidos que se cruzan se turnan: uno se crea y el otro responde 400 `CONTRACT_NOT_ACTIVATABLE` con el problema `OVERLAPPING_CONTRACT`. Un interbloqueo o el tiempo de espera de un bloqueo de la base nunca es un 500: cualquier ruta responde 409 `LOCK_CONFLICT` y se puede repetir el pedido.
 
 `POST` y `PATCH /contracts` aceptan `externalRef` (único por inmobiliaria, 409 `EXTERNAL_REF_TAKEN`) y `GET /contracts` filtra por `externalRef`.
 

@@ -38,6 +38,7 @@ import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields
 import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { AuditService } from '../../common/audit/audit.service';
 import { removeProvider } from '../providers/provider-removal';
+import { auditJson } from '../cash/cash.errors';
 import { ensureRole } from './person-roles.service';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
 
@@ -355,6 +356,34 @@ export class PersonsService {
 
     // Dejar de ser proveedor es la misma baja que `DELETE /providers/:id`: mismos bloqueos y misma auditoría.
     if (assignment.role === PersonRole.Proveedor) {
+      const person = await this.prisma.client.person.findFirst({
+        where: { id: personId },
+        include: { providerProfile: true, roles: true },
+      });
+      const profileAlive = !!person?.providerProfile && !person.providerProfile.deletedAt;
+      if (!profileAlive) {
+        // Rol suelto, sin perfil vivo (dato anterior o rol agregado a mano): solo se quita el rol, con auditoría.
+        await this.prisma.client.$transaction(async (tx: any) => {
+          await tx.personRoleAssignment.delete({ where: { id: roleId } });
+          await this.audit.record(tx, {
+            action: 'DELETE',
+            entity: 'PersonRoleAssignment',
+            entityId: roleId,
+            before: auditJson(assignment),
+            after: null,
+            metadata: { operation: 'provider-role-without-profile', personId },
+          });
+        });
+        return { deleted: true };
+      }
+      if ((person?.roles.length ?? 0) <= 1) {
+        // Con Proveedor como único rol, la baja sería la de la persona entera: eso se pide a propósito.
+        throw new ConflictException({
+          error: 'LAST_ROLE_USE_PERSON_REMOVAL',
+          message:
+            'Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.',
+        });
+      }
       await removeProvider(
         this.prisma,
         this.audit,

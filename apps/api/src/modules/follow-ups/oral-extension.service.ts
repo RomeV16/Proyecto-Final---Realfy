@@ -49,6 +49,8 @@ export class OralExtensionService {
 
     const tenantId = this.tenantContext.getTenantId()!;
     const agreement = await this.prisma.client.$transaction(async (tx: any) => {
+      // Un contrato vencido que vuelve a correr ocupa la propiedad: su bloqueo va antes que cualquier otra lectura.
+      if (wasExpired) await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
       const created = await tx.contractAgreement.create({
         data: {
           tenantId,

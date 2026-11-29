@@ -34,6 +34,7 @@ interface ProviderDetail {
   lastName: string;
   email?: string | null;
   phone?: string | null;
+  cuit?: string | null;
   notes?: string | null;
   isActive: boolean;
   /** Proveedor eliminado (ADR-0020): la ficha se ve, solo para consulta. */
@@ -190,6 +191,7 @@ export default function ProviderDetailPage() {
               lastName: provider.lastName,
               email: provider.email ?? '',
               phone: provider.phone ?? '',
+              cuit: provider.cuit ?? '',
               rubros: (profile?.rubros ?? []).join(', '),
               coverageZones: (profile?.coverageZones ?? []).join(', '),
               notes: notes ?? '',

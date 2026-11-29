@@ -2,7 +2,10 @@
 
 import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
+import { validateCuit } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
+import { formatCuitInput } from '@/lib/cuit';
+import { Link } from '@/i18n/navigation';
 import { optionalText, withoutUndefined, type FormMode } from '@/lib/form-body';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -14,6 +17,7 @@ interface ProviderFormValues {
   lastName: string;
   email: string;
   phone: string;
+  cuit: string;
   /** Rubros separados por comas. */
   rubros: string;
   /** Zonas de cobertura separadas por comas. */
@@ -26,6 +30,7 @@ const EMPTY: ProviderFormValues = {
   lastName: '',
   email: '',
   phone: '',
+  cuit: '',
   rubros: '',
   coverageZones: '',
   notes: '',
@@ -43,6 +48,7 @@ export function providerBody(values: ProviderFormValues, mode: FormMode) {
     lastName: values.lastName.trim(),
     email: optionalText(values.email, mode),
     phone: optionalText(values.phone, mode),
+    cuit: optionalText(values.cuit, mode),
     rubros: parseList(values.rubros),
     coverageZones: parseList(values.coverageZones),
     notes: optionalText(values.notes, mode),
@@ -68,6 +74,8 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
   const [values, setValues] = useState<ProviderFormValues>({ ...EMPTY, ...initial });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // Un alta con el CUIT de una persona que ya existe reutiliza su ficha: se avisa antes de seguir.
+  const [reused, setReused] = useState<{ id: string; ignored: string[] } | null>(null);
 
   const rubros = parseList(values.rubros);
   const zones = parseList(values.coverageZones);
@@ -86,11 +94,24 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
       setError(tForm('requiredFields'));
       return;
     }
+    const cuit = values.cuit.trim();
+    if (cuit && !validateCuit(cuit.replace(/\D/g, ''))) {
+      setError(tForm('cuitInvalid'));
+      return;
+    }
     setSubmitting(true);
     try {
       const body = providerBody(values, mode);
       if (mode === 'create') {
-        const created = await apiClient<{ id: string }>('/providers', { method: 'POST', body: JSON.stringify(body) });
+        const created = await apiClient<{ id: string; reused?: boolean; ignoredFields?: string[] }>('/providers', {
+          method: 'POST',
+          body: JSON.stringify(body),
+        });
+        if (created.reused) {
+          setReused({ id: created.id, ignored: created.ignoredFields ?? [] });
+          setSubmitting(false);
+          return;
+        }
         onSaved(created.id);
       } else {
         await apiClient(`/providers/${providerId}`, { method: 'PATCH', body: JSON.stringify(body) });
@@ -100,6 +121,23 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
       setError(err);
       setSubmitting(false);
     }
+  }
+
+  if (reused) {
+    const names = reused.ignored.map((key) => (tForm.has(key) ? tForm(key) : key));
+    return (
+      <div className="w-full max-w-2xl space-y-4" role="status">
+        <p className="card-lux p-6 text-sm">
+          {tForm('reusedNotice')}
+          {names.length > 0 && ` ${tForm('reusedIgnored', { fields: names.join(', ') })}`}
+        </p>
+        <Link href={`/providers/${reused.id}`}>
+          <Button type="button" variant="primary" onClick={() => onSaved(reused.id)}>
+            {tForm('reusedContinue')}
+          </Button>
+        </Link>
+      </div>
+    );
   }
 
   return (
@@ -140,6 +178,14 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
             label={tForm('phone')}
             {...field('phone')}
             placeholder={tForm('phonePlaceholder')}
+          />
+          <Input
+            id="cuit"
+            label={tForm('cuit')}
+            value={values.cuit}
+            onChange={(e) => setValues((prev) => ({ ...prev, cuit: formatCuitInput(e.target.value) }))}
+            placeholder={tForm('cuitPlaceholder')}
+            maxLength={13}
           />
         </div>
       </div>

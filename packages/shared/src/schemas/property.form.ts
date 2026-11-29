@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { readCoordinate, readUserNumber, type NumberLocale, type NumberReadError, type NumberReadOptions } from '../number-input';
+import { MAX_MONEY_INTEGER_DIGITS, readCoordinate, readUserNumber, type NumberLocale, type NumberReadError, type NumberReadOptions } from '../number-input';
 
 // Web-form schema for property create/edit.
 // Error messages are i18n keys — translate client-side via t(message).
@@ -12,6 +12,7 @@ const NUMBER_MESSAGE: Record<NumberReadError, string> = {
   integer: 'validation.integerOnly',
   positive: 'validation.mustBePositive',
   negative: 'validation.mustBePositive',
+  tooLarge: 'validation.numberTooLarge',
 };
 
 /** Campo numérico de texto: vacío o un número que lee `readUserNumber` con esas reglas. */
@@ -74,7 +75,7 @@ export const createPropertyFormSchema = (locale: NumberLocale) => z.object({
   orientation: z.string().max(50, { message: 'validation.maxLength' }).optional(),
 
   // Pricing
-  price: numberField(locale, { positive: true, maxDecimals: 2 }),
+  price: numberField(locale, { positive: true, maxDecimals: 2, maxIntegerDigits: MAX_MONEY_INTEGER_DIGITS }),
   currency: z.string().min(1, { message: 'validation.required' }),
 
   amenities: z.array(z.string()).default([]),

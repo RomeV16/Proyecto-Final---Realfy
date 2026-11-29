@@ -83,6 +83,8 @@ export class ContractRenewalService {
         termsPatch,
       },
       async (tx, agreementId) => {
+        // Un contrato vencido que vuelve a correr ocupa la propiedad: su bloqueo va antes que cualquier otra lectura.
+        if (wasExpired) await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
         const period = await tx.contractPeriod.create({
           data: {
             tenantId,

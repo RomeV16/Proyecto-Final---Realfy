@@ -389,6 +389,29 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByText('Sin puntuación')).toBeInTheDocument();
   });
 
+  it('CP-2474 — la ficha no ofrece asignar Proveedor: manda al alta de proveedor, que crea su perfil', async () => {
+    mockApi({ person: () => person({ roles: [], documents: [] }) });
+    await renderPage();
+    const options = within(screen.getByLabelText('Agregar rol')).getAllByRole('option').map((o) => o.textContent);
+    expect(options).not.toContain('Proveedor');
+    expect(options).toContain('Propietario');
+    expect(screen.getByRole('link', { name: 'Nuevo proveedor' })).toHaveAttribute('href', '/es/providers/new');
+  });
+
+  it('CP-2472 — quitar Proveedor siendo el único rol muestra la explicación y la ficha sigue viva', async () => {
+    mockApi({
+      person: () => person({ roles: [{ id: 'r-p', role: 'Proveedor', assignedAt: '2026-11-01T00:00:00.000Z' }], documents: [] }),
+      mutate: () => {
+        throw new ApiRequestError(409, 'LAST_ROLE_USE_PERSON_REMOVAL', 'x');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: /Quitar rol/ }));
+    await answerDialog(user, 'Quitar rol');
+    expect(await screen.findByText(/Proveedor es el único rol de la persona/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Luis Inventado' })).toBeInTheDocument();
+  });
+
   it('CP-2103 — agrega un rol de propiedad buscando la propiedad', async () => {
     mockApi({
       person: () => person({ roles: [], documents: [] }),

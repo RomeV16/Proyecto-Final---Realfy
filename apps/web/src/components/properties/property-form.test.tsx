@@ -325,6 +325,15 @@ describe('PropertyForm', () => {
     expect(apiClient).not.toHaveBeenCalled();
   });
 
+  it('CP-2464 — las coordenadas son texto común (se puede escribir el signo menos en un teléfono) y el ejemplo usa punto', () => {
+    renderEs(<PropertyForm mode="edit" propertyId="pr-1" initialData={existing} onSuccess={vi.fn()} />);
+    for (const label of [/^Latitud/, /^Longitud/]) {
+      const input = screen.getByLabelText(label);
+      expect(input).not.toHaveAttribute('inputmode');
+      expect(input.getAttribute('placeholder')).toMatch(/^-\d+\.\d+$/);
+    }
+  });
+
   it('CP-2166 — una latitud ya guardada con muchos decimales no deja la ficha imposible de guardar', async () => {
     const user = userEvent.setup();
     apiClient.mockResolvedValue({});

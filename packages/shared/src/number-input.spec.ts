@@ -43,6 +43,10 @@ const ES: Case[] = [
   ['1,1234567', 'tooManyDecimals'],
   ['1500,255', 'tooManyDecimals', { maxDecimals: 2 }],
   ['1500,25', '1500.25', { maxDecimals: 2 }],
+  // Tope de las columnas Decimal(15, 2): 13 enteros y 2 decimales.
+  ['9.999.999.999.999,99', '9999999999999.99', { maxDecimals: 2, maxIntegerDigits: 13 }],
+  ['10.000.000.000.000', 'tooLarge', { maxDecimals: 2, maxIntegerDigits: 13 }],
+  ['00000000000000012', '12', { maxIntegerDigits: 13 }],
 ];
 
 const EN: Case[] = [

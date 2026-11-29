@@ -32,7 +32,7 @@ const quote = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function build(opts: { terms?: any; ticket?: any; quote?: any; limit?: number; person?: any; provider?: any; claimed?: number } = {}) {
+function build(opts: { terms?: any; ticket?: any; quote?: any; limit?: number; person?: any; provider?: any; claimed?: number; deleted?: any[] } = {}) {
   const client: any = {
     ticket: {
       findUnique: jest.fn().mockResolvedValue(opts.ticket === undefined ? ticket() : opts.ticket),
@@ -48,6 +48,8 @@ function build(opts: { terms?: any; ticket?: any; quote?: any; limit?: number; p
     },
     contractTermsVersion: { findFirst: jest.fn().mockResolvedValue(opts.terms ?? null) },
     person: {
+      // `assertPersonsActive`: las personas eliminadas entre las pedidas (por defecto, ninguna).
+      findMany: jest.fn().mockResolvedValue(opts.deleted ?? []),
       findFirst: jest.fn(async ({ where }: any) =>
         where.providerProfile ? (opts.provider === undefined ? { id: PROVIDER_ID } : opts.provider) : opts.person === undefined ? { id: LESSOR_ID } : opts.person,
       ),
@@ -184,6 +186,17 @@ describe('TicketQuotesService', () => {
       await expect(build({ ticket: ticket({ status: 'EnProgreso' }) }).service.createQuote(TICKET_ID, body)).rejects.toMatchObject({
         response: { error: 'TICKET_NOT_QUOTABLE' },
       });
+    });
+
+    it('CP-2475 — el proveedor se lee dentro de la transacción y una persona eliminada responde 409 PERSON_INACTIVE', async () => {
+      const { service, client } = build();
+      await service.createQuote(TICKET_ID, body);
+      expect(client.person.findMany.mock.invocationCallOrder[0]).toBeGreaterThan(client.$transaction.mock.invocationCallOrder[0]);
+      expect(client.person.findMany.mock.invocationCallOrder[0]).toBeLessThan(client.ticketQuote.create.mock.invocationCallOrder[0]);
+
+      const gone = build({ deleted: [{ id: PROVIDER_ID }] });
+      await expect(gone.service.createQuote(TICKET_ID, body)).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+      expect(gone.client.ticketQuote.create).not.toHaveBeenCalled();
     });
 
     it('el proveedor tiene que existir', async () => {

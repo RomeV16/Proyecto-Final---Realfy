@@ -58,7 +58,7 @@ export class ProvidersService {
 
     // Volver a dar de alta a quien ya existe (por CUIT) reutiliza la persona y reactiva su perfil: no duplica.
     // Una persona eliminada con ese CUIT no se reutiliza: la comprobación siguiente responde con su id.
-    const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes });
+    const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes }, bank ? ['bankAccounts'] : []);
     if (reused) return reused;
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
@@ -114,7 +114,12 @@ export class ProvidersService {
    * Una persona con el mismo CUIT ya existe en la inmobiliaria: si ya es proveedor vigente es un duplicado (409); si no
    * lo era (o su perfil estaba pausado o sin rol) se le agrega el rol y se reactiva o crea el perfil con los datos nuevos.
    */
-  private async reuseByCuit(tenantId: string, personFields: Record<string, any>, profileFields: Record<string, any>) {
+  private async reuseByCuit(
+    tenantId: string,
+    personFields: Record<string, any>,
+    profileFields: Record<string, any>,
+    ignoredExtra: string[] = [],
+  ) {
     const raw = typeof personFields.cuit === 'string' ? personFields.cuit.trim() : '';
     const digits = raw.replace(/\D/g, '');
     if (digits.length !== 11) return null;
@@ -156,7 +161,12 @@ export class ProvidersService {
         after: auditJson(profile),
         metadata: { operation: 'provider-reuse-person', personId: person.id },
       });
-      return { ...person, providerProfile: profile, roles: [{ role: PersonRole.Proveedor }], reused: true };
+      // La persona ya existía: sus datos no se pisan con los del formulario; se informa cuáles se recibieron y no se aplicaron.
+      const ignoredFields = [
+        ...Object.keys(personFields).filter((key) => key !== 'cuit' && personFields[key] !== undefined),
+        ...ignoredExtra,
+      ];
+      return { ...person, providerProfile: profile, roles: [{ role: PersonRole.Proveedor }], reused: true, ignoredFields };
     });
   }
 

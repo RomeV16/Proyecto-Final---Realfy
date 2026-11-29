@@ -274,8 +274,8 @@ separa los miles: «65,5», «1.500» (mil quinientos), «150.000» y «1.500,25
 rechaza con un aviso («usá coma para los decimales») porque es ambiguo, y también «1,500.25». En
 inglés es al revés (`65.5`, `1,500`, `1,500.25`). Los miles solo se aceptan bien formados (grupos de
 tres). Los ambientes y demás cantidades son enteros (no admiten decimales), y la superficie y el
-precio tienen que ser mayores que cero. Latitud y longitud son la excepción: el decimal es siempre
-un punto (por ejemplo -34.6037), en los dos idiomas. Un texto que no se puede interpretar marca el
+precio tienen que ser mayores que cero (el precio y los demás importes, hasta 13 cifras enteras y 2 decimales; la importación rechaza un precio en cero igual que el formulario y una celda vacía es «sin precio»). Latitud y longitud son la excepción: el decimal es siempre
+un punto (por ejemplo -34.6037), en los dos idiomas; son campos de texto común para poder escribir el signo menos en el teléfono. Un texto que no se puede interpretar marca el
 campo y no se guarda nunca; solo un campo vacío borra el dato. Al editar, los valores guardados se
 muestran en el formato del idioma. También se
 vinculan las personas relacionadas, se consulta el historial de precios y se
@@ -356,10 +356,15 @@ eliminar, de Admin y Gerente. La baja se bloquea si el proveedor tiene trabajos 
 aviso lista y enlaza los tickets). Si la persona solo es proveedor, es la baja normal de la persona
 (con sus bloqueos por contratos y ventas abiertos). Si además tiene otros roles, solo deja de ser
 proveedor: la persona sigue activa y sus contratos no lo impiden. Quitar el rol Proveedor desde la ficha
-de la persona es la misma baja, con los mismos bloqueos, y toda baja queda en la auditoría. Un proveedor
+de la persona es la misma baja, con los mismos bloqueos, y toda baja queda en la auditoría; si
+Proveedor es el único rol de la persona no se elimina a la persona sin avisar: el sistema explica que
+para eso hay que eliminar a la persona desde su ficha o al proveedor desde Proveedores. Un rol Proveedor
+suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. La ficha de persona no
+ofrece asignar Proveedor: enlaza a *Nuevo proveedor*, que crea el perfil (rubros y zonas). Un proveedor
 dado de baja, sin el rol o pausado no se ofrece ni se acepta para asignarle un ticket o pedirle un
-presupuesto. Si se vuelve a dar de alta a alguien que ya existe (mismo CUIT), se reutiliza la persona y
-se reactiva su perfil en lugar de crear un duplicado. Por ahora no hay una vista de eliminados ni
+presupuesto. El alta de proveedor tiene el campo CUIT (se valida el dígito verificador): si se vuelve a dar
+de alta a alguien que ya existe (mismo CUIT), se reutiliza la persona y se reactiva su perfil en lugar de
+crear un duplicado, y la pantalla avisa que se reutilizó y qué datos recibidos no se cambiaron. Por ahora no hay una vista de eliminados ni
 restauración. El alta (`/persons/new`) pide
 los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
 

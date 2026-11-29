@@ -23,6 +23,8 @@ const EXISTING = {
 
 function build(existing: Record<string, unknown> = EXISTING, versions = 1) {
   const client: any = {
+    // El bloqueo de la fila de la propiedad (`lockPropertyRow`).
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'prop-1' }]),
     contract: {
       findFirst: jest.fn().mockResolvedValue(existing),
       findMany: jest.fn().mockResolvedValue([]),

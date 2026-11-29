@@ -539,6 +539,8 @@ export {
   readUserNumber,
   readCoordinate,
   formatEditableNumber,
+  MAX_MONEY_AMOUNT,
+  MAX_MONEY_INTEGER_DIGITS,
   type NumberLocale,
   type NumberReadError,
   type NumberReadOptions,

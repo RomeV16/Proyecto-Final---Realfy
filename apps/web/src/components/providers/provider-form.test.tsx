@@ -26,7 +26,7 @@ describe('ProviderForm', () => {
   });
 
   it('providerBody omite lo vacío al crear y manda null al editar', () => {
-    const values = { firstName: ' Ana ', lastName: 'P', email: '', phone: '', rubros: 'A', coverageZones: 'Z', notes: '' };
+    const values = { firstName: ' Ana ', lastName: 'P', email: '', phone: '', cuit: '', rubros: 'A', coverageZones: 'Z', notes: '' };
     expect(providerBody(values, 'create')).toEqual({ firstName: 'Ana', lastName: 'P', rubros: ['A'], coverageZones: ['Z'] });
     expect(providerBody(values, 'edit')).toMatchObject({ email: null, phone: null, notes: null });
   });
@@ -46,6 +46,46 @@ describe('ProviderForm', () => {
     expect(body).toEqual({ firstName: 'Tito', lastName: 'Inventado', rubros: ['Plomería', 'Gas'], coverageZones: ['Norte'] });
     // El servicio le suma el id de la persona recién creada antes de validar el perfil.
     expectValidBody(CreateProviderProfileSchema, { ...body, personId: '2f1b9a58-6d1c-4b43-9a7e-0f3f5d3a1c11' });
+  });
+
+  async function fill(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(screen.getByLabelText(/^Nombre/), 'Tito');
+    await user.type(screen.getByLabelText(/^Apellido/), 'Inventado');
+    await user.type(screen.getByLabelText(/^Rubros/), 'Gas');
+    await user.type(screen.getByLabelText(/^Zonas de cobertura/), 'Norte');
+  }
+
+  it('CP-2470 — el alta tiene campo CUIT: se formatea al escribir, se rechaza un dígito verificador incorrecto y se manda el válido', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({ id: 'pv-9' });
+    const onSaved = vi.fn();
+    renderEs(<ProviderForm mode="create" onSaved={onSaved} />);
+    await fill(user);
+    await user.type(screen.getByLabelText(/^CUIT/), '20123456787');
+    expect(screen.getByLabelText(/^CUIT/)).toHaveValue('20-12345678-7');
+    await user.click(screen.getByRole('button', { name: 'Guardar proveedor' }));
+    expect(await screen.findByText(/El CUIT o CUIL no es válido/)).toBeInTheDocument();
+    expect(apiClient).not.toHaveBeenCalled();
+    await user.clear(screen.getByLabelText(/^CUIT/));
+    await user.type(screen.getByLabelText(/^CUIT/), '20123456786');
+    await user.click(screen.getByRole('button', { name: 'Guardar proveedor' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('pv-9'));
+    expect(sentBody(apiClient.mock.calls, '/providers', 'POST').cuit).toBe('20-12345678-6');
+  });
+
+  it('CP-2470 — si el CUIT era de una persona que ya existía avisa que se reutilizó y qué datos no se cambiaron, antes de seguir', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    apiClient.mockResolvedValue({ id: 'pe-1', reused: true, ignoredFields: ['firstName', 'lastName', 'phone'] });
+    renderEs(<ProviderForm mode="create" onSaved={onSaved} />);
+    await fill(user);
+    await user.type(screen.getByLabelText(/^CUIT/), '20123456786');
+    await user.click(screen.getByRole('button', { name: 'Guardar proveedor' }));
+    expect(await screen.findByText(/Ya había una persona con ese CUIT/)).toBeInTheDocument();
+    expect(screen.getByText(/No se cambiaron sus datos actuales \(Nombre, Apellido, Teléfono\)/)).toBeInTheDocument();
+    expect(onSaved).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Ir al proveedor' }));
+    expect(onSaved).toHaveBeenCalledWith('pe-1');
   });
 
   it('un error de la API se muestra y el formulario sigue editable', async () => {

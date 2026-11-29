@@ -149,6 +149,11 @@ async function renderPage() {
   return userEvent.setup();
 }
 
+/** Responde en el diálogo de confirmación compartido. */
+async function answerDialog(user: Awaited<ReturnType<typeof renderPage>>, label: string) {
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: label }));
+}
+
 describe('PropertyDetailPage', () => {
   beforeEach(() => {
     apiClient.mockReset();
@@ -273,11 +278,6 @@ describe('PropertyDetailPage', () => {
     await user.click(screen.getAllByRole('button', { name: 'Reservado' })[0]);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo cambiar el estado');
   });
-
-  /** Responde en el diálogo de confirmación compartido. */
-  async function answerDialog(user: Awaited<ReturnType<typeof renderPage>>, label: string) {
-    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: label }));
-  }
 
   it('CP-2117 — eliminar pide confirmación con el diálogo compartido y vuelve al listado', async () => {
     mockApi(

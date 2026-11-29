@@ -5,6 +5,7 @@ import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { MediaService } from '../../src/common/media/media.service';
 import { PropertiesService } from '../../src/modules/properties/properties.service';
+import { ContractsService } from '../../src/modules/contracts/contracts.service';
 import {
   AdjustmentPeriod,
   AdjustmentType,
@@ -74,6 +75,12 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
     jest.spyOn(proto, 'lockProperty').mockImplementation(async function (this: unknown, ...args: unknown[]) {
       await gate.pass();
       return lock.apply(this, args);
+    });
+    // Y al tomar el bloqueo de la propiedad para ocupar: dos contratos activos a la vez llegan juntos.
+    const rentalLock = (ContractsService.prototype as any).lockRentalProperty;
+    jest.spyOn(ContractsService.prototype as any, 'lockRentalProperty').mockImplementation(async function (this: unknown, ...args: unknown[]) {
+      await gate.pass();
+      return rentalLock.apply(this, args);
     });
     const normalize = proto.normalizeGallery;
     jest.spyOn(proto, 'normalizeGallery').mockImplementation(async function (this: unknown, ...args: unknown[]) {
@@ -422,6 +429,77 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       expect(res.body.items[0]).toMatchObject({ entity: 'Ticket', id: ticket.id, label: 'Pérdida de agua', href: `/tickets/${ticket.id}` });
       await rawPrisma().ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
       await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(200);
+    });
+  });
+
+  // ─── Contratos activos simultáneos sobre la misma propiedad ──────────
+
+  describe('contratos activos simultáneos', () => {
+    const personWith = async (firstName: string, role: PersonRole) => {
+      const created = (await post('/persons', { firstName, lastName: 'Prueba' }).expect(201)).body;
+      await post(`/persons/${created.id}/roles`, { role }).expect(201);
+      return created.id as string;
+    };
+    const body = (propertyId: string, lessor: string, tenant: string, status: ContractStatus) => ({
+      propertyId,
+      contractType: ContractType.Alquiler,
+      status,
+      startDate: '2026-01-01T00:00:00.000Z',
+      endDate: '2028-12-31T00:00:00.000Z',
+      rentAmount: '100000.00',
+      rentCurrency: 'ARS',
+      adjustmentType: AdjustmentType.IPC,
+      adjustmentPeriod: AdjustmentPeriod.Anual,
+      guarantees: [],
+      persons: [
+        { personId: lessor, role: PersonRole.Propietario },
+        { personId: tenant, role: PersonRole.Inquilino },
+      ],
+    });
+    const settle = (results: Array<{ status: number; body: any }>) => {
+      expect(results.map((r) => r.status).sort()).not.toContain(500);
+      const ok = results.filter((r) => r.status === 201);
+      const rejected = results.filter((r) => r.status !== 201);
+      expect(ok).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect([400, 409]).toContain(rejected[0].status);
+      expect(rejected[0].body.problems).toEqual([expect.objectContaining({ code: 'OVERLAPPING_CONTRACT' })]);
+    };
+
+    it('CP-2466 — dos altas de contrato activo a la vez sobre la misma propiedad: una se crea y la otra se rechaza por superposición, sin 500', async () => {
+      const p = await propertyWithOperation();
+      const lessor = await personWith('Olga', PersonRole.Propietario);
+      const tenant = await personWith('Tomás', PersonRole.Inquilino);
+      gate.arm(2);
+      try {
+        const results = await Promise.all(
+          [0, 1].map(() => post('/contracts', body(p.propertyId, lessor, tenant, ContractStatus.Activo))),
+        );
+        settle(results);
+      } finally {
+        gate.disarm();
+      }
+      expect(await rawPrisma().contract.count({ where: { propertyId: p.propertyId, status: 'Activo' } })).toBe(1);
+    });
+
+    it('CP-2467 — dos activaciones a la vez de borradores de la misma propiedad: una activa y la otra se rechaza, sin 500', async () => {
+      const p = await propertyWithOperation();
+      const lessor = await personWith('Olga', PersonRole.Propietario);
+      const tenant = await personWith('Tomás', PersonRole.Inquilino);
+      const drafts = await Promise.all(
+        [0, 1].map(async () => (await post('/contracts', body(p.propertyId, lessor, tenant, ContractStatus.Borrador)).expect(201)).body.id as string),
+      );
+      gate.arm(2);
+      try {
+        const results = await Promise.all(drafts.map((id) => post(`/contracts/${id}/activate`)));
+        expect(results.map((r) => r.status)).not.toContain(500);
+        expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+        const rejected = results.find((r) => r.status !== 201)!;
+        expect([400, 409]).toContain(rejected.status);
+        expect(rejected.body.problems).toEqual([expect.objectContaining({ code: 'OVERLAPPING_CONTRACT' })]);
+      } finally {
+        gate.disarm();
+      }
     });
   });
 });

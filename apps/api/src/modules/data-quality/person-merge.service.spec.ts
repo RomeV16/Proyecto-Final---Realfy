@@ -29,6 +29,10 @@ function fakeDb(seed: Record<string, Row[]>) {
     tables[name] = (seed[name] ?? []).map((r) => ({ ...r }));
     db[name] = {
       findMany: async ({ where }: Row = {}) => tables[name].filter((r) => matches(r, where)).map((r) => ({ ...r })),
+      findFirst: async ({ where }: Row = {}) => {
+        const row = tables[name].find((r) => matches(r, where));
+        return row ? { ...row } : null;
+      },
       count: async ({ where }: Row = {}) => tables[name].filter((r) => matches(r, where)).length,
       updateMany: async ({ where, data }: Row) => {
         const rows = tables[name].filter((r) => matches(r, where));
@@ -209,6 +213,41 @@ describe('PersonMergeService', () => {
 
     const two = setup({ providerProfile: [{ id: 'pp1', personId: A }, { id: 'pp2', personId: B }] });
     await expect(two.service.merge({ keepId: KEEP, mergeIds: [A, B] })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('CP-2471 — un perfil de proveedor eliminado no choca: se reactiva con los datos del vivo, y dos eliminados se dejan', async () => {
+    const gone = new Date('2026-11-01T00:00:00Z');
+    const revive = setup({
+      providerProfile: [
+        { id: 'pp1', personId: KEEP, deletedAt: gone, deletedById: 'u-9', rubros: ['Viejo'], coverageZones: ['Sur'], notes: null, isActive: true },
+        { id: 'pp2', personId: A, deletedAt: null, rubros: ['Gas'], coverageZones: ['Norte'], notes: 'nota', isActive: false },
+      ],
+    });
+    await revive.service.merge({ keepId: KEEP, mergeIds: [A] });
+    const kept = revive.db.tables.providerProfile.find((r: Row) => r.id === 'pp1')!;
+    expect(kept).toMatchObject({ deletedAt: null, deletedById: null, rubros: ['Gas'], coverageZones: ['Norte'], notes: 'nota', isActive: false });
+    expect(revive.db.tables.providerProfile.find((r: Row) => r.id === 'pp2')!.personId).toBe(A);
+
+    const bothGone = setup({
+      providerProfile: [
+        { id: 'pp1', personId: KEEP, deletedAt: gone },
+        { id: 'pp2', personId: A, deletedAt: gone },
+      ],
+    });
+    await bothGone.service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(bothGone.db.tables.providerProfile.map((r: Row) => r.personId).sort()).toEqual([A, KEEP].sort());
+  });
+
+  it('CP-2471 — el perfil eliminado de la unida no se lleva ni choca; con la conservada viva y la unida eliminada la unión sigue', async () => {
+    const gone = new Date('2026-11-01T00:00:00Z');
+    const { db, service } = setup({
+      providerProfile: [
+        { id: 'pp1', personId: KEEP, deletedAt: null },
+        { id: 'pp2', personId: A, deletedAt: gone },
+      ],
+    });
+    await service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(db.tables.providerProfile.find((r: Row) => r.id === 'pp2')!.personId).toBe(A);
   });
 
   it('409 si las dos tienen una rendición del mismo contrato y período', async () => {

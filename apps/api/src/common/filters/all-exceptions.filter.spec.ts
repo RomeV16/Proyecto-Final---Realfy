@@ -127,6 +127,19 @@ describe('AllExceptionsFilter', () => {
     expect(body.errorCode).toBe('NOT_FOUND');
   });
 
+  it.each([
+    ['un interbloqueo de Postgres', Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010' })],
+    ['un tiempo de espera de bloqueo', Object.assign(new Error('Raw query failed. Code: `55P03`. Message: `canceling statement due to lock timeout`'), { code: 'P2010' })],
+    ['un conflicto de escritura de Prisma', Object.assign(new Error('Transaction failed due to a write conflict or a deadlock'), { code: 'P2034' })],
+  ])('CP-2465 — %s se responde 409 LOCK_CONFLICT, nunca 500', (_name, err) => {
+    const { host, status, json } = buildHost('POST', '/api/contracts');
+    filter.catch(err, host);
+
+    expect(status).toHaveBeenCalledWith(409);
+    const body: ErrorResponseBody = json.mock.calls[0][0];
+    expect(body.errorCode).toBe('LOCK_CONFLICT');
+  });
+
   it('maps unknown errors → 500 with sanitized message (no stack leak)', () => {
     const { host, status, json } = buildHost();
     filter.catch(new Error('DB_PASSWORD=secret internal crash'), host);

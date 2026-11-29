@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState, useEffect, useCallback } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { useErrorText } from '@/lib/use-error-text';
-import { ValuationMethod, Currency, readUserNumber, type NumberLocale } from '@realfy/shared';
+import { ValuationMethod, Currency, MAX_MONEY_INTEGER_DIGITS, readUserNumber, type NumberLocale } from '@realfy/shared';
 import { EntityRow } from '@/components/ui/entity-card';
 import { RowListSkeleton } from '@/components/ui/card-grid';
 import { Icon } from '@/components/ui/icon';
@@ -137,9 +137,15 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     // Acepta coma o punto decimal; un valor ilegible se marca y no se manda.
-    const read = readUserNumber(formData.value, locale, { positive: true, maxDecimals: 2 });
+    const read = readUserNumber(formData.value, locale, { positive: true, maxDecimals: 2, maxIntegerDigits: MAX_MONEY_INTEGER_DIGITS });
     if (read.ok !== true) {
-      setError(read.ok === false && read.reason === 'decimalSeparator' ? tValidation('numberSeparator') : t('invalidValue'));
+      setError(
+        read.ok === false && read.reason === 'decimalSeparator'
+          ? tValidation('numberSeparator')
+          : read.ok === false && read.reason === 'tooLarge'
+            ? tValidation('numberTooLarge')
+            : t('invalidValue'),
+      );
       return;
     }
     const parsed = read.value;

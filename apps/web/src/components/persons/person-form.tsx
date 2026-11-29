@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { optionalText, withoutUndefined } from '@/lib/form-body';
+import { formatCuitInput } from '@/lib/cuit';
 
 export interface PersonFormData {
   id?: string;
@@ -39,13 +40,6 @@ const EMPTY_PERSON: Required<Omit<PersonFormData, 'id'>> = {
   cuit: '', fiscalCondition: '', bankName: '', cbu: '', bankAlias: '', notes: '',
   personType: '', dni: '', address: '', maritalStatus: '', nationality: '', payoutMethod: '',
 };
-
-function formatCuit(raw: string): string {
-  const digits = raw.replace(/\D/g, '').slice(0, 11);
-  if (digits.length <= 2) return digits;
-  if (digits.length <= 10) return `${digits.slice(0, 2)}-${digits.slice(2)}`;
-  return `${digits.slice(0, 2)}-${digits.slice(2, 10)}-${digits.slice(10)}`;
-}
 
 interface PersonFormProps {
   mode: 'create' | 'edit';
@@ -160,7 +154,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
       <FormShell.Section title={tForm('fiscalData')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('cuit')} error={errors.cuit}>
-            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuit(e.target.value))} placeholder={tForm('cuitPlaceholder')} maxLength={13} />}
+            {(c) => <Input {...c} value={form.cuit} onChange={(e) => set('cuit', formatCuitInput(e.target.value))} placeholder={tForm('cuitPlaceholder')} maxLength={13} />}
           </FormField>
           <FormField label={tForm('fiscalCondition')} error={errors.fiscalCondition}>
             {(c) => (

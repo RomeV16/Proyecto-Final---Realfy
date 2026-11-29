@@ -350,8 +350,8 @@ export function PropertyForm({
           </FormField>
           {textField('postalCode', tForm('postalCode'), { placeholder: tForm('postalCodePlaceholder') })}
           {textField('cadastralId', tForm('cadastralId'), { placeholder: tForm('cadastralIdPlaceholder') })}
-          {textField('latitude', tForm('latitude'), { numeric: true, placeholder: '-34,6037' })}
-          {textField('longitude', tForm('longitude'), { numeric: true, placeholder: '-58,3816' })}
+          {textField('latitude', tForm('latitude'), { placeholder: '-34.6037' })}
+          {textField('longitude', tForm('longitude'), { placeholder: '-58.3816' })}
           <div className="sm:col-span-2">
             <PropertyPicker
               label={tForm('parentProperty')}

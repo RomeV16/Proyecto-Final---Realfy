@@ -263,7 +263,7 @@ describe('SalesService.transition', () => {
     expect(db.propertyOperation.update.mock.calls.map((c: any[]) => c[0].data.state)).toEqual(['Disponible', 'Reservado', 'Vendido']);
   });
 
-  it('CP-2457 — sin operación de venta la crea ya vendida; con una archivada no la toca', async () => {
+  it('CP-2457 y CP-2476 — sin operación de venta la crea ya vendida; con una archivada no la toca pero pausa los avisos y audita', async () => {
     const created = build();
     withOp(created.db, operation({ status: 'Boleto', docs: allDocs }));
     created.db.propertyOperation.findFirst.mockResolvedValue(null);
@@ -278,6 +278,18 @@ describe('SalesService.transition', () => {
     archived.db.propertyOperation.findFirst.mockResolvedValue({ id: 'op-a', operationType: 'Venta', state: 'Archivado' });
     await move(archived.service, 'Escriturada', { escrituraDate: '2026-11-10' });
     expect(archived.db.propertyOperation.update).not.toHaveBeenCalled();
+    // Aunque no haya camino a Vendido, los avisos de venta se pausan y queda la auditoría con el resultado.
+    expect(archived.db.propertyListing.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'Pausado' } }),
+    );
+    expect(archived.audit.record).toHaveBeenCalledWith(
+      archived.db,
+      expect.objectContaining({
+        entity: 'PropertyOperation',
+        entityId: 'op-a',
+        metadata: expect.objectContaining({ operation: 'property-operation-sold', outcome: 'unreachable' }),
+      }),
+    );
   });
 
   it('la escritura no puede ser futura', async () => {

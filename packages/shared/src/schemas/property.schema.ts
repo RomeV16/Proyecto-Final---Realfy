@@ -7,6 +7,7 @@ import {
   Currency,
 } from '../enums';
 import { externalRefSchema } from './person.schema';
+import { MAX_MONEY_AMOUNT } from '../number-input';
 import { multiEnum } from './multi-value';
 
 // ─── Property Operation ─────────────────────────────────
@@ -18,7 +19,7 @@ export const INITIAL_OPERATION_STATES = [PropertyState.Borrador, PropertyState.D
 export const PropertyOperationInputSchema = z.object({
   operationType: z.nativeEnum(PropertyOperationType),
   state: z.enum(INITIAL_OPERATION_STATES).optional(),
-  price: z.number().positive().optional(),
+  price: z.number().positive().max(MAX_MONEY_AMOUNT).optional(),
   currency: z.nativeEnum(Currency).default(Currency.ARS),
 });
 
@@ -66,7 +67,7 @@ export const CreatePropertySchema = z.object({
   amenities: z.array(z.string().max(100)).default([]),
 
   // Pricing
-  price: z.number().positive().optional(),
+  price: z.number().positive().max(MAX_MONEY_AMOUNT).optional(),
   currency: z.nativeEnum(Currency).default(Currency.ARS),
 
   // Catastro, edificio y referencia externa
@@ -102,7 +103,7 @@ export const UpdatePropertySchema = CreatePropertySchema.omit({ initialOperation
     garages: z.number().int().min(0).nullable().optional(),
     age: z.number().int().min(0).nullable().optional(),
     orientation: z.string().max(50).nullable().optional(),
-    price: z.number().positive().nullable().optional(),
+    price: z.number().positive().max(MAX_MONEY_AMOUNT).nullable().optional(),
   });
 
 // ─── Property Filtering ─────────────────────────────────
