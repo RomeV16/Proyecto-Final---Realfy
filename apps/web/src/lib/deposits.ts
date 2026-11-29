@@ -1,4 +1,4 @@
-import { computeMoveOut, MoveOutItemKind } from '@realfy/shared';
+import { computeMoveOut, MoveOutItemKind, Money } from '@realfy/shared';
 import type { MoveOutItem } from '@realfy/shared';
 
 /* ──────────── Lo que devuelve la API ──────────── */
@@ -77,11 +77,12 @@ export const ITEM_KINDS = Object.values(MoveOutItemKind);
  * así que lo que se ve es lo que se confirma. `refundable` y `collected` salen de la vista previa.
  */
 export function moveOutTotals(items: readonly MoveOutItem[], deposit: MoveOutPreview['deposit']) {
-  const amount = Number(deposit?.amount ?? 0);
+  // La parte cobrada del depósito, en decimal exacto (no en coma flotante).
+  const amount = new Money(deposit?.amount ?? 0);
   const result = computeMoveOut({
     items: items.map((i) => ({ ...i, amount: parseSigned(i.amount) ?? '0' })),
     refundable: deposit?.refundable ?? '0',
-    collectedShare: amount > 0 ? String(Number(deposit?.collected ?? 0) / amount) : '0',
+    collectedShare: amount.gt(0) ? new Money(deposit?.collected ?? 0).div(amount).toString() : '0',
   });
   return {
     totalOwed: result.totalOwed.toFixed(2),

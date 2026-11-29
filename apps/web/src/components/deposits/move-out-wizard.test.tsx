@@ -20,6 +20,7 @@ vi.mock('@/lib/toast', () => ({
 }));
 vi.mock('@/lib/download', () => ({ downloadFile: (...a: unknown[]) => downloadFile(...a) }));
 
+import { ApiRequestError } from '@/lib/api-client';
 import { MoveOutWizard } from './move-out-wizard';
 import { moveOutTotals, parseSigned } from '@/lib/deposits';
 
@@ -167,6 +168,27 @@ describe('MoveOutWizard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar liquidación' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('CP-1852 (DEF-264) — si la inmobiliaria exige la conformidad del locador, la pregunta y confirma con ella', async () => {
+    const bodies: unknown[] = [];
+    setup();
+    const base = apiClient.getMockImplementation()!;
+    apiClient.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith('/confirm')) {
+        const body = JSON.parse(init?.body ?? '{}');
+        bodies.push(body);
+        if (!body.lessorApproved) throw new ApiRequestError(409, 'LESSOR_APPROVAL_REQUIRED', 'The deductions need the lessor approval');
+      }
+      return base(path, init);
+    });
+    await toItems();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar liquidación' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText(/¿El locador dio su conformidad/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Sí, confirmar con su conformidad' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Liquidación confirmada'));
+    expect(bodies).toEqual([{}, { lessorApproved: true }]);
   });
 
   it('un error en la vista previa se muestra y no pasa de paso', async () => {

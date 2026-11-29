@@ -207,6 +207,21 @@ describe('BillDocumentDetailScreen', () => {
     expect(screen.getByText('10/2026')).toBeInTheDocument();
   });
 
+  it('CP-1853 (DEF-265) — los avisos de lectura se muestran en palabras, no con el código interno', async () => {
+    route({
+      ...fileRoute,
+      '/bills-intake/documents/d1': () =>
+        detail({ data: { lines: [], warnings: ['NO_AMOUNT', 'NO_BILL_LINE', 'NO_DUE_DATE', 'NO_PERIOD', 'MULTIPLE_PERIODS'] } }),
+    });
+    renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);
+    expect(await screen.findByText('No se encontró el importe en el documento.')).toBeInTheDocument();
+    expect(screen.getByText('No se encontró ningún renglón de cobro en el documento.')).toBeInTheDocument();
+    expect(screen.getByText('No se encontró el vencimiento en el documento.')).toBeInTheDocument();
+    expect(screen.getByText('No se encontró el período en el documento.')).toBeInTheDocument();
+    expect(screen.getByText('El documento trae más de un período: revisá cuál corresponde.')).toBeInTheDocument();
+    expect(screen.queryByText('NO_AMOUNT')).not.toBeInTheDocument();
+  });
+
   it('sin PDF guardado lo dice; si el enlace falla avisa', async () => {
     route({ '/bills-intake/documents/d1': () => detail({ hasFile: false }) });
     const first = renderEsWithQuery(<BillDocumentDetailScreen id="d1" />);

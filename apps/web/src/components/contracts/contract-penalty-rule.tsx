@@ -14,6 +14,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { PenaltyRuleFields } from '@/components/penalties/penalty-rule-fields';
 import { usePenaltyRuleText } from '@/components/penalties/penalty-rule-summary';
+import { today } from '@/lib/today';
 
 interface Props {
   contractId: string;
@@ -64,7 +65,7 @@ export function ContractPenaltyRule({ contractId, own, onChanged }: Props) {
   function openDialog() {
     setForm(ruleToForm(ownRule ?? tenantRule));
     setInherit(false);
-    setFrom(new Date().toISOString().slice(0, 10));
+    setFrom(today());
     setErrors({});
     setFromError(false);
     setSaveError(null);

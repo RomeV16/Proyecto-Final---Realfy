@@ -23,6 +23,7 @@ import { MoneyText } from '@/components/ui/money-text';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { MoveOutWizard } from './move-out-wizard';
+import { DepositCollectDialog } from './deposit-collect-dialog';
 
 interface Lessor {
   personId: string;
@@ -47,7 +48,8 @@ export function ContractDeposit({ contractId, status, rentCurrency, lessors }: P
   const [data, setData] = useState<DepositResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [dialog, setDialog] = useState<'' | 'edit' | 'moveOut'>('');
-  const [busy, setBusy] = useState<number | null>(null);
+  // La cuota que se está cobrando: el diálogo pide medio, cuenta y fecha (DEF-263).
+  const [collecting, setCollecting] = useState<{ number: number; amount: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -66,19 +68,6 @@ export function ContractDeposit({ contractId, status, rentCurrency, lessors }: P
   const deposit = data?.deposit ?? null;
   const closed = deposit?.status === 'Devuelto';
   const canMoveOut = canManage && (status === 'Activo' || status === 'Vencido');
-
-  async function collect(number: number) {
-    setBusy(number);
-    try {
-      await apiClient(`/contracts/${contractId}/deposit/installments/${number}/collect`, { method: 'POST', body: JSON.stringify({}) });
-      toast.success(t('collected'));
-      await load();
-    } catch {
-      toast.error(t('collectError'));
-    } finally {
-      setBusy(null);
-    }
-  }
 
   return (
     <section
@@ -159,8 +148,7 @@ export function ContractDeposit({ contractId, status, rentCurrency, lessors }: P
                       size="sm"
                       variant="secondary"
                       className="ml-auto"
-                      disabled={busy !== null}
-                      onClick={() => void collect(row.number)}
+                      onClick={() => setCollecting({ number: row.number, amount: row.amount })}
                     >
                       {t('card.collect')}
                     </Button>
@@ -202,6 +190,15 @@ export function ContractDeposit({ contractId, status, rentCurrency, lessors }: P
         <MoveOutWizard
           contractId={contractId}
           onClose={() => setDialog('')}
+          onDone={() => void load()}
+        />
+      )}
+      {collecting && deposit && (
+        <DepositCollectDialog
+          contractId={contractId}
+          installment={{ ...collecting, total: deposit.installments }}
+          currency={deposit.currency}
+          onClose={() => setCollecting(null)}
           onDone={() => void load()}
         />
       )}

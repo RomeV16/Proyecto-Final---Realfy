@@ -92,22 +92,37 @@ describe('ContractDeposit', () => {
     expect(screen.getByRole('button', { name: 'Cargar el depósito' })).toBeInTheDocument();
   });
 
-  it('cobra una cuota y recarga', async () => {
+  it('CP-1848 (DEF-263) — cobrar una cuota pide medio, cuenta y fecha, y los manda a la API', async () => {
     const write = vi.fn().mockResolvedValue({});
     setup(DEPOSIT, { write });
-    await userEvent.click(await screen.findByRole('button', { name: 'Cobrar' }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Cobrar' }));
+    const dialog = await screen.findByRole('dialog', { name: /Cobrar la cuota 2 de 2/ });
+    await user.selectOptions(within(dialog).getByLabelText(/Medio de pago/), 'Transferencia');
+    const date = within(dialog).getByLabelText(/Fecha de cobro/);
+    await user.clear(date);
+    await user.type(date, '2026-02-12');
+    await user.type(within(dialog).getByLabelText(/Nota/), 'transferencia del garante');
+    await user.click(within(dialog).getByRole('button', { name: 'Cobrar' }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Cuota cobrada'));
-    expect(write).toHaveBeenCalledWith('/contracts/c1/deposit/installments/2/collect', expect.objectContaining({ method: 'POST' }));
+    expect(write).toHaveBeenCalledWith('/contracts/c1/deposit/installments/2/collect', {
+      method: 'POST',
+      body: JSON.stringify({ paidAt: '2026-02-12', method: 'Transferencia', note: 'transferencia del garante' }),
+    });
   });
 
-  it('avisa si el cobro falla', async () => {
+  it('si el cobro falla muestra el motivo de la API en el diálogo', async () => {
     setup(DEPOSIT, {
       write: () => {
-        throw new Error('no');
+        throw new Error('La cuenta está inactiva');
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Cobrar' }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('No se pudo cobrar la cuota'));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Cobrar' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Cobrar' }));
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(toastSuccess).not.toHaveBeenCalled();
   });
 
   it('guarda un depósito nuevo con la regla propuesta para pesos', async () => {

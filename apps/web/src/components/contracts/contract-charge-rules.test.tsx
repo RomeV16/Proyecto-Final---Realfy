@@ -300,6 +300,32 @@ describe('ContractChargeRules: editor', () => {
     expect(screen.getByText(/El acuerdo quedó registrado/)).toBeInTheDocument();
   });
 
+  it('CP-1851 (DEF-262) — al volver a guardar tras un fallo de la regla reutiliza el acuerdo ya creado', async () => {
+    let agreements = 0;
+    let attempt = 0;
+    const ruleBodies: any[] = [];
+    serve(RULES, {
+      'POST /contracts/c-1/agreements': () => {
+        agreements += 1;
+        return { id: 'ag-9' };
+      },
+      'POST /contracts/c-1/charge-rules': (body) => {
+        ruleBodies.push(body);
+        attempt += 1;
+        if (attempt === 1) throw new ApiRequestError(503, 'SERVICE_UNAVAILABLE', 'sin conexión');
+        return {};
+      },
+    });
+    const user = await openEditor();
+    await user.selectOptions(screen.getByLabelText(/^Servicio/), 's1');
+    await user.click(screen.getByRole('button', { name: 'Registrar acuerdo y guardar regla' }));
+    expect(await screen.findByText(/El acuerdo quedó registrado/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Registrar acuerdo y guardar regla' }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Regla guardada'));
+    expect(agreements).toBe(1);
+    expect(ruleBodies.map((b) => b.agreementId)).toEqual(['ag-9', 'ag-9']);
+  });
+
   it('suma los servicios del edificio cuando la propiedad es una unidad', async () => {
     serve(RULES, { 'GET /properties/prop-1': () => ({ id: 'prop-1', parentPropertyId: 'building-1' }) });
     const user = await openEditor();
