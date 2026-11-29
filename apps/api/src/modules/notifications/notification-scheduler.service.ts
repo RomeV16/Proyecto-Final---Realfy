@@ -93,8 +93,9 @@ export class NotificationSchedulerService extends CronBaseService {
               type: 'ServiceDueReminder',
               title: `Vencimiento de servicio: día ${service.dueDay}`,
               message: `El servicio ${service.serviceType} de ${service.property.title} vence el día ${service.dueDay} del mes.`,
-              entityType: 'Service',
-              entityId: service.id,
+              // El servicio no tiene pantalla propia: el aviso lleva a la ficha de su propiedad.
+              entityType: 'Property',
+              entityId: service.propertyId,
             });
             notificationsCreated++;
           }

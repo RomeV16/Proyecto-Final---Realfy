@@ -204,6 +204,12 @@ export default function TicketListPage() {
       .catch(() => setCategories([]));
   }, [canCreate]);
 
+  // El enlace del panel llega con `?status=open`.
+  useEffect(() => {
+    const fromUrl = new URLSearchParams(window.location.search).get('status');
+    if (fromUrl) setStatusFilter(fromUrl);
+  }, []);
+
   // La búsqueda por texto espera a que se deje de escribir.
   useEffect(() => {
     const id = setTimeout(() => {
@@ -222,7 +228,9 @@ export default function TicketListPage() {
       const params = new URLSearchParams();
       params.set('page', String(page));
       params.set('limit', String(limit));
-      if (statusFilter) params.set('status', statusFilter);
+      // "Abiertos" es el filtro del panel de inicio: todo lo que no está resuelto, cerrado ni cancelado.
+      if (statusFilter === 'open') params.set('open', 'true');
+      else if (statusFilter) params.set('status', statusFilter);
       if (priorityFilter) params.set('priority', priorityFilter);
       if (assigneeFilter) params.set('assignedToUserId', assigneeFilter);
       if (propertyFilter) params.set('propertyId', propertyFilter.id);
@@ -331,6 +339,7 @@ export default function TicketListPage() {
           setStatusFilter,
           <>
             <option value="">{t('filters.statusPlaceholder')}</option>
+            <option value="open">{t('filters.statusOpen')}</option>
             {Object.values(TicketStatus).map((s) => (
               <option key={s} value={s}>
                 {t(`statuses.${s}`)}

@@ -127,6 +127,7 @@ export class DashboardService {
         },
       }),
       this.prisma.client.ticket.findMany({
+        // Abierto = no resuelto, cerrado ni cancelado: lo mismo que lista `/tickets?open=true`.
         where: {
           status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] },
           property: { deletedAt: null },
@@ -145,9 +146,16 @@ export class DashboardService {
     ]);
 
     // ── Occupancy ──────────────────────────────────────────
-    const totalProperties = properties.length;
-    const occupiedUnits = properties.filter((p) =>
-      p.operations.some((o) => ['Alquilado', 'Ocupado'].includes(o.state as string)),
+    // La ocupación es la de la cartera de alquiler: una propiedad que solo se vende no está
+    // "vacante". Es la misma cartera que el listado al que lleva el indicador.
+    const rentalPortfolio = properties.filter((p) =>
+      p.operations.some((o) => o.operationType === 'Alquiler' && o.state !== 'Archivado'),
+    );
+    const totalProperties = rentalPortfolio.length;
+    const occupiedUnits = rentalPortfolio.filter((p) =>
+      p.operations.some(
+        (o) => o.operationType === 'Alquiler' && ['Alquilado', 'Ocupado'].includes(o.state as string),
+      ),
     ).length;
     const vacantUnits = Math.max(0, totalProperties - occupiedUnits);
     const occupancyRate =
@@ -197,8 +205,8 @@ export class DashboardService {
       const inq = getParty(c, 'Inquilino')?.person;
       return personName(inq) || '—';
     };
-    const expiringAgenda = activeContracts
-      .filter((c) => daysLeftOf(c) >= 0 && daysLeftOf(c) <= 90)
+    const expiringAll = activeContracts.filter((c) => daysLeftOf(c) >= 0 && daysLeftOf(c) <= 90);
+    const expiringAgenda = expiringAll
       .sort((a, b) => getEffectiveEndDate(a).getTime() - getEffectiveEndDate(b).getTime())
       .slice(0, 5)
       .map((c) => ({
@@ -251,7 +259,7 @@ export class DashboardService {
     const pendingLiquidaciones = receivables.length;
 
     // ── Revenue trend — last 6 months (expected vs collected) ──
-    const revenueTrend: { month: string; expected: number; collected: number }[] = [];
+    const revenueTrend: { period: string; month: string; expected: number; collected: number }[] = [];
     for (let i = 5; i >= 0; i--) {
       const d = monthStartUTC(today.getUTCFullYear(), today.getUTCMonth() + 1 - i);
       const key = periodKey(d);
@@ -264,6 +272,8 @@ export class DashboardService {
         ofMonth.filter((l) => l.status === 'Pagada').map((l) => l.total.toString()),
       ).toNumber();
       revenueTrend.push({
+        // `period` (AAAA-MM) permite escribir el mes en el idioma de la pantalla; `month` queda por compatibilidad.
+        period: key,
         month: MONTHS_ES[d.getUTCMonth()],
         expected: Math.round(expected),
         collected: Math.round(collected),
@@ -332,6 +342,12 @@ export class DashboardService {
         expiring: expiringAgenda,
         collections: pendingList,
         tickets: ticketsAgenda,
+        // La agenda muestra los cinco primeros de cada grupo; el total real es el que cuenta el enlace.
+        totals: {
+          expiring: expiringAll.length,
+          collections: pendingLiquidaciones,
+          tickets: openTickets.length,
+        },
       },
     };
   }

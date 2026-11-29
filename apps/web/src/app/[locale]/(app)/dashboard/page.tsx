@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient } from '@/lib/api-client';
@@ -17,6 +17,9 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { formatMoneyRounded, formatMoneyCompact, formatDate, formatLocalDate, formatPercent } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { todayIso } from '@/lib/today';
+import { localizedTrend } from '@/lib/revenue-trend';
+import { RECEIVABLE_STATUSES } from '@realfy/shared';
 
 /* ──────────────── Types ──────────────── */
 
@@ -52,8 +55,10 @@ interface Stats {
   totalServices: number;
   expiringContracts: { within30: number; within60: number; within90: number };
   propertiesByType: { type: string; count: number }[];
-  revenueTrend: { month: string; expected: number; collected: number }[];
+  revenueTrend: { period?: string; month: string; expected: number; collected: number }[];
   agenda: {
+    /** Cuántos hay de cada grupo; las listas traen solo los primeros. */
+    totals?: { expiring: number; collections: number; tickets: number };
     expiring: { id: string; property: string; tenant: string; endDate: string; daysLeft: number }[];
     collections: { id: string; property: string; period: string; amount: number; status: string }[];
     tickets: { id: string; title: string; priority: string; status: string; property: string }[];
@@ -184,6 +189,7 @@ export default function DashboardPage() {
   const t = useTranslations('dashboard');
   const tp = useTranslations('dashboard.panel');
   const { user, isLoading } = useAuth();
+  const locale = useLocale();
 
   const [tenant, setTenant] = useState<TenantData | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -223,6 +229,7 @@ export default function DashboardPage() {
   }, [user]);
 
   const accent = tenant?.brandPrimary || '#bd5a32';
+  const canSeeDelinquency = useCan('delinquency.view');
   // Los widgets de ocupación y rentabilidad van contra endpoints de Admin/Gerencia.
   const canSeeAnalytics = useCan('dashboard.analytics');
 
@@ -246,6 +253,20 @@ export default function DashboardPage() {
   const pendingPct = s && s.collections.total > 0 ? (s.collections.pendiente / s.collections.total) * 100 : 0;
   const overduePct = s && s.collections.total > 0 ? (s.collections.vencida / s.collections.total) * 100 : 0;
 
+  // Cada enlace lleva a la pantalla con el mismo filtro con que se contó el número.
+  const totals = s?.agenda.totals;
+  const expiringTotal = totals?.expiring ?? s?.agenda.expiring.length ?? 0;
+  const collectionsTotal = totals?.collections ?? s?.pendingLiquidaciones ?? 0;
+  const ticketsTotal = totals?.tickets ?? s?.tickets.open ?? 0;
+  const [cycleYear, cycleMonthNumber] = (s?.collections.period ?? '').split('-').map(Number);
+  const collectedHref = cycleYear
+    ? `/liquidaciones?status=Pagada&month=${cycleMonthNumber}&year=${cycleYear}`
+    : '/liquidaciones?status=Pagada';
+  const receivableHref = `/liquidaciones?status=${RECEIVABLE_STATUSES.join(',')}`;
+  const windowEnd = new Date(`${todayIso()}T00:00:00Z`);
+  windowEnd.setUTCDate(windowEnd.getUTCDate() + 90);
+  const expiringHref = `/contracts?status=Activo&endDateFrom=${todayIso()}&endDateTo=${windowEnd.toISOString().slice(0, 10)}`;
+
   const statusLabel: Record<string, string> = {
     Vencida: tp('status.overdue'),
     Enviada: tp('status.sent'),
@@ -261,7 +282,8 @@ export default function DashboardPage() {
   const previousMonth = cycle ? monthName(new Date(cycle.getFullYear(), cycle.getMonth() - 1, 1)) : '';
 
   // La serie termina en el mes en curso; el anterior es el último mes cerrado.
-  const trend = s?.revenueTrend ?? [];
+  // El mes de cada punto se escribe en el idioma de la pantalla, no en el que mandó la API.
+  const trend = localizedTrend(s?.revenueTrend ?? [], locale);
   const currentPoint = trend.at(-1);
   const closedPoint = trend.at(-2);
   const currentRate = currentPoint ? percentOf(currentPoint.collected, currentPoint.expected) : null;
@@ -306,7 +328,7 @@ export default function DashboardPage() {
               progress={s.occupancyRate}
               tone="brand"
               hint={tp('kpi.occupancyHint', { occupied: s.occupiedUnits, total: s.totalProperties })}
-              href={'/properties'}
+              href={'/properties?operationType=Alquiler'}
             />
             <StatTile
               label={currentMonth ? tp('kpi.collected', { month: currentMonth }) : tp('kpi.collectedNoMonth')}
@@ -321,7 +343,7 @@ export default function DashboardPage() {
                     })
                   : tp('kpi.collectedNone')
               }
-              href={'/liquidaciones'}
+              href={collectedHref}
             />
             <StatTile
               label={tp('kpi.overdue')}
@@ -329,7 +351,7 @@ export default function DashboardPage() {
               icon="alert"
               tone={s.delinquency.overdueAmount > 0 ? 'danger' : 'success'}
               hint={s.delinquency.overdueAmount > 0 ? tp('kpi.overdueHint') : tp('kpi.overdueNone')}
-              href={'/delinquency'}
+              href={canSeeDelinquency ? '/delinquency' : undefined}
             />
             <StatTile
               label={tp('kpi.tickets')}
@@ -337,7 +359,7 @@ export default function DashboardPage() {
               icon="tickets"
               tone={s.tickets.urgent > 0 ? 'warning' : 'neutral'}
               hint={tp('kpi.ticketsHint', { count: s.tickets.urgent })}
-              href={'/tickets'}
+              href={'/tickets?status=open'}
             />
           </div>
 
@@ -353,7 +375,7 @@ export default function DashboardPage() {
               </p>
               <p className="mt-1.5 text-xs text-[var(--color-muted)]">{tp('rentRollHint')}</p>
               <div className="mt-5 grid grid-cols-3 gap-4">
-                <Fact value={s.activeContracts} label={tp('activeContracts')} href={'/contracts'} />
+                <Fact value={s.activeContracts} label={tp('activeContracts')} href={'/contracts?status=Activo'} />
                 <Fact value={formatMoneyCompact(s.avgRent)} label={tp('avgRent')} hint={tp('perMonth')} />
                 <Fact
                   value={closedRate === null ? '—' : formatPercent(closedRate)}
@@ -379,10 +401,10 @@ export default function DashboardPage() {
                 <div className="space-y-5">
                   <AgendaGroup
                     title={tp('agenda.expiring')}
-                    count={s.agenda.expiring.length}
-                    href={'/contracts'}
+                    count={expiringTotal}
+                    href={expiringHref}
                     emptyText={tp('agenda.expiringEmpty')}
-                    seeAll={tp('agenda.seeAll', { count: s.agenda.expiring.length })}
+                    seeAll={tp('agenda.seeAll', { count: expiringTotal })}
                   >
                     {s.agenda.expiring.slice(0, 3).map((c) => (
                       <EntityRow
@@ -411,17 +433,17 @@ export default function DashboardPage() {
 
                   <AgendaGroup
                     title={tp('agenda.collections')}
-                    count={s.agenda.collections.length}
-                    href={'/liquidaciones'}
+                    count={collectionsTotal}
+                    href={receivableHref}
                     emptyText={tp('agenda.collectionsEmpty')}
-                    seeAll={tp('agenda.seeAll', { count: s.agenda.collections.length })}
+                    seeAll={tp('agenda.seeAll', { count: collectionsTotal })}
                   >
                     {s.agenda.collections.slice(0, 3).map((c) => {
                       const overdue = c.status === 'Vencida';
                       return (
                         <EntityRow
                           key={c.id}
-                          href={'/liquidaciones'}
+                          href={`/liquidaciones/${c.id}`}
                           label={c.property}
                           accent={overdue ? 'danger' : 'warning'}
                           leading={<RowIcon icon="liquidaciones" tone={overdue ? 'danger' : 'warning'} />}
@@ -435,7 +457,7 @@ export default function DashboardPage() {
                             />
                           }
                           actions={
-                            <EntityRow.Action href={'/liquidaciones'} icon="arrowRight" variant="ghost">
+                            <EntityRow.Action href={`/liquidaciones/${c.id}`} icon="arrowRight" variant="ghost">
                               {tp('agenda.collect')}
                             </EntityRow.Action>
                           }
@@ -446,10 +468,10 @@ export default function DashboardPage() {
 
                   <AgendaGroup
                     title={tp('agenda.tickets')}
-                    count={s.agenda.tickets.length}
-                    href={'/tickets'}
+                    count={ticketsTotal}
+                    href={'/tickets?status=open'}
                     emptyText={tp('agenda.ticketsEmpty')}
-                    seeAll={tp('agenda.seeAll', { count: s.agenda.tickets.length })}
+                    seeAll={tp('agenda.seeAll', { count: ticketsTotal })}
                   >
                     {s.agenda.tickets.slice(0, 3).map((tk) => (
                       <EntityRow

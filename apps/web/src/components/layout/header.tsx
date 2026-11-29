@@ -7,6 +7,7 @@ import { useState, useRef, useEffect } from 'react';
 import { Icon } from '@/components/ui/icon';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { SEGMENT_KEYS } from './segment-labels';
+import { useUnreadNotifications } from '@/hooks/use-unread-notifications';
 
 interface HeaderProps {
   onMenuToggle: () => void;
@@ -30,6 +31,7 @@ function parseSegments(pathname: string): string[] {
 export function Header({ onMenuToggle }: HeaderProps) {
   const t = useTranslations();
   const { user, logout } = useAuth();
+  const unread = useUnreadNotifications(Boolean(user));
   const pathname = usePathname();
   const router = useRouter();
   const [dropdownOpen, setDropdownOpen] = useState(false);
@@ -175,9 +177,18 @@ export function Header({ onMenuToggle }: HeaderProps) {
           href="/notifications"
           aria-label={t('nav.notifications')}
           title={t('nav.notifications')}
-          className="flex items-center justify-center w-9 h-9 rounded-lg text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-sunken)] transition-colors"
+          className="relative flex items-center justify-center w-9 h-9 rounded-lg text-[var(--color-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-sunken)] transition-colors"
         >
           <Icon name="bell" size={19} />
+          {unread != null && unread > 0 && (
+            <span
+              role="status"
+              aria-label={t('nav.unreadCount', { count: unread })}
+              className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-brand-500 px-1 text-[10px] font-semibold leading-none text-white tabular-nums"
+            >
+              {unread > 99 ? '99+' : unread}
+            </span>
+          )}
         </Link>
 
         <div className="relative" ref={dropdownRef}>

@@ -71,6 +71,7 @@ describe('NotificationSchedulerService', () => {
     prisma.client.service.findMany.mockResolvedValue([
       {
         id: 's1',
+        propertyId: 'p1',
         dueDay: today.getDate(),
         serviceType: 'Expensas',
         isActive: true,
@@ -89,8 +90,9 @@ describe('NotificationSchedulerService', () => {
         tenantId: 't1',
         userId: 'u1',
         type: 'ServiceDueReminder',
-        entityType: 'Service',
-        entityId: 's1',
+        // El servicio no tiene pantalla: el aviso lleva a la ficha de la propiedad.
+        entityType: 'Property',
+        entityId: 'p1',
       }),
     );
   });

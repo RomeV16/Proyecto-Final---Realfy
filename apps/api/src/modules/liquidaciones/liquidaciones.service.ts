@@ -628,7 +628,7 @@ export class LiquidacionesService implements OnModuleInit {
     const filters: any = parseOrThrow(LiquidacionFilterSchema, query, 'Invalid filter parameters');
 
     const where: any = {};
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.month || filters.year) {
       // Filter by period month/year

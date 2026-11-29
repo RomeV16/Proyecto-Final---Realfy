@@ -285,11 +285,17 @@ export class TicketsService {
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(TicketFilterSchema, query, 'Invalid filter parameters');
 
-    const { page, limit, q, ...where } = filters;
+    const { page, limit, q, open, ...where } = filters;
 
     // Build Prisma where clause
     const prismaWhere: any = {};
     if (where.status) prismaWhere.status = where.status;
+    // Abiertos: lo que no terminó. Con un estado además pedido, valen los dos filtros.
+    if (open) {
+      prismaWhere.status = where.status
+        ? { in: [where.status].filter((status) => !CLOSED_STATUSES.includes(status)) }
+        : { notIn: CLOSED_STATUSES };
+    }
     if (where.priority) prismaWhere.priority = where.priority;
     if (where.assignedToUserId)
       prismaWhere.assignedToUserId = where.assignedToUserId;

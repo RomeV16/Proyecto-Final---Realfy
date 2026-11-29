@@ -24,13 +24,13 @@ const liquidacion = (id: string, period: string, status: string, total: string) 
   contract: { property: { title: 'Depto' } },
 });
 
-function build(contracts: any[], liquidaciones: any[]) {
+function build(contracts: any[], liquidaciones: any[], properties: any[] = [], tickets: any[] = []) {
   const prisma = {
     client: {
-      property: { findMany: jest.fn().mockResolvedValue([]) },
+      property: { findMany: jest.fn().mockResolvedValue(properties) },
       contract: { findMany: jest.fn().mockResolvedValue(contracts) },
       liquidacion: { findMany: jest.fn().mockResolvedValue(liquidaciones) },
-      ticket: { findMany: jest.fn().mockResolvedValue([]) },
+      ticket: { findMany: jest.fn().mockResolvedValue(tickets) },
       service: { count: jest.fn().mockResolvedValue(0) },
     },
   } as any;
@@ -71,7 +71,85 @@ describe('DashboardService.getStats', () => {
     });
   });
 
+  describe('CP-2019 — totales reales detrás de la agenda de cinco filas', () => {
+    it('la agenda trae cinco filas y los totales cuentan todo lo que cumple', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-27T15:00:00.000Z') });
+      const contracts = Array.from({ length: 8 }, (_, i) => contrato(`c${i}`, `2026-12-${String(i + 1).padStart(2, '0')}`));
+      const liquidaciones = Array.from({ length: 7 }, (_, i) => ({
+        ...liquidacion(`l${i}`, '2026-11', 'Enviada', '1000.00'),
+        dueDate: new Date('2026-12-20T00:00:00.000Z'),
+      }));
+      const tickets = Array.from({ length: 6 }, (_, i) => ({
+        id: `t${i}`,
+        title: `Ticket ${i}`,
+        priority: 'Media',
+        status: 'Abierto',
+        property: { title: 'Depto' },
+      }));
+      const stats = await build(contracts, liquidaciones, [], tickets).getStats();
+
+      expect(stats.agenda.expiring).toHaveLength(5);
+      expect(stats.agenda.collections).toHaveLength(5);
+      expect(stats.agenda.tickets).toHaveLength(5);
+      expect(stats.agenda.totals).toEqual({ expiring: 8, collections: 7, tickets: 6 });
+      expect(stats.pendingLiquidaciones).toBe(7);
+      expect(stats.tickets.open).toBe(6);
+    });
+
+    it('un ticket abierto cuenta aunque su propiedad esté dada de baja: es lo que lista /tickets?open=true', async () => {
+      const prisma = {
+        client: {
+          property: { findMany: jest.fn().mockResolvedValue([]) },
+          contract: { findMany: jest.fn().mockResolvedValue([]) },
+          liquidacion: { findMany: jest.fn().mockResolvedValue([]) },
+          ticket: { findMany: jest.fn().mockResolvedValue([]) },
+          service: { count: jest.fn().mockResolvedValue(0) },
+        },
+      } as any;
+      await new DashboardService(prisma, {} as any).getStats();
+
+      const where = prisma.client.ticket.findMany.mock.calls[0][0].where;
+      expect(where).toEqual({ status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] } });
+    });
+  });
+
+  describe('ocupación', () => {
+    const property = (id: string, ops: Array<{ operationType: string; state: string }>) => ({
+      id,
+      title: id,
+      type: 'Departamento',
+      operations: ops.map((o) => ({ ...o, price: null })),
+    });
+
+    it('CP-2020 — se cuenta sobre la cartera de alquiler: una propiedad de solo venta no está vacante', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-27T15:00:00.000Z') });
+      const stats = await build([], [], [
+        property('alquilada', [{ operationType: 'Alquiler', state: 'Alquilado' }]),
+        property('libre', [{ operationType: 'Alquiler', state: 'Disponible' }]),
+        property('archivada', [{ operationType: 'Alquiler', state: 'Archivado' }]),
+        property('solo-venta', [{ operationType: 'Venta', state: 'Disponible' }]),
+        property('venta-ocupada', [
+          { operationType: 'Venta', state: 'Ocupado' },
+          { operationType: 'Alquiler', state: 'Disponible' },
+        ]),
+      ]).getStats();
+
+      expect(stats.totalProperties).toBe(3);
+      expect(stats.occupiedUnits).toBe(1);
+      expect(stats.vacantUnits).toBe(2);
+      expect(stats.occupancyRate).toBe(33);
+    });
+  });
+
   describe('ingresos de los últimos seis meses', () => {
+    it('cada punto lleva el período (AAAA-MM) para que la pantalla escriba el mes en su idioma', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-27T15:00:00.000Z') });
+      const stats = await build([], []).getStats();
+      expect(stats.revenueTrend.map((p) => p.period)).toEqual([
+        '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11',
+      ]);
+    });
+
     it('no cuenta como esperado lo anulado', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-27T15:00:00.000Z') });
       const stats = await build(
