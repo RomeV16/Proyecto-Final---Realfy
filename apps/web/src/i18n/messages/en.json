@@ -412,7 +412,7 @@
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
-   "NO_INVOICING_CLAIM": "The payment has no marked comprobante emission.",
+   "NO_INVOICING_CLAIM": "The payment has no marked invoice issuance.",
    "BULK_DISCOUNT_EXCESS": "Discounts exceed the subtotal: approve it from the detail page, which asks you to confirm that the excess is lost.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "With a zero total the settlement still accrues an amount for the agency or utilities that nobody would pay: fix the line items or the commission, or void it.",
    "AGENCY_ACCOUNT_REQUIRED": "The custody share already handed over is covered by the agency, but it has no cash account in that currency: create it and void again."

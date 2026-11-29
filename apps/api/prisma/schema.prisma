@@ -1625,6 +1625,11 @@ model PaymentInvoicingClaim {
   paymentId    String
   startedAt    DateTime  @default(now())
   authorizedAt DateTime?
+  /// Lo que respondió ARCA al autorizar: el comprobante de ESTA emisión (CAE, tipo, punto de venta y número).
+  cae          String?
+  cbteTipo     Int?
+  puntoDeVenta Int?
+  numero       Int?
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 

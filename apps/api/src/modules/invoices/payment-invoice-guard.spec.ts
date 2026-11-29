@@ -16,6 +16,7 @@ function db(voidedAt: Date | null | undefined) {
       delete: jest.fn(async () => ({})),
       update: jest.fn(async () => ({})),
       count: jest.fn(async () => 0),
+      findMany: jest.fn(async () => [] as any[]),
     },
     comprobante: { count: jest.fn(async () => 0) },
   };
@@ -40,6 +41,15 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     expect(client.paymentInvoicingClaim.update).toHaveBeenCalledWith({ where: { id: 'claim-1' }, data: { authorizedAt: expect.any(Date) } });
   });
 
+  it('al autorizar, la marca guarda el CAE, el tipo, el punto de venta y el número de esa emisión', async () => {
+    const client = db(null);
+    await markPaymentInvoicingAuthorized(client, 'claim-1', { cae: '7412', cbteTipo: 11, puntoDeVenta: 3, numero: 42 });
+    expect(client.paymentInvoicingClaim.update).toHaveBeenCalledWith({
+      where: { id: 'claim-1' },
+      data: { authorizedAt: expect.any(Date), cae: '7412', cbteTipo: 11, puntoDeVenta: 3, numero: 42 },
+    });
+  });
+
   it('un cobro anulado responde 409 PAYMENT_VOIDED y uno inexistente 404', async () => {
     const voided = await beginPaymentInvoicing(db(new Date()), 't-1', 'pay-1').catch((e) => e);
     expect(voided.getResponse()).toMatchObject({ error: 'PAYMENT_VOIDED' });
@@ -47,7 +57,7 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     expect(missing.getResponse()).toMatchObject({ error: 'PAYMENT_NOT_FOUND' });
   });
 
-  it('en curso: una marca reciente sin autorizar; una autorizada bloquea hasta que el cobro tenga su comprobante (R3)', async () => {
+  it('en curso: una marca reciente sin autorizar bloquea', async () => {
     const client = db(null);
     const now = new Date('2026-11-29T12:00:00Z');
     client.paymentInvoicingClaim.count.mockResolvedValueOnce(1);
@@ -55,13 +65,25 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     expect(client.paymentInvoicingClaim.count).toHaveBeenCalledWith({
       where: { paymentId: 'pay-1', authorizedAt: null, startedAt: { gt: new Date(now.getTime() - INVOICING_CLAIM_TTL_MS) } },
     });
-    // Autorizada sin comprobante: bloquea; con el comprobante guardado o recuperado, ya no.
-    client.paymentInvoicingClaim.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
-    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(true);
-    client.paymentInvoicingClaim.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(false);
+  });
+
+  it('una marca autorizada solo deja de bloquear con el comprobante de ESA emisión, no con otro del cobro (CP-1899)', async () => {
+    const client = db(null);
+    const f2 = { id: 'claim-2', cae: 'CAE-F2', cbteTipo: 11, puntoDeVenta: 3, numero: 2 };
+    client.paymentInvoicingClaim.findMany.mockResolvedValue([f2]);
+    // F1 (y su nota de crédito) existen, F2 no: el conteo por el CAE o la serie de F2 da cero.
+    client.comprobante.count.mockResolvedValueOnce(0);
+    expect(await hasInvoicingInProgress(client, 'pay-1')).toBe(true);
+    expect(client.comprobante.count).toHaveBeenLastCalledWith({
+      where: { OR: [{ cae: 'CAE-F2' }, { paymentId: 'pay-1', cbteTipo: 11, puntoDeVenta: 3, numero: 2 }] },
+    });
+    // F2 guardada (o recuperada): deja de bloquear.
     client.comprobante.count.mockResolvedValueOnce(1);
-    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(false);
-    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(false);
+    expect(await hasInvoicingInProgress(client, 'pay-1')).toBe(false);
+    // Una marca autorizada sin los datos de su emisión sigue bloqueando (la libera un Admin).
+    client.paymentInvoicingClaim.findMany.mockResolvedValue([{ id: 'claim-3', cae: null, cbteTipo: null, puntoDeVenta: null, numero: null }]);
+    expect(await hasInvoicingInProgress(client, 'pay-1')).toBe(true);
   });
 
   it('los errores al marcar o quitar la marca se registran, no se tragan en silencio, y no hacen fallar la emisión', async () => {
@@ -70,9 +92,9 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     client.paymentInvoicingClaim.delete.mockRejectedValue(new Error('gone'));
     await expect(endPaymentInvoicing(client, 'claim-1')).resolves.toBeUndefined();
     client.paymentInvoicingClaim.update.mockRejectedValue(new Error('db down'));
-    await expect(markPaymentInvoicingAuthorized(client, 'claim-1', { cae: '123' })).resolves.toBeUndefined();
+    await expect(markPaymentInvoicingAuthorized(client, 'claim-1', { cae: '123' }, { paymentId: 'pay-1' })).resolves.toBeUndefined();
     expect(logged).toHaveBeenCalledTimes(2);
-    expect(logged.mock.calls[1][1]).toMatchObject({ claimId: 'claim-1', cae: '123', error: 'db down' });
+    expect(logged.mock.calls[1][1]).toMatchObject({ claimId: 'claim-1', cae: '123', paymentId: 'pay-1', error: 'db down' });
     logged.mockRestore();
   });
 });

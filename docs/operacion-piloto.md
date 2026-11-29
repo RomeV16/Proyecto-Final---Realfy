@@ -180,16 +180,18 @@ documento.
 
 Si ARCA autorizó un comprobante sobre un cobro y el sistema no pudo guardarlo, el registro de la
 API muestra el error «ARCA autorizó un comprobante sobre un cobro que no se pudo guardar» con el
-cobro y la marca, y la anulación de ese cobro responde 409 `PAYMENT_INVOICE_IN_PROGRESS` sin
+cobro y la marca (la marca guarda el CAE, el tipo, el punto de venta y el número de esa emisión), y la anulación de ese cobro responde 409 `PAYMENT_INVOICE_IN_PROGRESS` sin
 vencer: hay un CAE real que el sistema no tiene.
 
 1. Verificar en ARCA (consulta de comprobantes del punto de venta) si el comprobante existe.
 2. Si existe, registrar ese comprobante sobre el cobro con su CAE y su número (no hay una
-   pantalla para eso: lo carga quien administra la base). Con el comprobante del cobro guardado,
-   la marca deja de bloquear sola; si después el cobro se anula, primero va su nota de crédito.
+   pantalla para eso: lo carga quien administra la base). Con ESE comprobante guardado (el mismo
+   CAE, o el mismo tipo, punto de venta y número), la marca deja de bloquear sola; otro comprobante
+   del cobro no la resuelve; si después el cobro se anula, primero va su nota de crédito.
 3. Solo si en ARCA no existe, o ya tiene su nota de crédito, un Admin libera la marca con
    `POST /api/payments/:id/invoicing-claims/release` y `{ "reason": "..." }` (motivo obligatorio,
-   queda en la auditoría como `payment.invoicing-claim.release`). Con una emisión todavía en curso
+   queda en la auditoría como `payment.invoicing-claim.release`, con el CAE y el número; la
+   anulación posterior del cobro lo menciona en su auditoría). Con una emisión todavía en curso
    responde 409; sin marca, 404 `NO_INVOICING_CLAIM`.
 
 **Advertencia:** liberar la marca sin verificar en ARCA permite anular un cobro que tiene un

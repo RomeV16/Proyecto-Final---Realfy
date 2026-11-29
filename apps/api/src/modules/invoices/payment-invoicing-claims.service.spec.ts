@@ -19,7 +19,7 @@ describe('liberar la marca de una emisión (CP-1897)', () => {
   const old = new Date(Date.now() - 60 * 60_000);
 
   it('libera la marca autorizada, con el motivo en la auditoría', async () => {
-    const { service, client, audit } = build([{ id: 'c-1', startedAt: old, authorizedAt: old }]);
+    const { service, client, audit } = build([{ id: 'c-1', startedAt: old, authorizedAt: old, cae: 'CAE-F2', cbteTipo: 11, puntoDeVenta: 3, numero: 2 } as any]);
     expect(await service.release('pay-1', { reason: 'verificado en ARCA: sin comprobante' })).toEqual({ released: 1 });
     expect(client.$queryRaw.mock.calls[0][0].strings.join('?')).toContain('FOR UPDATE');
     expect(client.paymentInvoicingClaim.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ['c-1'] } } });
@@ -28,7 +28,11 @@ describe('liberar la marca de una emisión (CP-1897)', () => {
       expect.objectContaining({
         entity: 'Payment',
         entityId: 'pay-1',
-        metadata: { operation: 'payment.invoicing-claim.release', reason: 'verificado en ARCA: sin comprobante' },
+        metadata: {
+          operation: 'payment.invoicing-claim.release',
+          reason: 'verificado en ARCA: sin comprobante',
+          emissions: [{ cae: 'CAE-F2', cbteTipo: 11, puntoDeVenta: 3, numero: 2 }],
+        },
       }),
     );
   });

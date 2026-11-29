@@ -31,17 +31,34 @@ export async function beginPaymentInvoicing(db: Db, tenantId: string, paymentId:
   });
 }
 
+/** Lo que ARCA respondió al autorizar: identifica el comprobante de ESTA emisión. */
+export interface AuthorizedEmission {
+  cae?: string | null;
+  cbteTipo?: number | null;
+  puntoDeVenta?: number | null;
+  numero?: number | null;
+}
+
 /**
- * ARCA autorizó: la marca pasa a autorizada antes de guardar el comprobante, así que si guardarlo
- * falla, la marca ya no vence sola (hay un CAE real que nadie registró). Si ni siquiera esto se
- * puede escribir, se registra como error con el CAE para resolverlo a mano.
+ * ARCA autorizó: la marca pasa a autorizada, con el CAE, el tipo, el punto de venta y el número,
+ * antes de guardar el comprobante. Si guardarlo falla, la marca ya no vence sola (hay un CAE real
+ * que nadie registró) y solo deja de bloquear cuando existe el comprobante de esa emisión. Si ni
+ * siquiera esto se puede escribir, se registra como error con el CAE para resolverlo a mano.
  */
-export async function markPaymentInvoicingAuthorized(db: Db, claimId: string, detail: Record<string, unknown> = {}): Promise<void> {
+export async function markPaymentInvoicingAuthorized(
+  db: Db,
+  claimId: string,
+  emission: AuthorizedEmission = {},
+  detail: Record<string, unknown> = {},
+): Promise<void> {
   try {
-    await db.paymentInvoicingClaim.update({ where: { id: claimId }, data: { authorizedAt: new Date() } });
+    const data: Record<string, unknown> = { authorizedAt: new Date() };
+    for (const key of ['cae', 'cbteTipo', 'puntoDeVenta', 'numero'] as const) if (emission[key] != null) data[key] = emission[key];
+    await db.paymentInvoicingClaim.update({ where: { id: claimId }, data });
   } catch (error) {
     logger.error('No se pudo marcar como autorizada la emisión de un comprobante sobre un cobro', {
       claimId,
+      ...emission,
       ...detail,
       error: (error as Error).message,
     });
@@ -74,15 +91,28 @@ export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { au
 
 /**
  * Hay una emisión en curso sobre el cobro (una marca reciente sin autorizar) o un CAE autorizado
- * que no se guardó. Una marca autorizada deja de contar si el cobro ya tiene su comprobante
- * (guardado al final o recuperado a mano).
+ * que no se guardó. Una marca autorizada deja de contar solo si existe el comprobante de ESA
+ * emisión (el mismo CAE, o el mismo tipo, punto de venta y número sobre el cobro): otro comprobante
+ * del cobro, por ejemplo una factura anterior ya anulada con su nota de crédito, no la resuelve.
+ * Una marca autorizada sin esos datos sigue bloqueando hasta que un Admin la libere.
  */
 export async function hasInvoicingInProgress(db: Db, paymentId: string, now = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - INVOICING_CLAIM_TTL_MS);
   const running = await db.paymentInvoicingClaim.count({ where: { paymentId, authorizedAt: null, startedAt: { gt: since } } });
   if (running > 0) return true;
-  const authorized = await db.paymentInvoicingClaim.count({ where: { paymentId, authorizedAt: { not: null } } });
-  if (authorized === 0) return false;
-  const stored = await db.comprobante.count({ where: { paymentId } });
-  return stored === 0;
+  const authorized: (AuthorizedEmission & { id: string })[] = await db.paymentInvoicingClaim.findMany({
+    where: { paymentId, authorizedAt: { not: null } },
+    select: { id: true, cae: true, cbteTipo: true, puntoDeVenta: true, numero: true },
+  });
+  for (const claim of authorized) {
+    const same: Record<string, unknown>[] = [];
+    if (claim.cae) same.push({ cae: claim.cae });
+    if (claim.cbteTipo != null && claim.puntoDeVenta != null && claim.numero != null) {
+      same.push({ paymentId, cbteTipo: claim.cbteTipo, puntoDeVenta: claim.puntoDeVenta, numero: claim.numero });
+    }
+    if (same.length === 0) return true;
+    const stored = await db.comprobante.count({ where: { OR: same } });
+    if (stored === 0) return true;
+  }
+  return false;
 }

@@ -311,6 +311,12 @@ export class PaymentVoidService {
         await tx.liquidacion.update({ where: { id: liquidacionId }, data: { status: statusAfter, paidAt: null } });
       }
 
+      // Si a este cobro un Admin le liberó una marca de emisión autorizada, la anulación lo deja dicho.
+      const releasedClaims: any[] = await tx.auditLog.findMany({
+        where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.release' } },
+        select: { id: true, createdAt: true, userId: true, changes: true },
+        orderBy: { createdAt: 'asc' },
+      });
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'Payment',
@@ -331,6 +337,13 @@ export class PaymentVoidService {
           lessorInvoiceJobsSkipped: skippedJobs.count,
           penalty,
           lessorDebt: delivered.length > 0 ? { acknowledged: true, delivered } : null,
+          releasedInvoicingClaims: releasedClaims.map((r) => ({
+            auditId: r.id,
+            at: r.createdAt,
+            by: r.userId ?? null,
+            reason: r.changes?.reason ?? null,
+            emissions: r.changes?.emissions ?? [],
+          })),
         },
       });
       return { payment: updated, statusAfter, movements: counterMovements.length, ledgerEntries: reversalEntries.length, delivered };

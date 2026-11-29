@@ -31,9 +31,17 @@ export class PaymentInvoicingClaimsService {
         Prisma.sql`SELECT id FROM payments WHERE id = ${paymentId} AND "tenantId" = ${tenantId} FOR UPDATE`,
       );
       if (locked.length === 0) throw new NotFoundException({ error: 'PAYMENT_NOT_FOUND', message: 'Ese cobro no existe.' });
-      const claims: { id: string; startedAt: Date; authorizedAt: Date | null }[] = await tx.paymentInvoicingClaim.findMany({
+      const claims: {
+        id: string;
+        startedAt: Date;
+        authorizedAt: Date | null;
+        cae: string | null;
+        cbteTipo: number | null;
+        puntoDeVenta: number | null;
+        numero: number | null;
+      }[] = await tx.paymentInvoicingClaim.findMany({
         where: { paymentId },
-        select: { id: true, startedAt: true, authorizedAt: true },
+        select: { id: true, startedAt: true, authorizedAt: true, cae: true, cbteTipo: true, puntoDeVenta: true, numero: true },
       });
       if (claims.length === 0) {
         throw new NotFoundException({ error: 'NO_INVOICING_CLAIM', message: 'El cobro no tiene ninguna emisión de comprobante marcada.' });
@@ -50,9 +58,14 @@ export class PaymentInvoicingClaimsService {
         action: 'UPDATE',
         entity: 'Payment',
         entityId: paymentId,
-        before: { invoicingClaims: claims.map((c) => ({ id: c.id, startedAt: c.startedAt, authorizedAt: c.authorizedAt })) },
+        before: { invoicingClaims: claims },
         after: { invoicingClaims: [] },
-        metadata: { operation: 'payment.invoicing-claim.release', reason },
+        // El CAE y el número de cada emisión liberada: si el comprobante aparece después, se ubica.
+        metadata: {
+          operation: 'payment.invoicing-claim.release',
+          reason,
+          emissions: claims.map((c) => ({ cae: c.cae, cbteTipo: c.cbteTipo, puntoDeVenta: c.puntoDeVenta, numero: c.numero })),
+        },
       });
       return { released: claims.length };
     });

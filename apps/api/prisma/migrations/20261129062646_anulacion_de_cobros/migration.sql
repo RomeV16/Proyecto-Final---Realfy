@@ -26,6 +26,10 @@ CREATE TABLE "payment_invoicing_claims" (
     "paymentId" TEXT NOT NULL,
     "startedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "authorizedAt" TIMESTAMP(3),
+    "cae" TEXT,
+    "cbteTipo" INTEGER,
+    "puntoDeVenta" INTEGER,
+    "numero" INTEGER,
 
     CONSTRAINT "payment_invoicing_claims_pkey" PRIMARY KEY ("id")
 );

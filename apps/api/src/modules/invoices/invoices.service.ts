@@ -345,7 +345,12 @@ export class InvoicesService {
       };
       authorizedNotStored = true;
       if (claimId) {
-        await markPaymentInvoicingAuthorized(this.prisma.client, claimId, { paymentId: dto.paymentId, cae: result.cae, numero: result.numero });
+        await markPaymentInvoicingAuthorized(
+          this.prisma.client,
+          claimId,
+          { cae: result.cae, cbteTipo: dto.cbteTipo, puntoDeVenta, numero: result.numero },
+          { paymentId: dto.paymentId },
+        );
       }
       const comprobante = await this.persistAuthorized(comprobanteData, result);
       authorizedNotStored = false;
