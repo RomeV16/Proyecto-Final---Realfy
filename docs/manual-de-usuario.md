@@ -1505,10 +1505,13 @@ de envío del ambiente y, por WhatsApp, solo sale dentro de las 24 horas del men
 cliente. No detiene el plazo: ese es para una persona. Si la mensajería está apagada
 en el ambiente, queda pendiente con el motivo en el hilo.
 
-**El plazo de primera respuesta cuenta cuando el mensaje sale.** Responder con el envío
-apagado deja el mensaje en la bandeja de salida: la pantalla avisa que todavía no salió y
-la consulta sigue contando como sin responder (con su plazo corriendo) hasta que el
-mensaje se despacha.
+**El plazo de primera respuesta cuenta cuando el mensaje sale.** Una respuesta solo cuenta
+como la primera cuando el mensaje se despacha de verdad; una que termina bloqueada o
+fallida no cuenta. Con el envío apagado en el servidor (como en producción y en el
+piloto) la respuesta queda en la bandeja de salida: la consulta registra que el equipo
+respondió y que el mensaje está retenido, muestra «Respuesta retenida: el envío está
+apagado» y no figura como vencida ni genera avisos. Cuando el envío se activa y el
+mensaje sale, pasa a respondida.
 
 **WhatsApp y las 24 horas.** Meta solo permite texto libre dentro de las 24 horas del
 último mensaje del cliente. Pasado ese tiempo, la respuesta sale por correo si la persona
@@ -1819,18 +1822,22 @@ la carga falla, la pantalla lo dice y ofrece *Reintentar*.
 
 - **CUIT.** Una inmobiliaria que se registra desde la aplicación empieza **sin CUIT**: el
   sistema no inventa uno. Se carga en esta pantalla, con o sin guiones; se valida el
-  dígito verificador y se guarda como `XX-XXXXXXXX-X`. Un CUIT ya cargado que no pasa la
-  validación (por ejemplo, un valor provisorio de un registro anterior) se marca para
-  corregirlo, y no impide guardar el resto de los datos. Mientras falte, generar un
-  contrato (o cualquier documento cuya plantilla imprime el CUIT de la inmobiliaria)
-  avisa «Falta el CUIT de la inmobiliaria: cargalo en Configuración» en lugar de imprimir
-  uno falso; los comprobantes que lo muestran como dato opcional salen sin esa línea.
-- **Micrositio.** El registro asigna un identificador único sacado del nombre de la
-  inmobiliaria. Acá se ve y se cambia (minúsculas, números y guiones; si otra
-  inmobiliaria ya lo usa, el sistema lo avisa) y se muestra la dirección pública
-  resultante, con un enlace para abrirla. Cambiarlo cambia la dirección pública: el
-  sistema pide confirmar, porque los enlaces ya compartidos con el identificador anterior
-  dejan de funcionar. El micrositio usa el nombre, los colores y el logo de la sección de
+  dígito verificador y se guarda como `XX-XXXXXXXX-X`. Los CUIT provisorios que dejaba el
+  registro anterior (`00-NNNNNNNN-0`) se borraron; un CUIT ya cargado que no pasa la
+  validación se marca para corregirlo y no impide guardar el resto de los datos. Mientras
+  falte o no sea válido, generar un contrato (o cualquier documento cuya plantilla imprime
+  el CUIT de la inmobiliaria) avisa «Falta el CUIT de la inmobiliaria, o no es válido:
+  cargalo en Configuración» en lugar de imprimir uno falso; los comprobantes que lo
+  muestran como dato opcional salen sin esa línea.
+- **Micrositio.** El registro asigna un identificador con un sufijo al azar (por ejemplo
+  `mi-inmobiliaria-k7x2m`), para que no se pueda adivinar. Acá se ve y se cambia
+  (minúsculas, números y guiones) y se muestra la dirección pública resultante, con un
+  enlace para abrirla. Un identificador que otra inmobiliaria usa, o que alguna vez usó,
+  no se puede tomar (el sistema lo avisa); la inmobiliaria sí puede volver a uno suyo.
+  Cambiar el identificador cambia la dirección pública, así que el sistema pide
+  confirmar; los enlaces con el identificador anterior siguen llegando a esta
+  inmobiliaria y redirigen al vigente, y el correo a `consultas+<anterior>@` y
+  `boletas+<anterior>@` sigue entrando. El micrositio usa el nombre, los colores y el logo de la sección de
   marca; el logo se quita dejando el campo vacío.
 
 Desde ahí se llega a las pantallas de configuración específicas:

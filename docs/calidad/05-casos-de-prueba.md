@@ -1546,12 +1546,12 @@ Banda CP-1730 a CP-1779 (usados CP-1730 a CP-1779). Origen: la revisión de la t
 El ensayo de la migración sobre datos sintéticos (`checks/32_eliminacion_logica_personas_propiedades_interesados.sql`) verifica los rellenos: `isActive` y `deletedAt` coherentes, la persona activa con un DELETE de una parte suya sigue viva, la unida con su destino, los interesados vivos de una persona eliminada caen con ella, y no cambia el número de filas.
 ## Comercial, configuración y acceso (revisión del profesor)
 
-Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2217). Origen: el barrido funcional de las pantallas de interesados, ventas, bandeja, configuración y acceso; DEF-360 a DEF-381. El resultado esperado se fijó antes de ejecutar la prueba.
+Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional de las pantallas de interesados, ventas, bandeja, configuración y acceso; DEF-360 a DEF-381. El resultado esperado se fijó antes de ejecutar la prueba.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
-| CP-2170 | Identificador del micrositio al registrar | cada inmobiliaria registrada recibe un identificador válido y único, y el micrositio responde | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2170`, `tenants/tenant-slug.spec.ts::CP-2170` | verde (29 nov) |
-| CP-2171 | Cambiar el identificador | formato inválido 400, repetido 409, el nuevo responde y el anterior da 404 | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2171` | verde (29 nov) |
+| CP-2170 | Identificador del micrositio al registrar | cada inmobiliaria registrada recibe un identificador con sufijo aleatorio, válido y único, sin exponer a quien se registró ni el id interno, y el micrositio responde | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2170`, `tenants/tenant-slug.spec.ts::CP-2170` | verde (29 nov) |
+| CP-2171 | Cambiar el identificador | formato inválido 400, repetido 409 `SLUG_ALREADY_TAKEN` y el nuevo responde | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2171` | verde (29 nov) |
 | CP-2172 | Identificador en Configuración | se ve, se cambia con confirmación, se valida el formato, se informa el repetido y se muestra la dirección con un enlace | `app/[locale]/(app)/configuracion/page.screen.test.tsx::CP-2172` | verde (29 nov) |
 | CP-2173 | Registro sin CUIT inventado | la inmobiliaria registrada tiene `cuit` nulo | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2173` | verde (29 nov) |
 | CP-2174 | Cargar, corregir y borrar el CUIT y el logo | dígito verificador y formato validados (400), se guarda con guiones, vacío lo borra | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2174` | verde (29 nov) |
@@ -1575,19 +1575,19 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2217). Origen: el barrido funcional
 | CP-2192 | Lista de interesados que falla al cargar | avisa con reintento y no dice «No hay interesados» | `components/leads/lead-list.screen.test.tsx::CP-2192` | verde (29 nov) |
 | CP-2193 | Plantillas de contrato iniciales | el registro las crea y cargar de nuevo no las repite | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2193` | verde (29 nov) |
 | CP-2194 | Cargar las plantillas predeterminadas | el botón las carga, avisa si ya estaban y si falla | `components/settings/contract-templates-manager.screen.test.tsx::CP-2194` | verde (29 nov) |
-| CP-2195 | Pantallas por rol frente a la API | cada pantalla solo se muestra a roles que la API deja entrar, según el registro de roles por ruta | `lib/screen-access.test.ts::CP-2195` | verde (29 nov) |
+| CP-2195 | Pantallas por rol frente a la API | la web no muestra una pantalla a un rol al que la API le responde 403 en su dato principal, según el registro de roles por ruta (con la lista explícita de excepciones) | `lib/screen-access.test.ts::CP-2195` | verde (29 nov) |
 | CP-2196 | Aviso de falta de permiso por dirección | Pagos, Importar, Auditoría, Plantillas de correo y Usuarios muestran el aviso al rol sin permiso | `components/layout/route-guard.test.tsx::CP-2196` | verde (29 nov) |
-| CP-2197 | Primera respuesta con el envío apagado | no se fija al encolar; se fija al despachar el mensaje | `inbox/inbox.service.spec.ts::CP-2197`, `messaging/outbox-dispatcher.service.spec.ts::CP-2197` | verde (29 nov) |
+| CP-2197 | Primera respuesta con el envío apagado | no se fija al encolar sino al despachar el mensaje; con el envío apagado la consulta queda con la respuesta retenida | `inbox/inbox.service.spec.ts::CP-2197`, `messaging/outbox-dispatcher.service.spec.ts::CP-2197` | verde (29 nov) |
 | CP-2198 | Aviso de respuesta retenida | la pantalla dice que el mensaje no salió en vez de «enviada» | `components/inbox/inbox.screen.test.tsx::CP-2198` | verde (29 nov) |
 | CP-2199 | Enlace al interesado | el hilo abre la ficha del interesado vinculado | `components/inbox/inbox.screen.test.tsx::CP-2199` | verde (29 nov) |
 | CP-2200 | Paginación de la bandeja | pide la página elegida y vuelve a la primera al filtrar | `components/inbox/inbox.screen.test.tsx::CP-2200` | verde (29 nov) |
 | CP-2201 | Filtros de la auditoría | entidad, acción, persona y fechas; entidades con registros; 400 ante valores inválidos; solo Admin y Gerente | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2201` | verde (29 nov) |
 | CP-2202 | Aislamiento de la auditoría | una inmobiliaria no ve los registros de otra | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2202` | verde (29 nov) |
 | CP-2203 | Sesión con la cookie de acceso vencida | el middleware deja pasar con la cookie de renovación y redirige solo sin ninguna | `middleware.test.ts::CP-2203` | verde (29 nov) |
-| CP-2204 | Marca de sesión del portal | dura lo que la renovación, 7 días | `lib/clients.test.ts::CP-2204` | verde (29 nov) |
+| CP-2204 | Marca de sesión del portal | un indicador sin valor (`portalSession=1`) dura lo que la renovación, 7 días, y no lleva el token; se borra la copia anterior | `lib/clients.test.ts::CP-2204` | verde (29 nov) |
 | CP-2205 | Errores del ingreso | 429 y 5xx tienen su mensaje y no se informan como credenciales inválidas | `app/[locale]/auth/login/page.test.tsx::CP-2205` | verde (29 nov) |
 | CP-2206 | Ingreso al portal con destino | vuelve a la pantalla de origen y descarta destinos externos | `app/[locale]/portal/auth/login/page.test.tsx::CP-2206` | verde (29 nov) |
-| CP-2207 | Subida del CSV | usa el cliente de la API y muestra el error del servidor | `components/import/step-upload.test.tsx::CP-2207` | verde (29 nov) |
+| CP-2207 | Subida del CSV | usa el cliente de la API; el código de error se muestra traducido, el que no tiene traducción muestra el mensaje de la API y un fallo de red el mensaje genérico | `components/import/step-upload.test.tsx::CP-2207` | verde (29 nov) |
 | CP-2208 | Errores recortados de la importación | dice cuántos se muestran y cuántos hay | `components/import/step-validation.test.tsx::CP-2208` | verde (29 nov) |
 | CP-2209 | Quitar el logo | el campo vacío borra el logo | `app/[locale]/(app)/configuracion/page.screen.test.tsx::CP-2209` | verde (29 nov) |
 | CP-2210 | Vista previa del correo | el cuerpo va en un marco aislado sin scripts y resuelve la propiedad | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2210` | verde (29 nov) |
@@ -1598,3 +1598,21 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2217). Origen: el barrido funcional
 | CP-2215 | Pantalla de auditoría | lista con acción, entidad, persona y fecha; el detalle muestra solo lo que cambió; sin permiso avisa | `components/audit/audit-log-screen.test.tsx::CP-2215` | verde (29 nov) |
 | CP-2216 | Filtros de la pantalla de auditoría | se mandan al servidor y se limpian; paginación y errores con reintento | `components/audit/audit-log-screen.test.tsx::CP-2216` | verde (29 nov) |
 | CP-2217 | Propiedades y señas más allá del tope | el alta busca la propiedad en el servidor y Señas pendientes pide la página siguiente | `components/sales/sales-pipeline.screen.test.tsx::CP-2217`, `components/properties/property-search.test.tsx` | verde (29 nov) |
+| CP-2218 | Ocultar de más una pantalla | la web no le oculta a un rol una pantalla cuyo dato principal la API le deja leer, salvo la lista explícita y justificada | `lib/screen-access.test.ts::CP-2218` | verde (29 nov) |
+| CP-2219 | Error traducido de la subida | un código de error de la subida se muestra en español y no con el texto crudo de la API | `components/import/step-upload.test.tsx::CP-2219` | verde (29 nov) |
+| CP-2220 | Respuesta retenida | con el envío apagado la consulta no vence ni avisa, figura retenida y al salir el mensaje pasa a respondida | `e2e/bandeja.e2e-spec.ts::CP-2220`, `inbox/inbox-sla.scheduler.spec.ts::CP-2220`, `packages/shared/src/inbox/inbox.spec.ts::CP-2220` | verde (29 nov) |
+| CP-2221 | Respuesta bloqueada o fallida | no cuenta como respuesta y libera la retención | `messaging/outbox-dispatcher.service.spec.ts::CP-2221` | verde (29 nov) |
+| CP-2222 | Plantilla inactiva y cuerpo propio | 400 `TEMPLATE_INACTIVE`; Ventas no reemplaza asunto ni cuerpo (403) | `email-templates/email-templates.service.spec.ts::CP-2222` | verde (29 nov) |
+| CP-2223 | CUIT que se imprime | provisorio o con el dígito mal no se imprime; la migración deja en nulo los provisorios | `contract-templates/contract-templates.service.spec.ts::CP-2223`, `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2223` | verde (29 nov) |
+| CP-2224 | Historial de identificadores | uno usado no se asigna a otra inmobiliaria (409), ni ante una carrera; la dueña puede volver a uno suyo | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2224`, `tenants/tenant-slug.spec.ts::CP-2224` | verde (29 nov) |
+| CP-2225 | Identificador anterior | el micrositio, el correo de la bandeja y la web resuelven al dueño y redirigen al vigente | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2224`, `e2e/bandeja.e2e-spec.ts::CP-2225`, `tenants/tenant-slug.spec.ts::CP-2225` | verde (29 nov) |
+| CP-2226 | Registros simultáneos | seis registros a la vez terminan bien, cada uno con su identificador | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2226` | verde (29 nov) |
+| CP-2227 | Convertir y perder a la vez | pasa una sola operación y el rol queda coherente | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2227` | verde (29 nov) |
+| CP-2228 | Responsable asignable | 400 `USER_NOT_ASSIGNABLE` para un usuario de otra inmobiliaria, inactivo o sin rol comercial | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2228` | verde (29 nov) |
+| CP-2229 | Tope del presupuesto | 13 enteros y 2 decimales; más es 400 | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2229` | verde (29 nov) |
+| CP-2230 | Interesado eliminado en la ficha | se ve sin editar, reasignar, convertir, perder ni cargar | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2230` | verde (29 nov) |
+| CP-2231 | Tablero sin `isActive` | el pedido del tablero no manda `isActive` | `components/kanban/kanban-board.drag.test.tsx::CP-2188` | verde (29 nov) |
+| CP-2232 | Rótulo de respuesta retenida | la bandeja la muestra y no figura vencida | `components/inbox/inbox.screen.test.tsx::CP-2232` | verde (29 nov) |
+| CP-2233 | Destino de retorno | el ingreso del portal no es un destino válido | `lib/auth-context.test.tsx::CP-2233` | verde (29 nov) |
+| CP-2234 | Cerrar sesión | borra las cookies con el mismo `domain` | `auth/auth.controller.spec.ts::CP-2234` | verde (29 nov) |
+| CP-2235 | Registro de roles por ruta | solo cambian las claves nuevas y la de plantillas de correo, sin reordenar | `test/unit/role-groups.spec.ts` | verde (29 nov) |

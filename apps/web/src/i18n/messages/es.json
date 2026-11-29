@@ -207,13 +207,24 @@
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
+   "NO_FILE": "No se recibió ningún archivo.",
+   "INVALID_FILE_TYPE": "El archivo tiene que ser un CSV.",
+   "EMPTY_CSV": "El archivo CSV está vacío o no tiene encabezados.",
+   "VALIDATION_ERROR": "Algunos de los datos enviados no son válidos. Revisalos y volvé a intentar.",
+   "FILE_NOT_FOUND": "El archivo subido venció o no existe: subilo de nuevo.",
+   "INVALID_MAPPING": "Alguna de las columnas elegidas no existe en el archivo o no corresponde a este tipo de importación.",
+   "TENANT_REQUIRED": "La sesión no tiene una inmobiliaria: volvé a ingresar.",
+   "IMPORT_BATCH_NOT_FOUND": "No encontramos el lote de importación.",
+   "TEMPLATE_INACTIVE": "La plantilla de correo está inactiva: elegí otra.",
+   "TEMPLATE_OVERRIDE_FORBIDDEN": "Solo Admin, Gerente y Marketing pueden cambiar el asunto o el cuerpo de una plantilla.",
+   "USER_NOT_ASSIGNABLE": "Esa persona no puede quedar a cargo de interesados: tiene que ser un usuario activo de la inmobiliaria con un rol comercial.",
    "LEAD_ALREADY_CONVERTED": "Este interesado ya se convirtió.",
    "LEAD_ALREADY_LOST": "Este interesado ya está marcado como perdido.",
    "LEAD_NOT_OPEN": "Un interesado convertido o perdido no se puede mover de etapa.",
    "LEAD_NOT_FOUND": "No encontramos el interesado.",
    "STAGE_NOT_IN_PIPELINE": "Esa etapa no pertenece al embudo del interesado.",
    "SLUG_ALREADY_TAKEN": "Ese identificador del micrositio ya lo usa otra inmobiliaria.",
-   "TENANT_CUIT_REQUIRED": "Falta el CUIT de la inmobiliaria: cargalo en Configuración antes de generar este documento.",
+   "TENANT_CUIT_REQUIRED": "Falta el CUIT de la inmobiliaria, o no es válido: cargalo en Configuración antes de generar este documento.",
    "MESSAGING_OFF": "El envío de mensajes está apagado en este servidor: el correo no se envió.",
    "MESSAGING_NOT_ALLOWED": "Esa dirección no está en la lista permitida de este ambiente: el correo no se envió.",
    "EMAIL_SEND_FAILED": "No se pudo enviar el correo. Probá de nuevo más tarde.",
@@ -9089,7 +9100,8 @@
   "sla": {
    "met": "Respondida",
    "dueIn": "Responder en {time}",
-   "overdue": "Sin responder hace {time}"
+   "overdue": "Sin responder hace {time}",
+   "held": "Respuesta retenida: el envío está apagado"
   },
   "thread": {
    "label": "Consulta",

@@ -207,13 +207,24 @@
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
+   "NO_FILE": "No file was received.",
+   "INVALID_FILE_TYPE": "The file must be a CSV.",
+   "EMPTY_CSV": "The CSV file is empty or has no headers.",
+   "VALIDATION_ERROR": "Some of the submitted data is not valid. Check it and try again.",
+   "FILE_NOT_FOUND": "The uploaded file expired or does not exist: upload it again.",
+   "INVALID_MAPPING": "One of the chosen columns does not exist in the file or does not apply to this type of import.",
+   "TENANT_REQUIRED": "The session has no agency: sign in again.",
+   "IMPORT_BATCH_NOT_FOUND": "We could not find the import batch.",
+   "TEMPLATE_INACTIVE": "The email template is inactive: choose another one.",
+   "TEMPLATE_OVERRIDE_FORBIDDEN": "Only Admin, Gerente and Marketing can change the subject or the body of a template.",
+   "USER_NOT_ASSIGNABLE": "That person cannot be put in charge of leads: they must be an active user of the agency with a sales role.",
    "LEAD_ALREADY_CONVERTED": "This lead has already been converted.",
    "LEAD_ALREADY_LOST": "This lead is already marked as lost.",
    "LEAD_NOT_OPEN": "A converted or lost lead cannot change stage.",
    "LEAD_NOT_FOUND": "We could not find the lead.",
    "STAGE_NOT_IN_PIPELINE": "That stage does not belong to the lead pipeline.",
    "SLUG_ALREADY_TAKEN": "That microsite identifier is already used by another agency.",
-   "TENANT_CUIT_REQUIRED": "The agency CUIT is missing: set it in Settings before generating this document.",
+   "TENANT_CUIT_REQUIRED": "The agency CUIT is missing or not valid: set it in Settings before generating this document.",
    "MESSAGING_OFF": "Messaging is turned off on this server: the email was not sent.",
    "MESSAGING_NOT_ALLOWED": "That address is not on the allowed list of this environment: the email was not sent.",
    "EMAIL_SEND_FAILED": "The email could not be sent. Try again later.",
@@ -9089,7 +9100,8 @@
   "sla": {
    "met": "Answered",
    "dueIn": "Reply within {time}",
-   "overdue": "Unanswered for {time}"
+   "overdue": "Unanswered for {time}",
+   "held": "Reply held: sending is turned off"
   },
   "thread": {
    "label": "Inquiry",
