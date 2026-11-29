@@ -1506,12 +1506,20 @@ cliente. No detiene el plazo: ese es para una persona. Si la mensajería está a
 en el ambiente, queda pendiente con el motivo en el hilo.
 
 **El plazo de primera respuesta cuenta cuando el mensaje sale.** Una respuesta solo cuenta
-como la primera cuando el mensaje se despacha de verdad; una que termina bloqueada o
-fallida no cuenta. Con el envío apagado en el servidor (como en producción y en el
-piloto) la respuesta queda en la bandeja de salida: la consulta registra que el equipo
-respondió y que el mensaje está retenido, muestra «Respuesta retenida: el envío está
-apagado» y no figura como vencida ni genera avisos. Cuando el envío se activa y el
-mensaje sale, pasa a respondida.
+como la primera cuando el mensaje se despacha de verdad. Mientras espera en la cola
+(porque el envío está apagado en el servidor, como en producción y en el piloto; porque
+porque falta configurar el proveedor, o simplemente porque todavía no pasó la vuelta del despacho) la consulta queda **retenida**: muestra «Respuesta
+retenida» y no figura como vencida ni genera avisos. Cuando el mensaje sale, pasa a
+respondida. Si no sale (falla, queda bloqueado, lo cancelás en Mensajería o vence sin
+enviarse) la retención se libera y el plazo vuelve a correr; si lo reintentás a mano,
+la consulta se retiene otra vez. Si una consulta resuelta vuelve a escribir y se reabre, la
+respuesta vieja que siguiera en la cola no cuenta para el plazo nuevo.
+
+**Mensajes viejos al encender el envío.** Un mensaje que quedó retenido por el envío apagado
+más de 24 horas (configurable) **no se manda nunca solo** cuando se enciende el envío: pasa a
+«Vencido sin enviar», se avisa a la gerencia y queda en Mensajería para reenviarlo a mano
+con *Reintentar* si todavía corresponde. Las invitaciones y el recupero de contraseña no se
+ven afectados.
 
 **WhatsApp y las 24 horas.** Meta solo permite texto libre dentro de las 24 horas del
 último mensaje del cliente. Pasado ese tiempo, la respuesta sale por correo si la persona
@@ -1827,16 +1835,24 @@ la carga falla, la pantalla lo dice y ofrece *Reintentar*.
   validación se marca para corregirlo y no impide guardar el resto de los datos. Mientras
   falte o no sea válido, generar un contrato (o cualquier documento cuya plantilla imprime
   el CUIT de la inmobiliaria) avisa «Falta el CUIT de la inmobiliaria, o no es válido:
-  cargalo en Configuración» en lugar de imprimir uno falso; los comprobantes que lo
-  muestran como dato opcional salen sin esa línea.
+  cargalo en Configuración» en lugar de imprimir uno falso. Los demás documentos que
+  lo muestran como dato opcional (recibos, cartas de cobranza, devolución de depósito,
+  adenda de renovación, liquidaciones, rendiciones y estado de cuenta del locador) usan
+  el mismo criterio: con un CUIT válido lo imprimen y, si falta o no es válido, **omiten
+  la línea**. El comprobante fiscal de respaldo usa el CUIT del emisor del comprobante
+  (el de la inmobiliaria si no tiene otro) y, si no hay uno válido, no se genera: avisa
+  que hay que cargarlo. Configuración marca el CUIT cargado si no es válido.
 - **Micrositio.** El registro asigna un identificador con un sufijo al azar (por ejemplo
   `mi-inmobiliaria-k7x2m`), para que no se pueda adivinar. Acá se ve y se cambia
   (minúsculas, números y guiones) y se muestra la dirección pública resultante, con un
   enlace para abrirla. Un identificador que otra inmobiliaria usa, o que alguna vez usó,
   no se puede tomar (el sistema lo avisa); la inmobiliaria sí puede volver a uno suyo.
+  Los nombres de la plataforma (`www`, `app`, `api`, `demo`, `admin`, `sitios`, `soporte`,
+  `realfy` y similares) están reservados; se puede cambiar una vez cada 24 horas y cada
+  inmobiliaria conserva hasta 5 identificadores anteriores.
   Cambiar el identificador cambia la dirección pública, así que el sistema pide
   confirmar; los enlaces con el identificador anterior siguen llegando a esta
-  inmobiliaria y redirigen al vigente, y el correo a `consultas+<anterior>@` y
+  inmobiliaria y redirigen de forma permanente al vigente, conservando la ruta y los parámetros, y el correo a `consultas+<anterior>@` y
   `boletas+<anterior>@` sigue entrando. El micrositio usa el nombre, los colores y el logo de la sección de
   marca; el logo se quita dejando el campo vacío.
 

@@ -335,6 +335,7 @@ un mensaje sale o no lo decide el ambiente, no una pantalla:
 |---|---|---|
 | `MESSAGING_MODE` | `off` | `off`: los mensajes se encolan y se ven en Mensajería, pero no sale ninguno. `allowlist`: solo salen a las direcciones de `MESSAGING_ALLOWLIST`; los demás quedan bloqueados. `live`: salen a quien corresponda, respetando el consentimiento y el horario. Un valor desconocido cuenta como `off`. |
 | `MESSAGING_ALLOWLIST` | vacío | Mails y teléfonos permitidos en modo `allowlist`, separados por coma o punto y coma. Los teléfonos se escriben con código de país (`+54 9 351 …`) o como celular argentino de 10 dígitos. |
+| `MESSAGING_MAX_PENDING_HOURS` | `24` | Antigüedad máxima, en horas, de un mensaje retenido por el envío apagado: al encender el envío, uno más viejo no sale nunca solo (pasa a «Vencido sin enviar»). Un valor inválido vale 24. |
 
 - `production` (demo con datos sintéticos) puede estar en `allowlist` con las
   direcciones del equipo, o en `live` si los destinatarios son ficticios. Al
@@ -346,6 +347,31 @@ un mensaje sale o no lo decide el ambiente, no una pantalla:
   El recupero de contraseña, que pide la misma persona, sale igual.
 - Sin credenciales del proveedor los mensajes quedan pendientes con el motivo a
   la vista, aunque el modo sea `live`.
+
+### Qué pasa al encender el envío (y cómo revisar la cola antes)
+
+Con `MESSAGING_MODE=off` todo lo que se encola queda `Pending` con el motivo `MESSAGING_OFF`: no sale nada y se ve en
+Mensajería. Al pasar a `allowlist` o `live` el despacho (cada minuto) toma lo pendiente, así que **antes de encender
+hay que revisar la cola**:
+
+1. En Mensajería, filtrar por estado *Pendiente* y mirar los mensajes con el motivo «El envío está apagado». Cancelar
+   (o dejar vencer) los que ya no corresponden: un recordatorio de pago de hace semanas no debe llegar a un cliente
+   real. Conviene contarlos antes: `SELECT count(*), min("scheduledAt") FROM message_outbox WHERE status = 'Pending'
+   AND "statusReason" = 'MESSAGING_OFF'` (por inmobiliaria con `"tenantId"`).
+2. Los mensajes retenidos por el envío apagado **más viejos que `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto)
+   no se mandan nunca solos**: el despachador lo comprueba justo antes de cada envío, de modo que cambiar el modo no
+   puede sacar ni uno viejo. Pasan al estado final *Vencido sin enviar* (`Expired`, motivo `EXPIRED_WHILE_OFF`), se
+   avisa a la gerencia con una notificación, la consulta de la bandeja que esperaba esa respuesta se libera y su plazo
+   vuelve a correr. Se ven en Mensajería con el filtro de estado y se pueden **reenviar a mano** con *Reintentar*
+   (vuelven a la cola con la fecha de ese momento).
+3. Lo reciente (menos de 24 horas) sale en el minuto siguiente, en tandas de 50 por inmobiliaria.
+4. No se ven afectados los correos con un enlace de un solo uso (invitaciones al equipo, recupero de contraseña):
+   tienen su propio vencimiento y no pasan por esta retención.
+5. Una respuesta de la bandeja retenida (por el envío apagado o un proveedor sin configurar; las respuestas no pasan por el horario de silencio)
+   no vence el plazo de primera respuesta mientras espera; al salir cuenta como respondida y, si falla, se bloquea,
+   se cancela o vence, la consulta vuelve a vigilarse.
+6. Recomendado: encender primero en `allowlist` con direcciones del equipo y comprobar que lo pendiente viejo quedó
+   como *Vencido sin enviar* antes de pasar a `live`.
 
 ### Dominio de correo (Resend): SPF y DKIM
 
@@ -515,6 +541,37 @@ Pasos para dar de alta un dominio propio:
 5. Verificar: `https://<dominio>/` muestra la portada, `/robots.txt` anuncia
    `/sitemap.xml` y una propiedad con el aviso del micrositio en *Publicado*
    aparece en el sitio.
+
+### Identificador del micrositio: reglas y cómo liberar uno a mano
+
+El identificador (`slug`) lo cambia el Admin o el Gerente en Configuración (`PATCH /tenants/:id`). Reglas:
+
+- Cada identificador que una inmobiliaria usó queda reservado para ella en el historial (`tenant_slugs`): otra no lo
+  puede tomar (409 `SLUG_ALREADY_TAKEN`) y los enlaces viejos siguen llegando a su dueña (redirección permanente
+  a la dirección vigente, conservando la ruta y los parámetros).
+- Como máximo **5 identificadores anteriores** por inmobiliaria (409 `SLUG_HISTORY_LIMIT`); volver a uno propio es
+  siempre posible.
+- Un cambio **cada 24 horas** (409 `SLUG_CHANGE_TOO_SOON`); la fecha del último cambio es `tenants."slugChangedAt"`.
+- Los nombres reservados de la plataforma (`www`, `app`, `api`, `demo`, `admin`, `sitios`, `soporte`, `realfy` y
+  similares) no se pueden pedir (400 `SLUG_RESERVED`). La lista está en `RESERVED_SLUGS`
+  (`apps/api/src/modules/tenants/tenant-slug.ts`).
+- Las inmobiliarias se crean solo al registrarse (`POST /auth/register`); `POST /tenants` ya no existe.
+
+Liberar un identificador a mano (por ejemplo, uno que una inmobiliaria pidió por error y nunca se publicó): se borra
+su fila del historial; el vigente de una inmobiliaria no se libera sin cambiarlo antes.
+
+```sql
+-- Mirar de quién es y si es el vigente
+SELECT ts."tenantId", ts."createdAt", t."slug" = ts."slug" AS vigente
+FROM tenant_slugs ts JOIN tenants t ON t."id" = ts."tenantId" WHERE ts."slug" = '<identificador>';
+-- Liberarlo (solo si no es el vigente)
+DELETE FROM tenant_slugs WHERE "slug" = '<identificador>'
+  AND "tenantId" IN (SELECT "id" FROM tenants WHERE "slug" IS DISTINCT FROM '<identificador>');
+-- Permitir un cambio inmediato a una inmobiliaria (salta el límite de 24 horas)
+UPDATE tenants SET "slugChangedAt" = NULL WHERE "id" = '<tenantId>';
+```
+
+Liberar uno que ya salió en enlaces públicos corta esos enlaces: hacerlo solo si lo pide su dueña.
 
 Hasta que la inmobiliaria elija y compre el dominio queda pendiente; no hace
 falta para usar el micrositio por la ruta con el `slug`.

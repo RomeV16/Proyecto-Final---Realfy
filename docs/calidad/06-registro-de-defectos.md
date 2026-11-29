@@ -164,7 +164,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-383 | La bandeja da por vencidas las consultas ya respondidas mientras el envío está apagado, y cuenta como respondida una respuesta que no sale | Alta | — | CP-2220, CP-2221 | — | Corregido (29 nov) |
 | DEF-384 | Un identificador de micrositio liberado lo puede tomar otra inmobiliaria y quedarse con su tráfico | Alta | — | CP-2224, CP-2225 | — | Corregido (29 nov) |
 | DEF-385 | Los identificadores nuevos se pueden adivinar, la respuesta pública expone el id interno y el nombre de quien se registró, y dos registros simultáneos dan un error engañoso | Media | — | CP-2170, CP-2226 | — | Corregido (29 nov) |
-| DEF-386 | Los CUIT provisorios que ya existen se siguen imprimiendo y la comprobación previa solo frena un CUIT vacío | Media | — | CP-2223 | — | Corregido (29 nov) |
+| DEF-386 | Los CUIT provisorios que ya existen se siguen imprimiendo, la comprobación previa solo frena un CUIT vacío y los demás documentos imprimen cualquier CUIT | Media | — | CP-2223, CP-2249, CP-2252 a CP-2254 | — | Corregido (29 nov) |
 | DEF-387 | Los errores de la subida de CSV salen en inglés crudo en la pantalla en español | Media | — | CP-2219 | — | Corregido (29 nov) |
 | DEF-388 | Convertir, perder o mover un interesado verifica el estado y después escribe sin condición | Baja | — | CP-2227 | — | Corregido (29 nov) |
 | DEF-389 | `POST /leads/:id/send-email` acepta una plantilla inactiva y deja a Ventas reemplazar el cuerpo HTML | Baja | — | CP-2222 | — | Corregido (29 nov) |
@@ -174,6 +174,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-393 | Al cerrar sesión la cookie de renovación sobrevive con `COOKIE_DOMAIN`, y el ingreso del portal es un destino de retorno válido | Baja | — | CP-2233, CP-2234 | — | Corregido (29 nov) |
 | DEF-394 | La prueba de pantallas contra roles solo miraba un sentido y la guardia no cubría la configuración fiscal | Baja | — | CP-2218 | — | Corregido (29 nov) |
 | DEF-395 | La ficha de un interesado eliminado ofrece acciones que la API ya no encuentra, y el tablero manda `isActive` | Baja | — | CP-2230, CP-2231 | — | Corregido (29 nov) |
+| DEF-396 | Tras iniciar sesión el portal de clientes vuelve siempre al ingreso: la marca de sesión se borraba en la línea siguiente a crearse | Alta | — | CP-2204, CP-2250 | — | Corregido (29 nov) |
+| DEF-397 | La retención de la respuesta de una consulta no se libera al cancelar ni al cortarse el envío, no se vuelve a poner al reintentar, sobrevive a la reapertura y solo valía con el envío apagado | Media | — | CP-2239 a CP-2242, CP-2251 | — | Corregido (29 nov) |
+| DEF-398 | Al encender el envío salen mensajes viejos que quedaron retenidos por el envío apagado, con días de atraso y a clientes reales | Alta | — | CP-2237, CP-2238, CP-2244, CP-2245 | — | Corregido (29 nov) |
+| DEF-399 | Cualquiera, sin cuenta, puede crear inmobiliarias con el identificador que quiera, y cada cambio reserva uno nuevo para siempre sin tope, sin límite de frecuencia ni nombres reservados | Media | — | CP-2243, CP-2246 a CP-2248 | — | Corregido (29 nov) |
 
 ---
 
@@ -2218,12 +2222,12 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
 - **Origen:** revisión independiente de la rama de comercial, configuración y acceso.
-- **Caso que lo detecta:** CP-2224, CP-2225.
+- **Caso que lo detecta:** CP-2224, CP-2225, CP-2236.
 - **Severidad:** alta.
 - **Pasos para reproducir:** una inmobiliaria cambia su identificador y otra pide el anterior.
 - **Resultado esperado:** el anterior no se asigna a otra nunca; los enlaces y el correo entrante viejos siguen llegando a su dueña.
 - **Causa raíz:** solo se comprobaba que nadie lo usara en ese momento; con él la otra recibía las consultas, las boletas (`consultas+<slug>@`, `boletas+<slug>@`) y el dominio propio de la primera.
-- **Corrección:** tabla `tenant_slugs` con cada identificador que una inmobiliaria usó (única, sembrada por la migración); reclamarlo es una inserción que ignora el duplicado, de modo que ante una carrera gana la primera y la otra recibe 409 `SLUG_ALREADY_TAKEN`; la dueña original puede volver a uno suyo. El micrositio, el correo de la bandeja y de boletas y el WhatsApp configurado resuelven un identificador anterior a su dueña, y la web redirige del anterior al vigente (salvo en un dominio propio).
+- **Corrección:** tabla `tenant_slugs` con cada identificador que una inmobiliaria usó (única, sembrada por la migración); reclamarlo es una inserción que ignora el duplicado, de modo que ante una carrera gana la primera y la otra recibe 409 `SLUG_ALREADY_TAKEN`; la dueña original puede volver a uno suyo. El micrositio, el correo de la bandeja y de boletas y el WhatsApp configurado resuelven un identificador anterior a su dueña, y la web redirige del anterior al vigente de forma permanente (308), conservando la ruta y los parámetros y sin salir del sitio (salvo en un dominio propio o un subdominio del sitio, donde la dirección la fija el host).
 - **Prueba de regresión:** CP-2224 y CP-2225 en `e2e/comercial-y-configuracion.e2e-spec.ts`, `e2e/bandeja.e2e-spec.ts` y `tenants/tenant-slug.spec.ts`; la verificación 33 del ensayo de migraciones.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
@@ -2240,7 +2244,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-2170 y CP-2226 en `e2e/comercial-y-configuracion.e2e-spec.ts` y `tenants/tenant-slug.spec.ts`.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
-## DEF-386 — Los CUIT provisorios que ya existen se siguen imprimiendo y la comprobación previa solo frena un CUIT vacío
+## DEF-386 — Los CUIT provisorios que ya existen se siguen imprimiendo, la comprobación previa solo frena un CUIT vacío y los demás documentos imprimen cualquier CUIT
 
 - **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
 - **Origen:** revisión independiente de la rama de comercial, configuración y acceso.
@@ -2249,8 +2253,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** generar un contrato en una inmobiliaria registrada antes del cambio.
 - **Resultado esperado:** el documento avisa en lugar de imprimir un CUIT provisorio o con el dígito verificador mal.
 - **Causa raíz:** la migración anterior no tocó los datos y la comprobación solo miraba que no estuviera vacío.
-- **Corrección:** la migración deja en nulo los `00-NNNNNNNN-0` (prefijo inexistente) y conserva el resto; la comprobación y la variable de la plantilla exigen formato y dígito verificador válidos.
-- **Prueba de regresión:** CP-2223 en `contract-templates/contract-templates.service.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; la verificación 33 del ensayo de migraciones, con una inmobiliaria provisoria que pasa a nulo y otra cargada que se conserva.
+- **Corrección:** la migración deja en nulo los `00-NNNNNNNN-0` (prefijo inexistente) y conserva el resto; la comprobación y la variable de la plantilla de contrato exigen formato y dígito verificador válidos. Un único helper (`common/documents/tenant-cuit.ts`) decide qué CUIT se imprime y lo usan los contratos y todos los demás documentos (recibos, cartas de cobranza, devolución de depósito, adenda de renovación, liquidaciones, rendiciones y estado de cuenta del locador): si falta o no es válido, se omite la línea. El comprobante fiscal de respaldo imprime el CUIT del emisor del comprobante (el de la inmobiliaria si no tiene otro) en el encabezado, el pie y el QR y, sin uno válido, responde 400 `FISCAL_ISSUER_CUIT_INVALID`. `PATCH /tenants/:id` valida el dígito verificador y Configuración marca un CUIT cargado inválido; `POST /tenants` ya no existe (DEF-399). Los PDF ya generados conservan el valor con que se emitieron.
+- **Prueba de regresión:** CP-2223 en `contract-templates/contract-templates.service.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2249, CP-2252, CP-2253 y CP-2254 en los otros documentos, el comprobante fiscal y Configuración; la verificación 33 del ensayo de migraciones, con una inmobiliaria provisoria que pasa a nulo y otra cargada que se conserva.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
 ## DEF-387 — Los errores de la subida de CSV salen en inglés crudo en la pantalla en español
@@ -2299,7 +2303,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Caso que lo detecta:** CP-2228.
 - **Severidad:** media.
 - **Pasos para reproducir:** reasignar con el id de un usuario de otra inmobiliaria.
-- **Resultado esperado:** 400 `USER_NOT_ASSIGNABLE`.
+- **Resultado esperado:** 404 `USER_NOT_FOUND` (de otra inmobiliaria), 400 `USER_INACTIVE` o 400 `USER_CANNOT_MANAGE_LEADS`.
 - **Causa raíz:** no se validaba al usuario de destino.
 - **Corrección:** tiene que existir en la inmobiliaria, estar activo y tener un rol comercial; también al crear con responsable.
 - **Prueba de regresión:** CP-2228 en `e2e/comercial-y-configuracion.e2e-spec.ts`.
@@ -2327,8 +2331,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** iniciar sesión en el portal e inspeccionar las cookies.
 - **Resultado esperado:** la marca es un indicador sin valor.
 - **Causa raíz:** la cookie del middleware llevaba el token.
-- **Corrección:** `portalSession=1` (7 días) reemplaza a la cookie con el token, que se borra; el middleware mira la marca nueva.
-- **Prueba de regresión:** CP-2204 en `lib/clients.test.ts` y `middleware.test.ts`.
+- **Corrección:** `portalSession=1` (7 días) reemplaza a la cookie con el token, que se borra; el middleware mira la marca nueva. La primera versión borraba la marca en la línea siguiente a crearla (DEF-396).
+- **Prueba de regresión:** CP-2204 en `lib/clients.test.ts` y `lib/portal-session.test.ts`, y `middleware.test.ts`.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
 ## DEF-393 — Al cerrar sesión la cookie de renovación sobrevive con `COOKIE_DOMAIN`, y el ingreso del portal es un destino de retorno válido
@@ -2369,3 +2373,55 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la ficha oculta editar, reasignar, convertir, perder y cargar cuando el registro trae `deletedAt` (comprobación tolerante: el campo llega con la eliminación lógica); el tablero deja de mandar `isActive`.
 - **Prueba de regresión:** CP-2230 en `leads/[id]/page.screen.test.tsx`; CP-2231 en `components/kanban/kanban-board.drag.test.tsx`.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-396 — Tras iniciar sesión el portal de clientes vuelve siempre al ingreso
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** segunda revisión independiente de la rama (hallazgo N1).
+- **Caso que lo detecta:** CP-2250 (y CP-2204, que no lo detectaba).
+- **Severidad:** alta (bloqueante).
+- **Pasos para reproducir:** ingresar al portal con un cliente y navegar a `/portal`.
+- **Resultado esperado:** se entra; al cerrar la sesión se vuelve al ingreso.
+- **Causa raíz:** `setPortalTokens` creaba `portalSession=1` y la línea siguiente la borraba (`max-age=0`); el middleware, que ya solo mira esa marca, mandaba siempre al ingreso. `clearPortalTokens` no la borraba. La prueba CP-2204 solo miraba la primera cookie escrita.
+- **Corrección:** se quita el borrado de la marca al guardarla, se borra al cerrar la sesión y la copia vieja con el token se sigue borrando. Convive con la renovación de la sesión del portal (el token se renueva con el refresh del cliente; la marca solo le dice al middleware que hay sesión).
+- **Prueba de regresión:** CP-2250 en `lib/portal-session.test.ts`: un almacén de cookies simulado y el middleware real comprueban el estado final (ingreso, `/portal` entra, renovar no la pierde, cierre vuelve al ingreso); CP-2204 en `lib/clients.test.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes. El defecto estaba en las versiones anteriores de la rama (DEF-392 figuraba corregido sin estarlo).
+
+## DEF-397 — La retención de la respuesta de una consulta tenía huecos en varias transiciones del mensaje
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** segunda revisión independiente de la rama (hallazgos N2, N3 y N8).
+- **Caso que lo detecta:** CP-2239 a CP-2242, CP-2251.
+- **Severidad:** media.
+- **Pasos para reproducir:** responder una consulta con el envío apagado y cancelar el mensaje, o reabrir la consulta, o responder cuando el proveedor del canal no está configurado.
+- **Resultado esperado:** la consulta solo queda retenida mientras la respuesta espera salir; si no sale, el plazo vuelve a correr; una respuesta vieja no cumple el plazo de una consulta reabierta.
+- **Causa raíz:** solo el despacho liberaba la retención (al fallar o bloquear): cancelar y el corte de un envío la dejaban para siempre, reintentar a mano no la volvía a poner, la reapertura no la limpiaba y solo se fijaba con el envío apagado, así que una respuesta que esperaba por un proveedor sin configurar vencía el plazo (las respuestas de la bandeja no pasan por el horario de silencio).
+- **Corrección:** `inbox/reply-hold.ts` define la retención y su tabla de transiciones. Toda respuesta encolada retiene su consulta (en cualquier modo) hasta que sale; al salir fija `firstResponseAt`; al fallar, bloquearse, cancelarse, vencer o cortarse se libera (salvo que otra respuesta de la consulta siga esperando); reintentar a mano la vuelve a poner si la consulta sigue sin primera respuesta y no está cerrada; reabrir una consulta resuelta la limpia. La autorrespuesta ya no cuenta como primera respuesta.
+- **Prueba de regresión:** CP-2239 en `inbox/reply-hold.spec.ts`; CP-2240 a CP-2242 y CP-2251 en `e2e/bandeja.e2e-spec.ts`; CP-2240 en `messaging/outbox-admin.service.spec.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-398 — Al encender el envío salen mensajes viejos que quedaron retenidos por el envío apagado
+
+- **Requisito afectado:** seguridad y confianza de los datos de clientes reales.
+- **Origen:** segunda revisión independiente de la rama (pregunta sobre qué pasa al encender el envío).
+- **Caso que lo detecta:** CP-2244.
+- **Severidad:** alta.
+- **Pasos para reproducir:** encolar mensajes con `MESSAGING_MODE=off`, esperar días y pasar a `live`.
+- **Resultado esperado:** lo viejo no sale solo; queda a la vista para decidir.
+- **Causa raíz:** el despacho tomaba todo lo pendiente sin mirar la antigüedad: salía lo de días atrás a clientes reales y los WhatsApp de más de 24 horas fallaban de golpe.
+- **Corrección:** estado final `Expired` («vencido sin enviar», motivo `EXPIRED_WHILE_OFF`). El despachador comprueba, justo antes de cada envío, si el mensaje estaba retenido por el envío apagado y supera `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto): si es así no lo envía, lo pasa a `Expired`, libera la retención de su consulta y avisa a la gerencia. Se ve en Mensajería y se reenvía a mano con `retry`. Quedan afuera los mensajes con enlace de un solo uso (invitaciones, recupero de contraseña). Migración `20261129091500_mensajes_vencidos_sin_enviar_y_cambio_de_identificador` y verificación 34 del ensayo. `docs/despliegue.md` explica qué pasa al encender el envío y cómo revisar la cola antes.
+- **Prueba de regresión:** CP-2237 y CP-2238 en `messaging/outbox-dispatcher.service.spec.ts` y `outbox-admin.service.spec.ts`; CP-2244 y CP-2245 en `e2e/mensajeria.e2e-spec.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-399 — Acaparamiento de identificadores de micrositio y alta pública de inmobiliarias
+
+- **Requisito afectado:** seguridad.
+- **Origen:** segunda revisión independiente de la rama (hallazgo N4).
+- **Caso que lo detecta:** CP-2243, CP-2246 a CP-2248.
+- **Severidad:** media.
+- **Pasos para reproducir:** `POST /tenants` sin cuenta con el identificador que se quiera; o cambiar el identificador una y otra vez.
+- **Resultado esperado:** no se pueden reservar identificadores sin límite ni usar los de la plataforma.
+- **Causa raíz:** `POST /tenants` era público y no lo usaba ninguna pantalla ni prueba (el registro crea la inmobiliaria por `POST /auth/register`), y el historial reserva para siempre cada identificador sin tope ni frecuencia.
+- **Corrección:** se elimina `POST /tenants` y su servicio; `PATCH /tenants/:id` rechaza los nombres reservados (400 `SLUG_RESERVED`), limita a un cambio cada 24 horas (409 `SLUG_CHANGE_TOO_SOON`, fecha en `tenants."slugChangedAt"`) y a 5 identificadores anteriores por inmobiliaria (409 `SLUG_HISTORY_LIMIT`); repetir el vigente no es un cambio y volver a uno propio no suma una fila. `docs/despliegue.md` explica cómo liberar uno a mano.
+- **Prueba de regresión:** CP-2243 en `tenants/tenants.controller.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2246 a CP-2248 en ese e2e.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.

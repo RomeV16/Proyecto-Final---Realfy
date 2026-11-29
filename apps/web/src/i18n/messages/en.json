@@ -207,6 +207,10 @@
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
+   "SLUG_RESERVED": "That identifier is reserved by the platform: choose another one.",
+   "SLUG_CHANGE_TOO_SOON": "The microsite identifier was changed less than 24 hours ago: try again later.",
+   "SLUG_HISTORY_LIMIT": "This agency has reached the limit of 5 previous identifiers: choose one it already used.",
+   "FISCAL_ISSUER_CUIT_INVALID": "The voucher has no valid issuer CUIT to print: set the agency CUIT in Settings or fix the issuer.",
    "NO_FILE": "No file was received.",
    "INVALID_FILE_TYPE": "The file must be a CSV.",
    "EMPTY_CSV": "The CSV file is empty or has no headers.",
@@ -217,7 +221,6 @@
    "IMPORT_BATCH_NOT_FOUND": "We could not find the import batch.",
    "TEMPLATE_INACTIVE": "The email template is inactive: choose another one.",
    "TEMPLATE_OVERRIDE_FORBIDDEN": "Only Admin, Gerente and Marketing can change the subject or the body of a template.",
-   "USER_NOT_ASSIGNABLE": "That person cannot be put in charge of leads: they must be an active user of the agency with a sales role.",
    "LEAD_ALREADY_CONVERTED": "This lead has already been converted.",
    "LEAD_ALREADY_LOST": "This lead is already marked as lost.",
    "LEAD_NOT_OPEN": "A converted or lost lead cannot change stage.",
@@ -5428,7 +5431,7 @@
   },
   "manageEmailTemplates": "Manage email templates",
   "manageAudit": "View the audit log",
-  "cuitStoredInvalid": "The stored CUIT is not valid (it may be a provisional value from sign-up): fix it, because it is printed on documents."
+  "cuitStoredInvalid": "The stored CUIT is not valid (it may be a provisional value from sign-up): it is not printed on documents until you fix it."
  },
  "ticketCategories": {
   "title": "Ticket categories",
@@ -8118,7 +8121,8 @@
    "Read": "Read",
    "Failed": "Failed",
    "Blocked": "Blocked",
-   "Cancelled": "Cancelled"
+   "Cancelled": "Cancelled",
+   "Expired": "Expired unsent"
   },
   "channels": {
    "Email": "Email",
@@ -8148,6 +8152,7 @@
    "CollectionCase": "Collections"
   },
   "reasons": {
+   "EXPIRED_WHILE_OFF": "It had been held longer than the maximum when sending was switched on, so it was not sent. If it is still relevant, resend it by hand.",
    "MESSAGING_OFF": "Sending is turned off in this environment. It stays queued until it is turned on.",
    "PROVIDER_NOT_CONFIGURED": "The provider for this channel is not configured: it stays queued.",
    "QUIET_HOURS": "Outside sending hours: it goes out when they open.",

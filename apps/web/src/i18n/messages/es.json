@@ -207,6 +207,10 @@
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
+   "SLUG_RESERVED": "Ese identificador está reservado por la plataforma: elegí otro.",
+   "SLUG_CHANGE_TOO_SOON": "El identificador del micrositio ya se cambió hace menos de 24 horas: probá de nuevo más tarde.",
+   "SLUG_HISTORY_LIMIT": "Esta inmobiliaria ya llegó al máximo de 5 identificadores anteriores: elegí uno de los que ya usó.",
+   "FISCAL_ISSUER_CUIT_INVALID": "El comprobante no tiene un CUIT de emisor válido para imprimir: cargá el CUIT de la inmobiliaria en Configuración o corregí el emisor.",
    "NO_FILE": "No se recibió ningún archivo.",
    "INVALID_FILE_TYPE": "El archivo tiene que ser un CSV.",
    "EMPTY_CSV": "El archivo CSV está vacío o no tiene encabezados.",
@@ -217,7 +221,6 @@
    "IMPORT_BATCH_NOT_FOUND": "No encontramos el lote de importación.",
    "TEMPLATE_INACTIVE": "La plantilla de correo está inactiva: elegí otra.",
    "TEMPLATE_OVERRIDE_FORBIDDEN": "Solo Admin, Gerente y Marketing pueden cambiar el asunto o el cuerpo de una plantilla.",
-   "USER_NOT_ASSIGNABLE": "Esa persona no puede quedar a cargo de interesados: tiene que ser un usuario activo de la inmobiliaria con un rol comercial.",
    "LEAD_ALREADY_CONVERTED": "Este interesado ya se convirtió.",
    "LEAD_ALREADY_LOST": "Este interesado ya está marcado como perdido.",
    "LEAD_NOT_OPEN": "Un interesado convertido o perdido no se puede mover de etapa.",
@@ -5428,7 +5431,7 @@
   },
   "manageEmailTemplates": "Gestionar plantillas de correo",
   "manageAudit": "Ver la auditoría",
-  "cuitStoredInvalid": "El CUIT cargado no es válido (puede ser un valor provisorio del registro): corregilo, porque sale impreso en los documentos."
+  "cuitStoredInvalid": "El CUIT cargado no es válido (puede ser un valor provisorio del registro): no sale impreso en los documentos hasta que lo corrijas."
  },
  "ticketCategories": {
   "title": "Categorías de tickets",
@@ -8118,7 +8121,8 @@
    "Read": "Leído",
    "Failed": "Fallido",
    "Blocked": "Bloqueado",
-   "Cancelled": "Cancelado"
+   "Cancelled": "Cancelado",
+   "Expired": "Vencido sin enviar"
   },
   "channels": {
    "Email": "Correo",
@@ -8148,6 +8152,7 @@
    "CollectionCase": "Cobranza"
   },
   "reasons": {
+   "EXPIRED_WHILE_OFF": "Llevaba más tiempo retenido que el máximo cuando se encendió el envío: no se mandó. Si todavía corresponde, reenviálo a mano.",
    "MESSAGING_OFF": "El envío está apagado en este ambiente. Queda en cola hasta que se active.",
    "PROVIDER_NOT_CONFIGURED": "Falta configurar el proveedor de este canal: queda en cola.",
    "QUIET_HOURS": "Fuera del horario de envío: sale cuando abra.",
