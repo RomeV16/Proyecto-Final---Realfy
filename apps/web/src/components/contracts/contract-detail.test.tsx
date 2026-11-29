@@ -358,14 +358,15 @@ describe('ContractDetailView — ajustes con la forma de la API (CP-1970, CP-198
     await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
 
     const alert = await screen.findByRole('alert');
-    const hrefs = within(alert)
+    // Inquilino y locadores tienen su sección en la misma ficha; las fechas se corrigen en la edición.
+    const sections = within(alert)
+      .getAllByRole('link', { name: 'Ir a la sección' })
+      .map((link) => link.getAttribute('href'));
+    expect(sections).toEqual(['#contract-persons', '#contract-lessors']);
+    const edits = within(alert)
       .getAllByRole('link', { name: 'Corregir' })
       .map((link) => link.getAttribute('href'));
-    expect(hrefs).toEqual([
-      '/es/contracts/c-1/edit#partes',
-      '/es/contracts/c-1/edit#fechas',
-      '/es/contracts/c-1/edit#locadores',
-    ]);
+    expect(edits).toEqual(['/es/contracts/c-1/edit#fechas']);
   });
 });
 

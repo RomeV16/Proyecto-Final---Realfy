@@ -1,4 +1,4 @@
-import { assertContractOpen, lockContract, runLocked } from '../contracts/contract-editable-fields';
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   CancelFeeSchema,
@@ -339,7 +339,7 @@ export class FeesService {
       // El contrato se bloquea antes de escribir el honorario: un PATCH de alquiler o de plazo a la vez ve el honorario o espera.
       const contract = await lockContract(tx, this.tenantContext.getTenantId()!, contractId);
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-      assertContractOpen(contract.status);
+      // Un contrato cerrado sigue admitiendo honorarios (el de un contrato rescindido se cobra igual): solo se bloquea.
       propertyId = propertyId ?? contract.propertyId;
     } else if (RENTAL_KINDS.includes(input.kind)) {
       throw badRequest('CONTRACT_REQUIRED', 'A rental fee needs a contract');

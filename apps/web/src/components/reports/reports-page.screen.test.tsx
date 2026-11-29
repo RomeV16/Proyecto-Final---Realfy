@@ -83,12 +83,12 @@ function mockApi(result: unknown = report()) {
       return Promise.resolve({
         items: [
           { id: 'own-1', firstName: 'Ana', lastName: 'Torres' },
-          { id: 'own-2', firstName: 'Beto', lastName: 'Baja', isActive: false },
+          { id: 'own-2', firstName: 'Beto', lastName: 'Baja', deletedAt: '2026-11-01T00:00:00.000Z' },
         ],
       });
     }
     if (path.startsWith('/properties')) {
-      return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Uno', isActive: false }] });
+      return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Uno', deletedAt: '2026-11-01T00:00:00.000Z' }] });
     }
     if (path.startsWith('/contracts')) {
       return Promise.resolve({ items: [{ id: 'con-1', status: 'Activo', property: { title: 'Casa Tres' } }] });
@@ -215,10 +215,10 @@ describe('ReportsPage', () => {
   it('CP-1489 — los selectores marcan como eliminadas a las personas y propiedades dadas de baja', async () => {
     apiClient.mockImplementation((path: string) => {
       if (path.startsWith('/persons')) {
-        return Promise.resolve({ items: [{ id: 'own-2', firstName: 'Beto', lastName: 'Baja', isActive: false }] });
+        return Promise.resolve({ items: [{ id: 'own-2', firstName: 'Beto', lastName: 'Baja', deletedAt: '2026-11-01T00:00:00.000Z' }] });
       }
       if (path.startsWith('/properties')) {
-        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', deletedAt: '2026-11-01T00:00:00.000Z' }] });
       }
       return Promise.resolve(report());
     });
