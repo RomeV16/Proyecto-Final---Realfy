@@ -411,4 +411,20 @@ describe('Caminos de cálculo del ajuste (caracterización)', () => {
       });
     });
   });
+
+  describe('vista previa de todos los ajustes vencidos', () => {
+    it('CP-2804 (B4) — calcula en orden cada ajuste vencido, cada uno desde el alquiler que dejó el anterior, sin escribir', async () => {
+      const contract = baseContract({ customAdjustmentPct: '10' });
+      const { adjustments, tx } = build(contract, {});
+      const second = { ...schedule, id: 'schedule-2', periodNumber: 2, nextAdjustmentDate: new Date('2025-07-01T12:00:00.000Z') };
+      (adjustments as any).prisma.client.adjustmentSchedule.findMany = jest.fn(async () => [schedule, second]);
+      const out = await adjustments.previewDueSchedules('contract-1', new Date('2025-07-31T23:59:59.999Z'));
+      expect(out.map((a: any) => [a.id, a.previousAmount, a.newAmount])).toEqual([
+        ['prueba-schedule-1', '100000.00', '110000.00'],
+        ['prueba-schedule-2', '110000.00', '121000.00'],
+      ]);
+      expect(tx.contractAdjustment.create).not.toHaveBeenCalled();
+      expect(tx.contract.update).not.toHaveBeenCalled();
+    });
+  });
 });
