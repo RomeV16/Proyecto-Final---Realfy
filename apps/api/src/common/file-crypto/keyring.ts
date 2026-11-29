@@ -170,12 +170,6 @@ function decodeMasterKey(name: string, raw: string, onRailway: boolean): Buffer 
   return key;
 }
 
-/**
- * Lee y valida la configuración de claves. No consulta la base: el testigo lo
- * verifica `KeyringService`. Toda variable que empiece con `DATA_MASTER_KEY_`
- * tiene que ser `V<n>` o `ACTIVE`; un nombre mal escrito es un error y no se
- * ignora, porque podría ser la versión que falta.
- */
 /** Variables leídas: claves decodificadas por versión y el texto de la versión activa. */
 interface KeyVariables {
   masters: Map<number, Buffer>;
