@@ -775,11 +775,45 @@ SELECT relname, pg_size_pretty(pg_total_relation_size(oid)) FROM pg_class
 WHERE relname IN ('persons','properties','leads','audit_logs');
 ```
 
+Además, también antes de desplegar y sobre la misma copia, estas consultas de solo
+lectura completan las anteriores con lo que la conversión deja en curso: contratos
+abiertos con algo que pasa a eliminado, casos de cobranza, deuda, emisión fiscal,
+reclamos, llaves, custodias, depósitos y garantes de períodos de personas unidas. Los
+bloqueos de la baja (cobrador, saldo, liquidaciones impagas, depósito, llaves, trabajo
+de proveedor, facturación automática, poder vigente; en la propiedad, reclamos y
+llaves) rigen solo para las bajas nuevas: la migración y la reparación al arrancar
+convierten lo histórico tal cual, y estas consultas dicen qué hay que revisar a mano.
+
+```sql
+-- R1. Contratos abiertos vinculados a algo con isActive=false (partes, locadores, cobradores, garantes de períodos, propiedad).
+-- Caminos posibles: baja de persona antes del bloqueo de Vencido (28/11), baja de proveedor sin control hasta 28/11,
+-- cobrador nunca controlado, prórroga sin control en el código viejo.
+SELECT c.id, c.status, 'parte' AS via, cp."personId" AS ref FROM contracts c JOIN contract_persons cp ON cp."contractId"=c.id JOIN persons p ON p.id=cp."personId" WHERE NOT p."isActive" AND c.status IN ('Activo','Vencido','Borrador')
+UNION ALL SELECT c.id, c.status, CASE WHEN p.id=cl."personId" THEN 'locador' ELSE 'cobrador' END || CASE WHEN cl."validTo" < now() THEN ' histórico' ELSE '' END, p.id FROM contracts c JOIN contract_lessors cl ON cl."contractId"=c.id JOIN persons p ON p.id IN (cl."personId", cl."payeePersonId") WHERE NOT p."isActive" AND c.status IN ('Activo','Vencido','Borrador')
+UNION ALL SELECT c.id, c.status, 'garante de período', g FROM contracts c JOIN contract_periods pe ON pe."contractId"=c.id CROSS JOIN LATERAL unnest(pe."guarantorPersonIds") g JOIN persons p ON p.id=g WHERE NOT p."isActive" AND c.status IN ('Activo','Vencido','Borrador')
+UNION ALL SELECT c.id, c.status, 'propiedad', c."propertyId" FROM contracts c JOIN properties pr ON pr.id=c."propertyId" WHERE NOT pr."isActive" AND c.status IN ('Activo','Vencido','Borrador');
+-- R2. Cobranza: inmobiliarias con la cobranza activada y casos abiertos con un inquilino que pasa a eliminado.
+SELECT id, "operationalDefaults"->'collections'->>'enabled' FROM tenants;
+SELECT cc.id, cc."contractId", cc.stage FROM collection_cases cc JOIN contract_persons cp ON cp."contractId"=cc."contractId" AND cp.role='Inquilino' JOIN persons p ON p.id=cp."personId" WHERE cc.stage<>'Cerrado' AND NOT p."isActive";
+-- R3. Deuda, fiscal y operación en curso de lo que pasa a eliminado.
+SELECT l.id, l."contractId", l.status FROM liquidaciones l JOIN contract_persons cp ON cp."contractId"=l."contractId" AND cp.role='Inquilino' JOIN persons p ON p.id=cp."personId" WHERE NOT p."isActive" AND l.status IN ('Pendiente','Enviada','Vencida');
+SELECT a.id, a."personId", a."delegationStatus", a."invoicingSettings" FROM arca_issuers a JOIN persons p ON p.id=a."personId" WHERE a."isActive" AND NOT p."isActive";
+SELECT t.id, t.status FROM tickets t JOIN persons p ON p.id=t."providerId" WHERE NOT p."isActive" AND t.status NOT IN ('Resuelto','Cerrado','Cancelado');
+SELECT q.id FROM ticket_quotes q JOIN persons p ON p.id=q."providerId" WHERE NOT p."isActive" AND q.status='Pendiente';
+SELECT k.id, k.holder FROM key_sets k JOIN persons p ON p.id=k."holderPersonId" WHERE NOT p."isActive" AND k.holder<>'Oficina';
+SELECT f.id, f.currency FROM financial_accounts f JOIN persons p ON p.id=f."ownerPersonId" WHERE f.kind='Custodia' AND f."isActive" AND NOT p."isActive";
+SELECT d.id, d.status FROM contract_deposits d JOIN persons p ON p.id=d."heldByPersonId" WHERE NOT p."isActive" AND d.status<>'Devuelto';
+-- R4. Garantes de períodos que son personas unidas (la unión no los reapunta).
+SELECT pe."contractId", pe.seq, g FROM contract_periods pe CROSS JOIN LATERAL unnest(pe."guarantorPersonIds") g JOIN audit_logs a ON a."entityId"=g AND a.changes->>'operation'='persons.merge';
+-- R5. Lote de reenvío: referencias del lote que apuntan a algo con isActive=false (cargar los externalRef del JSON en una tabla temporal).
+```
+
 Después de migrar la copia se corre la verificación
 `apps/api/test/migration-data/checks/32_eliminacion_logica_personas_propiedades_interesados.sql`
 completa y se comprueba que ninguna fecha sea imposible:
 `SELECT id FROM persons WHERE "deletedAt" > now() OR "deletedAt" < "createdAt"` (y lo
-mismo en `properties` y `leads`).
+mismo en `properties` y `leads`). Se corren otra vez R1 a R3 cambiando `NOT "isActive"` (y `NOT p."isActive"`,
+`NOT pr."isActive"`) por `"deletedAt" IS NOT NULL`: tienen que dar las mismas filas.
 
 **Reversión.** Primero se vuelve solo al código anterior: las columnas nuevas admiten
 nulos y el código viejo las ignora, y lo eliminado con el código nuevo ya tiene
@@ -789,7 +823,12 @@ al volver a la versión nueva, la API lo repara sola al arrancar (con el mismo c
 que los rellenos de la migración: `deletedAt = updatedAt` y los interesados abiertos de
 la persona caen con ella) y deja en el registro la línea
 `Soft delete coherence repaired: persons=… properties=… leads=… draggedLeads=…`, solo
-con conteos. Si además hay que revertir el esquema, solo con la copia previa:
+con conteos.
+
+**Para la restauración (bloque siguiente).** Mientras dure la escritura doble, restaurar
+tiene que poner `isActive = true` junto con `deletedAt = null` (y `deletedById` en nulo),
+y no dejar vivo un interesado abierto de una persona que sigue eliminada: si no, la
+reparación al arrancar vuelve a eliminar esas filas en cada arranque. Si además hay que revertir el esquema, solo con la copia previa:
 
 ```sql
 BEGIN;
