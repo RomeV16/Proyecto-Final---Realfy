@@ -594,7 +594,6 @@
   "error": "Something went wrong",
   "downloadFailed": "Could not download the file. Try again.",
   "save": "Save",
-  "saving": "Saving…",
   "cancel": "Cancel",
   "delete": "Delete",
   "deletedSuffix": "(deleted)",
@@ -2083,6 +2082,26 @@
    "moreResults": "There are more results: type more letters to narrow the search.",
    "change": "Change contract {name}",
    "changeShort": "Change"
+  },
+  "rentDifferences": {
+   "title": "Provisional adjustment corrections",
+   "intro": "An adjustment issued with an estimated index is corrected with the official one. The difference for each month already settled is billed (or credited) in the contract's next settlement, net of discounts; a month without an issued settlement waits.",
+   "none": "No difference is left pending.",
+   "adjustment": "From {from}: provisional {provisional}, final {official}.",
+   "adjustmentWithoutProvisional": "From {from}: final {official}.",
+   "waiting": "Waiting for an issued settlement for that month.",
+   "pendingCharge": "{amount} is billed in the next settlement.",
+   "pendingCredit": "{amount} is credited in the next settlement.",
+   "settle": "Mark as settled",
+   "settleOnlyManagers": "Marking a month's difference as settled is done by an Admin or Manager.",
+   "settleTitle": "Mark the difference for {month} as settled",
+   "settleBody": "From now on that month neither generates nor consumes a difference: nothing is billed or credited for it. Who decided it, when and why is recorded.",
+   "reason": "Reason",
+   "reasonPlaceholder": "For example: that month was collected before the contract was entered in the system",
+   "cancel": "Cancel",
+   "settleSubmit": "Mark as settled",
+   "settled": "The difference for {month} was marked as settled.",
+   "settleError": "The difference could not be marked as settled"
   }
  },
  "liquidaciones": {

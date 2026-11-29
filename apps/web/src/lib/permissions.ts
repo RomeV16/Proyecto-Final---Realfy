@@ -50,6 +50,8 @@ export const ACTION_ROLES = {
   'liquidaciones.act': [Admin, Gerente, Liquidaciones],
   /** Confirmar unos importes de alquiler que no coinciden con el contrato: los mismos roles que acepta la API. */
   'liquidaciones.confirmRent': [Admin, Gerente],
+  /** Dar por saldada la diferencia de alquiler de un mes (corrección de un ajuste provisorio): los mismos roles que acepta la API. */
+  'liquidaciones.settleRentDifference': [Admin, Gerente],
   /** Aviso de "solo lectura" en el listado de liquidaciones. */
   'liquidaciones.readOnlyNotice': [Lectura],
   /** Ver comprobantes (listado, detalle y PDF): los mismos roles que acepta `GET /invoices`; Marketing no. */

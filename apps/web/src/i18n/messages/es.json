@@ -594,7 +594,6 @@
   "error": "Ocurrió un error",
   "downloadFailed": "No se pudo descargar el archivo. Intentá de nuevo.",
   "save": "Guardar",
-  "saving": "Guardando…",
   "cancel": "Cancelar",
   "delete": "Eliminar",
   "deletedSuffix": "(eliminado)",
@@ -2083,6 +2082,26 @@
    "results": "Contratos encontrados",
    "change": "Cambiar el contrato {name}",
    "changeShort": "Cambiar"
+  },
+  "rentDifferences": {
+   "title": "Correcciones de ajustes provisorios",
+   "intro": "Un ajuste que salió con un índice estimado se corrige con el oficial. La diferencia de cada mes ya liquidado se cobra (o se acredita) en la próxima liquidación del contrato, neta de las bonificaciones; un mes sin liquidación emitida espera.",
+   "none": "No queda ninguna diferencia pendiente.",
+   "adjustment": "Desde {from}: provisorio {provisional}, definitivo {official}.",
+   "adjustmentWithoutProvisional": "Desde {from}: definitivo {official}.",
+   "waiting": "Espera una liquidación emitida de ese mes.",
+   "pendingCharge": "Se cobran {amount} en la próxima liquidación.",
+   "pendingCredit": "Se acreditan {amount} en la próxima liquidación.",
+   "settle": "Dar por saldada",
+   "settleOnlyManagers": "Dar por saldada la diferencia de un mes lo hace Admin o Gerente.",
+   "settleTitle": "Dar por saldada la diferencia de {month}",
+   "settleBody": "Desde ahora ese mes no genera ni consume diferencia: no se cobra ni se acredita nada por él. Queda registrado quién lo decidió, cuándo y por qué.",
+   "reason": "Motivo",
+   "reasonPlaceholder": "Por ejemplo: ese mes se cobró antes de cargar el contrato en el sistema",
+   "cancel": "Cancelar",
+   "settleSubmit": "Dar por saldada",
+   "settled": "Se dio por saldada la diferencia de {month}.",
+   "settleError": "No se pudo dar por saldada la diferencia"
   }
  },
  "liquidaciones": {

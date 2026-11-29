@@ -15,6 +15,7 @@ import { Avatar } from '@/components/ui/avatar';
 import { GuaranteeBadge } from './guarantee-badge';
 import { AdjustmentTimeline } from './adjustment-timeline';
 import { ContractAdjustmentsTab } from './contract-adjustments-tab';
+import { RentDifferences } from './rent-differences';
 import { ContractRules } from './contract-rules';
 import { ContractChargeRules } from './contract-charge-rules';
 import { ContractPenalties } from './contract-penalties';
