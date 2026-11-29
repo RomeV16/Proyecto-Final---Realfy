@@ -1949,14 +1949,23 @@ export class LiquidacionesService implements OnModuleInit {
       const adjustment = [...finals].reverse().find((f) => monthOf(f.adjustmentDate).getTime() <= p.getTime());
       if (!adjustment) continue;
       const built = buildLiquidation(await this.rentInput(contract, p, defaults, db));
+      // Lo que corresponde: el alquiler y las bonificaciones de las reglas que armaría el generador.
       const expected = built.skipped
-        ? new Money(0)
-        : sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.Rent || l.rentOrigin === RentLineOrigin.DeferredFirstMonth).map((l) => l.amount));
-      const liq = liqs.find((l: any) => same(l.period, p));
-      const isEmitted = !!liq && !UNBILLED_STATUSES.has(liq.status);
-      const emitted = isEmitted
-        ? sumMoney(liq.lineItems.filter((l: any) => !l.forPeriod && isRentLine(l) && LINE_TYPE_CLASS[l.type as LineItemType] === 'rent').map((l: any) => String(l.amount)))
-        : null;
+        ? { rent: '0.00', discounts: '0.00' }
+        : {
+            rent: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.Rent || l.rentOrigin === RentLineOrigin.DeferredFirstMonth).map((l) => l.amount)).toFixed(2),
+            discounts: sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.ContractDiscount).map((l) => l.amount)).toFixed(2),
+          };
+      // Lo emitido: la liquidación vigente del mes (una por contrato y mes), sus renglones de alquiler
+      // y de bonificación por naturaleza; las diferencias que trae de otros meses no cuentan acá.
+      const liq = liqs.find((l: any) => same(l.period, p) && !UNBILLED_STATUSES.has(l.status));
+      const own = (cls: string) =>
+        sumMoney(
+          (liq?.lineItems ?? [])
+            .filter((l: any) => !l.forPeriod && isRentLine(l) && LINE_TYPE_CLASS[l.type as LineItemType] === cls)
+            .map((l: any) => String(l.amount)),
+        ).toFixed(2);
+      const emitted = liq ? { rent: own('rent'), discounts: own('discount') } : null;
       const charged = [
         ...lines.filter((l: any) => same(l.forPeriod, p)).map(signed),
         ...charges.filter((c: any) => same(c.forPeriod, p)).map((c: any) => new Money(String(c.amount))),
@@ -1965,15 +1974,15 @@ export class LiquidacionesService implements OnModuleInit {
         adjustment,
         input: {
           period: periodKey(p),
-          expected: expected.toFixed(2),
-          emitted: emitted ? emitted.toFixed(2) : null,
+          expected,
+          emitted,
           charged: charged.toFixed(2),
           settled: settlements.some((x: any) => same(x.period, p)),
         },
       });
     }
     const outcome = rentDifferences(months.map((m) => m.input));
-    return months.map((m, i) => ({ ...m.input, ...outcome[i], adjustment: m.adjustment }));
+    return months.map((m, i) => ({ ...outcome[i], charged: m.input.charged, adjustment: m.adjustment }));
   }
 
   /** Los renglones de diferencia que entran en la liquidación de `period`: uno por mes con algo pendiente. */

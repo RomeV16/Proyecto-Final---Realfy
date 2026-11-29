@@ -827,7 +827,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       if (discountPct) {
         await post(base.admin, `/contracts/${contract.id}/agreements`, {
           kind: 'Bonificacion',
-          effectiveFrom: '2026-09-01T00:00:00.000Z',
+          effectiveFrom: '2026-10-01T00:00:00.000Z',
           termsPatch: { discountPct },
         }).expect(201);
       }
@@ -950,7 +950,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       expect(await world.totalFor('2026-12')).toBe(NET);
     });
 
-    it('CP-2410 — anular un cobro no cambia lo emitido ni la diferencia; anulada y vuelta a generar, no se aprueba si no coincide', async () => {
+    it('CP-2410 — anular un cobro no cambia lo emitido ni la diferencia; después no se aprueba un alquiler que no coincide, y anular la que trae la diferencia la deja pendiente', async () => {
       const world = await provisionalWorld('ac-void');
       await world.steps.E();
       const dec = await world.of('2026-12');
@@ -961,37 +961,33 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       }).expect(200);
       expect((await detail(world.admin, dec.id)).status).toBe('Pagada');
       await world.steps.T();
-      const charges = async () =>
-        ((await get(world.admin, `/charges?contractId=${world.contract.id}`).expect(200)).body.items as any[]).map((c: any) => [
-          c.kind,
-          c.amount,
-          c.status,
-        ]);
-      const before = await charges();
-      expect(before).toEqual([['AjusteRetroactivo', '510', 'Pendiente']]);
+      const december = async () => {
+        const report = (await get(world.admin, `/contracts/${world.contract.id}/adjustments?pendingTrueUp=true&upTo=2026-12`).expect(200)).body;
+        return report.flatMap((r: any) => r.months).find((m: any) => m.period === '2026-12');
+      };
+      const before = await december();
+      expect(before).toMatchObject({ status: 'pending', delta: '510.00', emitted: String(P) + '.00' });
       await post(world.admin, `/liquidaciones/${dec.id}/payments/${pay.body.registeredPayment.id}/void`, {
         reason: 'cheque rechazado',
       }).expect(200);
-      // Vuelve a Enviada (o a Vencida, según la fecha en que corra la prueba).
+      // Vuelve a Enviada (o a Vencida, según la fecha en que corra la prueba); lo emitido y la diferencia no cambian.
       expect(['Enviada', 'Vencida']).toContain((await detail(world.admin, dec.id)).status);
-      expect(await charges()).toEqual(before);
+      expect(await december()).toEqual(before);
+      // Enero trae la diferencia de diciembre; con su alquiler cambiado no se aprueba, restablecido sí.
       await world.steps.G1();
+      const jan = await world.of('2027-01');
+      const janRent = jan.lineItems.find((l: any) => l.type === 'Alquiler');
+      await editLine(world.admin, jan.id, janRent.id, { amount: '90000' }).expect(200);
+      await toRevision(world.admin, jan.id);
+      await expectBlocked(world.admin, jan.id, (await detail(world.admin, jan.id)).total);
+      expect((await detail(world.admin, jan.id)).receiptNumber).toBeNull();
+      await restore(world.admin, jan.id).expect(200);
+      await send(world.admin, jan.id);
       expect(await world.totalFor('2026-12')).toBe(D);
 
-      // Sin cobros vigentes se puede anular; vuelta a generar, sale con el definitivo.
-      await http().delete(`/api/liquidaciones/${dec.id}`).set(auth(world.admin)).expect(200);
-      await world.steps.Rg();
-      const again = await world.of('2026-12');
-      expect(again.id).not.toBe(dec.id);
-      expect(rentAmounts(again)).toEqual([String(D)]);
-      const rent = again.lineItems.find((l: any) => l.type === 'Alquiler');
-      await editLine(world.admin, again.id, rent.id, { amount: String(P) }).expect(200);
-      await toRevision(world.admin, again.id);
-      await expectBlocked(world.admin, again.id, String(P));
-      expect((await detail(world.admin, again.id)).receiptNumber).toBeNull();
-      // Confirmada con el provisorio y enviada: enero ya trae la diferencia de diciembre, así que febrero no agrega nada.
-      await world.steps.C();
-      await send(world.admin, again.id);
+      // Anular la liquidación que traía la diferencia la deja pendiente otra vez, y la cobra la siguiente.
+      await http().delete(`/api/liquidaciones/${jan.id}`).set(auth(world.admin)).expect(200);
+      expect(await december()).toMatchObject({ status: 'pending', delta: '510.00' });
       await world.steps.G2();
       expect(await world.totalFor('2026-12')).toBe(D);
     });
@@ -1017,6 +1013,42 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
         .filter((l: any) => l.type !== 'Alquiler')
         .reduce((a: number, l: any) => a + (l.type === 'Descuento' ? -1 : 1) * Number(l.amount), 0);
       expect(100000 + differences).toBe(D);
+    });
+
+    it('CP-2408 — un provisorio tardío con bonificación porcentual: el cargo y la corrección del mes suman el definitivo neto', async () => {
+      const { tenantId, admin } = await agency('ac-pct-late');
+      await ipc(tenantId, '2026-09', '2.000000');
+      const contract = await createContract(admin);
+      await post(admin, `/contracts/${contract.id}/agreements`, {
+        kind: 'Bonificacion',
+        effectiveFrom: '2026-10-01T00:00:00.000Z',
+        termsPatch: { discountPct: '10' },
+      }).expect(201);
+      await generate(admin, 12, 2026);
+      const dec = await liquidacionOf(admin, contract.id, '2026-12');
+      // Diciembre salió con 100.000 − 10.000 antes de que hubiera índice.
+      expect(dec.lineItems.map((l: any) => [l.type, l.amount])).toEqual([
+        ['Alquiler', '100000'],
+        ['Descuento', '10000'],
+      ]);
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1 } });
+      await ipc(tenantId, '2026-10', '2.500000', true);
+      await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+      // El cargo del ajuste tardío es neto de la bonificación: (104.550 − 100.000) × 0,9.
+      const charges = (await get(admin, `/charges?contractId=${contract.id}`).expect(200)).body.items;
+      expect(charges.map((c: any) => [c.kind, c.amount])).toEqual([['AjusteRetroactivo', '4095']]);
+      await prisma.baseClient.indexData.updateMany({
+        where: { tenantId, indexType: 'IPC', period: new Date('2026-10-01T00:00:00.000Z') },
+        data: { value: '3.000000', isEstimate: false, estimateSource: null },
+      });
+      await asTenant(tenantId, () => app.get(AdjustmentTrueUpService).correctProvisionals(tenantId));
+      await generate(admin, 1, 2027);
+      const jan = await liquidacionOf(admin, contract.id, '2027-01');
+      const forDecember = jan.lineItems
+        .filter((l: any) => String(l.forPeriod ?? '').startsWith('2026-12'))
+        .reduce((a: number, l: any) => a + (l.type === 'Descuento' ? -1 : 1) * Number(l.amount), 0);
+      // 90.000 emitidos + 4.095 del cargo + 459 de la corrección = 94.554, el definitivo neto.
+      expect(90000 + forDecember).toBe(NET);
     });
   });
 
