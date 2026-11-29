@@ -15,7 +15,8 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { ChangePasswordSchema, UserRole } from '@realfy/shared';
 import { JwtPayload } from '../../common/auth/jwt.strategy';
 import { PipelinesService } from '../pipelines/pipelines.service';
-import { normalizeLoginEmail, pickByTypedEmail, sameEmail } from '../../common/auth/login-email';
+import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
+import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
 
 export interface AuthTokens {
   accessToken: string;
@@ -139,10 +140,12 @@ export class AuthService {
         where: { email: sameEmail(email), isActive: true },
         take: 5,
       });
-      const user = pickByTypedEmail(matches, email);
+      const user = pickOldestAccount(matches, this.logger, 'Login');
 
       if (!user) {
-        this.logger.warn(`Login failed: no active user for email=${normalizeLoginEmail(email)}`);
+        // Misma cantidad de trabajo que con una cuenta real: el tiempo no revela si el correo existe.
+        await bcrypt.compare(password, TIMING_EQUALIZER_HASH);
+        this.logger.warn('Login failed: no active user for the given email');
         throw new UnauthorizedException({
           error: 'INVALID_CREDENTIALS',
           message: 'Invalid email or password',

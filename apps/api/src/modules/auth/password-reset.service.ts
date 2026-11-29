@@ -16,7 +16,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
 import { parseOrThrow } from '../../common/validation/zod';
-import { pickByTypedEmail, sameEmail } from '../../common/auth/login-email';
+import { pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import {
   buildWebLink,
   expiryFromNow,
@@ -68,7 +68,7 @@ export class PasswordResetService {
       select: { id: true, tenantId: true, firstName: true, email: true, createdAt: true },
       take: 5,
     });
-    const user = pickByTypedEmail(matches, email);
+    const user = pickOldestAccount(matches, this.logger, 'Password reset');
     if (!user) return;
 
     if (!this.email.isConfigured()) {

@@ -220,6 +220,23 @@ export class UsersService {
   }
 
   /**
+   * Un correo, una cuenta en todo el sistema. Se mira con el cliente base (todas las inmobiliarias) y el
+   * rechazo es el mismo exista el correo en la propia inmobiliaria o en otra: no revela dónde está.
+   */
+  private async assertEmailFree(email: string): Promise<void> {
+    const existing = await this.prisma.baseClient.user.findFirst({
+      where: { email: sameEmail(email) },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new BadRequestException({
+        error: 'USER_ALREADY_EXISTS',
+        message: 'A user with this email already exists',
+      });
+    }
+  }
+
+  /**
    * Invite a user to the current tenant. The token is random (256 bits), only
    * its SHA-256 is stored, and it is returned once, to the Admin, as a link.
    */
@@ -228,15 +245,7 @@ export class UsersService {
     const { tenantId, userId } = this.requireAdminContext();
     const email = normalizeLoginEmail(validated.email);
 
-    const existingUser = await this.prisma.client.user.findFirst({
-      where: { email: sameEmail(email) },
-    });
-    if (existingUser) {
-      throw new BadRequestException({
-        error: 'USER_ALREADY_EXISTS',
-        message: 'A user with this email already exists in your organization',
-      });
-    }
+    await this.assertEmailFree(email);
 
     const pending = await this.prisma.client.userInvitation.findFirst({
       where: { email: sameEmail(email), acceptedAt: null },
@@ -357,6 +366,9 @@ export class UsersService {
         message: 'This invitation has expired',
       });
     }
+
+    // Un correo, una cuenta en todo el sistema: la invitación pudo emitirse antes de que otra inmobiliaria lo usara.
+    await this.assertEmailFree(invitation.email);
 
     const passwordHash = await bcrypt.hash(validated.password, this.bcryptRounds);
 

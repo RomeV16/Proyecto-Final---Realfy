@@ -1,3 +1,6 @@
+import { Logger } from '@nestjs/common';
+import { escapeLike } from '../validation/search-words';
+
 /**
  * El correo con el que se entra no distingue mayúsculas ni espacios al inicio o
  * al final: `Juan@x.com`, ` juan@x.com ` y `JUAN@X.COM` son la misma cuenta.
@@ -10,23 +13,27 @@ export function normalizeLoginEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
-/** Condición de Prisma para comparar un correo sin distinguir mayúsculas ni espacios de los extremos. */
+/**
+ * Condición de Prisma para comparar un correo sin distinguir mayúsculas ni espacios de los extremos.
+ * `equals` con `mode: 'insensitive'` se traduce a `ILIKE`: `%` y `_` (válidos en un correo) valdrían
+ * como comodines, así que se escapan. Es el único camino de comparación de correos de cuenta.
+ */
 export function sameEmail(email: string) {
-  return { equals: normalizeLoginEmail(email), mode: 'insensitive' as const };
+  return { equals: escapeLike(normalizeLoginEmail(email)), mode: 'insensitive' as const };
 }
 
 /**
- * Entre las cuentas que coinciden con el correo tipeado, la que se escribió
- * exactamente así gana; si no hay, la más antigua. Hace estable el resultado
- * cuando dos cuentas difieren solo en las mayúsculas.
+ * Entre las cuentas que comparten un correo gana siempre la más antigua (`createdAt`, después `id`):
+ * un correo debería tener una sola cuenta, y mientras eso no se garantice con un índice la elección
+ * no puede depender del orden en que la base devuelva las filas. Registra la anomalía sin datos personales.
  */
-export function pickByTypedEmail<T extends { email: string; createdAt: Date }>(
+export function pickOldestAccount<T extends { id: string; createdAt: Date }>(
   matches: T[],
-  typed: string,
+  logger: Logger,
+  what: string,
 ): T | undefined {
-  const exact = typed.trim();
-  return (
-    matches.find((m) => m.email === exact) ??
-    [...matches].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
-  );
+  if (matches.length > 1) {
+    logger.warn(`${what}: ${matches.length} accounts share one email; the oldest is used`);
+  }
+  return [...matches].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))[0];
 }

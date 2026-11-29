@@ -36,6 +36,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
   };
   const base = {
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    user: { findFirst: jest.fn().mockResolvedValue(null) },
     userInvitation: { findUnique: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -98,12 +99,14 @@ describe('UsersService', () => {
       await expect(service.invite({ email: 'n@x.com', role: 'Ventas' })).rejects.toThrow(ForbiddenException);
     });
 
-    it('rechaza un correo que ya es usuario', async () => {
-      const { service, client } = build();
-      client.user.findFirst.mockResolvedValue({ id: 'u' });
-      await expect(service.invite({ email: 'n@x.com', role: 'Ventas' })).rejects.toMatchObject({
-        response: { error: 'USER_ALREADY_EXISTS' },
+    it('CP-1672: rechaza un correo que ya es usuario en cualquier inmobiliaria, con el cliente base', async () => {
+      const { service, client, base } = build();
+      base.user.findFirst.mockResolvedValue({ id: 'u' });
+      await expect(service.invite({ email: 'N@x.com', role: 'Ventas' })).rejects.toMatchObject({
+        response: { error: 'USER_ALREADY_EXISTS', message: 'A user with this email already exists' },
       });
+      expect(base.user.findFirst.mock.calls[0][0].where).toEqual({ email: { equals: 'n@x.com', mode: 'insensitive' } });
+      expect(client.user.findFirst).not.toHaveBeenCalled();
     });
 
     it('rechaza una invitación vigente y reutiliza una vencida', async () => {
