@@ -186,6 +186,24 @@ describe('LeadDetailPage', () => {
     expect(screen.getAllByRole('button', { name: 'Actualizar visita' }).length).toBe(2);
   });
 
+  it('CP-1759 — un interesado eliminado se ve con el aviso, su historia y sin acciones; la propiedad eliminada sale marcada', async () => {
+    mockApi({
+      lead: () =>
+        lead({
+          deletedAt: '2026-11-20T15:00:00.000Z',
+          deletedBy: { id: 'u9', name: 'Carla Ejemplo' },
+          property: { id: 'p-1', title: 'Casa de interés', deletedAt: '2026-11-19T15:00:00.000Z' },
+        }),
+    });
+    await renderPage();
+    expect(screen.getByRole('status')).toHaveTextContent('se muestra solo para consulta');
+    expect(screen.getByRole('status')).toHaveTextContent('por Carla Ejemplo');
+    expect(screen.getByText('Llamada ficticia')).toBeInTheDocument();
+    expect(screen.getByText('Casa de interés (eliminado)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Registrar interacción/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actualizar visita' })).not.toBeInTheDocument();
+  });
+
   it.each(['Lectura', 'Soporte', 'Liquidaciones'])('%s no ve ninguna acción', async (role) => {
     auth.role = role;
     mockApi();

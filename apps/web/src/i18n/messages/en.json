@@ -213,8 +213,9 @@
    "PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED": "A deleted property already has this external reference: you cannot add another property with it.",
    "EXTERNAL_REF_DELETED": "The reference belongs to a deleted person or property: it is not imported again.",
    "DELETED_VIEW_FORBIDDEN": "Your role cannot see the list of deleted records.",
-   "PERSON_INACTIVE": "This person has been deleted and cannot be used in contracts, sales, leads or ownerships.",
-   "PROPERTY_INACTIVE": "This property has been deleted and cannot be used in contracts, sales, tickets, leads or charges.",
+   "PERSON_INACTIVE": "This person has been deleted: it cannot be used in contracts, sales, leads or ownerships, or changed.",
+   "LEAD_INACTIVE": "This lead has been deleted: it is shown for reference only and cannot be changed.",
+   "PROPERTY_INACTIVE": "This property has been deleted: it cannot be used in contracts, sales, tickets, leads or charges, or changed.",
    "FOREIGN_KEY_CONFLICT": "The operation could not be completed: the record is linked to other data or points to one that no longer exists.",
    "STAGE_HAS_LEADS": "The stage has leads: choose which stage to move them to before deleting it.",
    "PIPELINE_HAS_LEADS": "The pipeline cannot be deleted while it has leads, active or deleted. If you no longer use it, you can deactivate it.",
@@ -371,6 +372,11 @@
   "cancel": "Cancel",
   "delete": "Delete",
   "deletedSuffix": "(deleted)",
+  "deletedNotice": {
+   "readOnly": "Deleted record: it is shown for reference only and cannot be changed.",
+   "on": "Deleted on {date}.",
+   "onBy": "Deleted on {date} by {user}."
+  },
   "search": "Search",
   "appName": "Realfy",
   "profile": "My profile",
@@ -1612,7 +1618,7 @@
    "viewContract": "View contract",
    "problems": {
     "PROPERTY_NOT_FOUND": "The contract property does not exist.",
-    "PROPERTY_INACTIVE": "The contract property has been deactivated.",
+    "PROPERTY_INACTIVE": "The contract property has been deleted.",
     "MISSING_INQUILINO": "At least one tenant is required.",
     "LESSOR_SHARES_INVALID": "Lessors must add up to exactly 100% of the payout on every date of the contract.",
     "INVALID_DATES": "The end date must be after the start date.",
@@ -2263,6 +2269,8 @@
   "deleteDialog": {
    "noLeads": "The stage \"{name}\" has no leads. This cannot be undone.",
    "withLeads": "The stage \"{name}\" has {count, plural, one {# lead} other {# leads}}. Choose which stage to move them to: they keep their interactions and visits. This cannot be undone.",
+   "onlyDeletedLeads": "Stage \"{name}\" has no active leads, but it keeps {count, plural, one {# deleted lead} other {# deleted leads}}. Choose a stage to move them to so you can delete it. This cannot be undone.",
+   "alsoDeletedLeads": "{count, plural, one {# deleted lead also moves} other {# deleted leads also move}}.",
    "targetLabel": "Move the leads to",
    "targetPlaceholder": "Choose a stage",
    "noOtherStage": "There is no other stage to move them to. Add one before deleting this one.",
@@ -4769,7 +4777,7 @@
   "merge": {
     "button": "Merge",
     "title": "Merge duplicate people",
-    "intro": "Choose the person to keep. Everything that points to the others (contracts, ownerships, accounts, roles) moves to them and the others are deactivated.",
+    "intro": "Choose the person to keep. Everything that points to the others (contracts, ownerships, accounts, roles) moves to them and the others are deleted.",
     "keep": "Keep",
     "cancel": "Cancel",
     "continue": "Review what moves",

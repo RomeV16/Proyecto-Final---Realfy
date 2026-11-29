@@ -118,6 +118,8 @@ interface PropertyPersonRole {
     lastName: string;
     email?: string | null;
     phone?: string | null;
+    /** Titular o inquilino eliminado: sigue en la ficha, marcado. */
+    deletedAt?: string | null;
   };
 }
 
@@ -528,14 +530,15 @@ function DetailView({
             ) : (
               <div className="space-y-3">
                 {personRoles.map((pr) => {
-                  const fullName = `${pr.person.firstName} ${pr.person.lastName}`;
+                  const name = `${pr.person.firstName} ${pr.person.lastName}`;
+                  const fullName = pr.person.deletedAt ? `${name} ${tCommon('deletedSuffix')}` : name;
                   const href = `/persons/${pr.person.id}`;
                   return (
                     <EntityRow
                       key={pr.id}
                       href={href}
                       label={fullName}
-                      leading={<Avatar name={fullName} seed={pr.person.id} size="md" />}
+                      leading={<Avatar name={name} seed={pr.person.id} size="md" />}
                       title={fullName}
                       meta={
                         <div className="flex flex-wrap items-center gap-1.5">

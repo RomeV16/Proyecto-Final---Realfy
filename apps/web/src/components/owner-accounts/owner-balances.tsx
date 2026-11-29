@@ -190,7 +190,7 @@ export function OwnerBalances() {
                           }}
                           className="block truncate font-medium text-[var(--color-text)] after:absolute after:inset-0 hover:underline"
                         >
-                          {b.name}
+                          {b.deletedAt ? `${b.name} ${tCommon('deletedSuffix')}` : b.name}
                         </Link>
                         <p className="mt-0.5 text-xs text-[var(--color-muted)]">
                           {b.currency} · {t('balances.columns.payoutDue')}{' '}

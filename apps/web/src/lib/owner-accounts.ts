@@ -16,6 +16,8 @@ import { parsePositiveAmount } from './cash';
 export interface OwnerBalance {
   personId: string;
   name: string;
+  /** Locador eliminado: su cuenta corriente sigue (se ve, se ajusta y se paga), marcada. */
+  deletedAt?: string | null;
   currency: string;
   /** Positivo: la inmobiliaria le debe; negativo: le debe a la inmobiliaria. */
   balance: string;
@@ -45,7 +47,7 @@ export interface LedgerEntry {
 
 /** Cuenta corriente de un locador en una moneda (`GET /owners/:personId/ledger`). */
 export interface LedgerResponse {
-  person: { id: string; name: string };
+  person: { id: string; name: string; deletedAt?: string | null };
   currency: string;
   currencies: string[];
   opening: string;

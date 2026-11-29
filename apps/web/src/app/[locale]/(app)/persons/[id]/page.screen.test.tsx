@@ -235,6 +235,17 @@ describe('PersonDetailPage', () => {
     expect(paths.some((p) => p.includes('isActive='))).toBe(false);
   });
 
+  it('CP-1759 — una persona eliminada se ve con el aviso y en solo lectura', async () => {
+    mockApi({ person: () => person({ isActive: false, deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Carla Ejemplo' } }) });
+    await renderPage();
+    expect(screen.getAllByRole('status').some((el) => /solo para consulta/.test(el.textContent ?? ''))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
+    expect(screen.getByText('dni-prueba.pdf')).toBeInTheDocument();
+    expect(await screen.findByText('62.5')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Puntuar|Editar puntuación/ })).not.toBeInTheDocument();
+  });
+
   it.each(['Admin', 'Gerente'])('%s ve Editar, Eliminar y la puntuación', async (role) => {
     auth.role = role;
     mockApi();

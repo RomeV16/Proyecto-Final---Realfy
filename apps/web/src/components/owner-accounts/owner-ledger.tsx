@@ -35,6 +35,7 @@ interface Props {
  */
 export function OwnerLedger({ personId, initialCurrency = 'ARS', embedded = false }: Props) {
   const t = useTranslations('ownerAccounts');
+  const tCommon = useTranslations('common');
   const canView = useCan('ownerAccounts.view');
   const canManage = useCan('ownerAccounts.manage');
   const canAdminister = useCan('ownerAccounts.administer');
@@ -90,6 +91,7 @@ export function OwnerLedger({ personId, initialCurrency = 'ARS', embedded = fals
         <div>
           <Heading className={cn('font-semibold text-[var(--color-text)]', embedded ? 'text-lg' : 'text-2xl')}>
             {name ? t('ledger.title', { name }) : t('ledger.titleLoading')}
+            {data?.person.deletedAt && <span className="ml-2 text-base font-normal text-[var(--color-muted)]">{tCommon('deletedSuffix')}</span>}
           </Heading>
           <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">{t('ledger.subtitle')}</p>
           {embedded && (

@@ -25,6 +25,7 @@ import { ListTransition, AnimatedList, StaggerItem, type ListState } from '@/com
 import { formatMoney, formatLocalDate, formatDateTime } from '@/lib/format';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { useCan } from '@/lib/permissions';
+import { DeletedNotice } from '@/components/ui/deleted-notice';
 
 /* ──────────── Types ──────────── */
 
@@ -54,6 +55,11 @@ interface LeadDetail {
   };
   pipeline: { id: string; name: string; type: string };
   currentStage: { id: string; name: string };
+  /** La propiedad de interés; puede estar eliminada (el interés sigue vivo). */
+  property?: { id: string; title: string; deletedAt?: string | null } | null;
+  /** Interesado eliminado: la ficha se muestra solo para consulta. */
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
   assignedToUser?: {
     id: string;
     firstName: string;
@@ -201,7 +207,8 @@ export default function LeadDetailPage() {
   const [visitStatus, setVisitStatus] = useState<string>(VisitStatus.Programada);
   const [visitOutcome, setVisitOutcome] = useState<string>('');
 
-  const canEdit = useCan('leads.manage');
+  // Un interesado eliminado se ve para consulta: sin acciones de edición.
+  const canEdit = useCan('leads.manage') && !lead?.deletedAt;
 
   // ── Flash message auto-dismiss ──
   useEffect(() => {
@@ -462,10 +469,18 @@ export default function LeadDetailPage() {
         </div>
       </div>
 
+      <DeletedNotice deletedAt={lead.deletedAt} deletedBy={lead.deletedBy} />
+
       {/* ── Info card ── */}
       <div className="card-lux p-6 space-y-5">
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           <DetailRow label={t('leadDetail.source')} value={tLeads(`sources.${lead.source}`)} />
+          {lead.property && (
+            <DetailRow
+              label={t('leadDetail.property')}
+              value={lead.property.deletedAt ? `${lead.property.title} ${tCommon('deletedSuffix')}` : lead.property.title}
+            />
+          )}
           {lead.budget != null && (
             <DetailRow
               label={t('leadDetail.budget')}

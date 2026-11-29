@@ -17,6 +17,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { useCan, useCanRead } from '@/lib/permissions';
+import { DeletedNotice } from '@/components/ui/deleted-notice';
 import { ReadGate } from '@/components/ui/read-gate';
 import { PersonBankAccounts } from '@/components/parties/person-bank-accounts';
 import { PersonPowers } from '@/components/parties/person-powers';
@@ -83,6 +84,9 @@ interface PersonDetail {
   bankAccounts?: PersonBankAccount[];
   notes?: string;
   isActive: boolean;
+  /** Persona eliminada: la ficha se muestra solo para consulta. */
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
   roles: PersonRoleAssignment[];
   documents: PersonDocument[];
   createdAt: string;
@@ -577,7 +581,7 @@ const SCORE_FACTORS = [
   'manualRating',
 ] as const;
 
-function ScoringSection({ personId }: { personId: string }) {
+function ScoringSection({ personId, readOnly = false }: { personId: string; readOnly?: boolean }) {
   const t = useTranslations('scoring');
   const [score, setScore] = useState<TenantScoreData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -679,7 +683,7 @@ function ScoringSection({ personId }: { personId: string }) {
     <div className="bg-white rounded-xl border border-slate-200 p-5">
       <div className="flex items-center justify-between pb-2 mb-4 border-b border-slate-100">
         <h3 className="text-base font-semibold text-slate-900">{t('sectionTitle')}</h3>
-        {score && !editing && (
+        {score && !editing && !readOnly && (
           <button
             type="button"
             onClick={() => setEditing(true)}
@@ -695,13 +699,15 @@ function ScoringSection({ personId }: { personId: string }) {
       {notScored && !editing ? (
         <div className="text-center py-4">
           <p className="text-sm text-slate-400 mb-3">{t('noScore')}</p>
-          <button
-            type="button"
-            onClick={() => setEditing(true)}
-            className="px-4 py-2 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors"
-          >
-            {t('scoreButton')}
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="px-4 py-2 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors"
+            >
+              {t('scoreButton')}
+            </button>
+          )}
         </div>
       ) : editing ? (
         <div className="space-y-4">
@@ -842,8 +848,10 @@ export default function PersonDetailPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'data' | 'accounts' | 'powers' | 'lessorships'>('data');
 
-  const canEdit = useCan('persons.manage');
-  const canDelete = useCan('persons.delete');
+  // Una persona eliminada se ve para consulta (los históricos la enlazan): sin acciones.
+  const deleted = Boolean(person?.deletedAt);
+  const canEdit = useCan('persons.manage') && !deleted;
+  const canDelete = useCan('persons.delete') && !deleted;
   const canReadDocument = useCanRead('persons.document');
   const canScore = useCan('persons.scoring');
 
@@ -962,6 +970,7 @@ export default function PersonDetailPage() {
         />
       ) : (
         <div className="space-y-6 w-full max-w-2xl">
+          <DeletedNotice deletedAt={person.deletedAt} deletedBy={person.deletedBy} />
           {/* Person summary card */}
           <div className="bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex items-start justify-between gap-4">
@@ -1127,7 +1136,7 @@ export default function PersonDetailPage() {
 
           {/* Scoring — Admin/Gerente only */}
           {canScore && (
-            <ScoringSection personId={person.id} />
+            <ScoringSection personId={person.id} readOnly={deleted} />
           )}
               </>
             )}

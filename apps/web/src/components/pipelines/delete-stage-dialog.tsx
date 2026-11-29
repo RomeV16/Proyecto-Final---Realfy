@@ -10,8 +10,13 @@ import { Select } from '@/components/ui/select';
 export interface DeletableStage {
   id: string;
   name: string;
-  /** Cuántos interesados tiene hoy la etapa. */
+  /** Cuántos interesados vivos tiene hoy la etapa. */
   leadCount: number;
+  /**
+   * Cuántos interesados eliminados siguen en la etapa. No se ven en el embudo, pero la etapa
+   * no se puede eliminar sin moverlos también.
+   */
+  deletedLeadCount?: number;
 }
 
 interface DeleteStageDialogProps {
@@ -38,7 +43,9 @@ export function DeleteStageDialog({ stage, otherStages, busy, onCancel, onConfir
 
   useEffect(() => setTarget(''), [stage?.id]);
 
-  const hasLeads = (stage?.leadCount ?? 0) > 0;
+  const live = stage?.leadCount ?? 0;
+  const deleted = stage?.deletedLeadCount ?? 0;
+  const hasLeads = live + deleted > 0;
   const noDestination = hasLeads && otherStages.length === 0;
   const canConfirm = !busy && !noDestination && (!hasLeads || target !== '');
 
@@ -50,9 +57,12 @@ export function DeleteStageDialog({ stage, otherStages, busy, onCancel, onConfir
       <DialogBody className="space-y-4">
         {stage && (
           <p className="text-sm text-[var(--color-text)]">
-            {hasLeads
-              ? t('withLeads', { name: stage.name, count: stage.leadCount })
-              : t('noLeads', { name: stage.name })}
+            {live > 0
+              ? t('withLeads', { name: stage.name, count: live })
+              : deleted > 0
+                ? t('onlyDeletedLeads', { name: stage.name, count: deleted })
+                : t('noLeads', { name: stage.name })}
+            {live > 0 && deleted > 0 && <> {t('alsoDeletedLeads', { count: deleted })}</>}
           </p>
         )}
         {hasLeads &&

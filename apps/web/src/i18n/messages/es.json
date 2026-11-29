@@ -213,8 +213,9 @@
    "PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED": "Ya existe una propiedad eliminada con esa referencia externa: no se puede cargar otra con la misma.",
    "EXTERNAL_REF_DELETED": "La referencia es de una persona o propiedad eliminada: no se importa otra con la misma.",
    "DELETED_VIEW_FORBIDDEN": "Tu rol no puede ver la lista de eliminados.",
-   "PERSON_INACTIVE": "La persona está dada de baja: no se puede usar en contratos, ventas, interesados ni titularidades.",
-   "PROPERTY_INACTIVE": "La propiedad está dada de baja: no se puede usar en contratos, ventas, tickets, interesados ni cargos.",
+   "PERSON_INACTIVE": "La persona está eliminada: no se puede usar en contratos, ventas, interesados ni titularidades, ni modificar.",
+   "LEAD_INACTIVE": "El interesado está eliminado: se muestra solo para consulta y no se puede modificar.",
+   "PROPERTY_INACTIVE": "La propiedad está eliminada: no se puede usar en contratos, ventas, tickets, interesados ni cargos, ni modificar.",
    "FOREIGN_KEY_CONFLICT": "No se pudo completar la operación: el registro está relacionado con otros datos o referencia a uno que ya no existe.",
    "STAGE_HAS_LEADS": "La etapa tiene interesados: elegí a qué etapa moverlos antes de eliminarla.",
    "PIPELINE_HAS_LEADS": "El embudo no se puede eliminar mientras tenga interesados, activos o eliminados. Si ya no lo usás, podés desactivarlo.",
@@ -371,6 +372,11 @@
   "cancel": "Cancelar",
   "delete": "Eliminar",
   "deletedSuffix": "(eliminado)",
+  "deletedNotice": {
+   "readOnly": "Registro eliminado: se muestra solo para consulta y no se puede modificar.",
+   "on": "Eliminado el {date}.",
+   "onBy": "Eliminado el {date} por {user}."
+  },
   "search": "Buscar",
   "appName": "Realfy",
   "profile": "Mi perfil",
@@ -1612,7 +1618,7 @@
    "viewContract": "Ver contrato",
    "problems": {
     "PROPERTY_NOT_FOUND": "La propiedad del contrato no existe.",
-    "PROPERTY_INACTIVE": "La propiedad del contrato está dada de baja.",
+    "PROPERTY_INACTIVE": "La propiedad del contrato está eliminada.",
     "MISSING_INQUILINO": "Falta cargar al menos un inquilino.",
     "LESSOR_SHARES_INVALID": "Los locadores tienen que sumar exactamente 100 % del cobro en cada fecha del contrato.",
     "INVALID_DATES": "La fecha de fin tiene que ser posterior a la de inicio.",
@@ -2263,6 +2269,8 @@
   "deleteDialog": {
    "noLeads": "La etapa \"{name}\" no tiene interesados. No se puede deshacer.",
    "withLeads": "La etapa \"{name}\" tiene {count, plural, one {# interesado} other {# interesados}}. Elegí a qué etapa moverlos: se conservan con sus interacciones y visitas. No se puede deshacer.",
+   "onlyDeletedLeads": "La etapa \"{name}\" no tiene interesados activos, pero conserva {count, plural, one {# interesado eliminado} other {# interesados eliminados}}. Elegí a qué etapa moverlos para poder eliminarla. No se puede deshacer.",
+   "alsoDeletedLeads": "También {count, plural, one {se mueve # interesado eliminado} other {se mueven # interesados eliminados}}.",
    "targetLabel": "Mover los interesados a",
    "targetPlaceholder": "Elegí una etapa",
    "noOtherStage": "No hay otra etapa a la que moverlos. Agregá una antes de eliminar esta.",
@@ -4769,7 +4777,7 @@
   "merge": {
     "button": "Unir",
     "title": "Unir personas repetidas",
-    "intro": "Elegí la persona que se conserva. Todo lo que apunta a las otras (contratos, titularidades, cuentas, roles) pasa a ella y las otras quedan dadas de baja.",
+    "intro": "Elegí la persona que se conserva. Todo lo que apunta a las otras (contratos, titularidades, cuentas, roles) pasa a ella y las otras quedan eliminadas.",
     "keep": "Conservar",
     "cancel": "Cancelar",
     "continue": "Revisar qué se mueve",
