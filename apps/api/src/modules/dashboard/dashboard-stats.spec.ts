@@ -96,7 +96,7 @@ describe('DashboardService.getStats', () => {
       expect(stats.tickets.open).toBe(6);
     });
 
-    it('CP-2019 — un ticket abierto cuenta aunque su propiedad esté dada de baja: es lo que lista /tickets?open=true', async () => {
+    it('CP-2019 — un ticket abierto es el no resuelto, cerrado ni cancelado, y el panel no cuenta los de propiedades eliminadas', async () => {
       const prisma = {
         client: {
           property: { findMany: jest.fn().mockResolvedValue([]) },
@@ -109,7 +109,7 @@ describe('DashboardService.getStats', () => {
       await new DashboardService(prisma, {} as any).getStats();
 
       const where = prisma.client.ticket.findMany.mock.calls[0][0].where;
-      expect(where).toEqual({ status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] } });
+      expect(where).toEqual({ status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] }, property: { isActive: true } });
     });
   });
 

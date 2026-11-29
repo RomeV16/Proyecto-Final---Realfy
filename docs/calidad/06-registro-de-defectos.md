@@ -427,6 +427,13 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-417 | Rentabilidad, flujo de caja, valor de la cartera, comisión fija e importes fiscales del panel sumaban monedas; los avisos mostraban respuestas tardías | Media | — | CP-2371, CP-2372, CP-2373, CP-2376, CP-2063 | — | Corregido (29 nov) |
 | DEF-418 | Envíos programados sin correo configurado se regeneraban a diario, y los viejos mostraban correos | Baja | — | CP-2375, CP-2355 | — | Corregido (29 nov) |
 | DEF-419 | Los casos de la primera corrección describían más de lo que sus pruebas fijaban y no había evidencia de corrida | Baja | — | CP-2039, CP-2040, CP-2042, CP-2068 | — | Corregido (29 nov) |
+| DEF-450 | Con el plazo cumplido no había forma de registrar la entrega: el flujo de «fin real» que promete el manual no tenía camino | Media | — | CP-2570 a CP-2572, CP-2588 a CP-2590 | — | Corregido (29 nov) |
+| DEF-451 | El PATCH del contrato nunca respondía `CONTRACT_BUSY`: el código que lo arma no se ejecutaba | Media | — | CP-2573 | — | Corregido (29 nov) |
+| DEF-452 | El importador rescindía y vencía contratos por atajo, sin los efectos del cierre | Media | — | CP-2574, CP-2575 | — | Corregido (29 nov) |
+| DEF-453 | Reglas de cargos, honorarios, cargos, comisión, liquidaciones y seguimientos escribían sin el bloqueo del contrato | Media | — | CP-2579 a CP-2587 | — | Corregido (29 nov) |
+| DEF-454 | Aplicar un ajuste y corregir un provisorio no releían el estado después del bloqueo | Media | — | CP-2577, CP-2578 | — | Corregido (29 nov) |
+| DEF-455 | Un ajuste provisorio guardado se podía duplicar con una entrada oficial del lote | Baja | — | CP-2576 | — | Corregido (29 nov) |
+| DEF-456 | Detalles de la tercera revisión | Baja | — | CP-2587, CP-2005, CP-2068 | — | Corregido (29 nov) |
 
 ---
 
@@ -4692,3 +4699,87 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Las pruebas de concurrencia retienen el `FOR UPDATE` desde otra conexión, lanzan los pedidos, comprueban que esperan y liberan; cada caso dice lo que su prueba comprueba y apunta a una prueba con su identificador; ningún estado figura verde sin una corrida posterior a la última edición.
 - **Prueba de regresión:** CP-2039, CP-2040, CP-2042, CP-2068.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida y su resultado es el de la corrida posterior a la última edición (ver el estado de cada caso).
+
+## DEF-450 — Con el plazo cumplido no había forma de registrar la entrega: el flujo de «fin real» que promete el manual no tenía camino
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2570 a CP-2572, CP-2588 a CP-2590.
+- **Severidad:** media.
+- **Resultado obtenido:** Con `actualEndDate` fuera del PATCH, el cierre normal de un contrato cuyo inquilino se fue solo podía hacerse rescindiendo (con la etiqueta equivocada y sin prorratear el último mes), una prórroga cargada por error no se podía corregir y cuatro pruebas fabricaban el fin real en la base.
+- **Causa raíz:** La prórroga de palabra reemplazó al PATCH, pero nada reemplazó la carga del fin real a una fecha de entrega.
+- **Corrección:** La acción «Registrar entrega» (gerencia, con bloqueo): la fecha queda como fin real, el contrato pasa a Vencido, inactivo y con fecha de cierre, se saltea el cronograma, se cierran los seguimientos como devueltos, se libera la propiedad y se pide el resumen; la generación sigue liquidando el último mes hasta la entrega. «Deshacer la prórroga» revierte el fin real y anula su convenio. Las pruebas usan la acción y el manual dice cuándo usar cada cierre.
+- **Prueba de regresión:** CP-2570 a CP-2572, CP-2588 a CP-2590.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-451 — El PATCH del contrato nunca respondía `CONTRACT_BUSY`: el código que lo arma no se ejecutaba
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2573.
+- **Severidad:** media.
+- **Resultado obtenido:** Un interbloqueo o un tiempo de espera del bloqueo en el PATCH salía como 500, y el tiempo de la transacción tampoco se reconocía.
+- **Causa raíz:** La conversión de la referencia externa relanzaba siempre el error antes de llegar a la de contención.
+- **Corrección:** La contención se evalúa primero (también el tiempo de la transacción) y el tiempo máximo de espera es configurable para poder probarlo.
+- **Prueba de regresión:** CP-2573.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-452 — El importador rescindía y vencía contratos por atajo, sin los efectos del cierre
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2574, CP-2575.
+- **Severidad:** media.
+- **Resultado obtenido:** Recargar un contrato Activo como Rescindido lo dejaba activo, con cronograma pendiente y sin resumen; un contrato histórico ya cerrado entraba activo.
+- **Causa raíz:** La máquina de estados permitía la transición y el importador no aplicaba sus efectos.
+- **Corrección:** Sobre un contrato existente el lote solo archiva; un contrato histórico cerrado se crea inactivo, con fecha de cierre, sin cronograma pendiente y sin ocupar la propiedad.
+- **Prueba de regresión:** CP-2574, CP-2575.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-453 — Reglas de cargos, honorarios, cargos, comisión, liquidaciones y seguimientos escribían sin el bloqueo del contrato
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2579 a CP-2587.
+- **Severidad:** media.
+- **Resultado obtenido:** Una regla de cargos de la propiedad anterior, un honorario o un cargo podían entrar mientras un PATCH validaba lo contrario; una generación podía crear la liquidación posterior a una entrega.
+- **Causa raíz:** El bloqueo solo lo tomaban el PATCH, la activación, la rescisión y las partes.
+- **Corrección:** El bloqueo es el primer paso también en esos caminos, con el estado releído, y cada cruce tiene una prueba con barrera.
+- **Prueba de regresión:** CP-2579 a CP-2587.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-454 — Aplicar un ajuste y corregir un provisorio no releían el estado después del bloqueo
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2577, CP-2578.
+- **Severidad:** media.
+- **Resultado obtenido:** Una rescisión que ganaba el bloqueo no impedía que el barrido aplicara el ajuste con la fila leída antes, y esos caminos usaban un tiempo de transacción menor que el del bloqueo.
+- **Causa raíz:** Se tomaba el bloqueo pero se seguía con lo leído antes.
+- **Corrección:** Después del bloqueo se relee el contrato y el cronograma (un contrato cerrado o un ajuste salteado no se aplican) y corren con el mismo envoltorio y tiempo que el resto.
+- **Prueba de regresión:** CP-2577, CP-2578.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-455 — Un ajuste provisorio guardado se podía duplicar con una entrada oficial del lote
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2576.
+- **Severidad:** baja.
+- **Resultado obtenido:** La clave única incluye si es provisorio, así que una entrada del historial para un período con provisorio aplicado creaba un oficial con importes a elección.
+- **Causa raíz:** Solo los ajustes oficiales contaban como guardados.
+- **Corrección:** Todo ajuste guardado es inmutable para el importador.
+- **Prueba de regresión:** CP-2576.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
+
+## DEF-456 — Detalles de la tercera revisión
+
+- **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
+- **Origen:** tercera revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
+- **Caso que lo detecta:** CP-2587, CP-2005, CP-2068.
+- **Severidad:** baja.
+- **Resultado obtenido:** Mover el inicio de un borrador a un día donde el mismo servicio ya tenía regla daba 500; archivar un borrador pedía el resumen de cierre; la guía de casos apuntaba CP-2005 y CP-2068 al test del otro y el comentario de CP-2354 hablaba de un proceso que no existe.
+- **Causa raíz:** Faltaban un control, un criterio y la corrección de textos.
+- **Corrección:** 409 `CHARGE_RULE_EXISTS`; archivar un borrador no pide resumen; casos y comentarios corregidos.
+- **Prueba de regresión:** CP-2587, CP-2005, CP-2068.
+- **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior (los cruces con barrera sí se corrieron sin el bloqueo y fallan); el resultado es el de la corrida posterior a la última edición.
