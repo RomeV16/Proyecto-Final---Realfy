@@ -37,6 +37,7 @@ function setup(status = 'Borrador') {
     powerOfAttorney: { findFirst: jest.fn().mockResolvedValue({ id: 'w1' }) },
     personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const service = new ContractLessorsService(

@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import {
   ContractPeriodKind,
   ContractStatus,
@@ -348,6 +349,29 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     ]),
   ]);
   await assertNoOverlap(db, ctx, row, propertyId, existing?.id ?? null);
+
+  // Un contrato que ya no es borrador no cambia de alquiler, moneda, propiedad ni inquilinos al recargarlo:
+  // moverían liquidaciones emitidas. Esos cambios van por ajuste, convenio, prórroga o renovación.
+  if (existing && existing.status !== ContractStatus.Borrador) {
+    const locked: string[] = [];
+    if (existing.propertyId !== propertyId) locked.push('propertyExternalRef');
+    if (existing.rentCurrency !== row.currency) locked.push('currency');
+    if (new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0) locked.push('rentAmount');
+    const tenants = (list: Array<{ role: string; personId: string }>) =>
+      list
+        .filter((p) => p.role === PersonRole.Inquilino)
+        .map((p) => p.personId)
+        .sort()
+        .join(',');
+    if (row.tenants && tenants(existing.persons) !== tenants(parties)) locked.push('tenants');
+    if (locked.length > 0) {
+      throw new ImportRowError(
+        'CONTRACT_NOT_DRAFT',
+        `A contract that is not a draft keeps its rent, currency, property and tenants (${locked.join(', ')}): use an adjustment, an agreement, an extension or a renewal`,
+        locked[0],
+      );
+    }
+  }
 
   const fields = {
     propertyId,

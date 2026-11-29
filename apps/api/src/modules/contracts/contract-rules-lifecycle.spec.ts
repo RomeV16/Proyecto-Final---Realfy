@@ -21,6 +21,8 @@ const EXISTING = {
   customAdjustmentPct: null,
 };
 
+const DRAFT = { ...EXISTING, status: 'Borrador' };
+
 function build(existing: Record<string, unknown> = EXISTING, versions = 1) {
   const client: any = {
     // El bloqueo de la fila de la propiedad (`lockPropertyRow`).
@@ -43,9 +45,12 @@ function build(existing: Record<string, unknown> = EXISTING, versions = 1) {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({}),
     },
-    contractAdjustment: { findFirst: jest.fn().mockResolvedValue(null) },
+    contractAdjustment: { findFirst: jest.fn().mockResolvedValue(null), deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    contractFollowUp: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+    liquidacion: { findFirst: jest.fn().mockResolvedValue(null) },
     property: { findFirst: jest.fn().mockResolvedValue({ id: 'prop-1' }) },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new ContractsService(
     { client } as any,
@@ -53,6 +58,7 @@ function build(existing: Record<string, unknown> = EXISTING, versions = 1) {
     {} as any,
     {} as any,
     { get: jest.fn().mockResolvedValue(DEFAULT_OPERATIONAL_DEFAULTS) } as any,
+    { record: jest.fn() } as any,
   );
   jest.spyOn(service, 'findOne').mockResolvedValue({} as any);
   return { service, client };
@@ -103,7 +109,7 @@ describe('ContractsService — fin real y reglas al editar', () => {
   });
 
   it('corregir la modalidad de un contrato sin convenios actualiza su versión inicial', async () => {
-    const { service, client } = build();
+    const { service, client } = build(DRAFT);
 
     await service.update(CONTRACT_ID, { adjustmentType: 'ICL', adjustmentPeriod: 'Anual' });
 
@@ -114,7 +120,7 @@ describe('ContractsService — fin real y reglas al editar', () => {
   });
 
   it('con varias versiones la modalidad solo cambia por convenio (409)', async () => {
-    const { service, client } = build(EXISTING, 2);
+    const { service, client } = build(DRAFT, 2);
     const err = await service.update(CONTRACT_ID, { adjustmentType: 'ICL' }).catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(errorCode(err)).toBe('RULES_CHANGE_REQUIRES_AGREEMENT');
@@ -122,7 +128,7 @@ describe('ContractsService — fin real y reglas al editar', () => {
   });
 
   it('corregir las convenciones de liquidación actualiza la versión inicial y no toca el contrato', async () => {
-    const { service, client } = build();
+    const { service, client } = build(DRAFT);
 
     await service.update(CONTRACT_ID, { liquidationRules: { prorationMode: 'Mes30', firstDueMode: 'AlFirmar' } });
 
@@ -134,11 +140,21 @@ describe('ContractsService — fin real y reglas al editar', () => {
   });
 
   it('con varias versiones las convenciones solo cambian por convenio (409)', async () => {
-    const { service, client } = build(EXISTING, 2);
+    const { service, client } = build(DRAFT, 2);
     const err = await service
       .update(CONTRACT_ID, { liquidationRules: { fixedDiscountProration: 'Completo' } })
       .catch((e) => e);
     expect(errorCode(err)).toBe('RULES_CHANGE_REQUIRES_AGREEMENT');
+    expect(client.contract.update).not.toHaveBeenCalled();
+  });
+
+  it('en un contrato activo la modalidad y las convenciones no cambian por PATCH: van por convenio', async () => {
+    const { service, client } = build();
+    for (const body of [{ adjustmentType: 'ICL' }, { adjustmentPeriod: 'Anual' }, { liquidationRules: { prorationMode: 'Mes30' } }]) {
+      const err = await service.update(CONTRACT_ID, body).catch((e) => e);
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(errorCode(err)).toBe('CONTRACT_NOT_DRAFT');
+    }
     expect(client.contract.update).not.toHaveBeenCalled();
   });
 

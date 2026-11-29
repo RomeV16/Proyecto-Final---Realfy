@@ -4,6 +4,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ContractClosureService } from '../ai/contract-closure.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
@@ -81,6 +82,7 @@ function buildMocks() {
     },
   };
   // La transacción corre sobre el mismo doble: lo que importa es qué escribe.
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
 
   const prisma = { client };
@@ -99,6 +101,7 @@ async function buildService(mocks: ReturnType<typeof buildMocks>) {
       },
       { provide: ContractClosureService, useValue: mocks.closureSummaries },
       { provide: ContractAdjustmentService, useValue: { loadParams: jest.fn() } },
+      { provide: AuditService, useValue: { record: jest.fn() } },
       {
         provide: OperationalDefaultsService,
         useValue: { get: jest.fn().mockResolvedValue(DEFAULT_OPERATIONAL_DEFAULTS) },

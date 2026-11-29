@@ -124,6 +124,7 @@ function build(contract: any, series: Series, previous: any = null) {
     {} as any,
     adjustments,
     {} as any,
+    audit,
   );
   return { contracts, adjustments, getForPeriod, tx };
 }
@@ -376,6 +377,7 @@ describe('Caminos de cálculo del ajuste (caracterización)', () => {
         {} as any,
         adjustments as any,
         {} as any,
+        { record: jest.fn() } as any,
       );
       jest.spyOn(service, 'findOne').mockResolvedValue({} as any);
       await service.applyAdjustment('contract-1', 'adj-1');

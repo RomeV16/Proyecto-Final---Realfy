@@ -3,6 +3,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ContractClosureService } from '../ai/contract-closure.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
@@ -26,6 +27,10 @@ function buildMocks() {
       findFirst: jest.fn().mockResolvedValue(ACTIVE_CONTRACT),
       update: jest.fn().mockResolvedValue(ACTIVE_CONTRACT),
     },
+    contractFollowUp: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+    contractPeriod: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+    contractAdjustment: { findFirst: jest.fn().mockResolvedValue(null), deleteMany: jest.fn() },
+    liquidacion: { findFirst: jest.fn().mockResolvedValue(null) },
     adjustmentSchedule: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -34,6 +39,7 @@ function buildMocks() {
     },
   };
   // El cambio de estado corre en una transacción; el doble la ejecuta en línea.
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const prisma = { client };
   const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined), bust: jest.fn() };
@@ -52,6 +58,7 @@ async function buildService(mocks: ReturnType<typeof buildMocks>) {
       { provide: ContractClosureService, useValue: mocks.closureSummaries },
       // El cierre de contratos no lee índices: alcanza con un doble vacío.
       { provide: ContractAdjustmentService, useValue: { loadParams: jest.fn() } },
+      { provide: AuditService, useValue: { record: jest.fn() } },
       {
         provide: OperationalDefaultsService,
         useValue: { get: jest.fn().mockResolvedValue(DEFAULT_OPERATIONAL_DEFAULTS) },

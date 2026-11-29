@@ -12,6 +12,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson } from '../cash/cash.errors';
+import { lockContract } from './contract-editable-fields';
 
 /** Estados en los que todavía se pueden corregir las partes y garantías. */
 const EDITABLE: readonly string[] = [ContractStatus.Borrador, ContractStatus.Activo];
@@ -42,6 +43,15 @@ export class ContractMembersService {
     return contract;
   }
 
+  /** Bloquea la fila del contrato y la relee: el estado que se valida es el sobre el que se escribe. */
+  private async lock(tx: any, contractId: string) {
+    const contract = await lockContract(tx, this.tenantContext.getTenantId()!, contractId);
+    if (!contract) {
+      throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
+    }
+    return contract;
+  }
+
   private assertEditable(contract: { status: string }) {
     if (!EDITABLE.includes(contract.status)) {
       throw new ConflictException({
@@ -65,9 +75,7 @@ export class ContractMembersService {
 
   async addPerson(contractId: string, data: unknown) {
     const validated = parseOrThrow(AddContractPersonSchema, data, 'Invalid contract person');
-    const contract = await this.loadContract(contractId);
-    this.assertEditable(contract);
-    this.assertTenantEditable(contract, validated.role);
+    await this.loadContract(contractId);
     const tenantId = this.tenantContext.getTenantId()!;
 
     const person = await this.prisma.client.person.findFirst({
@@ -96,6 +104,18 @@ export class ContractMembersService {
     }
 
     const created = await this.prisma.client.$transaction(async (tx: any) => {
+      const contract = await this.lock(tx, contractId);
+      this.assertEditable(contract);
+      this.assertTenantEditable(contract, validated.role);
+      const duplicate = await tx.contractPerson.findFirst({
+        where: { contractId, personId: validated.personId, role: validated.role },
+      });
+      if (duplicate) {
+        throw new ConflictException({
+          error: 'CONTRACT_PERSON_DUPLICATE',
+          message: 'The person is already part of the contract with that role',
+        });
+      }
       const row = await tx.contractPerson.create({
         data: { tenantId, contractId, personId: validated.personId, role: validated.role },
         include: { person: true },
@@ -114,15 +134,27 @@ export class ContractMembersService {
   }
 
   async removePerson(contractId: string, contractPersonId: string) {
-    const contract = await this.loadContract(contractId);
-    this.assertEditable(contract);
     await this.prisma.client.$transaction(async (tx: any) => {
+      const contract = await this.lock(tx, contractId);
+      this.assertEditable(contract);
       const row = await tx.contractPerson.findFirst({ where: { id: contractPersonId, contractId } });
       if (!row) {
         throw new NotFoundException({ error: 'CONTRACT_PERSON_NOT_FOUND', message: 'Contract person not found' });
       }
       this.assertTenantEditable(contract, row.role);
       await tx.contractPerson.delete({ where: { id: contractPersonId } });
+      if (row.role === PersonRole.Garante) {
+        // Un garante quitado deja de figurar entre los que reafirmaron la garantía del período vigente.
+        const periods = await tx.contractPeriod.findMany({
+          where: { contractId, guarantorPersonIds: { has: row.personId } },
+        });
+        for (const period of periods) {
+          await tx.contractPeriod.update({
+            where: { id: period.id },
+            data: { guarantorPersonIds: period.guarantorPersonIds.filter((pid: string) => pid !== row.personId) },
+          });
+        }
+      }
       await this.audit.record(tx, {
         action: 'DELETE',
         entity: 'ContractPerson',
@@ -139,10 +171,9 @@ export class ContractMembersService {
 
   async createGuarantee(contractId: string, data: unknown) {
     const validated = parseOrThrow(CreateGuaranteeSchema, data, 'Invalid guarantee');
-    const contract = await this.loadContract(contractId);
-    this.assertEditable(contract);
     const tenantId = this.tenantContext.getTenantId()!;
     return this.prisma.client.$transaction(async (tx: any) => {
+      this.assertEditable(await this.lock(tx, contractId));
       const row = await tx.contractGuarantee.create({
         data: {
           tenantId,
@@ -171,12 +202,20 @@ export class ContractMembersService {
 
   async updateGuarantee(contractId: string, guaranteeId: string, data: unknown) {
     const validated = parseOrThrow(UpdateGuaranteeSchema, data, 'Invalid guarantee');
-    const contract = await this.loadContract(contractId);
-    this.assertEditable(contract);
     return this.prisma.client.$transaction(async (tx: any) => {
+      this.assertEditable(await this.lock(tx, contractId));
       const before = await tx.contractGuarantee.findFirst({ where: { id: guaranteeId, contractId } });
       if (!before) {
         throw new NotFoundException({ error: 'GUARANTEE_NOT_FOUND', message: 'Guarantee not found' });
+      }
+      // Inicio y fin tienen que quedar en orden con lo que ya estaba guardado.
+      const start = validated.startDate !== undefined ? validated.startDate : before.startDate;
+      const end = validated.endDate !== undefined ? validated.endDate : before.endDate;
+      if (start && end && new Date(end).getTime() < new Date(start).getTime()) {
+        throw new BadRequestException({
+          error: 'VALIDATION_ERROR',
+          message: 'The guarantee end date must not be before its start date',
+        });
       }
       const row = await tx.contractGuarantee.update({
         where: { id: guaranteeId },
@@ -213,16 +252,16 @@ export class ContractMembersService {
    * pasa a Cancelada, para que quede constancia de la que hubo.
    */
   async removeGuarantee(contractId: string, guaranteeId: string) {
-    const contract = await this.loadContract(contractId);
-    this.assertEditable(contract);
-    if (contract.status !== ContractStatus.Borrador) {
-      throw new ConflictException({
-        error: 'CONTRACT_NOT_DRAFT',
-        message: 'A guarantee of a contract in force is cancelled (status Cancelada), not deleted',
-        fields: ['guarantees'],
-      });
-    }
     await this.prisma.client.$transaction(async (tx: any) => {
+      const contract = await this.lock(tx, contractId);
+      this.assertEditable(contract);
+      if (contract.status !== ContractStatus.Borrador) {
+        throw new ConflictException({
+          error: 'CONTRACT_NOT_DRAFT',
+          message: 'A guarantee of a contract in force is cancelled (status Cancelada), not deleted',
+          fields: ['guarantees'],
+        });
+      }
       const before = await tx.contractGuarantee.findFirst({ where: { id: guaranteeId, contractId } });
       if (!before) {
         throw new NotFoundException({ error: 'GUARANTEE_NOT_FOUND', message: 'Guarantee not found' });

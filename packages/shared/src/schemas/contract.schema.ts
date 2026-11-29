@@ -49,7 +49,10 @@ export const CreateGuaranteeSchema = z.object({
   policyNumber: z.string().max(100).optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
-});
+}).refine(
+  (g) => !g.startDate || !g.endDate || new Date(g.endDate).getTime() >= new Date(g.startDate).getTime(),
+  { message: 'endDate must not be before startDate', path: ['endDate'] },
+);
 
 /** Campos de una garantía que se corrigen después del alta; `null` vacía el dato. */
 export const UpdateGuaranteeSchema = z.object({

@@ -38,6 +38,7 @@ import {
   isClosedStatus,
   splitEqualPct,
   findInvalidShareDates,
+  todayInAR,
 } from '@realfy/shared';
 import type { InvalidShareDate } from '@realfy/shared';
 import { assertTransition } from '../../common/errors/assert-transition';
@@ -46,6 +47,9 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { ensureRole } from '../persons/person-roles.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
+import { assertFieldsEditable, lockContract } from './contract-editable-fields';
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
@@ -119,6 +123,7 @@ export class ContractsService {
     private readonly closureSummaries: ContractClosureService,
     private readonly adjustments: ContractAdjustmentService,
     private readonly operationalDefaults: OperationalDefaultsService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── List ───────────────────────────────────────────
@@ -556,179 +561,22 @@ export class ContractsService {
       data,
       'Invalid contract data',
     );
-    const touchesConventions = !!liquidationRules && Object.keys(liquidationRules).length > 0;
-
-    const existing = await this.prisma.client.contract.findFirst({
-      where: { id },
-    });
-
-    if (!existing) {
-      throw new NotFoundException({
-        error: 'CONTRACT_NOT_FOUND',
-        message: 'Contract not found',
-      });
-    }
-
-    // Propiedad, tipo, inicio, alquiler y moneda solo se corrigen mientras el contrato es un
-    // borrador: después, cambiarlos movería liquidaciones ya emitidas. Para un contrato en
-    // curso están las vías formales (ajuste, convenio, prórroga, renovación).
-    const draftOnlyChanged = this.draftOnlyFieldsChanged(validated, existing);
-    if (draftOnlyChanged.length > 0 && existing.status !== ContractStatus.Borrador) {
-      throw new ConflictException({
-        error: 'CONTRACT_NOT_DRAFT',
-        message: `These fields can only be edited while the contract is a draft: ${draftOnlyChanged.join(', ')}`,
-        fields: draftOnlyChanged,
-      });
-    }
-
-    const newStart = validated.startDate ? new Date(validated.startDate) : existing.startDate;
-    const newEnd = validated.endDate ? new Date(validated.endDate) : existing.endDate;
-    if (newEnd.getTime() <= newStart.getTime()) {
-      throw new BadRequestException({
-        error: 'VALIDATION_ERROR',
-        message: 'endDate must be after startDate',
-      });
-    }
-
-    if (validated.propertyId && validated.propertyId !== existing.propertyId) {
-      const property = await this.prisma.client.property.findFirst({ where: { id: validated.propertyId } });
-      if (!property) {
-        throw new BadRequestException({
-          error: 'PROPERTY_NOT_FOUND',
-          message: `Property ${validated.propertyId} not found`,
-        });
-      }
-      await assertPropertyActive(this.prisma.client, validated.propertyId);
-    }
-
-    // Fin real o prórroga de palabra: no puede ser anterior al inicio.
-    if (
-      validated.actualEndDate &&
-      new Date(validated.actualEndDate).getTime() < newStart.getTime()
-    ) {
-      throw new BadRequestException({
-        error: 'VALIDATION_ERROR',
-        message: 'actualEndDate must not be before startDate',
-      });
-    }
-
-    // Las reglas de ajuste de un contrato con convenios cambian por convenio:
-    // pisar las columnas dejaría la historia de versiones desactualizada.
-    const touchesRules = this.touchesAdjustmentRules(validated, existing);
-    if (touchesRules || touchesConventions) {
-      const versions = await this.prisma.client.contractTermsVersion.count({
-        where: { contractId: id },
-      });
-      if (versions > 1) {
-        throw new ConflictException({
-          error: 'RULES_CHANGE_REQUIRES_AGREEMENT',
-          message: 'This contract has rule versions: change the rules with an agreement',
-        });
-      }
-    }
-
-    const statusChanges =
-      validated.status !== undefined && validated.status !== existing.status;
-    if (statusChanges) {
-      // La activación tiene sus propias validaciones y efectos: no se hace por PATCH.
-      if (validated.status === ContractStatus.Activo) {
-        throw new BadRequestException({
-          error: 'ACTIVATION_REQUIRED',
-          message: 'Use POST /contracts/:id/activate to activate a contract',
-        });
-      }
-      this.assertTransition(existing.status, validated.status);
-    }
-
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // If dates or adjustment config changed, recalculate schedule
-    const actualEndChanged =
-      validated.actualEndDate !== undefined &&
-      (validated.actualEndDate === null
-        ? existing.actualEndDate !== null
-        : existing.actualEndDate === null ||
-          new Date(validated.actualEndDate).getTime() !== existing.actualEndDate.getTime());
-    const startChanged =
-      validated.startDate !== undefined && newStart.getTime() !== existing.startDate.getTime();
-    const datesChanged =
-      (validated.endDate && new Date(validated.endDate).getTime() !== existing.endDate.getTime()) ||
-      startChanged ||
-      actualEndChanged ||
-      (validated.adjustmentPeriod && validated.adjustmentPeriod !== existing.adjustmentPeriod);
-
-    // Fin efectivo con los cambios pedidos: lo que cuenta para pisarse con otro alquiler.
-    const newEffectiveEnd = getEffectiveEndDate({
-      endDate: validated.endDate ? new Date(validated.endDate) : existing.endDate,
-      actualEndDate:
-        validated.actualEndDate === undefined
-          ? existing.actualEndDate
-          : validated.actualEndDate
-            ? new Date(validated.actualEndDate)
-            : null,
-    });
-
-    // El contrato pasa a un estado de cierre: se registra la fecha en la misma
-    // transición, para no tener que deducirla después.
-    const justClosed =
-      validated.status !== undefined &&
-      isClosedStatus(validated.status) &&
-      !isClosedStatus(existing.status);
-
-    // Un contrato activo que deja de estarlo libera la propiedad.
-    const leavesActive =
-      statusChanges && existing.status === ContractStatus.Activo;
-    // Extender un contrato activo no puede pisar a otro alquiler activo.
-    const extendsActive =
-      !statusChanges &&
-      existing.status === ContractStatus.Activo &&
-      (validated.endDate !== undefined || actualEndChanged) &&
-      occupiesRentalOperation(existing.contractType);
-
-    await this.prisma.client.$transaction(async (tx: any) => {
-      if (extendsActive) {
-        await this.lockRentalProperty(tx, existing.propertyId, existing.contractType);
-        await this.assertNoOverlap(tx, {
-          id,
-          propertyId: existing.propertyId,
-          contractType: existing.contractType,
-          startDate: existing.startDate,
-          endDate: newEffectiveEnd,
-        });
-      }
-
-      await tx.contract.update({
-        where: { id },
-        data: justClosed ? { ...validated, closedAt: new Date() } : validated,
-      });
-
-      if (leavesActive) {
-        await this.releaseProperty(tx, existing);
-      }
-
-      await this.syncRulesAfterUpdate(tx, existing, validated, touchesRules);
-      if (existing.status === ContractStatus.Borrador) {
-        await this.syncDraftAfterUpdate(tx, existing, validated, newStart);
-      }
-      if (touchesConventions) {
-        // Las convenciones de liquidación de un contrato sin convenios se corrigen en su versión inicial.
-        await tx.contractTermsVersion.updateMany({
-          where: { contractId: existing.id },
-          data: liquidationRules,
-        });
-      }
-    }).catch((err: unknown) => rethrowExternalRefConflict(err, 'contract'));
-
-    if (datesChanged) {
-      await this.rebuildPendingSchedule(id);
-    }
-
-    this.logger.log('Updated contract', {
-      contractId: id,
-      tenantId,
-      fieldsUpdated: [...Object.keys(validated), ...(touchesConventions ? ['liquidationRules'] : [])],
-      schedulesRecalculated: datesChanged,
-    });
+    // Todo ocurre bajo el bloqueo de la fila del contrato: otra edición, la activación o quitar
+    // una parte esperan, y el estado que se valida es el mismo sobre el que se escribe.
+    const { justClosed } = await this.prisma.client
+      .$transaction(
+        async (tx: any) => {
+          const existing = await lockContract(tx, tenantId, id);
+          if (!existing) {
+            throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
+          }
+          return this.applyUpdate(tx, existing, validated, liquidationRules, tenantId);
+        },
+        { timeout: 30_000 },
+      )
+      .catch((err: unknown) => rethrowExternalRefConflict(err, 'contract'));
 
     if (justClosed) {
       this.summarizeClosure(tenantId, id);
@@ -737,112 +585,392 @@ export class ContractsService {
     return this.findOne(id);
   }
 
-  /** Campos de solo borrador que el pedido cambia respecto de lo guardado. */
-  private draftOnlyFieldsChanged(validated: any, existing: any): string[] {
-    const changed: string[] = [];
-    if (validated.propertyId !== undefined && validated.propertyId !== existing.propertyId) {
-      changed.push('propertyId');
-    }
-    if (validated.contractType !== undefined && validated.contractType !== existing.contractType) {
-      changed.push('contractType');
-    }
-    if (
-      validated.startDate !== undefined &&
-      new Date(validated.startDate).getTime() !== existing.startDate.getTime()
-    ) {
-      changed.push('startDate');
-    }
-    if (validated.rentAmount !== undefined && !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString())) {
-      changed.push('rentAmount');
-    }
-    if (validated.rentCurrency !== undefined && validated.rentCurrency !== existing.rentCurrency) {
-      changed.push('rentCurrency');
-    }
+  /** Los campos del pedido que cambian algo respecto de lo guardado. */
+  private changedFields(validated: any, liquidationRules: any, existing: any): string[] {
+    const sameDate = (a: Date | string | null | undefined, b: Date | null) =>
+      (a ? new Date(a).getTime() : null) === (b ? b.getTime() : null);
+    const checks: Record<string, () => boolean> = {
+      status: () => validated.status !== existing.status,
+      propertyId: () => validated.propertyId !== existing.propertyId,
+      contractType: () => validated.contractType !== existing.contractType,
+      startDate: () => !sameDate(validated.startDate, existing.startDate),
+      endDate: () => !sameDate(validated.endDate, existing.endDate),
+      actualEndDate: () => !sameDate(validated.actualEndDate, existing.actualEndDate),
+      rentAmount: () => !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString()),
+      rentCurrency: () => validated.rentCurrency !== existing.rentCurrency,
+      adjustmentType: () => validated.adjustmentType !== existing.adjustmentType,
+      adjustmentPeriod: () => validated.adjustmentPeriod !== existing.adjustmentPeriod,
+      customAdjustmentPct: () =>
+        String(validated.customAdjustmentPct ?? '') !== String(existing.customAdjustmentPct ?? ''),
+      notes: () => (validated.notes ?? null) !== (existing.notes ?? null),
+      externalRef: () => (validated.externalRef ?? null) !== (existing.externalRef ?? null),
+    };
+    const changed = Object.keys(checks).filter((key) => validated[key] !== undefined && checks[key]());
+    if (liquidationRules && Object.keys(liquidationRules).length > 0) changed.push('liquidationRules');
     return changed;
   }
 
-  /**
-   * Lo que se creó junto con el borrador y depende de su inicio, su alquiler o su
-   * propiedad: el primer período, la vigencia de las reglas y de los locadores y
-   * la primera cuota del depósito. Se mantiene a la par para que no quede una
-   * fecha vieja repartida en filas que el usuario ya no ve.
-   */
-  private async syncDraftAfterUpdate(
+  private async applyUpdate(
     tx: any,
     existing: any,
     validated: any,
-    newStart: Date,
-  ): Promise<void> {
+    liquidationRules: any,
+    tenantId: string,
+  ) {
+    const id: string = existing.id;
+    const status: string = existing.status;
+    const draft = status === ContractStatus.Borrador;
+    const changed = this.changedFields(validated, liquidationRules, existing);
+    assertFieldsEditable(status, changed);
+    // Las reglas de ajuste de un contrato con convenios cambian por convenio: pisar las columnas
+    // dejaría la historia de versiones desactualizada.
+    if (this.touchesAdjustmentRules(validated, existing) || changed.includes('liquidationRules')) {
+      const versions = await tx.contractTermsVersion.count({ where: { contractId: id } });
+      if (versions > 1) {
+        throw new ConflictException({
+          error: 'RULES_CHANGE_REQUIRES_AGREEMENT',
+          message: 'This contract has rule versions: change the rules with an agreement',
+        });
+      }
+    }
+
+    const newStart = validated.startDate ? new Date(validated.startDate) : existing.startDate;
+    const newEnd = validated.endDate ? new Date(validated.endDate) : existing.endDate;
+    if (newEnd.getTime() <= newStart.getTime()) {
+      throw new BadRequestException({ error: 'VALIDATION_ERROR', message: 'endDate must be after startDate' });
+    }
+    // Fin real o prórroga de palabra: no puede ser anterior al inicio.
+    if (validated.actualEndDate && new Date(validated.actualEndDate).getTime() < newStart.getTime()) {
+      throw new BadRequestException({
+        error: 'VALIDATION_ERROR',
+        message: 'actualEndDate must not be before startDate',
+      });
+    }
+
+    const statusChanges = changed.includes('status');
+    if (statusChanges) {
+      // La activación tiene sus propias validaciones y efectos: no se hace por PATCH.
+      if (validated.status === ContractStatus.Activo) {
+        throw new BadRequestException({
+          error: 'ACTIVATION_REQUIRED',
+          message: 'Use POST /contracts/:id/activate to activate a contract',
+        });
+      }
+      this.assertTransition(status, validated.status);
+    }
+
+    // El porcentaje es obligatorio para porcentaje fijo y personalizado, no solo en la pantalla.
+    if (changed.some((f) => ['adjustmentType', 'customAdjustmentPct'].includes(f))) {
+      const type = validated.adjustmentType ?? existing.adjustmentType;
+      const pct =
+        validated.customAdjustmentPct !== undefined ? validated.customAdjustmentPct : existing.customAdjustmentPct;
+      if (
+        [AdjustmentType.FixedPercent, AdjustmentType.Custom].includes(type) &&
+        (pct === null || pct === undefined || !(Number(pct) > 0))
+      ) {
+        throw new BadRequestException({
+          error: 'VALIDATION_ERROR',
+          message: 'customAdjustmentPct is required when adjustmentType is FixedPercent or Custom',
+        });
+      }
+    }
+
+    const propertyChanged = changed.includes('propertyId');
+    const currencyChanged = changed.includes('rentCurrency');
+    const startChanged = changed.includes('startDate');
+    const endChanged = changed.includes('endDate');
+    const actualEndChanged = changed.includes('actualEndDate');
+
+    if (propertyChanged) {
+      const property = await tx.property.findFirst({ where: { id: validated.propertyId } });
+      if (!property) {
+        throw new BadRequestException({
+          error: 'PROPERTY_NOT_FOUND',
+          message: `Property ${validated.propertyId} not found`,
+        });
+      }
+      await assertPropertyActive(tx, validated.propertyId);
+      await this.assertNoForeignChargeRules(tx, id, validated.propertyId);
+    }
+    if (propertyChanged || currencyChanged) {
+      await this.assertNoMovements(tx, id, [...(propertyChanged ? ['propertyId'] : []), ...(currencyChanged ? ['rentCurrency'] : [])]);
+    }
+    if (draft && startChanged) {
+      // Otra versión de reglas con ese inicio chocaría con la clave única de las versiones.
+      const clash = await tx.contractTermsVersion.findFirst({
+        where: { contractId: id, validFrom: newStart, NOT: { validFrom: existing.startDate } },
+        select: { id: true },
+      });
+      if (clash) {
+        throw new ConflictException({
+          error: 'TERMS_VERSION_EXISTS',
+          message: 'Another rule version already starts on that date: change it with an agreement first',
+        });
+      }
+    }
+
+    const inForce = status === ContractStatus.Activo || status === ContractStatus.Vencido;
+    if (inForce && endChanged && newEnd.getTime() < existing.endDate.getTime()) {
+      await this.assertEndNotBeforeBilling(tx, id, newEnd);
+    }
+
+    // Fin efectivo con los cambios pedidos: lo que cuenta para pisarse con otro alquiler.
+    const oldEffectiveEnd = getEffectiveEndDate(existing);
+    const newEffectiveEnd = getEffectiveEndDate({
+      endDate: newEnd,
+      actualEndDate:
+        validated.actualEndDate === undefined
+          ? existing.actualEndDate
+          : validated.actualEndDate
+            ? new Date(validated.actualEndDate)
+            : null,
+    });
+    const effectiveEndChanged = newEffectiveEnd.getTime() !== oldEffectiveEnd.getTime();
+
+    // El contrato pasa a un estado de cierre: se registra la fecha en la misma transición.
+    const justClosed =
+      validated.status !== undefined && isClosedStatus(validated.status) && !isClosedStatus(status);
+    const leavesActive = statusChanges && status === ContractStatus.Activo;
+    // Extender un contrato activo no puede pisar a otro alquiler activo.
+    const extendsActive =
+      !statusChanges &&
+      status === ContractStatus.Activo &&
+      (endChanged || actualEndChanged) &&
+      occupiesRentalOperation(existing.contractType);
+    if (extendsActive) {
+      await this.assertNoOverlap(tx, {
+        id,
+        propertyId: existing.propertyId,
+        startDate: existing.startDate,
+        endDate: newEffectiveEnd,
+      });
+    }
+
+    const data: Record<string, unknown> = { ...validated };
+    if (draft && currencyChanged && existing.depositCurrency) data.depositCurrency = validated.rentCurrency;
+    await tx.contract.update({
+      where: { id },
+      data: justClosed ? { ...data, closedAt: new Date() } : data,
+    });
+    if (leavesActive) await this.releaseProperty(tx, existing);
+
+    const derived: string[] = [];
+    await this.syncRulesAfterUpdate(tx, existing, validated);
+    if (draft) {
+      derived.push(...(await this.syncDraftAfterUpdate(tx, existing, validated, newStart)));
+      if (liquidationRules && Object.keys(liquidationRules).length > 0) {
+        // Las convenciones de liquidación de un borrador se corrigen en su versión inicial.
+        await tx.contractTermsVersion.updateMany({ where: { contractId: id }, data: liquidationRules });
+        derived.push('liquidationRules');
+      }
+    }
+
+    // Cronograma y seguimiento: nunca en un contrato cerrado, y siempre en la misma transacción.
+    const rebuild =
+      !isClosedStatus(status) &&
+      (effectiveEndChanged || startChanged || changed.includes('adjustmentPeriod'));
+    if (rebuild) {
+      if (newEffectiveEnd.getTime() < oldEffectiveEnd.getTime() && !draft) {
+        await this.dropAdjustmentsBeyond(tx, id, newEffectiveEnd);
+        derived.push('adjustments');
+      }
+      await this.rebuildPendingSchedule(id, tx);
+      derived.push('schedule');
+    }
+    if (inForce && effectiveEndChanged) {
+      if (await this.moveRenewalFollowUp(tx, id, oldEffectiveEnd, newEffectiveEnd)) derived.push('followUp');
+    }
+
+    const pick = (source: any) =>
+      Object.fromEntries(
+        changed
+          .filter((field) => field !== 'liquidationRules')
+          .map((field) => [field, source[field] ?? null]),
+      );
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: id,
+      before: auditJson(pick(existing)),
+      after: auditJson({ ...pick(validated), ...(liquidationRules ? { liquidationRules } : {}) }),
+      metadata: { operation: 'contract.update', derived },
+    });
+
+    this.logger.log('Updated contract', { contractId: id, tenantId, fieldsUpdated: changed, derived });
+    return { justClosed };
+  }
+
+  /** El borrador no puede quedar con reglas de cargos de servicios de otra propiedad. */
+  private async assertNoForeignChargeRules(tx: any, contractId: string, propertyId: string): Promise<void> {
+    const foreign = await tx.contractChargeRule.findMany({
+      where: { contractId, service: { propertyId: { not: propertyId } } },
+      select: { id: true, service: { select: { serviceType: true, propertyId: true } } },
+    });
+    if (foreign.length > 0) {
+      throw new ConflictException({
+        error: 'CONTRACT_HAS_CHARGE_RULES',
+        message: 'Remove the charge rules of the services of the current property before changing it',
+        rules: foreign.map((r: any) => ({ id: r.id, serviceType: r.service.serviceType })),
+      });
+    }
+  }
+
+  /** Propiedad y moneda no se mueven si el borrador ya tiene honorarios, cuotas de depósito cobradas o cargos. */
+  private async assertNoMovements(tx: any, contractId: string, fields: string[]): Promise<void> {
+    const [fees, installments, charges] = await Promise.all([
+      tx.fee.count({ where: { contractId } }),
+      tx.contractDepositInstallment.count({ where: { deposit: { contractId }, paidAt: { not: null } } }),
+      tx.pendingCharge.count({ where: { contractId } }),
+    ]);
+    if (fees + installments + charges > 0) {
+      throw new ConflictException({
+        error: 'CONTRACT_HAS_MOVEMENTS',
+        message: 'The draft already has fees, collected deposit installments or charges',
+        fields,
+        movements: { fees, collectedDepositInstallments: installments, charges },
+      });
+    }
+  }
+
+  /**
+   * El fin pactado de un contrato en curso no baja de hoy, ni del fin del último período
+   * liquidado, ni de un ajuste ya calculado: adelantarlo más allá se hace rescindiendo.
+   */
+  private async assertEndNotBeforeBilling(tx: any, contractId: string, newEnd: Date): Promise<void> {
+    const [lastBilled, lastAdjustment] = await Promise.all([
+      tx.liquidacion.findFirst({
+        where: { contractId, status: { notIn: ['Borrador', 'Anulada'] } },
+        orderBy: { period: 'desc' },
+        select: { period: true },
+      }),
+      tx.contractAdjustment.findFirst({
+        where: { contractId },
+        orderBy: { adjustmentDate: 'desc' },
+        select: { adjustmentDate: true },
+      }),
+    ]);
+    const candidates: Date[] = [todayInAR()];
+    if (lastBilled) {
+      const p = new Date(lastBilled.period);
+      candidates.push(new Date(Date.UTC(p.getUTCFullYear(), p.getUTCMonth() + 1, 0)));
+    }
+    if (lastAdjustment) candidates.push(new Date(lastAdjustment.adjustmentDate));
+    const floor = new Date(Math.max(...candidates.map((d) => d.getTime())));
+    if (newEnd.getTime() < floor.getTime()) {
+      throw new ConflictException({
+        error: 'END_DATE_TOO_EARLY',
+        message: `The agreed end cannot be earlier than ${floor.toISOString().slice(0, 10)} (today, the last settled period or the last adjustment); to end the contract earlier, terminate it`,
+        minimum: floor.toISOString().slice(0, 10),
+      });
+    }
+  }
+
+  /** Quita los ajustes calculados sin aplicar y los cronogramas calculados que quedan fuera del nuevo plazo. */
+  private async dropAdjustmentsBeyond(tx: any, contractId: string, end: Date): Promise<void> {
+    await tx.contractAdjustment.deleteMany({
+      where: { contractId, appliedAt: null, adjustmentDate: { gt: end } },
+    });
+    await tx.adjustmentSchedule.deleteMany({
+      where: { contractId, status: ScheduleStatus.Calculated, nextAdjustmentDate: { gt: end } },
+    });
+  }
+
+  /** El seguimiento de renovación abierto sigue al fin efectivo nuevo: no se abre otro. */
+  private async moveRenewalFollowUp(tx: any, contractId: string, from: Date, to: Date): Promise<boolean> {
+    const open = await tx.contractFollowUp.findFirst({
+      where: { contractId, kind: 'Renovacion', status: 'Abierto' },
+    });
+    if (!open) return false;
+    const day = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    const taken = await tx.contractFollowUp.findFirst({
+      where: { contractId, kind: 'Renovacion', dueDate: day(to), NOT: { id: open.id } },
+      select: { id: true },
+    });
+    if (taken) return false;
+    await tx.contractFollowUp.update({ where: { id: open.id }, data: { dueDate: day(to) } });
+    return day(from).getTime() !== day(to).getTime();
+  }
+
+  /**
+   * Mantiene a la par del borrador lo que se creó junto con él y depende de su inicio, su
+   * alquiler, su moneda o su propiedad. Devuelve qué piezas tocó, para la auditoría.
+   */
+  private async syncDraftAfterUpdate(tx: any, existing: any, validated: any, newStart: Date): Promise<string[]> {
+    const touched: string[] = [];
+    const id: string = existing.id;
     const startChanged = newStart.getTime() !== existing.startDate.getTime();
     if (startChanged) {
-      await tx.contractPeriod.updateMany({
-        where: { contractId: existing.id, seq: 1 },
-        data: { startDate: newStart },
-      });
+      await tx.contractPeriod.updateMany({ where: { contractId: id, seq: 1 }, data: { startDate: newStart } });
       await tx.contractTermsVersion.updateMany({
-        where: { contractId: existing.id, validFrom: existing.startDate },
+        where: { contractId: id, validFrom: existing.startDate },
         data: { validFrom: newStart },
       });
       await tx.contractLessor.updateMany({
-        where: { contractId: existing.id, validFrom: existing.startDate },
+        where: { contractId: id, validFrom: existing.startDate },
         data: { validFrom: newStart },
       });
-      await tx.contractDepositInstallment.updateMany({
-        where: { deposit: { contractId: existing.id }, number: 1, paidAt: null },
-        data: { dueDate: newStart },
+      touched.push('period', 'terms', 'lessors');
+      // Las cuotas del depósito que conservan su fecha derivada (inicio + n-1 meses) la siguen; las pactadas a mano, no.
+      const installments = await tx.contractDepositInstallment.findMany({
+        where: { deposit: { contractId: id }, paidAt: null },
       });
+      for (const row of installments) {
+        const derived = addMonthsClamped(existing.startDate, row.number - 1);
+        if (new Date(row.dueDate).getTime() === derived.getTime()) {
+          await tx.contractDepositInstallment.update({
+            where: { id: row.id },
+            data: { dueDate: addMonthsClamped(newStart, row.number - 1) },
+          });
+          if (!touched.includes('deposit')) touched.push('deposit');
+        }
+      }
     }
-    if (
-      validated.rentAmount !== undefined &&
-      !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString())
-    ) {
-      await tx.contractPeriod.updateMany({
-        where: { contractId: existing.id, seq: 1 },
-        data: { initialRent: validated.rentAmount },
-      });
+    if (validated.rentAmount !== undefined && !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString())) {
+      await tx.contractPeriod.updateMany({ where: { contractId: id, seq: 1 }, data: { initialRent: validated.rentAmount } });
+      if (!touched.includes('period')) touched.push('period');
+    }
+    if (validated.rentCurrency !== undefined && validated.rentCurrency !== existing.rentCurrency) {
+      // La moneda del depósito y su regla de devolución se derivaron de la del alquiler; la comisión también.
+      const deposit = await tx.contractDeposit.findFirst({ where: { contractId: id } });
+      if (deposit) {
+        await tx.contractDeposit.update({
+          where: { id: deposit.id },
+          data: {
+            currency: validated.rentCurrency,
+            refundRule:
+              validated.rentCurrency === Currency.ARS
+                ? DepositRefundRule.PesosActualizado
+                : DepositRefundRule.MismaMoneda,
+          },
+        });
+        touched.push('deposit');
+      }
+      await tx.contractCommission.updateMany({ where: { contractId: id }, data: { currency: validated.rentCurrency } });
+      touched.push('commission');
     }
     const propertyId = validated.propertyId ?? existing.propertyId;
     if (startChanged || propertyId !== existing.propertyId) {
-      const lessors = await tx.contractLessor.findMany({ where: { contractId: existing.id } });
+      const lessors = await tx.contractLessor.findMany({ where: { contractId: id } });
       for (const row of lessors) {
-        await assertLessorRefs(tx, row, { contractId: existing.id, propertyId, at: row.validFrom });
+        await assertLessorRefs(tx, row, { contractId: id, propertyId, at: row.validFrom });
       }
     }
-  }
-
-  /** El cambio pide modificar la modalidad de ajuste respecto de lo guardado. */
-  private touchesAdjustmentRules(validated: any, existing: any): boolean {
-    return (
-      (validated.adjustmentType !== undefined && validated.adjustmentType !== existing.adjustmentType) ||
-      (validated.adjustmentPeriod !== undefined &&
-        validated.adjustmentPeriod !== existing.adjustmentPeriod) ||
-      (validated.customAdjustmentPct !== undefined &&
-        String(validated.customAdjustmentPct ?? '') !== String(existing.customAdjustmentPct ?? ''))
-    );
+    return touched;
   }
 
   /**
-   * Mantiene período y reglas de acuerdo con la edición directa del contrato:
-   * la corrección de un dato (contrato sin convenios) actualiza la versión
-   * inicial; el fin pactado, el último período.
+   * Mantiene período y reglas de acuerdo con la edición directa del borrador: la corrección de
+   * un dato actualiza la versión inicial; el fin pactado, el último período.
    */
-  private async syncRulesAfterUpdate(
-    tx: any,
-    existing: any,
-    validated: any,
-    touchesRules: boolean,
-  ): Promise<void> {
-    if (touchesRules) {
+  private async syncRulesAfterUpdate(tx: any, existing: any, validated: any): Promise<void> {
+    const touchesRules = this.touchesAdjustmentRules(validated, existing);
+    if (touchesRules && existing.status === ContractStatus.Borrador) {
       await tx.contractTermsVersion.updateMany({
         where: { contractId: existing.id },
         data: {
           ...(validated.adjustmentType !== undefined && { adjustmentType: validated.adjustmentType }),
-          ...(validated.adjustmentPeriod !== undefined && {
-            adjustmentPeriod: validated.adjustmentPeriod,
-          }),
-          ...(validated.customAdjustmentPct !== undefined && {
-            customPct: validated.customAdjustmentPct ?? null,
-          }),
+          ...(validated.adjustmentPeriod !== undefined && { adjustmentPeriod: validated.adjustmentPeriod }),
+          ...(validated.customAdjustmentPct !== undefined && { customPct: validated.customAdjustmentPct ?? null }),
         },
       });
     }
@@ -853,35 +981,43 @@ export class ContractsService {
         select: { id: true },
       });
       if (last) {
-        await tx.contractPeriod.update({
-          where: { id: last.id },
-          data: { endDate: new Date(validated.endDate) },
-        });
+        await tx.contractPeriod.update({ where: { id: last.id }, data: { endDate: new Date(validated.endDate) } });
       }
     }
+  }
+
+  /** El cambio pide modificar la modalidad de ajuste respecto de lo guardado. */
+  private touchesAdjustmentRules(validated: any, existing: any): boolean {
+    return (
+      (validated.adjustmentType !== undefined && validated.adjustmentType !== existing.adjustmentType) ||
+      (validated.adjustmentPeriod !== undefined && validated.adjustmentPeriod !== existing.adjustmentPeriod) ||
+      (validated.customAdjustmentPct !== undefined &&
+        String(validated.customAdjustmentPct ?? '') !== String(existing.customAdjustmentPct ?? ''))
+    );
   }
 
   /**
    * Rehace los ajustes pendientes del cronograma con la periodicidad y el fin
    * efectivo vigentes del contrato; los ya calculados o aplicados no se tocan.
    */
-  async rebuildPendingSchedule(id: string): Promise<void> {
+  async rebuildPendingSchedule(id: string, tx?: any): Promise<void> {
+    const db = tx ?? this.prisma.client;
     const tenantId = this.tenantContext.getTenantId()!;
-    const contract = await this.prisma.client.contract.findFirst({ where: { id } });
+    const contract = await db.contract.findFirst({ where: { id } });
     if (!contract) return;
 
-    await this.prisma.client.adjustmentSchedule.deleteMany({
+    await db.adjustmentSchedule.deleteMany({
       where: { contractId: id, status: ScheduleStatus.Pending },
     });
 
     // Último período ya resuelto: el del cronograma (aplicado, calculado o salteado) o el del
     // historial de ajustes, que en un contrato importado puede seguir después del fin pactado.
     // Los pendientes arrancan después del más reciente, sin repetir períodos ya aplicados.
-    const lastScheduled = await this.prisma.client.adjustmentSchedule.findFirst({
+    const lastScheduled = await db.adjustmentSchedule.findFirst({
       where: { contractId: id, status: { not: ScheduleStatus.Pending } },
       orderBy: { periodNumber: 'desc' },
     });
-    const lastAdjustment = await this.prisma.client.contractAdjustment.findFirst({
+    const lastAdjustment = await db.contractAdjustment.findFirst({
       where: { contractId: id },
       orderBy: { periodNumber: 'desc' },
     });
@@ -902,10 +1038,10 @@ export class ContractsService {
     // Un contrato importado sin historial ni períodos aplicados trae el alquiler vigente a la
     // fecha de la importación: lo vencido hasta entonces queda salteado, como al importarlo con
     // fin real (`importedSchedule`), y no se ajusta dos veces (DEF-173).
-    const cutoff = lastAdjustment ? null : await this.importedWithoutAppliedPeriods(contract);
+    const cutoff = lastAdjustment ? null : await this.importedWithoutAppliedPeriods(contract, db);
 
     for (const entry of newEntries) {
-      await this.prisma.client.adjustmentSchedule.create({
+      await db.adjustmentSchedule.create({
         data: {
           tenantId,
           contractId: id,
@@ -919,13 +1055,12 @@ export class ContractsService {
   }
 
   /** Fecha de la importación del contrato si no tiene ningún período aplicado ni calculado; si no, `null`. */
-  private async importedWithoutAppliedPeriods(contract: {
-    id: string;
-    externalRef?: string | null;
-    createdAt?: Date;
-  }): Promise<Date | null> {
+  private async importedWithoutAppliedPeriods(
+    contract: { id: string; externalRef?: string | null; createdAt?: Date },
+    db: any = this.prisma.client,
+  ): Promise<Date | null> {
     if (!contract.externalRef || !contract.createdAt) return null;
-    const resolved = await this.prisma.client.adjustmentSchedule.findFirst({
+    const resolved = await db.adjustmentSchedule.findFirst({
       where: { contractId: contract.id, status: { in: [ScheduleStatus.Applied, ScheduleStatus.Calculated] } },
     });
     return resolved ? null : contract.createdAt;
@@ -990,46 +1125,42 @@ export class ContractsService {
    * deja la operación de alquiler de la propiedad en Alquilado.
    */
   async activate(id: string) {
-    const existing = await this.prisma.client.contract.findFirst({
-      where: { id },
-      include: { persons: true },
-    });
-
-    if (!existing) {
-      throw new NotFoundException({
-        error: 'CONTRACT_NOT_FOUND',
-        message: 'Contract not found',
-      });
-    }
-
-    // Un contrato vencido se regulariza con la prórroga de palabra o la renovación, no activándolo.
-    if (existing.status === ContractStatus.Vencido) {
-      throw new ConflictException({
-        error: 'EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL',
-        message: 'An expired contract is reactivated by an oral extension or a renewal',
-      });
-    }
-    this.assertTransition(existing.status, ContractStatus.Activo);
-
     const tenantId = this.tenantContext.getTenantId()!;
-    const candidate: ActivationCandidate = {
-      id,
-      propertyId: existing.propertyId,
-      contractType: existing.contractType,
-      startDate: existing.startDate,
-      endDate: getEffectiveEndDate(existing),
-      roles: (existing.persons ?? []).map((p: { role: string }) => p.role),
-    };
 
-    await this.prisma.client.$transaction(async (tx: any) => {
-      await this.lockRentalProperty(tx, candidate.propertyId, candidate.contractType);
-      await this.assertActivatable(tx, candidate);
-      await tx.contract.update({
-        where: { id },
-        data: { status: ContractStatus.Activo, isActive: true },
-      });
-      await this.occupyProperty(tx, tenantId, candidate);
-    });
+    // Bajo el bloqueo del contrato: una edición o quitar al inquilino a la vez esperan, y lo que se
+    // valida (propiedad, fechas, partes) es lo que queda activo.
+    const existing = await this.prisma.client.$transaction(
+      async (tx: any) => {
+        const locked = await lockContract(tx, tenantId, id, { persons: true });
+        if (!locked) {
+          throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
+        }
+        // Un contrato vencido se regulariza con la prórroga de palabra o la renovación, no activándolo.
+        if (locked.status === ContractStatus.Vencido) {
+          throw new ConflictException({
+            error: 'EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL',
+            message: 'An expired contract is reactivated by an oral extension or a renewal',
+          });
+        }
+        this.assertTransition(locked.status, ContractStatus.Activo);
+        // Orden de bloqueos: contrato (ya tomado) → propiedad → lecturas FOR SHARE de personas.
+        await this.lockRentalProperty(tx, locked.propertyId, locked.contractType);
+
+        const candidate: ActivationCandidate = {
+          id,
+          propertyId: locked.propertyId,
+          contractType: locked.contractType,
+          startDate: locked.startDate,
+          endDate: getEffectiveEndDate(locked),
+          roles: (locked.persons ?? []).map((p: { role: string }) => p.role),
+        };
+        await this.assertActivatable(tx, candidate);
+        await tx.contract.update({ where: { id }, data: { status: ContractStatus.Activo, isActive: true } });
+        await this.occupyProperty(tx, tenantId, candidate);
+        return locked;
+      },
+      { timeout: 30_000 },
+    );
 
     this.logger.log('Activated contract', {
       contractId: id,
