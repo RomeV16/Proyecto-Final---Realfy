@@ -31,10 +31,14 @@ export interface ProfitabilityRow {
   revenue: number;
   expenses: number;
   net: number;
+  /** Moneda de los importes: una propiedad tiene una fila por moneda y nunca se suman. */
+  currency: string;
 }
 
 export interface CashFlowRow {
   period: string;
+  /** Moneda de los importes: un renglón por período y moneda. */
+  currency: string;
   inflow: number;
   outflow: number;
   net: number;
@@ -53,6 +57,7 @@ export interface FiscalStatsResult {
       cuit: string;
       businessName: string;
       count: number;
+      currency: string;
       totalAmount: string;
     }>;
   };
@@ -80,6 +85,7 @@ function foreignCurrencyFigures(
   contracts: Array<{ rentAmount: { toString(): string } | null }>,
   liquidaciones: any[],
   today: Date,
+  portfolioValue: number,
 ) {
   const curKey = periodKey(today);
   const monthlyRentRoll = sumMoney(contracts.map((c) => c.rentAmount?.toString() ?? '0')).toNumber();
@@ -95,6 +101,7 @@ function foreignCurrencyFigures(
   return {
     currency,
     monthlyRentRoll: Math.round(monthlyRentRoll),
+    portfolioValue: Math.round(portfolioValue),
     activeContracts: contracts.length,
     collections: {
       total: Math.round(total),
@@ -133,7 +140,7 @@ export class DashboardService {
           id: true,
           title: true,
           type: true,
-          operations: { select: { operationType: true, price: true, state: true } },
+          operations: { select: { operationType: true, price: true, state: true, currency: true } },
         },
       }),
       this.prisma.client.contract.findMany({
@@ -181,6 +188,19 @@ export class DashboardService {
       this.prisma.client.service.count({ where: { isActive: true, property: { deletedAt: null } } }),
     ]);
 
+    // Valor de la cartera: el precio más alto de cada propiedad, por moneda (un precio en dólares no se suma a uno en pesos).
+    const portfolioByCurrency = new Map<string, number>();
+    for (const p of properties) {
+      const best = new Map<string, number>();
+      for (const o of p.operations) {
+        const price = Number(o.price ?? 0);
+        const cur = ((o as any).currency as string) ?? 'ARS';
+        if (price > 0) best.set(cur, Math.max(best.get(cur) ?? 0, price));
+      }
+      for (const [cur, price] of best) portfolioByCurrency.set(cur, (portfolioByCurrency.get(cur) ?? 0) + price);
+    }
+    const portfolioValue = portfolioByCurrency.get('ARS') ?? 0;
+
     // Los importes de monedas distintas no se suman: las cifras de arriba son en pesos y cada otra
     // moneda con movimientos tiene su propio bloque en `byCurrency`.
     const liquidaciones = allLiquidaciones.filter((l) => (l.currency ?? 'ARS') === 'ARS');
@@ -188,6 +208,7 @@ export class DashboardService {
       ...new Set([
         ...activeContracts.map((c) => c.rentCurrency as string),
         ...allLiquidaciones.map((l) => l.currency as string),
+        ...properties.flatMap((p) => p.operations.map((o) => ((o as any).currency as string) ?? 'ARS')),
       ]),
     ]
       .filter((cur) => cur && cur !== 'ARS')
@@ -198,6 +219,7 @@ export class DashboardService {
           activeContracts.filter((c) => c.rentCurrency === cur),
           allLiquidaciones.filter((l) => l.currency === cur),
           today,
+          portfolioByCurrency.get(cur) ?? 0,
         ),
       );
 
@@ -225,15 +247,6 @@ export class DashboardService {
     const propertiesByType = [...typeCounts.entries()]
       .map(([type, count]) => ({ type, count }))
       .sort((a, b) => b.count - a.count);
-
-    // Portfolio asset value — highest operation price per property (ARS)
-    let portfolioValue = 0;
-    for (const p of properties) {
-      const prices = p.operations
-        .map((o) => Number(o.price ?? 0))
-        .filter((n) => n > 0);
-      if (prices.length) portfolioValue += Math.max(...prices);
-    }
 
     // ── Rent roll (monthly expected income from active leases) ──
     const arsContracts = activeContracts.filter((c) => (c.rentCurrency ?? 'ARS') === 'ARS');
@@ -535,6 +548,7 @@ export class DashboardService {
       },
       select: {
         amount: true,
+        currency: true,
         liquidacion: {
           select: {
             id: true,
@@ -555,7 +569,9 @@ export class DashboardService {
     // Collect liquidacion IDs for paid liquidaciones within range
     const liquidacionIds = new Set<string>();
     const propertyMap = new Map<string, { label: string }>();
+    // Un renglón por propiedad y moneda: los importes de monedas distintas no se suman.
     const revenueMap = new Map<string, Money>();
+    const key = (propertyId: string, currency: string) => `${propertyId}|${currency}`;
 
     for (const p of payments) {
       if (p.liquidacion?.status !== 'Pagada') continue;
@@ -571,7 +587,8 @@ export class DashboardService {
           label: parts.length > 0 ? parts.join(' ') : (prop?.title ?? propertyId),
         });
       }
-      revenueMap.set(propertyId, (revenueMap.get(propertyId) ?? new Money(0)).plus(p.amount.toString()));
+      const k = key(propertyId, p.currency ?? 'ARS');
+      revenueMap.set(k, (revenueMap.get(k) ?? new Money(0)).plus(p.amount.toString()));
     }
 
     // Fetch expense line items for those liquidaciones
@@ -587,7 +604,7 @@ export class DashboardService {
         select: {
           amount: true,
           liquidacion: {
-            select: { contract: { select: { propertyId: true } } },
+            select: { currency: true, contract: { select: { propertyId: true } } },
           },
         },
       });
@@ -595,23 +612,26 @@ export class DashboardService {
       for (const li of lineItems) {
         const propertyId = li.liquidacion?.contract?.propertyId;
         if (!propertyId) continue;
-        expenseMap.set(propertyId, (expenseMap.get(propertyId) ?? new Money(0)).plus(li.amount.toString()));
+        const k = key(propertyId, li.liquidacion?.currency ?? 'ARS');
+        expenseMap.set(k, (expenseMap.get(k) ?? new Money(0)).plus(li.amount.toString()));
       }
     }
 
-    // Build result set from all seen properties (union of revenue + expense maps)
-    const allPropertyIds = new Set([...revenueMap.keys(), ...expenseMap.keys()]);
+    // Build result set from all seen properties and currencies (union of revenue + expense maps)
+    const allKeys = new Set([...revenueMap.keys(), ...expenseMap.keys()]);
     const rows: ProfitabilityRow[] = [];
 
-    for (const propertyId of allPropertyIds) {
-      const revenue = revenueMap.get(propertyId) ?? new Money(0);
-      const expenses = expenseMap.get(propertyId) ?? new Money(0);
+    for (const k of allKeys) {
+      const [propertyId, currency] = k.split('|');
+      const revenue = revenueMap.get(k) ?? new Money(0);
+      const expenses = expenseMap.get(k) ?? new Money(0);
       rows.push({
         propertyId,
         label: propertyMap.get(propertyId)?.label ?? propertyId,
         revenue: revenue.toNumber(),
         expenses: expenses.toNumber(),
         net: revenue.minus(expenses).toNumber(),
+        currency,
       });
     }
 
@@ -648,7 +668,7 @@ export class DashboardService {
           paidAt: { gte: range.from, lte: range.to },
           ...ACTIVE_PAYMENTS,
         },
-        select: { amount: true, paidAt: true },
+        select: { amount: true, currency: true, paidAt: true },
       }),
       (this.prisma.client as any).ownerLedgerEntry.findMany({
         where: {
@@ -656,38 +676,50 @@ export class DashboardService {
           type: { in: [OwnerLedgerEntryType.Transferencia, OwnerLedgerEntryType.EntregaEfectivo] },
           date: { gte: range.from, lte: range.to },
         },
-        select: { amount: true, date: true },
+        select: { amount: true, currency: true, date: true },
       }),
       (this.prisma.client as any).ownerRendicion.findMany({
         where: {
           tenantId,
           depositedAt: { gte: range.from, lte: range.to },
         },
-        select: { netDeposit: true, depositedAt: true },
+        select: { netDeposit: true, currency: true, depositedAt: true },
       }),
     ]);
 
-    const inflowByBucket = aggregateIntoBuckets(
-      payments.map((p: any) => ({ date: new Date(p.paidAt), amount: Number(p.amount) })),
-      granularity,
-    );
-
-    const outflowByBucket = aggregateIntoBuckets(
-      [
-        ...payouts.map((p: any) => ({ date: new Date(p.date), amount: -Number(p.amount) })),
-        ...rendiciones
-          .filter((r: any) => r.depositedAt != null)
-          .map((r: any) => ({ date: new Date(r.depositedAt), amount: Number(r.netDeposit) })),
-      ],
-      granularity,
-    );
-
+    // Un renglón por período y moneda: los importes de monedas distintas no se suman.
+    const currencies = [
+      ...new Set<string>([
+        ...payments.map((p: any) => (p.currency as string) ?? 'ARS'),
+        ...payouts.map((p: any) => (p.currency as string) ?? 'ARS'),
+        ...rendiciones.filter((r: any) => r.depositedAt != null).map((r: any) => (r.currency as string) ?? 'ARS'),
+      ]),
+    ].sort((a, b) => (a === 'ARS' ? -1 : b === 'ARS' ? 1 : a.localeCompare(b)));
+    if (currencies.length === 0) currencies.push('ARS');
     const buckets = buildBuckets(range, granularity);
-    const result: CashFlowRow[] = buckets.map((period) => {
-      const inflow = inflowByBucket.get(period) ?? 0;
-      const outflow = outflowByBucket.get(period) ?? 0;
-      return { period, inflow, outflow, net: Math.round((inflow - outflow) * 100) / 100 };
-    });
+    const result: CashFlowRow[] = [];
+    for (const currency of currencies) {
+      const only = (list: any[], pick: (x: any) => string | undefined) => list.filter((x) => (pick(x) ?? 'ARS') === currency);
+      const inflowByBucket = aggregateIntoBuckets(
+        only(payments, (p) => p.currency).map((p: any) => ({ date: new Date(p.paidAt), amount: Number(p.amount) })),
+        granularity,
+      );
+      const outflowByBucket = aggregateIntoBuckets(
+        [
+          ...only(payouts, (p) => p.currency).map((p: any) => ({ date: new Date(p.date), amount: -Number(p.amount) })),
+          ...only(
+            rendiciones.filter((r: any) => r.depositedAt != null),
+            (r) => r.currency,
+          ).map((r: any) => ({ date: new Date(r.depositedAt), amount: Number(r.netDeposit) })),
+        ],
+        granularity,
+      );
+      for (const period of buckets) {
+        const inflow = inflowByBucket.get(period) ?? 0;
+        const outflow = outflowByBucket.get(period) ?? 0;
+        result.push({ period, currency, inflow, outflow, net: Math.round((inflow - outflow) * 100) / 100 });
+      }
+    }
 
     this.cache.set(tenantId, cacheKey, args, result);
     return result;
@@ -797,7 +829,7 @@ export class DashboardService {
       }),
       // ── 2. Comprobantes per issuer last 30 days ──────────────────────────
       (this.prisma.baseClient as any).comprobante.groupBy({
-        by: ['issuerId'],
+        by: ['issuerId', 'currency'],
         where: {
           tenantId,
           status: 'Emitido',
@@ -846,6 +878,8 @@ export class DashboardService {
         cuit: info.cuit as string,
         businessName: info.businessName as string,
         count: row._count._all as number,
+        // El importe va en la moneda del comprobante: un renglón por emisor y moneda.
+        currency: (row.currency as string) ?? 'ARS',
         totalAmount: totalAmount.toFixed(2),
       };
     });

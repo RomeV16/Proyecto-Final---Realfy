@@ -33,8 +33,8 @@ describe('DashboardService.getCashFlow', () => {
       'month',
     );
     expect(rows).toEqual([
-      { period: '2026-03', inflow: 100000, outflow: 80000, net: 20000 },
-      { period: '2026-04', inflow: 0, outflow: 5000, net: -5000 },
+      { period: '2026-03', currency: 'ARS', inflow: 100000, outflow: 80000, net: 20000 },
+      { period: '2026-04', currency: 'ARS', inflow: 0, outflow: 5000, net: -5000 },
     ]);
     const where = client.ownerLedgerEntry.findMany.mock.calls[0][0].where;
     expect(where).toMatchObject({ tenantId: 'tenant-1', type: { in: ['Transferencia', 'EntregaEfectivo'] } });
@@ -51,6 +51,28 @@ describe('DashboardService.getCashFlow', () => {
       'month',
     );
     // 1000.3 - 999.9 en coma flotante da 0.39999999999997726.
-    expect(rows).toEqual([{ period: '2026-03', inflow: 1000.3, outflow: 999.9, net: 0.4 }]);
+    expect(rows).toEqual([{ period: '2026-03', currency: 'ARS', inflow: 1000.3, outflow: 999.9, net: 0.4 }]);
+  });
+
+  it('CP-2371 — nunca suma monedas: un renglón por período y moneda', async () => {
+    const { service, client } = build();
+    client.payment.findMany.mockResolvedValue([
+      { amount: '500000.00', currency: 'ARS', paidAt: new Date('2026-03-05T12:00:00Z') },
+      { amount: '800.00', currency: 'USD', paidAt: new Date('2026-03-06T12:00:00Z') },
+    ]);
+    client.ownerLedgerEntry.findMany.mockResolvedValue([
+      { amount: '-100000.00', currency: 'ARS', date: new Date('2026-03-15T00:00:00Z') },
+      { amount: '-300.00', currency: 'USD', date: new Date('2026-03-16T00:00:00Z') },
+    ]);
+    client.ownerRendicion.findMany.mockResolvedValue([]);
+    const rows = await service.getCashFlow(
+      'tenant-1',
+      { from: new Date('2026-03-01T00:00:00Z'), to: new Date('2026-03-31T00:00:00Z') },
+      'month',
+    );
+    expect(rows).toEqual([
+      { period: '2026-03', currency: 'ARS', inflow: 500000, outflow: 100000, net: 400000 },
+      { period: '2026-03', currency: 'USD', inflow: 800, outflow: 300, net: 500 },
+    ]);
   });
 });

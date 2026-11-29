@@ -455,7 +455,14 @@ function LastResult({ schedule }: { schedule: ReportSchedule }) {
   return (
     <p
       role={schedule.lastStatus === 'ok' ? undefined : 'status'}
-      className={cn('text-xs', schedule.lastStatus === 'ok' ? 'text-[var(--color-muted)]' : 'text-[var(--color-danger)]')}
+      className={cn(
+        'text-xs',
+        schedule.lastStatus === 'ok'
+          ? 'text-[var(--color-muted)]'
+          : schedule.lastStatus === 'held'
+            ? 'text-[var(--color-warning)]'
+            : 'text-[var(--color-danger)]',
+      )}
     >
       {t(`lastStatus.${schedule.lastStatus}`, { date: attempt })}
       {reason ? ` — ${reason}` : ''}

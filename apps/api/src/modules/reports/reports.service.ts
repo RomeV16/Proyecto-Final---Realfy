@@ -385,7 +385,9 @@ export class ReportsService {
             paymentAmt.times(commission.percentage.toString()).dividedBy(100).toDecimalPlaces(2),
           );
         } else if (commission.fixedAmount) {
-          existing.comisiones = existing.comisiones.plus(commission.fixedAmount.toString());
+          // El monto fijo está en la moneda de la comisión: se suma a esa moneda, no a la del cobro.
+          const target = bucket((commission.currency as string) ?? (payment.currency as string));
+          target.comisiones = target.comisiones.plus(commission.fixedAmount.toString());
         }
       }
 

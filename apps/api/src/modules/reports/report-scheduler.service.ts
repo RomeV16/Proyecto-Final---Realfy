@@ -101,7 +101,8 @@ export class ReportSchedulerService extends CronBaseService {
           // Con el envío frenado por el modo del ambiente no se arma el archivo: queda retenido
           // y el cronograma avanza, para que no se acumule ni se reintente a diario.
           const blocks = schedule.recipients.map((to: string) => this.email.directBlock(to));
-          const held = blocks.length > 0 && blocks.every((b: string | null) => b === 'MESSAGING_OFF' || b === 'NOT_IN_ALLOWLIST');
+          // Sin correo configurado también queda retenido: no se regenera el archivo cada día.
+          const held = blocks.length > 0 && blocks.every((b: string | null) => b !== null);
           if (held) {
             await this.prisma.client.reportSchedule.update({
               where: { id: schedule.id },

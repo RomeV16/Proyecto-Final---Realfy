@@ -508,6 +508,14 @@ export function ContractEdit({ contractId }: { contractId: string }) {
             </div>
           </div>
           {!isDraft && <p className="max-w-lg text-xs text-slate-500">{t('lockedHint')}</p>}
+          {!isDraft && (
+            <p className="max-w-lg text-xs text-slate-500">
+              {t('extensionHint')}{' '}
+              <Link href={`/contracts/${contract.id}#contract-expiration-title`} className="text-brand-600 hover:text-brand-700">
+                {t('extensionLink')}
+              </Link>
+            </p>
+          )}
 
           <div className="max-w-sm">
             <label htmlFor="edit-notes" className="mb-1 block text-xs font-medium text-slate-500">

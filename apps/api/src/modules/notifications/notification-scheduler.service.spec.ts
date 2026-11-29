@@ -115,7 +115,7 @@ describe('NotificationSchedulerService', () => {
   // ── Avisos de vencimiento de contrato (CP-242, DEF-22) ─────────────────────
 
   describe('contract-expiry-warnings: un aviso por contrato y umbral', () => {
-    const END_DATE = new Date('2026-03-26T00:00:00.000Z');
+    let END_DATE = new Date('2026-03-26T00:00:00.000Z');
     const users = [
       { id: 'u1', email: 'admin@inmo.test' },
       { id: 'u2', email: 'gerente@inmo.test' },
@@ -129,10 +129,15 @@ describe('NotificationSchedulerService', () => {
     beforeEach(() => {
       process.env.NODE_ENV = 'production';
       stored = [];
+      END_DATE = new Date('2026-03-26T00:00:00.000Z');
       prisma.client.notification = {
         findFirst: jest.fn(async ({ where }: any) =>
           stored.find((n) =>
-            Object.entries(where).every(([key, value]) => n[key] === value),
+            Object.entries(where).every(([key, value]: [string, any]) =>
+              value && typeof value === 'object' && 'contains' in value
+                ? String(n[key]).includes(value.contains)
+                : n[key] === value,
+            ),
           ) ?? null,
         ),
       };
@@ -163,6 +168,21 @@ describe('NotificationSchedulerService', () => {
 
       expect(stored).toHaveLength(2); // uno por usuario
       expect(mockEnqueue).toHaveBeenCalledTimes(2);
+    });
+
+    it('CP-2374 — con un fin nuevo (prórroga o renovación) el mismo umbral vuelve a avisar', async () => {
+      setToday('2026-03-01'); // faltan 25 días: umbral 30
+      await scheduler.handleContractExpiryWarnings();
+      expect(stored.filter((n) => n.userId === 'u1')).toHaveLength(1);
+
+      // El contrato se prorrogó y vence 20 días después: es otro fin, otro aviso, aunque el umbral sea el mismo.
+      END_DATE = new Date('2026-03-21T00:00:00.000Z');
+      setToday('2026-03-01'); // faltan 20 días: umbral 30
+      await scheduler.handleContractExpiryWarnings();
+
+      const ofUser = stored.filter((n) => n.userId === 'u1');
+      expect(ofUser).toHaveLength(2);
+      expect(ofUser[0].message).not.toBe(ofUser[1].message);
     });
 
     it('en días consecutivos avisa una vez por umbral: 30, 15 y 7 días', async () => {

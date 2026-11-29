@@ -49,6 +49,21 @@ describe('PortfolioAnalytics', () => {
     expect(screen.getByText('Ingresos y gastos por propiedad')).toBeInTheDocument();
   });
 
+  it('CP-2372 — la rentabilidad no mezcla monedas: un gráfico por moneda', async () => {
+    mockApi(
+      [{ month: '2026-11', occupancyPct: 40 }],
+      [
+        { propertyId: 'p1', label: 'Guatemala 4521 CABA', revenue: 500000, expenses: 0, net: 500000, currency: 'ARS' },
+        { propertyId: 'p1', label: 'Guatemala 4521 CABA', revenue: 800, expenses: 0, net: 800, currency: 'USD' },
+      ],
+    );
+    renderEs(<PortfolioAnalytics />);
+    expect(await screen.findByTestId('profitability-ARS')).toBeInTheDocument();
+    expect(screen.getByTestId('profitability-USD')).toBeInTheDocument();
+    expect(screen.getByText('Importes en USD')).toBeInTheDocument();
+    expect(screen.getByText('Importes en ARS')).toBeInTheDocument();
+  });
+
   it('sin datos explica qué falta y no deja la aclaración suelta', async () => {
     mockApi([], []);
     renderEs(<PortfolioAnalytics />);

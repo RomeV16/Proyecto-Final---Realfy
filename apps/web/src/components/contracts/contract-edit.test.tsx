@@ -243,6 +243,17 @@ describe('ContractEdit — contrato en curso y permisos (CP-2005 a CP-2007)', ()
     expect(screen.queryByRole('button', { name: /Cambiar la propiedad/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Agregar inquilino')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Agregar garante')).toBeInTheDocument();
+    // Las notas sí se corrigen.
+    await user.type(screen.getByLabelText(/^Notas/), '!');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ notes: 'Nota vieja!' });
+  });
+
+  it('CP-2068 — la edición de un contrato en curso no ofrece los campos de ajuste ni la prórroga: enlaza a cargar un convenio y a registrar una prórroga', async () => {
+    current = contract({ status: 'Activo' });
+    await renderEdit();
+
     // La modalidad de ajuste se cambia con un convenio: no hay campos, hay un enlace a las reglas del contrato.
     expect(screen.queryByLabelText(/^Cada cuánto se ajusta/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/^Índice o tipo de ajuste/)).not.toBeInTheDocument();
@@ -251,11 +262,11 @@ describe('ContractEdit — contrato en curso y permisos (CP-2005 a CP-2007)', ()
       expect.stringContaining('/contracts/c-1#contract-agreements-title'),
     );
 
-    // Las notas sí se corrigen.
-    await user.type(screen.getByLabelText(/^Notas/), '!');
-    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    await waitFor(() => expect(writes).toHaveLength(1));
-    expect(writes[0].body).toEqual({ notes: 'Nota vieja!' });
+    // La prórroga de palabra tampoco se carga desde acá: hay un enlace a su acción.
+    expect(screen.getByRole('link', { name: 'Registrar una prórroga' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/contracts/c-1#contract-expiration-title'),
+    );
   });
 
   it('CP-2006 — la garantía de un contrato activo se cancela (no se borra) con confirmación', async () => {

@@ -189,7 +189,7 @@ export function ContractForm() {
   // Las convenciones arrancan con los valores por defecto de la inmobiliaria.
   useEffect(() => {
     let cancelled = false;
-    apiClient<Partial<ConventionValues> & { upfrontThresholdFees?: number; repairs?: { preauthLimit?: number } }>('/tenants/me/operational-defaults')
+    void apiClient<Partial<ConventionValues> & { upfrontThresholdFees?: number; repairs?: { preauthLimit?: number } }>('/tenants/me/operational-defaults')
       .then((defaults) => {
         if (cancelled || !defaults) return;
         setDefaultUpfront(defaults.upfrontThresholdFees ?? null);

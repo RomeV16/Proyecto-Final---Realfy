@@ -32,6 +32,8 @@ interface ProfitabilityRow {
   revenue: number;
   expenses: number;
   net: number;
+  /** Moneda de los importes de la fila: cada propiedad tiene una fila por moneda. */
+  currency?: string;
 }
 
 /** Cuántas propiedades entran en el gráfico de rentabilidad. */
@@ -128,10 +130,16 @@ export function PortfolioAnalytics() {
     label: formatDate(`${point.month}-01`, { month: 'short', year: '2-digit' }).replace('.', ''),
   }));
 
-  const topProperties = profitability.slice(0, TOP_PROPERTIES).map((row) => ({
-    ...row,
-    label: shortLabel(row.label),
-  }));
+  // Los importes de monedas distintas no se suman ni se grafican juntos: un gráfico por moneda.
+  const profitabilityGroups = [...new Set(profitability.map((row) => row.currency ?? 'ARS'))]
+    .sort((a, b) => (a === 'ARS' ? -1 : b === 'ARS' ? 1 : a.localeCompare(b)))
+    .map((currency) => ({
+      currency,
+      rows: profitability
+        .filter((row) => (row.currency ?? 'ARS') === currency)
+        .slice(0, TOP_PROPERTIES)
+        .map((row) => ({ ...row, label: shortLabel(row.label) })),
+    }));
 
   if (error) {
     return (
@@ -199,7 +207,7 @@ export function PortfolioAnalytics() {
       <AnalyticsCard title={t('profitabilityTitle')} hint={t('topProperties', { count: TOP_PROPERTIES })}>
         {loading ? (
           <ChartSkeleton />
-        ) : topProperties.length === 0 ? (
+        ) : profitabilityGroups.length === 0 ? (
           <EmptyState
             variant="filtered"
             iconName="liquidaciones"
@@ -207,65 +215,82 @@ export function PortfolioAnalytics() {
             subtitle={t('profitabilityEmptyHint')}
           />
         ) : (
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart
-              data={topProperties}
-              layout="vertical"
-              margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
-              barGap={2}
-            >
-              <CartesianGrid
-                horizontal={false}
-                stroke="var(--color-border)"
-                strokeDasharray="2 4"
-              />
-              <XAxis
-                type="number"
-                tickFormatter={(value: number) => formatMoneyCompact(value)}
-                tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                type="category"
-                dataKey="label"
-                width={138}
-                tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
-                interval={0}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                formatter={(value, name) => [
-                  formatMoneyRounded(Number(value)),
-                  name === 'revenue' ? t('revenue') : t('expenses'),
-                ]}
-                contentStyle={TOOLTIP_STYLE}
-                cursor={{ fill: 'color-mix(in oklab, var(--color-brand-500) 8%, transparent)' }}
-              />
-              <Legend
-                formatter={(value) => (
-                  <span className="text-xs text-[var(--color-muted)]">
-                    {value === 'revenue' ? t('revenue') : t('expenses')}
-                  </span>
+          <div className="space-y-5">
+            {profitabilityGroups.map((group) => (
+              <div key={group.currency} data-testid={`profitability-${group.currency}`}>
+                {profitabilityGroups.length > 1 && (
+                  <p className="micro mb-1">{t('profitabilityCurrency', { currency: group.currency })}</p>
                 )}
-              />
-              <Bar
-                dataKey="revenue"
-                fill="var(--color-brand-500)"
-                radius={[0, 4, 4, 0]}
-                maxBarSize={12}
-              />
-              <Bar
-                dataKey="expenses"
-                fill="color-mix(in oklab, var(--color-warning) 70%, var(--color-surface))"
-                radius={[0, 4, 4, 0]}
-                maxBarSize={12}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+                <ProfitabilityChart rows={group.rows} currency={group.currency} />
+              </div>
+            ))}
+          </div>
         )}
       </AnalyticsCard>
     </div>
+  );
+}
+
+/** Rentabilidad por propiedad de una moneda. */
+function ProfitabilityChart({ rows, currency }: { rows: Array<ProfitabilityRow & { label: string }>; currency: string }) {
+  const t = useTranslations('dashboard.analytics');
+  return (
+      <ResponsiveContainer width="100%" height={240}>
+        <BarChart
+          data={rows}
+          layout="vertical"
+          margin={{ top: 8, right: 12, left: 0, bottom: 0 }}
+          barGap={2}
+        >
+          <CartesianGrid
+            horizontal={false}
+            stroke="var(--color-border)"
+            strokeDasharray="2 4"
+          />
+          <XAxis
+            type="number"
+            tickFormatter={(value: number) => formatMoneyCompact(value, undefined, currency)}
+            tick={{ fontSize: 12, fill: 'var(--color-muted)' }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            type="category"
+            dataKey="label"
+            width={138}
+            tick={{ fontSize: 11, fill: 'var(--color-muted)' }}
+            interval={0}
+            axisLine={false}
+            tickLine={false}
+          />
+          <Tooltip
+            formatter={(value, name) => [
+              formatMoneyRounded(Number(value), currency),
+              name === 'revenue' ? t('revenue') : t('expenses'),
+            ]}
+            contentStyle={TOOLTIP_STYLE}
+            cursor={{ fill: 'color-mix(in oklab, var(--color-brand-500) 8%, transparent)' }}
+          />
+          <Legend
+            formatter={(value) => (
+              <span className="text-xs text-[var(--color-muted)]">
+                {value === 'revenue' ? t('revenue') : t('expenses')}
+              </span>
+            )}
+          />
+          <Bar
+            dataKey="revenue"
+            fill="var(--color-brand-500)"
+            radius={[0, 4, 4, 0]}
+            maxBarSize={12}
+          />
+          <Bar
+            dataKey="expenses"
+            fill="color-mix(in oklab, var(--color-warning) 70%, var(--color-surface))"
+            radius={[0, 4, 4, 0]}
+            maxBarSize={12}
+          />
+        </BarChart>
+      </ResponsiveContainer>
   );
 }

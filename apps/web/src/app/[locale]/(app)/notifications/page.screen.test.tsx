@@ -208,11 +208,37 @@ describe('NotificationsPage', () => {
     await screen.findByText('Aviso 1');
 
     // Se marcan leídos los dos que se ven; con paginación por página, "Ver más" saltearía a los siguientes.
-    await user.click((await screen.findAllByRole('button', { name: 'Marcar como leída' }))[0]);
-    await user.click((await screen.findAllByRole('button', { name: 'Marcar como leída' }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Marcar leída' }))[0]);
+    await user.click((await screen.findAllByRole('button', { name: 'Marcar leída' }))[0]);
     await user.click(screen.getByRole('button', { name: /Ver más avisos/ }));
     expect(await screen.findByText('Aviso 2')).toBeInTheDocument();
     expect(screen.getByText('Aviso 3')).toBeInTheDocument();
+  });
+
+  it('CP-2373 — una respuesta tardía de un filtro anterior no pisa la del filtro actual', async () => {
+    let releaseSlow: (value: unknown) => void = () => {};
+    const slow = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    const page = (list: unknown[]) => ({ items: list, total: list.length, hasMore: false, page: 1, limit: 50, totalPages: 1 });
+    apiClient.mockImplementation((path: string) => {
+      if (path === '/notifications/unread-count') return Promise.resolve({ count: 1 });
+      // El pedido de "Sin leer" tarda; el de "Todas" responde enseguida.
+      if (path.startsWith('/notifications?') && path.includes('isRead=false')) return slow;
+      if (path.startsWith('/notifications?')) return Promise.resolve(page([notif({ id: 'a1', title: 'De la lista completa' })]));
+      return Promise.resolve({});
+    });
+    const user = userEvent.setup();
+    renderEs(<NotificationsPage />);
+    await screen.findByText('De la lista completa');
+
+    await user.click(screen.getByRole('button', { name: /Sin leer/ }));
+    await user.click(screen.getByRole('button', { name: 'Todas' }));
+    releaseSlow(page([notif({ id: 'u1', title: 'Solo sin leer' })]));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(screen.getByText('De la lista completa')).toBeInTheDocument();
+    expect(screen.queryByText('Solo sin leer')).not.toBeInTheDocument();
   });
 
   it('si traer más avisos falla lo dice y se puede reintentar', async () => {

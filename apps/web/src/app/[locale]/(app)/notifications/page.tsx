@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
@@ -119,19 +119,25 @@ export default function NotificationsPage() {
     window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
   }, []);
 
+  // Cada carga nueva (otro filtro, un reintento) invalida las anteriores: una respuesta tardía no pisa a la actual.
+  const generation = useRef(0);
+
   const load = useCallback(async () => {
+    const mine = ++generation.current;
     setLoading(true);
     setMoreFailed(false);
     try {
       const data = await apiClient<PaginatedResponse<Notification>>(query());
+      if (mine !== generation.current) return;
       setItems(data.items ?? []);
       setHasMore(data.hasMore ?? false);
       setTotal(data.total ?? 0);
       setFailed(false);
     } catch {
+      if (mine !== generation.current) return;
       setFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
     void loadUnreadTotal();
   }, [query, loadUnreadTotal]);
@@ -141,11 +147,13 @@ export default function NotificationsPage() {
   }, [load]);
 
   const loadMore = useCallback(async () => {
+    const mine = generation.current;
     setLoadingMore(true);
     setMoreFailed(false);
     try {
       // El cursor es el último aviso que ya se ve: lo que se marque leído mientras tanto no corre la lista.
       const data = await apiClient<PaginatedResponse<Notification>>(query(items[items.length - 1]));
+      if (mine !== generation.current) return;
       // Los avisos nuevos desplazan la paginación: no se repite lo que ya se ve.
       setItems((prev) => {
         const seen = new Set(prev.map((n) => n.id));
@@ -154,9 +162,9 @@ export default function NotificationsPage() {
       setHasMore(data.hasMore ?? false);
       setTotal(data.total ?? 0);
     } catch {
-      setMoreFailed(true);
+      if (mine === generation.current) setMoreFailed(true);
     } finally {
-      setLoadingMore(false);
+      if (mine === generation.current) setLoadingMore(false);
     }
   }, [items, query]);
 

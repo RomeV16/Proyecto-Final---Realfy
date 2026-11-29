@@ -72,10 +72,16 @@ export class ReportScheduleController {
   @Get()
   async findAll() {
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.reportSchedule.findMany({
+    const rows = await this.prisma.client.reportSchedule.findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
     });
+    // Los envíos viejos guardaron las direcciones en el motivo: no se muestran, solo el código.
+    return rows.map((row: any) =>
+      typeof row.lastError === 'string' && row.lastError.includes('@')
+        ? { ...row, lastError: row.lastError.split(':')[0] }
+        : row,
+    );
   }
 
   /**

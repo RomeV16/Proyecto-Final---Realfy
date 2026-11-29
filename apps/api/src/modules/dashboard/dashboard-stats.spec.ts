@@ -113,6 +113,19 @@ describe('DashboardService.getStats', () => {
     });
   });
 
+  describe('CP-2376 — valor de la cartera por moneda', () => {
+    it('el precio de una operación en dólares no se suma al de una en pesos: va a su bloque de moneda', async () => {
+      const properties = [
+        { id: 'p1', title: 'A', type: 'Departamento', operations: [{ operationType: 'Alquiler', price: '500000', state: 'Alquilado', currency: 'ARS' }, { operationType: 'Venta', price: '90000', state: 'Disponible', currency: 'USD' }] },
+        { id: 'p2', title: 'B', type: 'Casa', operations: [{ operationType: 'Venta', price: '120000', state: 'Disponible', currency: 'USD' }] },
+      ];
+      const stats: any = await build([], [], properties).getStats();
+
+      expect(stats.portfolioValue).toBe(500000);
+      expect(stats.byCurrency).toEqual([expect.objectContaining({ currency: 'USD', portfolioValue: 210000 })]);
+    });
+  });
+
   describe('ocupación', () => {
     const property = (id: string, ops: Array<{ operationType: string; state: string }>) => ({
       id,

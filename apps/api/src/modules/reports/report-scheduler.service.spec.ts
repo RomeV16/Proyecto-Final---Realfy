@@ -144,6 +144,18 @@ describe('ReportSchedulerService', () => {
     expect(call[0].data).not.toHaveProperty('lastRunAt');
   });
 
+  it('CP-2375 — sin correo configurado el envío queda retenido: no se genera el archivo y el cronograma avanza', async () => {
+    const { scheduler, prisma, email, excel } = build({ t1: [schedule('s1')] });
+    email.directBlock.mockReturnValue('EMAIL_NOT_CONFIGURED');
+
+    await scheduler.handleScheduledReports();
+
+    expect(excel.generateExcel).not.toHaveBeenCalled();
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ lastStatus: 'held', lastError: 'EMAIL_NOT_CONFIGURED' });
+    expect(call[0].data.nextRunAt).toBeInstanceOf(Date);
+  });
+
   it('un estado de cuenta cuyo dueño ya no está vivo como propietario no se envía y deja el motivo', async () => {
     const { scheduler, prisma, email } = build({ t1: [schedule('s1')] });
     prisma.client.person.findFirst.mockResolvedValue(null);
