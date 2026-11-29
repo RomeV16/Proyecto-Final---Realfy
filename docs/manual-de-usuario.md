@@ -1180,12 +1180,19 @@ esta (si la del mes siguiente ya está generada, en la siguiente a esa).
 El sistema lleva esa cuenta mes por mes: para cada mes cubierto por la corrección, lo que
 corresponde por el definitivo menos lo que se emitió como alquiler ese mes (con el provisorio, con
 el definitivo, editado a mano o con un importe confirmado) menos lo que ya se cobró como diferencia
-de ese mes. Por eso editar a mano el alquiler al definitivo no deja diferencia, confirmar otro
+de ese mes. Las dos puntas se miden netas de las bonificaciones: con una bonificación del 10 %, la
+diferencia que se cobra es la del alquiler menos ese 10 %, igual que el cargo de un ajuste que se
+aplicó tarde. Anular un cobro no cambia esa cuenta: cuenta lo emitido, no lo cobrado. Por eso editar a mano el alquiler al definitivo no deja diferencia, confirmar otro
 importe deja la diferencia contra ese importe, y nada se cobra dos veces ni se pierde: si se anula
 la liquidación que traía una diferencia, o se quita ese renglón, vuelve a quedar pendiente. Un mes
 **sin liquidación emitida** en el sistema (por ejemplo, anterior a la carga del contrato) no genera
-diferencia: espera a que se emita, o a que Admin o Gerente la dé por saldada, con un motivo
-(*dar por saldada la diferencia de ese mes*).
+diferencia: espera a que se emita, o a que Admin o Gerente la dé por saldada, con un motivo.
+
+Esa cuenta se ve en la ficha del contrato, pestaña *Ajustes*, en **Correcciones de ajustes
+provisorios**: cada mes con lo que falta cobrar o acreditar en la próxima liquidación, y los que
+esperan una liquidación emitida. Admin o Gerente puede tocar *Dar por saldada* en un mes, escribir
+el motivo y confirmar: desde entonces ese mes no genera ni consume diferencia, y queda registrado
+quién lo decidió, cuándo y por qué. Los demás roles ven los meses, pero no los dan por saldados.
 
 Los renglones que trae otro módulo (una boleta, un punitorio, un cargo del centro de carga o una
 corrección) no se editan en el borrador: se quitan y se corrigen donde se originaron. En el centro

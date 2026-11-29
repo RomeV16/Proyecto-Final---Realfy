@@ -20,7 +20,7 @@ const PASSWORD = 'Password123!';
 const NOT_CONFORMING = 'RENT_LINES_NOT_CONFORMING';
 
 /**
- * El alquiler de un borrador frente a lo que corresponde por contrato (DEF-245): se compara el
+ * El alquiler de un borrador frente a lo que corresponde por contrato (DEF-426): se compara el
  * conjunto de renglones de alquiler y bonificación del borrador con el que armaría hoy el
  * generador, y uno distinto no se aprueba ni se envía sin restablecerlo o confirmarlo. Contratos
  * sintéticos: IPC trimestral, $100.000 desde el 1/9/2026 (el primer ajuste vence el 1/12).

@@ -449,12 +449,18 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-247 | La tabla de suites de integración de `pruebas.md` omite cuatro suites y la cuenta de archivos quedó vieja | Baja | — | — | — | Corregido (29 nov) |
 | DEF-248 | El manual de usuario, el guion de la demo, la API y la privacidad describen pantallas anteriores y usan términos descartados del glosario | Media | — | — | — | Corregido (29 nov) |
 | DEF-249 | Un ajuste que se aplica mientras se aprueba un borrador ya recalculado deja además el cargo de la diferencia: el ajuste se cobra dos veces | Media | — | CP-1795 | — | Corregido (29 nov) |
+| DEF-426 | Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto | Alta | — | CP-1629, CP-1780 a CP-1785, CP-1787 a CP-1799 | — | Corregido (29 nov) |
+| DEF-427 | «Guardando...» de la ficha de interesado está escrito en el código y no sale en inglés | Baja | — | CP-1786 | — | Corregido (29 nov) |
+| DEF-428 | La tabla de suites de integración de `pruebas.md` omite cuatro suites y la cuenta de archivos quedó vieja | Baja | — | — | — | Corregido (29 nov) |
+| DEF-429 | El manual de usuario, el guion de la demo, la API y la privacidad describen pantallas anteriores y usan términos descartados del glosario | Media | — | — | — | Corregido (29 nov) |
+| DEF-485 | Un ajuste que se aplica mientras se aprueba un borrador ya recalculado deja además el cargo de la diferencia: el ajuste se cobra dos veces | Media | — | CP-1795 | — | Corregido (29 nov) |
 | DEF-420 | La corrección de un ajuste provisorio cobra la diferencia dos veces o la pierde según el orden de las acciones | Alta | — | CP-2400, CP-2401, CP-2407 | — | Corregido (29 nov) |
 | DEF-421 | Un ajuste retroactivo cargado a mano en el centro de carga queda fuera de la comparación del alquiler | Alta | — | CP-2402 | — | Corregido (29 nov) |
 | DEF-422 | Editar un renglón de otro módulo cambia el total sin pasar por la comparación del alquiler | Alta | — | CP-2403 | — | Corregido (29 nov) |
 | DEF-423 | Un borrador que falla al recalcularse corta el recálculo de los demás y el cobro de la diferencia de lo emitido | Media | — | CP-2404 | — | Corregido (29 nov) |
 | DEF-424 | El aviso de una aprobada que no coincide pide volver a generarla, y eso no se puede | Baja | — | CP-2405 | — | Corregido (29 nov) |
 | DEF-425 | El mantenimiento no informa las Vencidas que no coinciden ni los ajustes retroactivos cargados a mano | Baja | — | CP-2406 | — | Corregido (29 nov) |
+| DEF-486 | Con una bonificación porcentual, la corrección de un provisorio cobra también la parte bonificada de la diferencia | Media | — | CP-2408 | — | Corregido (29 nov) |
 
 ---
 
@@ -5135,6 +5141,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3020 y CP-3021.
 - **Evidencia:** ambas fallaron en local a las 00:2x UTC antes de la corrección (`expected +0 to be 1` y `Expected: 2 Received: 0`) y pasan después. Sin CI sobre esta rama todavía.
 ## DEF-245 — Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto
+## DEF-426 — Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto
 
 - **Requisito afectado:** el alquiler de una liquidación es el que rige; ninguna liquidación sale con un alquiler contado dos veces, o con un importe que no es el del contrato, sin que alguien lo decida.
 - **Origen:** decisión del responsable del producto sobre la corrección de DEF-220: con un renglón de alquiler manual, el recálculo tras un ajuste dejaba el borrador intacto y solo escribía una fila de auditoría. Las dos primeras correcciones marcaban renglones (`ManualRentEdit`, `ManualExtra`) y bloqueaban mientras convivieran un alquiler manual y uno generado, con resoluciones por renglón; dos revisiones encontraron caminos para esquivarlo, porque el estado de la regla vivía en marcas que cualquier edición cambia.
@@ -5147,7 +5154,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-1780 a CP-1785 y CP-1787 a CP-1791, CP-1796 en `liquidaciones-alquiler.spec.ts`; la comparación y la huella en `rent-lines.spec.ts`; CP-1629 en el e2e `ajuste-del-mes-en-la-liquidacion`; CP-1780 a CP-1799 en el e2e `alquiler-conforme-al-contrato`; CP-1784, CP-1785 y CP-1798 en las pantallas de detalle y de listado.
 - **Evidencia rojo/verde:** los cinco caminos (CP-1799 y el de dos ajustes salteados de CP-1791) se corrieron en una prueba con las mismas rutas contra la versión con marcas por renglón: los cinco en rojo (aprobaba 112.060 dos veces, bloqueaba en falso el tramo, aprobaba 107.000 con dos renglones y dejaba 100.000 tras el mantenimiento); con la corrección, los cinco en verde, junto con las unitarias y los e2e de la API y las pruebas de la web en la ejecución local del 29 nov. La tercera revisión encontró cinco caminos más (un `Ajuste` a mano, la corrección de un provisorio cobrada dos veces, el ajuste tardío cobrado sobre una aprobada ya ajustada, el mantenimiento sobre borradores que coincidían o ya corregidos a mano, y las aprobadas anteriores sin control al enviarse) y tres bordes (moneda, listado, rol de quien confirma); las doce pruebas del bloque «los bordes de la regla» del e2e `alquiler-conforme-al-contrato` se corrieron contra la versión anterior y fallaron las doce (aprobaba 120.000, enero traía 510 de diferencia, dejaba un cargo de 5.060, rehacía el borrador conforme a 190.000 y duplicaba 105.060, el mantenimiento escribía sin prueba, enviaba la aprobada sin comparar, Liquidaciones confirmaba, el cambio de moneda daba otro código y el listado respondía 500); con la corrección pasan, en la ejecución local del 29 nov.
 
-## DEF-246 — «Guardando...» de la ficha de interesado está escrito en el código
+## DEF-427 — «Guardando...» de la ficha de interesado está escrito en el código
 
 - **Requisito afectado:** la interfaz completa en español y en inglés.
 - **Origen:** barrido de textos escritos en el código tras los últimos cambios.
@@ -5159,7 +5166,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** la paridad de mensajes (`i18n-parity.spec.ts`) y el glosario (`i18n-glosario.spec.ts`).
 - **Evidencia rojo/verde:** el barrido de textos visibles en `apps/web/src` no encontró otros textos fijos en tickets, categorías, listados ni etapas del embudo.
 
-## DEF-247 — La tabla de suites de integración de `pruebas.md` omite cuatro suites
+## DEF-428 — La tabla de suites de integración de `pruebas.md` omite cuatro suites
 
 - **Requisito afectado:** documentación de pruebas veraz.
 - **Origen:** integración de diez cambios en paralelo.
@@ -5170,7 +5177,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se agregaron las cuatro filas, la cuenta pasó a 72 archivos (4 y 68) y se aclaró que los tipos de la API se verifican con `tsconfig.typecheck.json`, que incluye `test/`.
 - **Prueba de regresión:** `test/unit/docs-integrity.spec.ts` (sin marcas de conflicto ni ids repetidos).
 
-## DEF-248 — Documentación de uso atrás de las pantallas y con términos descartados
+## DEF-429 — Documentación de uso atrás de las pantallas y con términos descartados
 
 - **Requisito afectado:** documentación de usuario veraz; un término por concepto (`docs/glosario.md`).
 - **Origen:** integración de diez cambios en paralelo.
@@ -5181,10 +5188,10 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se reescribieron esas secciones y se unificaron los términos fuera de los nombres de modelos, campos, rutas y valores de la API.
 - **Prueba de regresión:** `test/unit/docs-integrity.spec.ts`.
 
-## DEF-249 — Un ajuste que se aplica mientras se aprueba un borrador ya recalculado se cobra dos veces
+## DEF-485 — Un ajuste que se aplica mientras se aprueba un borrador ya recalculado se cobra dos veces
 
 - **Requisito afectado:** un ajuste se cobra una sola vez.
-- **Origen:** tercera revisión del cambio de DEF-245; el comportamiento ya estaba en la versión anterior.
+- **Origen:** tercera revisión del cambio de DEF-426; el comportamiento ya estaba en la versión anterior.
 - **Caso que lo detecta:** CP-1795.
 - **Severidad:** media.
 - **Pasos para reproducir:** con la convención retroactiva, aplicar el ajuste de diciembre (el borrador se recalcula a 105.060), aprobar diciembre y que después corra el cobro de la diferencia de los meses emitidos.
@@ -5197,7 +5204,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-420 — La corrección de un ajuste provisorio cobra dos veces o pierde la diferencia
 
 - **Requisito afectado:** cada mes se cobra el alquiler definitivo una sola vez.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2400, CP-2401, CP-2407.
 - **Severidad:** alta.
 - **Pasos para reproducir:** diciembre generado con el provisorio (104.550), el oficial lo corrige a 105.060; según la secuencia: editar a mano el alquiler al definitivo y emitir; generar enero con diciembre en borrador, confirmar y emitir; borrar diciembre, generar enero y volver a generar diciembre; aplicar tarde el provisorio sobre un mes emitido.
@@ -5210,7 +5217,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-421 — Un ajuste retroactivo cargado a mano queda fuera de la comparación del alquiler
 
 - **Requisito afectado:** el alquiler de una liquidación es el del contrato salvo decisión explícita.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2402.
 - **Severidad:** alta.
 - **Resultado obtenido:** el centro de carga aceptaba la clase *Ajuste retroactivo* (y un `sourceType` del cliente); el renglón salía como de otro módulo y el borrador quedaba conforme con 120.000.
@@ -5221,7 +5228,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-422 — Editar un renglón de otro módulo cambia el total sin pasar por la comparación
 
 - **Requisito afectado:** el alquiler de una liquidación es el del contrato salvo decisión explícita.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2403.
 - **Severidad:** alta.
 - **Resultado obtenido:** un cargo, un punitorio o una corrección editados en tipo o importe quedaban fuera de la comparación (por ejemplo, un cargo pasado a `Ajuste` de 10.000).
@@ -5232,7 +5239,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-423 — Un borrador que falla al recalcularse corta el proceso
 
 - **Requisito afectado:** un ajuste se refleja en todos los borradores y en lo emitido.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2404.
 - **Severidad:** media.
 - **Resultado obtenido:** con el recálculo de un borrador fallando, no se cobraba la diferencia de diciembre ya emitido.
@@ -5243,7 +5250,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-424 — El aviso pide volver a generar una liquidación aprobada
 
 - **Requisito afectado:** los textos indican acciones posibles.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2405.
 - **Severidad:** baja.
 - **Resultado obtenido:** «anulala y volvé a generarla», imposible porque hay una liquidación por contrato y mes.
@@ -5254,9 +5261,20 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 ## DEF-425 — El mantenimiento no informa Vencidas ni ajustes retroactivos cargados a mano
 
 - **Requisito afectado:** revisión completa antes de desplegar en el ambiente con clientes.
-- **Origen:** cuarta revisión del cambio de DEF-245.
+- **Origen:** cuarta revisión del cambio de DEF-426.
 - **Caso que lo detecta:** CP-2406.
 - **Severidad:** baja.
 - **Corrección:** `emittedNotConforming` incluye las Vencidas, y la respuesta trae `manualRentCharges` y `failed`.
 - **Prueba de regresión:** CP-2406 en el e2e.
 - **Evidencia rojo/verde:** el e2e falló contra la versión anterior (sin las Vencidas) y pasa con la corrección (29 nov).
+
+## DEF-486 — Con una bonificación porcentual, la corrección de un provisorio cobra de más
+
+- **Requisito afectado:** liquidación mensual; el inquilino paga por cada mes el alquiler que corresponde, con sus bonificaciones.
+- **Origen:** integración del cambio de DEF-426 con la rama principal; la diferencia de cada mes comparaba solo los renglones de alquiler.
+- **Caso que lo detecta:** CP-2408.
+- **Severidad:** media.
+- **Descripción:** con una bonificación del 10 %, un mes emitido con el provisorio (104.550 − 10.455) se corregía cobrando 510, la diferencia del alquiler, cuando la del alquiler neto es 459: el mes sumaba 94.605 en lugar de 94.554. Con el provisorio aplicado tarde, el cargo tardío ya era neto (4.095) y la corrección del mes volvía a cobrar la parte bonificada (965 en lugar de 459).
+- **Corrección:** lo que corresponde y lo emitido de cada mes se miden netos de las bonificaciones que dependen del alquiler (las de las reglas, o las cargadas a mano como bonificación), en la misma unidad que el cargo del ajuste tardío. La cuenta del contrato informa `expected` y `emitted` netos.
+- **Prueba de regresión:** CP-2408 en el e2e y en la prueba de propiedades, que recorre bonificaciones porcentuales y fijas con y sin el cargo del ajuste tardío.
+- **Evidencia rojo/verde:** con la medida anterior (solo el alquiler) el e2e da 94.605 y 95.060 en lugar de 94.554 y la prueba de propiedades falla; con la corrección pasan (29 nov).

@@ -238,8 +238,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 74 archivos `*.e2e-spec.ts`: cuatro en la raíz de
-`apps/api/test` y 70 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 81 archivos `*.e2e-spec.ts`: cuatro en la raíz de
+`apps/api/test` y 77 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
@@ -305,7 +305,7 @@ piloto.
 | `e2e/reglas-del-contrato.e2e-spec.ts` | Reglas versionadas, acuerdos y valores por defecto de la inmobiliaria. |
 | `e2e/ajuste-masivo.e2e-spec.ts` | Ajustes del mes: proceso diario, aplicación masiva, provisorios y corrección. |
 | `e2e/ajuste-del-mes-en-la-liquidacion.e2e-spec.ts` | El ajuste que vence en el mes se aplica antes de liquidarlo, la liquidación queda bloqueada si falta el índice y un ajuste posterior recalcula los borradores. |
-| `e2e/alquiler-conforme-al-contrato.e2e-spec.ts` | El alquiler y las bonificaciones del borrador frente a lo que corresponde por contrato: alquiler de más, de menos o con otro importe, mes partido, primer mes diferido y dos bonificaciones; restablecer lo calculado y confirmar los importes con su huella; recálculo tras uno y dos ajustes, mantenimiento de los borradores salteados, carreras con la aprobación y entre recálculos, envío de una aprobada y aprobación en lote. |
+| `e2e/alquiler-conforme-al-contrato.e2e-spec.ts` | El alquiler y las bonificaciones del borrador frente a lo que corresponde por contrato: alquiler de más, de menos o con otro importe, mes partido, primer mes diferido y dos bonificaciones; restablecer lo calculado y confirmar los importes con su huella; recálculo tras uno y dos ajustes, mantenimiento de los borradores salteados, carreras con la aprobación y entre recálculos, envío de una aprobada y aprobación en lote; la corrección de un provisorio mes por mes, con bonificaciones porcentuales, con un cobro anulado y con la liquidación que traía la diferencia anulada. |
 | `e2e/prorroga-y-lote.e2e-spec.ts` | Prórroga de palabra y aplicación masiva de ajustes sobre contratos importados. |
 | `e2e/generador-de-liquidaciones.e2e-spec.ts` | Generación del mes con alquiler a la fecha, fin efectivo, prorrateo y recibo numerado. |
 | `e2e/boletas-y-reglas.e2e-spec.ts` | Boletas de servicios y reglas de traslado a los tres pagadores. |
@@ -332,6 +332,11 @@ piloto.
 | `e2e/listados-y-filtros.e2e-spec.ts` | Listados con filtros múltiples y búsqueda: personas (varios roles; nombre completo en cualquier orden, DNI, correo y teléfono), propiedades, contratos (también por garante) y Locadores con saldo cero, con orden estable y paginación sin repetidos ni saltos. |
 | `e2e/eliminados.e2e-spec.ts` | Lo eliminado no aparece en los listados ni en el panel, no se puede usar en altas nuevas (409) y la baja se bloquea con contratos o ventas abiertas. |
 | `e2e/eliminacion-logica-mecanismo.e2e-spec.ts` | La extensión de eliminación lógica sobre la base real: transacciones, centinela de `includeDeleted()` y formas de escritura anidada que acepta el motor. |
+| `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts` | Una liquidación solo se salda con cobros y no se anula con cobros vigentes, un cobro se anula sin borrar nada, un reintento del mismo cobro no lo duplica, las acciones en lote informan lo que falló y los saldos y totales vienen calculados por la API, por moneda. |
+| `e2e/anulacion-de-cobros.e2e-spec.ts` | Anular un cobro deja la caja, la cuenta corriente de cada locador y el saldo de la liquidación como estaban antes del cobro, en cada caso (parcial, total, en custodia, con lo ya entregado al locador). |
+| `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts` | La emisión de un comprobante contra la anulación del mismo cobro, en cada entrelazado: nunca queda un cobro anulado con un comprobante vigente. |
+| `e2e/archivos-seguros.e2e-spec.ts` | Las claves de los archivos subidos no llevan texto del usuario y el tipo sale del contenido. |
+| `e2e/comercial-y-configuracion.e2e-spec.ts` | Identificador del micrositio, CUIT de la inmobiliaria, usuarios asignables a un interesado, plantillas de correo, tablero del embudo, plantillas de contrato iniciales y filtros de la auditoría. |
 | `e2e/reconciliacion.e2e-spec.ts` | El ciclo sintético de la reconciliación cargado por la API (ver la sección siguiente). |
 
 Los servicios de ARCA no se consultan de verdad. Las pruebas unitarias simulan
