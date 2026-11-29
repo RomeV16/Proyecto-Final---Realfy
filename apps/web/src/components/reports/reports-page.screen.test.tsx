@@ -313,7 +313,9 @@ describe('ReportsPage', () => {
     await waitFor(() => expect(reportCalls().at(-1)).toContain('propertyId=prop-1'));
 
     await user.click(screen.getByRole('button', { name: /Resumen de comisiones/ }));
-    await pickEntity(user, 'Contrato', 'Cas', /Casa Tres · Activo/);
+    await pickEntity(user, 'Contrato', 'Cas', /Casa Tres/);
+    // Sin `status`: el reporte puede ser de un contrato en cualquier estado.
+    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/contracts?search=Cas&limit=8');
     await waitFor(() => expect(reportCalls().at(-1)).toContain('contractId=con-1'));
 
     await user.click(screen.getByRole('button', { name: /Interesados por etapa/ }));

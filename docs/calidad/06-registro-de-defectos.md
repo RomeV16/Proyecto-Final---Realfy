@@ -442,6 +442,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-480 | El egreso, el cargo de una reparación y el proceso de seguimientos escribían sin el bloqueo del contrato | Media | — | CP-2668, CP-2669, CP-2670, CP-2671, CP-2672, CP-2676 | — | Corregido (29 nov) |
 | DEF-481 | El panel y la lista de tickets abiertos no coincidían en la documentación ni en el enlace | Baja | — | CP-2675 | — | Corregido (29 nov) |
 | DEF-482 | Detalles de la cuarta revisión | Baja | — | CP-2660, CP-2673, CP-2674, CP-2666 | — | Corregido (29 nov) |
+| DEF-483 | El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado | Media | — | CP-2680 | — | Corregido (29 nov) |
 
 ---
 
@@ -4887,3 +4888,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Todos los códigos del módulo están en `errors.codes` (es y en) con una prueba que lo exige; el motivo real se muestra al deshacer; el envío para un locador eliminado se rechaza al crearlo o se desactiva con el motivo; la entrega informa el depósito por devolver con enlace al depósito.
 - **Prueba de regresión:** CP-2660, CP-2673, CP-2674, CP-2666.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; los cruces con barrera se corrieron sin el bloqueo (y la imputación sin su cambio) y fallan; el resultado es el de la corrida posterior a la última edición.
+
+## DEF-483 — El estado de cuenta del locador y el resumen de comisiones contaban un cobro anulado
+
+- **Requisito afectado:** que los números del panel y de los reportes sean los que existen en la base.
+- **Origen:** integración de la rama de corrección de contratos con la de liquidaciones y cobros.
+- **Caso que lo detecta:** CP-2680.
+- **Severidad:** media.
+- **Resultado obtenido:** Al anular un cobro, la cuenta corriente del locador conserva el renglón original y su contrarrenglón; el estado de cuenta mostraba el cobro como cobrado y su anulación como deducción, y el resumen de comisiones seguía mostrando la comisión del cobro anulado. El panel contaba como cobrada una liquidación cerrada sin cobro.
+- **Causa raíz:** Los reportes sumaban los renglones de la cuenta corriente sin distinguir los que una anulación contrarresta.
+- **Corrección:** Los dos reportes descartan juntos el renglón de un cobro anulado y su contrarrenglón (`PaymentVoid`), y el panel no cuenta como cobrada una liquidación cerrada sin cobro.
+- **Prueba de regresión:** CP-2680.
+- **Evidencia:** la prueba que registra y anula un cobro falló sobre el estado de cuenta y las comisiones antes de la corrección; el resultado es el de la corrida posterior a la última edición.

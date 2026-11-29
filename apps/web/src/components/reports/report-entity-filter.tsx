@@ -73,6 +73,8 @@ export function ReportEntityFilter({ filterKey, value, onChange, error, disabled
       return (
         <ContractPicker
           label={t('contractId')}
+          // Un reporte mira contratos de cualquier estado: la búsqueda no se limita a los activos.
+          status=""
           value={value?.contract ?? null}
           onChange={(contract) => onChange(contract ? { id: contract.id, contract } : null)}
           error={error}
