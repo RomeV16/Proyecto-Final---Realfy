@@ -157,10 +157,11 @@ export class LiquidacionesController {
   @Roles(...BILLING_ROLES)
   @Patch(':id/line-items/:lineItemId')
   async updateLineItem(
+    @Param('id') id: string,
     @Param('lineItemId') lineItemId: string,
     @Body() body: Record<string, any>,
   ) {
-    return this.liquidacionesService.updateLineItem(lineItemId, body);
+    return this.liquidacionesService.updateLineItem(lineItemId, body, id);
   }
 
   /**
@@ -169,8 +170,8 @@ export class LiquidacionesController {
    */
   @Roles(...BILLING_ROLES)
   @Delete(':id/line-items/:lineItemId')
-  async removeLineItem(@Param('lineItemId') lineItemId: string) {
-    return this.liquidacionesService.removeLineItem(lineItemId);
+  async removeLineItem(@Param('id') id: string, @Param('lineItemId') lineItemId: string) {
+    return this.liquidacionesService.removeLineItem(lineItemId, id);
   }
 
   /**

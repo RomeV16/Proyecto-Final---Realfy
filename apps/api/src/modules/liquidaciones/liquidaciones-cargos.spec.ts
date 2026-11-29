@@ -19,6 +19,8 @@ function build(status = 'Borrador') {
     payment: { count: jest.fn().mockResolvedValue(0) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
+  // La fila de la liquidación se bloquea antes de anular o de tocar un renglón.
+  client.$queryRaw = jest.fn().mockResolvedValue([{ id: 'liq-1' }]);
   client.liquidacionLineItem.findMany.mockResolvedValue([
     { type: 'Cargo', amount: '1', sourceType: 'ContractAdjustment', sourceId: 'adj-1' },
     { type: 'Cargo', amount: '1', sourceType: 'ContractAdjustment', sourceId: null },

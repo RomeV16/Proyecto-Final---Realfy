@@ -62,6 +62,9 @@ function build(liq: any, nextSeq = 6) {
     adjustmentSchedule: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
   };
+  // Los renglones se escriben en la transacción: la transacción ve los mismos renglones y la misma fila.
+  tx.liquidacionLineItem = client.liquidacionLineItem;
+  tx.liquidacion.findFirst = client.liquidacion.findFirst;
   const tenantContext = { getTenantId: jest.fn().mockReturnValue('tenant-1'), getUserId: jest.fn() };
   const service = new LiquidacionesService(
     { client } as unknown as PrismaService,
@@ -99,7 +102,9 @@ describe('recibo: numeración al aprobar', () => {
     await service.transition('liq-1', { status: 'Anulada' }).catch(() => undefined);
     await service.transition('liq-1', { status: 'Enviada' });
 
-    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    // Ninguna llamada pide un número nuevo de la serie (anular bloquea la fila, pero no numera).
+    const numbering = tx.$queryRaw.mock.calls.filter(([sql]: any[]) => (sql.values ?? []).includes('RECIBO_LIQUIDACION'));
+    expect(numbering).toHaveLength(0);
     expect(client.liquidacion.update).toHaveBeenCalledWith({
       where: { id: 'liq-1' },
       data: expect.not.objectContaining({ receiptSeq: expect.anything() }),

@@ -95,8 +95,10 @@ describe('Lectores de deuda: escenario con pago parcial y liquidación vencida',
     const prisma = { client: { liquidacion: { findMany: findMany(ALL) } } } as any;
     const summary = await new PaymentsService(prisma).debtSummary();
 
-    expect(summary.pendiente).toEqual({ count: 1, monto: 90000 });
-    expect(summary.vencida).toEqual({ count: 2, monto: 200000 });
+    // Por moneda y con centavos (DEF-257): el resumen ya no suma monedas ni redondea al peso.
+    expect(summary.byCurrency).toEqual([
+      { currency: 'ARS', pendiente: { count: 1, monto: '90000.00' }, vencida: { count: 2, monto: '200000.25' } },
+    ]);
     expect(summary.items.map((i: any) => i.id)).toEqual(['liq-1', 'liq-3', 'liq-2']);
   });
 
