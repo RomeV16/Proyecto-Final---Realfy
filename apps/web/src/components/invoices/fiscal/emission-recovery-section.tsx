@@ -34,6 +34,12 @@ interface RetryResult {
   reason?: string;
 }
 
+const ACTION_KEYS = {
+  close: { key: 'close', done: 'closed' },
+  'save-without-reference': { key: 'saveWithoutReference', done: 'savedWithoutReference' },
+  release: { key: 'release', done: 'released' },
+} as const;
+
 export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] }) {
   const t = useTranslations('invoices.fiscal.recovery');
   const confirm = useConfirm();
@@ -81,13 +87,13 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
 
   const validReason = reason.trim().length >= 5;
 
-  /** Cerrar un intento simulado o guardar uno autorizado sin la referencia perdida: con motivo y confirmación. */
-  async function handleAdminAction(item: EmissionAttemptDTO, action: 'close' | 'save-without-reference') {
+  /** Cerrar un simulado, liberar uno verificado en ARCA o guardar uno autorizado sin la referencia perdida: con motivo y confirmación. */
+  async function handleAdminAction(item: EmissionAttemptDTO, action: 'close' | 'save-without-reference' | 'release') {
     if (acting || !validReason) return;
     const accepted = await confirm({
-      title: t(action === 'close' ? 'closeTitle' : 'saveWithoutReferenceTitle'),
-      body: t(action === 'close' ? 'closeBody' : 'saveWithoutReferenceBody'),
-      confirmLabel: t(action === 'close' ? 'closeConfirm' : 'saveWithoutReferenceConfirm'),
+      title: t(`${ACTION_KEYS[action].key}Title`),
+      body: t(`${ACTION_KEYS[action].key}Body`),
+      confirmLabel: t(`${ACTION_KEYS[action].key}Confirm`),
       tone: 'danger',
     });
     if (!accepted) return;
@@ -96,7 +102,7 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
     setNotice('');
     try {
       await apiClient(`/invoices/emission-attempts/${item.id}/${action}`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
-      setNotice(t(action === 'close' ? 'closed' : 'savedWithoutReference'));
+      setNotice(t(ACTION_KEYS[action].done));
       setReason('');
       await load();
     } catch (err) {
@@ -149,7 +155,7 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
         {actionError !== null && <ErrorNotice error={actionError} />}
         {loadError !== null && <ErrorNotice error={loadError} onRetry={() => void load()} />}
 
-        {items !== null && items.some((i) => i.environment === 'simulado' || i.status === 'SinGuardar') && (
+        {items !== null && items.length > 0 && (
           <div>
             <label htmlFor="attemptReason" className="block text-xs font-medium text-slate-500 mb-1">{t('reason')}</label>
             <input
@@ -201,6 +207,14 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
                         className="text-xs font-medium text-brand-600 hover:text-brand-700 disabled:opacity-50"
                       >
                         {retrying === item.id ? t('retrying') : t('retry')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleAdminAction(item, 'release')}
+                        disabled={acting !== null || !validReason}
+                        className="text-xs font-medium text-slate-600 hover:text-slate-800 disabled:opacity-50"
+                      >
+                        {t('release')}
                       </button>
                       {item.environment === 'simulado' && (
                         <button

@@ -8,6 +8,6 @@ import { ApiRequestError } from '@/lib/api-client';
 export function isDefiniteRejection(err: unknown): boolean {
   if (!(err instanceof ApiRequestError)) return false;
   if (err.status === 504 || err.status >= 500) return false;
-  if (err.errorCode === 'EMISSION_IN_PROGRESS' || err.errorCode === 'ARCA_OUTCOME_UNKNOWN' || err.errorCode === 'ARCA_NUMBER_TAKEN') return false;
+  if (err.errorCode === 'EMISSION_IN_PROGRESS' || err.errorCode === 'ARCA_OUTCOME_UNKNOWN' || err.errorCode === 'ARCA_RESULT_PENDING' || err.errorCode === 'ARCA_NUMBER_TAKEN') return false;
   return true;
 }

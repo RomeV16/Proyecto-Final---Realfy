@@ -730,6 +730,9 @@
   "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.retry": [
     "Admin"
   ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.release": [
+    "Admin"
+  ],
   "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.close": [
     "Admin"
   ],
@@ -1766,12 +1769,6 @@
     "Admin",
     "Gerente",
     "Liquidaciones"
-  ],
-  "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.release": [
-    "Admin"
-  ],
-  "src/modules/invoices/payment-invoicing-claims.controller.ts#PaymentInvoicingClaimsController.recover": [
-    "Admin"
   ],
   "src/modules/keys/keys.controller.ts#PropertyKeysController.list": [
     "Admin",

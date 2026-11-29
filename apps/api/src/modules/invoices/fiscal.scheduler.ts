@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CronBaseService } from '../../common/scheduler/cron.service';
@@ -42,7 +42,7 @@ function sleep(ms: number): Promise<void> {
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 @Injectable()
-export class FiscalScheduler extends CronBaseService {
+export class FiscalScheduler extends CronBaseService implements OnApplicationBootstrap {
   protected readonly logger = new Logger(FiscalScheduler.name);
 
   constructor(
@@ -54,6 +54,13 @@ export class FiscalScheduler extends CronBaseService {
     private readonly tenantCron: TenantCron,
   ) {
     super();
+  }
+
+  /** Al arrancar se resuelven las emisiones que pidieron el CAE y quedaron a medias porque el proceso murió (un despliegue). */
+  async onApplicationBootstrap(): Promise<void> {
+    await this.reconcileEmissions().catch((error: Error) =>
+      this.logger.error(`No se pudieron resolver al arrancar las emisiones sin resultado: ${error.message}`),
+    );
   }
 
   // ─── 0. Conciliación de emisiones — cada 5 minutos ──────────────────────────

@@ -171,3 +171,36 @@ o vencido) y lo libera únicamente quien lo tomó (la condición incluye su prop
   `docs/homologacion-arca.md` como procedimiento pendiente; hasta hacerlo, la emisión real
   queda bloqueada por `ARCA_PRODUCTION_ENABLED`.
 - La tabla de intentos no se borra.
+
+## Integración con la anulación de cobros: una sola fuente de verdad
+
+La rama de liquidaciones y cobros había agregado su propia marca por emisión
+(`payment_invoicing_claims`) para impedir que un cobro se anule con una emisión en vuelo.
+Dos tablas que dicen lo mismo se contradicen tarde o temprano, así que **el intento de
+emisión pasó a ser la única fuente de verdad** y la tabla de marcas se retiró.
+
+- **Decisión.** Un intento con `paymentId` es la marca. Cada garantía de la marca quedó sobre
+  el intento: una sola emisión viva por cobro (se comprueba antes de la cola de la serie y otra
+  vez con el cobro bloqueado `FOR UPDATE`); «CAE pedido» queda escrito en el intento (`sentAt`)
+  justo antes de pedirlo y, si no se puede escribir, no se pide; guardar el comprobante de un
+  cobro lo bloquea, relee `voidedAt` y, si está anulado, lo guarda marcado «requiere nota de
+  crédito» con aviso y auditoría y responde 409 `PAYMENT_VOIDED_DURING_INVOICING`; la anulación
+  del cobro lee los intentos sin resolver de ese cobro y conserva los códigos y el contrato de
+  respuesta (`PAYMENT_INVOICE_IN_PROGRESS`, `PAYMENT_INVOICE_RESULT_UNKNOWN` con `claimId` y
+  `stuck`, `PAYMENT_HAS_INVOICE`); un intento con el CAE pedido nunca se da por abandonado.
+- **Plazos.** Un solo juego: plazo total de la llamada a ARCA (150 s), ventana de inicio (60 s
+  desde la reserva), vida máxima de una emisión y vigencia de una reserva sin CAE pedido (15
+  minutos). La cola en memoria de la serie libera el turno con ese plazo más un margen.
+- **Acciones de Admin.** Un solo juego de endpoints bajo `/invoices/emission-attempts`:
+  listar, reintentar la conciliación (reemplaza a «recuperar»), liberar con motivo (reemplaza a
+  «liberar la marca»), cerrar un simulado y guardar sin referencia. Todos exigen Admin y
+  auditan. La liberación no se permite mientras el intento pueda seguir vivo.
+- **Resolución al arrancar.** La conciliación periódica (cada 5 minutos) también corre al
+  arrancar la API, como hacía la resolución de marcas.
+- **Migración sin pérdida.** `20261129155300_retiro_de_las_marcas_de_emision_de_cobros` convierte
+  cada marca vigente en un intento (`requestHash = 'marca-heredada'`, sin datos del comprobante:
+  se verifica en ARCA y se libera), deja una fila de auditoría por marca migrada y recién
+  entonces elimina la tabla. Las marcas ya resueltas no se migran. Un intento heredado no se
+  puede reintentar (no tiene el pedido): responde un error claro y se libera a mano.
+- **Alternativa descartada.** Dejar la tabla como capa fina sobre los intentos: obligaba a
+  mantener dos escrituras coordinadas por cada emisión, justo lo que se quería evitar.

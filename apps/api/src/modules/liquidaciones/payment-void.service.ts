@@ -322,7 +322,7 @@ export class PaymentVoidService {
 
       // Si a este cobro un Admin le liberó una marca de emisión autorizada, la anulación lo deja dicho.
       const releasedClaims: any[] = await tx.auditLog.findMany({
-        where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.release' } },
+        where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'emission-attempt-release' } },
         select: { id: true, createdAt: true, userId: true, changes: true },
         orderBy: { createdAt: 'asc' },
       });
@@ -351,7 +351,7 @@ export class PaymentVoidService {
             at: r.createdAt,
             by: r.userId ?? null,
             reason: r.changes?.reason ?? null,
-            emissions: r.changes?.emissions ?? [],
+            emissions: r.changes?.emission ? [r.changes.emission] : [],
           })),
         },
       });

@@ -95,6 +95,22 @@ describe('CP-2360: EmissionRecoverySection', () => {
     expect(await screen.findByText('El comprobante se guardó sin la referencia perdida.')).toBeInTheDocument();
   });
 
+  it('liberar un intento verificado en ARCA pide motivo y confirmación y manda el motivo al endpoint de liberación', async () => {
+    apiClient.mockResolvedValueOnce([attempt({ id: 'stuck' })]);
+    renderEs(<EmissionRecoverySection issuers={ISSUERS} />);
+    const user = userEvent.setup();
+    const release = await screen.findByRole('button', { name: 'Liberar (verificado en ARCA)' });
+    expect(release).toBeDisabled();
+    await user.type(screen.getByLabelText('Motivo (queda registrado)'), 'no existe en ARCA');
+    apiClient.mockResolvedValueOnce({ released: 1 }).mockResolvedValueOnce([]);
+    await user.click(release);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Sí, liberar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/invoices/emission-attempts/stuck/release', { method: 'POST', body: JSON.stringify({ reason: 'no existe en ARCA' }) }),
+    );
+    expect(await screen.findByText('Se liberó el intento.')).toBeInTheDocument();
+  });
+
   it('un error al cargar se muestra', async () => {
     apiClient.mockRejectedValueOnce(new ApiRequestError(500, 'INTERNAL', 'x'));
     renderEs(<EmissionRecoverySection issuers={ISSUERS} />);
