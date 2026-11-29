@@ -39,7 +39,8 @@ export class ReportPdfService {
     const dataRows = report.rows.map((row: Record<string, any>) =>
       dataKeys.map((key, i) => {
         const value = key === 'mes' && row.mesKey ? formatReportMonth(row.mesKey, lang) : (row[key] ?? '');
-        const isNumeric = !isNaN(parseFloat(value)) && i > 0;
+        // Solo es número lo que es un número entero o decimal: una fecha o un período (`2026-11`) empieza con dígitos pero no lo es.
+        const isNumeric = i > 0 && /^-?\d+(\.\d+)?$/.test(String(value));
         return {
           text: isNumeric ? formatMoneyAR(value) : value,
           fontSize: 8,

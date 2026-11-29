@@ -72,6 +72,7 @@ export interface ActivationProblem {
     | 'PROPERTY_INACTIVE'
     | 'MISSING_INQUILINO'
     | 'LESSOR_SHARES_INVALID'
+    | 'LESSOR_NOT_TITULAR'
     | 'INVALID_DATES'
     | 'OVERLAPPING_CONTRACT'
     | 'RENTAL_OPERATION_ARCHIVED'
@@ -84,6 +85,8 @@ export interface ActivationProblem {
   endDate?: Date;
   /** Para LESSOR_SHARES_INVALID: fechas en que los locadores vigentes no suman 100 %. */
   invalidDates?: InvalidShareDate[];
+  /** Para LESSOR_NOT_TITULAR: locadores que no figuran como titulares de la propiedad. */
+  personIds?: string[];
 }
 
 /** Datos del contrato que intervienen en la activación. */
@@ -1069,44 +1072,34 @@ export class ContractsService {
   // ─── Terminate ──────────────────────────────────────
 
   async terminate(id: string) {
-    const existing = await this.prisma.client.contract.findFirst({
-      where: { id },
-    });
-
-    if (!existing) {
-      throw new NotFoundException({
-        error: 'CONTRACT_NOT_FOUND',
-        message: 'Contract not found',
-      });
-    }
-
-    this.assertTransition(existing.status, ContractStatus.Rescindido);
-
-    await this.prisma.client.$transaction(async (tx: any) => {
-      await tx.contract.update({
-        where: { id },
-        data: {
-          status: ContractStatus.Rescindido,
-          isActive: false,
-          closedAt: new Date(),
-        },
-      });
-
-      if (existing.status === ContractStatus.Activo) {
-        await this.releaseProperty(tx, existing);
-      }
-    });
-
-    // Mark all pending schedules as Skipped
-    await this.prisma.client.adjustmentSchedule.updateMany({
-      where: {
-        contractId: id,
-        status: ScheduleStatus.Pending,
-      },
-      data: { status: ScheduleStatus.Skipped },
-    });
-
     const tenantId = this.tenantContext.getTenantId()!;
+
+    // Bajo el bloqueo del contrato, con el cronograma pendiente en la misma transacción: una
+    // edición que corre a la vez no lo vuelve a armar sobre un contrato ya rescindido.
+    await this.prisma.client.$transaction(
+      async (tx: any) => {
+        const locked = await lockContract(tx, tenantId, id);
+        if (!locked) {
+          throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
+        }
+        this.assertTransition(locked.status, ContractStatus.Rescindido);
+
+        await tx.contract.update({
+          where: { id },
+          data: { status: ContractStatus.Rescindido, isActive: false, closedAt: new Date() },
+        });
+        if (locked.status === ContractStatus.Activo) {
+          await this.releaseProperty(tx, locked);
+        }
+        // Mark all pending schedules as Skipped
+        await tx.adjustmentSchedule.updateMany({
+          where: { contractId: id, status: ScheduleStatus.Pending },
+          data: { status: ScheduleStatus.Skipped },
+        });
+      },
+      { timeout: 30_000 },
+    );
+
     this.logger.log('Terminated contract', {
       contractId: id,
       tenantId,
@@ -1254,6 +1247,31 @@ export class ContractsService {
     );
     if (invalidDates.length > 0) {
       problems.push({ code: 'LESSOR_SHARES_INVALID', invalidDates });
+    }
+    // Si la propiedad tiene titulares cargados, quien cobra el alquiler tiene que ser uno de ellos.
+    if (property) {
+      const [titulares, lessorPersons] = await Promise.all([
+        tx.propertyOwnership.findMany({
+          where: { propertyId: candidate.propertyId },
+          select: { personId: true, since: true, until: true },
+        }),
+        tx.contractLessor.findMany({ where: { contractId: candidate.id }, select: { personId: true } }),
+      ]);
+      const valid = new Set(
+        titulares
+          .filter(
+            (o: { since: Date | null; until: Date | null }) =>
+              (!o.since || o.since.getTime() <= candidate.startDate.getTime()) &&
+              (!o.until || o.until.getTime() >= candidate.startDate.getTime()),
+          )
+          .map((o: { personId: string }) => o.personId),
+      );
+      const outside = [...new Set<string>(lessorPersons.map((l: { personId: string }) => l.personId))].filter(
+        (personId) => !valid.has(personId),
+      );
+      if (titulares.length > 0 && outside.length > 0) {
+        problems.push({ code: 'LESSOR_NOT_TITULAR', personIds: outside });
+      }
     }
     if (
       requiresInquilino(candidate.contractType) &&

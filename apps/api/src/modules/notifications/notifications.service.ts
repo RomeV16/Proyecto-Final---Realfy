@@ -38,11 +38,27 @@ export class NotificationsService {
       where.type = parsed.type;
     }
 
+    // Con cursor la página sigue al último aviso visto: marcar avisos como leídos mientras se
+    // carga no corre la paginación ni se saltea ninguno.
+    const cursor = parsed.before ? new Date(parsed.before) : null;
+    const page = cursor
+      ? {
+          where: {
+            ...where,
+            OR: [
+              { createdAt: { lt: cursor } },
+              ...(parsed.beforeId ? [{ createdAt: cursor, id: { lt: parsed.beforeId } }] : []),
+            ],
+          },
+          skip: 0,
+        }
+      : { where, skip: (parsed.page - 1) * parsed.limit };
+
     const [items, total] = await Promise.all([
       this.prisma.client.notification.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-        skip: (parsed.page - 1) * parsed.limit,
+        where: page.where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        skip: page.skip,
         take: parsed.limit,
       }),
       this.prisma.client.notification.count({ where }),

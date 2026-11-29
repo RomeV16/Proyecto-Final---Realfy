@@ -17,6 +17,7 @@ import {
   CreateReportScheduleSchema,
   UpdateReportScheduleSchema,
   parseReportScheduleFilters,
+  PersonRole,
   type ReportScheduleType,
 } from '@realfy/shared';
 import { computeNextRunAt } from './compute-next-run-at';
@@ -45,7 +46,9 @@ export class ReportScheduleController {
       });
     }
     const checks: Array<[string, () => Promise<unknown>]> = [
-      ['ownerId', () => this.prisma.client.person.findFirst({ where: { id: parsed.filters.ownerId } })],
+      ['ownerId', () => this.prisma.client.person.findFirst({
+          where: { id: parsed.filters.ownerId, isActive: true, roles: { some: { role: PersonRole.Propietario } } },
+        })],
       ['propertyId', () => this.prisma.client.property.findFirst({ where: { id: parsed.filters.propertyId } })],
       ['contractId', () => this.prisma.client.contract.findFirst({ where: { id: parsed.filters.contractId } })],
       ['pipelineId', () => this.prisma.client.pipeline.findFirst({ where: { id: parsed.filters.pipelineId } })],
@@ -54,7 +57,7 @@ export class ReportScheduleController {
       if (parsed.filters[field] && !(await lookup())) {
         throw new BadRequestException({
           error: 'REPORT_FILTERS_INVALID',
-          message: `${field} does not exist`,
+          message: `${field} does not exist or is not available`,
           fields: [field],
         });
       }

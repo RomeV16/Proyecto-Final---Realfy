@@ -313,6 +313,13 @@
    "FOLLOW_UP_TASK_NOT_FOUND": "The checklist step does not exist.",
    "ASSIGNEE_NOT_FOUND": "The assignee is not an active user of the agency.",
    "RENEWAL_BEFORE_PERIOD_START": "The renewal must start after the current period starts.",
+   "CONTRACT_NOT_DRAFT": "That field can only be edited while the contract is a draft: with the contract in force use an adjustment, an agreement, an extension or a renewal.",
+   "CONTRACT_CLOSED": "The contract is closed: only its notes can be changed.",
+   "CONTRACT_HAS_CHARGE_RULES": "Remove the charge rules of the current property's services first.",
+   "CONTRACT_HAS_MOVEMENTS": "The draft already has fees, collected deposit installments or charges: the property and currency cannot change.",
+   "END_DATE_TOO_EARLY": "The agreed end cannot be earlier than today, the last settled period or the last adjustment. To end earlier, terminate the contract.",
+   "BULK_TOO_LARGE": "The load has too many rows: split it in several.",
+   "RULES_CHANGE_REQUIRES_AGREEMENT": "This contract has rule versions: change them with an agreement.",
    "TERMS_VERSION_EXISTS": "There are already rules in force from that date or a later one.",
    "GUARANTOR_NOT_IN_CONTRACT": "One of the chosen guarantors is not a guarantor of this contract.",
    "PERIOD_NOT_FOUND": "The period does not exist.",
@@ -699,6 +706,14 @@
     "ticketsHint": "{count, plural, =0 {None urgent} other {# high priority}}"
    },
    "rentRoll": "Portfolio rent",
+   "otherCurrencies": {
+    "title": "Other currencies",
+    "hint": "Amounts in another currency are not added to the peso figures: each one is shown on its own.",
+    "rentRoll": "{count, plural, one {# active contract} other {# active contracts}} · rent per month",
+    "collected": "Collected",
+    "pending": "Pending",
+    "overdue": "Overdue"
+   },
    "rentRollHint": "Per month, adding up active contracts",
    "activeContracts": "Active contracts",
    "avgRent": "Average rent",
@@ -1914,6 +1929,7 @@
    "problems": {
     "PROPERTY_NOT_FOUND": "The contract property does not exist.",
     "PROPERTY_INACTIVE": "The contract property has been deleted.",
+    "LESSOR_NOT_TITULAR": "A lessor is not listed as an owner of the property: fix the lessors or the property owners.",
     "MISSING_INQUILINO": "At least one tenant is required.",
     "LESSOR_SHARES_INVALID": "Lessors must add up to exactly 100% of the payout on every date of the contract.",
     "INVALID_DATES": "The end date must be after the start date.",
@@ -1959,9 +1975,11 @@
   "edit": {
    "title": "Edit contract",
    "draftIntro": "This is a draft: you can fix all its details, parties and guarantees before activating it.",
-   "activeIntro": "The contract is in force. You can fix the notes, the agreed end date, the adjustment method, guarantors and guarantees. To change the rent, the start date or the tenant, use an adjustment, an agreement, an extension or a renewal.",
+   "activeIntro": "The contract is in force. You can fix the notes, the agreed end date, guarantors and guarantees. To change the rent, the start date or the tenant, use an adjustment, an agreement, an extension or a renewal.",
    "lockedHint": "The start date, rent, currency, type and property cannot be changed while the contract is in force because they would move settlements already issued.",
-   "depositHint": "The security deposit is fixed in the Deposit section of the contract page.",
+   "adjustmentViaAgreement": "The adjustment rule of a contract in force is changed with an agreement: that keeps the rules history and does not move issued settlements.",
+    "adjustmentViaAgreementLink": "Add an agreement",
+    "depositHint": "The security deposit is fixed in the Deposit section of the contract page.",
    "generalTitle": "General details and dates",
    "partiesTitle": "Tenant and guarantors",
    "tenantLocked": "The tenant of a contract in force is changed with a renewal.",
@@ -4314,11 +4332,13 @@
    "lastStatus": {
     "ok": "Last delivery {date}: sent",
     "partial": "Last delivery {date}: not delivered to everyone",
+    "held": "Last delivery {date}: held, not sent",
     "failed": "Last attempt {date}: not sent"
    },
    "errors": {
     "FILTERS_INVALID": "The report is missing required data",
     "REPORT_FAILED": "The report could not be generated",
+    "OWNER_NOT_AVAILABLE": "The owner is no longer available as a property owner",
     "UNKNOWN_REPORT_TYPE": "The report type no longer exists",
     "MESSAGING_OFF": "Email sending is turned off in this environment",
     "NOT_IN_ALLOWLIST": "The recipient is not on the allowed list",
@@ -4341,7 +4361,7 @@
    "Mixed": "Percentage and fixed amount"
   },
   "chart": {
-   "money": "In pesos, for the chosen period",
+   "money": "Amounts in {currency}, for the chosen period",
    "count": "Number of leads, for the chosen period"
   },
   "filtersChanged": "You changed the filters: generate the report again. Downloads are of the report you see."
@@ -5633,6 +5653,7 @@
    "instructionsDay": "Date (2026-10-30 or 30/10/2026), a comma, semicolon or tab, and the index value. You can copy straight from a spreadsheet.",
    "ready": "{count, plural, one {# value ready} other {# values ready}}",
    "invalid": "{count, plural, one {# line with errors} other {# lines with errors}}",
+   "tooMany": "Up to {max} values per load: split it in several",
    "errorLine": "Line {line}: {reason}",
    "reasons": {
     "format": "period and value not recognized",

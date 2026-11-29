@@ -313,6 +313,13 @@
    "FOLLOW_UP_TASK_NOT_FOUND": "El paso de la lista no existe.",
    "ASSIGNEE_NOT_FOUND": "El responsable no es un usuario activo de la inmobiliaria.",
    "RENEWAL_BEFORE_PERIOD_START": "La renovación tiene que empezar después del inicio del período actual.",
+   "CONTRACT_NOT_DRAFT": "Ese dato solo se corrige mientras el contrato es un borrador: con el contrato en curso usá un ajuste, un convenio, una prórroga o una renovación.",
+   "CONTRACT_CLOSED": "El contrato está cerrado: solo se pueden cambiar sus notas.",
+   "CONTRACT_HAS_CHARGE_RULES": "Quitá primero las reglas de cargos de los servicios de la propiedad actual.",
+   "CONTRACT_HAS_MOVEMENTS": "El borrador ya tiene honorarios, cuotas de depósito cobradas o cargos: no se puede cambiar la propiedad ni la moneda.",
+   "END_DATE_TOO_EARLY": "El fin pactado no puede ser anterior a hoy, al último período liquidado ni al último ajuste. Para terminar antes, rescindí el contrato.",
+   "BULK_TOO_LARGE": "La carga tiene demasiadas filas: dividila en varias.",
+   "RULES_CHANGE_REQUIRES_AGREEMENT": "Este contrato tiene versiones de reglas: cambialas con un convenio.",
    "TERMS_VERSION_EXISTS": "Ya hay reglas vigentes desde esa fecha o una posterior.",
    "GUARANTOR_NOT_IN_CONTRACT": "Alguno de los garantes elegidos no es garante de este contrato.",
    "PERIOD_NOT_FOUND": "El período no existe.",
@@ -699,6 +706,14 @@
     "ticketsHint": "{count, plural, =0 {Ninguno urgente} other {# de prioridad alta}}"
    },
    "rentRoll": "Alquileres de la cartera",
+   "otherCurrencies": {
+    "title": "Otras monedas",
+    "hint": "Los importes en otra moneda no se suman a los de pesos: cada una va por separado.",
+    "rentRoll": "{count, plural, one {# contrato activo} other {# contratos activos}} · alquiler por mes",
+    "collected": "Cobrado",
+    "pending": "Por cobrar",
+    "overdue": "Vencido"
+   },
    "rentRollHint": "Por mes, sumando los contratos activos",
    "activeContracts": "Contratos activos",
    "avgRent": "Alquiler promedio",
@@ -1914,6 +1929,7 @@
    "problems": {
     "PROPERTY_NOT_FOUND": "La propiedad del contrato no existe.",
     "PROPERTY_INACTIVE": "La propiedad del contrato está eliminada.",
+    "LESSOR_NOT_TITULAR": "Algún locador no figura como titular de la propiedad: corregí los locadores o los titulares de la propiedad.",
     "MISSING_INQUILINO": "Falta cargar al menos un inquilino.",
     "LESSOR_SHARES_INVALID": "Los locadores tienen que sumar exactamente 100 % del cobro en cada fecha del contrato.",
     "INVALID_DATES": "La fecha de fin tiene que ser posterior a la de inicio.",
@@ -1959,9 +1975,11 @@
   "edit": {
    "title": "Editar contrato",
    "draftIntro": "Es un borrador: podés corregir todos sus datos, sus partes y sus garantías antes de activarlo.",
-   "activeIntro": "El contrato está en curso. Se pueden corregir las notas, el fin pactado, la modalidad de ajuste, los garantes y las garantías. Para cambiar el alquiler, el inicio o el inquilino usá un ajuste, un convenio, una prórroga o una renovación.",
+   "activeIntro": "El contrato está en curso. Se pueden corregir las notas, el fin pactado, los garantes y las garantías. Para cambiar el alquiler, el inicio o el inquilino usá un ajuste, un convenio, una prórroga o una renovación.",
    "lockedHint": "El inicio, el alquiler, la moneda, el tipo y la propiedad no se cambian con el contrato en curso porque moverían liquidaciones ya emitidas.",
-   "depositHint": "El depósito en garantía se corrige en la sección Depósito de la ficha del contrato.",
+   "adjustmentViaAgreement": "La modalidad de ajuste de un contrato en curso se cambia con un convenio: así queda la historia de las reglas y no se mueven liquidaciones emitidas.",
+    "adjustmentViaAgreementLink": "Cargar un convenio",
+    "depositHint": "El depósito en garantía se corrige en la sección Depósito de la ficha del contrato.",
    "generalTitle": "Datos generales y fechas",
    "partiesTitle": "Inquilino y garantes",
    "tenantLocked": "El inquilino de un contrato en curso se cambia con una renovación.",
@@ -4314,11 +4332,13 @@
    "lastStatus": {
     "ok": "Último envío {date}: enviado",
     "partial": "Último envío {date}: no llegó a todos",
+    "held": "Último envío {date}: retenido, no se envió",
     "failed": "Último intento {date}: no se envió"
    },
    "errors": {
     "FILTERS_INVALID": "Falta un dato que el reporte exige",
     "REPORT_FAILED": "No se pudo generar el reporte",
+    "OWNER_NOT_AVAILABLE": "El dueño ya no está disponible como propietario",
     "UNKNOWN_REPORT_TYPE": "El tipo de reporte ya no existe",
     "MESSAGING_OFF": "El envío de correos está desactivado en este ambiente",
     "NOT_IN_ALLOWLIST": "El destinatario no está en la lista permitida",
@@ -4341,7 +4361,7 @@
    "Mixed": "Porcentaje y monto fijo"
   },
   "chart": {
-   "money": "En pesos, para el período elegido",
+   "money": "Importes en {currency}, para el período elegido",
    "count": "Cantidad de interesados, para el período elegido"
   },
   "filtersChanged": "Cambiaste los filtros: generá el reporte de nuevo. Las descargas son del reporte que ves."
@@ -5633,6 +5653,7 @@
    "instructionsDay": "Fecha (2026-10-30 o 30/10/2026), una coma, punto y coma o tabulación, y el valor del índice. Se puede copiar directo de una planilla.",
    "ready": "{count, plural, one {# valor listo} other {# valores listos}}",
    "invalid": "{count, plural, one {# línea con error} other {# líneas con error}}",
+   "tooMany": "Hasta {max} valores por carga: dividila en varias",
    "errorLine": "Línea {line}: {reason}",
    "reasons": {
     "format": "no se reconoce período y valor",

@@ -351,20 +351,29 @@ export class ReportsService {
       const property = payment.liquidacion?.contract?.property;
       if (!property) continue;
 
-      const mapKey = `${property.id}|${payment.currency}`;
-      const existing = propertyMap.get(mapKey) ?? {
-        title: propertyLabel(property) || '—',
-        moneda: payment.currency as string,
-        cobrado: new Decimal(0),
-        facturado: new Decimal(0),
-        comisiones: new Decimal(0),
+      // Cada importe va a la moneda en que está: lo facturado, la de su comprobante.
+      const bucket = (currency: string) => {
+        const mapKey = `${property.id}|${currency}`;
+        const found = propertyMap.get(mapKey);
+        if (found) return found;
+        const created = {
+          title: propertyLabel(property) || '—',
+          moneda: currency,
+          cobrado: new Decimal(0),
+          facturado: new Decimal(0),
+          comisiones: new Decimal(0),
+        };
+        propertyMap.set(mapKey, created);
+        return created;
       };
+      const existing = bucket(payment.currency as string);
 
       existing.cobrado = existing.cobrado.plus(payment.amount.toString());
 
-      // Sum invoiced amounts from comprobantes
+      // Sum invoiced amounts from comprobantes, in the voucher's own currency
       for (const comp of payment.comprobantes ?? []) {
-        existing.facturado = existing.facturado.plus(comp.impTotal.toString());
+        const target = bucket((comp.currency as string) ?? (payment.currency as string));
+        target.facturado = target.facturado.plus(comp.impTotal.toString());
       }
 
       // Commission amounts from contract commission config
@@ -380,7 +389,6 @@ export class ReportsService {
         }
       }
 
-      propertyMap.set(mapKey, existing);
     }
 
     const rows: PropertyProfitabilityRow[] = Array.from(propertyMap.values()).map((p: any) => ({
@@ -486,7 +494,8 @@ export class ReportsService {
       const entry = flowOf(payment.currency, key);
       entry.ingresos = entry.ingresos.plus(payment.amount.toString());
       for (const comp of payment.comprobantes ?? []) {
-        entry.facturado = entry.facturado.plus(comp.impTotal.toString());
+        const invoiced = flowOf((comp.currency as string) ?? payment.currency, key);
+        invoiced.facturado = invoiced.facturado.plus(comp.impTotal.toString());
       }
     }
 

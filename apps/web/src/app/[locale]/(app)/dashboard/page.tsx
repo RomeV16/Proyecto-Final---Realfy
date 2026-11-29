@@ -29,8 +29,18 @@ interface TenantData {
   brandPrimary?: string;
 }
 
+/** Cifras de dinero de una moneda que no es el peso: nunca se suman a las de arriba. */
+interface CurrencyFigures {
+  currency: string;
+  monthlyRentRoll: number;
+  activeContracts: number;
+  collections: { total: number; pagada: number; pendiente: number; vencida: number; rate: number };
+  delinquency: { overdueAmount: number };
+}
+
 interface Stats {
   currency: string;
+  byCurrency?: CurrencyFigures[];
   monthlyRentRoll: number;
   avgRent: number;
   portfolioValue: number;
@@ -60,7 +70,7 @@ interface Stats {
     /** Cuántos hay de cada grupo; las listas traen solo los primeros. */
     totals?: { expiring: number; collections: number; tickets: number };
     expiring: { id: string; property: string; tenant: string; endDate: string; daysLeft: number }[];
-    collections: { id: string; property: string; period: string; amount: number; status: string }[];
+    collections: { id: string; property: string; period: string; amount: number; currency?: string; status: string }[];
     tickets: { id: string; title: string; priority: string; status: string; property: string }[];
   };
 }
@@ -389,6 +399,26 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          {(s.byCurrency ?? []).length > 0 && (
+            <SectionCard title={tp('otherCurrencies.title')}>
+              <p className="mb-3 text-xs text-[var(--color-muted)]">{tp('otherCurrencies.hint')}</p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {(s.byCurrency ?? []).map((c) => (
+                  <div key={c.currency} className="rounded-lg border border-[var(--color-border)] p-4" data-testid={`currency-${c.currency}`}>
+                    <p className="micro">{c.currency}</p>
+                    <p className="font-display mt-1 text-2xl">{formatMoneyRounded(c.monthlyRentRoll, c.currency)}</p>
+                    <p className="text-xs text-[var(--color-muted)]">{tp('otherCurrencies.rentRoll', { count: c.activeContracts })}</p>
+                    <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                      <div><dt className="text-[var(--color-muted)]">{tp('otherCurrencies.collected')}</dt><dd className="tabular-nums">{formatMoneyCompact(c.collections.pagada, undefined, c.currency)}</dd></div>
+                      <div><dt className="text-[var(--color-muted)]">{tp('otherCurrencies.pending')}</dt><dd className="tabular-nums">{formatMoneyCompact(c.collections.pendiente, undefined, c.currency)}</dd></div>
+                      <div><dt className="text-[var(--color-muted)]">{tp('otherCurrencies.overdue')}</dt><dd className="tabular-nums">{formatMoneyCompact(c.delinquency.overdueAmount, undefined, c.currency)}</dd></div>
+                    </dl>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
           <div className="grid gap-5 lg:grid-cols-[1.5fr_1fr]">
             <div className="min-w-0 space-y-5">
               {/* Prioridades del día — arranca la jornada por lo que no puede esperar */}
@@ -451,7 +481,7 @@ export default function DashboardPage() {
                           subtitle={`${formatDate(c.period, { month: 'long', year: 'numeric' })} · ${statusLabel[c.status] ?? c.status}`}
                           trailing={
                             <EntityRow.Amount
-                              value={formatMoneyRounded(c.amount)}
+                              value={formatMoneyRounded(c.amount, c.currency)}
                               hint={overdue ? tp('agenda.overdue') : tp('agenda.pending')}
                               tone={overdue ? 'danger' : 'default'}
                             />

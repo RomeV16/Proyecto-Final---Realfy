@@ -124,7 +124,7 @@ const INPUT =
 /**
  * Corrección de un contrato. En Borrador se edita todo: propiedad, tipo, fechas, alquiler,
  * moneda, ajuste, partes y garantías. En un contrato activo solo lo que no mueve liquidaciones
- * ya emitidas (notas, fin pactado, modalidad de ajuste, garantes y garantías); el resto va por
+ * ya emitidas (notas, fin pactado, garantes y garantías); el resto va por
  * el ajuste, el convenio, la prórroga o la renovación.
  */
 export function ContractEdit({ contractId }: { contractId: string }) {
@@ -208,10 +208,12 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     }
     if (!f.endDate) found.endDate = tw('validation.endDateRequired');
     else if (f.startDate && f.endDate <= f.startDate) found.endDate = tw('validation.endDate');
-    if (!f.adjustmentType) found.adjustmentType = tw('validation.adjustmentType');
-    if (!f.adjustmentPeriod) found.adjustmentPeriod = tw('validation.adjustmentPeriod');
-    if (needsAdjustmentPct(f.adjustmentType) && !(Number(f.customAdjustmentPct) > 0)) {
-      found.customAdjustmentPct = tw('validation.customPct');
+    if (isDraft) {
+      if (!f.adjustmentType) found.adjustmentType = tw('validation.adjustmentType');
+      if (!f.adjustmentPeriod) found.adjustmentPeriod = tw('validation.adjustmentPeriod');
+      if (needsAdjustmentPct(f.adjustmentType) && !(Number(f.customAdjustmentPct) > 0)) {
+        found.customAdjustmentPct = tw('validation.customPct');
+      }
     }
     return found;
   }
@@ -232,14 +234,15 @@ export function ContractEdit({ contractId }: { contractId: string }) {
       if (form.startDate !== original.startDate) body.startDate = form.startDate;
       if (form.rentAmount.trim() !== original.rentAmount) body.rentAmount = form.rentAmount.trim();
       if (form.rentCurrency !== original.rentCurrency) body.rentCurrency = form.rentCurrency;
+      // La modalidad de ajuste de un contrato en curso se cambia con un convenio, no desde acá.
+      if (form.adjustmentType !== original.adjustmentType) body.adjustmentType = form.adjustmentType;
+      if (form.adjustmentPeriod !== original.adjustmentPeriod) body.adjustmentPeriod = form.adjustmentPeriod;
+      if (needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct.trim() !== original.customAdjustmentPct) {
+        body.customAdjustmentPct = form.customAdjustmentPct.trim();
+      }
     }
     if (form.endDate !== original.endDate) body.endDate = form.endDate;
     if (form.notes !== original.notes) body.notes = form.notes;
-    if (form.adjustmentType !== original.adjustmentType) body.adjustmentType = form.adjustmentType;
-    if (form.adjustmentPeriod !== original.adjustmentPeriod) body.adjustmentPeriod = form.adjustmentPeriod;
-    if (needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct.trim() !== original.customAdjustmentPct) {
-      body.customAdjustmentPct = form.customAdjustmentPct.trim();
-    }
     if (Object.keys(body).length === 0) {
       toast.info(t('nothingToSave'));
       return;
@@ -556,11 +559,20 @@ export function ContractEdit({ contractId }: { contractId: string }) {
             </div>
           </div>
           <p className="max-w-lg text-xs text-slate-500">{t('depositHint')}</p>
-          <AdjustmentFields
-            values={form}
-            errors={errors}
-            onChange={(key, value) => setField(key, value)}
-          />
+          {isDraft ? (
+            <AdjustmentFields
+              values={form}
+              errors={errors}
+              onChange={(key, value) => setField(key, value)}
+            />
+          ) : (
+            <p className="max-w-lg text-sm text-slate-600">
+              {t('adjustmentViaAgreement')}{' '}
+              <Link href={`/contracts/${contract.id}#contract-agreements-title`} className="text-brand-600 hover:text-brand-700">
+                {t('adjustmentViaAgreementLink')}
+              </Link>
+            </p>
+          )}
         </section>
 
         {saveError != null && <ErrorNotice error={saveError} />}

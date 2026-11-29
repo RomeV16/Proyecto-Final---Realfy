@@ -102,7 +102,7 @@ function PipelineSelect({
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    apiClient<Array<{ id: string; name: string }> | { items: Array<{ id: string; name: string }> }>('/pipelines')
+    void apiClient<Array<{ id: string; name: string }> | { items: Array<{ id: string; name: string }> }>('/pipelines')
       .then((res) => {
         if (!cancelled) setPipelines(Array.isArray(res) ? res : (res?.items ?? []));
       })

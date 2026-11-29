@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { WIZARD_DRAFT_PREFIX } from '@/lib/wizard-draft';
 import { ContractType, Currency, LessorDirectOwes, PersonRole } from '@realfy/shared';
 import { FULL_SHARE_UNITS, pctToUnits, splitEqualPct } from '@realfy/shared';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -110,11 +111,14 @@ const INITIAL_FORM: FormData = {
 };
 
 /** El asistente guarda lo cargado para que no se pierda al salir a crear una propiedad o una persona. */
-const DRAFT_KEY = 'realfy.contract-wizard';
+/** La clave lleva la inmobiliaria y el usuario, y la salida de sesión la borra (`clearStoredUser`). */
+const draftKeyOf = (user: { id: string; tenantId: string } | null): string | null =>
+  user ? `${WIZARD_DRAFT_PREFIX}:${user.tenantId}:${user.id}` : null;
 
-function readDraft(): { form: FormData; step: number } | null {
+function readDraft(key: string | null): { form: FormData; step: number } | null {
   try {
-    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    if (!key) return null;
+    const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { form?: FormData; step?: number };
     return parsed.form ? { form: { ...INITIAL_FORM, ...parsed.form }, step: parsed.step ?? 0 } : null;
@@ -123,17 +127,18 @@ function readDraft(): { form: FormData; step: number } | null {
   }
 }
 
-function writeDraft(form: FormData, step: number) {
+function writeDraft(key: string | null, form: FormData, step: number) {
   try {
-    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ form, step }));
+    if (!key) return;
+    window.sessionStorage.setItem(key, JSON.stringify({ form, step }));
   } catch {
     /* sin almacenamiento disponible: el asistente funciona igual, sin recuperar el borrador */
   }
 }
 
-function clearDraft() {
+function clearDraft(key: string | null) {
   try {
-    window.sessionStorage.removeItem(DRAFT_KEY);
+    if (key) window.sessionStorage.removeItem(key);
   } catch {
     /* nada que limpiar */
   }
@@ -213,20 +218,23 @@ export function ContractForm() {
   const [draftRestored, setDraftRestored] = useState(false);
 
   // Si se salió a cargar una propiedad o una persona, lo escrito se recupera al volver.
+  const draftKey = draftKeyOf(user);
   useEffect(() => {
-    const draft = readDraft();
+    const draft = readDraft(draftKey);
     if (!draft) return;
     setForm(draft.form);
     setStep(draft.step);
     setSharesEdited(true);
     setDraftRestored(true);
-  }, []);
+    // Solo al conocer al usuario: el borrador es de él.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
 
   // Ya creado el contrato, el borrador no se vuelve a guardar (el asistente se cierra).
   const saved = useRef(false);
   useEffect(() => {
-    if (submitting === '' && !saved.current) writeDraft(form, step);
-  }, [form, step, submitting]);
+    if (submitting === '' && !saved.current) writeDraft(draftKey, form, step);
+  }, [form, step, submitting, draftKey]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -234,7 +242,7 @@ export function ContractForm() {
   }
 
   function discardDraft() {
-    clearDraft();
+    clearDraft(draftKey);
     setForm(INITIAL_FORM);
     setStep(0);
     setSharesEdited(false);
@@ -428,7 +436,7 @@ export function ContractForm() {
       });
 
       saved.current = true;
-      clearDraft();
+      clearDraft(draftKey);
       router.push(
         created?.id
           ? `/contracts/${created.id}`

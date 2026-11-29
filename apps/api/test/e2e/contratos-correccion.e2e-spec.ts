@@ -5,6 +5,8 @@ import {
   cleanDatabase,
   teardownTestApp,
   registerUser,
+  createUserDirect,
+  loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
@@ -16,6 +18,7 @@ import {
   ContractType,
   PersonRole,
   PropertyType,
+  UserRole,
   adjustmentStatusOf,
 } from '@realfy/shared';
 
@@ -422,6 +425,26 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       expect(res.body.error).toBe('CONTRACT_CLOSED');
       await http().post(`/api/contracts/${contract.id}/guarantees`).send({ type: 'Seguro_de_caucion' }).expect(401);
     });
+
+    it('CP-1979 — con rol Lectura las cinco rutas de partes y garantías responden 403', async () => {
+      const ctx = await context('lectura');
+      const draft = await create(ctx);
+      const admin = await prisma.baseClient.user.findFirst({ where: { email: 'lectura@correccion.test' } });
+      await createUserDirect(prisma, admin!.tenantId, {
+        email: 'solo-lectura@correccion.test',
+        password: 'Password123!',
+        role: UserRole.Lectura,
+      });
+      const lectura = await loginUser(app, 'solo-lectura@correccion.test', 'Password123!');
+      const as = { Authorization: `Bearer ${lectura.accessToken}` };
+      const base = `/api/contracts/${draft.id}`;
+      const nobody = '00000000-0000-4000-8000-000000000000';
+      await http().post(`${base}/persons`).set(as).send({ personId: ctx.tenant.id, role: PersonRole.Inquilino }).expect(403);
+      await http().delete(`${base}/persons/${nobody}`).set(as).expect(403);
+      await http().post(`${base}/guarantees`).set(as).send({ type: 'Seguro_de_caucion' }).expect(403);
+      await http().patch(`${base}/guarantees/${nobody}`).set(as).send({ issuer: 'x' }).expect(403);
+      await http().delete(`${base}/guarantees/${nobody}`).set(as).expect(403);
+    });
   });
 
   describe('resumen de cierre', () => {
@@ -505,6 +528,302 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
 
       expect(await ids('endDateFrom=2026-12-01&endDateTo=2026-12-31')).toEqual([plain.id]);
       expect(await ids('endDateFrom=2027-06-01&endDateTo=2027-06-30')).toEqual([extended.id]);
+    });
+  });
+
+  describe('revisión del PR: bloqueo, estados y piezas derivadas', () => {
+    const patch = (ctx: Awaited<ReturnType<typeof context>>, id: string, body: Record<string, unknown>) =>
+      http().patch(`/api/contracts/${id}`).set(ctx.auth).send(body);
+
+    it('CP-2036 — un borrador con depósito en cuotas lleva sus fechas y su moneda al cambiar el inicio y la moneda', async () => {
+      const ctx = await context('deposito');
+      const draft = await create(ctx);
+      await http()
+        .put(`/api/contracts/${draft.id}/deposit`)
+        .set(ctx.auth)
+        .send({ amount: '300000.00', currency: 'ARS', heldBy: 'Inmobiliaria', installments: 3, refundRule: 'PesosActualizado' })
+        .expect(200);
+
+      await patch(ctx, draft.id, { startDate: '2026-03-15', rentCurrency: 'USD' }).expect(200);
+
+      const deposit = await prisma.baseClient.contractDeposit.findFirst({
+        where: { contractId: draft.id },
+        include: { installmentRows: { orderBy: { number: 'asc' } } },
+      });
+      expect(deposit!.currency).toBe('USD');
+      expect(deposit!.refundRule).toBe('MismaMoneda');
+      expect(deposit!.installmentRows.map((r) => r.dueDate.toISOString().slice(0, 10))).toEqual([
+        '2026-03-15',
+        '2026-04-15',
+        '2026-05-15',
+      ]);
+      const contract = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
+      expect(contract!.depositCurrency).toBe('USD');
+    });
+
+    it('CP-2037 — cambiar la propiedad de un borrador con reglas de cargos da 409 y no cambia nada', async () => {
+      const ctx = await context('reglas');
+      const draft = await create(ctx);
+      const service = (
+        await http()
+          .post('/api/services')
+          .set(ctx.auth)
+          .send({ propertyId: ctx.property.id, serviceType: 'Electricidad', providerName: 'Ente', amount: 10000, dueDay: 10 })
+          .expect(201)
+      ).body;
+      await http()
+        .post(`/api/contracts/${draft.id}/charge-rules`)
+        .set(ctx.auth)
+        .send({ serviceId: service.id, payer: 'Inmobiliaria', validFrom: '2026-01-01' })
+        .expect(201);
+      const other = await ctx.mkProperty('Otro depto', 'Av. Rivadavia');
+
+      const res = await patch(ctx, draft.id, { propertyId: other.id }).expect(409);
+      expect(res.body.error).toBe('CONTRACT_HAS_CHARGE_RULES');
+      const after = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
+      expect(after!.propertyId).toBe(ctx.property.id);
+    });
+
+    it('CP-2038 — mover el inicio de un borrador a la fecha de otra versión de reglas da 409', async () => {
+      const ctx = await context('choque');
+      const draft = await create(ctx);
+      const first = await prisma.baseClient.contractTermsVersion.findFirst({ where: { contractId: draft.id } });
+      await prisma.baseClient.contractTermsVersion.create({
+        data: {
+          tenantId: first!.tenantId,
+          contractId: draft.id,
+          validFrom: new Date('2026-06-01'),
+          adjustmentType: first!.adjustmentType,
+          adjustmentPeriod: first!.adjustmentPeriod,
+        },
+      });
+      const res = await patch(ctx, draft.id, { startDate: '2026-06-01' }).expect(409);
+      expect(res.body.error).toBe('TERMS_VERSION_EXISTS');
+    });
+
+    it('CP-2039 — dos PATCH concurrentes dejan contrato, período y reglas con el mismo inicio', async () => {
+      const ctx = await context('concurrente');
+      const draft = await create(ctx);
+      const results = await Promise.all([
+        patch(ctx, draft.id, { startDate: '2026-02-01' }),
+        patch(ctx, draft.id, { startDate: '2026-04-01' }),
+      ]);
+      expect(results.map((r) => r.status)).toEqual([200, 200]);
+      const contract = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
+      const period = await prisma.baseClient.contractPeriod.findFirst({ where: { contractId: draft.id, seq: 1 } });
+      const terms = await prisma.baseClient.contractTermsVersion.findMany({ where: { contractId: draft.id } });
+      expect(period!.startDate.toISOString()).toBe(contract!.startDate.toISOString());
+      expect(terms).toHaveLength(1);
+      expect(terms[0].validFrom.toISOString()).toBe(contract!.startDate.toISOString());
+    });
+
+    it('CP-2040 — un PATCH de propiedad en paralelo con la activación no deja una propiedad activa y otra ocupada', async () => {
+      const ctx = await context('paralelo');
+      const draft = await create(ctx);
+      const other = await ctx.mkProperty('Depto B', 'Av. Santa Fe');
+      const [moved, activated] = await Promise.all([
+        patch(ctx, draft.id, { propertyId: other.id }),
+        http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth),
+      ]);
+      expect([200, 409]).toContain(moved.status);
+      expect([200, 201]).toContain(activated.status);
+      const contract = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
+      expect(contract!.status).toBe(ContractStatus.Activo);
+      // La propiedad que quedó es la única alquilada.
+      const rented = await prisma.baseClient.propertyOperation.findMany({
+        where: { operationType: 'Alquiler', state: 'Alquilado' },
+      });
+      expect(rented.map((o) => o.propertyId)).toEqual([contract!.propertyId]);
+      if (moved.status === 409) expect(moved.body.error).toBe('CONTRACT_NOT_DRAFT');
+    });
+
+    it('CP-2041 — un contrato Rescindido o Archivado solo acepta notas: lo demás da 409 CONTRACT_CLOSED', async () => {
+      const ctx = await context('cerrados');
+      const terminated = await create(ctx, { status: ContractStatus.Activo });
+      await http().post(`/api/contracts/${terminated.id}/terminate`).set(ctx.auth).expect(201);
+      const res = await patch(ctx, terminated.id, { endDate: '2029-01-01' }).expect(409);
+      expect(res.body.error).toBe('CONTRACT_CLOSED');
+      await patch(ctx, terminated.id, { notes: 'Cierre revisado' }).expect(200);
+      // El cronograma de un contrato cerrado no se vuelve a armar.
+      expect(
+        await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: terminated.id, status: 'Pending' } }),
+      ).toBe(0);
+
+      const archived = await create(ctx, { propertyId: (await ctx.mkProperty('Depto C', 'Calle 3')).id });
+      await prisma.baseClient.contract.update({ where: { id: archived.id }, data: { status: ContractStatus.Archivado } });
+      const res2 = await patch(ctx, archived.id, { rentAmount: '1.00' }).expect(409);
+      expect(res2.body.error).toBe('CONTRACT_CLOSED');
+    });
+
+    it('CP-2042 — el fin pactado de un contrato en curso no se adelanta antes de hoy', async () => {
+      const ctx = await context('fin-bajo');
+      const contract = await create(ctx, { status: ContractStatus.Activo });
+      const res = await patch(ctx, contract.id, { endDate: '2026-02-01' }).expect(409);
+      expect(res.body.error).toBe('END_DATE_TOO_EARLY');
+      expect(res.body.minimum).toEqual(expect.any(String));
+      const same = await prisma.baseClient.contract.findUnique({ where: { id: contract.id } });
+      expect(same!.endDate.toISOString().slice(0, 10)).toBe('2028-01-01');
+    });
+
+    it('CP-2043 — al cambiar el fin, el seguimiento de renovación abierto se mueve a la fecha nueva', async () => {
+      const ctx = await context('seguimiento');
+      const contract = await create(ctx, { status: ContractStatus.Activo });
+      const row = await prisma.baseClient.contract.findUnique({ where: { id: contract.id } });
+      await prisma.baseClient.contractFollowUp.create({
+        data: { tenantId: row!.tenantId, contractId: contract.id, kind: 'Renovacion', dueDate: new Date('2028-01-01') },
+      });
+      await patch(ctx, contract.id, { endDate: '2028-06-30' }).expect(200);
+      const followUps = await prisma.baseClient.contractFollowUp.findMany({ where: { contractId: contract.id } });
+      expect(followUps).toHaveLength(1);
+      expect(followUps[0].dueDate.toISOString().slice(0, 10)).toBe('2028-06-30');
+    });
+
+    it('CP-2044 — la auditoría del PATCH guarda el antes y el después de lo que cambió', async () => {
+      const ctx = await context('auditoria');
+      const draft = await create(ctx);
+      await patch(ctx, draft.id, { notes: 'Nota nueva', rentAmount: '120000.00' }).expect(200);
+      const logs = await prisma.baseClient.auditLog.findMany({
+        where: { entity: 'Contract', entityId: draft.id, action: 'UPDATE' },
+      });
+      expect(logs).toHaveLength(1);
+      const entry = logs[0] as unknown as { before: Record<string, unknown>; after: Record<string, unknown> };
+      expect(entry.after).toMatchObject({ notes: 'Nota nueva' });
+      expect(entry.before).toMatchObject({ notes: null });
+      expect(entry.before).toHaveProperty('rentAmount');
+      expect(entry.after).toHaveProperty('rentAmount');
+    });
+
+    it('CP-2045 — con rol Lectura el PATCH del contrato responde 403', async () => {
+      const ctx = await context('lectura-patch');
+      const draft = await create(ctx);
+      const admin = await prisma.baseClient.user.findFirst({ where: { email: 'lectura-patch@correccion.test' } });
+      await createUserDirect(prisma, admin!.tenantId, {
+        email: 'lee@correccion.test',
+        password: 'Password123!',
+        role: UserRole.Lectura,
+      });
+      const lectura = await loginUser(app, 'lee@correccion.test', 'Password123!');
+      await http()
+        .patch(`/api/contracts/${draft.id}`)
+        .set({ Authorization: `Bearer ${lectura.accessToken}` })
+        .send({ notes: 'x' })
+        .expect(403);
+    });
+
+    it('CP-2046 — porcentaje fijo o personalizado sin porcentaje lo rechaza el servidor', async () => {
+      const ctx = await context('porcentaje');
+      const draft = await create(ctx, { adjustmentType: AdjustmentType.IPC, customAdjustmentPct: undefined });
+      const res = await patch(ctx, draft.id, { adjustmentType: AdjustmentType.FixedPercent }).expect(400);
+      expect(res.body.message).toMatch(/customAdjustmentPct/);
+      await patch(ctx, draft.id, { adjustmentType: AdjustmentType.FixedPercent, customAdjustmentPct: '12.50' }).expect(200);
+    });
+
+    it('CP-2047 — la modalidad de ajuste de un contrato activo no cambia por PATCH', async () => {
+      const ctx = await context('modalidad');
+      const contract = await create(ctx, { status: ContractStatus.Activo });
+      for (const body of [{ adjustmentType: AdjustmentType.IPC }, { adjustmentPeriod: AdjustmentPeriod.Anual }]) {
+        const res = await patch(ctx, contract.id, body).expect(409);
+        expect(res.body.error).toBe('CONTRACT_NOT_DRAFT');
+      }
+    });
+
+    it('CP-2048 — quitar un garante lo saca de los garantes del período vigente', async () => {
+      const ctx = await context('garante-periodo');
+      const draft = await create(ctx);
+      const guarantor = await ctx.mkPerson('Garante', PersonRole.Garante);
+      const added = await http()
+        .post(`/api/contracts/${draft.id}/persons`)
+        .set(ctx.auth)
+        .send({ personId: guarantor.id, role: PersonRole.Garante })
+        .expect(201);
+      const period = await prisma.baseClient.contractPeriod.findFirst({ where: { contractId: draft.id, seq: 1 } });
+      await prisma.baseClient.contractPeriod.update({
+        where: { id: period!.id },
+        data: { guarantorPersonIds: [guarantor.id] },
+      });
+      await http().delete(`/api/contracts/${draft.id}/persons/${added.body.id}`).set(ctx.auth).expect(200);
+      const after = await prisma.baseClient.contractPeriod.findUnique({ where: { id: period!.id } });
+      expect(after!.guarantorPersonIds).toEqual([]);
+    });
+
+    it('CP-2049 — una garantía no puede terminar antes de empezar', async () => {
+      const ctx = await context('garantia-fechas');
+      const draft = await create(ctx);
+      const g = (
+        await http()
+          .post(`/api/contracts/${draft.id}/guarantees`)
+          .set(ctx.auth)
+          .send({ type: 'Seguro_de_caucion', startDate: '2026-01-01', endDate: '2027-01-01' })
+          .expect(201)
+      ).body;
+      await http()
+        .patch(`/api/contracts/${draft.id}/guarantees/${g.id}`)
+        .set(ctx.auth)
+        .send({ endDate: '2025-12-31' })
+        .expect(400);
+      await http()
+        .post(`/api/contracts/${draft.id}/guarantees`)
+        .set(ctx.auth)
+        .send({ type: 'Seguro_de_caucion', startDate: '2027-01-01', endDate: '2026-01-01' })
+        .expect(400);
+    });
+
+    it('CP-2050 — una carga masiva de índices con más de 200 filas se rechaza antes de abrir la transacción', async () => {
+      const ctx = await context('bulk');
+      const rows = Array.from({ length: 201 }, () => ({ indexType: 'IPC', period: '2026-01-01', value: '1.0' }));
+      const res = await http().post('/api/index-data/bulk').set(ctx.auth).send(rows).expect(400);
+      expect(res.body.error).toBe('BULK_TOO_LARGE');
+    });
+
+    it('CP-2051 — un locador que no figura entre los titulares de la propiedad impide activar', async () => {
+      const ctx = await context('titular');
+      const draft = await create(ctx);
+      const stranger = await ctx.mkPerson('Ajeno', PersonRole.Propietario);
+      const property = await prisma.baseClient.property.findUnique({ where: { id: ctx.property.id } });
+      await prisma.baseClient.propertyOwnership.create({
+        data: { tenantId: property!.tenantId, propertyId: ctx.property.id, personId: stranger.id },
+      });
+      const failed = await http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth).expect(400);
+      expect(failed.body.problems).toEqual([expect.objectContaining({ code: 'LESSOR_NOT_TITULAR' })]);
+    });
+
+    it('CP-2052 — el panel no suma monedas: los alquileres en dólares van en su propio bloque', async () => {
+      const ctx = await context('moneda');
+      await create(ctx, { status: ContractStatus.Activo });
+      const other = await ctx.mkProperty('Depto USD', 'Av. Alem');
+      await create(ctx, { propertyId: other.id, status: ContractStatus.Activo, rentCurrency: 'USD', rentAmount: '800.00' });
+      const stats = (await http().get('/api/dashboard/stats').set(ctx.auth).expect(200)).body;
+      expect(stats.monthlyRentRoll).toBe(100000);
+      expect(stats.byCurrency).toEqual([expect.objectContaining({ currency: 'USD', monthlyRentRoll: 800, activeContracts: 1 })]);
+    });
+
+    it('CP-2053 — "Cargar más" de avisos sigue al último visto aunque se marquen leídos mientras tanto', async () => {
+      const ctx = await context('avisos');
+      const user = await prisma.baseClient.user.findFirst({ where: { email: 'avisos@correccion.test' } });
+      for (let i = 0; i < 5; i++) {
+        await prisma.baseClient.notification.create({
+          data: {
+            tenantId: user!.tenantId,
+            userId: user!.id,
+            type: 'SystemAlert',
+            title: `Aviso ${i}`,
+            message: 'm',
+            createdAt: new Date(Date.UTC(2026, 10, 1, 12, i)),
+          },
+        });
+      }
+      const first = (await http().get('/api/notifications?limit=2&isRead=false').set(ctx.auth).expect(200)).body;
+      expect(first.items.map((n: { title: string }) => n.title)).toEqual(['Aviso 4', 'Aviso 3']);
+      // Se marcan leídos los dos ya vistos: con paginación por página el siguiente salteaba avisos.
+      for (const n of first.items) await http().patch(`/api/notifications/${n.id}/read`).set(ctx.auth).expect(200);
+      const last = first.items[first.items.length - 1];
+      const next = (
+        await http()
+          .get(`/api/notifications?limit=2&isRead=false&before=${encodeURIComponent(last.createdAt)}&beforeId=${last.id}`)
+          .set(ctx.auth)
+          .expect(200)
+      ).body;
+      expect(next.items.map((n: { title: string }) => n.title)).toEqual(['Aviso 2', 'Aviso 1']);
     });
   });
 });

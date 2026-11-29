@@ -74,6 +74,40 @@ export interface FiscalStatsResult {
   };
 }
 
+/** Las cifras de dinero del panel para una moneda que no es el peso: alquiler mensual, cobranzas y deuda. */
+function foreignCurrencyFigures(
+  currency: string,
+  contracts: Array<{ rentAmount: { toString(): string } | null }>,
+  liquidaciones: any[],
+  today: Date,
+) {
+  const curKey = periodKey(today);
+  const monthlyRentRoll = sumMoney(contracts.map((c) => c.rentAmount?.toString() ?? '0')).toNumber();
+  const receivables = liquidaciones.filter((l) => isReceivable(l.status as string) && outstandingBalance(l).gt(0));
+  const overdue = receivables.filter((l) => isOverdue(l, today));
+  const pendingCurrent = receivables.filter((l) => !isOverdue(l, today) && periodKey(l.period) === curKey);
+  const pagada = sumMoney(
+    liquidaciones.filter((l) => l.status === 'Pagada' && periodKey(l.period) === curKey).map((l) => l.total.toString()),
+  ).toNumber();
+  const pendiente = sumOutstanding(pendingCurrent).toNumber();
+  const vencida = sumOutstanding(overdue).toNumber();
+  const total = pagada + pendiente + vencida;
+  return {
+    currency,
+    monthlyRentRoll: Math.round(monthlyRentRoll),
+    activeContracts: contracts.length,
+    collections: {
+      total: Math.round(total),
+      pagada: Math.round(pagada),
+      pendiente: Math.round(pendiente),
+      vencida: Math.round(vencida),
+      rate: total > 0 ? Math.round((pagada / total) * 100) : 0,
+    },
+    delinquency: { overdueAmount: Math.round(vencida) },
+    pendingLiquidaciones: receivables.length,
+  };
+}
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -90,7 +124,7 @@ export class DashboardService {
     const [
       properties,
       activeContracts,
-      liquidaciones,
+      allLiquidaciones,
       openTickets,
       totalServices,
     ] = await Promise.all([
@@ -107,6 +141,7 @@ export class DashboardService {
         select: {
           id: true,
           rentAmount: true,
+          rentCurrency: true,
           endDate: true,
           actualEndDate: true,
           property: { select: { title: true } },
@@ -121,6 +156,7 @@ export class DashboardService {
           period: true,
           dueDate: true,
           total: true,
+          currency: true,
           status: true,
           payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
           contract: { select: { property: { select: { title: true } } } },
@@ -144,6 +180,26 @@ export class DashboardService {
       }),
       this.prisma.client.service.count({ where: { isActive: true, property: { deletedAt: null } } }),
     ]);
+
+    // Los importes de monedas distintas no se suman: las cifras de arriba son en pesos y cada otra
+    // moneda con movimientos tiene su propio bloque en `byCurrency`.
+    const liquidaciones = allLiquidaciones.filter((l) => (l.currency ?? 'ARS') === 'ARS');
+    const byCurrency = [
+      ...new Set([
+        ...activeContracts.map((c) => c.rentCurrency as string),
+        ...allLiquidaciones.map((l) => l.currency as string),
+      ]),
+    ]
+      .filter((cur) => cur && cur !== 'ARS')
+      .sort()
+      .map((cur) =>
+        foreignCurrencyFigures(
+          cur,
+          activeContracts.filter((c) => c.rentCurrency === cur),
+          allLiquidaciones.filter((l) => l.currency === cur),
+          today,
+        ),
+      );
 
     // ── Occupancy ──────────────────────────────────────────
     // La ocupación es la de la cartera de alquiler: una propiedad que solo se vende no está
@@ -180,11 +236,9 @@ export class DashboardService {
     }
 
     // ── Rent roll (monthly expected income from active leases) ──
-    const monthlyRentRoll = sumMoney(activeContracts.map((c) => c.rentAmount?.toString() ?? '0')).toNumber();
-    const avgRent =
-      activeContracts.length > 0
-        ? Math.round(monthlyRentRoll / activeContracts.length)
-        : 0;
+    const arsContracts = activeContracts.filter((c) => (c.rentCurrency ?? 'ARS') === 'ARS');
+    const monthlyRentRoll = sumMoney(arsContracts.map((c) => c.rentAmount?.toString() ?? '0')).toNumber();
+    const avgRent = arsContracts.length > 0 ? Math.round(monthlyRentRoll / arsContracts.length) : 0;
 
     // ── Contract expirations ───────────────────────────────
     const daysLeftOf = (c: (typeof activeContracts)[number]) =>
@@ -246,7 +300,9 @@ export class DashboardService {
     const collectionRate =
       collectionsTotal > 0 ? Math.round((pagada / collectionsTotal) * 100) : 0;
 
-    const pendingRows = receivables
+    // La agenda lista las deudas de todas las monedas, cada una con la suya.
+    const pendingRows = allLiquidaciones
+      .filter((l) => isReceivable(l.status as string) && outstandingBalance(l).gt(0))
       .slice()
       .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
     const pendingList = pendingRows.slice(0, 5).map((l) => ({
@@ -254,9 +310,10 @@ export class DashboardService {
       property: propertyLabel(l.contract?.property) || '—',
       period: l.period.toISOString(),
       amount: Math.round(outstandingBalance(l).toNumber()),
+      currency: (l.currency as string) ?? 'ARS',
       status: l.status,
     }));
-    const pendingLiquidaciones = receivables.length;
+    const pendingLiquidaciones = pendingRows.length;
 
     // ── Revenue trend — last 6 months (expected vs collected) ──
     const revenueTrend: { period: string; month: string; expected: number; collected: number }[] = [];
@@ -299,6 +356,7 @@ export class DashboardService {
 
     return {
       currency: 'ARS',
+      byCurrency,
       // headline financials
       monthlyRentRoll: Math.round(monthlyRentRoll),
       avgRent,

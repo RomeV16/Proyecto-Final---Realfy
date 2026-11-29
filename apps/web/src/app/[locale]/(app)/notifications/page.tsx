@@ -89,17 +89,20 @@ export default function NotificationsPage() {
   const locale = useLocale();
   const [items, setItems] = useState<Notification[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
   const [unreadTotal, setUnreadTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  // Con cursor, hay más mientras la última respuesta llene la página.
+  const [hasMore, setHasMore] = useState(false);
   const [failed, setFailed] = useState(false);
   const [moreFailed, setMoreFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
 
   const query = useCallback(
-    (nextPage: number) =>
-      `/notifications?limit=${PAGE_SIZE}&page=${nextPage}${filter === 'unread' ? '&isRead=false' : ''}`,
+    (after?: Notification) =>
+      `/notifications?limit=${PAGE_SIZE}${filter === 'unread' ? '&isRead=false' : ''}${
+        after ? `&before=${encodeURIComponent(new Date(after.createdAt).toISOString())}&beforeId=${after.id}` : ''
+      }`,
     [filter],
   );
 
@@ -118,10 +121,10 @@ export default function NotificationsPage() {
     setLoading(true);
     setMoreFailed(false);
     try {
-      const data = await apiClient<PaginatedResponse<Notification>>(query(1));
+      const data = await apiClient<PaginatedResponse<Notification>>(query());
       setItems(data.items ?? []);
+      setHasMore((data.items ?? []).length >= PAGE_SIZE);
       setTotal(data.total ?? 0);
-      setPage(1);
       setFailed(false);
     } catch {
       setFailed(true);
@@ -139,20 +142,21 @@ export default function NotificationsPage() {
     setLoadingMore(true);
     setMoreFailed(false);
     try {
-      const data = await apiClient<PaginatedResponse<Notification>>(query(page + 1));
+      // El cursor es el último aviso que ya se ve: lo que se marque leído mientras tanto no corre la lista.
+      const data = await apiClient<PaginatedResponse<Notification>>(query(items[items.length - 1]));
       // Los avisos nuevos desplazan la paginación: no se repite lo que ya se ve.
       setItems((prev) => {
         const seen = new Set(prev.map((n) => n.id));
         return [...prev, ...(data.items ?? []).filter((n) => !seen.has(n.id))];
       });
+      setHasMore((data.items ?? []).length >= PAGE_SIZE);
       setTotal(data.total ?? 0);
-      setPage(page + 1);
     } catch {
       setMoreFailed(true);
     } finally {
       setLoadingMore(false);
     }
-  }, [page, query]);
+  }, [items, query]);
 
   const markAsRead = useCallback(
     async (id: string) => {
@@ -178,7 +182,6 @@ export default function NotificationsPage() {
   }, [load, loadUnreadTotal]);
 
   const unread = unreadTotal ?? items.filter((n) => !n.isRead).length;
-  const hasMore = items.length < total;
 
   const groups = useMemo(() => {
     const today = new Date();

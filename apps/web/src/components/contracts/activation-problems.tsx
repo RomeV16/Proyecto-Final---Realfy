@@ -30,6 +30,7 @@ const KNOWN_CODES = new Set([
   'PROPERTY_INACTIVE',
   'MISSING_INQUILINO',
   'LESSOR_SHARES_INVALID',
+  'LESSOR_NOT_TITULAR',
   'INVALID_DATES',
   'OVERLAPPING_CONTRACT',
   'RENTAL_OPERATION_ARCHIVED',
@@ -53,6 +54,7 @@ const FIX_SECTION: Record<string, string> = {
   PARTY_INACTIVE: 'partes',
   LESSOR_INACTIVE: 'locadores',
   LESSOR_SHARES_INVALID: 'locadores',
+  LESSOR_NOT_TITULAR: 'locadores',
   INVALID_DATES: 'fechas',
   OVERLAPPING_CONTRACT: 'fechas',
 };

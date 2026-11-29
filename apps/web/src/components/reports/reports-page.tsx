@@ -533,7 +533,7 @@ export function ReportsPage() {
           <ReportChart
             key={group.currency}
             title={group.currency ? `${t(`types.${reportType}`)} (${group.currency})` : t(`types.${reportType}`)}
-            unitHint={t(chart.unit === 'money' ? 'chart.money' : 'chart.count')}
+            unitHint={chart.unit === 'money' ? t('chart.money', { currency: group.currency || 'ARS' }) : t('chart.count')}
             rows={group.rows.map((row) => ({ ...row, [chart.category]: cellText(chart.category, row) }))}
             category={chart.category}
             series={chart.series.map((serie) => ({ ...serie, label: labelOf(serie.key) }))}

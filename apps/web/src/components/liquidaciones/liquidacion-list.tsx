@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { RECEIVABLE_STATUSES, LiquidacionStatus } from '@realfy/shared';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -170,7 +170,11 @@ export function LiquidacionList() {
   const canBulkAct = useCan('liquidaciones.bulk');
   const isReadOnly = useCan('liquidaciones.readOnlyNotice');
 
+  // Una respuesta que llega después de otra más nueva (el filtro cambió) se descarta.
+  const latestRequest = useRef(0);
+
   const fetchData = useCallback(async (f: Filters) => {
+    const mine = ++latestRequest.current;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -181,16 +185,18 @@ export function LiquidacionList() {
       if (f.year) params.set('year', f.year);
 
       const res = await apiClient<PaginatedResponse>(`/liquidaciones?${params.toString()}`);
+      if (mine !== latestRequest.current) return;
       setData(res);
       setLoadFailed(false);
     } catch (err) {
+      if (mine !== latestRequest.current) return;
       if (err instanceof ApiRequestError) {
         console.error(`[LiquidacionList] fetch error: ${err.statusCode} ${err.errorCode}`);
       }
       setData(null);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === latestRequest.current) setLoading(false);
     }
   }, []);
 

@@ -20,6 +20,7 @@ function build(schedulesByTenant: Record<string, any[]>) {
         }),
         update: jest.fn().mockResolvedValue({}),
       },
+      person: { findFirst: jest.fn().mockResolvedValue({ id: OWNER_ID }) },
     },
   } as any;
   const reportsService = {
@@ -27,7 +28,10 @@ function build(schedulesByTenant: Record<string, any[]>) {
   } as any;
   const excel = { generateExcel: jest.fn().mockResolvedValue(Buffer.from('x')) } as any;
   const pdf = { generatePdf: jest.fn().mockResolvedValue(Buffer.from('x')) } as any;
-  const email = { send: jest.fn().mockResolvedValue({ status: 'sent', id: 'e1' }) } as any;
+  const email = {
+    send: jest.fn().mockResolvedValue({ status: 'sent', id: 'e1' }),
+    directBlock: jest.fn().mockReturnValue(null),
+  } as any;
   const scheduler = new ReportSchedulerService(prisma, reportsService, excel, pdf, email, tenantCron);
   return { scheduler, prisma, email, excel, seenTenants };
 }
@@ -93,7 +97,7 @@ describe('ReportSchedulerService', () => {
     expect(updates.map((u: any) => u.where.id).sort()).toEqual(['bad', 'good', 'unknown']);
     expect(updates.find((u: any) => u.where.id === 'bad').data).toMatchObject({
       lastStatus: 'failed',
-      lastError: 'REPORT_FAILED: boom',
+      lastError: 'REPORT_FAILED',
     });
     expect(updates.find((u: any) => u.where.id === 'good').data).toMatchObject({ lastStatus: 'ok', lastError: null });
   });
@@ -114,15 +118,41 @@ describe('ReportSchedulerService', () => {
     const { scheduler, prisma, email } = build({
       t1: [schedule('s1', { recipients: ['a@inmo.test', 'b@inmo.test'] })],
     });
-    email.send.mockResolvedValue({ status: 'skipped', reason: 'MESSAGING_OFF' });
+    email.send.mockResolvedValue({ status: 'failed', error: 'rejected' });
 
     await scheduler.handleScheduledReports();
 
     const [call] = prisma.client.reportSchedule.update.mock.calls;
-    expect(call[0].data).toMatchObject({
-      lastStatus: 'failed',
-      lastError: 'MESSAGING_OFF: a@inmo.test, b@inmo.test',
+    expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'EMAIL_REJECTED: 2 of 2 recipients' });
+    expect(call[0].data.lastError).not.toContain('@');
+    expect(call[0].data).not.toHaveProperty('nextRunAt');
+  });
+
+  it('retenido: con el envío frenado por el modo del ambiente no se genera el archivo y el cronograma avanza', async () => {
+    const { scheduler, prisma, email, excel } = build({
+      t1: [schedule('s1', { recipients: ['a@inmo.test', 'b@inmo.test'] })],
     });
+    email.directBlock.mockReturnValue('MESSAGING_OFF');
+
+    await scheduler.handleScheduledReports();
+
+    expect(excel.generateExcel).not.toHaveBeenCalled();
+    expect(email.send).not.toHaveBeenCalled();
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ lastStatus: 'held', lastError: 'MESSAGING_OFF' });
+    expect(call[0].data.nextRunAt).toBeInstanceOf(Date);
+    expect(call[0].data).not.toHaveProperty('lastRunAt');
+  });
+
+  it('un estado de cuenta cuyo dueño ya no está vivo como propietario no se envía y deja el motivo', async () => {
+    const { scheduler, prisma, email } = build({ t1: [schedule('s1')] });
+    prisma.client.person.findFirst.mockResolvedValue(null);
+
+    await scheduler.handleScheduledReports();
+
+    expect(email.send).not.toHaveBeenCalled();
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'OWNER_NOT_AVAILABLE' });
     expect(call[0].data).not.toHaveProperty('nextRunAt');
   });
 
@@ -137,7 +167,7 @@ describe('ReportSchedulerService', () => {
     await scheduler.handleScheduledReports();
 
     const [call] = prisma.client.reportSchedule.update.mock.calls;
-    expect(call[0].data).toMatchObject({ lastStatus: 'partial', lastError: 'EMAIL_REJECTED: b@inmo.test' });
+    expect(call[0].data).toMatchObject({ lastStatus: 'partial', lastError: 'EMAIL_REJECTED: 1 of 2 recipients' });
     expect(call[0].data.nextRunAt).toBeInstanceOf(Date);
   });
 });

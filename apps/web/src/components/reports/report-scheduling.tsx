@@ -27,9 +27,9 @@ interface ReportSchedule {
   isActive: boolean;
   nextRunAt: string | null;
   lastRunAt: string | null;
-  /** Último intento y su resultado: ok, partial (llegó a algunos) o failed. */
+  /** Último intento y su resultado: ok, partial (llegó a algunos), held (retenido por el modo del ambiente) o failed. */
   lastAttemptAt?: string | null;
-  lastStatus?: 'ok' | 'partial' | 'failed' | null;
+  lastStatus?: 'ok' | 'partial' | 'held' | 'failed' | null;
   lastError?: string | null;
   filters?: Record<string, string> | null;
 }
@@ -39,6 +39,7 @@ const KNOWN_ERROR_CODES = new Set([
   'FILTERS_INVALID',
   'REPORT_FAILED',
   'UNKNOWN_REPORT_TYPE',
+  'OWNER_NOT_AVAILABLE',
   'MESSAGING_OFF',
   'NOT_IN_ALLOWLIST',
   'EMAIL_NOT_CONFIGURED',
@@ -158,6 +159,7 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
       return;
     }
 
+    const editing = schedules.find((x) => x.id === editingId);
     setSaving(true);
     setSaveError(null);
     try {
@@ -166,9 +168,14 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
         frequency: formFrequency,
         recipients,
         format: formFormat,
-        filters: entityFilter && (formEntity || editingFilterId(entityFilter.key))
-          ? { [entityFilter.key]: formEntity?.id ?? editingFilterId(entityFilter.key) }
-          : {},
+        filters: {
+          // Los filtros guardados que el formulario no muestra (propiedad, contrato…) se conservan
+          // mientras el tipo de reporte no cambie.
+          ...(editing && editing.reportType === formReportType ? editing.filters : {}),
+          ...(entityFilter && (formEntity || editingFilterId(entityFilter.key))
+            ? { [entityFilter.key]: formEntity?.id ?? editingFilterId(entityFilter.key) }
+            : {}),
+        },
       };
       if (editingId) {
         payload.isActive = formActive;

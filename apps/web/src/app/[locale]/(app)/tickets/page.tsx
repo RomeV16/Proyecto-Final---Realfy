@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '@/lib/auth-context';
 import { useCan } from '@/lib/permissions';
 import { apiClient } from '@/lib/api-client';
@@ -222,7 +222,11 @@ export default function TicketListPage() {
     return () => clearTimeout(id);
   }, [searchInput]);
 
+  // Una respuesta que llega después de otra más nueva (el filtro cambió) se descarta.
+  const latestRequest = useRef(0);
+
   const loadTickets = useCallback(async () => {
+    const mine = ++latestRequest.current;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -238,16 +242,20 @@ export default function TicketListPage() {
       if (search) params.set('q', search);
 
       const res = await apiClient<ListResponse>(`/tickets?${params.toString()}`);
+      if (mine !== latestRequest.current) return;
       setItems(res.data || []);
       setTotal(res.meta?.total || 0);
       setGroupTotals(res.meta?.groupTotals ?? {});
       setLoadFailed(false);
     } catch {
+      if (mine !== latestRequest.current) return;
       setItems([]);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
-      setLoaded(true);
+      if (mine === latestRequest.current) {
+        setLoading(false);
+        setLoaded(true);
+      }
     }
   }, [page, statusFilter, priorityFilter, assigneeFilter, propertyFilter, categoryFilter, search]);
 

@@ -14,6 +14,10 @@ const ENTITY_ROUTES: Record<string, (id: string) => string> = {
   conversation: () => '/bandeja',
   messageoutbox: () => '/mensajeria',
   messaging: () => '/mensajeria',
+  // Certificado y emisor de ARCA: se atienden en la configuración fiscal; el Libro IVA, en las facturas.
+  arcacertificate: () => '/configuracion/fiscal',
+  arcaissuer: () => '/configuracion/fiscal',
+  libroivaexport: () => '/invoices',
 };
 
 /** Dirección de la entidad a la que se refiere un aviso, o `undefined` si no tiene pantalla. */

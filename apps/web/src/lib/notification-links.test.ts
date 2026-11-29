@@ -14,6 +14,9 @@ describe('notificationHref (CP-2016)', () => {
     ['Conversation', 'co1', '/bandeja'],
     ['MessageOutbox', 'mo1', '/mensajeria'],
     ['Messaging', 'me1', '/mensajeria'],
+    ['ArcaCertificate', 'ac1', '/configuracion/fiscal'],
+    ['ArcaIssuer', 'ai1', '/configuracion/fiscal'],
+    ['LibroIvaExport', 'li1', '/invoices'],
   ])('%s lleva a su pantalla', (entityType, entityId, href) => {
     expect(notificationHref(entityType, entityId)).toBe(href);
   });
@@ -21,7 +24,7 @@ describe('notificationHref (CP-2016)', () => {
   it('sin tipo, sin id o con un tipo sin pantalla no hay enlace', () => {
     expect(notificationHref(null, 'x')).toBeUndefined();
     expect(notificationHref('Ticket', null)).toBeUndefined();
-    expect(notificationHref('ArcaCertificate', 'x')).toBeUndefined();
+    expect(notificationHref('Unknown', 'x')).toBeUndefined();
   });
 
   it('no distingue mayúsculas del tipo', () => {

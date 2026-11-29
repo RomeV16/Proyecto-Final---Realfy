@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { SearchPicker } from '@/components/ui/search-picker';
-import { DeletedMark } from '@/components/ui/deleted-mark';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 
 const PAGE_SIZE = 8;
 
@@ -49,6 +49,9 @@ export function PropertyPicker({
   includeInactive,
 }: PropertyPickerProps) {
   const t = useTranslations('properties.picker');
+  const deletedLabel = useDeletedLabel();
+  // Una propiedad eliminada se ofrece (para sacar históricos) pero marcada.
+  const titled = (p: PickerProperty) => deletedLabel(p.title, p.deletedAt);
 
   async function search(text: string) {
     const res = await apiClient<{ items: PickerProperty[] }>(
@@ -68,8 +71,7 @@ export function PropertyPicker({
       changeLabel={(p) => p.title}
       renderItem={(p) => (
         <>
-          <span className="font-medium text-[var(--color-text)]">{p.title}</span>
-          <DeletedMark deletedAt={p.deletedAt} />
+          <span className="font-medium text-[var(--color-text)]">{titled(p)}</span>
           {(p.street || p.city) && (
             <span className="ml-2 text-xs text-[var(--color-muted)]">{[p.street, p.city].filter(Boolean).join(', ')}</span>
           )}

@@ -4166,7 +4166,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La web modelaba las filas con `status`, `scheduledDate`, `adjustmentType` y `percentageChange`; la API devuelve `appliedAt`, `adjustmentDate`, `indexType`, `percentage` y, en el cronograma, `nextAdjustmentDate`. Las pruebas de pantalla fijaban la forma equivocada (los mismos nombres que leía el código), por eso nunca fallaron.
 - **Corrección:** Los tipos salen de `ContractAdjustmentViewSchema` y `AdjustmentScheduleViewSchema` de `@realfy/shared`; la pestaña y la línea de tiempo leen esos campos, muestran el detalle del cálculo, aplican con confirmación y la ficha se refresca sin desmontarse. El e2e valida la respuesta real contra los mismos esquemas.
 - **Prueba de regresión:** CP-1970, CP-1985, CP-1989.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1970, CP-1985, CP-1989) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1970, CP-1985, CP-1989) y quedan en verde el 29 nov.
 
 ## DEF-301 — Un contrato no se puede corregir después de creado, ni siquiera en Borrador
 
@@ -4180,7 +4180,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La web solo llamaba a `PATCH /contracts/:id` para archivar; inquilino, garantes y garantías solo se cargaban en el alta y una activación fallida (superposición, falta de inquilino) solo dejaba descartar. No existía pantalla de edición ni rutas para sumar o quitar inquilino, garantes y garantías; `PATCH` no admitía propiedad, tipo ni inicio.
 - **Corrección:** Pantalla `Editar` (`/contracts/:id/edit`); `PATCH` admite propiedad, tipo, inicio, alquiler y moneda solo en Borrador (409 `CONTRACT_NOT_DRAFT` en curso) y mantiene a la par el primer período, las reglas, los locadores, la cuota inicial del depósito y el cronograma; rutas `persons` y `guarantees` con `@Roles`, auditoría y clasificación de los `DELETE`. En curso se corrigen notas, fin pactado, ajuste, garantes y garantías (se cancelan, no se borran); el inquilino cambia con una renovación. Cada motivo de la activación fallida lleva con «Corregir» a su sección.
 - **Prueba de regresión:** CP-1971 a CP-1979, CP-1997 a CP-2007.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1971 a CP-1979, CP-1997 a CP-2007) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1971 a CP-1979, CP-1997 a CP-2007) y quedan en verde el 29 nov.
 
 ## DEF-302 — Asistente de alta: la propiedad queda «seleccionada» al volver a escribir, respuestas fuera de orden, un error de red se lee como «sin resultados», tope de cinco y se pierde lo cargado al salir
 
@@ -4194,7 +4194,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La búsqueda del asistente no limpiaba la selección al editar el texto, no guardaba el orden de las respuestas y su `catch` dejaba la lista vacía; el estado vivía solo en el componente. Búsqueda propia sin guarda de pedido ni estado de error; sin persistencia del borrador.
 - **Corrección:** El asistente usa `PropertyPicker` y `PersonPicker` (ahora sobre un selector común con guarda de orden, aviso de error y de «hay más»), guarda lo cargado en la sesión del navegador y lo recupera con «Empezar de cero».
 - **Prueba de regresión:** CP-1990 a CP-1994.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1990 a CP-1994) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1990 a CP-1994) y quedan en verde el 29 nov.
 
 ## DEF-303 — Asistente: la venta deja seguir sin partes y el alta devuelve un 400 genérico; garantías sin tipo se descartan en silencio e importes con tres decimales fallan sin explicación
 
@@ -4208,7 +4208,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La web no exigía personas en una venta pero el esquema pide al menos una; descartaba las garantías sin tipo, mandaba importes como números y no tenía moneda de la garantía. Validación del asistente desalineada de `CreateContractSchema` y conversión a `Number`.
 - **Corrección:** La venta pide al menos una persona con un mensaje claro (qué es un contrato de venta queda como decisión de producto), la garantía lleva su moneda y se marca si le falta el tipo o el importe, y los importes viajan como texto. UVA se ofrece al crear, como en la renovación, porque el motor ya la calcula.
 - **Prueba de regresión:** CP-1995, CP-1996.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1995, CP-1996) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1995, CP-1996) y quedan en verde el 29 nov.
 
 ## DEF-304 — Pestaña Ajustes: error «prohibido» para Ventas y un contrato no activo se muestra como «sin configuración de ajuste»
 
@@ -4222,7 +4222,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La pestaña pedía la vista previa (solo Admin y Gerente) al abrirse para cualquier rol y estado, y trataba como «sin configuración» cualquier 404 o 422. Llamada incondicional a una ruta restringida.
 - **Corrección:** La vista previa solo la pide Admin o Gerente con el contrato activo; los demás casos tienen su texto y un error real ofrece reintentar.
 - **Prueba de regresión:** CP-1986 a CP-1988.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1986 a CP-1988) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1986 a CP-1988) y quedan en verde el 29 nov.
 
 ## DEF-305 — El reporte programado «Estado de cuenta del locador» nunca se envía, los fallos son invisibles y el cronograma avanza aunque el correo falle
 
@@ -4236,7 +4236,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La web no mandaba `filters` (el estado de cuenta exige `ownerId`), el envío fallaba en cada corrida sin avisar, y con el correo caído igual se avanzaba `nextRunAt`; la lista tragaba los errores. Programación sin parámetros por tipo; el programador no registraba el resultado.
 - **Corrección:** Las programaciones piden y validan los filtros de cada tipo (`REPORT_FILTERS_INVALID`); el envío guarda `lastAttemptAt`, `lastStatus` y `lastError` (migración), no avanza si no llegó a nadie, marca parcial si llegó a algunos, y la lista los muestra con el motivo; los errores de carga y de guardado se muestran tal cual.
 - **Prueba de regresión:** CP-1982 a CP-1984, CP-2023 a CP-2026.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1982 a CP-1984, CP-2023 a CP-2026) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1982 a CP-1984, CP-2023 a CP-2026) y quedan en verde el 29 nov.
 
 ## DEF-306 — Los reportes suman importes de monedas distintas y los rotulan todos con «$»
 
@@ -4250,7 +4250,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Los métodos del servicio de reportes no agrupaban por moneda y la web anteponía `$` a toda columna de dinero. Falta de la dimensión moneda en las consultas, el Excel, el PDF y la pantalla.
 - **Corrección:** Cada fila lleva `moneda`, `totals` es una lista por moneda, los gráficos son uno por moneda y el Excel y el PDF llevan un total por moneda.
 - **Prueba de regresión:** CP-2011.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2011) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2011) y quedan en verde el 29 nov.
 
 ## DEF-307 — Selectores con tope fijo de cien dejan locadores, propiedades y contratos inalcanzables en los reportes
 
@@ -4264,7 +4264,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Los filtros de los reportes cargaban `limit=100` de personas, propiedades y contratos. Listas completas cargadas de una vez.
 - **Corrección:** Los reportes usan `PersonPicker`, `PropertyPicker` y un `ContractPicker` nuevo con búsqueda en el servidor (incluidos los dados de baja).
 - **Prueba de regresión:** CP-2012, CP-1489.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2012, CP-1489) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2012, CP-1489) y quedan en verde el 29 nov.
 
 ## DEF-308 — El resumen de cierre puede decir «contrato abierto» tras rescindir por una caché de cinco minutos
 
@@ -4278,7 +4278,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** El servicio cacheaba cualquier lectura cinco minutos y solo la regeneración la invalidaba, en segundo plano. Caché de lo transitorio (contrato abierto o sin resumen) y sin invalidación al cambiar el estado.
 - **Corrección:** Solo se cachea lo definitivo (cerrado y con resumen); rescindir descarta la caché antes de responder y un fallo de la generación también.
 - **Prueba de regresión:** CP-1980.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-1980) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-1980) y quedan en verde el 29 nov.
 
 ## DEF-309 — La ficha del contrato muestra un error de carga como «error» sin reintento y se vacía por completo tras cada acción
 
@@ -4292,7 +4292,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Cualquier fallo de la lectura dejaba el contrato en `null` y cada acción desmontaba la ficha con un indicador de carga. Un único estado `loading` y un `catch` que descartaba el error.
 - **Corrección:** Solo el 404 dice que no existe; los demás errores se avisan con reintento y, si ya había ficha, se conserva. Solo la primera carga muestra el indicador.
 - **Prueba de regresión:** CP-2004, CP-2008, CP-2009.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2004, CP-2008, CP-2009) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2004, CP-2008, CP-2009) y quedan en verde el 29 nov.
 
 ## DEF-310 — Notificaciones: tope de cincuenta, contador parcial, campana sin contador y varios tipos sin enlace
 
@@ -4306,7 +4306,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La pantalla pedía `limit=50` sin paginar y contaba lo cargado; `unread-count` no lo usaba nadie; el mapa de entidades solo conocía cinco tipos. Sin paginación ni contador compartido; mapa incompleto.
 - **Corrección:** Lista paginada con «Ver más avisos», filtro `isRead` en el servidor, contador en la campana (`GET /notifications/unread-count`) y enlaces para liquidación (su ficha), interesado, caso de cobranza, bandeja y mensajería; el aviso de un servicio por vencer lleva a su propiedad.
 - **Prueba de regresión:** CP-2016 a CP-2018, CP-2027.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2016 a CP-2018, CP-2027) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2016 a CP-2018, CP-2027) y quedan en verde el 29 nov.
 
 ## DEF-311 — Panel: los números no coinciden con la pantalla a la que enlazan y las agendas cuentan hasta cinco
 
@@ -4320,7 +4320,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Los tickets abiertos del panel excluían propiedades dadas de baja y estados que la lista sí mostraba, la ocupación incluía propiedades de solo venta, la agenda traía cinco filas y se contaba esa cantidad, y los enlaces iban sin filtro. Definiciones distintas en dos módulos y falta de filtros por dirección.
 - **Corrección:** `/tickets?open=true` define «abierto» para el panel y la lista, `agenda.totals` trae los totales reales, la ocupación se mide sobre la cartera de alquiler, el listado de contratos filtra por fin efectivo, el de liquidaciones admite varios estados y el de tickets y el de liquidaciones leen el filtro de la dirección.
 - **Prueba de regresión:** CP-2019, CP-2020, CP-2035.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2019, CP-2020, CP-2035) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2019, CP-2020, CP-2035) y quedan en verde el 29 nov.
 
 ## DEF-312 — Las descargas de reportes usan los filtros del formulario y no los del reporte que se ve; «Limpiar» deja el reporte anterior
 
@@ -4334,7 +4334,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Excel y PDF se armaban con el estado de los filtros; restablecer los borraba pero dejaba el reporte en pantalla. Filtros compartidos entre lo mostrado y lo descargable.
 - **Corrección:** Las descargas usan los filtros del último reporte generado (en el idioma de la interfaz), la pantalla avisa que los filtros cambiaron y restablecer regenera o saca el reporte.
 - **Prueba de regresión:** CP-2013 a CP-2015.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2013 a CP-2015) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2013 a CP-2015) y quedan en verde el 29 nov.
 
 ## DEF-313 — El aviso de error de la comisión del contrato aparece en cada contrato sin comisión
 
@@ -4348,7 +4348,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** `GET /contracts/:id/commission` responde 200 sin cuerpo cuando no hay comisión y el cliente de la API lo leía como JSON. El cliente asumía siempre un cuerpo JSON.
 - **Corrección:** Una respuesta 200 vacía se lee como «no hay» (`null`); un cuerpo que no es JSON sigue siendo un error.
 - **Prueba de regresión:** CP-2010.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2010) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2010) y quedan en verde el 29 nov.
 
 ## DEF-314 — La fecha de hoy de las reglas del contrato se calcula en UTC: de 21:00 a 24:00 propone el día siguiente
 
@@ -4362,7 +4362,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** `new Date().toISOString().slice(0, 10)` en las reglas de cargos, punitorios, locador que cobra directo y poderes del editor de locadores. Fecha UTC en lugar del calendario de la inmobiliaria.
 - **Corrección:** Un solo `todayIso()` con el calendario de Buenos Aires, usado también por los reportes y los enlaces del panel.
 - **Prueba de regresión:** CP-2028.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2028) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2028) y quedan en verde el 29 nov.
 
 ## DEF-315 — Etiquetas de gráficos, reportes y descargas en castellano en la interfaz en inglés
 
@@ -4376,7 +4376,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** Los meses del gráfico del panel venían de la API en castellano, el Excel y el PDF salían con encabezados fijos y el prefijo del eje se recortaba con una expresión solo castellana. Textos de presentación fijados en el servidor.
 - **Corrección:** El panel escribe el mes desde `period`, los reportes mandan `mesKey` y las descargas aceptan `lang`, con encabezados y títulos en inglés; el eje del gráfico ya no recorta prefijos.
 - **Prueba de regresión:** CP-2013, CP-2022.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2013, CP-2022) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2013, CP-2022) y quedan en verde el 29 nov.
 
 ## DEF-316 — El panel enlaza a pantallas prohibidas para el rol
 
@@ -4390,7 +4390,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** «Saldo vencido» enlazaba a morosidad (Admin y Gerente) para todos los roles. Enlaces fijos sin considerar el permiso.
 - **Corrección:** El enlace de morosidad solo se ofrece con `delinquency.view`.
 - **Prueba de regresión:** CP-2021.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2021) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2021) y quedan en verde el 29 nov.
 
 ## DEF-317 — Los acuerdos del contrato (convenios) no tienen pantalla: no se pueden cargar, corregir ni quitar
 
@@ -4404,7 +4404,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** La sección decía que los acuerdos se cargaban desde otra pantalla que no existe; solo existía la API. Falta de interfaz sobre `POST`, `PATCH` y `DELETE` de convenios.
 - **Corrección:** Diálogo para cargar un convenio (con solo lo que cambia) y para corregir su fin, documento y notas, y quitar con confirmación; los rechazos de la API (por ejemplo, una versión posterior que depende de él) se muestran.
 - **Prueba de regresión:** CP-2030 a CP-2034.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2030 a CP-2034) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2030 a CP-2034) y quedan en verde el 29 nov.
 
 ## DEF-318 — La carga masiva de índices no es todo o nada aunque la pantalla lo promete
 
@@ -4418,4 +4418,4 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** `createBulk` guardaba renglón por renglón sin transacción. Escrituras independientes.
 - **Corrección:** La carga corre en una sola transacción (también la auditoría del reemplazo de un estimado).
 - **Prueba de regresión:** CP-2029.
-- **Evidencia rojo/verde:** la causa se confirmó leyendo la pantalla y la API; los casos nuevos fijan la conducta corregida (CP-2029) y quedan en verde el 29 nov.
+- **Evidencia (sin ejecución previa en rojo):** la causa se confirmó leyendo la pantalla y la API; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida (CP-2029) y quedan en verde el 29 nov.

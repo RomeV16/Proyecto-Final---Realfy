@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { renderEs } from '../index-data/test-utils';
@@ -207,6 +207,34 @@ describe('ReportsPage', () => {
     await pickType('Flujo de caja mensual');
     await screen.findByText('1 fila');
     expect(screen.queryByRole('img', { name: /Flujo de caja mensual/ })).not.toBeInTheDocument();
+  });
+
+  it('dibuja el flujo de caja con leyenda, unidad y meses abreviados', async () => {
+    mockApi();
+    await pickType('Flujo de caja mensual');
+    expect(await screen.findByRole('img', { name: /Flujo de caja mensual/ })).toBeInTheDocument();
+    expect(screen.getByText('Importes en ARS, para el período elegido')).toBeInTheDocument();
+    expect(screen.getByText('oct 26')).toBeInTheDocument();
+  });
+
+  it('CP-1489 — los selectores marcan como eliminadas a las personas y propiedades dadas de baja', async () => {
+    apiClient.mockImplementation((path: string) => {
+      if (path.startsWith('/persons')) {
+        return Promise.resolve({ items: [{ id: 'own-2', firstName: 'Beto', lastName: 'Baja', isActive: false }] });
+      }
+      if (path.startsWith('/properties')) {
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+      }
+      return Promise.resolve(report());
+    });
+    let user = await pickType('Estado de cuenta del locador');
+    await user.type(screen.getByLabelText('Locador'), 'Ba');
+    expect(await screen.findByRole('button', { name: /Beto Baja.*\(eliminado\)|Baja, Beto.*\(eliminado\)/ })).toBeInTheDocument();
+    cleanup();
+    apiClient.mockClear();
+    user = await pickType('Rentabilidad por propiedad');
+    await user.type(screen.getByLabelText('Propiedad'), 'Dep');
+    expect(await screen.findByRole('button', { name: /Depto Viejo.*\(eliminado\)/ })).toBeInTheDocument();
   });
 
   it('CP-1489 — el selector de locadores busca también a los eliminados, con búsqueda en el servidor', async () => {
