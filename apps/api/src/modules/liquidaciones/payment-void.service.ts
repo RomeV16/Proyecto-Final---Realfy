@@ -23,13 +23,12 @@ import { withReceiptLabel } from '../cash/receipts.service';
 import { hasInvoicingInProgress, INVOICING_CLAIM_TTL_MS } from '../invoices/payment-invoice-guard';
 import { writeEntries } from '../owner-accounts/ledger-posting';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
+import { CustodyVoidPlan, PAYMENT_VOID_SOURCE, planCustodyVoid } from './custody-replay';
 import { LiquidacionesService } from './liquidaciones.service';
 import { ACTIVE_PAYMENTS } from './receivables';
 
 type Db = any;
 
-/** Origen de los contramovimientos y contraasientos de una anulación. */
-const PAYMENT_VOID_SOURCE = 'PaymentVoid';
 
 /** Un trabajo de facturación «en curso» bloquea la anulación durante el mismo tiempo que una emisión. */
 export const INVOICING_IN_PROGRESS_MS = INVOICING_CLAIM_TTL_MS;
@@ -56,6 +55,8 @@ interface DeliveredShare {
    * ya cobró esa parte por otra vía (estado de cuenta pagado, transferencia o entrega).
    */
   via: 'custody' | 'payout';
+  /** Saldo de su cuenta corriente en esa moneda después de la anulación (negativo: lo debe). */
+  balanceAfter: string;
 }
 
 /**
@@ -149,72 +150,98 @@ export class PaymentVoidService {
       });
 
       // Cuentas que se tocan, bloqueadas en orden de id: dos anulaciones a la vez no se cruzan. Entre
-      // ellas, la que cubriría una parte de custodia ya entregada (N9).
-      const coverAccounts = await this.coverAccounts(tx, movements);
-      const accountIds = [...new Set([...movements.map((m) => m.accountId as string), ...[...coverAccounts.values()].map((a) => a.id)])].sort(
-        (a, b) => a.localeCompare(b),
-      );
+      // ellas, la que cubriría una parte de custodia ya entregada (N9, R4) y las que cubrieron
+      // anulaciones anteriores en esas custodias, a las que vuelve lo que se recupera (R1).
+      const coverAccounts = await this.coverAccounts(tx, payment, movements);
+      const previousCovers = await this.previousCoverAccounts(tx, movements);
+      const accountIds = [
+        ...new Set([
+          ...movements.map((m) => m.accountId as string),
+          ...[...coverAccounts.values()].map((x) => x.id),
+          ...[...previousCovers.values()],
+        ]),
+      ].sort((x, y) => x.localeCompare(y));
       for (const accountId of accountIds) await this.cash.lockAccount(tx, tenantId, accountId);
 
+      // Con las cuentas bloqueadas: qué parte de cada custodia es de este cobro (R1, función pura).
+      const plans = await this.custodyPlans(tx, payment.id, movements);
+      const custodyDelivered = movements.flatMap((m) => {
+        const inflow = plans.get(m.accountId)?.inflows.get(m.id);
+        return inflow && inflow.delivered.gt(0)
+          ? [{ movementId: m.id, personId: m.counterpartyId as string, currency: m.currency as string, amount: inflow.delivered }]
+          : [];
+      });
+
       // Lo que ya se le entregó al locador: con confirmación, queda debiéndolo.
-      const custodyDelivered = await this.custodyDelivered(tx, movements);
       const paidOut = await this.paidOut(tx, entries, custodyDelivered);
-      const delivered = await this.describe(tx, [...custodyDelivered, ...paidOut]);
+      const delivered = await this.describe(tx, [...custodyDelivered, ...paidOut], entries);
       if (delivered.length > 0 && !acknowledgeLessorDebt) {
+        const covering = [...new Set(custodyDelivered.map((d) => d.currency))]
+          .map((currency) => ({ currency, account: coverAccounts.get(currency) ?? null }))
+          .map(({ currency, account }) => ({ currency, id: account?.id ?? null, name: account?.name ?? null }));
         throw conflictWith('LESSOR_SHARE_ALREADY_DELIVERED', {
           message:
             'La parte de este cobro ya se le entregó al locador: confirmá la anulación para que quede debiéndola (entra en su próximo estado de cuenta).',
           delivered,
+          coverAccounts: covering,
         });
       }
 
-      // Caja: un contramovimiento por cada movimiento; en custodia, la parte entregada sale de la
-      // cuenta de la inmobiliaria (la custodia ya no la tiene) con su movimiento.
+      // Caja: un contramovimiento por cada movimiento. En custodia, lo que ya salió lo cubre la
+      // cuenta de la inmobiliaria; y de lo que una compensación sacó de la custodia, la parte que
+      // venía de lotes ya anulados vuelve a la cuenta que los cubrió, no a la custodia (R1).
       const counterMovements: string[] = [];
-      for (const m of movements) {
-        const amount = new Decimal(m.amount.toString());
-        const deliveredHere = custodyDelivered.find((d) => d.movementId === m.id)?.amount ?? new Decimal(0);
-        const held = amount.minus(deliveredHere);
-        if (held.gt(0)) {
-          const reversed = await this.cash.recordMovement(tx, {
-            tenantId,
-            accountId: m.accountId,
-            date: today,
-            direction: m.direction === CashDirection.In ? CashDirection.Out : CashDirection.In,
-            amount: held,
-            currency: m.currency,
-            category: m.category,
-            counterpartyId: m.counterpartyId ?? null,
-            contractId: m.contractId ?? null,
-            sourceType: PAYMENT_VOID_SOURCE,
-            sourceId: payment.id,
-            note,
-          });
-          counterMovements.push(reversed.id);
+      const coverFor = (currency: string) => {
+        const agency = coverAccounts.get(currency);
+        if (!agency) {
+          throw conflict(
+            'AGENCY_ACCOUNT_REQUIRED',
+            `La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una cuenta en ${currency}: creá su caja en esa moneda y volvé a anular.`,
+          );
         }
-        if (deliveredHere.gt(0)) {
-          const agency = coverAccounts.get(m.currency);
-          if (!agency) {
-            throw conflict(
-              'AGENCY_ACCOUNT_REQUIRED',
-              `La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una cuenta en ${m.currency}: creá su caja en esa moneda y volvé a anular.`,
-            );
+        return agency.id;
+      };
+      const record = async (m: any, accountId: string, direction: CashDirection, amount: Decimal, extra: { category?: string; note?: string } = {}) => {
+        const created = await this.cash.recordMovement(tx, {
+          tenantId,
+          accountId,
+          date: today,
+          direction,
+          amount,
+          currency: m.currency,
+          category: extra.category ?? m.category,
+          counterpartyId: m.counterpartyId ?? null,
+          contractId: m.contractId ?? null,
+          sourceType: PAYMENT_VOID_SOURCE,
+          sourceId: payment.id,
+          note: extra.note ?? note,
+        });
+        counterMovements.push(created.id);
+      };
+      for (const m of movements) {
+        const plan = plans.get(m.accountId);
+        const inflow = plan?.inflows.get(m.id);
+        const outflow = plan?.outflows.get(m.id);
+        const opposite = m.direction === CashDirection.In ? CashDirection.Out : CashDirection.In;
+        if (inflow) {
+          if (inflow.held.gt(0)) await record(m, m.accountId, opposite, inflow.held);
+          if (inflow.delivered.gt(0)) {
+            await record(m, coverFor(m.currency), CashDirection.Out, inflow.delivered, {
+              category: CashCategory.Custodia,
+              note: `${note} (la parte en custodia ya se le había entregado al locador: la cubre la inmobiliaria y el locador la debe)`,
+            });
           }
-          const covered = await this.cash.recordMovement(tx, {
-            tenantId,
-            accountId: agency.id,
-            date: today,
-            direction: CashDirection.Out,
-            amount: deliveredHere,
-            currency: m.currency,
-            category: CashCategory.Custodia,
-            counterpartyId: m.counterpartyId ?? null,
-            contractId: m.contractId ?? null,
-            sourceType: PAYMENT_VOID_SOURCE,
-            sourceId: payment.id,
-            note: `${note} (la parte en custodia ya se le había entregado al locador: la cubre la inmobiliaria y el locador la debe)`,
-          });
-          counterMovements.push(covered.id);
+        } else if (outflow) {
+          if (outflow.toCustody.gt(0)) await record(m, m.accountId, opposite, outflow.toCustody);
+          for (const [voidedPayment, amount] of outflow.coverByPayment) {
+            if (!amount.gt(0)) continue;
+            await record(m, previousCovers.get(voidedPayment) ?? coverFor(m.currency), CashDirection.In, amount, {
+              category: CashCategory.Custodia,
+              note: `${note} (lo que la compensación sacó de un cobro ya anulado vuelve a la cuenta que lo cubrió)`,
+            });
+          }
+        } else {
+          await record(m, m.accountId, opposite, new Decimal(m.amount.toString()));
         }
       }
 
@@ -359,54 +386,78 @@ export class PaymentVoidService {
   }
 
   /**
-   * Cuenta de la inmobiliaria que cubre, por moneda, la parte en custodia ya entregada (N9): la
-   * cuenta en la que entró el cobro si es de la inmobiliaria; si no, su caja de esa moneda. Nunca
-   * crea una cuenta: sin ninguna, la anulación responde 409 al necesitarla.
+   * Cuenta de la inmobiliaria que cubre, por moneda, lo que ya salió de la custodia (N9, R4): la
+   * cuenta del cobro (`accountId`) si es de la inmobiliaria, aunque el cobro no le haya dejado
+   * ningún movimiento; si no, la cuenta de la inmobiliaria en la que entró; si no, su caja de esa
+   * moneda. Nunca crea una cuenta: sin ninguna, la anulación responde 409 al necesitarla.
    */
-  private async coverAccounts(tx: Db, movements: any[]) {
-    const out = new Map<string, { id: string }>();
+  private async coverAccounts(tx: Db, payment: { accountId?: string | null }, movements: any[]) {
+    const out = new Map<string, { id: string; name: string | null }>();
     const custodyCurrencies = new Set(
-      movements.filter((m) => m.account?.kind === FinancialAccountKind.Custodia && m.direction === CashDirection.In).map((m) => m.currency as string),
+      movements.filter((m) => m.account?.kind === FinancialAccountKind.Custodia).map((m) => m.currency as string),
     );
+    const own = payment.accountId
+      ? await tx.financialAccount.findFirst({ where: { id: payment.accountId }, select: { id: true, name: true, kind: true, currency: true, ownerPersonId: true, isActive: true } })
+      : null;
     for (const currency of custodyCurrencies) {
-      const own = movements.find(
-        (m) =>
-          m.sourceType === 'Payment' &&
-          m.direction === CashDirection.In &&
-          m.currency === currency &&
-          m.account?.kind !== FinancialAccountKind.Custodia,
-      );
-      if (own) {
-        out.set(currency, { id: own.accountId });
+      if (own && own.kind !== FinancialAccountKind.Custodia && !own.ownerPersonId && own.isActive && own.currency === currency) {
+        out.set(currency, { id: own.id, name: own.name ?? null });
         continue;
       }
-      const caja = await tx.financialAccount.findFirst({
-        where: { kind: FinancialAccountKind.Caja, currency, ownerPersonId: null, isActive: true },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true },
-      });
-      if (caja) out.set(currency, caja);
+      const moved = movements.find(
+        (m) => m.sourceType === 'Payment' && m.direction === CashDirection.In && m.currency === currency && m.account?.kind !== FinancialAccountKind.Custodia,
+      );
+      const account = moved
+        ? await tx.financialAccount.findFirst({ where: { id: moved.accountId }, select: { id: true, name: true } })
+        : await tx.financialAccount.findFirst({
+            where: { kind: FinancialAccountKind.Caja, currency, ownerPersonId: null, isActive: true },
+            orderBy: { createdAt: 'asc' },
+            select: { id: true, name: true },
+          });
+      if (account) out.set(currency, { id: account.id, name: account.name ?? null });
     }
     return out;
   }
 
   /**
-   * Lo que de este cobro ya salió de cada custodia (N1). La custodia es una por locador y moneda,
-   * así que se mide la parte de ESTE cobro por orden de llegada sobre todos los movimientos reales
-   * de la cuenta. Una anulación anterior no se saca: su contramovimiento achica la entrada del
-   * cobro que anuló (lo que no se había entregado) y cancela las salidas de sus compensaciones,
-   * así que lo que esa entrada tenía ya entregado sigue consumiendo las salidas que lo entregaron.
+   * Cuenta que cubrió, al anularse, lo ya entregado de cada cobro anulado con un lote en las
+   * custodias que toca esta anulación: lo que se recupera vuelve ahí (R1).
    */
-  private async custodyDelivered(tx: Db, movements: any[]) {
-    const out: { movementId: string; personId: string; currency: string; amount: Decimal }[] = [];
-    for (const m of movements) {
-      if (m.account?.kind !== FinancialAccountKind.Custodia || m.direction !== CashDirection.In || m.sourceType !== 'Payment') continue;
-      const all: any[] = await tx.cashMovement.findMany({
-        where: { accountId: m.accountId },
+  private async previousCoverAccounts(tx: Db, movements: any[]): Promise<Map<string, string>> {
+    const custodyIds = [...new Set(movements.filter((m) => m.account?.kind === FinancialAccountKind.Custodia).map((m) => m.accountId as string))];
+    if (custodyIds.length === 0) return new Map();
+    const lots: { sourceId: string }[] = await tx.cashMovement.findMany({
+      where: { accountId: { in: custodyIds }, sourceType: 'Payment', direction: CashDirection.In },
+      select: { sourceId: true },
+    });
+    const paymentIds = [...new Set(lots.map((l) => l.sourceId).filter(Boolean))];
+    if (paymentIds.length === 0) return new Map();
+    const covers: { sourceId: string; accountId: string }[] = await tx.cashMovement.findMany({
+      where: {
+        sourceType: PAYMENT_VOID_SOURCE,
+        sourceId: { in: paymentIds },
+        direction: CashDirection.Out,
+        category: CashCategory.Custodia,
+        account: { kind: { not: FinancialAccountKind.Custodia } },
+      },
+      select: { sourceId: true, accountId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const out = new Map<string, string>();
+    for (const c of covers) if (!out.has(c.sourceId)) out.set(c.sourceId, c.accountId);
+    return out;
+  }
+
+  /** El plan de la anulación en cada custodia que toca el cobro, con la función pura `planCustodyVoid`. */
+  private async custodyPlans(tx: Db, paymentId: string, movements: any[]): Promise<Map<string, CustodyVoidPlan>> {
+    const plans = new Map<string, CustodyVoidPlan>();
+    const custodyIds = [...new Set(movements.filter((m) => m.account?.kind === FinancialAccountKind.Custodia).map((m) => m.accountId as string))];
+    for (const accountId of custodyIds) {
+      const rows: any[] = await tx.cashMovement.findMany({
+        where: { accountId },
         select: { id: true, direction: true, amount: true, createdAt: true, sourceType: true, sourceId: true },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
-      const compensationIds = [...new Set(all.filter((x) => x.sourceType === 'Compensation').map((x) => x.sourceId as string))];
+      const compensationIds = [...new Set(rows.filter((x) => x.sourceType === 'Compensation').map((x) => x.sourceId as string))];
       const paymentOfCompensation = new Map<string, string>(
         compensationIds.length
           ? (await tx.compensation.findMany({ where: { id: { in: compensationIds } }, select: { id: true, paymentId: true } })).map(
@@ -416,41 +467,24 @@ export class PaymentVoidService {
       );
       const paymentOf = (x: any): string | null =>
         x.sourceType === 'Payment' ? x.sourceId : x.sourceType === 'Compensation' ? (paymentOfCompensation.get(x.sourceId) ?? null) : null;
-      // Contramovimientos de cada anulación: una salida revierte la entrada de ese cobro y una
-      // entrada revierte las salidas de sus compensaciones.
-      const reversedIn = new Map<string, Decimal>();
-      const reversedOut = new Map<string, Decimal>();
-      for (const x of all.filter((y) => y.sourceType === PAYMENT_VOID_SOURCE)) {
-        const target = x.direction === CashDirection.Out ? reversedIn : reversedOut;
-        target.set(x.sourceId, (target.get(x.sourceId) ?? new Decimal(0)).plus(x.amount.toString()));
-      }
-      const take = (pool: Map<string, Decimal>, owner: string | null, amount: Decimal) => {
-        const left = owner ? pool.get(owner) : undefined;
-        if (!left || !left.gt(0)) return amount;
-        const cut = Decimal.min(left, amount);
-        pool.set(owner!, left.minus(cut));
-        return amount.minus(cut);
-      };
-      let outs = new Decimal(0);
-      let before = new Decimal(0);
-      let lot = new Decimal(0);
-      for (const x of all.filter((y) => y.sourceType !== PAYMENT_VOID_SOURCE)) {
-        const amount = new Decimal(x.amount.toString());
-        if (x.direction === CashDirection.In) {
-          const kept = take(reversedIn, paymentOf(x), amount);
-          if (x.id === m.id) lot = kept;
-          else if (x.createdAt.getTime() < m.createdAt.getTime() || (x.createdAt.getTime() === m.createdAt.getTime() && x.id < m.id)) {
-            before = before.plus(kept);
-          }
-        } else {
-          outs = outs.plus(take(reversedOut, paymentOf(x), amount));
-        }
-      }
-      // Por orden de llegada: las salidas consumen primero lo que entró antes.
-      const consumed = Decimal.min(lot, Decimal.max(new Decimal(0), outs.minus(before)));
-      if (consumed.gt(0)) out.push({ movementId: m.id, personId: m.counterpartyId, currency: m.currency, amount: consumed });
+      const owners = [...new Set(rows.map(paymentOf).filter((x): x is string => !!x && x !== paymentId))];
+      const voidedPayments: { id: string; voidedAt: Date }[] = owners.length
+        ? await tx.payment.findMany({ where: { id: { in: owners }, voidedAt: { not: null } }, select: { id: true, voidedAt: true } })
+        : [];
+      // El momento de cada anulación es el de sus contramovimientos (los de una misma transacción).
+      const counters: { sourceId: string; createdAt: Date }[] = voidedPayments.length
+        ? await tx.cashMovement.findMany({
+            where: { sourceType: PAYMENT_VOID_SOURCE, sourceId: { in: voidedPayments.map((v) => v.id) } },
+            select: { sourceId: true, createdAt: true },
+          })
+        : [];
+      const voided = voidedPayments.map((v) => {
+        const times = counters.filter((c) => c.sourceId === v.id).map((c) => c.createdAt.getTime());
+        return { paymentId: v.id, at: times.length ? new Date(Math.min(...times)) : v.voidedAt };
+      });
+      plans.set(accountId, planCustodyVoid({ rows, paymentOf, voided }, paymentId));
     }
-    return out;
+    return plans;
   }
 
   /**
@@ -503,13 +537,29 @@ export class PaymentVoidService {
     return new Set(rows.map((r) => r.id));
   }
 
-  /** Nombre del locador e importe como texto, agrupado por locador, moneda y vía. */
-  private async describe(tx: Db, rows: { personId: string; currency: string; amount: Decimal; movementId?: string }[]): Promise<DeliveredShare[]> {
+  /**
+   * Nombre del locador e importe como texto, agrupado por locador, moneda y vía, con el saldo con
+   * el que queda su cuenta corriente después de la anulación.
+   */
+  private async describe(
+    tx: Db,
+    rows: { personId: string; currency: string; amount: Decimal; movementId?: string }[],
+    entries: any[],
+  ): Promise<DeliveredShare[]> {
     if (rows.length === 0) return [];
     const people: any[] = await tx.person.findMany({
       where: { id: { in: [...new Set(rows.map((r) => r.personId))] } },
       select: { id: true, firstName: true, lastName: true },
     });
+    const balanceAfter = new Map<string, string>();
+    for (const key of new Set(rows.map((r) => `${r.personId}|${r.currency}`))) {
+      const [personId, currency] = key.split('|');
+      const sum = await tx.ownerLedgerEntry.aggregate({ where: { personId, currency }, _sum: { amount: true } });
+      const reversed = entries
+        .filter((e) => e.personId === personId && e.currency === currency)
+        .reduce((acc, e) => acc.plus(e.amount.toString()), new Decimal(0));
+      balanceAfter.set(key, new Decimal(sum?._sum?.amount?.toString() ?? '0').minus(reversed).toFixed(2));
+    }
     const grouped = new Map<string, DeliveredShare & { total: Decimal }>();
     for (const r of rows) {
       const via = r.movementId ? 'custody' : 'payout';
@@ -520,13 +570,14 @@ export class PaymentVoidService {
         currency: r.currency,
         amount: '0.00',
         via,
+        balanceAfter: balanceAfter.get(`${r.personId}|${r.currency}`) ?? '0.00',
         total: new Decimal(0),
       };
       acc.total = acc.total.plus(r.amount);
       acc.amount = acc.total.toFixed(2);
       grouped.set(key, acc);
     }
-    return [...grouped.values()].map((g) => ({ personId: g.personId, name: g.name, currency: g.currency, amount: g.amount, via: g.via }));
+    return [...grouped.values()].map(({ total: _total, ...share }) => share);
   }
 
   /** El renglón de punitorios que agregó el cobro sale y sus punitorios vuelven a pendientes. */
