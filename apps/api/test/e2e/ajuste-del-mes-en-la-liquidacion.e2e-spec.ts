@@ -308,9 +308,44 @@ describe('El ajuste del mes en la liquidación (e2e)', () => {
         orderBy: { createdAt: 'desc' },
       });
       expect(audit.changes).toMatchObject({ operation: 'refresh-after-adjustment', adjustmentDate: '2026-12-01' });
+      // La auditoría del recálculo guarda completos los renglones que quitó y los que creó.
+      const changes = audit.changes as any;
+      expect(changes.before.lineItems.map((l: any) => [l.type, l.amount, l.sourceType])).toEqual([['Alquiler', '100000', null]]);
+      expect(changes.after.lineItems.map((l: any) => [l.type, l.amount])).toEqual([['Alquiler', '105060']]);
+      expect(changes.before.lineItems[0]).toMatchObject({ id: expect.any(String), liquidacionId: dec.id, description: expect.any(String) });
       // Ya se puede aprobar.
       await post(admin, `/liquidaciones/${dec.id}/transition`, { status: 'Revision' }).expect(200);
       await post(admin, `/liquidaciones/${dec.id}/transition`, { status: 'Aprobada' }).expect(200);
+    });
+
+    it('CP-1629 — un renglón de alquiler cargado o editado a mano no se borra al aplicar el ajuste y la auditoría deja constancia', async () => {
+      const { tenantId, admin, contract, dec } = await draftWithoutAdjustment('d5-ref-man');
+      const manual = (
+        await post(admin, `/liquidaciones/${dec.id}/line-items`, { type: 'Alquiler', description: 'Alquiler pactado a mano', amount: '7000.00' }).expect(201)
+      ).body.lineItems.find((l: any) => l.description === 'Alquiler pactado a mano');
+      expect(manual.sourceType).toBe('Manual');
+      await ipc(tenantId, '2026-10', '3.000000');
+
+      await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+
+      const after = await liquidacionOf(admin, contract.id, '2026-12');
+      expect(after.lineItems.map((l: any) => [l.id === manual.id, l.type, l.amount])).toEqual(
+        expect.arrayContaining([[true, 'Alquiler', '7000']]),
+      );
+      // Con un alquiler en manos de una persona no se regenera nada: sigue el generado, sin duplicar renglones.
+      expect(after.lineItems.filter((l: any) => l.type === 'Alquiler')).toHaveLength(2);
+      expect(rentLines(after).map((l: any) => l.amount).sort()).toEqual(['100000', '7000']);
+      const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Liquidacion', entityId: dec.id } });
+      const skipped = rows.find((r) => (r.changes as any)?.operation === 'refresh-after-adjustment-skipped');
+      expect(skipped?.changes).toMatchObject({ reason: 'manual-rent-line', manualLineItemIds: [manual.id] });
+      expect(rows.some((r) => (r.changes as any)?.operation === 'refresh-after-adjustment')).toBe(false);
+
+      // Editar a mano el renglón generado también lo fija: queda sin regenerar.
+      const generated = after.lineItems.find((l: any) => l.sourceType == null && l.type === 'Alquiler');
+      await http().delete(`/api/liquidaciones/${dec.id}/line-items/${manual.id}`).set(auth(admin)).expect(200);
+      await http().patch(`/api/liquidaciones/${dec.id}/line-items/${generated.id}`).set(auth(admin)).send({ amount: '99000.00' }).expect(200);
+      const edited = await prisma.baseClient.liquidacionLineItem.findUniqueOrThrow({ where: { id: generated.id } });
+      expect(edited.sourceType).toBe('Manual');
     });
 
     it('CP-1267 — la corrida diaria siguiente, con el índice ya publicado, aplica el ajuste y recalcula el borrador', async () => {

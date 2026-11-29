@@ -8,6 +8,7 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { MERGE_FILL_FIELDS, MERGE_RULES, type MergeRule } from './person-merge.config';
 
@@ -17,6 +18,12 @@ interface RuleOutcome {
   moveIds: string[];
   discardIds: string[];
   conflicts: number;
+}
+
+/** Filas completas que la unión borró por estar repetidas. */
+interface DiscardedRows {
+  entity: string;
+  rows: unknown[];
 }
 
 const SNAPSHOT_FIELDS = ['id', 'firstName', 'lastName', 'isActive', 'cuit', 'externalRef', 'notes', ...MERGE_FILL_FIELDS];
@@ -60,8 +67,10 @@ export class PersonMergeService {
       const { keep, merged } = await this.loadPeople(tx, keepId, mergeIds);
       const { plan, outcomes, accountDupes } = await this.plan(tx, keepId, mergeIds);
 
-      await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes);
-      for (const o of outcomes) await this.apply(tx, o, keepId, mergeIds);
+      // Las filas descartadas por duplicadas se borran: quedan completas en la auditoría.
+      const discardedRows: DiscardedRows[] = [];
+      await this.mergeBankAccounts(tx, keepId, mergeIds, accountDupes, discardedRows);
+      for (const o of outcomes) await this.apply(tx, o, keepId, mergeIds, discardedRows);
 
       const fill: Record<string, unknown> = {};
       for (const field of MERGE_FILL_FIELDS) {
@@ -88,7 +97,13 @@ export class PersonMergeService {
         entityId: keepId,
         before: pick(keep),
         after: pick(after),
-        metadata: { operation: 'persons.merge', mergedIds: mergeIds, items: plan.items, discarded: plan.discarded },
+        metadata: {
+          operation: 'persons.merge',
+          mergedIds: mergeIds,
+          items: plan.items,
+          discarded: plan.discarded,
+          discardedRows: auditJson(discardedRows),
+        },
       });
       for (const m of merged) {
         await this.audit.record(tx, {
@@ -196,7 +211,7 @@ export class PersonMergeService {
     return outcome;
   }
 
-  private async apply(tx: any, o: RuleOutcome, keepId: string, mergeIds: string[]) {
+  private async apply(tx: any, o: RuleOutcome, keepId: string, mergeIds: string[], discardedRows: DiscardedRows[]) {
     const { rule } = o;
     if (rule.kind === 'repoint') {
       await tx[rule.delegate].updateMany({
@@ -205,7 +220,11 @@ export class PersonMergeService {
       });
       return;
     }
-    if (o.discardIds.length) await tx[rule.delegate].deleteMany({ where: { id: { in: o.discardIds } } });
+    if (o.discardIds.length) {
+      const where = { id: { in: o.discardIds } };
+      discardedRows.push({ entity: rule.delegate, rows: await tx[rule.delegate].findMany({ where }) });
+      await tx[rule.delegate].deleteMany({ where });
+    }
     if (o.moveIds.length) {
       await tx[rule.delegate].updateMany({ where: { id: { in: o.moveIds } }, data: { [rule.field]: keepId } });
     }
@@ -241,11 +260,20 @@ export class PersonMergeService {
     keepId: string,
     mergeIds: string[],
     dupes: { id: string; keepAccountId: string }[],
+    discardedRows: DiscardedRows[],
   ) {
     for (const d of dupes) {
       await tx.contractLessor.updateMany({ where: { bankAccountId: d.id }, data: { bankAccountId: d.keepAccountId } });
     }
-    if (dupes.length) await tx.personBankAccount.deleteMany({ where: { id: { in: dupes.map((d) => d.id) } } });
+    if (dupes.length) {
+      const where = { id: { in: dupes.map((d) => d.id) } };
+      const rows: any[] = await tx.personBankAccount.findMany({ where });
+      discardedRows.push({
+        entity: 'personBankAccount',
+        rows: rows.map((r) => ({ ...r, mergedIntoAccountId: dupes.find((d) => d.id === r.id)?.keepAccountId })),
+      });
+      await tx.personBankAccount.deleteMany({ where });
+    }
 
     const keepDefaults: any[] = await tx.personBankAccount.findMany({
       where: { personId: keepId, isDefault: true },

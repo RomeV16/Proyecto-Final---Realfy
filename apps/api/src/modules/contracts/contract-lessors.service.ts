@@ -7,6 +7,8 @@ import {
   ReplaceContractLessorsSchema,
   UpdateContractLessorSchema,
 } from '@realfy/shared';
+import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -32,6 +34,7 @@ export class ContractLessorsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly audit: AuditService,
   ) {}
 
   private async loadContract(id: string) {
@@ -153,8 +156,15 @@ export class ContractLessorsService {
   async remove(contractId: string, lessorId: string) {
     const contract = await this.loadContract(contractId);
     await this.prisma.client.$transaction(async (tx: any) => {
-      await this.findLessor(contractId, lessorId, tx);
+      const lessor = await this.findLessor(contractId, lessorId, tx);
       await tx.contractLessor.delete({ where: { id: lessorId } });
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'ContractLessor',
+        entityId: lessorId,
+        before: auditJson(lessor),
+        metadata: { operation: 'contract.lessor.remove', parent: { entity: 'Contract', id: contractId } },
+      });
       await this.assertSharesUnlessDraft(tx, contract);
     });
     this.logger.log(`Lessor removed: contractId=${contractId} lessorId=${lessorId}`);
@@ -168,6 +178,10 @@ export class ContractLessorsService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      const before = await tx.contractLessor.findMany({
+        where: { contractId },
+        orderBy: [{ validFrom: 'asc' }, { id: 'asc' }],
+      });
       const keep = new Set<string>();
       for (const row of validated.lessors) {
         if (row.id) {
@@ -206,6 +220,19 @@ export class ContractLessorsService {
       }
 
       await assertLessorShares(tx, contract);
+
+      const after = await tx.contractLessor.findMany({
+        where: { contractId },
+        orderBy: [{ validFrom: 'asc' }, { id: 'asc' }],
+      });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Contract',
+        entityId: contractId,
+        before: auditJson(before),
+        after: auditJson(after),
+        metadata: { operation: 'contract.lessors.replace', collection: 'ContractLessor' },
+      });
     });
 
     this.logger.log(`Lessors replaced: contractId=${contractId} count=${validated.lessors.length}`);

@@ -27,6 +27,7 @@ function build() {
     { client } as unknown as PrismaService,
     { getTenantId: jest.fn().mockReturnValue('tenant-1') } as unknown as TenantContextService,
     pdf as any,
+    { record: jest.fn().mockResolvedValue(undefined) } as any,
   );
   return { service, client, pdf };
 }

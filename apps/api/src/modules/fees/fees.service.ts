@@ -436,9 +436,20 @@ export class FeesService {
       const fee = await this.loadOpen(tx, id);
       const share = await tx.feeShare.findFirst({ where: { id: shareId, feeId: id } });
       if (!share) throw notFound('FEE_SHARE_NOT_FOUND', 'Co-brokerage share not found');
+      const amountsBefore = await this.amountsOf(tx, id);
       await tx.feeShare.delete({ where: { id: shareId } });
       await this.redistribute(tx, tenantId, fee);
-      await this.audit.record(tx, { action: 'DELETE', entity: 'FeeShare', entityId: shareId, before: auditJson(share) });
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'FeeShare',
+        entityId: shareId,
+        before: auditJson(share),
+        metadata: {
+          operation: 'fee.share.remove',
+          parent: { entity: 'Fee', id },
+          recalculated: { before: amountsBefore, after: await this.amountsOf(tx, id) },
+        },
+      });
     });
     return this.findOne(id);
   }
@@ -476,11 +487,35 @@ export class FeesService {
       const commission = await tx.staffCommission.findFirst({ where: { id: commissionId, feeId: id } });
       if (!commission) throw notFound('STAFF_COMMISSION_NOT_FOUND', 'Staff commission not found');
       if (commission.paidAt) throw conflict('STAFF_COMMISSION_PAID', 'A paid staff commission cannot be removed');
+      const amountsBefore = await this.amountsOf(tx, id);
       await tx.staffCommission.delete({ where: { id: commissionId } });
       await this.redistribute(tx, tenantId, fee);
-      await this.audit.record(tx, { action: 'DELETE', entity: 'StaffCommission', entityId: commissionId, before: auditJson(commission) });
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'StaffCommission',
+        entityId: commissionId,
+        before: auditJson(commission),
+        metadata: {
+          operation: 'fee.staff-commission.remove',
+          parent: { entity: 'Fee', id },
+          recalculated: { before: amountsBefore, after: await this.amountsOf(tx, id) },
+        },
+      });
     });
     return this.findOne(id);
+  }
+
+  /** Importes de los repartos y de las comisiones del honorario (lo que `redistribute` puede cambiar). */
+  private async amountsOf(tx: Db, feeId: string) {
+    const [shares, staffCommissions] = await Promise.all([
+      tx.feeShare.findMany({ where: { feeId }, orderBy: { id: 'asc' }, select: { id: true, pct: true, amount: true } }),
+      tx.staffCommission.findMany({
+        where: { feeId },
+        orderBy: { id: 'asc' },
+        select: { id: true, pct: true, baseAmount: true, amount: true, paidAt: true },
+      }),
+    ]);
+    return auditJson({ shares, staffCommissions });
   }
 
   /**

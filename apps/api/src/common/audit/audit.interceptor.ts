@@ -8,7 +8,8 @@ import {
 import { Observable, tap } from 'rxjs';
 import type { Request } from 'express';
 import { Reflector } from '@nestjs/core';
-import { AUDIT_OPERATION_KEY } from './audit-operation.decorator';
+import { AUDIT_ACTION_KEY, AUDIT_OPERATION_KEY } from './audit-operation.decorator';
+import { resolveAuditTarget } from './audit-entity';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { AuditAction } from '@realfy/shared';
@@ -23,22 +24,6 @@ const METHOD_TO_ACTION: Record<string, AuditAction> = {
   PATCH: AuditAction.UPDATE,
   DELETE: AuditAction.DELETE,
 };
-
-/**
- * Derives entity name from the request URL.
- * e.g. /api/tenants/123 → "Tenant", /api/users → "User"
- */
-function deriveEntity(url: string): string {
-  // Remove /api prefix and query string
-  const path = url.replace(/^\/api\//, '').split('?')[0];
-  const segment = path.split('/')[0];
-
-  if (!segment) return 'Unknown';
-
-  // Convert plural to singular, capitalize
-  const singular = segment.endsWith('s') ? segment.slice(0, -1) : segment;
-  return singular.charAt(0).toUpperCase() + singular.slice(1);
-}
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
@@ -64,18 +49,23 @@ export class AuditInterceptor implements NestInterceptor {
       return next.handle();
     }
 
-    const action = METHOD_TO_ACTION[method];
-    const entity = deriveEntity(request.url);
+    const action =
+      this.reflector.get<AuditAction | undefined>(AUDIT_ACTION_KEY, context.getHandler()) ??
+      METHOD_TO_ACTION[method];
+    const target = resolveAuditTarget(request.route?.path, request.url, request.params as Record<string, string>);
+    const entity = target.entity;
     const operation = this.reflector.get<string | undefined>(
       AUDIT_OPERATION_KEY,
       context.getHandler(),
     );
     const sanitized = sanitizeChanges(request.body);
-    const metadata = operation
-      ? { ...(isPlainObject(sanitized) ? sanitized : {}), operation }
-      : isPlainObject(sanitized)
-        ? sanitized
-        : undefined;
+    const nested = target.parent ? { route: target.route, parent: target.parent } : {};
+    const metadata =
+      operation || target.parent
+        ? { ...(isPlainObject(sanitized) ? sanitized : {}), ...nested, ...(operation ? { operation } : {}) }
+        : isPlainObject(sanitized)
+          ? sanitized
+          : undefined;
     const ipAddress = this.tenantContext.getIpAddress();
     const userAgent = request.headers['user-agent'] || null;
 
@@ -87,11 +77,12 @@ export class AuditInterceptor implements NestInterceptor {
         // Skip audit if no tenant context (e.g. registration, login)
         if (!tenantId) return;
 
-        // Derive entityId from response body or URL params
-        const entityId =
-          responseBody?.id ||
-          request.params?.id ||
-          null;
+        // Si un servicio ya dejó su fila durante el pedido (con el contenido de lo que cambió, y no
+        // el cuerpo del pedido), la genérica sería un duplicado o, en una ruta anidada, engañosa.
+        if (this.tenantContext.getServiceAuditCount() > 0) return;
+
+        // En una colección anidada el id es el del hijo; si no, el de la respuesta o el de la URL.
+        const entityId = target.entityId || responseBody?.id || request.params?.id || null;
 
         // Fire-and-forget — don't block the response
         this.audit

@@ -106,6 +106,41 @@ describe('Saldo inicial de cuentas (e2e)', () => {
     expect(await balanceOf(token, account.id)).toBe('0.00');
   });
 
+  it('CP-1625 — poner el saldo inicial en cero conserva la fila con importe cero, la audita y no la lista en el libro', async () => {
+    const { token, tenantId } = await agency('so-3b');
+    const { account } = await custody(token, 'USD');
+    const path = `/financial-accounts/${account.id}/opening-balance`;
+    const body = { amount: '800', date: '2026-10-31', reason: 'Custodia al corte' };
+    const first = (await post(token, path, body).expect(200)).body;
+
+    const zeroed = (await post(token, path, { ...body, amount: '0', reason: 'Se anula la apertura' }).expect(200)).body;
+    expect(zeroed).toMatchObject({ changed: true, balance: '0.00' });
+    expect(zeroed.movement).toMatchObject({ id: first.movement.id });
+    expect(Number(zeroed.movement.amount)).toBe(0);
+
+    const rows = await prisma.baseClient.cashMovement.findMany({ where: { accountId: account.id, category: 'SaldoInicial' } });
+    expect(rows.map((r) => [r.id, Number(r.amount)])).toEqual([[first.movement.id, 0]]);
+    expect(await balanceOf(token, account.id)).toBe('0.00');
+
+    const book = (await get(token, `/cash-movements?accountId=${account.id}`).expect(200)).body;
+    expect(book.total).toBe(0);
+    expect(book.items).toEqual([]);
+
+    const audits = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'CashMovement' }, orderBy: { createdAt: 'asc' } });
+    expect(audits.map((x) => [x.action, (x.changes as any).reason])).toEqual([
+      ['CREATE', 'Custodia al corte'],
+      ['UPDATE', 'Se anula la apertura'],
+    ]);
+    expect(Number((audits[1].changes as any).before.amount)).toBe(800);
+    expect(Number((audits[1].changes as any).after.amount)).toBe(0);
+
+    // Reenviar cero no cambia nada; volver a cargar un importe corrige la misma fila y vuelve al libro.
+    expect((await post(token, path, { ...body, amount: '0', reason: 'Se anula la apertura' }).expect(200)).body.changed).toBe(false);
+    const again = (await post(token, path, { ...body, amount: '500', reason: 'Se vuelve a cargar' }).expect(200)).body;
+    expect(again.movement.id).toBe(first.movement.id);
+    expect((await get(token, `/cash-movements?accountId=${account.id}`).expect(200)).body.total).toBe(1);
+  });
+
   it('CP-1103 — la custodia cargada se puede entregar y la entrega baja el saldo; no toca la cuenta corriente por sí sola', async () => {
     const { token } = await agency('so-4');
     const { owner, account } = await custody(token, 'USD');

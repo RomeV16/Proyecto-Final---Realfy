@@ -99,7 +99,12 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     const { service, client, charges, serviceBills, adjustments, audit, penalties } = build('Aprobada');
     await service.remove('liq-1');
     expect(penalties.release).toHaveBeenCalledWith(client, 'liq-1');
-    expect(audit.record).toHaveBeenCalledTimes(1);
+    // La liberación y el cambio de estado dejan cada uno su fila.
+    expect(audit.record).toHaveBeenCalledTimes(2);
+    expect(audit.record).toHaveBeenCalledWith(
+      client,
+      expect.objectContaining({ action: 'UPDATE', before: { status: 'Aprobada' }, after: { status: 'Anulada' }, metadata: { operation: 'liquidacion.annul' } }),
+    );
     expect(client.liquidacion.update).toHaveBeenCalledWith({ where: { id: 'liq-1' }, data: { status: 'Anulada' } });
     expect(charges.releaseFromLiquidation).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
     expect(serviceBills.release).toHaveBeenCalled();

@@ -56,6 +56,7 @@ import type {
 import { PdfService } from './pdf.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { AuditService } from '../../common/audit/audit.service';
+import { auditJson } from '../cash/cash.errors';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import type {
   AdjustmentApplied,
@@ -93,16 +94,21 @@ const PAYMENT_INCLUDE = {
   compensations: { select: { id: true, fromLessorId: true, toLessorId: true, amount: true } },
 } as const;
 
-/**
- * Renglón que sale del alquiler del período (lo rehace el recálculo tras un ajuste): el
- * alquiler y el primer mes diferido que arma el generador, y las bonificaciones de las
- * reglas. Un renglón Alquiler cargado a mano no se distingue y también se rehace.
- */
 /** Primer día del mes de una fecha, a medianoche UTC. */
 function monthOf(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
+/** Marca de origen de un renglón cargado o editado a mano: el recálculo tras un ajuste no lo toca. */
+export const MANUAL_SOURCE = 'Manual';
+
+/**
+ * Renglón que sale del alquiler del período (lo rehace el recálculo tras un ajuste): el
+ * alquiler y el primer mes diferido que arma el generador, y las bonificaciones de las
+ * reglas. Los cargados o editados a mano llevan `sourceType` 'Manual' y no entran. Los
+ * renglones Alquiler anteriores a esa marca no se distinguen de los generados y se rehacen
+ * (con la auditoría del recálculo guardando lo quitado completo).
+ */
 function isRentDependentLine(line: { type: string; sourceType: string | null }): boolean {
   if (line.sourceType === 'ContractTermsVersion') return true;
   return line.type === LineItemType.Alquiler && (line.sourceType == null || line.sourceType === 'DeferredFirstMonth');
@@ -687,6 +693,7 @@ export class LiquidacionesService implements OnModuleInit {
         commissionable: validated.commissionable ?? defaultCommissionable(validated.type),
         beneficiary: validated.beneficiary ?? defaultBeneficiary(validated.type),
         sortOrder: (maxSort?.sortOrder ?? 0) + 1,
+        sourceType: MANUAL_SOURCE,
       },
     });
 
@@ -724,6 +731,14 @@ export class LiquidacionesService implements OnModuleInit {
       patch.commissionable ??= defaultCommissionable(validated.type);
       patch.beneficiary ??= defaultBeneficiary(validated.type);
     }
+    // Un renglón de alquiler generado que se edita a mano pasa a ser del usuario: un ajuste posterior no lo pisa.
+    if (
+      isRentDependentLine(lineItem) &&
+      (validated.amount !== undefined || validated.description !== undefined || validated.type !== undefined)
+    ) {
+      patch.sourceType = MANUAL_SOURCE;
+      patch.sourceId = null;
+    }
 
     await this.prisma.client.liquidacionLineItem.update({
       where: { id: lineItemId },
@@ -742,21 +757,19 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   async removeLineItem(lineItemId: string) {
-    const lineItem = await this.prisma.client.liquidacionLineItem.findFirst({
-      where: { id: lineItemId },
-    });
+    // Todo se lee dentro de la transacción: lo que queda en la auditoría es lo que se borró.
+    const liquidacionId = await this.prisma.client.$transaction(async (tx: any) => {
+      const lineItem = await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } });
+      if (!lineItem) {
+        throw new NotFoundException({
+          error: 'LINE_ITEM_NOT_FOUND',
+          message: 'Ese renglón ya no existe.',
+        });
+      }
+      await this.ensureEditable(lineItem.liquidacionId, tx);
 
-    if (!lineItem) {
-      throw new NotFoundException({
-        error: 'LINE_ITEM_NOT_FOUND',
-        message: 'Ese renglón ya no existe.',
-      });
-    }
-
-    await this.ensureEditable(lineItem.liquidacionId);
-
-    await this.prisma.client.$transaction(async (tx: any) => {
       await tx.liquidacionLineItem.delete({ where: { id: lineItemId } });
+      const surplusLineItems: unknown[] = [];
       if (lineItem.type === LineItemType.Multa && lineItem.sourceType === 'Penalty' && lineItem.sourceId) {
         // Los punitorios de ese renglón vuelven a quedar pendientes para la próxima liquidación.
         await this.penalties.release(tx, lineItem.liquidacionId, lineItem.sourceId);
@@ -770,24 +783,37 @@ export class LiquidacionesService implements OnModuleInit {
       if (lineItem.sourceType === 'ServiceBillAllocation' && lineItem.sourceId) {
         await this.serviceBills.release(tx, { ids: [lineItem.sourceId] });
         // El renglón de la diferencia por descuento anual de esa parte sale junto con el principal.
-        await tx.liquidacionLineItem.deleteMany({
-          where: {
-            liquidacionId: lineItem.liquidacionId,
-            sourceType: 'ServiceBillAllocationSurplus',
-            sourceId: lineItem.sourceId,
-          },
-        });
+        const surplusWhere = {
+          liquidacionId: lineItem.liquidacionId,
+          sourceType: 'ServiceBillAllocationSurplus',
+          sourceId: lineItem.sourceId,
+        };
+        surplusLineItems.push(...(await tx.liquidacionLineItem.findMany({ where: surplusWhere })));
+        await tx.liquidacionLineItem.deleteMany({ where: surplusWhere });
       }
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'LiquidacionLineItem',
+        entityId: lineItemId,
+        before: auditJson(lineItem),
+        metadata: {
+          operation: 'liquidacion.line-item.remove',
+          parent: { entity: 'Liquidacion', id: lineItem.liquidacionId },
+          released: lineItem.sourceId ? { sourceType: lineItem.sourceType, sourceId: lineItem.sourceId } : null,
+          cascadedLineItems: auditJson(surplusLineItems),
+        },
+      });
+      return lineItem.liquidacionId as string;
     });
 
-    await this.recalculateTotals(lineItem.liquidacionId);
+    await this.recalculateTotals(liquidacionId);
 
     this.logger.log('Line item removed', {
       lineItemId,
-      liquidacionId: lineItem.liquidacionId,
+      liquidacionId,
     });
 
-    return this.findOne(lineItem.liquidacionId);
+    return this.findOne(liquidacionId);
   }
 
   // ─── State Transitions ──────────────────────────────
@@ -1247,10 +1273,23 @@ export class LiquidacionesService implements OnModuleInit {
             message: 'La liquidación tiene punitorios generados: no se puede eliminar.',
           });
         }
+        // Lo que se borra se lee en la transacción: el borrador y sus renglones quedan completos en la auditoría.
+        const draft = await tx.liquidacion.findFirst({ where: { id } });
+        const lineItems = await tx.liquidacionLineItem.findMany({
+          where: { liquidacionId: id },
+          orderBy: { sortOrder: 'asc' },
+        });
         await this.releaseSources(tx, id, 'deleted', status);
         // La clave foránea ya no borra en cascada: los renglones salen con el borrador.
         await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: id } });
         await tx.liquidacion.delete({ where: { id } });
+        await this.audit.record(tx, {
+          action: 'DELETE',
+          entity: 'Liquidacion',
+          entityId: id,
+          before: { ...(auditJson(draft) as object), lineItems: auditJson(lineItems) },
+          metadata: { operation: 'liquidacion.draft.remove', fromStatus: status },
+        });
       });
       this.logger.log('Liquidación deleted', { liquidacionId: id, status });
       return { deleted: true, id };
@@ -1267,6 +1306,14 @@ export class LiquidacionesService implements OnModuleInit {
     await this.prisma.client.$transaction(async (tx: any) => {
       await tx.liquidacion.update({ where: { id }, data: { status: LiquidacionStatus.Anulada } });
       await this.releaseSources(tx, id, 'annulled', status);
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: id,
+        before: { status },
+        after: { status: LiquidacionStatus.Anulada },
+        metadata: { operation: 'liquidacion.annul' },
+      });
     });
 
     this.logger.log('Liquidación annulled', {
@@ -1308,6 +1355,27 @@ export class LiquidacionesService implements OnModuleInit {
     for (const draft of drafts) {
       const built = buildLiquidation(await this.rentInput(contract, draft.period, defaults));
       if (built.skipped) continue;
+      const manualRent = draft.lineItems.filter(
+        (l: any) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE,
+      );
+      if (manualRent.length > 0) {
+        // El alquiler lo cargó o lo corrigió una persona: no se regenera nada y queda constancia.
+        await this.audit.record(this.prisma.client as any, {
+          action: 'UPDATE',
+          entity: 'Liquidacion',
+          entityId: draft.id,
+          tenantId: event.tenantId,
+          metadata: {
+            operation: 'refresh-after-adjustment-skipped',
+            reason: 'manual-rent-line',
+            adjustmentId: event.adjustmentId,
+            adjustmentDate: event.adjustmentDate.toISOString().slice(0, 10),
+            period: periodKey(draft.period),
+            manualLineItemIds: manualRent.map((l: any) => l.id),
+          },
+        });
+        continue;
+      }
       const kept = draft.lineItems.filter((l: any) => !isRentDependentLine(l));
       const before = draft.lineItems.filter((l: any) => isRentDependentLine(l));
       const unchanged =
@@ -1347,13 +1415,17 @@ export class LiquidacionesService implements OnModuleInit {
           data: { kind: built.kind, isProvisional: built.isProvisional },
         });
         const totals = await this.recalculateTotals(draft.id, tx);
+        const created = await tx.liquidacionLineItem.findMany({
+          where: { liquidacionId: draft.id, id: { notIn: kept.map((l: any) => l.id) } },
+          orderBy: { sortOrder: 'asc' },
+        });
         await this.audit.record(tx, {
           action: 'UPDATE',
           entity: 'Liquidacion',
           entityId: draft.id,
           tenantId: event.tenantId,
-          before: { total: draft.total.toString() },
-          after: { total: totals.total.toString() },
+          before: { total: draft.total.toString(), lineItems: auditJson(before) },
+          after: { total: totals.total.toString(), lineItems: auditJson(created) },
           metadata: {
             operation: 'refresh-after-adjustment',
             adjustmentId: event.adjustmentId,
@@ -1544,8 +1616,8 @@ export class LiquidacionesService implements OnModuleInit {
     });
   }
 
-  private async ensureEditable(liquidacionId: string) {
-    const liquidacion = await this.prisma.client.liquidacion.findFirst({
+  private async ensureEditable(liquidacionId: string, db: any = this.prisma.client) {
+    const liquidacion = await db.liquidacion.findFirst({
       where: { id: liquidacionId },
     });
 

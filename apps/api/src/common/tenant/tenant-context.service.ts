@@ -9,6 +9,7 @@ const CLS_IP_ADDRESS = 'ipAddress';
 const CLS_BYPASS_TENANT = 'bypassTenantFilter';
 const CLS_PERSON_ID = 'personId';
 const CLS_IS_PORTAL_REQUEST = 'isPortalRequest';
+const CLS_SERVICE_AUDITS = 'serviceAudits';
 
 @Injectable()
 export class TenantContextService {
@@ -68,5 +69,16 @@ export class TenantContextService {
 
   setIsPortalRequest(isPortal: boolean): void {
     this.cls.set(CLS_IS_PORTAL_REQUEST, isPortal);
+  }
+
+  /** Anota que un servicio dejó una fila de auditoría durante este pedido. */
+  noteServiceAudit(): void {
+    if (!this.cls.isActive()) return;
+    this.cls.set(CLS_SERVICE_AUDITS, (this.cls.get(CLS_SERVICE_AUDITS) ?? 0) + 1);
+  }
+
+  /** Cuántas filas de auditoría dejaron los servicios durante este pedido. */
+  getServiceAuditCount(): number {
+    return this.cls.get(CLS_SERVICE_AUDITS) ?? 0;
   }
 }

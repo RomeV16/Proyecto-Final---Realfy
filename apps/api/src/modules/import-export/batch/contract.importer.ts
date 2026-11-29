@@ -10,6 +10,7 @@ import {
   PropertyOperationType,
 } from '@realfy/shared';
 import type { ImportContractRow } from '@realfy/shared';
+import { auditJson } from '../../cash/cash.errors';
 import { ensureRole } from '../../persons/person-roles.service';
 import { occupyRentalOperation, releaseRentalOperation } from '../../contracts/property-occupancy';
 import {
@@ -141,10 +142,22 @@ async function syncParties(db: Db, ctx: ImportContext, contractId: string, row: 
   const desired = new Set(parties.map(partyKey));
   if (current.length === desired.size && current.every((p) => desired.has(partyKey(p)))) return false;
 
+  const removed = existing.filter((p) => roles.has(p.role));
   await db.contractPerson.deleteMany({ where: { contractId, role: { in: [...roles] } } });
   for (const p of parties) {
     await db.contractPerson.create({ data: { tenantId: ctx.tenantId, contractId, ...p } });
     await ensureRole(db, p.personId, p.role);
+  }
+  // Una carga inicial no quita nada: sólo hay rastro que dejar si había filas que reemplazar.
+  if (removed.length > 0) {
+    await ctx.audit.record(db, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contractId,
+      before: auditJson(removed),
+      after: auditJson(parties),
+      metadata: { operation: 'import.contract.parties.replace', collection: 'ContractPerson', roles: [...roles], batchId: ctx.batchId },
+    });
   }
   return true;
 }
@@ -154,12 +167,23 @@ async function syncLessors(db: Db, ctx: ImportContext, contractId: string, start
   const desired = lessors.map(lessorKey).sort((a, b) => a.localeCompare(b));
   if (current.length === desired.length && current.every((k, i) => k === desired[i])) return false;
 
+  const removed = await db.contractLessor.findMany({ where: { contractId }, orderBy: [{ validFrom: 'asc' }, { id: 'asc' }] });
   await db.contractLessor.deleteMany({ where: { contractId } });
   for (const l of lessors) {
     await db.contractLessor.create({
       data: { tenantId: ctx.tenantId, contractId, ...l, validFrom: start, validTo: null },
     });
     await ensureRole(db, l.personId, PersonRole.Propietario);
+  }
+  if (removed.length > 0) {
+    await ctx.audit.record(db, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contractId,
+      before: auditJson(removed),
+      after: auditJson(lessors),
+      metadata: { operation: 'import.contract.lessors.replace', collection: 'ContractLessor', batchId: ctx.batchId },
+    });
   }
   return true;
 }

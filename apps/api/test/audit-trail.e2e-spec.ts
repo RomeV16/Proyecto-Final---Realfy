@@ -151,6 +151,80 @@ describe('Audit Trail (e2e)', () => {
     }
   });
 
+  it('CP-1626 — la entidad sale del mapa de rutas y el filtro encuentra también los registros con el nombre viejo', async () => {
+    const admin = await registerUser(app, {
+      email: 'admin@entity-names.test',
+      password: 'Password123!',
+      firstName: 'Nombres',
+      lastName: 'Admin',
+    });
+    const tenantId = admin.user.tenantId as string;
+    const auth = { Authorization: `Bearer ${admin.accessToken}` };
+
+    const created = await request(app.getHttpServer())
+      .post('/api/properties')
+      .set(auth)
+      .send({ title: 'Unidad de prueba', type: 'Departamento' })
+      .expect(201);
+    // La fila genérica se escribe después de responder: se reintenta con tope en lugar de esperar un tiempo fijo.
+    let rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'CREATE' } });
+    for (let attempt = 0; attempt < 40 && !rows.some((r) => r.entity === 'Property'); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'CREATE' } });
+    }
+    expect(rows.map((r) => r.entity)).toContain('Property');
+    expect(rows.map((r) => r.entity)).not.toContain('Propertie');
+    expect(rows.find((r) => r.entity === 'Property')?.entityId).toBe(created.body.id);
+
+    // Un registro anterior al mapa conserva su nombre y el filtro por el nombre nuevo lo encuentra.
+    await prisma.baseClient.auditLog.create({
+      data: { tenantId, userId: admin.user.id, action: 'UPDATE', entity: 'Propertie', entityId: created.body.id },
+    });
+    const byNew = await request(app.getHttpServer()).get('/api/audit-logs?entity=Property').set(auth).expect(200);
+    expect(byNew.body.items.map((i: any) => i.entity).sort()).toEqual(['Propertie', 'Property']);
+    const byOld = await request(app.getHttpServer()).get('/api/audit-logs?entity=Propertie').set(auth).expect(200);
+    expect(byOld.body.total).toBe(2);
+    const other = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person').set(auth).expect(200);
+    expect(other.body.total).toBe(0);
+
+    // Una lista de entidades (`entity=a&entity=b`) es un error claro y no un 500.
+    const list = await request(app.getHttpServer()).get('/api/audit-logs?entity=Person&entity=Property').set(auth).expect(400);
+    expect(list.body.error).toBe('VALIDATION_ERROR');
+  });
+
+  it('CP-1627 — los DELETE de colecciones anidadas registran al hijo y no dan por borrado al padre', async () => {
+    const admin = await registerUser(app, {
+      email: 'admin@nested.test',
+      password: 'Password123!',
+      firstName: 'Anidadas',
+      lastName: 'Admin',
+    });
+    const tenantId = admin.user.tenantId as string;
+    const auth = { Authorization: `Bearer ${admin.accessToken}` };
+    const person = (await request(app.getHttpServer()).post('/api/persons').set(auth).send({ firstName: 'Ana', lastName: 'Prueba' }).expect(201)).body;
+    const account = (
+      await request(app.getHttpServer())
+        .post(`/api/persons/${person.id}/bank-accounts`)
+        .set(auth)
+        .send({ currency: 'ARS', bankName: 'Banco Ficticio', cbu: '0000000000000000000001' })
+        .expect(201)
+    ).body;
+    await request(app.getHttpServer()).delete(`/api/persons/${person.id}/bank-accounts/${account.id}`).set(auth).expect(200);
+
+    let rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'DELETE' } });
+    for (let attempt = 0; attempt < 40 && rows.length === 0; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'DELETE' } });
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ entity: 'PersonBankAccount', entityId: account.id });
+    expect(rows[0].changes).toMatchObject({
+      route: '/api/persons/:id/bank-accounts/:accountId',
+      parent: { entity: 'Person', id: person.id },
+    });
+    expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Person', entityId: person.id, action: 'DELETE' } })).toBe(0);
+  });
+
   it('Passwords are redacted in audit log changes', async () => {
     const admin = await registerUser(app, {
       email: 'admin@redact-test.com',

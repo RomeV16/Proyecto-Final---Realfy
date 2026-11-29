@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { AuditService } from '../../src/common/audit/audit.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
@@ -180,6 +181,84 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
         .set(auth(token))
         .expect(201);
       expect(activated.body.status).toBe(ContractStatus.Activo);
+    });
+
+    it('CP-1620 — quitar un locador y reemplazar el conjunto dejan su registro de auditoría con lo quitado', async () => {
+      const user = await admin('admin@lessors-aud.test');
+      const token = user.accessToken;
+      const tenantId = user.user.tenantId as string;
+      const [a, b, c] = [await createPerson(token, 'Ana'), await createPerson(token, 'Beto'), await createPerson(token, 'Carla')];
+      const tenant = await createPerson(token, 'Ines');
+      await giveRole(token, tenant, PersonRole.Inquilino);
+      const propertyId = await createProperty(token);
+      const created = (
+        await createContract(token, propertyId, {
+          persons: [{ personId: tenant, role: PersonRole.Inquilino }],
+          lessors: [
+            { personId: a, payoutPct: '50' },
+            { personId: b, payoutPct: '30' },
+            { personId: c, payoutPct: '20' },
+          ],
+        }).expect(201)
+      ).body;
+      const rows = await lessorsOf(token, created.id);
+      const cRow = rows.find((l) => l.personId === c)!;
+
+      await http().delete(`/api/contracts/${created.id}/lessors/${cRow.id}`).set(auth(token)).expect(200);
+      const removed = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'ContractLessor', action: 'DELETE' } });
+      expect(removed).toHaveLength(1);
+      expect(removed[0].entityId).toBe(cRow.id);
+      expect((removed[0].changes as any).before).toMatchObject({ id: cRow.id, personId: c, contractId: created.id, payoutPct: '20' });
+      expect((removed[0].changes as any).operation).toBe('contract.lessor.remove');
+      expect((removed[0].changes as any).parent).toEqual({ entity: 'Contract', id: created.id });
+      // La fila genérica del interceptor, con el id del contrato y sin lo quitado, ya no se escribe.
+      expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'Contract', entityId: created.id, action: 'DELETE' } })).toBe(0);
+
+      const left = await lessorsOf(token, created.id);
+      const aRow = left.find((l) => l.personId === a)!;
+      await http()
+        .put(`/api/contracts/${created.id}/lessors`)
+        .set(auth(token))
+        .send({ lessors: [{ id: aRow.id, personId: a, payoutPct: '100' }] })
+        .expect(200);
+      const replaced = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Contract', entityId: created.id, action: 'UPDATE' } });
+      expect(replaced).toHaveLength(1);
+      const changes = replaced[0].changes as any;
+      expect(changes.operation).toBe('contract.lessors.replace');
+      expect(changes.before.map((l: any) => l.personId).sort()).toEqual([a, b].sort());
+      expect(changes.after.map((l: any) => [l.personId, l.payoutPct])).toEqual([[a, '100']]);
+    });
+
+    it('CP-1615 — si la escritura de auditoría falla, la quita se revierte con ella (misma transacción)', async () => {
+      const user = await admin('admin@lessors-atom.test');
+      const token = user.accessToken;
+      const [a, b] = [await createPerson(token, 'Ana'), await createPerson(token, 'Beto')];
+      const tenant = await createPerson(token, 'Ines');
+      await giveRole(token, tenant, PersonRole.Inquilino);
+      const propertyId = await createProperty(token);
+      const created = (
+        await createContract(token, propertyId, {
+          persons: [{ personId: tenant, role: PersonRole.Inquilino }],
+          lessors: [
+            { personId: a, payoutPct: '60' },
+            { personId: b, payoutPct: '40' },
+          ],
+        }).expect(201)
+      ).body;
+      const rows = await lessorsOf(token, created.id);
+      const target = rows.find((l) => l.personId === b)!;
+
+      const audit = app.get(AuditService, { strict: false });
+      const spy = jest.spyOn(audit, 'record').mockRejectedValueOnce(new Error('falla simulada de la auditoría'));
+      try {
+        await http().delete(`/api/contracts/${created.id}/lessors/${target.id}`).set(auth(token)).expect(500);
+      } finally {
+        spy.mockRestore();
+      }
+      expect((await lessorsOf(token, created.id)).map((l) => l.id).sort()).toEqual(rows.map((l) => l.id).sort());
+
+      await http().delete(`/api/contracts/${created.id}/lessors/${target.id}`).set(auth(token)).expect(200);
+      expect(await lessorsOf(token, created.id)).toHaveLength(1);
     });
 
     it('CP-118 — en un contrato activo los cambios sueltos no pueden romper la suma', async () => {

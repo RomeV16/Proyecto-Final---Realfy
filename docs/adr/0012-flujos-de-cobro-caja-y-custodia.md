@@ -112,7 +112,8 @@ corrige: reenviar lo mismo no cambia nada y un importe distinto corrige el mismo
 asiento. Admin y Gerente, como el del locador.
 
 Dos reglas propias del libro: un importe negativo es una salida (descubierto) y no se
-admite en una custodia, y cero quita el asiento. La custodia de un locador es parte de
+admite en una custodia, y cero deja el asiento con importe 0 (un movimiento de caja nunca
+se elimina; el libro no lo lista). La custodia de un locador es parte de
 su saldo (ADR-0009): el dinero que se le debe por ella se carga en su saldo inicial de
 cuenta corriente, y el saldo inicial de la cuenta de custodia solo registra el respaldo
 físico. Por eso este asiento no escribe nada en su cuenta corriente: hacerlo contaría

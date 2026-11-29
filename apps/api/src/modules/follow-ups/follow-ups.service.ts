@@ -210,15 +210,25 @@ export class FollowUpsService {
     return created;
   }
 
-  private taskRows(tenantId: string, kind: FollowUpKind, done: ReadonlySet<string> = new Set()) {
-    return checklistFor(kind).map((task, position) => ({
-      tenantId,
-      code: task.code,
-      label: task.label,
-      position,
-      done: done.has(task.code),
-      doneAt: done.has(task.code) ? new Date() : null,
-    }));
+  /**
+   * Las tareas del tipo. De las que ya existían (`previous`, por código) se conserva todo lo que
+   * una persona dejó: si estaba hecha, cuándo y quién la hizo, y su fecha límite.
+   */
+  private taskRows(tenantId: string, kind: FollowUpKind, previous: ReadonlyMap<string, any> = new Map()) {
+    return checklistFor(kind).map((task, position) => {
+      const old = previous.get(task.code);
+      const done = !!old?.done;
+      return {
+        tenantId,
+        code: task.code,
+        label: task.label,
+        position,
+        done,
+        doneAt: done ? (old.doneAt ?? new Date()) : null,
+        doneById: done ? (old.doneById ?? null) : null,
+        dueDate: old?.dueDate ?? null,
+      };
+    });
   }
 
   // ─── Cambios ────────────────────────────────────────
@@ -253,13 +263,18 @@ export class FollowUpsService {
 
     try {
       await this.prisma.client.$transaction(async (tx: any) => {
+        let tasksBefore: unknown[] | undefined;
+        let tasksAfter: unknown[] | undefined;
         if (switchingKind) {
-          // El checklist cambia con el tipo; lo ya hecho en pasos que se repiten se conserva.
-          const kept = new Set<string>(current.tasks.filter((x: any) => x.done).map((x: any) => x.code));
+          // El checklist cambia con el tipo; lo ya hecho en pasos que se repiten se conserva, con su fecha y su autor.
+          const existing = await tx.followUpTask.findMany({ where: { followUpId: id }, orderBy: { position: 'asc' } });
+          const previous = new Map<string, any>(existing.map((x: any) => [x.code, x]));
           await tx.followUpTask.deleteMany({ where: { followUpId: id } });
           await tx.followUpTask.createMany({
-            data: this.taskRows(tenantId, input.kind!, kept).map((row) => ({ ...row, followUpId: id })),
+            data: this.taskRows(tenantId, input.kind!, previous).map((row) => ({ ...row, followUpId: id })),
           });
+          tasksBefore = auditJson(existing) as unknown[];
+          tasksAfter = auditJson(await tx.followUpTask.findMany({ where: { followUpId: id }, orderBy: { position: 'asc' } })) as unknown[];
         }
         await tx.contractFollowUp.update({ where: { id }, data: data2 });
         await this.audit.record(tx, {
@@ -273,7 +288,11 @@ export class FollowUpsService {
             assigneeId: current.assigneeId,
           }),
           after: auditJson(data2),
-          metadata: { operation: 'follow-up-update', contractId: current.contractId },
+          metadata: {
+            operation: 'follow-up-update',
+            contractId: current.contractId,
+            ...(tasksBefore ? { tasksBefore, tasksAfter } : {}),
+          },
         });
       });
     } catch (err) {

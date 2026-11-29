@@ -105,6 +105,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-208 | Un ticket reabierto salta a los estados de presupuesto con los datos de la vuelta anterior | Media | Incidencias | CP-1548 | — | Corregido (28 nov) |
 | DEF-209 | Un comentario con imagen que falla al subir deja el comentario sin su imagen y duplica el texto al reintentar | Media | Tickets | CP-1549 | — | Corregido (28 nov) |
 | DEF-215 | Eliminar una etapa o un embudo elimina por cascada a todos los interesados que tenía, con sus interacciones y visitas | Alta | — | CP-1590 a CP-1609 | — | Corregido (28 nov) |
+| DEF-220 | Lo que se quita de un documento (renglón de liquidación, reparto de honorario, locador, comisión, convenio, tareas de un seguimiento) no deja registro de qué era | Alta | — | CP-1615 a CP-1623, CP-1629 | — | Corregido (28 nov) |
+| DEF-221 | El registro de auditoría nombra mal la entidad (`Propertie`, `Ticket-categorie`) y, en rutas anidadas, guarda la del padre | Media | — | CP-1610 a CP-1614, CP-1626 a CP-1628 | — | Corregido (28 nov); los registros anteriores no se corrigen |
+| DEF-222 | Poner en cero el saldo inicial de una cuenta borra el movimiento de caja | Media | — | CP-1625 | — | Corregido (28 nov) |
+| DEF-223 | La unión de personas borra las filas repetidas sin guardar su contenido | Media | — | CP-1624 | — | Corregido (28 nov) |
+| DEF-224 | El importador de contratos reemplaza partes y locadores sin dejar rastro del lote | Media | — | CP-1623 | — | Corregido (28 nov) |
 
 ---
 
@@ -1424,3 +1429,68 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Limitación conocida:** el borrado del certificado de ARCA sigue llevándose su registro de accesos, igual que antes (ahora de forma explícita, en la misma transacción); lo resuelve el PR que lo pase a eliminación lógica.
 - **Prueba de regresión:** CP-1590 a CP-1599 en `pipelines-sin-perdida.e2e-spec.ts`; CP-1600 y CP-1601 en `delete-stage-dialog.test.tsx` y el `page.test.tsx` de la configuración del embudo; CP-1602 a CP-1604 y CP-1606 a CP-1608 en las pruebas unitarias de embudos, liquidaciones y certificados; CP-1609 en `liquidaciones.e2e-spec.ts`; CP-1605 en el ensayo de migraciones.
 - **Evidencia rojo/verde:** CP-1590 en rojo contra el código anterior (la eliminación respondía 200 en lugar de 409 y el interesado desaparecía); en verde con la corrección, junto con el resto del catálogo de la API.
+
+## DEF-220 — Lo que se quita de un documento no deja registro de qué era
+
+- **Requisito afectado:** trazabilidad de la información (nada desaparece sin dejar rastro).
+- **Origen:** revisión del profesor de la tesis previa a la entrega: las partes internas de un documento se quitan en firme y el registro de auditoría no decía qué se había quitado.
+- **Caso que lo detecta:** CP-1615 a CP-1623.
+- **Severidad:** alta. Quitar un renglón de una liquidación en borrador, un reparto de honorario, un locador, la comisión o el convenio de un contrato cambia dinero, y después no había forma de saber qué valía lo quitado ni quién lo quitó.
+- **Pasos para reproducir:** `DELETE /liquidaciones/:id/line-items/:lineItemId`, `DELETE /fees/:id/shares/:shareId`, `DELETE /contracts/:id/lessors/:lessorId`, `PUT /contracts/:id/lessors`, `DELETE /contracts/:id/commission` o `DELETE /contracts/:id/agreements/:agreementId`; consultar `GET /audit-logs`.
+- **Resultado esperado:** una fila de auditoría por cada quita, dentro de la misma transacción, con quién, cuándo y el contenido completo de lo quitado.
+- **Resultado obtenido:** una fila genérica con la entidad y el id del documento padre y sin el contenido de lo quitado (en las quitas de repartos y comisiones del equipo, la fila del servicio no decía de qué honorario salían).
+- **Corrección:** cada servicio registra la quita en la transacción que borra (`DELETE` con `before`, `operation` y `parent`); el reemplazo del conjunto de locadores deja un único `UPDATE` con el antes y el después como listas; el renglón de liquidación suma el `sourceType` y `sourceId` que libera y los renglones de excedente que caen con él; el convenio guarda sus versiones de términos. Cuando un servicio audita durante el pedido, el interceptor ya no escribe la fila genérica del documento padre (ver DEF-221).
+- **Además:** el recálculo de un borrador tras un ajuste guardaba solo totales y borraba como si fueran generados los renglones de alquiler cargados a mano; ahora esos renglones llevan la marca `Manual` y no se tocan, y la auditoría del recálculo guarda los renglones quitados y los creados completos (CP-1629). Los renglones de alquiler anteriores a la marca no se distinguen de los generados (no hay forma de saberlo sin una columna nueva): siguen regenerándose, con la auditoría completa. Al cambiar el tipo de un seguimiento se conservan quién y cuándo hizo cada tarea, y la auditoría trae las tareas de antes y de después.
+- **Prueba de regresión:** CP-1615 a CP-1617 en `contract-lessors.service.spec.ts` y `contract-rules.service.spec.ts`; CP-1618 a CP-1622 en los e2e `centro-de-carga`, `honorarios`, `locadores-apoderados`, `renditions` y `reglas-del-contrato`; CP-1629 en `ajuste-del-mes-en-la-liquidacion` y `vencimientos`.
+- **Evidencia rojo/verde:** las pruebas nuevas fallan contra el código anterior (no había fila de auditoría de lo quitado) y pasan con la corrección, en la ejecución local de la API y de los e2e.
+
+## DEF-221 — El registro de auditoría nombra mal la entidad y en rutas anidadas guarda la del padre
+
+- **Requisito afectado:** trazabilidad.
+- **Origen:** revisión de la auditoría para la misma observación del profesor.
+- **Caso que lo detecta:** CP-1610 a CP-1614, CP-1626 a CP-1628.
+- **Severidad:** media. El filtro por entidad de `GET /audit-logs` no coincidía con el nombre del modelo y los DELETE de colecciones anidadas (`DELETE /persons/:id/bank-accounts/:accountId`) quedaban como `DELETE Person` con el id del padre aunque el padre siguiera existiendo. Una migración que lea la bitácora para saber qué personas o propiedades estaban eliminadas se confundiría.
+- **Pasos para reproducir:** crear una propiedad o una categoría de incidencias y mirar `entity`; quitar una cuenta bancaria de una persona y mirar `entity` y `entityId`.
+- **Resultado esperado:** el nombre del modelo (`Property`, `TicketCategory`); en una colección anidada, la entidad y el id del hijo.
+- **Resultado obtenido:** el segmento de la URL sin la "s" final (`Propertie`, `Ticket-categorie`) y, en rutas anidadas, la entidad y el id del padre.
+- **Corrección:** (a) un mapa explícito de segmento de ruta a modelo, con test que recorre los controladores y falla si uno que modifica datos no está en el mapa ni en una lista de exclusiones justificadas; la regla anterior queda de respaldo para lo no mapeado; (b) si durante el pedido un servicio ya dejó su fila de auditoría (marca en el contexto del pedido), el interceptor no escribe la genérica; (c) en las colecciones anidadas cuyo servicio todavía no audita (roles, cuentas bancarias, documentos, poderes, imágenes y titularidades) la fila genérica es del hijo, con `metadata.route` y `metadata.parent`; (d) `GET /audit-logs?entity=` busca el nombre nuevo y el viejo; (e) `AuditOperation(operation, action?)` permite registrar un POST como UPDATE sin agregar valores al enum de acciones. Los registros históricos no se modifican.
+- **Lo que no queda corregido (dato para la migración de eliminación lógica):** en los registros anteriores a este cambio un `DELETE` sobre `Person`, `Property`, `Ticket` o `Contract` con el `entityId` del padre **no se puede distinguir con certeza** de la baja del propio padre: la fila no guarda la ruta, el cuerpo de un DELETE está vacío (`changes` nulo) y la baja del padre tampoco borra la fila. Esos registros no son una fuente fiable de qué estaba eliminado; la migración debe partir del estado actual de las tablas (`isActive`) y, a lo sumo, usar el registro como indicio. Los registros posteriores sí se distinguen: `entity` es el del hijo, con `metadata.parent` y `metadata.route`. Los registros anteriores de `Propertie` (propiedades) y `Ticket-categorie` se reconocen por el nombre, y el filtro los trae junto con los nuevos.
+- **Prueba de regresión:** CP-1610 a CP-1614 en `audit-entity.spec.ts` y `audit.interceptor.spec.ts`; CP-1627 y CP-1628 en los mismos y en `audit-trail.e2e-spec.ts`; CP-1626 en `audit-trail.e2e-spec.ts`.
+- **Evidencia rojo/verde:** las pruebas nuevas no compilan o fallan contra el código anterior (sin mapa de entidades, sin marca de auditoría por servicio y con la entidad del padre en rutas anidadas) y pasan con la corrección.
+
+## DEF-222 — Poner en cero el saldo inicial de una cuenta borra el movimiento de caja
+
+- **Requisito afectado:** un movimiento de caja nunca se elimina.
+- **Origen:** revisión de las eliminaciones físicas de la API.
+- **Caso que lo detecta:** CP-1625.
+- **Severidad:** media. El cambio se auditaba, pero la fila del libro de caja desaparecía.
+- **Pasos para reproducir:** `POST /financial-accounts/:id/opening-balance` con un importe y luego con `amount: "0"`.
+- **Resultado esperado:** la fila se conserva con importe cero y la auditoría registra el cambio.
+- **Resultado obtenido:** la fila se borraba.
+- **Corrección:** el saldo inicial en cero actualiza la fila con importe 0 (auditoría `UPDATE` con el antes, el después y el motivo); cargar un importe otra vez corrige la misma fila. El libro (`GET /cash-movements`) no lista un saldo inicial en cero; los saldos y los totales no cambian porque suma cero.
+- **Prueba de regresión:** CP-1625 en `saldo-inicial-custodia.e2e-spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior (la fila ya no existe) y pasa con la corrección.
+
+## DEF-223 — La unión de personas borra las filas repetidas sin guardar su contenido
+
+- **Requisito afectado:** trazabilidad.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1624.
+- **Severidad:** media. La auditoría de la unión contaba cuántas filas se descartaban, pero no cuáles.
+- **Resultado esperado:** las filas descartadas por repetidas quedan completas en la auditoría de la unión.
+- **Resultado obtenido:** solo el conteo (`discarded`).
+- **Corrección:** la auditoría de la unión suma `discardedRows`, con la fila completa de cada una (también las cuentas bancarias repetidas, con la cuenta que las reemplaza).
+- **Prueba de regresión:** CP-1624 en `data-quality.e2e-spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior (no hay `discardedRows`) y pasa con la corrección.
+
+## DEF-224 — El importador de contratos reemplaza partes y locadores sin dejar rastro del lote
+
+- **Requisito afectado:** trazabilidad de las cargas masivas.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1623.
+- **Severidad:** media. Un lote que cambia los locadores o las partes de un contrato borraba las filas anteriores sin registro.
+- **Resultado esperado:** un `UPDATE` con las filas anteriores y las nuevas y el identificador del lote.
+- **Resultado obtenido:** ninguno.
+- **Corrección:** `syncParties` y `syncLessors` registran el reemplazo en la transacción de la fila, con `batchId` en la auditoría; un ensayo (`dryRun`) se deshace con sus filas de auditoría.
+- **Prueba de regresión:** CP-1623 en `import-batches.e2e-spec.ts`.
+- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección.

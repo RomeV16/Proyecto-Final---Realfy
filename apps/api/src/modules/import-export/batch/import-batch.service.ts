@@ -19,6 +19,7 @@ import { personImporter } from './person.importer';
 import { propertyImporter } from './property.importer';
 import { chargeRuleImporter, serviceImporter } from './service.importer';
 import { buildCsv, type TabularColumn } from '../../../common/export/tabular';
+import { AuditService } from '../../../common/audit/audit.service';
 import { Db, EntityImporter, ImportContext, ImportRowError, rawExternalRef } from './import-types';
 
 /** Registro de importadores por entidad: esquema de la fila y upsert por referencia externa. */
@@ -151,6 +152,7 @@ export class ImportBatchService {
     private readonly tenantContext: TenantContextService,
     private readonly operationalDefaults: OperationalDefaultsService,
     private readonly bills: ServiceBillsService,
+    private readonly audit: AuditService,
   ) {}
 
   private tenantId(): string {
@@ -163,12 +165,7 @@ export class ImportBatchService {
   async run(body: unknown) {
     const request = parseOrThrow(ImportBatchRequestSchema, body, 'Invalid import batch');
     const tenantId = this.tenantId();
-    const ctx: ImportContext = {
-      tenantId,
-      defaults: await this.operationalDefaults.get(tenantId),
-      reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),
-    };
-
+    const defaults = await this.operationalDefaults.get(tenantId);
     const batch = await this.prisma.client.importBatch.create({
       data: {
         tenantId,
@@ -179,6 +176,14 @@ export class ImportBatchService {
         createdById: this.tenantContext.getUserId() ?? null,
       },
     });
+
+    const ctx: ImportContext = {
+      tenantId,
+      batchId: batch.id,
+      audit: this.audit,
+      defaults,
+      reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),
+    };
 
     const items = buildWorkItems(request);
     try {
