@@ -1,5 +1,5 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import {
@@ -12,6 +12,7 @@ import {
   CreatePendingChargeSchema,
   LineBeneficiary,
   LiquidacionStatus,
+  Money,
   PendingChargeFilterSchema,
   PendingChargeKind,
   PendingChargeStatus,
@@ -24,6 +25,7 @@ import {
   splitInstallments,
   todayInAR,
   SYSTEM_ONLY_CHARGE_KINDS,
+  UserRole,
 } from '@realfy/shared';
 import type { CreatePendingChargeInput, LiquidationExtraLine } from '@realfy/shared';
 import { randomUUID } from 'crypto';
@@ -122,8 +124,32 @@ export class ChargesService {
    * Carga un cargo; con cuotas crea uno por mes (mayor resto). Devuelve todos
    * los cargos creados. Cada uno decide por su importe si pide anticipo.
    */
+  /**
+   * Un crédito al inquilino (importe negativo) fuera de una devolución es una nota de crédito: baja la
+   * liquidación como un descuento de otro módulo, fuera de la comparación del alquiler. Lo carga Admin
+   * o Gerente, con su motivo (queda en las notas y en la auditoría); una devolución lo es siempre.
+   */
+  private assertCreditAllowed(kind: PendingChargeKind, chargedTo: ChargeTarget, amount: string, creditReason?: string | null) {
+    if (kind === PendingChargeKind.Devolucion || chargedTo !== ChargeTarget.Inquilino) return;
+    if (!new Money(String(amount)).isNegative()) return;
+    if (!creditReason) {
+      throw badRequest(
+        'CREDIT_NEEDS_REASON',
+        'A credit to the tenant outside a refund is a credit note: it needs a reason and an Admin or Manager',
+      );
+    }
+    const role = this.tenantContext.getUserRole();
+    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+      throw new ForbiddenException({
+        error: 'CREDIT_NEEDS_MANAGER',
+        message: 'Only an Admin or Manager can enter a credit to the tenant outside a refund',
+      });
+    }
+  }
+
   async create(data: unknown): Promise<{ items: any[] }> {
     const input = parseOrThrow(CreatePendingChargeSchema, data, 'Invalid charge data');
+    this.assertCreditAllowed(input.kind as PendingChargeKind, input.chargedTo as ChargeTarget, input.amount, input.creditReason);
     await this.assertScopeActive(input);
     const items = await runLocked(this.prisma, (tx: Db) => this.createIn(tx, input));
     return { items };
@@ -197,7 +223,8 @@ export class ChargesService {
           installmentGroupId: groupId,
           sourceType: input.sourceType ?? null,
           sourceId: input.sourceId ?? null,
-          notes: input.notes ?? null,
+          // El motivo de un crédito al inquilino (una nota de crédito) queda en las notas.
+          notes: [input.notes, (input as { creditReason?: string | null }).creditReason ? `Crédito: ${(input as { creditReason?: string | null }).creditReason}` : null].filter(Boolean).join('\n') || null,
           createdById: this.tenantContext.getUserId() ?? null,
           ...(opts.settled ? { status: PendingChargeStatus.Imputado, imputedAt: new Date() } : {}),
         },
@@ -262,6 +289,7 @@ export class ChargesService {
       if (SYSTEM_ONLY_CHARGE_KINDS.includes(current.kind as PendingChargeKind)) {
         throw conflict('CHARGE_CREATED_BY_SYSTEM', 'The amount of a charge created by the system cannot be edited; cancel it instead');
       }
+      this.assertCreditAllowed(current.kind as PendingChargeKind, current.chargedTo as ChargeTarget, input.amount, input.creditReason);
       patch.amount = signedChargeAmount(current.kind, input.amount);
     }
 

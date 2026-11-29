@@ -59,6 +59,12 @@ export const TransitionLiquidacionSchema = z.object({
 export const ConfirmRentLinesSchema = z.object({
   reason: z.string().trim().min(3).max(500),
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'Must be the fingerprint shown in the settlement detail'),
+  /**
+   * Solo con un ajuste provisorio ya corregido: cobrar en la próxima liquidación la diferencia entre
+   * el importe confirmado y el definitivo. Sin marcarla, el importe confirmado es la decisión sobre
+   * ese mes y no deja diferencia.
+   */
+  collectDifference: z.boolean().optional().default(false),
 });
 
 /** Mantenimiento de los borradores: por defecto una prueba que solo informa lo que cambiaría. */
@@ -67,9 +73,10 @@ export const RecalculateDraftsSchema = z.object({
 });
 
 /**
- * «Dar por saldada la diferencia» de un mes cubierto por la corrección de un ajuste provisorio: un
- * mes sin liquidación emitida en el sistema (por ejemplo, anterior a la carga del contrato) no
- * genera diferencia hasta que alguien lo decide, con su motivo.
+ * Una decisión sobre la diferencia de un mes cubierto por la corrección de un ajuste provisorio,
+ * con su motivo: darla por saldada (un mes sin liquidación emitida en el sistema, por ejemplo,
+ * anterior a la carga del contrato, o una diferencia que no se va a cobrar), deshacer ese saldo o
+ * convertirla en un cargo al inquilino cuando no hay una próxima liquidación.
  */
 export const SettleRentDifferenceSchema = z.object({
   contractId: z.string().uuid(),

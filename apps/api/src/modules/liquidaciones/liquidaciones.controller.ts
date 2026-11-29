@@ -108,6 +108,29 @@ export class LiquidacionesController {
   }
 
   /**
+   * POST /liquidaciones/rent-differences/unsettle — Deshace el saldo de un mes, con motivo
+   * (`{ contractId, period, reason }`): el mes vuelve a la cuenta. Solo Admin.
+   */
+  @Roles(...ADMIN_ONLY)
+  @Post('rent-differences/unsettle')
+  @HttpCode(200)
+  async unsettleRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.unsettleRentDifference(body);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/charge — Convierte la diferencia pendiente de un mes en un
+   * cargo al inquilino, creado por el sistema con su mes (`{ contractId, period, reason }`): el camino
+   * cuando el contrato ya no tiene una próxima liquidación. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/charge')
+  @HttpCode(200)
+  async chargeRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.chargeRentDifference(body);
+  }
+
+  /**
    * POST /liquidaciones/bulk-approve — Bulk approve liquidaciones.
    * Admin and Gerente only.
    */

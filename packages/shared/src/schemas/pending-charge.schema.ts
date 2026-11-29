@@ -35,6 +35,11 @@ const chargeFields = {
   /** Cantidad de cuotas mensuales; con más de una se crea un cargo por cuota. */
   installments: z.number().int().min(1).max(36).default(1),
   notes: z.string().max(2000).optional().nullable(),
+  /**
+   * Un importe negativo es un crédito a favor de quien lo soporta. Al inquilino, fuera de una
+   * devolución, es una nota de crédito: la carga Admin o Gerente con su motivo.
+   */
+  creditReason: z.string().trim().min(3).max(500).optional().nullable(),
 };
 
 /** Cargo nuevo; los de planilla (carga masiva) usan la misma forma. */
@@ -63,6 +68,7 @@ export const UpdatePendingChargeSchema = z
     incurredAt: chargeFields.incurredAt,
     targetPeriod: chargeFields.targetPeriod,
     notes: chargeFields.notes,
+    creditReason: chargeFields.creditReason,
     requiresUpfront: z.boolean(),
   })
   .partial()

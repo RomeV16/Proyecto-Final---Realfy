@@ -54,6 +54,8 @@ function build(
     adjustmentSchedule: { findMany: jest.fn().mockResolvedValue([]) },
     contractAdjustment: { findMany: jest.fn().mockResolvedValue([]) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
+    // El bloqueo del contrato al empezar la transacción de la generación.
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const adjustments = {
@@ -349,7 +351,9 @@ describe('LiquidacionesService.generate: diferencias de ajustes provisorios', ()
     const lines = jest.spyOn(service as any, 'rentDifferenceLines').mockResolvedValue([difference(), difference({ forPeriod: d('2026-09-01') })]);
     await service.generate({ month: 11, year: 2026 });
 
-    expect(lines).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-1' }), d('2026-11-01'), expect.anything());
+    // Se cuentan dentro de la transacción, con el contrato bloqueado.
+    expect(lines).toHaveBeenCalledWith(expect.objectContaining({ id: 'c-1' }), d('2026-11-01'), expect.anything(), client);
+    expect(client.$queryRaw).toHaveBeenCalled();
     const data = createdData(client);
     expect(data.lineItems.create.map((l: any) => [l.type, l.amount, l.commissionable, l.beneficiary, l.sourceType, l.sourceId, l.forPeriod])).toEqual([
       ['Alquiler', '300000.00', true, 'Locador', null, null, null],
@@ -372,7 +376,7 @@ describe('LiquidacionesService.generate: diferencias de ajustes provisorios', ()
     await service.generate({ month: 11, year: 2026 });
     expect(createdData(client).lineItems.create).toHaveLength(1);
     expect(client.contractAdjustment.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { contractId: 'c-1', trueUpOfId: { not: null }, appliedAt: { not: null } } }),
+      expect.objectContaining({ where: { contractId: 'c-1', appliedAt: { not: null } } }),
     );
 
     const existing = build([contract()], { existing: { id: 'liq-old' } });

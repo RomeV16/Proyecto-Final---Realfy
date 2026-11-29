@@ -127,9 +127,10 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
     http().delete(`/api/liquidaciones/${id}/line-items/${lineId}`).set(auth(token));
   const restore = (token: string, id: string) => post(token, `/liquidaciones/${id}/rent-lines/restore`);
   /** Confirma los importes con la huella que muestra el detalle; devuelve el detalle que responde. */
-  async function confirmAmounts(token: string, id: string, reason = 'Diferencia pactada con el locador') {
+  async function confirmAmounts(token: string, id: string, reason = 'Diferencia pactada con el locador', collectDifference?: boolean) {
     const { fingerprint } = (await detail(token, id)).rentCheck;
-    return (await post(token, `/liquidaciones/${id}/rent-lines/confirm`, { reason, fingerprint }).expect(200)).body;
+    const body = { reason, fingerprint, ...(collectDifference === undefined ? {} : { collectDifference }) };
+    return (await post(token, `/liquidaciones/${id}/rent-lines/confirm`, body).expect(200)).body;
   }
   const cents = (value: unknown) => Math.round(Number(value) * 100);
   const rentAmounts = (liq: any) => liq.lineItems.filter((l: any) => l.type === 'Alquiler').map((l: any) => l.amount);
@@ -633,7 +634,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       expect(jan.total).toBe('105060');
     });
 
-    it('CP-1789 — corregido un provisorio, confirmar deja el provisorio y la diferencia se cobra el mes siguiente', async () => {
+    it('CP-1789 — corregido un provisorio, confirmar con la casilla deja el provisorio y la diferencia se cobra el mes siguiente', async () => {
       const { tenantId, admin } = await agency('ac-e2-conf');
       await ipc(tenantId, '2026-09', '2.000000');
       await ipc(tenantId, '2026-10', '2.500000', true);
@@ -647,7 +648,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       await asTenant(tenantId, () => app.get(AdjustmentTrueUpService).correctProvisionals(tenantId));
       const shown = await detail(admin, dec.id);
       expect(shown.rentCheck).toMatchObject({ conforming: false, provisionalCorrection: true });
-      await confirmAmounts(admin, dec.id, 'Se cobra la diferencia con enero');
+      await confirmAmounts(admin, dec.id, 'Se cobra la diferencia con enero', true);
       await toRevision(admin, dec.id);
       await expectApproved(admin, dec.id, '104550');
 
@@ -853,7 +854,10 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
           await approve(base.admin, dec.id).expect(409);
         },
         R: async () => restore(base.admin, (await of('2026-12')).id).expect(200),
+        // Confirmar sin la casilla: el importe confirmado es la decisión del mes. Con ella (Cb), la
+        // diferencia con el definitivo se cobra después.
         C: async () => confirmAmounts(base.admin, (await of('2026-12')).id, 'Sale con el provisorio'),
+        Cb: async () => confirmAmounts(base.admin, (await of('2026-12')).id, 'Sale con el provisorio', true),
         Edit: async () => {
           const dec = await detail(base.admin, (await of('2026-12')).id);
           const rent = dec.lineItems.find((l: any) => l.type === 'Alquiler');
@@ -897,17 +901,20 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
     const branches: [string, string[], number][] = [
       ['emitido con el provisorio, corrección, enero', ['E', 'T', 'G1'], D],
       ['corrección, restablecer, emitir, enero', ['T', 'R', 'E', 'G1'], D],
-      ['corrección, confirmar, emitir, enero', ['T', 'C', 'E', 'G1'], D],
+      ['corrección, confirmar, emitir, enero', ['T', 'C', 'E', 'G1'], P],
+      ['corrección, confirmar con la casilla, emitir, enero', ['T', 'Cb', 'E', 'G1'], D],
       ['corrección, enero, restablecer, emitir', ['T', 'G1', 'R', 'E'], D],
-      ['corrección, enero, confirmar, emitir, febrero', ['T', 'G1', 'C', 'E', 'G2'], D],
-      ['corrección, confirmar, enero, emitir, febrero', ['T', 'C', 'G1', 'E', 'G2'], D],
+      ['corrección, enero, confirmar, emitir, febrero', ['T', 'G1', 'C', 'E', 'G2'], P],
+      ['corrección, enero, confirmar con la casilla, emitir, febrero', ['T', 'G1', 'Cb', 'E', 'G2'], D],
+      ['corrección, confirmar con la casilla, enero, emitir, febrero', ['T', 'Cb', 'G1', 'E', 'G2'], D],
       ['corrección, enero, borrar y volver a generar diciembre, emitir', ['T', 'G1', 'Del', 'Rg', 'E'], D],
       ['corrección, borrar, enero, volver a generar diciembre, emitir', ['T', 'Del', 'G1', 'Rg', 'E'], D],
       ['corrección, borrar, enero (diciembre nunca se vuelve a generar)', ['T', 'Del', 'G1'], 0],
       ['corrección, editar el alquiler al definitivo, emitir, enero', ['T', 'Edit', 'E', 'G1'], D],
       ['emitido, anulado, corrección, enero', ['E', 'X', 'T', 'G1'], 0],
       ['corrección, emitir bloqueado, enero, editar al definitivo, emitir, febrero', ['T', 'Eb', 'G1', 'Edit', 'E', 'G2'], D],
-      ['corrección, editar a un importe propio y confirmarlo, emitir, enero', ['T', 'Edit104800', 'C', 'E', 'G1'], D],
+      ['corrección, editar a un importe propio y confirmarlo, emitir, enero', ['T', 'Edit104800', 'C', 'E', 'G1'], 104800],
+      ['corrección, editar a un importe propio y confirmarlo con la casilla, emitir, enero', ['T', 'Edit104800', 'Cb', 'E', 'G1'], D],
     ];
 
     it.each(branches)('CP-2400 — %s', async (_name, sequence, total) => {
@@ -933,9 +940,9 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
     const NET = 94554;
     it.each([
       ['emitido con el provisorio, corrección, enero', ['E', 'T', 'G1']],
-      ['corrección, confirmar, emitir, enero', ['T', 'C', 'E', 'G1']],
+      ['corrección, confirmar con la casilla, emitir, enero', ['T', 'Cb', 'E', 'G1']],
       ['corrección, restablecer, emitir, enero', ['T', 'R', 'E', 'G1']],
-      ['corrección, enero, confirmar, emitir, febrero', ['T', 'G1', 'C', 'E', 'G2']],
+      ['corrección, enero, confirmar con la casilla, emitir, febrero', ['T', 'G1', 'Cb', 'E', 'G2']],
     ])('CP-2408 — con una bonificación porcentual: %s', async (_name, sequence) => {
       const world = await provisionalWorld(`ac-pct-${sequence.join('').toLowerCase()}`, [], '10');
       const dec = await world.of('2026-12');
@@ -966,7 +973,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
         return report.flatMap((r: any) => r.months).find((m: any) => m.period === '2026-12');
       };
       const before = await december();
-      expect(before).toMatchObject({ status: 'pending', delta: '510.00', emitted: String(P) + '.00' });
+      expect(before).toMatchObject({ status: 'pending', delta: '510.00', base: String(P) + '.00' });
       await post(world.admin, `/liquidaciones/${dec.id}/payments/${pay.body.registeredPayment.id}/void`, {
         reason: 'cheque rechazado',
       }).expect(200);

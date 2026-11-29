@@ -141,12 +141,29 @@ export interface PendingTrueUp {
   officialRent: string;
   /** Oficial menos provisorio, por mes. */
   monthlyDelta: string | null;
+  /** Si el contrato todavía tiene una próxima liquidación donde cobrar lo pendiente. */
+  nextBillable: boolean;
   /**
-   * Cada mes cubierto, con lo que falta cobrar (`pending`, con signo) o si espera una liquidación
-   * emitida o que alguien lo dé por saldado (`waiting`), y la cuenta: lo que corresponde, lo
-   * emitido y lo ya cobrado como diferencia.
+   * Cada mes cubierto que no está al día, con lo que falta cobrar (`pending`, con signo), si espera
+   * una liquidación emitida (`waiting`), si su liquidación se anuló después de cobrarse algo por él
+   * (`annulled`) o si se dio por saldado (`settled`, con quién, cuándo y por qué), y la cuenta: lo que
+   * corresponde hoy, la base con que se aprobó y lo ya cobrado como diferencia.
    */
-  months: { period: string; status: string; delta: string; expected: string; emitted: string | null; charged: string }[];
+  months: {
+    period: string;
+    status: string;
+    delta: string;
+    expected: string;
+    base: string | null;
+    charged: string;
+    liquidacionId: string | null;
+    settlement: {
+      reason: string | null;
+      settledAt: Date | null;
+      settledBy: { id: string; name: string | null } | null;
+      cancelledChargeId?: string;
+    } | null;
+  }[];
   /** Lo que falta cobrar entre todos los meses. */
   total: string;
 }

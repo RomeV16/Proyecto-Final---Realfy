@@ -48,6 +48,7 @@ describe('LiquidacionesService: períodos independientes de la zona horaria', ()
         count: jest.fn().mockResolvedValue(0),
       },
       contractAdjustment: { findMany: jest.fn().mockResolvedValue([]) },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
     };
     client.$queryRaw = jest.fn().mockResolvedValue([]);
     client.contract.findFirst = jest.fn(async () => ({ id: 'c-1', status: 'Activo', actualEndDate: null }));

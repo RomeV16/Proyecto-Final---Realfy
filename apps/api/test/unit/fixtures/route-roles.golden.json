@@ -994,6 +994,13 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.unsettleRentDifference": [
+    "Admin"
+  ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.chargeRentDifference": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.bulkApprove": [
     "Admin",
     "Gerente"

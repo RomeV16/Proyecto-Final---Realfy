@@ -415,7 +415,14 @@ describe('la cuenta mes por mes de la corrección de un provisorio', () => {
     w.db.contract.findFirst.mockResolvedValue({ ...contract, id: '11111111-1111-4111-8111-111111111111' });
     w.db.contractAdjustment.findMany.mockImplementation(async () => [{ ...provisional }, { ...definitive }]);
     const after = await w.service.settleRentDifference({ contractId: '11111111-1111-4111-8111-111111111111', period: '2026-12', reason: 'Se cobró antes del sistema' });
-    expect(after).toEqual([]);
+    // El informe completo sigue mostrando el mes, saldado, con su motivo.
+    expect(after).toEqual([
+      expect.objectContaining({
+        adjustmentId: 'adj-f',
+        total: '0.00',
+        months: [expect.objectContaining({ period: '2026-12', status: 'settled', settlement: expect.objectContaining({ reason: 'Se cobró antes del sistema' }) })],
+      }),
+    ]);
     expect(w.db.settlements).toEqual([expect.objectContaining({ period: DEC, reason: 'Se cobró antes del sistema', settledById: 'user-1' })]);
     expect(w.audit.record.mock.calls.some((c: any[]) => c[1].metadata?.operation === 'liquidacion.rent-difference.settle')).toBe(true);
     await expect(

@@ -1527,6 +1527,13 @@ model Liquidacion {
   rentConfirmedAt        DateTime?
   /// Huella de todos los renglones al aprobar: al enviar se comprueba que no cambiaron.
   approvedLinesHash      String?
+  /// Lo que correspondía por contrato (alquiler menos bonificaciones) al aprobar: la base contra la
+  /// que se mide la corrección de un ajuste provisorio de ese mes. Si al confirmar un provisorio ya
+  /// corregido se pidió cobrar la diferencia con el definitivo, es el importe confirmado.
+  approvedRentNet        Decimal?          @db.Decimal(15, 2)
+  approvedAt             DateTime?
+  /// Al confirmar un provisorio ya corregido: cobrar la diferencia con el definitivo en la próxima liquidación.
+  rentConfirmationCollectsDifference Boolean @default(false)
   createdAt     DateTime          @default(now())
   updatedAt     DateTime          @updatedAt
 

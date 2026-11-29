@@ -29,10 +29,13 @@ WHERE (li."id", li."type"::text, li."amount") NOT IN (
   ('li-3', 'Extra', 8000.00),
   ('li-4', 'Multa', 1500.00),
   ('li-5', 'Descuento', 5000.00),
-  ('li-6', 'Ajuste', 4000.00)
+  ('li-6', 'Ajuste', 4000.00),
+  ('li-dif-1', 'AjusteRetroactivo', 6000.00),
+  ('li-dif-2', 'AjusteRetroactivo', 2000.00),
+  ('li-dif-3', 'AjusteRetroactivo', 6000.00)
 )
 
 UNION ALL
 SELECT 'faltan los renglones de la semilla', 'liquidacion_line_items: ' || j.hay
 FROM (SELECT count(*) AS hay FROM "liquidacion_line_items") j
-WHERE j.hay <> 7;
+WHERE j.hay <> 10;

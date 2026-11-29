@@ -7,6 +7,7 @@ import {
   addMonthsClamped,
   calculateLineItemsTotal,
   periodKey,
+  sumMoney,
 } from '@realfy/shared';
 import type { BuiltLine, LineSourceClass } from '@realfy/shared';
 
@@ -307,6 +308,13 @@ export interface RentConfirmationRow {
   rentConfirmationReason?: string | null;
   rentConfirmedById?: string | null;
   rentConfirmedAt?: Date | null;
+  rentConfirmationCollectsDifference?: boolean | null;
+}
+
+/** Alquiler menos bonificaciones de un lado de la comparación (lo que corresponde o lo que hay). */
+export function netOf(entries: { type: string; amount: string }[]): Money {
+  const sum = (cls: string) => sumMoney(entries.filter((e) => LINE_TYPE_CLASS[e.type as LineItemType] === cls).map((e) => e.amount));
+  return sum('rent').minus(sum('discount'));
 }
 
 /** Una confirmación vale solo para el estado exacto que se confirmó. */
@@ -339,6 +347,8 @@ export function rentCheckView(
     contractBillsPeriod: state.contractBillsPeriod,
     currencyMismatch: state.currencyMismatch,
     provisionalCorrection: state.provisionalCorrection,
+    /** Con un provisorio corregido: lo que el definitivo (neto) supera a lo que tiene la liquidación. */
+    provisionalDifference: state.provisionalCorrection ? netOf(state.expected).minus(netOf(state.actual)).toFixed(2) : null,
     expected: state.expected,
     actual: state.actual,
     surplus: state.comparison.surplus,
@@ -350,6 +360,7 @@ export function rentCheckView(
           valid,
           reason: row.rentConfirmationReason ?? null,
           confirmedAt: row.rentConfirmedAt ?? null,
+          collectsDifference: !!row.rentConfirmationCollectsDifference,
           confirmedBy: row.rentConfirmedById
             ? { id: row.rentConfirmedById, name: user ? `${user.firstName} ${user.lastName}`.trim() : null }
             : null,
@@ -368,6 +379,7 @@ export function failedRentCheckView(): ReturnType<typeof rentCheckView> {
     contractBillsPeriod: false,
     currencyMismatch: false,
     provisionalCorrection: false,
+    provisionalDifference: null,
     expected: [],
     actual: [],
     surplus: [],

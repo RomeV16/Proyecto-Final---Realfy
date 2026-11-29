@@ -754,7 +754,13 @@ describe('Generador de liquidaciones (e2e)', () => {
       await settle(UserRole.Gerente, '2026-09').expect(200);
       await settle(UserRole.Admin, '2026-08').expect(409);
       const after = (await get(token, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-10`).expect(200)).body;
-      expect(after[0].months.map((m: any) => m.period)).toEqual(['2026-10']);
+      // Los saldados siguen en el informe, con su motivo; solo octubre sigue esperando.
+      expect(after[0].months.map((m: any) => [m.period, m.status])).toEqual([
+        ['2026-08', 'settled'],
+        ['2026-09', 'settled'],
+        ['2026-10', 'waiting'],
+      ]);
+      expect(after[0].months[0].settlement).toMatchObject({ reason: 'Cobrado fuera del sistema' });
       const audit = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'RentDifferenceSettlement' } });
       expect(audit).toHaveLength(2);
     });
