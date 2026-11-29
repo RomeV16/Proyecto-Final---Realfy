@@ -56,7 +56,6 @@ export interface PortalInvoice {
   dueDate: string | null;
   paidAt: string | null;
   contract: { id: string; property: PortalProperty | null } | null;
-  _count?: { payments: number };
 }
 
 export interface PortalInvoicePage {

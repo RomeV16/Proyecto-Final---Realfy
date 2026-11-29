@@ -169,6 +169,14 @@ describe('Portal Data (e2e)', () => {
     };
   }
 
+  /** El portal solo muestra lo emitido: las liquidaciones generadas nacen en borrador y salen al enviarse. */
+  async function emitirLiquidaciones(contractId: string) {
+    await prisma.baseClient.liquidacion.updateMany({
+      where: { contractId },
+      data: { status: LiquidacionStatus.Enviada, sentAt: new Date() },
+    });
+  }
+
   // ─── Contract Scoping ────────────────────────────────
 
   describe('Contract scoping', () => {
@@ -260,6 +268,8 @@ describe('Portal Data (e2e)', () => {
         .send({ month: 3, year: 2026 })
         .expect(201);
 
+      await emitirLiquidaciones(setup.contract.id);
+
       const res = await request(app.getHttpServer())
         .get('/api/portal/liquidaciones')
         .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
@@ -326,6 +336,8 @@ describe('Portal Data (e2e)', () => {
         .send({ month: 2, year: 2026 })
         .expect(201);
 
+      await emitirLiquidaciones(setup.contract.id);
+
       // Page 1 with limit 1
       const page1 = await request(app.getHttpServer())
         .get('/api/portal/liquidaciones?page=1&limit=1')
@@ -359,6 +371,8 @@ describe('Portal Data (e2e)', () => {
         .set('Authorization', `Bearer ${setup.staff.accessToken}`)
         .send({ month: 3, year: 2026 })
         .expect(201);
+
+      await emitirLiquidaciones(setup.contract.id);
 
       // Get the liquidacion ID
       const liqRes = await request(app.getHttpServer())
