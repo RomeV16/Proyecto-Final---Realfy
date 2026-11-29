@@ -271,6 +271,7 @@ describe('buildLiquidation', () => {
       expect(onBehalfOfText(['Ana Pérez'])).toBe('Cobrado por cuenta y orden de Ana Pérez.');
       expect(onBehalfOfText(['Ana Pérez', 'Luis Gómez'])).toBe('Cobrado por cuenta y orden de Ana Pérez y Luis Gómez.');
       expect(onBehalfOfText(['A', 'B', ' C '])).toBe('Cobrado por cuenta y orden de A, B y C.');
+      expect(onBehalfOfText(['Ana Pérez'], 'A cobrar')).toBe('A cobrar por cuenta y orden de Ana Pérez.');
       expect(built(base({ lessors: [{ name: 'Ana Pérez' }] })).onBehalfOf).toBe('Cobrado por cuenta y orden de Ana Pérez.');
     });
   });
