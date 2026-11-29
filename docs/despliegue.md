@@ -332,7 +332,7 @@ quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 testigo»).
 ### Facturación electrónica: migraciones, despliegue, vuelta atrás y bitácora
 
-**Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main`:
+**Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main` (y una quinta, posterior, completa el cobro de las notas de débito anteriores: ver «Notas de débito anteriores sin cobro»):
 `20261129155100_emision_con_reserva_ambiente_y_libro_iva_por_emisor`, `20261129155200_recuperacion_de_emisiones_ticket_y_libros_anteriores`,
 `20261129155250_reserva_del_intento_de_emision` (columna `reservedAt`) y `20261129155300_retiro_de_las_marcas_de_emision_de_cobros`.
 Se ensayan con las verificaciones 41, 42 y 43 de `scripts/migration-rehearsal.sh` (la 43 siembra una marca de cada resultado en
@@ -448,17 +448,39 @@ escribiría en `payment_invoicing_claims`, que ya no existe. Por eso se detiene 
 cambio se cifró con una clave de datos que nunca se guardó (solo se guardó la del certificado), así que **no se puede
 recuperar con nada que tenga el servidor**: `ARCA_MASTER_KEY` envuelve claves de datos, no la clave privada, y la única
 envuelta que existe es la del certificado (que no abre la clave: CP-1951). La migración agrega `keyDekWrapped` vacía y
-ese certificado queda inutilizable (`keyReadable: false`, 422 `CERT_KEY_UNREADABLE` al pedir un ticket) **hasta volver a
-subir el certificado y su clave** desde Configuración fiscal. La pantalla de configuración fiscal y el panel lo avisan.
+ese certificado queda inutilizable (`keyReadable: false`, 422 `CERT_KEY_UNREADABLE` al pedir un ticket) hasta reemplazarlo
+desde Configuración fiscal. La pantalla de configuración fiscal y el panel lo avisan. **Ojo:** en esa misma época la
+auditoría no tapaba la clave privada, así que una subida de entonces pudo dejarla en texto plano en `audit_logs`. Por eso,
+con cada inmobiliaria que tenga un certificado, en este orden:
 
-- *Antes de desplegar* (solo lectura; dice qué certificados habrá que volver a subir):
+1. **Buscar la clave en la auditoría** con la consulta de solo lectura de «Depuración de la bitácora» (abajo).
+2. **Si aparece una fila de un certificado emitido por ARCA:** **no volver a subir el mismo certificado** (su clave ya está
+   expuesta, también en el WAL y en las copias de respaldo). Revocarlo en ARCA, generar una clave y un certificado nuevos,
+   subir el nuevo desde Configuración fiscal y después depurar la fila (abajo).
+3. **Si no aparece** (o lo que aparece es un certificado de prueba): volver a subir el certificado y su clave.
+
+**Cómo saber si un certificado lo emitió ARCA**, mirando solo datos públicos (emisor y sujeto), sin imprimir la clave:
+
+- Del archivo del certificado que tiene la inmobiliaria: `openssl x509 -in <certificado>.crt -noout -issuer -subject -dates`.
+- De la fila de la auditoría que encontró la búsqueda, pasando SOLO el certificado a `openssl` (la clave no se selecciona):
+
+  ```bash
+  psql "$DATABASE_URL" -At -c "SELECT changes->>'certPem' FROM audit_logs WHERE id = '<id>'" | openssl x509 -noout -issuer -subject -dates
+  ```
+
+Lo emitió ARCA si el emisor es la autoridad de ARCA (AFIP): `O=AFIP` con `CN=Computadores Test` en homologación o
+`CN=Computadores` en producción, y el sujeto lleva `serialNumber=CUIT <cuit del emisor>`. Uno de prueba es autofirmado
+(emisor igual al sujeto, por ejemplo el de demo, `CN=valdomero-homo`, `CA:TRUE`): no hace falta revocarlo, se depura la fila y
+se vuelve a subir.
+
+- *Antes de desplegar* (solo lectura; dice qué certificados habrá que reemplazar o volver a subir):
 
   ```sql
   SELECT "tenantId", "commonName", "isProduction", "notAfter" FROM arca_certificates;
   ```
 
-  Todos los que existan antes de este cambio quedan para volver a subir: tener a mano el certificado y su clave
-  (los archivos `.crt` y `.key` que se generaron para ARCA) antes de desplegar en un ambiente con facturación real.
+  Todos los que existan antes de este cambio quedan para reemplazar: tener a mano el certificado y su clave (los archivos
+  `.crt` y `.key` que se generaron para ARCA), o lo necesario para generar uno nuevo si el paso 1 encuentra la clave.
 - *Después de desplegar* (solo lectura), los que siguen sin poder usarse:
 
   ```sql
@@ -466,8 +488,25 @@ subir el certificado y su clave** desde Configuración fiscal. La pantalla de co
   ```
 
   Y por HTTP, con un usuario Admin de la inmobiliaria: `GET /api/invoices/certificate` (o `GET /api/invoices/environment`,
-  que puede leer quien ve facturas) tiene que decir `"keyReadable": true`. Con `false`, volver a subir el certificado y
-  su clave (`POST /api/invoices/certificate`) y repetir la llamada.
+  que puede leer quien ve facturas) tiene que decir `"keyReadable": true`. Con `false`, seguir los pasos 1 a 3 y repetir la
+  llamada.
+
+**Notas de débito anteriores sin cobro** (migración `20261129224300_nota_de_debito_con_el_cobro_de_su_comprobante`). Una nota
+de débito sobre un comprobante de un cobro queda en ese cobro (y, mientras no se acredite, impide anularlo). La migración
+completa el cobro de las notas de débito anteriores que apuntan sin ambigüedad (un único comprobante asociado, de la misma
+inmobiliaria, emisor y ambiente, con cobro) y deja una fila `comprobante.debit-note-payment-backfill` en la auditoría; se
+ensaya con la verificación 50. Las que no pudo completar se listan con esta consulta de solo lectura y se revisan a mano:
+
+```sql
+SELECT nd.id, nd."tenantId", nd."issuerId", nd.environment, nd."puntoDeVenta", nd.numero, nd."cbtesAsoc"
+FROM comprobantes nd
+WHERE nd."cbteTipo" IN (2, 7, 12) AND nd."paymentId" IS NULL AND nd."cbtesAsoc" IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM comprobantes o, jsonb_array_elements(CASE WHEN jsonb_typeof(nd."cbtesAsoc") = 'array' THEN nd."cbtesAsoc" ELSE '[]'::jsonb END) a
+    WHERE o."tenantId" = nd."tenantId" AND o."paymentId" IS NOT NULL
+      AND o."cbteTipo"::text = a->>'tipo' AND o."puntoDeVenta"::text = a->>'ptoVta' AND o.numero::text = a->>'nro'
+  );
+```
 
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
 `POST /invoices/certificate` en `changes`. Búsqueda, solo lectura:
