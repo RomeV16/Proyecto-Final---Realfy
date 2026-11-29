@@ -198,6 +198,9 @@ export class FollowUpsService {
           if (
             !locked ||
             !['Activo', 'Vencido'].includes(locked.status) ||
+            // Una entrega que ganó el bloqueo deja el contrato inactivo y con fecha de cierre: no se sigue.
+            !locked.isActive ||
+            locked.closedAt ||
             dateOnly(getEffectiveEndDate(locked)).getTime() !== dueDate.getTime()
           ) {
             return false;

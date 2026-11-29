@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
 import {
   AdjustmentPeriod,
   AdjustmentType,
@@ -138,12 +139,31 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       await holder;
     }
   }
-  async function mustWait(release: () => void, pending: PromiseLike<request.Response>): Promise<request.Response> {
+  async function mustWait<T = request.Response>(release: () => void, pending: PromiseLike<T>): Promise<T> {
     const started = Promise.resolve(pending).then((r) => ({ settled: true as const, r }));
     const early = await Promise.race([started, sleep(900).then(() => ({ settled: false as const, r: null }))]);
     expect(early.settled).toBe(false);
     release();
-    return (await started).r;
+    return (await started).r as T;
+  }
+  /** Retiene el bloqueo más que el tiempo máximo (acortado) y devuelve lo que respondan los pedidos lanzados. */
+  async function holdPastTimeout<T>(contractId: string, launch: () => PromiseLike<T>[]): Promise<T[]> {
+    const previous = process.env.CONTRACT_LOCK_TIMEOUT_MS;
+    process.env.CONTRACT_LOCK_TIMEOUT_MS = '1200';
+    try {
+      return await holding(
+        contractId,
+        async () => undefined,
+        async (release) => {
+          const done = await Promise.all(launch().map((r) => Promise.resolve(r)));
+          release();
+          return done;
+        },
+      );
+    } finally {
+      if (previous === undefined) delete process.env.CONTRACT_LOCK_TIMEOUT_MS;
+      else process.env.CONTRACT_LOCK_TIMEOUT_MS = previous;
+    }
   }
 
   // ─── H2: registrar la entrega y deshacer una prórroga ───
@@ -188,9 +208,10 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       await prisma.baseClient.liquidacion.create({
         data: { tenantId: ctx.tenantId, contractId: active.id, period: new Date('2026-11-01'), dueDate: new Date('2026-11-10'), subtotal: '100000', total: '100000', status: 'Enviada' },
       });
-      const early = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(409);
+      const early = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-10-31' }).expect(409);
       expect(early.body.error).toBe('HANDOVER_TOO_EARLY');
-      expect(early.body.minimum).toBe('2026-11-30');
+      // El piso es el comienzo del último período emitido (no su fin): dentro del mes emitido la fecha real vale.
+      expect(early.body.minimum).toBe('2026-11-01');
       await prisma.baseClient.liquidacion.deleteMany({ where: { contractId: active.id, status: 'Enviada' } });
 
       await prisma.baseClient.liquidacion.create({
@@ -316,14 +337,19 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect(closed.closedAt).not.toBeNull();
     });
 
-    it('CP-2575 — un contrato histórico ya cerrado entra con los efectos de un cerrado: inactivo, sin cronograma pendiente, propiedad libre y con fecha de cierre', async () => {
+    it('CP-2575 — un contrato histórico Rescindido o Archivado entra cerrado del todo (inactivo, con fecha de cierre, propiedad libre) y un Vencido entra sin decisión (activo, sin fecha de cierre)', async () => {
       const ctx = await context('imp-cerrado');
       for (const status of ['Vencido', 'Rescindido', 'Archivado']) {
         const ref = `H-${status}`;
         await batch(ctx, row({ externalRef: ref, status, startDate: '2020-01-01', endDate: '2021-12-31', rentAmount: 80000, initialRent: 80000, adjustmentsHistory: undefined })).expect(201);
         const c = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: ref } });
-        expect(c).toMatchObject({ status, isActive: false });
-        expect(c.closedAt).not.toBeNull();
+        if (status === 'Vencido') {
+          // Un Vencido heredado entra «sin decisión»: activo y sin fecha de cierre, a la vista en Vencimientos y calidad de datos.
+          expect(c).toMatchObject({ status, isActive: true, closedAt: null });
+        } else {
+          expect(c).toMatchObject({ status, isActive: false });
+          expect(c.closedAt).not.toBeNull();
+        }
         expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: c.id, status: 'Pending' } })).toBe(0);
       }
       const property = await prisma.baseClient.property.findFirstOrThrow({ where: { externalRef: 'U-1' } });
@@ -628,6 +654,302 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect(JSON.stringify(res.body)).toMatch(/PERSON_INACTIVE|CONTRACT_BUSY/);
       // La baja no necesita el bloqueo del contrato: otra escritura del mismo contrato no queda trabada detrás.
       await patch(ctx, draft.id, { notes: 'sigue editable' }).expect(200);
+    });
+  });
+
+  // ─── Cuarta revisión: entrega con la fecha real, deshacer, portal y cruces ───
+
+  describe('cuarta revisión', () => {
+    const generate = (ctx: Ctx, month: number, year = 2026) => post(ctx, 'liquidaciones/generate', { month, year }).expect(201);
+    const dropSettlements = async (where: Record<string, unknown>) => {
+      await prisma.baseClient.liquidacionLineItem.deleteMany({ where: { liquidacion: where } });
+      await prisma.baseClient.liquidacion.deleteMany({ where });
+    };
+    const novDraft = async (ctx: Ctx, contractId: string) => prisma.baseClient.liquidacion.findFirstOrThrow({ where: { contractId, period: new Date('2026-11-01') } });
+    /** Un contrato que arranca en octubre no tiene ajustes por aplicar en noviembre: la generación solo lee y crea. */
+    const october = (ctx: Ctx, overrides: Record<string, unknown> = {}) =>
+      create(ctx, { status: ContractStatus.Activo, startDate: '2026-10-01', endDate: '2028-10-01', adjustmentPeriod: AdjustmentPeriod.Semestral, ...overrides });
+
+    it('CP-2662 — con un borrador del mes de la entrega, la entrega lo recalcula prorrateado; con borradores de meses posteriores responde 409 con la lista', async () => {
+      const ctx = await context('e1-borrador');
+      const active = await october(ctx);
+      await generate(ctx, 11);
+      expect(Number((await novDraft(ctx, active.id)).total)).toBe(100000);
+
+      await generate(ctx, 12);
+      const later = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(409);
+      expect(later.body.error).toBe('CONTRACT_HAS_DRAFT_SETTLEMENTS');
+      expect(later.body.settlements).toHaveLength(1);
+      expect((await prisma.baseClient.contract.findUnique({ where: { id: active.id } }))!.status).toBe('Activo');
+      await dropSettlements({ contractId: active.id, period: new Date('2026-12-01') });
+
+      const res = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      expect(res.body.handover.recalculatedPeriods).toEqual(['2026-11']);
+      expect(Number((await novDraft(ctx, active.id)).total)).toBe(50000);
+    });
+
+    it('CP-2662 — con el mes de la entrega ya emitido por el mes completo, la entrega acepta la fecha real, no lo toca y lo informa; antes del comienzo de ese período, no', async () => {
+      const ctx = await context('e1-emitida');
+      const active = await october(ctx);
+      await generate(ctx, 11);
+      const draft = await novDraft(ctx, active.id);
+      await prisma.baseClient.liquidacion.update({ where: { id: draft.id }, data: { status: 'Enviada', sentAt: new Date() } });
+
+      const early = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-10-31' }).expect(409);
+      expect(early.body).toMatchObject({ error: 'HANDOVER_TOO_EARLY', minimum: '2026-11-01' });
+      const res = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-10' }).expect(201);
+      expect(res.body.handover.settledMonth).toMatchObject({ liquidacionId: draft.id, period: '2026-11-01', status: 'Enviada' });
+      const after = await novDraft(ctx, active.id);
+      expect(after).toMatchObject({ status: 'Enviada' });
+      expect(Number(after.total)).toBe(100000);
+      const audit = (await prisma.baseClient.auditLog.findMany({ where: { entity: 'Contract', entityId: active.id } })).map((a) => a.changes as any).find((c) => c?.operation === 'handover');
+      expect(audit.fullMonthSettlement).toMatchObject({ liquidacionId: draft.id });
+    });
+
+    it('CP-2663 — la generación del mes y la entrega que se cruzan: la generación relee el fin real tras el bloqueo y prorratea', async () => {
+      const ctx = await context('e1-carrera');
+      const active = await october(ctx);
+      const res = await holding(
+        active.id,
+        async (tx) => {
+          await tx.contract.update({ where: { id: active.id }, data: { actualEndDate: new Date('2026-11-15'), status: 'Vencido', isActive: false, closedAt: new Date() } });
+        },
+        async (release) => mustWait(release, generate(ctx, 11)),
+      );
+      expect(res.status).toBe(201);
+      expect(Number((await novDraft(ctx, active.id)).total)).toBe(50000);
+    });
+
+    it('CP-2664 — entregar y deshacer deja el contrato exactamente como estaba (estado, fin real, cierre, cronograma, seguimiento, propiedad y borrador); con liquidaciones generadas después o con otro alquiler, no se deshace', async () => {
+      const ctx = await context('e2-ida-vuelta');
+      const active = await october(ctx);
+      await prisma.baseClient.contractFollowUp.create({ data: { tenantId: ctx.tenantId, contractId: active.id, kind: 'Renovacion', dueDate: new Date('2028-10-01') } });
+      await generate(ctx, 11);
+      const snapshot = async () => ({
+        contract: await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: active.id }, select: { status: true, isActive: true, actualEndDate: true, closedAt: true } }),
+        schedule: (await prisma.baseClient.adjustmentSchedule.findMany({ where: { contractId: active.id }, orderBy: { periodNumber: 'asc' }, select: { id: true, status: true, nextAdjustmentDate: true } })),
+        followUps: await prisma.baseClient.contractFollowUp.findMany({ where: { contractId: active.id }, select: { id: true, status: true, outcome: true, closedAt: true } }),
+        property: (await prisma.baseClient.propertyOperation.findFirst({ where: { propertyId: ctx.property.id, operationType: 'Alquiler' } }))!.state,
+        draft: Number((await novDraft(ctx, active.id)).total),
+      });
+      const before = await snapshot();
+      expect(before.contract).toMatchObject({ status: 'Activo', isActive: true, closedAt: null });
+      expect(before.schedule.some((r) => r.status === 'Pending')).toBe(true);
+
+      const ventas = await asRole(ctx, UserRole.Ventas, 'ventas-undo-handover@entrega.test');
+      await http().post(`/api/contracts/${active.id}/handover/undo`).set(ventas).expect(403);
+      expect((await post(ctx, `contracts/${active.id}/handover/undo`).expect(409)).body.error).toBe('NO_HANDOVER');
+
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      const closed = await snapshot();
+      expect(closed.contract).toMatchObject({ status: 'Vencido', isActive: false });
+      expect(closed.draft).toBe(50000);
+      await post(ctx, `contracts/${active.id}/handover/undo`).expect(201);
+      expect(await snapshot()).toEqual(before);
+      expect((await post(ctx, `contracts/${active.id}/handover/undo`).expect(409)).body.error).toBe('NO_HANDOVER');
+
+      // Con una liquidación generada después de la entrega ya no se deshace.
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-20' }).expect(201);
+      await dropSettlements({ contractId: active.id });
+      await generate(ctx, 11);
+      expect((await post(ctx, `contracts/${active.id}/handover/undo`).expect(409)).body.error).toBe('HANDOVER_HAS_SETTLEMENTS');
+    });
+
+    it('CP-2664 — no se deshace la entrega si otro alquiler ocupa la propiedad', async () => {
+      const ctx = await context('e2-superpuesto');
+      const active = await october(ctx);
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      const tenant2 = await ctx.mkPerson('Otro inquilino', PersonRole.Inquilino);
+      await create(ctx, {
+        status: ContractStatus.Activo,
+        startDate: '2026-12-01',
+        endDate: '2028-12-01',
+        persons: [
+          { personId: ctx.owner.id, role: PersonRole.Propietario },
+          { personId: tenant2.id, role: PersonRole.Inquilino },
+        ],
+      });
+      const res = await post(ctx, `contracts/${active.id}/handover/undo`);
+      expect([400, 409]).toContain(res.status);
+      expect(res.body.error).toBeDefined();
+      expect((await prisma.baseClient.contract.findUnique({ where: { id: active.id } }))!.status).toBe('Vencido');
+    });
+
+    it('CP-2665 — deshacer la prórroga que reactivó un contrato vencido lo devuelve a Vencido con su fecha de cierre, libera la propiedad y reabre el seguimiento que cerró', async () => {
+      const ctx = await context('e4-reactivado');
+      const active = await october(ctx);
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      const closedAt = (await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: active.id } })).closedAt!;
+      const followUp = await prisma.baseClient.contractFollowUp.create({ data: { tenantId: ctx.tenantId, contractId: active.id, kind: 'Renovacion', dueDate: new Date('2026-11-16') } });
+
+      await post(ctx, `contracts/${active.id}/oral-extension`, { until: '2027-03-31', note: 'Vuelve a quedarse' }).expect(201);
+      expect(await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: active.id } })).toMatchObject({ status: 'Activo', isActive: true, closedAt: null });
+      expect((await prisma.baseClient.contractFollowUp.findUniqueOrThrow({ where: { id: followUp.id } })).status).toBe('Cerrado');
+
+      await post(ctx, `contracts/${active.id}/oral-extension/undo`).expect(201);
+      const row = await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: active.id } });
+      expect(row).toMatchObject({ status: 'Vencido', isActive: false });
+      expect(row.closedAt!.toISOString()).toBe(closedAt.toISOString());
+      expect(row.actualEndDate!.toISOString().slice(0, 10)).toBe('2026-11-15');
+      expect((await prisma.baseClient.contractFollowUp.findUniqueOrThrow({ where: { id: followUp.id } })).status).toBe('Abierto');
+      const op = await prisma.baseClient.propertyOperation.findFirst({ where: { propertyId: ctx.property.id, operationType: 'Alquiler' } });
+      expect(op!.state).not.toBe('Alquilado');
+      expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: active.id, status: 'Pending' } })).toBe(0);
+    });
+
+    it('CP-2667 — un Vencido heredado por importación (sin decisión) se entrega con «Registrar entrega»', async () => {
+      const ctx = await context('e5-entrega');
+      await http()
+        .post('/api/import/batches')
+        .set(ctx.auth)
+        .send({
+          dryRun: false,
+          persons: [
+            { externalRef: 'P-LOC', firstName: 'Luz', lastName: 'Locadora', dni: '10000001', roles: ['Propietario'] },
+            { externalRef: 'P-INQ', firstName: 'Ines', lastName: 'Inquilina', dni: '20000001', roles: ['Inquilino'] },
+          ],
+          properties: [{ externalRef: 'U-1', type: 'Departamento', street: 'Calle Falsa', number: '123', city: 'Cordoba', owners: [{ personExternalRef: 'P-LOC', sharePct: 100 }] }],
+          contracts: [
+            {
+              externalRef: 'C-V',
+              propertyExternalRef: 'U-1',
+              status: 'Vencido',
+              startDate: '2025-01-01',
+              endDate: '2026-06-30',
+              rentAmount: 90000,
+              currency: 'ARS',
+              initialRent: 90000,
+              tenants: ['P-INQ'],
+              lessors: [{ personExternalRef: 'P-LOC', payoutPct: 100 }],
+              terms: { adjustmentType: 'IPC', adjustmentPeriod: 'Trimestral', dueDay: 10 },
+              commission: { type: 'FixedPercent', percentage: 7, adminFee: 0 },
+            },
+          ],
+        })
+        .expect(201);
+      const imported = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-V' } });
+      expect(imported).toMatchObject({ status: 'Vencido', isActive: true, closedAt: null });
+      await post(ctx, `contracts/${imported.id}/handover`, { deliveredAt: '2026-07-15' }).expect(201);
+      const closed = await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: imported.id } });
+      expect(closed).toMatchObject({ status: 'Vencido', isActive: false });
+      expect(closed.closedAt).not.toBeNull();
+    });
+
+    it('CP-2668 — el egreso toma el bloqueo del contrato: espera al depósito que se da de alta a la vez, usa su moneda y, si la espera supera el máximo, responde 409 CONTRACT_BUSY', async () => {
+      const ctx = await context('e6-egreso');
+      const active = await october(ctx);
+      const moveOut = () => post(ctx, `contracts/${active.id}/move-out`, { date: '2026-11-15', items: [] });
+      const res = await holding(
+        active.id,
+        async (tx) => {
+          await tx.contractDeposit.create({
+            data: { tenantId: ctx.tenantId, contractId: active.id, amount: '1000', currency: 'USD', heldBy: 'Inmobiliaria', refundRule: 'MismaMoneda' },
+          });
+        },
+        async (release) => mustWait(release, moveOut()),
+      );
+      expect(res.status).toBe(201);
+      expect(res.body.currency).toBe('USD');
+      await prisma.baseClient.moveOutSettlement.deleteMany({ where: { contractId: active.id } });
+      const [busy] = await holdPastTimeout(active.id, () => [moveOut()]);
+      expect(busy.status).toBe(409);
+      expect(busy.body.error).toBe('CONTRACT_BUSY');
+    });
+
+    it('CP-2669 — la comisión y el PATCH de moneda que se cruzan: la comisión espera y toma la moneda con que quedó el contrato', async () => {
+      const ctx = await context('e6-comision');
+      const draft = await create(ctx);
+      const res = await holding(
+        draft.id,
+        async (tx) => {
+          await tx.contract.update({ where: { id: draft.id }, data: { rentCurrency: 'USD' } });
+        },
+        async (release) => mustWait(release, post(ctx, `contracts/${draft.id}/commission`, { type: 'FixedPercent', percentage: '7' })),
+      );
+      expect(res.status).toBe(201);
+      expect(res.body.currency).toBe('USD');
+    });
+
+    it('CP-2670 — el cargo de una reparación toma el bloqueo como primer paso y con el envoltorio común: una espera mayor al máximo responde 409 CONTRACT_BUSY, no 500, y el ticket no queda imputado', async () => {
+      const ctx = await context('e6-reparacion');
+      const active = await october(ctx);
+      const provider = (await post(ctx, 'providers', { firstName: 'Carlos', lastName: 'Plomero', rubros: ['Plomería'], coverageZones: ['CABA'] }).expect(201)).body;
+      const caja = (await post(ctx, 'financial-accounts', { kind: 'Caja', name: 'Caja ARS', currency: 'ARS' }).expect(201)).body;
+      const ticket = (await post(ctx, 'tickets', { propertyId: ctx.property.id, title: 'Pérdida en la cocina' }).expect(201)).body;
+      await prisma.baseClient.ticket.update({
+        where: { id: ticket.id },
+        data: { status: 'TrabajoRealizado', providerId: provider.id, costAmount: '80000', costCurrency: 'ARS', contractId: active.id },
+      });
+      await prisma.baseClient.cashMovement.create({
+        data: {
+          tenantId: ctx.tenantId,
+          accountId: caja.id,
+          date: new Date('2026-11-10'),
+          direction: 'Out',
+          amount: '80000',
+          currency: 'ARS',
+          category: 'PagoProveedor',
+          counterpartyId: provider.id,
+          contractId: active.id,
+          sourceType: 'Ticket',
+          sourceId: ticket.id,
+        },
+      });
+      const [busy] = await holdPastTimeout(active.id, () => [post(ctx, `tickets/${ticket.id}/impute`, { chargedTo: 'Inquilino' })]);
+      expect(busy.status).toBe(409);
+      expect(busy.body.error).toBe('CONTRACT_BUSY');
+      expect((await prisma.baseClient.ticket.findUniqueOrThrow({ where: { id: ticket.id } })).imputedAt).toBeNull();
+      await post(ctx, `tickets/${ticket.id}/impute`, { chargedTo: 'Inquilino' }).expect(200);
+    });
+
+    it('CP-2671 — el proceso de seguimientos y la entrega (o la prórroga) que se cruzan: el proceso espera, relee y no abre el seguimiento de un contrato cerrado ni con otro fin', async () => {
+      const scheduler = app.get(FollowUpsScheduler);
+      for (const write of ['handover', 'extension'] as const) {
+        const ctx = await context(`e6-seguimiento-${write}`);
+        const soon = await create(ctx, { status: ContractStatus.Activo, startDate: '2026-01-01', endDate: '2026-12-15', adjustmentPeriod: AdjustmentPeriod.Anual });
+        await holding(
+          soon.id,
+          async (tx) => {
+            await tx.contract.update({
+              where: { id: soon.id },
+              data:
+                write === 'handover'
+                  ? { actualEndDate: new Date('2026-11-20'), status: 'Vencido', isActive: false, closedAt: new Date() }
+                  : { actualEndDate: new Date('2027-06-30') },
+            });
+          },
+          async (release) => mustWait(release, scheduler.openForAllTenants()),
+        );
+        const wrong = await prisma.baseClient.contractFollowUp.findMany({ where: { contractId: soon.id, status: 'Abierto' } });
+        expect(wrong.filter((f) => write === 'handover' || f.dueDate.toISOString().slice(0, 10) === '2026-12-15')).toEqual([]);
+      }
+    });
+
+    it('CP-2672 — deshacer una prórroga y la generación que se cruzan: la generación relee el fin tras el bloqueo y no liquida el mes que quedó fuera del plazo', async () => {
+      const ctx = await context('e6-undo-generacion');
+      const active = await create(ctx, { status: ContractStatus.Activo, startDate: '2026-06-01', endDate: '2026-08-31', adjustmentPeriod: AdjustmentPeriod.Anual });
+      await post(ctx, `contracts/${active.id}/oral-extension`, { until: '2026-10-20', note: 'Primera' }).expect(201);
+      await post(ctx, `contracts/${active.id}/oral-extension`, { until: '2027-02-28', note: 'Segunda' }).expect(201);
+      // La segunda prórroga se deshace mientras se genera noviembre: el fin vuelve al 20/10 y noviembre queda fuera.
+      const res = await holding(
+        active.id,
+        async (tx) => {
+          await tx.contract.update({ where: { id: active.id }, data: { actualEndDate: new Date('2026-10-20') } });
+        },
+        async (release) => mustWait(release, generate(ctx, 11)),
+      );
+      expect(res.status).toBe(201);
+      expect(await prisma.baseClient.liquidacion.count({ where: { contractId: active.id, period: new Date('2026-11-01') } })).toBe(0);
+    });
+
+    it('CP-2673 — un envío programado para un locador eliminado se rechaza al crearlo (400 REPORT_FILTERS_INVALID); para uno vigente se crea', async () => {
+      const ctx = await context('e-envio-eliminado');
+      const body = (ownerId: string) => ({ reportType: 'ownerStatement', frequency: 'monthly', recipients: ['admin@entrega.test'], format: 'excel', filters: { ownerId } });
+      await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(201);
+      await prisma.baseClient.$executeRawUnsafe('UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = $1', ctx.owner.id);
+      const res = await post(ctx, 'report-schedules', body(ctx.owner.id)).expect(400);
+      expect(res.body.error).toBe('REPORT_FILTERS_INVALID');
+      expect(res.body.fields).toEqual(['ownerId']);
     });
   });
 });

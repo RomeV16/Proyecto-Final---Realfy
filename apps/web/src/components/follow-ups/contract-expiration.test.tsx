@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
@@ -361,5 +361,74 @@ describe('Registrar entrega y deshacer la prórroga (CP-2588, CP-2589)', () => {
     setup();
     await screen.findByRole('button', { name: 'Renovar' });
     expect(screen.queryByRole('button', { name: 'Deshacer la prórroga' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Entrega: informe, deshacer y motivos reales (CP-2666, CP-2674)', () => {
+  it('CP-2666 — la entrega informa el mes ya emitido y el depósito por devolver, con el enlace al depósito, y se queda a la vista', async () => {
+    const user = userEvent.setup();
+    const { onChanged } = setup(
+      {},
+      {
+        write: () => ({
+          id: 'c1',
+          handover: {
+            recalculatedPeriods: ['2026-11'],
+            keptPeriods: [],
+            settledMonth: { liquidacionId: 'l9', period: '2026-12-01', status: 'Enviada' },
+            deposit: { id: 'd1', amount: '100000', currency: 'ARS', status: 'Cobrado' },
+          },
+        }),
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Registrar entrega' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Fecha de entrega/), '2026-11-15');
+    await user.click(dialog.getByRole('button', { name: 'Registrar entrega' }));
+    expect(await dialog.findByText(/ya se emitió por el mes completo y no se modificó/)).toBeInTheDocument();
+    expect(dialog.getByText(/se recalculó hasta la fecha de entrega/)).toBeInTheDocument();
+    expect(dialog.getByText(/Hay un depósito por devolver/)).toBeInTheDocument();
+    expect(dialog.getByRole('link', { name: 'Ir al depósito' })).toHaveAttribute('href', '/contracts/c1#deposito');
+    expect(onChanged).toHaveBeenCalled();
+    await user.click(dialog.getByRole('button', { name: 'Entendido' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('CP-2666 — un vencido sin decisión (activo y sin cierre) ofrece la entrega; uno cerrado por entrega ofrece deshacerla', async () => {
+    const user = userEvent.setup();
+    const { onChanged } = setup({ status: 'Vencido', isActive: true, closedAt: null });
+    expect(await screen.findByRole('button', { name: 'Registrar entrega' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deshacer la entrega' })).not.toBeInTheDocument();
+    cleanup();
+
+    setup({ status: 'Vencido', isActive: false, closedAt: '2026-11-16T00:00:00.000Z' });
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la entrega' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer entrega' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toBe('/contracts/c1/handover/undo');
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Entrega deshecha'));
+    expect(onChanged).toBeDefined();
+  });
+
+  it('CP-2674 — deshacer la entrega o la prórroga muestra el motivo real que devolvió el servidor', async () => {
+    const user = userEvent.setup();
+    setup(
+      { status: 'Vencido', isActive: false, closedAt: '2026-11-16T00:00:00.000Z' },
+      { write: () => { throw new ApiRequestError(409, 'HANDOVER_HAS_SETTLEMENTS', 'There are settlements'); } },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la entrega' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer entrega' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Hay liquidaciones generadas después de la entrega')));
+    cleanup();
+    toastError.mockReset();
+
+    setup(
+      { actualEndDate: '2027-03-31T00:00:00.000Z' },
+      { followUps: [], periods: [PERIODS[0]], write: () => { throw new ApiRequestError(409, 'EXTENSION_HAS_SETTLEMENTS', 'There are settlements'); } },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la prórroga' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer prórroga' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Hay liquidaciones posteriores al fin anterior')));
   });
 });

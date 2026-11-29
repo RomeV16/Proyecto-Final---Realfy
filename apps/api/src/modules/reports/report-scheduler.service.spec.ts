@@ -164,7 +164,8 @@ describe('ReportSchedulerService', () => {
 
     expect(email.send).not.toHaveBeenCalled();
     const [call] = prisma.client.reportSchedule.update.mock.calls;
-    expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'OWNER_NOT_AVAILABLE' });
+    // El envío se desactiva con el motivo a la vista: no seguiría fallando cada día.
+    expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'OWNER_NOT_AVAILABLE', isActive: false });
     expect(call[0].data).not.toHaveProperty('nextRunAt');
   });
 

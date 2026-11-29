@@ -50,7 +50,7 @@ function makeService(prisma: any, defaults = { expiryLight: t }) {
 }
 
 describe('FollowUpsService.openDueFollowUps', () => {
-  const contract = (id: string, end: Date, actual: Date | null = null) => ({ id, status: 'Activo', endDate: end, actualEndDate: actual });
+  const contract = (id: string, end: Date, actual: Date | null = null) => ({ id, status: 'Activo', isActive: true, closedAt: null, endDate: end, actualEndDate: actual });
 
   async function run(contracts: any[], existing: any[], createImpl?: jest.Mock) {
     const create = createImpl ?? jest.fn().mockResolvedValue({});

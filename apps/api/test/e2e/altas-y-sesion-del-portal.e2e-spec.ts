@@ -863,16 +863,25 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
       expect(pdf.body.error).toBe('LIQUIDACION_NOT_FOUND');
     });
 
-    it('CP-1678: las liquidaciones de un contrato inactivo o en borrador no se listan, igual que el contrato', async () => {
+    it('CP-1678: un contrato cerrado se ve mientras tenga liquidaciones sin pagar o emitidas en los últimos 60 días; después no, y uno en borrador nunca', async () => {
       const s = await conLiquidacion('inactivo');
       await prisma.baseClient.liquidacion.update({ where: { id: s.liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date() } });
       expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(1);
 
-      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: false } });
+      // Cerrado (por ejemplo, con la entrega registrada): el último mes sigue a la vista para verlo y pagarlo.
+      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: false, status: ContractStatus.Vencido, closedAt: new Date() } });
+      expect((await http().get('/api/portal/contract').set(as(s.token)).expect(200)).body.map((c: any) => c.id)).toEqual([s.contract.id]);
+      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(1);
+
+      // Pagada y emitida hace más de 60 días: ya no hay nada que ver ni pagar.
+      await prisma.baseClient.liquidacion.update({
+        where: { id: s.liq.id },
+        data: { status: LiquidacionStatus.Pagada, sentAt: new Date(Date.now() - 90 * 24 * 60 * 60 * 1000), paidAt: new Date() },
+      });
       expect((await http().get('/api/portal/contract').set(as(s.token)).expect(200)).body).toEqual([]);
       expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
 
-      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: true, status: ContractStatus.Borrador } });
+      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: true, status: ContractStatus.Borrador, closedAt: null } });
       expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
     });
   });
