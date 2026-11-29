@@ -10,9 +10,10 @@ const valid = {
   receivedAt: '2026-11-03T12:00:00Z',
 };
 
-function build(opts: { tenant?: { id: string } | null } = {}) {
+function build(opts: { tenant?: { id: string; isActive?: boolean } | null } = {}) {
   const base = {
-    tenant: { findFirst: jest.fn().mockResolvedValue(opts.tenant === undefined ? { id: 't-1' } : opts.tenant) },
+    tenant: { findFirst: jest.fn().mockResolvedValue(opts.tenant === undefined ? { id: 't-1', isActive: true } : opts.tenant) },
+    tenantSlug: { findUnique: jest.fn().mockResolvedValue(null) },
     inboundMessage: { createMany: jest.fn().mockResolvedValue({ count: 1 }) },
   };
   const ingest = { receiveStored: jest.fn().mockResolvedValue({ conversationId: 'c-1', created: true, reopened: false }) };
@@ -24,7 +25,7 @@ describe('InboxEmailService.ingestEmail', () => {
   it('guarda el mail con su Message-ID por inmobiliaria y lo pasa a la bandeja', async () => {
     const { service, base, ingest } = build();
     await expect(service.ingestEmail(valid)).resolves.toEqual({ received: true });
-    expect(base.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo', isActive: true } }));
+    expect(base.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo' }, select: { id: true, isActive: true } }));
     expect(base.inboundMessage.createMany).toHaveBeenCalledWith({
       data: [
         {

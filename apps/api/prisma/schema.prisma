@@ -359,6 +359,7 @@ model Tenant {
   properties          Property[]
   persons             Person[]
   pipelines           Pipeline[]
+  slugHistory         TenantSlug[]
 
   ticketCategories TicketCategory[]
   tickets          Ticket[]
@@ -3109,6 +3110,21 @@ model LibroIvaExport {
 
 // ─── Scoring Models ─────────────────────────────────────
 
+/// Identificadores de micrositio que una inmobiliaria usó alguna vez. Uno usado no se asigna a otra:
+/// los enlaces, el correo entrante (`boletas+<slug>@`, `consultas+<slug>@`) y los dominios propios lo siguen
+/// resolviendo a su dueña.
+model TenantSlug {
+  id        String   @id @default(uuid())
+  tenantId  String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_slugs")
+}
+
 model TenantScoreConfig {
   id                   String   @id @default(uuid())
   tenantId             String   @unique
@@ -3871,6 +3887,8 @@ model Conversation {
   relatedId       String?
   assigneeUserId  String?
   firstResponseAt DateTime?
+  /// El equipo respondió pero el mensaje quedó retenido (envío apagado): no cuenta como respuesta ni vence el plazo.
+  replyHeldAt     DateTime?
   slaDueAt        DateTime?
   slaBreachedAt   DateTime?
   autoRepliedAt   DateTime?

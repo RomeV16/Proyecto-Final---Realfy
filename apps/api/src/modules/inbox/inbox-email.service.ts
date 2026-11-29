@@ -3,6 +3,7 @@ import { ConversationChannel, EmailIngestSchema, MessageChannel, normalizeEmail 
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { InboxIngestService, NO_REPLY_LOCAL_PART } from './inbox-ingest.service';
+import { findTenantBySlug } from '../tenants/tenant-slug';
 
 const BODY_MAX = 4000;
 
@@ -24,10 +25,8 @@ export class InboxEmailService {
 
   async ingestEmail(body: unknown): Promise<{ received: true; ignored?: 'automatic' | 'invalid-sender' }> {
     const input = parseOrThrow(EmailIngestSchema, body, 'Invalid inbound email');
-    const tenant = await this.prisma.baseClient.tenant.findFirst({
-      where: { slug: input.tenantSlug, isActive: true },
-      select: { id: true },
-    });
+    const found = await findTenantBySlug(this.prisma.baseClient as any, input.tenantSlug, { id: true, isActive: true });
+    const tenant = found?.isActive ? { id: found.id as string } : null;
     if (!tenant) throw new NotFoundException({ error: 'TENANT_NOT_FOUND', message: 'Unknown tenant' });
 
     const from = normalizeEmail(input.from);

@@ -1,3 +1,4 @@
+import { findTenantBySlug } from '../tenants/tenant-slug';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ConsentSource,
@@ -220,8 +221,11 @@ export class WebhooksService {
     });
     if (last) return last;
     const slug = this.config.inbox.whatsappTenantSlug;
+    // El identificador configurado puede ser uno anterior de la inmobiliaria: se resuelve por el historial.
+    const owner = slug ? await findTenantBySlug(db as any, slug, { id: true }) : null;
+    if (slug && !owner) return null;
     const tenants = await db.tenant.findMany({
-      where: { isActive: true, ...(slug ? { slug } : {}) },
+      where: { isActive: true, ...(owner ? { id: owner.id as string } : {}) },
       select: { id: true },
       orderBy: { id: 'asc' },
       take: 2,

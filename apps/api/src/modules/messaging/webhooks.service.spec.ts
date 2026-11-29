@@ -28,7 +28,11 @@ function build(opts: { outbox?: any[]; persons?: any[]; staff?: any[]; tenants?:
     },
     contactConsent: { createMany: jest.fn(async ({ data }: any) => consents.push(...data)) },
     user: { findMany: jest.fn().mockResolvedValue(opts.staff ?? [{ id: 'u-admin' }]) },
-    tenant: { findMany: jest.fn().mockResolvedValue(opts.tenants ?? []) },
+    tenant: {
+      findMany: jest.fn().mockResolvedValue(opts.tenants ?? []),
+      findFirst: jest.fn(async ({ where }: any) => (where.slug === opts.slug ? { id: 't-slug' } : null)),
+    },
+    tenantSlug: { findUnique: jest.fn().mockResolvedValue(null) },
     $queryRaw: jest.fn().mockResolvedValue(opts.persons ?? []),
   };
   const prisma: any = { baseClient: base };
@@ -173,7 +177,18 @@ describe('WebhooksService: WhatsApp', () => {
       waPayload({ messages: [{ id: 'wamid.in7', from: '5493515550198', type: 'text', text: { body: 'Hola' } }] }),
       '1000000001',
     );
-    expect(base.tenant.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, slug: 'demo' } }));
+    expect(base.tenant.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, id: 't-slug' } }));
+  });
+
+  it('CP-2225 — el identificador configurado puede ser uno anterior: se resuelve por el historial', async () => {
+    const { service, base } = build({ tenants: [{ id: 't-slug' }], slug: 'viejo' });
+    base.tenant.findFirst.mockImplementation(async ({ where }: any) => (where.id === 't-slug' ? { id: 't-slug' } : null));
+    base.tenantSlug.findUnique.mockResolvedValue({ tenantId: 't-slug' });
+    await service.handleWhatsApp(
+      waPayload({ messages: [{ id: 'wamid.in8', from: '5493515550199', type: 'text', text: { body: 'Hola' } }] }),
+      '1000000001',
+    );
+    expect(base.tenant.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { isActive: true, id: 't-slug' } }));
   });
 });
 

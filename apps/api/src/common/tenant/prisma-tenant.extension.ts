@@ -11,6 +11,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'Tenant',      // Tenant itself — filtered by id matching tenantId
   'User',
   'AuditLog',
+  'TenantSlug',
   'UserInvitation',
   'PasswordResetToken',
   'Property',

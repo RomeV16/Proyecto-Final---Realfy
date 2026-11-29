@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { findTenantBySlug } from '../tenants/tenant-slug';
 
 /**
  * Resolves the `:slug` route param into a tenant and attaches it to the
@@ -30,18 +31,16 @@ export class PublicTenantGuard implements CanActivate {
       });
     }
 
-    const tenant = await this.prisma.baseClient.tenant.findUnique({
-      where: { slug },
-      select: {
-        id: true,
-        name: true,
-        slug: true,
-        province: true,
-        logoUrl: true,
-        brandPrimary: true,
-        brandSecondary: true,
-        isActive: true,
-      },
+    // El identificador actual o uno anterior de la inmobiliaria: los enlaces viejos siguen resolviendo.
+    const tenant = await findTenantBySlug(this.prisma.baseClient as any, slug, {
+      id: true,
+      name: true,
+      slug: true,
+      province: true,
+      logoUrl: true,
+      brandPrimary: true,
+      brandSecondary: true,
+      isActive: true,
     });
 
     if (!tenant || !tenant.isActive) {

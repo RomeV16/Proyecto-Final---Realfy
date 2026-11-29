@@ -8,10 +8,15 @@ import { simplePdf } from './bill-pdf.testing';
 
 const b64 = (b: Buffer) => b.toString('base64');
 
-function build(tenant: { id: string } | null = { id: 'tenant-1' }) {
+function build(tenant: { id: string; isActive?: boolean } | null = { id: 'tenant-1', isActive: true }) {
   const cls = new ClsService(new AsyncLocalStorage());
   const tenantContext = new TenantContextService(cls);
-  const prisma = { baseClient: { tenant: { findFirst: jest.fn().mockResolvedValue(tenant) } } };
+  const prisma = {
+    baseClient: {
+      tenant: { findFirst: jest.fn().mockResolvedValue(tenant) },
+      tenantSlug: { findUnique: jest.fn().mockResolvedValue(null) },
+    },
+  };
   const seen: (string | undefined)[] = [];
   const intake = {
     intake: jest.fn(async (..._args: unknown[]) => {
@@ -53,13 +58,13 @@ describe('BillMailService', () => {
     expect(intake.intake).toHaveBeenCalledTimes(2);
     expect(intake.intake.mock.calls[0][0]).toMatchObject({ channel: BillChannel.Mail, origin: 'facturas@proveedor.test', fileName: 'f1.pdf' });
     expect(seen).toEqual(['tenant-1', 'tenant-1']);
-    expect(prisma.baseClient.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo', isActive: true } }));
+    expect(prisma.baseClient.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo' }, select: { id: true, isActive: true } }));
   });
 
   it('la inmobiliaria también sale de la dirección de destino boletas+slug@', async () => {
     const { service, prisma } = build();
     await service.ingest(mail({ tenantSlug: undefined, to: 'boletas+demo@realfy.test' }));
-    expect(prisma.baseClient.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo', isActive: true } }));
+    expect(prisma.baseClient.tenant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { slug: 'demo' }, select: { id: true, isActive: true } }));
   });
 
   it('sin PDF (sin adjuntos, adjuntos que no son PDF, vacíos o enormes) queda un documento para revisión', async () => {

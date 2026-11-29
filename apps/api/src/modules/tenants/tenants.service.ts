@@ -24,7 +24,10 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from './operational-defaults.service';
-import { resolveUniqueSlug } from './tenant-slug';
+import { claimSlugOrConflict, isSlugUniqueViolation, registrationSlug, slugTaken } from './tenant-slug';
+
+/** Intentos de generar un identificador libre al crear una inmobiliaria. */
+const SLUG_ATTEMPTS = 5;
 
 @Injectable()
 export class TenantsService {
@@ -48,25 +51,37 @@ export class TenantsService {
     // Bypass tenant filter — we're creating a new tenant
     this.tenantContext.setBypassTenantFilter(true);
     try {
-      const slug = await resolveUniqueSlug(this.prisma.baseClient, validated.slug ?? validated.name);
-
-      const tenant = await this.prisma.baseClient.tenant.create({
-        data: {
-          name: validated.name,
-          slug,
-          cuit: validated.cuit,
-          province: validated.province,
-          timezone: normalizeTimeZone(validated.timezone),
-          currency: validated.currency ?? 'ARS',
-          tier: validated.tier ?? TenantTier.Professional,
-          brandPrimary: validated.brandPrimary,
-          brandSecondary: validated.brandSecondary,
-          logoUrl: validated.logoUrl,
-        },
-      });
-
-      this.logger.log(`Tenant created: id=${tenant.id} name=${tenant.name} slug=${tenant.slug}`);
-      return tenant;
+      // Con un identificador pedido se reclama tal cual (409 si es de otra); sin él se genera uno con sufijo
+      // aleatorio y, ante una colisión, se vuelve a intentar con otro.
+      for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt++) {
+        const slug = validated.slug ?? registrationSlug(validated.name);
+        try {
+          const tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            const created = await tx.tenant.create({
+              data: {
+                name: validated.name,
+                slug,
+                cuit: validated.cuit,
+                province: validated.province,
+                timezone: normalizeTimeZone(validated.timezone),
+                currency: validated.currency ?? 'ARS',
+                tier: validated.tier ?? TenantTier.Professional,
+                brandPrimary: validated.brandPrimary,
+                brandSecondary: validated.brandSecondary,
+                logoUrl: validated.logoUrl,
+              },
+            });
+            await claimSlugOrConflict(tx, created.id, slug);
+            return created;
+          });
+          this.logger.log(`Tenant created: id=${tenant.id} name=${tenant.name} slug=${tenant.slug}`);
+          return tenant;
+        } catch (err) {
+          if (!isSlugUniqueViolation(err) && !(err instanceof ConflictException && !validated.slug)) throw err;
+          if (validated.slug) throw slugTaken(slug);
+        }
+      }
+      throw new ConflictException({ error: 'SLUG_ALREADY_TAKEN', message: 'Could not generate a free slug' });
     } finally {
       this.tenantContext.setBypassTenantFilter(false);
     }
@@ -87,23 +102,25 @@ export class TenantsService {
       });
     }
 
+    let tenant;
     if (validated.slug) {
-      const taken = await this.prisma.baseClient.tenant.findFirst({
-        where: { slug: validated.slug, NOT: { id } },
-        select: { id: true },
-      });
-      if (taken) {
-        throw new ConflictException({
-          error: 'SLUG_ALREADY_TAKEN',
-          message: `Slug "${validated.slug}" is already in use`,
+      // El identificador se reclama en el historial y se escribe en la misma transacción: la unicidad de la
+      // base decide una carrera, y uno que alguna vez fue de otra inmobiliaria no se asigna (409 `SLUG_ALREADY_TAKEN`).
+      try {
+        tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
+          await claimSlugOrConflict(tx, id, validated.slug as string);
+          return tx.tenant.update({ where: { id }, data: validated });
         });
+      } catch (err) {
+        if (isSlugUniqueViolation(err)) throw slugTaken(validated.slug);
+        throw err;
       }
+    } else {
+      tenant = await this.prisma.client.tenant.update({
+        where: { id },
+        data: validated,
+      });
     }
-
-    const tenant = await this.prisma.client.tenant.update({
-      where: { id },
-      data: validated,
-    });
 
     this.logger.log(`Tenant updated: id=${tenant.id}`);
     return tenant;

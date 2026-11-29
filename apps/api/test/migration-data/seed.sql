@@ -18,9 +18,9 @@
 
 BEGIN;
 
-INSERT INTO "tenants" ("id", "name", "cuit", "province", "updatedAt") VALUES
-  ('tenant-a', 'Inmobiliaria Ficticia A', '30000000001', 'Ciudad de prueba', now()),
-  ('tenant-b', 'Inmobiliaria Ficticia B', '30000000002', 'Ciudad de prueba', now());
+INSERT INTO "tenants" ("id", "name", "slug", "cuit", "province", "updatedAt") VALUES
+  ('tenant-a', 'Inmobiliaria Ficticia A', 'inmobiliaria-ficticia-a', '30000000001', 'Ciudad de prueba', now()),
+  ('tenant-b', 'Inmobiliaria Ficticia B', NULL, '00-12345678-0', 'Ciudad de prueba', now());
 
 INSERT INTO "users" ("id", "email", "passwordHash", "firstName", "lastName", "tenantId", "updatedAt") VALUES
   ('user-a', 'admin-a@ejemplo.invalid', 'hash-ficticio', 'Admin', 'Ficticio A', 'tenant-a', now()),
