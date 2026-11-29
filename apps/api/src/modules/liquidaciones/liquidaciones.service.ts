@@ -204,7 +204,11 @@ function contractWithout(contract: any, adjustmentId: string): any {
 }
 
 /** Lo que dispara un recálculo: un ajuste aplicado, o el mantenimiento. */
-type RefreshTrigger = { kind: 'adjustment'; adjustmentId: string; adjustmentDate: Date } | { kind: 'maintenance' };
+type RefreshTrigger =
+  | { kind: 'adjustment'; adjustmentId: string; adjustmentDate: Date }
+  | { kind: 'maintenance' }
+  /** Un cambio del contrato que recalcula sus borradores dentro de su transacción (la entrega y deshacerla). */
+  | { kind: 'operation'; operation: string };
 
 /** Lo que el recálculo de un borrador quita y agrega, con el total antes y después. */
 export interface RefreshPlan {
@@ -2067,16 +2071,13 @@ export class LiquidacionesService implements OnModuleInit {
   // ─── Diferencias de alquiler de un ajuste provisorio ─
 
   /**
-   * Bloquea la fila del contrato hasta el fin de la transacción (el SQL crudo filtra la inmobiliaria
-   * a mano). Lo toman la generación de una liquidación y las decisiones sobre la diferencia de un mes
-   * (saldar, deshacer el saldo, convertirla en un cargo): dos generaciones simultáneas no cobran dos
-   * veces la misma diferencia y un saldo no se cruza con un cobro.
+   * El bloqueo del contrato de siempre (`lockContract`, primer paso de la transacción, con su tiempo
+   * de espera y `CONTRACT_BUSY`), para las decisiones sobre la diferencia de un mes (saldar, deshacer
+   * el saldo, convertirla en un cargo): no se cruzan con una generación ni entre ellas. Después, si
+   * hace falta, la liquidación: el orden es siempre contrato y después liquidación.
    */
-  private async lockContract(tx: any, tenantId: string, contractId: string) {
-    const locked: { id: string }[] = await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM contracts WHERE id = ${contractId} AND "tenantId" = ${tenantId} FOR UPDATE`,
-    );
-    if (locked.length === 0) {
+  private async lockContractOrFail(tx: any, tenantId: string, contractId: string) {
+    if (!(await lockContract(tx, tenantId, contractId))) {
       throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'El contrato ya no existe.' });
     }
   }
@@ -2368,7 +2369,7 @@ export class LiquidacionesService implements OnModuleInit {
    */
   private async lockedMonth(tx: any, contractId: string, period: string) {
     const tenantId = this.tenantContext.getTenantId()!;
-    await this.lockContract(tx, tenantId, contractId);
+    await this.lockContractOrFail(tx, tenantId, contractId);
     const contract = await this.loadContractForRent(contractId, tx);
     if (!contract) throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'El contrato ya no existe.' });
     const defaults = await this.operationalDefaults.get(tenantId);
@@ -2401,8 +2402,8 @@ export class LiquidacionesService implements OnModuleInit {
   async settleCoveredRentDifferences(data: unknown) {
     const input: { contractId: string; periods: string[]; reason: string } = parseOrThrow(SettleCoveredRentDifferencesSchema, data, 'Invalid settlement');
     const tenantId = this.tenantContext.getTenantId()!;
-    await this.prisma.client.$transaction(async (tx: any) => {
-      await this.lockContract(tx, tenantId, input.contractId);
+    await runLocked(this.prisma, async (tx: any) => {
+      await this.lockContractOrFail(tx, tenantId, input.contractId);
       const contract = await this.loadContractForRent(input.contractId, tx);
       if (!contract) throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'El contrato ya no existe.' });
       const review = await this.legacyReview(contract, await this.operationalDefaults.get(tenantId), tx);
@@ -2456,7 +2457,7 @@ export class LiquidacionesService implements OnModuleInit {
    */
   async settleRentDifference(data: unknown) {
     const input: { contractId: string; period: string; reason: string } = parseOrThrow(SettleRentDifferenceSchema, data, 'Invalid settlement');
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       const { contract, month, review, p } = await this.lockedMonth(tx, input.contractId, input.period);
       // Un mes de la cuenta con algo pendiente o en espera, o uno anterior al cambio que está para revisar a mano.
       if (!review && (!month || (month.status !== 'pending' && month.status !== 'waiting'))) {
@@ -2496,8 +2497,8 @@ export class LiquidacionesService implements OnModuleInit {
    */
   async unsettleRentDifference(data: unknown) {
     const input: { contractId: string; period: string; reason: string } = parseOrThrow(SettleRentDifferenceSchema, data, 'Invalid settlement');
-    await this.prisma.client.$transaction(async (tx: any) => {
-      await this.lockContract(tx, this.tenantContext.getTenantId()!, input.contractId);
+    await runLocked(this.prisma, async (tx: any) => {
+      await this.lockContractOrFail(tx, this.tenantContext.getTenantId()!, input.contractId);
       const row = await tx.rentDifferenceSettlement.findFirst({
         where: { contractId: input.contractId, period: new Date(`${input.period}-01T00:00:00.000Z`), revokedAt: null },
       });
@@ -2540,7 +2541,7 @@ export class LiquidacionesService implements OnModuleInit {
    */
   async chargeRentDifference(data: unknown) {
     const input: { contractId: string; period: string; reason: string; amount?: string } = parseOrThrow(ChargeRentDifferenceSchema, data, 'Invalid charge');
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       const { contract, month, review, p } = await this.lockedMonth(tx, input.contractId, input.period);
       let amount: Money;
       let sourceId: string | null;
@@ -2873,7 +2874,18 @@ export class LiquidacionesService implements OnModuleInit {
     trigger: RefreshTrigger,
     apply = true,
   ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
-    return this.prisma.client.$transaction(async (tx: any) => {
+    return this.prisma.client.$transaction((tx: any) => this.refreshDraftIn(tx, draftId, tenantId, trigger, apply));
+  }
+
+  /** `refreshDraft` dentro de una transacción ya abierta (la de quien bloqueó antes el contrato). */
+  private async refreshDraftIn(
+    tx: any,
+    draftId: string,
+    tenantId: string,
+    trigger: RefreshTrigger,
+    apply = true,
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+    {
       await this.lockLiquidacion(tx, tenantId, draftId);
       const draft = await tx.liquidacion.findFirst({
         where: { id: draftId },
@@ -2936,13 +2948,13 @@ export class LiquidacionesService implements OnModuleInit {
                 adjustmentId: trigger.adjustmentId,
                 adjustmentDate: trigger.adjustmentDate.toISOString().slice(0, 10),
               }
-            : { operation: 'refresh-rent-lines-maintenance' }),
+            : { operation: trigger.kind === 'operation' ? trigger.operation : 'refresh-rent-lines-maintenance' }),
           period: periodKey(draft.period),
           keptRentLineItems: auditJson(kept.filter(isRentLine)),
         },
       });
       return { result: 'refreshed' as const, plan };
-    });
+    }
   }
 
   /**
@@ -3060,10 +3072,14 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /**
-   * Recalcula, dentro de la transacción de quien llama, el alquiler de las liquidaciones editables (Borrador o
-   * Revisión) del contrato desde `fromPeriod`, con el contrato tal como quedó en esa transacción: la entrega
-   * registrada acorta el último mes y el prorrateo se aplica al borrador que ya estaba generado. Un borrador cuyo
-   * alquiler se cargó a mano no se toca y se informa. Devuelve los períodos recalculados y los que quedaron como estaban.
+   * Recalcula, dentro de la transacción de quien llama (que ya bloqueó el contrato), el alquiler de
+   * las liquidaciones editables (Borrador o Revisión) del contrato desde `fromPeriod`, con el contrato
+   * tal como quedó en esa transacción: la entrega registrada acorta el último mes y el prorrateo se
+   * aplica al borrador que ya estaba generado. Usa el mismo recálculo que un ajuste (`refreshDraft`:
+   * se reemplazan los renglones del alquiler que armó el generador y nadie tocó, y queda la huella de
+   * lo que corresponde). Un borrador cuyo alquiler se cargó a mano no se toca y se informa. Orden de
+   * bloqueos: el contrato (de quien llama) y después cada liquidación. Devuelve los períodos
+   * recalculados y los que quedaron como estaban.
    */
   async recalculateDraftRent(
     tx: any,
@@ -3078,68 +3094,23 @@ export class LiquidacionesService implements OnModuleInit {
         period: { gte: fromPeriod },
         status: { in: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision] },
       },
-      include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      select: { id: true, period: true },
       orderBy: { period: 'asc' },
     });
     const out = { recalculated: [] as string[], kept: [] as string[] };
-    if (drafts.length === 0) return out;
-    const contract = await tx.contract.findFirst({ where: { id: contractId }, include: GENERATION_INCLUDE });
-    if (!contract) return out;
-    const defaults = await this.operationalDefaults.get(tenantId);
     for (const draft of drafts) {
-      // Orden de bloqueos: contrato (ya tomado por quien llama) y después la liquidación; si otra operación la pasó de
-      // estado mientras tanto, ya no se edita.
       await this.lockLiquidacion(tx, tenantId, draft.id);
       // Los renglones se leen DESPUÉS del bloqueo: uno agregado a la vez no queda duplicado ni se pierde.
-      const current = await tx.liquidacion.findFirst({
-        where: { id: draft.id },
-        select: { status: true, total: true, lineItems: { orderBy: { sortOrder: 'asc' } } },
+      const lines: { type: string; sourceType: string | null }[] = await tx.liquidacionLineItem.findMany({
+        where: { liquidacionId: draft.id },
+        select: { type: true, sourceType: true },
       });
-      if (!current || ![LiquidacionStatus.Borrador, LiquidacionStatus.Revision].includes(current.status)) {
+      if (lines.some((l) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE)) {
         out.kept.push(periodKey(draft.period));
         continue;
       }
-      draft.lineItems = current.lineItems ?? draft.lineItems;
-      draft.total = current.total ?? draft.total;
-      const built = buildLiquidation(await this.rentInput(contract, draft.period, defaults));
-      const manualRent = draft.lineItems.some((l: any) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE);
-      if (built.skipped || manualRent) {
-        out.kept.push(periodKey(draft.period));
-        continue;
-      }
-      const kept = draft.lineItems.filter((l: any) => !isRentDependentLine(l));
-      const before = draft.lineItems.filter((l: any) => isRentDependentLine(l));
-      await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: draft.id, id: { in: before.map((l: any) => l.id) } } });
-      await tx.liquidacionLineItem.createMany({
-        data: built.lines.map((l) => ({
-          tenantId,
-          liquidacionId: draft.id,
-          type: l.type,
-          description: l.description,
-          amount: l.amount,
-          currency: draft.currency,
-          sortOrder: l.sortOrder,
-          commissionable: l.commissionable,
-          beneficiary: l.beneficiary,
-          sourceType: l.sourceType,
-          sourceId: l.sourceId,
-        })),
-      });
-      for (const [i, line] of kept.entries()) {
-        await tx.liquidacionLineItem.update({ where: { id: line.id }, data: { sortOrder: built.lines.length + i } });
-      }
-      await tx.liquidacion.update({ where: { id: draft.id }, data: { kind: built.kind, isProvisional: built.isProvisional } });
-      const totals = await this.recalculateTotals(draft.id, tx);
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'Liquidacion',
-        entityId: draft.id,
-        tenantId,
-        before: { total: draft.total.toString(), lineItems: auditJson(before) },
-        after: { total: totals.total.toString() },
-        metadata: { operation, period: periodKey(draft.period) },
-      });
-      out.recalculated.push(periodKey(draft.period));
+      const { result } = await this.refreshDraftIn(tx, draft.id, tenantId, { kind: 'operation', operation });
+      (result === 'skipped' ? out.kept : out.recalculated).push(periodKey(draft.period));
     }
     return out;
   }

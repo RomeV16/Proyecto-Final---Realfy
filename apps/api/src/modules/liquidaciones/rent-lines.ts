@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { byCode } from '../../common/compare';
 import {
   LINE_SOURCE_CLASS,
   LineItemType,
@@ -234,12 +235,7 @@ export function compareRentLines(expected: RentEntry[], actual: RentEntry[]): Re
 }
 
 const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-/** Orden por código de carácter, independiente del idioma: la huella es la misma en cualquier servidor. */
-function byCodeUnit(a: string, b: string): number {
-  if (a === b) return 0;
-  return a < b ? -1 : 1;
-}
-const sortedKeys = (entries: RentEntry[]) => entries.map(entryKey).sort(byCodeUnit);
+const sortedKeys = (entries: RentEntry[]) => entries.map(entryKey).sort(byCode);
 
 /** Huella de A y B: determinista, sin la descripción ni el orden. La confirmación queda atada a ella. */
 export function rentFingerprint(expected: RentEntry[], actual: RentEntry[]): string {
@@ -255,7 +251,7 @@ export function expectedHash(entries: RentEntry[]): string {
 export function linesHash(lines: LineLike[]): string {
   return sha256({
     v: 1,
-    lines: lines.map((l) => [l.id ?? '', l.type, amountOf(l.amount), l.currency].join('|')).sort(byCodeUnit),
+    lines: lines.map((l) => [l.id ?? '', l.type, amountOf(l.amount), l.currency].join('|')).sort(byCode),
   });
 }
 

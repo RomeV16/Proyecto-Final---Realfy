@@ -54,8 +54,6 @@ function build(
     adjustmentSchedule: { findMany: jest.fn().mockResolvedValue([]) },
     contractAdjustment: { findMany: jest.fn().mockResolvedValue([]) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
-    // El bloqueo del contrato al empezar la transacción de la generación.
-    $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const adjustments = {
