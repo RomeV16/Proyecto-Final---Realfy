@@ -166,7 +166,7 @@ describe('InvoiceDetail', () => {
   it('CP-2565: un comprobante guardado con su cobro anulado avisa que requiere una nota de crédito', async () => {
     mockInvoice(factura({ requiresCreditNote: true }));
     renderEs(<InvoiceDetail invoiceId="f-1" />);
-    expect(await screen.findByRole('note')).toHaveTextContent('hay que emitir una nota de crédito');
+    expect(await screen.findByRole('alert')).toHaveTextContent('emití su nota de crédito');
   });
 
   it.each(['Ventas', 'Lectura', 'Soporte'])('%s no ve emitir nota de crédito', async (role) => {

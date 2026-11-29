@@ -70,6 +70,10 @@ const WEB_SHOWS_MORE: Record<string, { roles: string[]; reason: string }> = {};
  * una herramienta de carga o administración y no una consulta.
  */
 const WEB_HIDES_MORE: Record<string, { roles: string[]; reason: string }> = {
+  '/configuracion/fiscal': {
+    roles: ['Ventas', 'Soporte', 'Lectura'],
+    reason: 'es la administración fiscal (emisores, puntos de venta, certificado, libros; fiscal.configure); la API deja leer los emisores a cualquiera',
+  },
   '/boletas': {
     roles: ['Ventas', 'Soporte', 'Marketing', 'Lectura'],
     reason: 'es la planilla mensual de carga de boletas (serviceBills.manage); la API deja leer el listado a cualquiera',
