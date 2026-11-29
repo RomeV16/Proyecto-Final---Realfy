@@ -180,7 +180,7 @@ describe('Anulación de cobros (e2e)', () => {
     const blocked = await voidPayment(token, jan.id, p2.id).expect(409);
     expect(blocked.body.error).toBe('LESSOR_SHARE_ALREADY_DELIVERED');
     expect(blocked.body.delivered).toEqual([
-      { personId: a, name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody', balanceAfter: '-46500.00' },
+      { personId: a, name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody', balanceAfter: '-46500.00', deleted: false },
     ]);
 
     await voidPayment(token, jan.id, p2.id, { acknowledgeLessorDebt: true }).expect(200);
@@ -850,4 +850,17 @@ describe('Anulación de cobros (e2e)', () => {
     expect((await get(token, `/liquidaciones/${jan.id}`).expect(200)).body.status).toBe('Borrador');
     for (const status of ['Revision', 'Aprobada']) await post(token, `/liquidaciones/${jan.id}/transition`, { status }).expect(200);
   });
+
+  it('CP-2519 — un locador eliminado se nombra en la anulación, marcado, no como un id', async () => {
+    const { token } = await agency('locador-eliminado');
+    const { contract, a } = await contractWithLessors(token);
+    const jan = await sent(token, contract.id, 1);
+    const p = (await pay(token, jan.id, { amount: '100000', inCustody: true }).expect(200)).body.registeredPayment;
+    const custody = (await get(token, '/financial-accounts').expect(200)).body.items.find((x: any) => x.kind === 'Custodia' && x.ownerPersonId === a);
+    await post(token, `/custody/${custody.id}/deliver`, { date: '2026-01-20', amount: '1000' }).expect(200);
+    await prisma.baseClient.person.update({ where: { id: a }, data: { deletedAt: new Date() } });
+    const blocked = await voidPayment(token, jan.id, p.id).expect(409);
+    expect(blocked.body.delivered).toEqual([expect.objectContaining({ personId: a, name: 'Ana Locadora', deleted: true })]);
+  });
 });
+

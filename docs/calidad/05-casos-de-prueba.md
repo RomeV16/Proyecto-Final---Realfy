@@ -1744,7 +1744,7 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 
 ## Emisión de comprobantes y anulación de cobros en carrera (verificación independiente)
 
-Banda CP-2500 a CP-2519 (usados CP-2500 a CP-2518). Origen: verificación independiente de la marca de emisión; DEF-435 a DEF-439.
+Banda CP-2500 a CP-2519 (usados todos). Origen: verificación independiente de la marca de emisión; DEF-435 a DEF-439.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1767,3 +1767,4 @@ Banda CP-2500 a CP-2519 (usados CP-2500 a CP-2518). Origen: verificación indepe
 | CP-2516 | Marca «desconocido» trabada | la anulación responde su propio código, se avisa a la gerencia una sola vez y un Admin la libera | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2516, invoices/payment-invoice-guard.spec.ts::CP-2516` | verde (29 nov) |
 | CP-2517 | Nota de crédito que apaga la marca | la nota que anula por completo el comprobante apaga «requiere nota de crédito»; la auditoría lleva el usuario | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2517, invoices/payment-invoice-guard.spec.ts::CP-2517` | verde (29 nov) |
 | CP-2518 | Recuperar por el camino que revisa el cobro | lo autorizado que no se guardó se recupera desde su registro, con la fila del cobro bloqueada; otros roles 403; sin registro 404 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2518` | verde (29 nov) |
+| CP-2519 | Locador eliminado en la anulación | lo ya entregado a un locador eliminado se informa con su nombre, marcado, no con su id | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-2519` | verde (29 nov) |

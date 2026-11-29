@@ -18,6 +18,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { CashService } from '../cash/cash.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { auditJson, conflict, notFound } from '../cash/cash.errors';
 import { withReceiptLabel } from '../cash/receipts.service';
 import { INVOICING_CLAIM_TTL_MS, invoicingBlock, notifyUnresolvedClaimOnce } from '../invoices/payment-invoice-guard';
@@ -57,6 +58,8 @@ interface DeliveredShare {
   via: 'custody' | 'payout';
   /** Saldo de su cuenta corriente en esa moneda después de la anulación (negativo: lo debe). */
   balanceAfter: string;
+  /** El locador está eliminado: se muestra marcado. */
+  deleted: boolean;
 }
 
 /**
@@ -587,9 +590,10 @@ export class PaymentVoidService {
     entries: any[],
   ): Promise<DeliveredShare[]> {
     if (rows.length === 0) return [];
+    // Un locador eliminado se sigue nombrando, marcado: no queda como un id (ADR-0020).
     const people: any[] = await tx.person.findMany({
-      where: { id: { in: [...new Set(rows.map((r) => r.personId))] } },
-      select: { id: true, firstName: true, lastName: true },
+      where: { id: { in: [...new Set(rows.map((r) => r.personId))] }, ...includeDeleted() },
+      select: { id: true, firstName: true, lastName: true, deletedAt: true },
     });
     const balanceAfter = new Map<string, string>();
     for (const key of new Set(rows.map((r) => `${r.personId}|${r.currency}`))) {
@@ -610,6 +614,7 @@ export class PaymentVoidService {
         currency: r.currency,
         amount: '0.00',
         via,
+        deleted: Boolean(people.find((p) => p.id === r.personId)?.deletedAt),
         balanceAfter: balanceAfter.get(`${r.personId}|${r.currency}`) ?? '0.00',
         total: new Decimal(0),
       };

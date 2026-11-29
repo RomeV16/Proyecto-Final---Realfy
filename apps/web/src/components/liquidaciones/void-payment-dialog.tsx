@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { formatLocalDate, formatMoneyFixed } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -38,6 +39,8 @@ interface DeliveredShare {
   via: 'custody' | 'payout';
   /** Saldo de su cuenta corriente después de anular (negativo: lo debe). */
   balanceAfter?: string;
+  /** El locador está eliminado: se muestra marcado. */
+  deleted?: boolean;
 }
 
 /** Cuenta de la inmobiliaria que pone lo que ya salió de la custodia, por moneda. */
@@ -61,6 +64,7 @@ function deliveredOf(err: unknown): { shares: DeliveredShare[]; covers: CoverAcc
 export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', onClose, onVoided }: Props) {
   const t = useTranslations('liquidaciones.payments.voidDialog');
   const tCommon = useTranslations('common');
+  const deletedLabel = useDeletedLabel();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
@@ -123,7 +127,7 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
                 {delivered.map((d) => (
                   <li key={`${d.personId}-${d.currency}-${d.via}`}>
                     {t(d.via === 'custody' ? 'deliveredCustody' : 'deliveredPayout', {
-                      name: d.name,
+                      name: deletedLabel(d.name, d.deleted ? 'eliminado' : null),
                       amount: formatMoneyFixed(d.amount, d.currency),
                     })}
                     {d.balanceAfter != null && (
