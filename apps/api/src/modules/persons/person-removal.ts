@@ -1,5 +1,7 @@
 import { LeadStatus } from '@realfy/shared';
+import { AuditService } from '../../common/audit/audit.service';
 import { softDeleteData } from '../../common/prisma/soft-delete';
+import { auditJson } from '../cash/cash.errors';
 
 /** Estados de un interesado cerrado: son historia y no caen con su persona. */
 export const CLOSED_LEAD_STATUSES = [LeadStatus.Convertido, LeadStatus.Perdido] as const;
@@ -18,11 +20,14 @@ export const CLOSED_LEAD_STATUSES = [LeadStatus.Convertido, LeadStatus.Perdido] 
  *   perfil vivo colgando de una persona eliminada. La pausa (`isActive`) del perfil no se toca.
  *   Un perfil que ya estaba dado de baja (la persona dejó de ser proveedor antes) conserva su fecha.
  *   Si algún día se restaura una persona, vuelven los perfiles cuyo `deletedAt` es el de ella.
- * - Su credencial del portal queda inactiva (`isActive = false`) y sus sesiones se revocan;
- *   además el portal ya no acepta a una persona eliminada al ingresar, al renovar la sesión ni
- *   en cada pedido. Restaurar a la persona NO reactiva la credencial: hay que volver a invitarla.
+ * - Su credencial del portal queda inactiva (`isActive = false`), sus sesiones se revocan y sus invitaciones
+ *   pendientes vencen; además el portal ya no acepta a una persona eliminada al ingresar, al renovar la sesión
+ *   ni en cada pedido. Restaurar a la persona NO reactiva la credencial: hay que volver a invitarla.
+ *
+ * Cada perfil, credencial o invitación que cae deja su registro de auditoría (`person-delete-cascade`), también
+ * cuando la baja viene de `DELETE /providers/:id`.
  */
-export async function softDeletePerson(tx: any, personId: string, userId: string | null | undefined) {
+export async function softDeletePerson(tx: any, personId: string, userId: string | null | undefined, audit: AuditService) {
   const data = softDeleteData(userId);
   const person = await tx.person.update({ where: { id: personId }, data: { ...data, isActive: false } });
   // La extensión agrega `deletedAt: null` al where: solo caen los interesados vivos.
@@ -30,16 +35,75 @@ export async function softDeletePerson(tx: any, personId: string, userId: string
     where: { personId, status: { notIn: [...CLOSED_LEAD_STATUSES] } },
     data: { ...data, deletedVia: personId, isActive: false },
   });
-  // La extensión solo ve perfiles vivos: uno ya eliminado no se vuelve a marcar.
-  const profile = await tx.providerProfile.findFirst({ where: { personId } });
-  if (profile) await tx.providerProfile.update({ where: { id: profile.id }, data });
-  const credential = await tx.inquilinoCredential.findFirst({ where: { personId, isActive: true } });
-  if (credential) await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
-  await tx.portalRefreshToken.updateMany({ where: { personId, isRevoked: false }, data: { isRevoked: true } });
+  const cascade = await cascadePersonRemoval(tx, personId, data, audit);
   return {
     person,
     leadsDeleted: leads.count as number,
+    ...cascade,
+  };
+}
+
+/**
+ * Lo que cae con una persona eliminada y no es ella misma: su perfil de proveedor vivo, su credencial del portal,
+ * sus sesiones y sus invitaciones pendientes. Lo usan la baja de la persona y la unión de personas (la absorbida).
+ */
+export async function cascadePersonRemoval(
+  tx: any,
+  personId: string,
+  data: { deletedAt: Date; deletedById: string | null },
+  audit: AuditService,
+) {
+  const metadata = { operation: 'person-delete-cascade', personId };
+  // La extensión solo ve perfiles vivos: uno ya eliminado no se vuelve a marcar.
+  const profile = await tx.providerProfile.findFirst({ where: { personId } });
+  if (profile) {
+    await tx.providerProfile.update({ where: { id: profile.id }, data: { deletedAt: data.deletedAt, deletedById: data.deletedById } });
+    await audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'ProviderProfile',
+      entityId: profile.id,
+      before: auditJson(profile),
+      after: auditJson({ ...profile, deletedAt: data.deletedAt, deletedById: data.deletedById }),
+      metadata,
+    });
+  }
+
+  const credential = await tx.inquilinoCredential.findFirst({ where: { personId, isActive: true } });
+  if (credential) {
+    await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
+    // Sin el hash de la clave.
+    const { passwordHash: _hash, ...safe } = credential;
+    await audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'InquilinoCredential',
+      entityId: credential.id,
+      before: auditJson(safe),
+      after: auditJson({ ...safe, isActive: false }),
+      metadata,
+    });
+  }
+  await tx.portalRefreshToken.updateMany({ where: { personId, isRevoked: false }, data: { isRevoked: true } });
+
+  // Una invitación pendiente de una persona eliminada deja de valer: vence ahora.
+  const now = new Date();
+  const invitations: any[] = await tx.portalInvitation.findMany({ where: { personId, acceptedAt: null, expiresAt: { gt: now } } });
+  if (invitations.length) {
+    await tx.portalInvitation.updateMany({ where: { id: { in: invitations.map((i) => i.id) } }, data: { expiresAt: now } });
+    for (const { token: _token, ...safe } of invitations) {
+      await audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'PortalInvitation',
+        entityId: safe.id,
+        before: auditJson(safe),
+        after: auditJson({ ...safe, expiresAt: now }),
+        metadata,
+      });
+    }
+  }
+
+  return {
     providerProfileId: (profile?.id ?? null) as string | null,
     credentialId: (credential?.id ?? null) as string | null,
+    invitationIds: invitations.map((i) => i.id as string),
   };
 }

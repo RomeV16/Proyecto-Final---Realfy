@@ -215,7 +215,7 @@ describe('PersonMergeService', () => {
     await expect(two.service.merge({ keepId: KEEP, mergeIds: [A, B] })).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('CP-2471 — un perfil de proveedor eliminado no choca: se reactiva con los datos del vivo, y dos eliminados se dejan', async () => {
+  it('CP-2471, CP-2868 — un perfil de proveedor eliminado no choca: se reactiva con los datos del vivo, el del vivo cae con la unida, y dos eliminados se dejan', async () => {
     const gone = new Date('2026-11-01T00:00:00Z');
     const revive = setup({
       providerProfile: [
@@ -226,7 +226,13 @@ describe('PersonMergeService', () => {
     await revive.service.merge({ keepId: KEEP, mergeIds: [A] });
     const kept = revive.db.tables.providerProfile.find((r: Row) => r.id === 'pp1')!;
     expect(kept).toMatchObject({ deletedAt: null, deletedById: null, rubros: ['Gas'], coverageZones: ['Norte'], notes: 'nota', isActive: false });
-    expect(revive.db.tables.providerProfile.find((r: Row) => r.id === 'pp2')!.personId).toBe(A);
+    // El perfil vivo que dejó la unida no queda colgando de una persona eliminada: cae con ella (CP-2868).
+    const left = revive.db.tables.providerProfile.find((r: Row) => r.id === 'pp2')!;
+    expect(left.personId).toBe(A);
+    const absorbed = revive.db.tables.person.find((r: Row) => r.id === A)!;
+    expect(left.deletedAt).toEqual(absorbed.deletedAt);
+    expect(left.deletedById).toBe('u-1');
+    expect(revive.audit.record.mock.calls.some(([, i]: any[]) => i.entity === 'ProviderProfile' && i.entityId === 'pp2' && i.metadata.operation === 'person-delete-cascade')).toBe(true);
 
     const bothGone = setup({
       providerProfile: [
@@ -236,6 +242,20 @@ describe('PersonMergeService', () => {
     });
     await bothGone.service.merge({ keepId: KEEP, mergeIds: [A] });
     expect(bothGone.db.tables.providerProfile.map((r: Row) => r.personId).sort()).toEqual([A, KEEP].sort());
+  });
+
+  it('CP-2868 (DEF-525) — la credencial del portal de la unida pasa a la conservada (no queda activa en la eliminada); con dos credenciales la unión no se hace', async () => {
+    const moved = setup({ inquilinoCredential: [{ id: 'cr-a', personId: A, isActive: true, passwordHash: 'h' }] });
+    await moved.service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(moved.db.tables.inquilinoCredential.find((r: Row) => r.id === 'cr-a')!).toMatchObject({ personId: KEEP, isActive: true });
+
+    const both = setup({
+      inquilinoCredential: [
+        { id: 'cr-k', personId: KEEP, isActive: true },
+        { id: 'cr-a', personId: A, isActive: true },
+      ],
+    });
+    await expect(both.service.merge({ keepId: KEEP, mergeIds: [A] })).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('CP-2471 — el perfil eliminado de la unida no se lleva ni choca; con la conservada viva y la unida eliminada la unión sigue', async () => {

@@ -15,6 +15,7 @@ describe('PersonsService.softDelete', () => {
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
       providerProfile: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
       inquilinoCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      portalInvitation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       ...removalMocks({ contracts, sales }),
     };
     client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
@@ -63,6 +64,7 @@ describe('PersonsService.softDelete', () => {
     await service.softDelete('p-1');
     expect(client.providerProfile.update).toHaveBeenCalledTimes(1);
     expect(client.inquilinoCredential.update).toHaveBeenCalledWith({ where: { id: 'cr-1' }, data: { isActive: false } });
+    // La auditoría de la cascada vive en `softDeletePerson` (ver person-removal.spec); acá se comprueba que el servicio se la da.
     expect(audit.record.mock.calls.map(([, input]) => [input.entity, input.entityId, input.metadata])).toEqual([
       ['ProviderProfile', 'pp-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
       ['InquilinoCredential', 'cr-1', { operation: 'person-delete-cascade', personId: 'p-1' }],

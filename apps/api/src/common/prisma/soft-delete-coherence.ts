@@ -13,6 +13,14 @@ export interface CoherenceRepair {
   leads: number;
   /** Interesados abiertos de una persona eliminada que quedaron vivos y caen con ella. */
   dragged: number;
+  /** Perfiles de proveedor vivos de una persona eliminada, que toman su baja. */
+  profiles: number;
+  /** Credenciales del portal activas de una persona eliminada, que se desactivan. */
+  credentials: number;
+  /** Invitaciones pendientes del portal de una persona eliminada, que vencen. */
+  invitations: number;
+  /** Sesiones del portal sin revocar de una persona eliminada, que se revocan. */
+  sessions: number;
 }
 
 /**
@@ -27,6 +35,10 @@ export interface CoherenceRepair {
  *   código anterior no deja autor);
  * - los interesados abiertos (ni convertidos ni perdidos) y vivos de una persona eliminada
  *   caen con ella, con su fecha y `deletedVia` = la persona.
+ *
+ * - lo que cae con una persona eliminada (`softDeletePerson`) también se repara: su perfil de proveedor vivo toma
+ *   la baja de la persona, su credencial del portal queda inactiva, sus invitaciones pendientes vencen y sus
+ *   sesiones se revocan (migración `20261129195041_baja_en_cascada_de_perfil_y_credenciales_de_personas_eliminadas`).
  *
  * Es idempotente: sin filas incoherentes no cambia nada. Registra solo conteos.
  */
@@ -49,7 +61,27 @@ export async function repairSoftDeleteCoherence(client: CoherenceClient): Promis
         AND l."deletedAt" IS NULL
         AND l."status" NOT IN ('Convertido', 'Perdido')
         AND p."deletedAt" IS NOT NULL`);
-    return { persons, properties, leads, dragged };
+    const profiles = await tx.$executeRaw(Prisma.sql`
+      UPDATE "provider_profiles" pp
+      SET "deletedAt" = p."deletedAt", "deletedById" = p."deletedById", "updatedAt" = now()
+      FROM "persons" p
+      WHERE pp."personId" = p."id" AND p."deletedAt" IS NOT NULL AND pp."deletedAt" IS NULL`);
+    const credentials = await tx.$executeRaw(Prisma.sql`
+      UPDATE "inquilino_credentials" c
+      SET "isActive" = false, "updatedAt" = now()
+      FROM "persons" p
+      WHERE c."personId" = p."id" AND p."deletedAt" IS NOT NULL AND c."isActive" = true`);
+    const invitations = await tx.$executeRaw(Prisma.sql`
+      UPDATE "portal_invitations" i
+      SET "expiresAt" = now()
+      FROM "persons" p
+      WHERE i."personId" = p."id" AND p."deletedAt" IS NOT NULL AND i."acceptedAt" IS NULL AND i."expiresAt" > now()`);
+    const sessions = await tx.$executeRaw(Prisma.sql`
+      UPDATE "portal_refresh_tokens" t
+      SET "isRevoked" = true
+      FROM "persons" p
+      WHERE t."personId" = p."id" AND p."deletedAt" IS NOT NULL AND t."isRevoked" = false`);
+    return { persons, properties, leads, dragged, profiles, credentials, invitations, sessions };
   });
 }
 
@@ -62,10 +94,10 @@ export class SoftDeleteCoherenceService implements OnApplicationBootstrap {
   async onApplicationBootstrap(): Promise<void> {
     try {
       const fixed = await repairSoftDeleteCoherence(this.prisma.baseClient as unknown as CoherenceClient);
-      const total = fixed.persons + fixed.properties + fixed.leads + fixed.dragged;
+      const total = Object.values(fixed).reduce((sum, n) => sum + n, 0);
       if (total > 0) {
         this.logger.warn(
-          `Soft delete coherence repaired: persons=${fixed.persons} properties=${fixed.properties} leads=${fixed.leads} draggedLeads=${fixed.dragged}`,
+          `Soft delete coherence repaired: persons=${fixed.persons} properties=${fixed.properties} leads=${fixed.leads} draggedLeads=${fixed.dragged} profiles=${fixed.profiles} credentials=${fixed.credentials} invitations=${fixed.invitations} sessions=${fixed.sessions}`,
         );
       }
     } catch (err) {

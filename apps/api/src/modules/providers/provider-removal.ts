@@ -106,7 +106,7 @@ export async function removeProvider(
 
     if (wholePerson) {
       await assertPersonRemovable(tx, personId);
-      await softDeletePerson(tx, personId, ids.userId);
+      await softDeletePerson(tx, personId, ids.userId, audit);
     } else {
       await assertProviderHasNoOpenWork(tx, personId);
       await tx.providerProfile.update({
