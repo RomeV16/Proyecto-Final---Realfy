@@ -17,6 +17,8 @@ import { JwtPayload } from '../../common/auth/jwt.strategy';
 import { PipelinesService } from '../pipelines/pipelines.service';
 import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { resolveUniqueSlug } from '../tenants/tenant-slug';
+import { seedDefaultContractTemplates } from '../contract-templates/seed-default-templates';
 
 export interface AuthTokens {
   accessToken: string;
@@ -72,12 +74,16 @@ export class AuthService {
 
       const passwordHash = await bcrypt.hash(password, this.bcryptRounds);
 
+      const tenantName = `${firstName}'s Organization`;
+
       // Create tenant + admin user + default pipelines in a transaction
       const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
         const tenant = await tx.tenant.create({
           data: {
-            name: `${firstName}'s Organization`,
-            cuit: `00-${String(Date.now()).slice(-8)}-0`, // Unique placeholder — updated during onboarding
+            name: tenantName,
+            // El identificador del micrositio sale del nombre; se puede cambiar en Configuración.
+            slug: await resolveUniqueSlug(tx, tenantName),
+            // Sin CUIT hasta que la inmobiliaria lo carga en Configuración: no se inventa uno.
             province: 'CABA',
           },
         });
@@ -95,6 +101,8 @@ export class AuthService {
 
         // Seed default pipelines (Alquiler + Venta) for the new tenant
         await this.pipelinesService.seedDefaults(tenant.id, tx);
+        // Y las plantillas de contrato predeterminadas, para generar contratos desde el primer día.
+        await seedDefaultContractTemplates(tx, tenant.id);
 
         return { tenant, user };
       });

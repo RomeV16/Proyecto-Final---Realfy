@@ -330,7 +330,8 @@ model Tenant {
   id                  String     @id @default(uuid())
   name                String
   slug                String?    @unique
-  cuit                String
+  /// Opcional hasta que la inmobiliaria lo carga en Configuración (no se inventa uno).
+  cuit                String?
   province            String
   timezone            String     @default("America/Buenos_Aires")
   currency            Currency   @default(ARS)

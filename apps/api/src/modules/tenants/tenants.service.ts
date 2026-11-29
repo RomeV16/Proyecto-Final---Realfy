@@ -24,22 +24,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from './operational-defaults.service';
-
-/**
- * Turns a display name into a URL-safe slug root: lowercase, accents stripped,
- * runs of non-alphanumeric characters collapsed to a single hyphen.
- */
-function slugify(value: string): string {
-  const normalized = value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return normalized.length >= 3 ? normalized.slice(0, 60) : 'inmobiliaria';
-}
+import { resolveUniqueSlug } from './tenant-slug';
 
 @Injectable()
 export class TenantsService {
@@ -63,7 +48,7 @@ export class TenantsService {
     // Bypass tenant filter — we're creating a new tenant
     this.tenantContext.setBypassTenantFilter(true);
     try {
-      const slug = await this._resolveUniqueSlug(validated.slug ?? validated.name);
+      const slug = await resolveUniqueSlug(this.prisma.baseClient, validated.slug ?? validated.name);
 
       const tenant = await this.prisma.baseClient.tenant.create({
         data: {
@@ -85,29 +70,6 @@ export class TenantsService {
     } finally {
       this.tenantContext.setBypassTenantFilter(false);
     }
-  }
-
-  /**
-   * Resolves a unique tenant slug from a candidate base value (either the
-   * caller-supplied slug or the tenant name). Appends a numeric suffix on
-   * collision — "acme", "acme-2", "acme-3"...
-   */
-  private async _resolveUniqueSlug(base: string): Promise<string> {
-    const root = slugify(base);
-    let candidate = root;
-    let suffix = 1;
-
-    while (
-      await this.prisma.baseClient.tenant.findUnique({
-        where: { slug: candidate },
-        select: { id: true },
-      })
-    ) {
-      suffix += 1;
-      candidate = `${root}-${suffix}`;
-    }
-
-    return candidate;
   }
 
   /**

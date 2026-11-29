@@ -23,7 +23,7 @@ const CONTRACT = {
   ],
 };
 
-function build(over: { body?: string; period?: unknown; terms?: unknown[] } = {}) {
+function build(over: { body?: string; period?: unknown; terms?: unknown[]; tenant?: object } = {}) {
   const template = { id: 'tpl1', name: 'Plantilla', contractType: 'Alquiler', body: over.body ?? 'x' };
   const client = {
     contractTemplate: {
@@ -32,7 +32,7 @@ function build(over: { body?: string; period?: unknown; terms?: unknown[] } = {}
       findFirst: jest.fn().mockResolvedValue(template),
       count: jest.fn().mockResolvedValue(0),
     },
-    tenant: { findUnique: jest.fn().mockResolvedValue(TENANT) },
+    tenant: { findUnique: jest.fn().mockResolvedValue(over.tenant ?? TENANT) },
     service: { findMany: jest.fn().mockResolvedValue([{ serviceType: 'ImpuestoInmobiliario', accountNumber: '0100' }]) },
     contractPeriod: { findFirst: jest.fn().mockResolvedValue(over.period === undefined ? { initialRent: '590000', signedAt: null } : over.period) },
     contractTermsVersion: { findMany: jest.fn().mockResolvedValue(over.terms ?? []) },
@@ -156,5 +156,22 @@ describe('ContractTemplatesService — generar el documento', () => {
     const { service } = build();
     const e = await rejection(service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf', signingDate: '2026-13-45' }));
     expect(e.getResponse()).toMatchObject({ error: 'VALIDATION_ERROR' });
+  });
+
+  it('CP-2175 — sin CUIT de la inmobiliaria, un documento que lo imprime avisa que falta en vez de imprimir uno falso', async () => {
+    const { service, pdf } = build({ body: 'Intermediario: {{inmobiliaria.nombre}} — CUIT {{inmobiliaria.cuit}}', tenant: { ...TENANT, cuit: null } });
+    const e = await rejection(service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' }));
+    expect(e.getResponse()).toMatchObject({ error: 'TENANT_CUIT_REQUIRED' });
+    expect(pdf.generatePdf).not.toHaveBeenCalled();
+  });
+
+  it('sin CUIT, una plantilla que no lo usa se genera igual, y con CUIT cargado se imprime tal cual', async () => {
+    const without = build({ body: '{{inmobiliaria.nombre}}', tenant: { ...TENANT, cuit: '' } });
+    await without.service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' });
+    expect(without.pdf.generatePdf.mock.calls[0][0]).toBe('Inmobiliaria Demo');
+
+    const withCuit = build({ body: 'CUIT {{inmobiliaria.cuit}}' });
+    await withCuit.service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' });
+    expect(withCuit.pdf.generatePdf.mock.calls[0][0]).toBe('CUIT 30-11111111-1');
   });
 });

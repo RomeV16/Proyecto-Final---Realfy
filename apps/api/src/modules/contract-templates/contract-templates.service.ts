@@ -50,6 +50,15 @@ function templateSyntaxToHttp(err: unknown): never {
   throw err;
 }
 
+/** Variables que usa un cuerpo; si la sintaxis falla las deja para el render, que informa el error. */
+function extractVariablesSafe(body: string): string[] {
+  try {
+    return extractTemplateVariables(body, { lists: TEMPLATE_LIST_NAMES });
+  } catch {
+    return [];
+  }
+}
+
 const TEMPLATE_OPTIONS = { lists: TEMPLATE_LIST_NAMES };
 
 /** Revisa la sintaxis del cuerpo y devuelve las variables que usa. */
@@ -368,6 +377,13 @@ export class ContractTemplatesService {
       throw new NotFoundException({
         error: 'TENANT_NOT_FOUND',
         message: 'Tenant not found',
+      });
+    }
+
+    if (!tenant.cuit?.trim() && extractVariablesSafe(template.body).includes('inmobiliaria.cuit')) {
+      throw new BadRequestException({
+        error: 'TENANT_CUIT_REQUIRED',
+        message: 'The agency CUIT is missing: set it in Settings before generating this document',
       });
     }
 
