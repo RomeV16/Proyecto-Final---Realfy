@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
@@ -255,5 +255,186 @@ describe('ContractDetailView — rescisión', () => {
     await screen.findByRole('dialog');
     await user.click(screen.getAllByRole('button', { name: 'Rescindir contrato' }).at(-1)!);
     expect(await screen.findByText('No se pudo')).toBeInTheDocument();
+  });
+});
+
+const CALCULATED = {
+  id: 'a-1',
+  contractId: 'c-1',
+  periodNumber: 1,
+  adjustmentDate: '2026-04-01T00:00:00.000Z',
+  previousAmount: '100000',
+  newAmount: '115000',
+  percentage: '15',
+  currency: 'ARS',
+  indexType: 'FixedPercent',
+  indexValues: null,
+  notes: null,
+  calculatedAt: '2026-03-20T00:00:00.000Z',
+  appliedAt: null,
+  isProvisional: false,
+};
+const PENDING_SCHEDULE = {
+  id: 's-1',
+  contractId: 'c-1',
+  periodNumber: 1,
+  nextAdjustmentDate: '2026-04-01T00:00:00.000Z',
+  status: 'Pending',
+};
+
+describe('ContractDetailView — ajustes con la forma de la API (CP-1970, CP-1985)', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    auth.role = 'Admin';
+  });
+
+  it('ofrece calcular con el cronograma pendiente y aplicar el ajuste calculado, y refresca la ficha', async () => {
+    let adjustments: unknown[] = [];
+    let schedules: unknown[] = [PENDING_SCHEDULE];
+    const posts: string[] = [];
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') {
+        posts.push(path);
+        if (path.endsWith('/calculate')) {
+          adjustments = [CALCULATED];
+          schedules = [{ ...PENDING_SCHEDULE, status: 'Calculated' }];
+        }
+        if (path.endsWith('/apply')) adjustments = [{ ...CALCULATED, appliedAt: '2026-04-01T09:00:00.000Z' }];
+        return Promise.resolve({});
+      }
+      if (path === '/contracts/c-1') return Promise.resolve(contract({ status: 'Activo', adjustments, schedules }));
+      return Promise.resolve({});
+    });
+    const user = await renderDetail();
+
+    expect(screen.queryByRole('button', { name: 'Aplicar ajuste' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Calcular ajuste' }));
+    await waitFor(() => expect(posts).toContain('/contracts/c-1/adjustments/calculate'));
+
+    // Calculado: el botón de aplicar aparece (antes no aparecía nunca por leer campos que la API no manda).
+    const apply = await screen.findByRole('button', { name: 'Aplicar ajuste' });
+    await user.click(apply);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('pasa de $');
+    await user.click(within(dialog).getByRole('button', { name: 'Aplicar ajuste' }));
+
+    await waitFor(() => expect(posts).toContain('/contracts/c-1/adjustments/a-1/apply'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Aplicar ajuste' })).not.toBeInTheDocument());
+    expect(screen.getByText('Ajuste aplicado exitosamente')).toBeInTheDocument();
+  });
+
+  it('cancelar la confirmación no aplica el ajuste', async () => {
+    mockApi(() => contract({ status: 'Activo', adjustments: [CALCULATED], schedules: [] }));
+    const user = await renderDetail();
+    await user.click(await screen.findByRole('button', { name: 'Aplicar ajuste' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    expect(apiClient).not.toHaveBeenCalledWith('/contracts/c-1/adjustments/a-1/apply', expect.anything());
+  });
+
+  it('un borrador y un contrato activo se pueden editar desde la ficha; uno cerrado, no', async () => {
+    mockApi(() => contract());
+    await renderDetail();
+    expect(screen.getByRole('link', { name: 'Editar' })).toHaveAttribute('href', '/es/contracts/c-1/edit');
+  });
+
+  it('un contrato cerrado no ofrece editar', async () => {
+    mockApi(() => contract({ status: 'Rescindido' }));
+    await renderDetail();
+    expect(screen.queryByRole('link', { name: 'Editar' })).not.toBeInTheDocument();
+  });
+
+  it('cada motivo de una activación fallida lleva a la sección que lo corrige', async () => {
+    mockApi(
+      () => contract(),
+      () =>
+        Promise.reject(
+          new ApiRequestError(400, 'CONTRACT_NOT_ACTIVATABLE', 'no activable', {
+            problems: [{ code: 'MISSING_INQUILINO' }, { code: 'INVALID_DATES' }, { code: 'LESSOR_SHARES_INVALID' }],
+          }),
+        ),
+    );
+    const user = await renderDetail();
+    await user.click(activateButton()!);
+    await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
+
+    const alert = await screen.findByRole('alert');
+    const hrefs = within(alert)
+      .getAllByRole('link', { name: 'Corregir' })
+      .map((link) => link.getAttribute('href'));
+    expect(hrefs).toEqual([
+      '/es/contracts/c-1/edit#partes',
+      '/es/contracts/c-1/edit#fechas',
+      '/es/contracts/c-1/edit#locadores',
+    ]);
+  });
+});
+
+describe('ContractDetailView — carga y refresco (CP-2008, CP-2009)', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    auth.role = 'Admin';
+  });
+
+  it('un error de carga se avisa con reintento y no como "no existe"', async () => {
+    let attempts = 0;
+    apiClient.mockImplementation((path: string) => {
+      if (path !== '/contracts/c-1') return Promise.resolve({});
+      attempts += 1;
+      return attempts === 1
+        ? Promise.reject(new ApiRequestError(500, 'INTERNAL_ERROR', 'Falló'))
+        : Promise.resolve(contract());
+    });
+    const user = userEvent.setup();
+    renderEs(<ContractDetailView contractId="c-1" />);
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Este contrato no existe o ya no está disponible.')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('heading', { name: 'Depto de prueba' })).toBeInTheDocument();
+  });
+
+  it('un 404 sí dice que el contrato no existe', async () => {
+    apiClient.mockImplementation(() => Promise.reject(new ApiRequestError(404, 'CONTRACT_NOT_FOUND', 'no')));
+    renderEs(<ContractDetailView contractId="c-1" />);
+    expect(await screen.findByText('Este contrato no existe o ya no está disponible.')).toBeInTheDocument();
+  });
+
+  it('tras una acción la ficha se refresca sin desmontarse: la cabecera no parpadea', async () => {
+    let status = 'Borrador';
+    let release: (v: unknown) => void = () => {};
+    let reads = 0;
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST' || path !== '/contracts/c-1') return Promise.resolve({});
+      reads += 1;
+      if (reads === 1) return Promise.resolve(contract({ status }));
+      // La segunda lectura queda colgada: mientras tanto la ficha tiene que seguir en pantalla.
+      return new Promise((resolve) => (release = () => resolve(contract({ status: 'Activo' }))));
+    });
+    const user = await renderDetail();
+    await user.click(activateButton()!);
+    await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
+
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByRole('heading', { name: 'Depto de prueba' })).toBeInTheDocument();
+    status = 'Activo';
+    release({});
+    await waitFor(() => expect(activateButton()).not.toBeInTheDocument());
+  });
+
+  it('si la lectura posterior falla, conserva la ficha y ofrece reintentar', async () => {
+    let reads = 0;
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST' || path !== '/contracts/c-1') return Promise.resolve({});
+      reads += 1;
+      return reads === 1
+        ? Promise.resolve(contract())
+        : Promise.reject(new ApiRequestError(500, 'INTERNAL_ERROR', 'Falló'));
+    });
+    const user = await renderDetail();
+    await user.click(activateButton()!);
+    await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
+
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Depto de prueba' })).toBeInTheDocument();
   });
 });

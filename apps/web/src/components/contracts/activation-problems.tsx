@@ -45,18 +45,40 @@ export const PROBLEM_SECTION: Record<string, string> = {
   LESSOR_SHARES_INVALID: 'contract-lessors',
 };
 
-/**
- * Lista, en lenguaje llano, de lo que impide activar el contrato. Con `sectionLinks` (en la
- * ficha del contrato) cada motivo enlaza a la sección donde se corrige.
- */
-export function ActivationProblems({
-  problems,
-  sectionLinks = false,
-}: {
+/** Dónde se corrige cada motivo: la sección de la pantalla de edición que lo resuelve. */
+const FIX_SECTION: Record<string, string> = {
+  PROPERTY_NOT_FOUND: 'datos',
+  PROPERTY_INACTIVE: 'datos',
+  MISSING_INQUILINO: 'partes',
+  PARTY_INACTIVE: 'partes',
+  LESSOR_INACTIVE: 'locadores',
+  LESSOR_SHARES_INVALID: 'locadores',
+  INVALID_DATES: 'fechas',
+  OVERLAPPING_CONTRACT: 'fechas',
+};
+
+interface ActivationProblemsProps {
   problems: ActivationProblem[];
+  /** En la ficha del contrato: los motivos con sección enlazan a su ancla de la misma página. */
   sectionLinks?: boolean;
-}) {
+  /** Contrato que se intentó activar: con él cada motivo lleva a corregirlo. */
+  contractId?: string;
+  /** Propiedad del contrato, para el motivo cuya salida está en su ficha. */
+  propertyId?: string;
+  /** Si el contrato todavía no existe (asistente de alta), la corrección es volver a esa sección. */
+  onFix?: (section: string) => void;
+}
+
+/** Lista, en lenguaje llano, de lo que impide activar el contrato y cómo corregirlo. */
+export function ActivationProblems({ problems, sectionLinks = false, contractId, propertyId, onFix }: ActivationProblemsProps) {
   const t = useTranslations('contracts.activation');
+
+  function fixHref(code: string): string | null {
+    if (onFix) return null;
+    if (code === 'RENTAL_OPERATION_ARCHIVED') return propertyId ? `/properties/${propertyId}` : null;
+    const section = FIX_SECTION[code];
+    return contractId && section ? `/contracts/${contractId}/edit#${section}` : null;
+  }
 
   return (
     <div
@@ -68,35 +90,58 @@ export function ActivationProblems({
         {problems.length === 0 && (
           <li className="text-sm text-red-700">{t('problems.UNKNOWN')}</li>
         )}
-        {problems.map((p, i) => (
-          <li key={`${p.code}-${p.contractId ?? i}`} className="text-sm text-red-700">
-            {KNOWN_CODES.has(p.code)
-              ? t(`problems.${p.code}`, {
-                  start: formatDate(p.startDate, 'medium'),
-                  end: formatDate(p.endDate, 'medium'),
-                })
-              : t('problems.UNKNOWN')}
-            {sectionLinks && PROBLEM_SECTION[p.code] && (
-              <>
-                {' '}
-                <a href={`#${PROBLEM_SECTION[p.code]}`} className="font-medium underline hover:text-red-900">
-                  {t('fixSection')}
-                </a>
-              </>
-            )}
-            {p.code === 'OVERLAPPING_CONTRACT' && p.contractId && (
-              <>
-                {' '}
-                <Link
-                  href={`/contracts/${p.contractId}`}
-                  className="font-medium underline hover:text-red-900"
-                >
-                  {t('viewContract')}
-                </Link>
-              </>
-            )}
-          </li>
-        ))}
+        {problems.map((p, i) => {
+          const href = fixHref(p.code);
+          return (
+            <li key={`${p.code}-${p.contractId ?? i}`} className="text-sm text-red-700">
+              {KNOWN_CODES.has(p.code)
+                ? t(`problems.${p.code}`, {
+                    start: formatDate(p.startDate, 'medium'),
+                    end: formatDate(p.endDate, 'medium'),
+                  })
+                : t('problems.UNKNOWN')}
+              {p.code === 'OVERLAPPING_CONTRACT' && p.contractId && (
+                <>
+                  {' '}
+                  <Link
+                    href={`/contracts/${p.contractId}`}
+                    className="font-medium underline hover:text-red-900"
+                  >
+                    {t('viewContract')}
+                  </Link>
+                </>
+              )}
+              {onFix && FIX_SECTION[p.code] && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    onClick={() => onFix(FIX_SECTION[p.code])}
+                    className="font-medium underline hover:text-red-900"
+                  >
+                    {t('fix')}
+                  </button>
+                </>
+              )}
+              {sectionLinks && PROBLEM_SECTION[p.code] && (
+                <>
+                  {' '}
+                  <a href={`#${PROBLEM_SECTION[p.code]}`} className="font-medium underline hover:text-red-900">
+                    {t('fixSection')}
+                  </a>
+                </>
+              )}
+              {href && !(sectionLinks && PROBLEM_SECTION[p.code]) && (
+                <>
+                  {' '}
+                  <Link href={href} className="font-medium underline hover:text-red-900">
+                    {t('fix')}
+                  </Link>
+                </>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

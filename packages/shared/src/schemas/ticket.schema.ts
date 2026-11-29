@@ -42,6 +42,8 @@ export const UpdateTicketSchema = z.object({
 
 export const TicketFilterSchema = z.object({
   status: z.nativeEnum(TicketStatus).optional(),
+  /** `true`: solo los abiertos (ni resueltos, ni cerrados, ni cancelados): lo que cuenta el panel de inicio. */
+  open: z.enum(['true']).optional(),
   priority: z.nativeEnum(TicketPriority).optional(),
   assignedToUserId: z.string().uuid().optional(),
   propertyId: z.string().uuid().optional(),

@@ -265,6 +265,8 @@ export {
   IndexDataFilterSchema,
   BackfillIndexDataSchema,
   ContractPersonSchema,
+  UpdateGuaranteeSchema,
+  AddContractPersonSchema,
 } from './schemas/contract.schema';
 
 // Schemas — plantillas de contrato
@@ -407,11 +409,15 @@ import {
   CreateIndexDataSchema as _CreateIndexDataSchema,
   IndexDataFilterSchema as _IndexDataFilterSchema,
   ContractPersonSchema as _ContractPersonSchema,
+  UpdateGuaranteeSchema as _UpdateGuaranteeSchema,
+  AddContractPersonSchema as _AddContractPersonSchema,
 } from './schemas/contract.schema';
 export type CreateContractInput = z.infer<typeof _CreateContractSchema>;
 export type UpdateContractInput = z.infer<typeof _UpdateContractSchema>;
 export type ContractFilterInput = z.infer<typeof _ContractFilterSchema>;
 export type CreateGuaranteeInput = z.infer<typeof _CreateGuaranteeSchema>;
+export type UpdateGuaranteeInput = z.infer<typeof _UpdateGuaranteeSchema>;
+export type AddContractPersonInput = z.infer<typeof _AddContractPersonSchema>;
 export type CreateIndexDataInput = z.infer<typeof _CreateIndexDataSchema>;
 export type IndexDataFilterInput = z.infer<typeof _IndexDataFilterSchema>;
 export type ContractPersonInput = z.infer<typeof _ContractPersonSchema>;
@@ -1265,7 +1271,11 @@ export {
   ReportScheduleFrequency,
   CreateReportScheduleSchema,
   UpdateReportScheduleSchema,
+  ReportScheduleFiltersByType,
+  REPORT_SCHEDULE_REQUIRED_FILTER,
+  parseReportScheduleFilters,
 } from './schemas/report.schema';
+export type { ReportScheduleType } from './schemas/report.schema';
 import {
   ReportType as _ReportType,
   ReportFilterSchema as _ReportFilterSchema,
@@ -1614,3 +1624,4 @@ export type {
 } from './schemas/collection.schema';
 export * from './inbox';
 export * from './bills-intake';
+export * from './schemas/contract-adjustment-view.schema';

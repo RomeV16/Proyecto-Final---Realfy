@@ -66,6 +66,16 @@ describe('createApiClient.request', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('/api/x');
   });
 
+  it('una respuesta 200 sin cuerpo (dato inexistente) se lee como null y no como error de JSON', async () => {
+    fetchMock.mockResolvedValue(new Response('', { status: 200 }));
+    await expect(make().request('/contracts/c-1/commission')).resolves.toBeNull();
+  });
+
+  it('un cuerpo que no es JSON sigue siendo un error', async () => {
+    fetchMock.mockResolvedValue(new Response('<html>', { status: 200 }));
+    await expect(make().request('/x')).rejects.toBeInstanceOf(SyntaxError);
+  });
+
   it('devuelve undefined en 204', async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     await expect(make().request('/x', { method: 'DELETE' })).resolves.toBeUndefined();
