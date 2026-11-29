@@ -585,9 +585,11 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
         settlement: expect.objectContaining({ reason: 'Cargo de la diferencia anulado: Acordado con el inquilino', cancelledChargeId: late.id }),
       });
       await post(w.admin, '/liquidaciones/rent-differences/unsettle', { contractId: w.contract.id, period: '2026-12', reason: 'Se anuló por error' }).expect(200);
+      // Deshacerlo reactiva el cargo anulado: el mes queda como antes de anular (pendiente solo la corrección).
       const back = monthIn(await report(w.admin, w.contract.id), '2026-12');
-      expect(back).toMatchObject({ status: 'pending', delta: String(D - 100000) + '.00' });
+      expect(back).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
       expect(back.history).toEqual([expect.objectContaining({ revokeReason: 'Se anuló por error' })]);
+      expect((await get(w.admin, `/charges?contractId=${w.contract.id}`).expect(200)).body.items).toEqual([expect.objectContaining({ id: late.id, status: 'Pendiente' })]);
     });
 
     it('CP-2747 (B4) — la prueba del mantenimiento no lista un contrato que ya no se genera', async () => {
@@ -763,6 +765,28 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(march.isProvisional).toBe(true);
       await generate(w.admin, 4, 2027);
       expect(await differencesFor(w.admin, w.contract.id, '2027-03')).toBe(0);
+    });
+
+    it('CP-2806 (R1) — sin retroactivo, un provisorio corregido aplicado después de aprobar el mes no lo saca del tramo anterior', async () => {
+      const w = await provisional('n1b', { sinRetro: true });
+      const approveAt = async (id: string) => emitRaw(id, { approvedRentNet: String(P), approvedAt: new Date() });
+      await approveAt(w.dec.id);
+      // Enero a marzo aprobados con el provisorio de diciembre (marzo, antes de su propio ajuste).
+      for (const m of [1, 2, 3]) {
+        await generate(w.admin, m, 2027);
+        await approveAt((await of(w.admin, w.contract.id, `2027-0${m}`)).id);
+      }
+      // El provisorio de marzo, tarde; después se corrigen los dos.
+      for (const month of ['2026-11', '2026-12']) await ipc(w.tenantId, month, '2.000000');
+      await ipc(w.tenantId, '2027-01', '2.000000', true);
+      await post(w.admin, '/adjustments/apply-batch', { period: '2027-03', contractIds: [w.contract.id] }).expect(201);
+      await fixIpcOctober(w.tenantId);
+      await prisma.baseClient.indexData.updateMany({ where: { tenantId: w.tenantId, indexType: 'IPC', period: new Date('2027-01-01T00:00:00.000Z') }, data: { isEstimate: false, estimateSource: null } });
+      await correct(w.tenantId);
+      const finals = await rawPrisma().contractAdjustment.count({ where: { contractId: w.contract.id, trueUpOfId: { not: null } } });
+      expect(finals).toBe(2);
+      await generate(w.admin, 4, 2027);
+      for (const month of ['2026-12', '2027-01', '2027-02', '2027-03']) expect([month, await differencesFor(w.admin, w.contract.id, month)]).toEqual([month, D - P]);
     });
 
     it('CP-2802 — un saldo vigente por mes: anular otro cargo de un mes saldado da 409, y deshacer el saldo de un cargo anulado lo reactiva', async () => {

@@ -67,9 +67,9 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     isProv: boolean;
     conf: { fp: string; box: boolean } | null;
     expHash: string;
-    approvedNet?: number;
+    approvedNet?: number | null;
     approvedAt?: number;
-    T?: { at: number; expectedNet: number; own: number; box: boolean; provNet: number };
+    T?: { at: number; expectedNet: number; own: number; box: boolean; provNet: number; legacy: boolean };
   }
   interface World {
     cfg: { R0: number; pct: number; fixed: number; end: number; retro: boolean };
@@ -78,7 +78,8 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     terms: Terms[];
     liqs: Record<number, Liq>;
     charges: Charge[];
-    settled: Set<number>;
+    /** Saldos: a lo sumo uno vigente por mes; el que nace de anular un cargo lo recuerda. */
+    settlements: { p: number; live: boolean; chargeId?: number }[];
     seq: number;
   }
 
@@ -93,7 +94,7 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     terms: [{ from: 0, pct: cfg.pct, fixed: cfg.fixed, override: null, createdAt: 0 }],
     liqs: {},
     charges: [],
-    settled: new Set(),
+    settlements: [],
     seq: 1,
   });
   const byMonthThenProvFirst = (a: { at: number; prov: boolean }, b: { at: number; prov: boolean }) => a.at - b.at || Number(b.prov) - Number(a.prov);
@@ -130,7 +131,7 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
   const termsAsOf = (w: World, t: number | null) => (t === null ? w.terms : w.terms.filter((x) => x.createdAt <= t));
 
   // ── El servicio: `coveringFinal` y `rentDifferenceMonths` ──
-  function covering(w: World, p: number, approvedAt: number | null) {
+  function covering(w: World, p: number, approvedAt: number | null, retro = true) {
     const finalOf = new Map(w.adj.filter((a) => a.finalOf !== null).map((a) => [a.finalOf!, a]));
     let latest: { at: number; rank: number; adj?: Adj } | null = null;
     const consider = (at: number, rank: number, adj?: Adj) => {
@@ -138,7 +139,7 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     };
     for (const a of w.adj) {
       if (a.finalOf !== null || a.month > p) continue;
-      const corrected = a.prov && finalOf.has(a.id);
+      const corrected = retro && a.prov && finalOf.has(a.id);
       if (!corrected && approvedAt !== null && a.appliedAt > approvedAt) continue;
       consider(a.month, 0, a);
     }
@@ -162,10 +163,14 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
       const own = w.liqs[p];
       const liq = own && !UNBILLED.has(own.status) ? own : null;
       const approvedAt = liq ? liq.approvedAt! : null;
-      const cover = covering(w, p, approvedAt);
+      const cover = covering(w, p, approvedAt, w.cfg.retro);
       if (!cover) continue;
-      if (liq && !w.cfg.retro && approvedAt! < cover.prov.appliedAt) continue;
-      const visible = w.cfg.retro ? w.adj : w.adj.filter((a) => a.prov || a.finalOf !== null || approvedAt === null || a.appliedAt <= approvedAt);
+      // Aprobado antes del cambio (sin base): fuera de la cuenta automática.
+      if (liq && liq.approvedNet == null) continue;
+      // Sin retroactivo: los aplicados hasta la aprobación y la cadena del tramo (R1).
+      const visible = w.cfg.retro
+        ? w.adj
+        : w.adj.filter((a) => a.id === cover.final.id || a.id === cover.prov.id || approvedAt === null || a.appliedAt <= approvedAt);
       const b = built(w, p, { adjs: visible, terms: termsAsOf(w, approvedAt) });
       if (!b) continue;
       let charged = 0;
@@ -178,13 +183,15 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
         expected: { rent: String(b.rent), discounts: String(r2(b.disc.reduce((a, x) => a + x, 0))) },
         base: liq ? String(liq.approvedNet) : null,
         charged: String(r2(charged)),
-        settled: w.settled.has(p) || w.charges.some((c) => c.status === 'Anulado' && c.fp === p && !c.referenced),
+        settled: live(w, p) !== undefined,
         annulled: !liq && own?.status === 'Anulada',
       });
     }
     const out = rentDifferences(rows);
     return rows.map((r, i) => ({ ...out[i], p: r.p, adj: r.adj }));
   }
+
+  const live = (w: World, p: number) => w.settlements.find((x) => x.p === p && x.live);
 
   // ── Operaciones ──
   function gen(w: World, m: number) {
@@ -227,7 +234,8 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     }
     if (w.cfg.retro) {
       for (const l of Object.values(w.liqs)) {
-        if (l.m < month || UNBILLED.has(l.status)) continue;
+        // Un mes aprobado antes del cambio no recibe cargos solo.
+        if (l.m < month || UNBILLED.has(l.status) || l.approvedNet == null) continue;
         const b = built(w, l.m);
         if (l.expHash === key(b) || conforming(w, l)) continue;
         // Con las reglas con que se aprobó el mes (un convenio posterior no cambia el cargo).
@@ -278,20 +286,28 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     l.conf = { fp: fpOf(w, l), box };
     return true;
   }
-  function approve(w: World, m: number) {
+  function approve(w: World, m: number, legacy = false) {
     const l = draft(w, m);
     const b = built(w, m);
     if (!l || !b) return false;
     const isConforming = conforming(w, l);
-    if (!isConforming && !(l.conf && l.conf.fp === fpOf(w, l))) return false;
+    if (!legacy && !isConforming && !(l.conf && l.conf.fp === fpOf(w, l))) return false;
     const cover = covering(w, m, null);
     const collects = !isConforming && !!l.conf?.box && provisionalCorrection(w, l);
     const provNet = cover ? net(built(w, m, { adjs: w.adj.filter((a) => a.id !== cover.final.id) })) : net(b);
     l.status = 'Aprobada';
-    l.approvedNet = collects ? provNet : net(b);
+    // Aprobado antes del cambio: sin base guardada.
+    l.approvedNet = legacy ? null : collects ? provNet : net(b);
     l.approvedAt = w.clock++;
     // Para la verdad (no lo lee la cuenta).
-    l.T = { at: l.approvedAt, expectedNet: net(b), own: ownNet(l), box: collects, provNet: net(built(w, m, { adjs: w.adj.filter((a) => a.finalOf === null) })) };
+    l.T = {
+      at: l.approvedAt,
+      expectedNet: net(b),
+      own: ownNet(l),
+      box: !legacy && collects,
+      provNet: net(built(w, m, { adjs: w.adj.filter((a) => a.finalOf === null) })),
+      legacy,
+    };
     return true;
   }
   const send = (w: World, m: number) => {
@@ -332,10 +348,18 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
   function settle(w: World, m: number) {
     const x = ledger(w, m + 1).find((d) => d.p === m);
     if (!x || !['pending', 'waiting'].includes(x.status)) return false;
-    w.settled.add(m);
+    w.settlements.push({ p: m, live: true });
     return true;
   }
-  const unsettle = (w: World, m: number) => w.settled.delete(m);
+  /** Deshacer el saldo: si nació de anular un cargo, el cargo vuelve a pendiente. */
+  function unsettle(w: World, m: number) {
+    const x = live(w, m);
+    if (!x) return false;
+    x.live = false;
+    const c = x.chargeId === undefined ? undefined : w.charges.find((y) => y.id === x.chargeId && y.status === 'Anulado');
+    if (c) c.status = 'Pendiente';
+    return true;
+  }
   function chargeDiff(w: World, m: number) {
     const x = ledger(w, m + 1).find((d) => d.p === m);
     if (!x || x.status !== 'pending') return false;
@@ -355,12 +379,12 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     Object.assign(w.charges.find((x) => x.id === d.id)!, { status: 'Pendiente', liq: null });
     return true;
   }
-  /** Anular un cargo de diferencia: queda como saldo del mes (con referencia al cargo), que se puede deshacer. */
+  /** Anular un cargo de diferencia: queda como saldo del mes (con el cargo); con un saldo vigente, 409. */
   function cancelCharge(w: World) {
     const c = w.charges.find((x) => x.status === 'Pendiente');
-    if (!c) return false;
-    Object.assign(c, { status: 'Anulado', referenced: true });
-    w.settled.add(c.fp);
+    if (!c || live(w, c.fp)) return false;
+    c.status = 'Anulado';
+    w.settlements.push({ p: c.fp, live: true, chargeId: c.id });
     return true;
   }
   function prepaid(w: World) {
@@ -374,58 +398,50 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
     for (const c of w.charges) if (c.status === 'Pendiente') Object.assign(c, { status: 'Imputado', liq: -1 });
   }
 
-  // ── La verdad (de la sexta revisión), aparte de la cuenta ──
-  function governing(w: World, m: number) {
-    const ms: { at: number; a?: Adj; t?: Terms }[] = [];
-    for (const a of w.adj) if (a.finalOf === null && a.month <= m) ms.push({ at: a.month, a });
-    for (const t of w.terms) if (t.override != null && t.from <= m) ms.push({ at: t.from, t });
-    ms.sort((x, y) => x.at - y.at);
-    return ms.at(-1) ?? null;
-  }
+  // ── La verdad (de la séptima revisión), aparte de la cuenta ──
+  // Lo cobrado por un mes: su neto propio, las diferencias con su mes en liquidaciones vigentes y los
+  // cargos con su mes pendientes, cobrados por adelantado o imputados en una vigente o en el egreso.
   function collectedFor(w: World, m: number) {
-    const l = w.liqs[m];
-    let c = ownNet(l);
-    let viaAccount = 0;
+    let c = ownNet(w.liqs[m]);
     for (const o of Object.values(w.liqs)) {
       if (o.status === 'Anulada') continue;
-      for (const d of o.diffs) if (d.fp === m) {
-        c += d.signed;
-        viaAccount += d.signed;
-      }
-      for (const d of o.late) if (d.fp === m) c += d.amt;
+      for (const d of o.diffs) if (d.fp === m) c += d.signed;
     }
     for (const x of w.charges) {
-      const viaMoveOut = x.status === 'Imputado' && x.liq === -1;
-      if ((['Pendiente', 'CobradoAnticipado'].includes(x.status) || viaMoveOut) && x.fp === m) {
-        c += x.amt;
-        if (x.src === 'diff') viaAccount += x.amt;
-      }
+      if (x.fp !== m) continue;
+      const imputed = x.status === 'Imputado' && (x.liq === -1 || x.liq === null || (w.liqs[x.liq] && w.liqs[x.liq].status !== 'Anulada'));
+      if (x.status === 'Pendiente' || x.status === 'CobradoAnticipado' || imputed) c += x.amt;
     }
-    return { c: r2(c), viaAccount: r2(viaAccount) };
+    return r2(c);
   }
+  /**
+   * Lo que corresponde a un mes emitido. Con un saldo vigente, lo decidió una persona. Uno aprobado
+   * antes del cambio no tiene movimientos automáticos: queda en lo emitido (se revisa a mano). Si no,
+   * el neto armado con las reglas de cuando se aprobó y los ajustes que le tocan (todos con
+   * retroactivo; sin él, los aplicados hasta la aprobación y sus definitivos), más el desvío decidido
+   * al aprobar (con la casilla, contra el provisorio).
+   */
   function truth(w: World) {
     const rows = [];
     for (let m = 0; m < N; m++) {
       const l = w.liqs[m];
       if (!l || UNBILLED.has(l.status)) continue;
       const T = l.T!;
-      const { c, viaAccount } = collectedFor(w, m);
-      const settled = w.settled.has(m) || w.charges.some((x) => x.status === 'Anulado' && x.fp === m && !x.referenced);
-      const g = governing(w, m);
-      const P = g?.a?.prov ? g.a : null;
-      const D = P ? w.adj.find((f) => f.finalOf === P.id) : null;
-      const nowNet = net(built(w, m, { terms: termsAsOf(w, T.at) }));
-      const dev = r2(T.own - T.expectedNet);
-      let target: number | null = null;
-      if (settled) target = null;
-      else if (P && D) {
-        if (!w.cfg.retro && T.at < P.appliedAt) target = T.own;
-        else if (T.box) target = r2(nowNet + (T.own - T.provNet));
-        else target = r2(nowNet + dev);
-      } else if (w.cfg.retro) target = r2(nowNet + dev);
-      // Un mes que ningún definitivo rige (visto como se aprobó: un ajuste aplicado después de aprobarlo no lo saca) no cobra nada por la cuenta.
-      const ruled = !!covering(w, m, T.at);
-      rows.push({ m, collected: c, viaAccount, target, ruled });
+      const collected = collectedFor(w, m);
+      let target: number | null;
+      if (live(w, m)) target = null;
+      else if (T.legacy) target = T.own;
+      else {
+        const terms = termsAsOf(w, T.at);
+        const dev = T.box ? r2(T.own - T.provNet) : r2(T.own - T.expectedNet);
+        let adjs = w.adj;
+        if (!w.cfg.retro) {
+          const base = w.adj.filter((a) => a.finalOf === null && a.appliedAt <= T.at);
+          adjs = [...base, ...w.adj.filter((f) => f.finalOf !== null && base.some((x) => x.id === f.finalOf))];
+        }
+        target = r2(net(built(w, m, { adjs, terms })) + dev);
+      }
+      rows.push({ m, collected, target, legacy: T.legacy });
     }
     return rows;
   }
@@ -446,17 +462,28 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
       if (w.liqs[m]?.status === 'Aprobada') send(w, m);
     };
     for (let run = 0; run < runs; run++) {
-      const w = newWorld({ R0: 100000, pct: pick([0, 0, 0.1, 0.15]), fixed: pick([0, 0, 5000]), end: pick([12, 12, 12, 10, 6]), retro: rand() < 0.7 });
+      const w = newWorld({ R0: 100000, pct: pick([0, 0, 0.1, 0.15]), fixed: pick([0, 0, 5000]), end: pick([12, 12, 12, 10, 6]), retro: rand() < 0.6 });
       const lateProv = rand() < 0.25;
       if (!lateProv) applyAdj(w, 2, 110000, true);
       let cursor = 0;
+      // Meses anteriores al despliegue: emitidos sin base guardada, a veces editados a mano sin confirmar.
+      if (rand() < 0.35) {
+        const L = 2 + Math.floor(rand() * 4);
+        for (let m = 0; m < L; m++) {
+          if (gen(w, m)) cursor++;
+          if (rand() < 0.3) editRent(w, m, pick([105000, 108000]));
+          if (rand() < 0.3) addDisc(w, m, 2000);
+          approve(w, m, true);
+          send(w, m);
+        }
+      }
       const steps = 6 + Math.floor(rand() * 26);
       for (let i = 0; i < steps; i++) {
         const m = Math.floor(rand() * Math.min(cursor + 1, 12));
         const op = pick([
           'gen', 'gen', 'gen', 'correct', 'correct', 'emit', 'emit', 'emit', 'emit', 'edit', 'disc', 'restore', 'confirm', 'confirmBox',
           'approve', 'approve', 'send', 'send', 'pay', 'void', 'annul', 'del', 'settle', 'unsettle', 'chargeDiff', 'rmdiff', 'rmlate',
-          'cancel', 'prepaid', 'late', 'lateprov', 'prov2', 'convPct', 'convOverride',
+          'cancel', 'prepaid', 'late', 'late4', 'lateprov', 'prov2', 'convPct', 'convOverride',
         ] as const);
         if (op === 'gen' && gen(w, cursor)) cursor++;
         else if (op === 'emit') emit(w, m);
@@ -480,6 +507,7 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
         else if (op === 'cancel') cancelCharge(w);
         else if (op === 'prepaid') prepaid(w);
         else if (op === 'late') applyAdj(w, 6, 118000, false);
+        else if (op === 'late4') applyAdj(w, 4, 115000, false);
         else if (op === 'lateprov' && lateProv) applyAdj(w, 2, 110000, true);
         else if (op === 'prov2') applyAdj(w, 6, 121000, true);
         else if (op === 'convPct') convenio(w, Math.max(1, m), 'pct');
@@ -498,10 +526,7 @@ describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la
         moveOut(w);
         if (ledger(w, N).some((d) => d.status === 'pending')) broken.push({ seed, run, pendingAfterMoveOut: true });
       } else for (const d of pend) w.charges.push({ id: -1, fp: d.p, amt: Number(d.amount), status: 'Pendiente', liq: null, src: 'diff' });
-      for (const r of truth(w)) {
-        if (r.target !== null && Math.abs(r.collected - r.target) > 0.005) broken.push({ seed, run, ...r });
-        else if (!r.ruled && Math.abs(r.viaAccount) > 0.005) broken.push({ seed, run, outside: true, ...r });
-      }
+      for (const r of truth(w)) if (r.target !== null && Math.abs(r.collected - r.target) > 0.005) broken.push({ seed, run, ...r });
     }
     return broken;
   }
