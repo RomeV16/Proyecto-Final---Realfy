@@ -5,6 +5,7 @@ import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../h
 import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PaymentVoidService } from '../../src/modules/liquidaciones/payment-void.service';
+import { EmissionService } from '../../src/modules/invoices/emission.service';
 import { PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
 
 const PASSWORD = 'Password123!';
@@ -41,6 +42,9 @@ describe('Facturación después del despliegue (e2e)', () => {
   /** Barrera de la anulación: justo DESPUÉS de leer los comprobantes del cobro (y decidir), con el cobro bloqueado. */
   let voidGate: Gate | null = null;
   let spy: jest.SpyInstance | undefined;
+  /** Cuántos de los próximos guardados del comprobante autorizado fallan antes de entrar (la emisión reintenta tres veces). */
+  const faults = { failStore: 0 };
+  let persistSpy: jest.SpyInstance | undefined;
 
   beforeAll(async () => {
     process.env['ARCA_MOCK'] = '1';
@@ -60,10 +64,19 @@ describe('Facturación después del despliegue (e2e)', () => {
       if (g) await g.wait();
       if (outcome) throw outcome;
     });
+    const persist = EmissionService.prototype.persistFromAttempt;
+    persistSpy = jest.spyOn(EmissionService.prototype, 'persistFromAttempt').mockImplementation(async function (this: EmissionService, ...args: any[]) {
+      if (faults.failStore > 0) {
+        faults.failStore--;
+        throw new Error('la base no responde');
+      }
+      return (persist as any).apply(this, args);
+    });
   });
 
   afterAll(async () => {
     spy?.mockRestore();
+    persistSpy?.mockRestore();
     await cleanDatabase(prisma);
     await teardownTestApp();
     if (previousArcaMock === undefined) delete process.env['ARCA_MOCK'];
@@ -300,6 +313,27 @@ describe('Facturación después del despliegue (e2e)', () => {
     await new Promise((r) => setTimeout(r, 300));
     const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, action: 'CREATE', entity: 'Comprobante', entityId: first.body.id } });
     expect(rows).toHaveLength(1);
+  });
+
+  it('CP-2904 (DEF-535) — un reintento que GUARDA el comprobante autorizado deja su única fila de alta; otro reintento no agrega ninguna', async () => {
+    const { token, tenantId, issuerId, paymentId } = await cobro('auditoria-guardado');
+    const body = invoiceBody(issuerId, paymentId);
+    faults.failStore = 3; // ARCA autoriza y el guardado falla las tres veces: el intento queda «autorizado sin guardar»
+    const failed = await post(token, '/invoices/emit', body);
+    expect(failed.status).toBe(500);
+    expect(failed.body.error).toBe('COMPROBANTE_PERSIST_FAILED');
+    expect(await prisma.baseClient.comprobante.count({ where: { tenantId } })).toBe(0);
+
+    const saved = await post(token, '/invoices/emit', body).expect(201);
+    await new Promise((r) => setTimeout(r, 300));
+    const creates = () =>
+      prisma.baseClient.auditLog.count({ where: { tenantId, action: 'CREATE', entity: 'Comprobante', entityId: saved.body.id } });
+    expect(await creates()).toBe(1);
+
+    const again = await post(token, '/invoices/emit', body).expect(201);
+    expect(again.headers['x-idempotent-replay']).toBe('true');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await creates()).toBe(1);
   });
 
   it('CP-2887 (DEF-536) — panel fiscal y reportes: la nota de crédito resta, la de débito suma, por moneda y por ambiente', async () => {

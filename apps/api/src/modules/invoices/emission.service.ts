@@ -1144,22 +1144,31 @@ export class EmissionService {
       const comprobante =
         existing ??
         (await tx.comprobante.create({ data: { ...data, ...(voidedAt ? { requiresCreditNote: true, requiresCreditNoteReason: reason } : {}) }, include }));
-      if (voidedAt && !existing) {
+      // El alta del comprobante se audita acá, donde se crea y en su transacción, una sola vez: lo guarde la emisión, un
+      // reintento con la misma clave, el conciliador o la sincronización. Un reintento sobre un comprobante ya guardado no
+      // escribe nada (y el interceptor de la respuesta tampoco).
+      if (!existing) {
         await this.audit.record(tx, {
           action: 'CREATE',
           entity: 'Comprobante',
           entityId: comprobante.id,
           tenantId: attempt.tenantId,
           metadata: {
-            operation: 'comprobante.requires-credit-note',
+            operation: voidedAt ? 'comprobante.requires-credit-note' : 'comprobante.emitted',
+            attemptId: attempt.id,
+            clientRequestId: attempt.clientRequestId,
             paymentId: attempt.paymentId,
             cae: attempt.cae,
             cbteTipo: attempt.cbteTipo,
             puntoDeVenta: attempt.puntoDeVenta,
             numero: attempt.numero,
-            reason,
+            environment: attempt.environment,
+            impTotal: String(attempt.impTotal),
+            ...(voidedAt ? { reason } : {}),
           },
         });
+      }
+      if (voidedAt && !existing) {
         await notifyManagers(tx, attempt.tenantId, {
           title: 'Comprobante sobre un cobro anulado',
           message: `ARCA autorizó el comprobante ${attempt.puntoDeVenta}-${attempt.numero} (CAE ${attempt.cae}) sobre un cobro que se anuló mientras se emitía. Quedó guardado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
@@ -1547,7 +1556,14 @@ export class EmissionService {
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${seriesKey(series)}))::text AS locked`);
       if ((await this.localLast(series, tx)) !== found.CbteDesde - 1) return false;
       if ((await tx.emissionAttempt.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } })) > 0) return false;
-      await tx.comprobante.create({ data: this.externalVoucherData(series, issuer, found) });
+      const created = await tx.comprobante.create({ data: this.externalVoucherData(series, issuer, found) });
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'Comprobante',
+        entityId: created.id,
+        tenantId: series.tenantId,
+        metadata: { operation: 'comprobante.registered-external', cae: found.CAE, cbteTipo: series.cbteTipo, puntoDeVenta: series.puntoDeVenta, numero: found.CbteDesde },
+      });
       return true;
     }, TX_OPTIONS);
   }
