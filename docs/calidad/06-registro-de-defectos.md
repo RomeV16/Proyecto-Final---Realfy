@@ -218,6 +218,9 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-437 | Liberar a mano una marca cuya emisión no terminó, y no reintentar ni registrar el fallo al marcar la autorización | Media | — | CP-2502, CP-2505, CP-2507, CP-2509 | — | Corregido (29 nov) |
 | DEF-438 | Dos emisiones a la vez sobre el mismo cobro, y una clave de emisión reutilizada con otro cobro devolvía un comprobante ajeno | Media | — | CP-2504, CP-2510 | — | Corregido (29 nov) |
 | DEF-439 | Una factura anterior del mismo cobro (anulada por su nota de crédito) resolvía la marca de la nueva cuando el CAE se repetía | Media | — | CP-2503, CP-2512 | — | Corregido (29 nov) |
+| DEF-460 | Si el proceso muere después de pedir el CAE y antes de la respuesta, la marca se daba por abandonada a los 15 minutos: la anulación pasaba y otra emisión podía empezar con una factura posible en ARCA sin registrar | Alta | — | CP-2630, CP-2631, CP-2632, CP-2635 | — | Corregido (29 nov) |
+| DEF-461 | Una segunda recuperación manual sobre lo ya recuperado respondía 500, y su auditoría iba fuera del guardado | Baja | — | CP-2518 | — | Corregido (29 nov) |
+| DEF-462 | Un fallo del aviso del CAE tardío cambiaba el resultado de la marca, y «requiere nota de crédito» solo se apagaba con una única nota de crédito total | Baja | — | CP-2633, CP-2634 | — | Corregido (29 nov) |
 
 ---
 
@@ -3007,4 +3010,43 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** si la marca tiene CAE, tipo, punto de venta y número, el comprobante que la resuelve tiene que coincidir en todos y ser de ese cobro.
 - **Prueba de regresión:** CP-2503 en `payment-invoice-guard.spec.ts`; CP-2512 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
 - **Evidencia:** CP-2512 se corrió con los servicios de 1aee8114 y falló (la anulación respondió 200); con la corrección pasa.
+
+## DEF-460 — El proceso que muere con el CAE pedido deja la marca como abandonada
+
+- **Requisito afectado:** una emisión que llegó a pedir el CAE nunca se da por abandonada.
+- **Origen:** verificación independiente de la marca de emisión (proceso que muere y menores).
+- **Caso que lo detecta:** CP-2630, CP-2631, CP-2632, CP-2635.
+- **Severidad:** alta.
+- **Pasos para reproducir:** la emisión pide el CAE y el proceso se reinicia antes de recibir la respuesta; pasan 15 minutos y se anula el cobro.
+- **Resultado esperado:** la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN`, otra emisión se rechaza y, al arrancar, la emisión se resuelve sola con lo que ARCA tiene.
+- **Resultado obtenido:** la marca vencía, la anulación pasaba y otra emisión podía empezar.
+- **Corrección:** antes de pedir el CAE, la marca registra que se pide (`caeRequestedAt`, esperando la escritura; si no se puede escribir, el CAE no se pide) con el emisor, la serie, el número previsto y los datos del comprobante. Una marca así y sin fin está en curso mientras la emisión puede seguir viva y, después, cuenta como resultado desconocido: frena la anulación y otras emisiones, «trabada» con aviso único tras la vida máxima. Al arrancar la API y cada 30 minutos (`PaymentInvoicingRecoveryService`), las que ya no pueden estar vivas se consultan en ARCA por serie y número: si el comprobante existe se guarda con el guardado protegido; si ARCA confirma que no existe se cierran como `NoEmitido`; si no se puede saber, siguen trabadas. En modo simulado se resuelven contra la base (el registro de los pedidos a ARCA).
+- **Prueba de regresión:** CP-2630, CP-2631 y CP-2632 en `payment-invoice-guard.spec.ts`; CP-2635 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Evidencia:** CP-2635 se corrió con los servicios de 4d1ea74b y falló (la anulación respondió 200 pasados los 15 minutos); con la corrección pasa. Las unitarias: causa confirmada leyendo el código; pruebas nuevas en verde.
+
+## DEF-461 — Segunda recuperación manual
+
+- **Requisito afectado:** recuperar dos veces lo mismo responde un error claro.
+- **Origen:** verificación independiente de la marca de emisión (proceso que muere y menores).
+- **Caso que lo detecta:** CP-2518.
+- **Severidad:** baja.
+- **Pasos para reproducir:** recuperar un comprobante ya recuperado.
+- **Resultado esperado:** 409 `ALREADY_RECOVERED`.
+- **Resultado obtenido:** 500 por la clave repetida del comprobante; la auditoría se escribía aparte.
+- **Corrección:** antes de guardar se busca el comprobante de esa emisión sobre el cobro; la auditoría de la recuperación va dentro de la transacción del guardado protegido.
+- **Prueba de regresión:** CP-2518 en `anulacion-y-emision-en-carrera.e2e-spec.ts` (la segunda recuperación responde 409).
+- **Evidencia:** causa confirmada leyendo el código; prueba nueva en verde.
+
+## DEF-462 — Aviso del CAE tardío y nota de crédito parcial
+
+- **Requisito afectado:** el resultado de la marca no depende del aviso, y la marca «requiere nota de crédito» refleja el total anulado.
+- **Origen:** verificación independiente de la marca de emisión (proceso que muere y menores).
+- **Caso que lo detecta:** CP-2633, CP-2634.
+- **Severidad:** baja.
+- **Pasos para reproducir:** el aviso a la gerencia falla después de guardar el CAE tardío; o el comprobante se anula con dos notas de crédito parciales.
+- **Resultado esperado:** la marca queda resuelta igual; con las notas que suman el total, la marca se apaga.
+- **Resultado obtenido:** un fallo del aviso marcaba la emisión como autorizada sin guardar; solo una nota total apagaba la marca.
+- **Corrección:** el aviso va fuera del `try` del guardado; `clearRequiresCreditNote` suma las notas de crédito emitidas del comprobante.
+- **Prueba de regresión:** CP-2633 y CP-2634 en `payment-invoice-guard.spec.ts`.
+- **Evidencia:** causa confirmada leyendo el código; pruebas nuevas en verde.
 

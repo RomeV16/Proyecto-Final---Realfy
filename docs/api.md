@@ -1134,8 +1134,18 @@ Reglas desde DEF-435 a DEF-439:
   libera a mano. Si ya no puede resolverse sola (la llamada no puede seguir viva: inicio, plazo y
   una respuesta tardía), la anulación lo dice con `stuck: true` y se avisa a la gerencia una vez. El
   trabajo por cuenta del locador renueva su «en curso» antes de cada emisión.
+- **El proceso que muere (DEF-460).** Antes de pedir el CAE, la marca registra que se pide
+  (`caeRequestedAt`) con el emisor, la serie, el número previsto y los datos del comprobante; si
+  no se puede escribir, el CAE no se pide. Una marca con el CAE pedido y sin fin nunca se da por
+  abandonada: mientras la emisión puede seguir viva está en curso (`PAYMENT_INVOICE_IN_PROGRESS`)
+  y, después de su vida máxima, cuenta como resultado desconocido, trabada. Al arrancar la API y cada 30 minutos, las que ya
+  no pueden estar vivas se consultan en ARCA por serie y número (en modo simulado, contra el
+  registro de los pedidos): si el comprobante existe se guarda con el guardado protegido; si ARCA
+  confirma que no existe se cierran como `NoEmitido`; si no, siguen trabadas.
+- **Recuperar dos veces.** `POST /payments/:id/invoicing-claims/recover` sobre lo ya recuperado
+  responde 409 `ALREADY_RECOVERED`; la auditoría va dentro del guardado.
 - **Requiere nota de crédito.** La nota de crédito que anula por completo un comprobante marcado
-  «requiere nota de crédito» (`POST /invoices/:id/void`) apaga la marca, con auditoría
+  «requiere nota de crédito» (`POST /invoices/:id/void`), o las notas que suman su total, apagan la marca, con auditoría
   (`comprobante.credit-note-issued`). La auditoría de la marca lleva el usuario que disparó la
   emisión.
 - **Una emisión por cobro.** Con otra marca vigente para el cobro, otra emisión responde 409

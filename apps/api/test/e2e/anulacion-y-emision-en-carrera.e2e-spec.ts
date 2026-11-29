@@ -6,6 +6,8 @@ import { InvoicesService } from '../../src/modules/invoices/invoices.service';
 import { ArcaService } from '../../src/modules/invoices/arca/arca.service';
 import { PaymentVoidService } from '../../src/modules/liquidaciones/payment-void.service';
 import { invoicingTimings } from '../../src/modules/invoices/payment-invoice-guard';
+import { Test } from '@nestjs/testing';
+import { AppModule } from '../../src/app.module';
 import { PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, FiscalCondition, UserRole } from '@realfy/shared';
 
 /**
@@ -506,8 +508,59 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       where: { entity: 'Payment', entityId: payment.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.recover' } },
     });
     expect((audit?.changes as any).reason).toBe('el CAE existe en ARCA');
-    expect((await post(token, `/payments/${payment.id}/invoicing-claims/recover`, { reason: 'otra vez' }).expect(404)).body.error).toBe(
-      'NO_RECOVERABLE_EMISSION',
+    // Una segunda recuperación sobre lo ya recuperado: 409 claro, no un error de clave repetida (DEF-461).
+    expect((await post(token, `/payments/${payment.id}/invoicing-claims/recover`, { reason: 'otra vez' }).expect(409)).body.error).toBe(
+      'ALREADY_RECOVERED',
     );
+  });
+
+  it('CP-2635 (M1) — la emisión pide el CAE y el proceso muere: la marca nunca se da por abandonada y, al arrancar, se resuelve sola con lo que ARCA tiene', async () => {
+    const { payment, emit, emitFor, voidIt } = await setupPayment('reinicio');
+    // El plazo total (3 minutos) no llega a vencer durante la prueba: nada del proceso «muerto» corre.
+    const dead = gate();
+    gates.respuestaArca = dead;
+    // ARCA autorizó, pero la respuesta nunca vuelve mientras dura la prueba: el proceso murió.
+    const ghost = emit();
+    try {
+      await dead.reached;
+      // 15 minutos y más después (reloj adelantado).
+      const later = new Date(Date.now() - 20 * 60_000);
+      await prisma.baseClient.paymentInvoicingClaim.updateMany({ where: { paymentId: payment.id }, data: { startedAt: later } });
+
+      const voided = await voidIt();
+      expect(voided.status).toBe(409);
+      expect(voided.body).toMatchObject({ error: 'PAYMENT_INVOICE_RESULT_UNKNOWN', stuck: true });
+      const second = await emitFor(payment.id, { clientRequestId: '7a6b5c4d-3e2f-4a1b-8c9d-0e1f2a3b4c5e' });
+      expect(second.status).toBe(409);
+      expect(second.body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+      const mark = await prisma.baseClient.paymentInvoicingClaim.findFirstOrThrow({ where: { paymentId: payment.id } });
+      expect(mark.caeRequestedAt).toBeTruthy();
+      expect(mark).toMatchObject({ finishedAt: null, authorizedAt: null, cbteTipo: 11, puntoDeVenta: 1 });
+      expect(mark.numero).not.toBeNull();
+
+      // Reinicio: un módulo nuevo arranca y resuelve sola la emisión (en simulado, contra la base).
+      const moduleFixture = await Test.createTestingModule({ imports: [AppModule] }).compile();
+      const restarted = moduleFixture.createNestApplication({ rawBody: true });
+      restarted.setGlobalPrefix('api');
+      await restarted.init();
+      await restarted.close();
+
+      const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });
+      expect(stored).toMatchObject({ cae: '12345678901234', numero: mark.numero, requiresCreditNote: false });
+      expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: payment.id } })).toBe(0);
+      expect((await voidIt()).body.error).toBe('PAYMENT_HAS_INVOICE');
+      expect(await broken(payment.id)).toBe(false);
+
+      // Si la emisión «muerta» igual termina, no guarda un segundo comprobante del mismo CAE.
+      delete gates.respuestaArca;
+      dead.open();
+      await ghost;
+      expect(await prisma.baseClient.comprobante.count({ where: { paymentId: payment.id } })).toBe(1);
+      expect(await broken(payment.id)).toBe(false);
+    } finally {
+      delete gates.respuestaArca;
+      dead.open();
+      await ghost;
+    }
   });
 });

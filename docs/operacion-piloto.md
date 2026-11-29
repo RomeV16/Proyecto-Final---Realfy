@@ -203,8 +203,10 @@ emitía), llega un aviso a la gerencia y el comprobante lo dice en el listado y 
 emitir su nota de crédito. Una marca con resultado «desconocido» (ARCA no respondió en el plazo
 total de 3 minutos) se resuelve sola mientras la llamada sigue: si llega el CAE, el comprobante se
 guarda y se avisa; si ARCA rechaza, la marca se cierra. Mientras tanto no se puede liberar (409) y
-la anulación del cobro responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN`. Si no se resuelve (el proceso
-se cayó y la llamada ya no puede seguir, unos 5 minutos y medio después de empezar), la anulación
+la anulación del cobro responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN`. Si el proceso se cayó con el CAE ya pedido (por ejemplo, un despliegue lo
+reinició), al arrancar la API y cada 30 minutos se consulta ese comprobante en ARCA por serie y
+número: si existe se guarda solo; si ARCA confirma que no existe la marca se cierra. Si no se
+resuelve (unos 5 minutos y medio después de empezar, sin respuesta de ARCA), la anulación
 lo dice, llega un aviso a la gerencia una sola vez, y hay que verificar en ARCA: si el comprobante
 existe, recuperarlo (paso 2); si no, liberar la marca (paso 3).
 

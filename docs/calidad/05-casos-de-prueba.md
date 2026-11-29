@@ -1766,5 +1766,18 @@ Banda CP-2500 a CP-2519 (usados todos). Origen: verificación independiente de l
 | CP-2515 | La llamada no se abandona | a tiempo devuelve; al vencer, desconocido sin fin; el CAE tardío se guarda y se avisa; un rechazo cierra la marca; vencido el plazo no se pide el CAE; fuera de la ventana de inicio no se llama | `invoices/payment-invoice-guard.spec.ts::CP-2515` | verde (29 nov) |
 | CP-2516 | Marca «desconocido» trabada | la anulación responde su propio código, se avisa a la gerencia una sola vez y un Admin la libera | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2516, invoices/payment-invoice-guard.spec.ts::CP-2516` | verde (29 nov) |
 | CP-2517 | Nota de crédito que apaga la marca | la nota que anula por completo el comprobante apaga «requiere nota de crédito»; la auditoría lleva el usuario | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2517, invoices/payment-invoice-guard.spec.ts::CP-2517` | verde (29 nov) |
-| CP-2518 | Recuperar por el camino que revisa el cobro | lo autorizado que no se guardó se recupera desde su registro, con la fila del cobro bloqueada; otros roles 403; sin registro 404 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2518` | verde (29 nov) |
+| CP-2518 | Recuperar por el camino que revisa el cobro | lo autorizado que no se guardó se recupera desde su registro, con la fila del cobro bloqueada; otros roles 403; una segunda recuperación responde 409 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2518` | verde (29 nov) |
 | CP-2519 | Locador eliminado en la anulación | lo ya entregado a un locador eliminado se informa con su nombre, marcado, no con su id | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-2519` | verde (29 nov) |
+
+## Emisión que muere con el CAE pedido (verificación independiente)
+
+Banda CP-2630 a CP-2639 (usados CP-2630 a CP-2635). Origen: verificación de la marca de emisión con el proceso que muere; DEF-460 a DEF-462.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2630 | El pedido del CAE deja rastro | antes de pedir el CAE la marca registra el pedido con serie, número previsto y datos; sin poder escribirlo no se pide | `invoices/payment-invoice-guard.spec.ts::CP-2630` | verde (29 nov) |
+| CP-2631 | CAE pedido sin fin | nunca se da por abandonada: en curso mientras puede seguir viva, resultado desconocido y trabada tras la vida máxima, frena otra emisión | `invoices/payment-invoice-guard.spec.ts::CP-2631` | verde (29 nov) |
+| CP-2632 | Resolución automática | guarda si ARCA tiene el comprobante, cierra si confirma que no existe, sigue trabada si no se puede saber | `invoices/payment-invoice-guard.spec.ts::CP-2632` | verde (29 nov) |
+| CP-2633 | Notas de crédito parciales | «requiere nota de crédito» se apaga cuando las notas suman el total | `invoices/payment-invoice-guard.spec.ts::CP-2633` | verde (29 nov) |
+| CP-2634 | Aviso del CAE tardío que falla | el resultado de la marca no cambia | `invoices/payment-invoice-guard.spec.ts::CP-2634` | verde (29 nov) |
+| CP-2635 | El proceso muere con el CAE pedido | pasados los 15 minutos la anulación responde 409 `PAYMENT_INVOICE_RESULT_UNKNOWN` y otra emisión se rechaza; al arrancar un módulo nuevo, el comprobante se guarda solo; si la emisión «muerta» igual termina, no guarda un segundo comprobante | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-2635` | verde (29 nov) |

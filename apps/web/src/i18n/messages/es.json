@@ -412,6 +412,8 @@
    "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación enviada o vencida: una aprobada se envía primero.",
    "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro.",
+   "ALREADY_RECOVERED": "El comprobante de esa emisión ya está guardado sobre este cobro: no hay nada que recuperar.",
+   "CAE_REQUEST_NOT_RECORDED": "No se pudo registrar el pedido del CAE: no se pidió. Volvé a intentar.",
    "ARCA_DEADLINE_PASSED": "El plazo total venció antes de pedir el CAE: no se pidió.",
    "ARCA_RESULT_PENDING": "ARCA no respondió a tiempo: todavía no se sabe si autorizó el comprobante. El sistema lo resuelve solo; no lo vuelvas a emitir.",
    "NO_RECOVERABLE_EMISSION": "No hay una emisión autorizada de este cobro con sus datos registrados para recuperar: verificá en ARCA.",

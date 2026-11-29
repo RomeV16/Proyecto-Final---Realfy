@@ -412,6 +412,8 @@
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
+   "ALREADY_RECOVERED": "The invoice of that issuance is already saved on this payment: there is nothing to recover.",
+   "CAE_REQUEST_NOT_RECORDED": "The CAE request could not be recorded: it was not requested. Try again.",
    "ARCA_DEADLINE_PASSED": "The total deadline passed before requesting the CAE: it was not requested.",
    "ARCA_RESULT_PENDING": "ARCA did not answer in time: it is not known yet whether the invoice was authorized. The system resolves it on its own; do not issue it again.",
    "NO_RECOVERABLE_EMISSION": "There is no authorized issuance of this payment with its data recorded to recover: check ARCA.",

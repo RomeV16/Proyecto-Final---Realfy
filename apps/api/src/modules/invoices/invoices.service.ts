@@ -24,6 +24,7 @@ import type {
 import { parseOrThrow } from '../../common/validation/zod';
 import {
   beginPaymentInvoicing,
+  type CaeRequest,
   clearRequiresCreditNote,
   endPaymentInvoicing,
   markPaymentInvoicingAuthorized,
@@ -310,41 +311,46 @@ export class InvoicesService {
     // Ningún comprobante sobre un cobro anulado, y la anulación espera mientras se emite (DEF-274).
     const claimId = dto.paymentId ? await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId) : null;
     const userId = this.tenantContext.getUserId?.() ?? null;
+    // Los datos del comprobante sin el CAE ni el número: la marca los guarda antes de pedir el CAE,
+    // para guardarlo aunque la emisión muera (DEF-460).
+    const draft: any = {
+      tenantId,
+      issuerId: issuer.id,
+      paymentId: dto.paymentId ?? null,
+      feeInstallmentId: dto.feeInstallmentId ?? null,
+      ownerStatementId: dto.ownerStatementId ?? null,
+      clientRequestId: dto.clientRequestId ?? null,
+      type: mapCbteTipoToEnum(dto.cbteTipo),
+      status: ComprobanteStatus.Emitido,
+      cbteTipo: dto.cbteTipo,
+      puntoDeVenta,
+      concepto: dto.concepto,
+      docTipo: dto.receptor.docTipo,
+      docNro: dto.receptor.docNro,
+      receptorName: dto.receptor.businessName,
+      receptorFiscalCondition: dto.receptor.fiscalCondition,
+      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
+      impTotal: dto.impTotal,
+      impNeto: dto.impNeto,
+      impIva: dto.impIVA,
+      impExento: '0.00',
+      impTotConc: dto.impTotConc ?? '0',
+      impOpEx: dto.impOpEx ?? '0',
+      impTrib: dto.impTrib ?? '0',
+      monId: dto.monId ?? 'PES',
+      monCotiz: parseFloat(dto.monCotiz ?? '1'),
+      currency,
+      ivaArray: emitPayload.ivaArray ?? null,
+      cbtesAsoc: dto.cbtesAsoc ?? null,
+    };
     // Guardar lo que ARCA autorizó: lo usan la respuesta a tiempo y la que llega tarde (DEF-435, H1).
     const saveAuthorized = async (result: any) => {
       const comprobanteData: any = {
-        tenantId,
-        issuerId: issuer.id,
-        paymentId: dto.paymentId ?? null,
-        feeInstallmentId: dto.feeInstallmentId ?? null,
-        ownerStatementId: dto.ownerStatementId ?? null,
-        clientRequestId: dto.clientRequestId ?? null,
-        type: mapCbteTipoToEnum(dto.cbteTipo),
-        status: ComprobanteStatus.Emitido,
-        cbteTipo: dto.cbteTipo,
-        puntoDeVenta,
+        ...draft,
         numero: result.numero,
-        concepto: dto.concepto,
-        docTipo: dto.receptor.docTipo,
-        docNro: dto.receptor.docNro,
-        receptorName: dto.receptor.businessName,
-        receptorFiscalCondition: dto.receptor.fiscalCondition,
-        condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-        impTotal: dto.impTotal,
-        impNeto: dto.impNeto,
-        impIva: dto.impIVA,
-        impExento: '0.00',
-        impTotConc: dto.impTotConc ?? '0',
-        impOpEx: dto.impOpEx ?? '0',
-        impTrib: dto.impTrib ?? '0',
-        monId: dto.monId ?? 'PES',
-        monCotiz: parseFloat(dto.monCotiz ?? '1'),
-        currency,
         cae: result.cae,
         caeFchVto: new Date(result.caeFchVto),
         emittedAt: new Date(),
-        ivaArray: emitPayload.ivaArray ?? null,
-        cbtesAsoc: dto.cbtesAsoc ?? null,
       };
       if (claimId) {
         await markPaymentInvoicingAuthorized(
@@ -362,11 +368,18 @@ export class InvoicesService {
     try {
       let result: any;
       try {
-        const call = (options: { beforeCae?: () => void } = {}) => this.arcaService.emit(tenantId, issuer.id, emitPayload, options);
+        const call = (options: { beforeCae?: (next: CaeRequest) => Promise<void> } = {}) =>
+          this.arcaService.emit(tenantId, issuer.id, emitPayload, options);
         result = claimId
-          ? await runArcaWithinClaim(this.prisma.client, claimId, call, async (late) => {
-              await saveAuthorized(late);
-            })
+          ? await runArcaWithinClaim(
+              this.prisma.client,
+              claimId,
+              call,
+              async (late) => {
+                await saveAuthorized(late);
+              },
+              { draft },
+            )
           : await call();
       } catch (err: any) {
         const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';

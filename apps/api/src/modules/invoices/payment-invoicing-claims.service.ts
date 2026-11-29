@@ -106,17 +106,51 @@ export class PaymentInvoicingClaimsService {
       });
       const logged = logs.find((l) => l.responsePayload?.numero === claim.numero && l.requestPayload?.paymentId === paymentId);
       if (!logged) continue;
-      const comprobante = await storePaymentComprobante(this.prisma.client, claim.id, logged.requestPayload, { userId });
-      await this.prisma.client.$transaction(async (tx: any) =>
-        this.audit.record(tx, {
-          action: 'UPDATE',
+      // Ya recuperado (o guardado después): un 409 claro, no un error de clave repetida (DEF-461).
+      const existing = await this.prisma.client.comprobante.findFirst({
+        where: {
+          paymentId,
+          cae: claim.cae!,
+          numero: claim.numero!,
+          ...(logged.requestPayload?.cbteTipo != null ? { cbteTipo: logged.requestPayload.cbteTipo } : {}),
+        },
+        select: { id: true },
+      });
+      if (existing) {
+        throw new ConflictException({
+          error: 'ALREADY_RECOVERED',
+          message: 'El comprobante de esa emisión ya está guardado sobre este cobro: no hay nada que recuperar.',
+          comprobanteId: existing.id,
+        });
+      }
+      // La auditoría va dentro del guardado protegido: o quedan las dos cosas, o ninguna.
+      const comprobante = await storePaymentComprobante(this.prisma.client, claim.id, logged.requestPayload, {
+        userId,
+        audit: {
           entity: 'Payment',
           entityId: paymentId,
-          after: { comprobanteId: comprobante.id },
-          metadata: { operation: 'payment.invoicing-claim.recover', reason, cae: claim.cae, numero: claim.numero, claimId: claim.id },
-        }),
-      );
+          changes: { operation: 'payment.invoicing-claim.recover', reason, cae: claim.cae, numero: claim.numero, claimId: claim.id },
+        },
+      });
       return { comprobanteId: comprobante.id, requiresCreditNote: Boolean(comprobante.requiresCreditNote) };
+    }
+    // Sin marca pendiente: si lo registrado de este cobro ya está guardado, es una segunda recuperación.
+    const failures: { responsePayload: any }[] = await this.prisma.client.arcaRequestLog.findMany({
+      where: { tenantId, operation: 'persistComprobante', success: false, requestPayload: { path: ['paymentId'], equals: paymentId } },
+      select: { responsePayload: true },
+    });
+    for (const f of failures) {
+      const cae = f.responsePayload?.cae;
+      const numero = f.responsePayload?.numero;
+      if (!cae || numero == null) continue;
+      const stored = await this.prisma.client.comprobante.findFirst({ where: { paymentId, cae: String(cae), numero: Number(numero) }, select: { id: true } });
+      if (stored) {
+        throw new ConflictException({
+          error: 'ALREADY_RECOVERED',
+          message: 'El comprobante de esa emisión ya está guardado sobre este cobro: no hay nada que recuperar.',
+          comprobanteId: stored.id,
+        });
+      }
     }
     throw new NotFoundException({
       error: 'NO_RECOVERABLE_EMISSION',

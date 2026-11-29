@@ -1630,6 +1630,12 @@ model PaymentInvoicingClaim {
   cbteTipo     Int?
   puntoDeVenta Int?
   numero       Int?
+  /// El CAE ya se pidió a ARCA (se escribe antes de pedirlo). Una marca así y sin fin nunca se da
+  /// por abandonada: puede haber un comprobante en ARCA sin registrar (DEF-460).
+  caeRequestedAt DateTime?
+  /// Emisor y datos del comprobante (sin CAE ni número) para guardarlo si la emisión se resuelve sola.
+  issuerId     String?
+  draft        Json?
   /// Fin de la emisión (bien o mal). Sin esto, la emisión puede seguir viva: no se libera a mano.
   finishedAt   DateTime?
   /// Cómo quedó si no se resolvió sola: `Desconocido` (ARCA no respondió a tiempo), `AutorizadoSinGuardar`

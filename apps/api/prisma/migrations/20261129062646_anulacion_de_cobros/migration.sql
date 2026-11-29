@@ -34,6 +34,9 @@ CREATE TABLE "payment_invoicing_claims" (
     "cbteTipo" INTEGER,
     "puntoDeVenta" INTEGER,
     "numero" INTEGER,
+    "caeRequestedAt" TIMESTAMP(3),
+    "issuerId" TEXT,
+    "draft" JSONB,
     "finishedAt" TIMESTAMP(3),
     "outcome" TEXT,
 
