@@ -173,6 +173,16 @@ export interface ReportResult<T> {
   filters: Record<string, any>;
 }
 
+/**
+ * Un cobro anulado no cuenta como cobrado: su renglón de la cuenta corriente y el contrarrenglón que dejó la
+ * anulación (`PaymentVoid`) se descartan juntos, y el reporte queda como si el cobro no se hubiera registrado.
+ */
+function withoutVoided<T extends { id: string; sourceType: string; sourceId: string }>(entries: readonly T[]): T[] {
+  const reversed = new Set<string>(entries.filter((e) => e.sourceType === 'PaymentVoid').map((e) => e.sourceId));
+  const present = new Set<string>(entries.map((e) => e.id));
+  return entries.filter((e) => !reversed.has(e.id) && !(e.sourceType === 'PaymentVoid' && present.has(e.sourceId)));
+}
+
 @Injectable()
 export class ReportsService {
   private readonly logger = new Logger(ReportsService.name);
@@ -207,9 +217,10 @@ export class ReportsService {
       include: { property: { select: PROPERTY_LABEL_SELECT } },
       orderBy: [{ period: 'asc' }, { date: 'asc' }],
     });
+    const counted = withoutVoided(entries);
     const zero = () => new Decimal(0);
     const groups = new Map<string, { period: Date; moneda: string; propiedad: string; cobrado: Decimal; comision: Decimal; honorarios: Decimal; deducciones: Decimal }>();
-    for (const e of entries) {
+    for (const e of counted) {
       const key = `${periodKey(new Date(e.period))}|${e.propertyId ?? ''}|${e.currency}`;
       const g = groups.get(key) ?? {
         period: new Date(e.period),
@@ -602,7 +613,7 @@ export class ReportsService {
       orderBy: [{ period: 'asc' }, { date: 'asc' }],
     });
     const groups = new Map<string, { period: Date; row: Omit<CommissionSummaryRow, 'comision' | 'honorarios' | 'total'>; comision: Decimal; honorarios: Decimal }>();
-    for (const e of entries) {
+    for (const e of withoutVoided(entries)) {
       const key = `${periodKey(new Date(e.period))}|${e.contractId ?? ''}|${e.personId}|${e.currency}`;
       const g = groups.get(key) ?? {
         period: new Date(e.period),
