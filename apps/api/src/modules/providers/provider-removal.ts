@@ -22,13 +22,22 @@ export const IS_PROVIDER = {
 };
 
 /**
- * Lo mismo sin exigir el perfil vivo: para leer la ficha de un proveedor eliminado junto con su persona (el perfil cae
- * con ella, `softDeletePerson`). Quien dejó de ser proveedor y sigue con otros roles ya no tiene el rol `Proveedor`, así
- * que no entra. Va junto a `includeDeleted()`.
+ * Proveedor visible en una ficha o un listado que también muestra lo eliminado: el de perfil vivo, o la persona
+ * eliminada con su perfil (el perfil cae con ella, `softDeletePerson`). Una persona viva con el perfil dado de baja no
+ * entra aunque le hayan vuelto a agregar el rol `Proveedor`. Va junto a `includeDeleted()`.
  */
 export const IS_PROVIDER_OR_DELETED = {
-  providerProfile: { isNot: null },
   roles: { some: { role: PersonRole.Proveedor } },
+  OR: [
+    { providerProfile: { is: { deletedAt: null } } },
+    { deletedAt: { not: null }, providerProfile: { isNot: null } },
+  ],
+};
+
+/** Rol y perfil en cualquier estado: para decidir el error de una edición (409 si el perfil está dado de baja). */
+export const HAS_PROVIDER_ROLE_AND_PROFILE = {
+  roles: { some: { role: PersonRole.Proveedor } },
+  providerProfile: { isNot: null },
 };
 
 /**
@@ -44,13 +53,12 @@ export const CURRENT_PROVIDER = {
  * Lo mismo sin mirar a la persona: para distinguir una persona eliminada (409 `PERSON_INACTIVE`) de un
  * proveedor que no existe o está pausado (404). Va junto a `includeDeleted()`.
  */
-export const PROVIDER_ROLE_AND_PROFILE = providerRoleAndProfile(true);
+export const PROVIDER_ROLE_AND_PROFILE = providerRoleAndProfile();
 
-/** `withDeletedProfile`: el perfil de una persona eliminada también está eliminado y no se descarta por eso. */
-function providerRoleAndProfile(withDeletedProfile = false) {
+function providerRoleAndProfile() {
   return {
     roles: { some: { role: PersonRole.Proveedor } },
-    providerProfile: { is: withDeletedProfile ? { isActive: true } : { isActive: true, deletedAt: null } },
+    providerProfile: { is: { isActive: true, deletedAt: null } },
   };
 }
 

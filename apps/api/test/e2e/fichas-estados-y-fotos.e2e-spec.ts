@@ -461,6 +461,32 @@ describe('Estados de la operación, fotos y proveedores de las fichas (e2e)', ()
       const removed = await post(`/tickets/${ticket.id}/assign-provider`, { providerId: other.id });
       expect(removed.status).toBe(409);
       expect(removed.body.error).toBe('PERSON_INACTIVE');
+
+      // Con el perfil dado de baja y el rol vuelto a agregar a mano tampoco es proveedor: ni asignar ni presupuestar.
+      const reAdded = await createProvider({ firstName: 'Readd' });
+      await post(`/persons/${reAdded.id}/roles`, { role: PersonRole.Propietario }).expect(201);
+      await http().delete(`/api/providers/${reAdded.id}`).set(auth()).expect(200);
+      await post(`/persons/${reAdded.id}/roles`, { role: PersonRole.Proveedor }).expect(201);
+      const fresh = await ticketFor(reAdded, 'Abierto', null);
+      const assigned = await post(`/tickets/${fresh.id}/assign-provider`, { providerId: reAdded.id });
+      expect([assigned.status, assigned.body.error]).toEqual([404, 'PROVIDER_NOT_FOUND']);
+      const quoted = await post(`/tickets/${fresh.id}/quotes`, { providerId: reAdded.id, amount: '1000' });
+      expect([quoted.status, quoted.body.error]).toEqual([404, 'PROVIDER_NOT_FOUND']);
+    });
+
+    it('CP-2851 (DEF-524) — con el perfil dado de baja y el rol vuelto a agregar, la persona viva no figura como proveedor: ficha 404, lista sin ella y edición 409', async () => {
+      const provider = await createProvider({ firstName: 'Readd' });
+      await post(`/persons/${provider.id}/roles`, { role: PersonRole.Propietario }).expect(201);
+      await http().delete(`/api/providers/${provider.id}`).set(auth()).expect(200);
+      await post(`/persons/${provider.id}/roles`, { role: PersonRole.Proveedor }).expect(201);
+
+      expect((await get(`/providers/${provider.id}`)).status).toBe(404);
+      for (const deleted of ['exclude', 'include', 'only']) {
+        const body = (await get(`/providers?deleted=${deleted}`).expect(200)).body;
+        expect((body.data as any[]).map((p) => p.id)).not.toContain(provider.id);
+      }
+      const edit = await patch(`/providers/${provider.id}`, { notes: 'x' });
+      expect([edit.status, edit.body.error]).toEqual([409, 'PROVIDER_PROFILE_DELETED']);
     });
 
     it('CP-2454 — dar de alta de nuevo a quien ya existe (mismo CUIT) reutiliza la persona y reactiva su perfil', async () => {

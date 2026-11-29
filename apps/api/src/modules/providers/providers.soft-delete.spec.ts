@@ -239,7 +239,27 @@ describe('ProvidersService: el perfil de una persona eliminada cae con ella y no
     const { service, client } = build();
     await service.findOne('pv-1');
     const where = client.person.findFirst.mock.calls[0][0].where;
-    expect(where.providerProfile).toEqual({ isNot: null });
     expect(where.roles).toEqual({ some: { role: 'Proveedor' } });
+    expect(where.OR).toEqual([
+      { providerProfile: { is: { deletedAt: null } } },
+      { deletedAt: { not: null }, providerProfile: { isNot: null } },
+    ]);
+  });
+
+  it('CP-2851 — la lista con `include` suma al perfil vivo la persona eliminada con su perfil', async () => {
+    const { service, client } = build();
+    await service.findAll({ deleted: 'include' });
+    expect(client.person.findMany.mock.calls[0][0].where.AND).toEqual([
+      { OR: [{ providerProfile: { is: { deletedAt: null } } }, { deletedAt: { not: null }, providerProfile: { is: {} } }] },
+    ]);
+  });
+
+  it('CP-2851 — editar con el perfil dado de baja responde 409 PROVIDER_PROFILE_DELETED y no escribe', async () => {
+    const { service, client } = build();
+    client.person.findFirst.mockResolvedValue({ id: 'pv-1', deletedAt: null, providerProfile: { id: 'prof-1', deletedAt: new Date() } });
+    client.person.update = jest.fn();
+    const err = await service.update('pv-1', { notes: 'x' }).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROVIDER_PROFILE_DELETED' });
+    expect(client.person.update).not.toHaveBeenCalled();
   });
 });

@@ -25,7 +25,7 @@ import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../c
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { AuditService } from '../../common/audit/audit.service';
 import { auditJson } from '../cash/cash.errors';
-import { CURRENT_PROVIDER, IS_PROVIDER_OR_DELETED, removeProvider } from './provider-removal';
+import { CURRENT_PROVIDER, HAS_PROVIDER_ROLE_AND_PROFILE, IS_PROVIDER_OR_DELETED, removeProvider } from './provider-removal';
 
 /** La referencia externa de una persona eliminada: 409 con su id (ADR-0020). */
 const DELETED_OWNER_CODES = { externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
@@ -179,32 +179,20 @@ export class ProvidersService {
     const skip = (page - 1) * limit;
     assertDeletedFilterAllowed(deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
 
-    // Build where clause: persons that have a providerProfile
-    // El perfil de una persona eliminada cae con ella: solo la lista vigente exige el perfil vivo.
-    const profileWhere: any = deleted === 'exclude' ? { deletedAt: null } : {};
-
-    // Filter by rubros (Prisma `has` on String[])
-    if (where.rubro) {
-      profileWhere.rubros = { has: where.rubro };
-    }
-
-    // Filter by coverageZone
-    if (where.zone) {
-      profileWhere.coverageZones = { has: where.zone };
-    }
-
-    // Filter by isActive on the profile
-    if (where.isActive !== undefined) {
-      profileWhere.isActive = where.isActive;
-    }
-
-    // Build final where — use `isNot: null` only when no other profile filters.
+    // Filtros del perfil (rubro, zona, pausa).
+    const profileFilters: any = {};
+    if (where.rubro) profileFilters.rubros = { has: where.rubro };
+    if (where.zone) profileFilters.coverageZones = { has: where.zone };
     // `isActive` se refiere al perfil (pausado o activo); la persona eliminada solo se lista con `deleted`.
-    const prismaWhere: any = { ...deletedWhere(deleted) };
-    prismaWhere.providerProfile = { is: profileWhere };
+    if (where.isActive !== undefined) profileFilters.isActive = where.isActive;
 
-    // Solo es proveedor quien tiene el rol y un perfil vivo; la persona eliminada se lista con `deleted`.
-    prismaWhere.roles = { some: { role: PersonRole.Proveedor } };
+    // Es proveedor quien tiene el rol y un perfil vivo; el perfil de una persona eliminada cae con ella, así que
+    // la vista de eliminados no lo exige y `include` suma las personas eliminadas con su perfil.
+    const prismaWhere: any = { ...deletedWhere(deleted), roles: { some: { role: PersonRole.Proveedor } } };
+    const live = { providerProfile: { is: { ...profileFilters, deletedAt: null } } };
+    if (deleted === 'exclude') Object.assign(prismaWhere, live);
+    else if (deleted === 'only') prismaWhere.providerProfile = { is: profileFilters };
+    else prismaWhere.AND = [{ OR: [live, { deletedAt: { not: null }, providerProfile: { is: profileFilters } }] }];
 
     // Text search on person firstName, lastName
     if (where.search) {
@@ -269,7 +257,7 @@ export class ProvidersService {
 
     // Find provider (person with providerProfile)
     const existing = await this.prisma.client.person.findFirst({
-      where: { id, ...IS_PROVIDER_OR_DELETED, ...includeDeleted() },
+      where: { id, ...HAS_PROVIDER_ROLE_AND_PROFILE, ...includeDeleted() },
       include: { providerProfile: true },
     });
 
@@ -281,6 +269,14 @@ export class ProvidersService {
     }
     // Un proveedor eliminado se ve en su ficha pero no se edita (tampoco su pausa).
     assertNotDeleted(existing, 'person');
+    // El perfil dado de baja no se edita aunque a la persona le hayan vuelto a agregar el rol.
+    if (existing.providerProfile?.deletedAt) {
+      throw new ConflictException({
+        error: 'PROVIDER_PROFILE_DELETED',
+        message: 'El perfil de proveedor está dado de baja: no se puede editar.',
+        providerId: id,
+      });
+    }
 
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
     const { rubros, coverageZones, notes, isActive, ...personData } = validated;
