@@ -57,6 +57,11 @@ function pending(
   );
 }
 
+/** Endpoints de modelos con eliminación lógica: escriben `deletedAt`. */
+function soft(routes: Routes): Record<string, DeleteEndpointPolicy> {
+  return Object.fromEntries(Object.entries(routes).map(([route, model]) => [route, { model, treatment: 'soft' }]));
+}
+
 /** Partes internas que se quitan en duro dentro de una transacción que las audita. */
 function audited(routes: Routes): Record<string, DeleteEndpointPolicy> {
   return Object.fromEntries(
@@ -66,8 +71,8 @@ function audited(routes: Routes): Record<string, DeleteEndpointPolicy> {
 
 /** Cada `DELETE` del API (sin el prefijo `/api`), con la ruta como la declara Nest. */
 export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = {
-  // Personas, propiedades, interesados y proveedores
-  ...pending('isActive=false', 3, {
+  // Personas, propiedades, interesados y proveedores (eliminar un proveedor es eliminar a su persona)
+  ...soft({
     'DELETE /persons/:id': 'Person',
     'DELETE /providers/:id': 'Person',
     'DELETE /properties/:id': 'Property',

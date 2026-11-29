@@ -251,6 +251,7 @@ export class WebhooksService {
   private async personsByPhone(tenantId: string, phone: string): Promise<string[]> {
     const tail = `%${phone.slice(-10)}`;
     const rows: { id: string; phone: string | null; phone2: string | null }[] = await this.prisma.baseClient.$queryRaw`
+      -- incluye eliminados: la baja de comunicaciones vale también para una persona eliminada, por si se restaura.
       SELECT "id", "phone", "phone2" FROM "persons"
       WHERE "tenantId" = ${tenantId}
         AND (regexp_replace(coalesce("phone", ''), '\\D', '', 'g') LIKE ${tail}

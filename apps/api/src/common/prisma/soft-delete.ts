@@ -14,7 +14,11 @@ import { Prisma } from '@prisma/client';
  * Las pruebas de `test/unit/soft-delete-models.spec.ts` y
  * `test/unit/delete-policy.spec.ts` fallan si falta alguna de esas piezas.
  */
-export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.ModelName>([]);
+export const SOFT_DELETE_MODELS: ReadonlySet<Prisma.ModelName> = new Set<Prisma.ModelName>([
+  'Person',
+  'Property',
+  'Lead',
+]);
 
 /**
  * Valor centinela de `includeDeleted()`. La extensión lo reconoce, no agrega su

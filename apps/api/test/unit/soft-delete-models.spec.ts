@@ -66,7 +66,8 @@ describe('CP-1574: modelos con eliminación lógica', () => {
     });
 
     it('un nombre que no existe', () => {
-      expect(listViolations(new Set(['Persona']), datamodel)).toEqual(['Persona: no existe en el esquema']);
+      // Junto con la lista real, para que los modelos que ya tienen columnas no cuenten como faltas.
+      expect(listViolations(new Set([...SOFT_DELETE_MODELS, 'Persona']), datamodel)).toEqual(['Persona: no existe en el esquema']);
     });
 
     const deletedAt: FieldLike = { name: 'deletedAt', kind: 'scalar', type: 'DateTime', isRequired: false };
