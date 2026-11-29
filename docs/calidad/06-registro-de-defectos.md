@@ -206,12 +206,12 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-270 | Un reintento del mismo cobro (respuesta perdida o doble envío) registra dos cobros | Media | — | CP-1804, CP-1843, CP-1844 | — | Corregido (29 nov) |
 | DEF-271 | El menú muestra «Cobros» a roles que la API rechaza con 403 | Baja | — | CP-1854 | — | Corregido (29 nov) |
 | DEF-272 | Una liquidación enviada con el vencimiento pasado figura como abierta en el libro: ningún proceso la pasa a Vencida | Media | — | CP-1835 | — | Corregido (29 nov) |
-| DEF-273 | Anular un cobro que no es el último descuadra el reparto de los siguientes, y el dinero ya entregado al locador se trata distinto según haya pasado o no por la custodia | Alta | — | CP-1855, CP-1856, CP-1861, CP-1873, CP-1874 | — | Corregido (29 nov) |
-| DEF-274 | Se puede emitir un comprobante (del locador o de la inmobiliaria) sobre un cobro ya anulado, también en carrera con la anulación | Alta | — | CP-1862, CP-1863, CP-1870 a CP-1872 | — | Corregido (29 nov) |
+| DEF-273 | Anular un cobro que no es el último descuadra el reparto de los siguientes, y el dinero ya entregado al locador se trata distinto según haya pasado o no por la custodia; lo entregado desde la custodia contaba salidas que ya había cubierto una anulación anterior | Alta | — | CP-1855, CP-1856, CP-1861, CP-1873, CP-1874, CP-1878, CP-1879, CP-1884, CP-1886, CP-1887 | — | Corregido (29 nov) |
+| DEF-274 | Se puede emitir un comprobante (del locador o de la inmobiliaria) sobre un cobro ya anulado, también en carrera con la anulación | Alta | — | CP-1862, CP-1863, CP-1870 a CP-1872, CP-1882, CP-1888 | — | Corregido (29 nov) |
 | DEF-275 | Anular un cobro con punitorios deja el renglón de punitorios y los punitorios marcados como cobrados | Media | — | CP-1859 | — | Corregido (29 nov) |
 | DEF-276 | Compensaciones y transiciones simultáneas a una anulación o a un cobro: la compensación de un cobro anulado queda vigente y una transición manual puede pisar Pagada | Media | — | CP-1858, CP-1864, CP-1876 | — | Corregido (29 nov) |
 | DEF-277 | El PDF de la liquidación y del portal lista los cobros anulados y un recibo anulado se puede enviar | Media | — | CP-1869, CP-1877 | — | Corregido (29 nov) |
-| DEF-278 | Bordes del cobro: la misma clave con otro contenido, cobros de $0, importes sin tope, fechas con hora tomadas en UTC, aprobación en lote a medias, renglones leídos antes del bloqueo, liquidaciones sin saldo sin forma de cerrarse e importes inválidos tomados como cero en la pantalla | Baja | — | CP-1857, CP-1860, CP-1865 a CP-1868, CP-1875 | — | Corregido (29 nov) |
+| DEF-278 | Bordes del cobro: la misma clave con otro contenido, cobros de $0, importes sin tope, fechas con hora tomadas en UTC, aprobación en lote a medias, renglones leídos antes del bloqueo, liquidaciones sin saldo sin forma de cerrarse e importes inválidos tomados como cero en la pantalla | Baja | — | CP-1867, CP-1868, CP-1875, CP-1880, CP-1881, CP-1883, CP-1889 a CP-1892 | — | Corregido (29 nov) |
 | DEF-279 | Reportes y totales con cobros anulados: el criterio no estaba definido, el extracto no podía separarlos y el total de la cobranza recalculaba cada caso | Media | — | CP-1869 | — | Corregido (29 nov) |
 
 ---
@@ -2827,14 +2827,20 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** la anulación deja la caja, la cuenta del locador y el saldo como estaban antes del cobro.
 - **Origen:** revisión independiente del cambio de liquidaciones y cobros, antes de integrarlo.
-- **Caso que lo detecta:** CP-1855, CP-1856, CP-1861, CP-1873 y CP-1874.
+- **Caso que lo detecta:** CP-1855, CP-1856, CP-1861, CP-1873 y CP-1874; en la segunda revisión, CP-1878, CP-1879, CP-1884, CP-1886 y CP-1887.
 - **Severidad:** alta: con «primero la inmobiliaria», anular el primero de dos cobros y volver a cobrar le daba al locador lo que era comisión; con custodia, la regla medía el saldo de la custodia y no la parte de ese cobro, y sin custodia el locador quedaba debiendo sin aviso.
 - **Pasos para reproducir:** cobrar 7000 y 50000 con «primero la inmobiliaria», anular el primero y cobrar de nuevo.
 - **Resultado esperado:** solo se anula el último cobro vigente; si la parte del locador ya se le entregó, la anulación pide confirmarlo y lo deja debiendo, con la misma regla en los dos flujos.
 - **Resultado obtenido:** se anulaba cualquier cobro y el reparto siguiente salía mal; en custodia se rechazaba o se aceptaba según el saldo general.
 - **Corrección:** 409 `PAYMENT_NOT_LAST` con el cobro a anular antes; regla única de lo entregado (custodia medida por la parte de este cobro, o estado de cuenta emitido y pagado): 409 `LESSOR_SHARE_ALREADY_DELIVERED` con los importes, y con `acknowledgeLessorDebt` el locador queda debiendo y la parte de custodia entregada sale de la caja de la inmobiliaria; las cuentas se bloquean en orden de id.
-- **Prueba de regresión:** CP-1855, CP-1856 y CP-1861 en `anulacion-de-cobros.e2e-spec.ts`; CP-1873 y CP-1874 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Segunda revisión:**
+  - Lo entregado desde la custodia excluía los contramovimientos y las entradas de cobros anulados pero contaba las salidas que esas entradas habían cubierto. Con cobro, entrega parcial, anulación con confirmación, cobro nuevo y anulación, la segunda pedía confirmar y la caja ponía dos veces lo entregado, y la custodia quedaba con dinero que no existía. Ahora se mide por orden de llegada sobre todos los movimientos de la cuenta: el contramovimiento de una anulación achica la entrada del cobro que anuló y cancela las salidas de sus compensaciones.
+  - Lo ya pagado sin custodia contaba cualquier pago posterior a la emisión del estado de cuenta y por la parte entera. Ahora los pagos al locador posteriores al cobro consumen primero lo que tenía a favor antes y después su parte, y se informa el mínimo; vale también para un cobro en custodia cuyo locador cobró por otra vía (`via: payout`).
+  - Lo que cubre la inmobiliaria sale de la cuenta en la que entró el cobro o de su caja de esa moneda, bloqueada con las demás, sin crear cuentas (409 `AGENCY_ACCOUNT_REQUIRED`).
+  - El contraasiento de un asiento que todavía no entró en un estado emitido va en su mismo período.
+  - Falsos negativos documentados: un pago al locador cargado solo como movimiento de caja no se ve; la cuenta corriente cierra igual con los contraasientos.
+- **Prueba de regresión:** CP-1855, CP-1856, CP-1861, CP-1878, CP-1879, CP-1884, CP-1886 y CP-1887 en `anulacion-de-cobros.e2e-spec.ts`; CP-1873 y CP-1874 en `liquidacion-detail.cobros.screen.test.tsx`. Casos de no regresión del mismo circuito: CP-1857 (cobro directo del locador), CP-1860 (dólares), CP-1865 (aplicación del depósito) y CP-1866 (liquidación ya anulada).
+- **Evidencia:** CP-1878 y CP-1879 se corrieron con el servicio de anulación anterior y fallaron como describe la revisión (la segunda anulación respondió 409 `LESSOR_SHARE_ALREADY_DELIVERED`); con la corrección pasan (29 nov). El resto: causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-274 — Se puede emitir un comprobante sobre un cobro anulado
 
@@ -2846,8 +2852,9 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** la cola deja afuera los cobros anulados; el trabajo reclamado queda «en curso» y la anulación lo respeta (409); la emisión bloquea el cobro y lo relee antes de pedir el CAE.
 - **Resultado obtenido:** se facturaba el cobro anulado.
 - **Corrección:** `enqueueAuto` filtra los anulados; el reclamo de un trabajo bloquea el cobro, lo relee y lo deja `EnCurso` (o `Omitido` si se anuló); `POST /invoices/emit` con `paymentId` bloquea el cobro, rechaza uno anulado (409 `PAYMENT_VOIDED`) y marca la emisión en curso; la anulación responde 409 `PAYMENT_INVOICE_IN_PROGRESS` mientras dura.
-- **Prueba de regresión:** CP-1862 y CP-1863 (e2e), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872 en `payment-invoice-guard.spec.ts`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Segunda revisión:** la marca de emisión en curso era un solo sello en el cobro: dos emisiones a la vez se lo pisaban y, si guardar el comprobante fallaba, no se quitaba. Ahora es una fila por emisión (`payment_invoicing_claims`), se quita en un `finally` y, si ARCA autorizó y el comprobante no se pudo guardar, queda y bloquea la anulación sin vencer. Una marca abandonada vence a los 15 minutos; una emisión real tarda a lo sumo unos 150 s. El filtro de la cola en la pantalla ofrece «En curso» y el esquema acepta «Omitido».
+- **Prueba de regresión:** CP-1862, CP-1863 y CP-1888 (e2e, con `POST /invoices/emit` y una carrera real de emisión contra anulación), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872 y CP-1882 en `payment-invoice-guard.spec.ts`.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-275 — Anular un cobro con punitorios deja el renglón y los punitorios cobrados
 
@@ -2860,7 +2867,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el renglón y los punitorios marcados como cobrados quedaban.
 - **Corrección:** el cobro guarda el renglón que agregó y los punitorios que saldó; la anulación los revierte y recalcula el total.
 - **Prueba de regresión:** CP-1859 en `anulacion-de-cobros.e2e-spec.ts`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-276 — Operaciones simultáneas con una anulación o un cobro
 
@@ -2873,7 +2880,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** leían sin bloquear.
 - **Corrección:** la compensación bloquea la liquidación antes de comprobar; las compensaciones de un cobro anulado quedan con `voidedAt` y se muestran anuladas; `transition` bloquea la fila con `lockLiquidacion` y la anulación usa `annulInTx` y `assertNoActivePaymentsInTx` dentro de la transacción de quien llama.
 - **Prueba de regresión:** CP-1858 y CP-1864 en `anulacion-de-cobros.e2e-spec.ts`, CP-1876 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-277 — Documentos con cobros anulados
 
@@ -2886,20 +2893,26 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el PDF los listaba sin marca y el recibo se enviaba.
 - **Corrección:** el comprobante de la liquidación (también el del portal) usa los cobros vigentes; enviar un recibo anulado responde 409 `RECEIPT_VOIDED`.
 - **Prueba de regresión:** CP-1869 en `anulacion-de-cobros.e2e-spec.ts` y CP-1877 en `liquidaciones-recibo.spec.ts`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-278 — Bordes del cobro
 
 - **Requisito afectado:** un cobro tiene importe, fecha y clave coherentes, y toda liquidación tiene forma de cerrarse.
 - **Origen:** revisión independiente del cambio de liquidaciones y cobros, antes de integrarlo.
-- **Caso que lo detecta:** CP-1857, CP-1860, CP-1865 a CP-1868 y CP-1875.
+- **Caso que lo detecta:** CP-1867, CP-1868 y CP-1875; en la segunda revisión, CP-1880, CP-1881, CP-1883 y CP-1889 a CP-1892.
 - **Severidad:** baja.
 - **Pasos para reproducir:** reintentar un cobro con la misma clave y otro importe; cobrar $0; mandar `paidAt` a las 22 de Buenos Aires; liquidar un mes con bonificación total.
 - **Resultado esperado:** 409 `IDEMPOTENCY_KEY_REUSED`; importe mayor que cero y con tope; el día de Argentina; «Cerrar sin cobro»; aprobar en lote atómico por liquidación; renglones releídos tras el bloqueo; en la pantalla, un importe inválido es un error y el mes en curso es el de Buenos Aires.
 - **Resultado obtenido:** se devolvía el primer cobro, se aceptaba $0, el día se tomaba en UTC y una liquidación de total cero no tenía forma de llegar a pagada.
 - **Corrección:** comparación de importe, medio, día y punitorios en la clave; esquema con importe positivo de hasta 13 enteros; `paymentDayOf`; `POST /liquidaciones/:id/close-without-payment`; vuelta a Borrador si un borrador no llega a Aprobada; relectura del renglón; `InvalidAmountError`, `currentMonthKey` y `toCents` con el decimal compartido.
-- **Prueba de regresión:** CP-1857, CP-1860 y CP-1865 a CP-1868 en `anulacion-de-cobros.e2e-spec.ts`; CP-1875 en `liquidacion-detail.cobros.screen.test.tsx`; `lib/money.test.ts` y `payments/statement.test.ts`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Segunda revisión:**
+  - La clave comparaba solo importe, medio, día y si hubo renglón de punitorios: un reintento idéntico que pedía punitorios sin nada devengado daba 409, y uno a otra cuenta o a custodia devolvía el primero. Ahora el cobro guarda la huella del pedido normalizado y compara contra ella.
+  - `paymentDayOf` miraba el instante: `…T21:00-03:00` caía en el día siguiente. Ahora mira el texto.
+  - «Cerrar sin cobro» solo desde Enviada y Vencida, por la transición de la máquina con su propio motivo, marcada (`closedWithoutPaymentAt`, sin `paidAt`), sin contar como pago puntual ni tardío; con algo devengado para la inmobiliaria o los entes (gastos administrativos fijos) se rechaza. El total nunca es negativo: los descuentos que superan el subtotal se avisan en el borrador y al aprobar, y quedan en la auditoría de la aprobación.
+  - Aprobar en lote hace Borrador → Revisión → Aprobada en una transacción por liquidación.
+  - El último cobro se elige con el mismo desempate en la API y en la pantalla (creación y, a igualdad, id).
+- **Prueba de regresión:** CP-1867, CP-1868, CP-1880, CP-1881 y CP-1883 en `anulacion-de-cobros.e2e-spec.ts`; CP-1883 también en `liquidaciones-coherencia.spec.ts`; CP-1875 y CP-1889 a CP-1892 en `liquidacion-detail.cobros.screen.test.tsx`; `lib/money.test.ts` y `payments/statement.test.ts`.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-279 — Reportes y totales con cobros anulados
 
@@ -2910,7 +2923,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** anular un cobro de un mes cerrado y mirar el reporte de flujo de caja, la caja y el extracto.
 - **Resultado esperado:** reportes y panel cuentan solo cobros vigentes (el anulado deja de contar en su mes); caja y cuenta corriente muestran la reversión en la fecha de la anulación; el extracto lista los anulados a pedido, marcados; el total de la cobranza sale de consultas agregadas.
 - **Resultado obtenido:** sin criterio escrito, extracto mezclado y total caso por caso.
-- **Corrección:** criterio en `docs/api.md` y en el manual; `GET /payments?includeVoided=true`; `payoffTotals` con dos consultas para todo el filtro.
+- **Corrección:** criterio en `docs/api.md` y en el manual; `GET /payments?includeVoided=true`; `payoffTotals` con dos consultas para todo el filtro. En la segunda revisión, el mensaje de la aplicación del depósito decía que se revertía desde la liquidación de egreso, y esa reversión no existe: ahora dice que no se anula y que, mientras exista, los cobros anteriores tampoco; queda como limitación conocida en el manual.
 - **Prueba de regresión:** CP-1869 en `anulacion-de-cobros.e2e-spec.ts` y CP-1808 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
-- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
+- **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 

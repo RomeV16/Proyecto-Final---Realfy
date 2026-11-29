@@ -1095,18 +1095,29 @@ anular uno anterior se anulan primero los posteriores (en los demás cobros, la 
 explica). Un cobro con punitorios saca además el renglón de punitorios que agregó, y esos
 punitorios vuelven a quedar pendientes; las compensaciones del cobro quedan anuladas.
 
-Si la parte del locador ya se le entregó (salió de su custodia o entró en un estado de cuenta
-que ya se le pagó), la pantalla muestra cuánto y a quién antes de confirmar: con *Anular y dejar
-al locador debiendo*, el locador queda debiendo ese importe en su próximo estado de cuenta y, si
-era efectivo en custodia, la parte entregada la pone la caja de la inmobiliaria. No se anula
-desde acá la aplicación del depósito (se revierte desde la liquidación de egreso), un cobro con
-una factura vigente (primero se emite la nota de crédito) ni un cobro mientras se está emitiendo
-un comprobante sobre él (se vuelve a intentar al terminar). El recibo de un cobro anulado se
+Si la parte del locador de ese cobro ya se le entregó (salió de su custodia, o la cobró por otra
+vía: un estado de cuenta pagado, una transferencia, una entrega o un adelanto), la pantalla
+muestra cuánto y a quién antes de confirmar: con *Anular y dejar al locador debiendo*, el locador
+queda debiendo ese importe en su próximo estado de cuenta y, si era efectivo en custodia, la
+parte entregada la pone la cuenta de la inmobiliaria en la que entró el cobro (o su caja de esa
+moneda). No se anula un cobro con una factura vigente (primero se emite la nota de crédito) ni un
+cobro mientras se está emitiendo un comprobante sobre él (se vuelve a intentar al terminar).
+
+**Limitación conocida: la aplicación del depósito.** La aplicación del depósito en la liquidación
+de egreso no se anula, y como solo se anula el último cobro, mientras exista tampoco se pueden
+anular los cobros anteriores de esa liquidación. El recibo de un cobro anulado se
 imprime como anulado y no se puede enviar.
 
-**Cerrar sin cobro.** Una liquidación sin nada que cobrar (total cero o negativo, por ejemplo,
-con una bonificación del mes completo) no se salda con un cobro: *Cerrar sin cobro* la deja
-pagada, sin recibo, y queda registrado quién lo hizo. Un cobro de $ 0 no existe.
+**Cerrar sin cobro.** Una liquidación enviada o vencida sin nada que cobrar (total cero, por
+ejemplo, con una bonificación del mes completo) no se salda con un cobro: *Cerrar sin cobro* la
+deja pagada, sin recibo, marcada como cerrada sin cobro (no cuenta como pago puntual ni tardío) y
+queda registrado quién lo hizo. Una aprobada se envía primero. Si aun con total cero le toca algo
+a la inmobiliaria (por ejemplo, gastos administrativos fijos), no se cierra: hay que corregir los
+renglones o la comisión, o anularla. Un cobro de $ 0 no existe.
+
+**Descuentos mayores que el subtotal.** El total nunca es negativo: si los descuentos superan el
+subtotal, el total queda en cero y el excedente se pierde (no pasa al mes siguiente ni se le
+devuelve al inquilino). El borrador lo avisa y aprobarla pide confirmarlo.
 
 **Reportes y caja.** Un cobro anulado deja de contar en los reportes y en el panel, también en
 su mes aunque ya haya cerrado; la caja y la cuenta corriente del locador muestran la reversión

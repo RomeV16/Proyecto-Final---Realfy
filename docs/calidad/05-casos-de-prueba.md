@@ -1649,7 +1649,7 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 
 ## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
 
-Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1877). Origen: la revisión funcional del circuito de dinero y la revisión del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1884 y CP-1886 a CP-1892). Origen: la revisión funcional del circuito de dinero y las dos revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1719,3 +1719,17 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 | CP-1875 | Cerrar sin cobro en la pantalla | el botón aparece con total cero y confirma | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1875` | verde (29 nov) |
 | CP-1876 | Compensación anulada | se muestra anulada | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1876` | verde (29 nov) |
 | CP-1877 | Comprobante con un cobro anulado | el PDF de la liquidación (y del portal) lista solo los cobros vigentes | `liquidaciones/liquidaciones-recibo.spec.ts::CP-1877` | verde (29 nov) |
+| CP-1878 | Custodia entregada y vuelta a cobrar | entregar, anular con confirmación, cobrar de nuevo y anular: la segunda no pide confirmar, todo queda como antes del segundo cobro y la custodia no tiene dinero que no existe | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1878` | verde (29 nov) |
+| CP-1879 | Compensación desde la custodia y vuelta a cobrar | la segunda anulación no inventa una entrega | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1879` | verde (29 nov) |
+| CP-1880 | Reintento idéntico | nunca da 409, aunque pida punitorios sin nada devengado; otra cuenta, custodia, referencia, notas o punitorios sí | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1880` | verde (29 nov) |
+| CP-1881 | Cerrar sin cobro | no desde Aprobada; sí desde Vencida, marcada y sin fecha de pago; con gastos administrativos fijos se rechaza; el excedente de descuentos queda en la auditoría de la aprobación | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1881` | verde (29 nov) |
+| CP-1882 | Marca de emisión | una por emisión; con un CAE que no se guardó queda y no vence; en curso cuenta la vigente | `invoices/payment-invoice-guard.spec.ts` | verde (29 nov) |
+| CP-1883 | Aprobar en lote | si un borrador no llega a Aprobada, queda en Borrador y sin número de recibo | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1883` | verde (29 nov) |
+| CP-1884 | Cuenta que cubre lo entregado | la cuenta en la que entró el cobro, sin crear cuentas | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1884` | verde (29 nov) |
+| CP-1886 | Ya pagado al locador | se informa el mínimo entre su parte y lo pagado después del cobro, también en custodia | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1886` | verde (29 nov) |
+| CP-1887 | Período del contraasiento | un asiento que no entró en un estado emitido se revierte en su mismo período | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1887` | verde (29 nov) |
+| CP-1888 | Factura de la inmobiliaria sobre un cobro | con el cobro anulado 409; emitida bloquea la anulación; emisión y anulación a la vez nunca terminan las dos | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1888` | verde (29 nov) |
+| CP-1889 | Excedente de descuentos en la pantalla | el borrador lo avisa y aprobar pide confirmarlo | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1889` | verde (29 nov) |
+| CP-1890 | Cerrar sin cobro desde Aprobada | no se ofrece | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1890` | verde (29 nov) |
+| CP-1891 | Cerrada sin cobro en la historia | figura como cerrada sin cobro | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1891` | verde (29 nov) |
+| CP-1892 | Último cobro con la misma fecha | la pantalla elige el de id mayor, como la API | `components/liquidaciones/liquidacion-detail.cobros.screen.test.tsx::CP-1892` | verde (29 nov) |
