@@ -12,6 +12,8 @@ import {
   portalLogin,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { PasswordResetService } from '../../src/modules/auth/password-reset.service';
+import { CommonEmailService } from '../../src/common/email/common-email.service';
 import {
   PersonRole,
   UserRole,
@@ -25,7 +27,7 @@ import {
 } from '@realfy/shared';
 
 /**
- * Altas que validan sus datos y sesión del portal del inquilino (CP-1652 a CP-1675).
+ * Altas que validan sus datos y sesión del portal del inquilino (CP-1652 a CP-1665 y CP-1671 a CP-1678).
  * Las pruebas de esta suite se escribieron antes que la corrección y fallaban contra el
  * código anterior.
  */
@@ -415,7 +417,8 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
 
       // El token nuevo sirve de punta a punta.
       await http().get('/api/portal/contract').set(as(res.body.accessToken)).expect(200);
-      // El anterior ya no renueva y la reutilización corta toda la sesión.
+      // Pasada la ventana de gracia, la reutilización del anterior corta toda la sesión.
+      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.inquilino.id, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
       await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);
       await http().post('/api/portal/auth/refresh').send({ refreshToken: res.body.refreshToken }).expect(401);
     });
@@ -604,6 +607,259 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
         expect(res.body.person.id).toBe(s.inquilino.id);
       }
       await http().post('/api/portal/auth/login').send({ email: 'ana.correo@test.com', password: 'mala' }).expect(401);
+    });
+  });
+
+  // ─── Revisión: correo sin comodines y una cuenta por correo ───
+
+  describe('El correo se compara por igualdad, no con comodines', () => {
+    it('CP-1671: `_` y `%` no seleccionan otra cuenta en el ingreso del equipo', async () => {
+      const a = await admin('base@altas.test');
+      await createUserDirect(prisma, a.user.tenantId, { email: 'a.b@x.test', password: 'Password123!' });
+
+      await http().post('/api/auth/login').send({ email: 'a_b@x.test', password: 'Password123!' }).expect(401);
+      await http().post('/api/auth/login').send({ email: '%@x.test', password: 'Password123!' }).expect(401);
+      await http().post('/api/auth/login').send({ email: 'A.B@X.test', password: 'Password123!' }).expect(200);
+    });
+
+    it('CP-1671: el restablecimiento no manda el enlace a otra persona por un comodín', async () => {
+      const a = await admin('base2@altas.test');
+      await createUserDirect(prisma, a.user.tenantId, { email: 'a.b@x.test' });
+      const mail = app.get(CommonEmailService);
+      jest.spyOn(mail, 'isConfigured').mockReturnValue(true);
+      const send = jest.spyOn(mail, 'sendEmail').mockResolvedValue({ id: 'm' } as any);
+      const reset = app.get(PasswordResetService);
+
+      await reset.requestByEmail({ email: 'a_b@x.test' });
+      // `%` pasa la validación del correo; no debe elegir a nadie.
+      await reset.requestByEmail({ email: '%@x.test' }).catch(() => undefined);
+      expect(send).not.toHaveBeenCalled();
+      await reset.requestByEmail({ email: 'A.B@x.test' });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send.mock.calls[0][0].to).toBe('a.b@x.test');
+      jest.restoreAllMocks();
+    });
+
+    it('CP-1671: invitar a a_b@x.test no choca con la cuenta a.b@x.test, y el registro tampoco', async () => {
+      const a = await admin('base3@altas.test');
+      await createUserDirect(prisma, a.user.tenantId, { email: 'a.b@x.test' });
+      await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'a_b@x.test', role: UserRole.Ventas }).expect(201);
+      await registerUser(app, { email: 'a_b@y.test', password: 'Password123!', firstName: 'A', lastName: 'B' });
+      await http().post('/api/auth/register').send({ email: 'a%b@y.test', password: 'Password123!', firstName: 'A', lastName: 'B' }).expect(201);
+    });
+
+    it('CP-1671: `_` y `%` no seleccionan otra credencial del portal', async () => {
+      const staff = await admin('portal-wild@altas.test');
+      const p = await http().post('/api/persons').set(as(staff.accessToken)).send({ firstName: 'Ana', lastName: 'Punto', email: 'a.b@x.test' }).expect(201);
+      const inv = await createPortalInvitation(app, staff.accessToken, p.body.id);
+      await portalSetPassword(app, inv.token, 'PortalPass123!');
+      await http().post('/api/portal/auth/login').send({ email: 'a_b@x.test', password: 'PortalPass123!' }).expect(401);
+      await http().post('/api/portal/auth/login').send({ email: '%@x.test', password: 'PortalPass123!' }).expect(401);
+      await http().post('/api/portal/auth/login').send({ email: 'A.B@x.test', password: 'PortalPass123!' }).expect(200);
+    });
+  });
+
+  describe('Un correo, una cuenta', () => {
+    it('CP-1672: invitar el correo de un usuario de otra inmobiliaria se rechaza sin decir dónde existe', async () => {
+      const a = await admin('uno@altas.test');
+      const b = await registerUser(app, { email: 'dos@altas.test', password: 'Password123!', firstName: 'Bea', lastName: 'Dos' });
+      const ajeno = await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'dos@altas.test', role: UserRole.Ventas });
+      const propio = await http().post('/api/users/invite').set(as(a.accessToken)).send({ email: 'uno@altas.test', role: UserRole.Ventas });
+      expect(ajeno.status).toBe(400);
+      expect(ajeno.body.error).toBe('USER_ALREADY_EXISTS');
+      // Igual que cuando el correo es de la propia inmobiliaria.
+      expect(propio.status).toBe(ajeno.status);
+      expect(propio.body.error).toBe(ajeno.body.error);
+      expect(propio.body.message).toBe(ajeno.body.message);
+      expect(await prisma.baseClient.userInvitation.count({ where: { tenantId: a.user.tenantId } })).toBe(0);
+      expect(b.user.tenantId).not.toBe(a.user.tenantId);
+    });
+
+    it('CP-1672: aceptar una invitación (anterior) para un correo que ya tiene cuenta en otra inmobiliaria se rechaza', async () => {
+      await admin('victima@altas.test');
+      const b = await registerUser(app, { email: 'atacante@altas.test', password: 'Password123!', firstName: 'At', lastName: 'Acante' });
+      const { hashToken } = await import('../../src/common/auth/one-time-token');
+      await prisma.baseClient.userInvitation.create({
+        data: { email: 'Victima@Altas.test', tenantId: b.user.tenantId, role: UserRole.Admin, invitedByUserId: b.user.id, token: hashToken('tok-ataque'), expiresAt: new Date(Date.now() + 3600_000) },
+      });
+      const res = await http().post('/api/users/accept-invitation').send({ token: 'tok-ataque', password: 'Password123!', firstName: 'X', lastName: 'Y' });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('USER_ALREADY_EXISTS');
+      expect(await prisma.baseClient.user.count({ where: { tenantId: b.user.tenantId, email: { contains: 'victima', mode: 'insensitive' } } })).toBe(0);
+    });
+
+    it('CP-1673: con dos cuentas con el mismo correo gana siempre la más antigua, en el ingreso y en el restablecimiento', async () => {
+      const a = await admin('vieja@altas.test');
+      const b = await registerUser(app, { email: 'otra@altas.test', password: 'Password123!', firstName: 'O', lastName: 'Tra' });
+      const vieja = await createUserDirect(prisma, a.user.tenantId, { email: 'dup@altas.test', password: 'ClaveVieja123!' });
+      await new Promise((r) => setTimeout(r, 20));
+      await createUserDirect(prisma, b.user.tenantId, { email: 'DUP@altas.test', password: 'ClaveNueva123!' });
+
+      const ok = await http().post('/api/auth/login').send({ email: 'dup@altas.test', password: 'ClaveVieja123!' }).expect(200);
+      expect(ok.body.user.id).toBe(vieja.id);
+      // Escribirlo igual que la cuenta nueva no la elige.
+      await http().post('/api/auth/login').send({ email: 'DUP@altas.test', password: 'ClaveNueva123!' }).expect(401);
+      await http().post('/api/auth/login').send({ email: 'DUP@altas.test', password: 'ClaveVieja123!' }).expect(200);
+
+      const mail = app.get(CommonEmailService);
+      jest.spyOn(mail, 'isConfigured').mockReturnValue(true);
+      jest.spyOn(mail, 'sendEmail').mockResolvedValue({ id: 'm' } as any);
+      await app.get(PasswordResetService).requestByEmail({ email: 'DUP@altas.test' });
+      const token = await prisma.baseClient.passwordResetToken.findFirstOrThrow({});
+      expect(token.userId).toBe(vieja.id);
+      jest.restoreAllMocks();
+    });
+  });
+
+  describe('Editar una ficha con CUIT repetido de antes', () => {
+    it('CP-1674: las dos fichas históricas se pueden editar en otros campos aunque el formulario mande el CUIT', async () => {
+      const a = await admin();
+      const t = a.user.tenantId as string;
+      const una = await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Una', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      const otra = await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Otra', lastName: 'Ficha', cuit: CUIT } });
+
+      for (const [p, mandado] of [[una, CUIT], [otra, CUIT_SIN_GUIONES]] as const) {
+        const res = await http().patch(`/api/persons/${p.id}`).set(as(a.accessToken)).send({ firstName: 'Editada', cuit: mandado }).expect(200);
+        expect(res.body.firstName).toBe('Editada');
+      }
+      // Sin cambio de dígitos el CUIT guardado no se reescribe.
+      expect((await prisma.baseClient.person.findFirstOrThrow({ where: { id: una.id } })).cuit).toBe(CUIT_SIN_GUIONES);
+      // Cambiar los dígitos a los de otra ficha sigue chocando.
+      const tercera = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Ter', lastName: 'Cera', cuit: OTRO_CUIT }).expect(201);
+      await http().patch(`/api/persons/${tercera.body.id}`).set(as(a.accessToken)).send({ cuit: CUIT }).expect(409);
+    });
+
+    it('CP-1674: lo mismo en la edición de un proveedor', async () => {
+      const a = await admin();
+      const t = a.user.tenantId as string;
+      const prov = await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Gas'], coverageZones: ['CABA'], cuit: CUIT }).expect(201);
+      await prisma.baseClient.person.create({ data: { tenantId: t, firstName: 'Doble', lastName: 'Ficha', cuit: CUIT_SIN_GUIONES } });
+      const res = await http().patch(`/api/providers/${prov.body.id}`).set(as(a.accessToken)).send({ lastName: 'Nuevo', cuit: CUIT_SIN_GUIONES }).expect(200);
+      expect(res.body.lastName).toBe('Nuevo');
+    });
+  });
+
+  describe('Importaciones: CUIT repetido por fila', () => {
+    it('CP-1675: el CSV antiguo informa el repetido con un mensaje propio', async () => {
+      const a = await admin();
+      await prisma.baseClient.person.create({ data: { tenantId: a.user.tenantId, firstName: 'Ya', lastName: 'Existe', cuit: CUIT_SIN_GUIONES } });
+      const csv = 'nombre,apellido,cuit\nCris,Repetida,20-12345678-6\n';
+      const upload = await http().post('/api/import/upload').set(as(a.accessToken)).attach('file', Buffer.from(csv), 'personas.csv').expect(201);
+      const res = await http()
+        .post('/api/import/execute')
+        .set(as(a.accessToken))
+        .send({
+          fileId: upload.body.fileId,
+          entityType: 'person',
+          columnMappings: [
+            { sourceColumn: 'nombre', targetField: 'firstName' },
+            { sourceColumn: 'apellido', targetField: 'lastName' },
+            { sourceColumn: 'cuit', targetField: 'cuit' },
+          ],
+        })
+        .expect(201);
+      expect(res.body.skippedRows).toBe(1);
+      expect(res.body.errors[0].field).toBe('cuit');
+      expect(res.body.errors[0].message).not.toMatch(/prisma|constraint|invocation/i);
+      expect(res.body.errors[0].message).toContain('CUIT');
+    });
+  });
+
+  // ─── Portal: dos pestañas, anuladas y filtros ───
+
+  describe('Portal: renovación desde dos pestañas', () => {
+    async function ingreso(prefix: string) {
+      const staff = await admin(`${prefix}@altas.test`);
+      const p = await http().post('/api/persons').set(as(staff.accessToken)).send({ firstName: 'Ana', lastName: 'Tab', email: `${prefix}-inq@test.com` }).expect(201);
+      const inv = await createPortalInvitation(app, staff.accessToken, p.body.id);
+      await portalSetPassword(app, inv.token, 'PortalPass123!');
+      const login = await portalLogin(app, `${prefix}-inq@test.com`, 'PortalPass123!');
+      return { personId: p.body.id as string, tokens: login.tokens };
+    }
+
+    it('CP-1676: dos renovaciones a la vez con el mismo token dejan una sola rotación y ambas entran', async () => {
+      const s = await ingreso('carrera');
+      const [r1, r2] = await Promise.all([
+        http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }),
+        http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }),
+      ]);
+      expect([r1.status, r2.status]).toEqual([200, 200]);
+      expect(r1.body.refreshToken).toBe(r2.body.refreshToken);
+      const original = await prisma.baseClient.portalRefreshToken.findFirstOrThrow({ where: { token: s.tokens.refreshToken } });
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: s.personId, createdAt: { gt: original.createdAt } } })).toBe(1);
+      await http().get('/api/portal/contract').set(as(r2.body.accessToken)).expect(200);
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: r1.body.refreshToken }).expect(200);
+    });
+
+    it('CP-1676: la segunda pestaña con el token ya rotado, dentro de la ventana, recibe el par nuevo; fuera de ella la reutilización revoca todo', async () => {
+      const s = await ingreso('ventana');
+      const primera = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
+      const segunda = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(200);
+      expect(segunda.body.refreshToken).toBe(primera.body.refreshToken);
+
+      await prisma.baseClient.portalRefreshToken.updateMany({ where: { personId: s.personId, isRevoked: false }, data: { createdAt: new Date(Date.now() - 60_000) } });
+      const reuso = await http().post('/api/portal/auth/refresh').send({ refreshToken: s.tokens.refreshToken }).expect(401);
+      expect(reuso.body.error).toBe('TOKEN_REVOKED');
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: s.personId, isRevoked: false } })).toBe(0);
+    });
+  });
+
+  describe('Portal: liquidaciones anuladas y contratos inactivos', () => {
+    async function conLiquidacion(prefix: string) {
+      const staff = await registerUser(app, { email: `${prefix}-staff@test.com`, password: 'Password123!', firstName: 'Ada', lastName: 'Staff' });
+      const prop = await http().post('/api/properties').set(as(staff.accessToken)).send({ title: 'Depto', type: PropertyType.Departamento, street: 'Calle', number: '1', city: 'CABA', province: 'CABA' }).expect(201);
+      const dueno = await http().post('/api/persons').set(as(staff.accessToken)).send({ firstName: 'Du', lastName: 'Eno', email: `${prefix}-d@test.com` }).expect(201);
+      await http().post(`/api/persons/${dueno.body.id}/roles`).set(as(staff.accessToken)).send({ role: PersonRole.Propietario }).expect(201);
+      const inq = await http().post('/api/persons').set(as(staff.accessToken)).send({ firstName: 'In', lastName: 'Quilino', email: `${prefix}-i@test.com` }).expect(201);
+      await http().post(`/api/persons/${inq.body.id}/roles`).set(as(staff.accessToken)).send({ role: PersonRole.Inquilino }).expect(201);
+      const contract = await http()
+        .post('/api/contracts')
+        .set(as(staff.accessToken))
+        .send({
+          propertyId: prop.body.id,
+          contractType: ContractType.Alquiler,
+          status: ContractStatus.Activo,
+          startDate: '2025-01-01T00:00:00.000Z',
+          endDate: '2027-01-01T00:00:00.000Z',
+          rentAmount: '150000.00',
+          rentCurrency: 'ARS',
+          depositAmount: '300000.00',
+          depositCurrency: 'ARS',
+          adjustmentType: AdjustmentType.IPC,
+          adjustmentPeriod: AdjustmentPeriod.Trimestral,
+          persons: [{ personId: dueno.body.id, role: PersonRole.Propietario }, { personId: inq.body.id, role: PersonRole.Inquilino }],
+          guarantees: [],
+        })
+        .expect(201);
+      const inv = await createPortalInvitation(app, staff.accessToken, inq.body.id);
+      await portalSetPassword(app, inv.token, 'PortalPass123!');
+      const login = await portalLogin(app, `${prefix}-i@test.com`, 'PortalPass123!');
+      await http().post('/api/liquidaciones/generate').set(as(staff.accessToken)).send({ month: 3, year: 2026 }).expect(201);
+      const liq = await prisma.baseClient.liquidacion.findFirstOrThrow({ where: { contractId: contract.body.id } });
+      return { staff, contract: contract.body, token: login.tokens.accessToken, liq };
+    }
+
+    it('CP-1677: el PDF de una liquidación anulada responde 404 aunque se siga listando como anulada', async () => {
+      const s = await conLiquidacion('anulada');
+      await prisma.baseClient.liquidacion.update({ where: { id: s.liq.id }, data: { status: LiquidacionStatus.Anulada, sentAt: new Date() } });
+      const lista = await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200);
+      expect(lista.body.items.map((i: any) => i.status)).toEqual([LiquidacionStatus.Anulada]);
+      const pdf = await http().get(`/api/portal/liquidaciones/${s.liq.id}/pdf`).set(as(s.token));
+      expect(pdf.status).toBe(404);
+      expect(pdf.body.error).toBe('LIQUIDACION_NOT_FOUND');
+    });
+
+    it('CP-1678: las liquidaciones de un contrato inactivo o en borrador no se listan, igual que el contrato', async () => {
+      const s = await conLiquidacion('inactivo');
+      await prisma.baseClient.liquidacion.update({ where: { id: s.liq.id }, data: { status: LiquidacionStatus.Enviada, sentAt: new Date() } });
+      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(1);
+
+      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: false } });
+      expect((await http().get('/api/portal/contract').set(as(s.token)).expect(200)).body).toEqual([]);
+      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
+
+      await prisma.baseClient.contract.update({ where: { id: s.contract.id }, data: { isActive: true, status: ContractStatus.Borrador } });
+      expect((await http().get('/api/portal/liquidaciones').set(as(s.token)).expect(200)).body.total).toBe(0);
     });
   });
 });

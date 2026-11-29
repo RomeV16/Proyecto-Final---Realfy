@@ -484,14 +484,28 @@ describe('Portal Data (e2e)', () => {
         .expect(200);
 
       const bLiqId = bLiqRes.body.items[0].id;
+      // Emitida: sin esto el 404 vendría de que está en borrador y no del aislamiento entre inmobiliarias.
+      await emitirLiquidaciones(setupB.contract.id);
 
       // Tenant A's portal user tries to access B's PDF
       const res = await request(app.getHttpServer())
         .get(`/api/portal/liquidaciones/${bLiqId}/pdf`)
         .set('Authorization', `Bearer ${setupA.portalTokens.accessToken}`);
 
-      // Should be 403 (access denied) or 404 (not found via tenant scoping)
-      expect([403, 404]).toContain(res.status);
+      // La de otra inmobiliaria responde como una inexistente.
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('LIQUIDACION_NOT_FOUND');
+
+      // Control: su dueño sí la descarga, así que el 404 de arriba es por el aislamiento.
+      await request(app.getHttpServer())
+        .get('/api/portal/liquidaciones')
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .expect(200)
+        .expect((r) => expect(r.body.items.map((i: any) => i.id)).toContain(bLiqId));
+      await request(app.getHttpServer())
+        .get(`/api/portal/liquidaciones/${bLiqId}/pdf`)
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .expect(200);
     });
   });
 });

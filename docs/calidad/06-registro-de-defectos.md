@@ -116,14 +116,15 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-213 | Tipos de índice, de convenio y de notificación sin rótulo en los dos idiomas | Media | — | CP-1554 | — | Corregido (28 nov) |
 | DEF-214 | Los importes de la confirmación del egreso salen con formato argentino aunque la interfaz esté en inglés | Baja | — | CP-1559 | — | Corregido (28 nov) |
 | DEF-230 | El alta y la edición de proveedores copian el cuerpo del pedido a la base: campos y relaciones anidadas arbitrarias de la persona | Alta | — | CP-1651 a CP-1653, CP-1668, CP-1669 | — | Corregido (29 nov) |
-| DEF-231 | El CUIT se guarda como se escribe: el mismo número con y sin guiones no choca con el índice único y el alta no avisa del repetido | Media | — | CP-1650, CP-1654, CP-1655 | — | Corregido (29 nov); las fichas anteriores se normalizan en un cambio aparte |
+| DEF-231 | El CUIT se guarda como se escribe: el mismo número con y sin guiones no choca con el índice único y el alta no avisa del repetido | Media | — | CP-1650, CP-1654, CP-1655, CP-1674, CP-1675 | — | Corregido (29 nov); las fichas anteriores se normalizan en un cambio aparte |
 | DEF-232 | Asignar un interesado acepta cualquier usuario: dado de baja, de otra inmobiliaria o sin permiso para gestionarlos | Media | — | CP-1656, CP-1657 | — | Corregido (29 nov) |
-| DEF-233 | El correo del equipo distingue mayúsculas y espacios en el ingreso y en el restablecimiento, y el registro permite el mismo correo escrito distinto | Media | — | CP-1658, CP-1659, CP-1667 | — | Corregido (29 nov); la búsqueda entre inmobiliarias queda por decidir |
-| DEF-234 | La renovación de la sesión del portal nunca funciona: la web espera otra forma de respuesta y la sesión se corta a los 15 minutos | Alta | — | CP-1660, CP-1666 | — | Corregido (29 nov) |
-| DEF-235 | El portal devuelve las liquidaciones con todas sus columnas, incluidos los borradores, y los contratos en borrador | Alta | — | CP-1661 a CP-1663 | — | Corregido (29 nov) |
+| DEF-233 | El correo del equipo distingue mayúsculas y espacios en el ingreso y en el restablecimiento, y el registro permite el mismo correo escrito distinto | Media | — | CP-1658, CP-1659, CP-1667, CP-1671 a CP-1673 | — | Corregido (29 nov); el índice único global del correo y el listado de choques existentes llegan en un cambio posterior |
+| DEF-234 | La renovación de la sesión del portal nunca funciona: la web espera otra forma de respuesta y la sesión se corta a los 15 minutos | Alta | — | CP-1660, CP-1666, CP-1676 | — | Corregido (29 nov) |
+| DEF-235 | El portal devuelve las liquidaciones con todas sus columnas, incluidos los borradores, y los contratos en borrador | Alta | — | CP-1661 a CP-1663, CP-1677, CP-1678 | — | Corregido (29 nov) |
 | DEF-236 | El portal no vuelve a leer la credencial en cada pedido: dar de baja el acceso tarda hasta 15 minutos y la renovación sigue sirviendo | Alta | — | CP-1660, CP-1664 | — | Corregido (29 nov) |
 | DEF-237 | Definir la contraseña del portal no tiene límite de intentos y el ingreso lo tiene escrito a mano | Media | — | CP-1670 | — | Corregido (29 nov) |
 | DEF-238 | El ingreso al portal distingue mayúsculas y espacios del correo | Baja | — | CP-1665, CP-1667 | — | Corregido (29 nov) |
+| DEF-239 | El ingreso revela por el tiempo de respuesta si un correo tiene cuenta | Baja | — | CP-1679 | — | Corregido (29 nov) |
 
 ---
 
@@ -1591,12 +1592,12 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** identidad única de las personas.
 - **Origen:** revisión técnica del plan de personas y usuarios (29 nov).
-- **Caso que lo detecta:** CP-1654
+- **Caso que lo detecta:** CP-1654, CP-1674, CP-1675
 - **Severidad:** media. El esquema admite 91 escrituras de un mismo número (sin guiones, con uno o con dos, hasta 13 caracteres) y el índice único `(tenantId, cuit)` solo reconoce la idéntica; un repetido llegaba a la base como error interno.
 - **Resultado esperado:** el mismo CUIT se guarda en una sola forma (`XX-XXXXXXXX-X`) y un repetido responde 409 `PERSON_CUIT_EXISTS`, aunque la ficha anterior lo tenga escrito distinto.
 - **Resultado obtenido:** dos fichas con el mismo número, una con guiones y otra sin.
 - **Corrección:** `canonicalCuit` y `cuitField` en `@realfy/shared`, aplicados en el alta y la edición de personas y proveedores y en las dos importaciones; `assertCuitAvailable` compara los 11 dígitos. Los valores ya guardados no se tocan: se normalizan en un cambio posterior con su migración.
-- **Prueba de regresión:** CP-1654 y CP-1655 en `altas-y-sesion-del-portal.e2e-spec.ts`; CP-1650 en `person.schema.spec.ts`.
+- **Prueba de regresión:** CP-1654, CP-1655, CP-1674 y CP-1675 en `altas-y-sesion-del-portal.e2e-spec.ts`; CP-1650 en `person.schema.spec.ts`. El control corre solo si los dígitos del CUIT cambian: una ficha con un CUIT repetido de antes se puede seguir editando y su CUIT guardado no se reescribe. Las dos importaciones informan el repetido por fila con un mensaje propio (`cuit`, o `DUPLICATE_KEY` en el lote) y `validateCuit` valida los mismos dígitos que `canonicalCuit` guarda (con puntos, guiones o espacios).
 - **Evidencia rojo/verde:** las pruebas fallan contra el código anterior y pasan con la corrección (29 nov).
 
 ## DEF-232 — Asignar un interesado acepta cualquier usuario
@@ -1615,33 +1616,33 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** coherencia del ingreso del equipo.
 - **Origen:** revisión técnica del plan de personas y usuarios (29 nov).
-- **Caso que lo detecta:** CP-1658, CP-1659, CP-1667
+- **Caso que lo detecta:** CP-1658, CP-1659, CP-1667, CP-1671 a CP-1673
 - **Severidad:** media. Quien fue invitado como `Juan@…` no podía entrar escribiendo `juan@…`, y el registro admitía el mismo correo con otras mayúsculas.
 - **Resultado esperado:** el correo se compara sin distinguir mayúsculas ni espacios de los extremos y se guarda en minúsculas en el registro, la invitación y su aceptación.
 - **Resultado obtenido:** entraba solo la escritura exacta.
-- **Corrección:** `normalizeLoginEmail` y `sameEmail` en `common/auth/login-email.ts`, usados en el registro, el ingreso, el pedido de restablecimiento y la invitación; las cuentas ya guardadas con mayúsculas siguen entrando sin tocar sus datos. El ingreso sigue buscando entre todas las inmobiliarias (decisión pendiente).
-- **Prueba de regresión:** CP-1658 y CP-1659 en `altas-y-sesion-del-portal.e2e-spec.ts`; CP-1667 en `login-email.spec.ts` y `password-reset.service.spec.ts`.
+- **Corrección:** `normalizeLoginEmail` y `sameEmail` en `common/auth/login-email.ts`, usados en el registro, el ingreso, el pedido de restablecimiento y la invitación; las cuentas ya guardadas con mayúsculas siguen entrando sin tocar sus datos. La comparación escapa `%`, `_` y `\` (`equals` con `mode: 'insensitive'` es un `ILIKE`: `%@x.test` o `a_b@x.test` seleccionaban cuentas ajenas) y es la misma en todos los caminos (`sameEmail`). Decisión del responsable: un correo, una cuenta en todo el sistema. La invitación y su aceptación verifican la unicidad global con el cliente base y rechazan con el mismo error (`USER_ALREADY_EXISTS`) exista el correo en la propia inmobiliaria o en otra; el ingreso y el restablecimiento (y el ingreso al portal, dentro de la inmobiliaria) eligen siempre la cuenta más antigua (`createdAt`, después `id`) y dejan una advertencia sin datos personales. **Queda para un cambio posterior:** el índice único global del correo en minúsculas, con su migración y el listado de los choques que ya existan.
+- **Prueba de regresión:** CP-1658, CP-1659 y CP-1671 a CP-1673 en `altas-y-sesion-del-portal.e2e-spec.ts` (contra la base real); CP-1667, CP-1671 y CP-1673 en `login-email.spec.ts`, `auth.service.login.spec.ts` y `portal-auth.service.spec.ts`.
 - **Evidencia rojo/verde:** las pruebas fallan contra el código anterior y pasan con la corrección (29 nov).
 
 ## DEF-234 — La renovación de la sesión del portal nunca funciona
 
 - **Requisito afectado:** continuidad de la sesión del inquilino.
 - **Origen:** revisión técnica del plan de personas y usuarios (29 nov).
-- **Caso que lo detecta:** CP-1660, CP-1666
+- **Caso que lo detecta:** CP-1660, CP-1666, CP-1676
 - **Severidad:** alta. La web leía `data.tokens.accessToken` y la API responde `{ accessToken, refreshToken }`: la renovación fallaba siempre y la sesión se cortaba a los 15 minutos.
 - **Resultado esperado:** un 401 renueva con el token de refresco, guarda el par nuevo y repite el pedido original.
 - **Resultado obtenido:** la renovación se contaba como fallida y se volvía al ingreso.
-- **Corrección:** el cliente del portal lee el par sin envoltorio y trata una respuesta sin tokens como renovación fallida; el contrato queda documentado en `docs/api.md`.
-- **Prueba de regresión:** CP-1666 en `clients.test.ts` (401, renovación y reintento con el token nuevo); CP-1660 en `altas-y-sesion-del-portal.e2e-spec.ts` (forma de la respuesta, rotación y reutilización).
+- **Corrección:** el cliente del portal lee el par sin envoltorio y trata una respuesta sin tokens como renovación fallida; el contrato queda documentado en `docs/api.md`. Renovar desde dos pestañas cerraba la sesión (la segunda usaba un token ya rotado y se tomaba por robo): el servidor rota con un reclamo atómico dentro de la transacción y, en una ventana de 10 segundos, devuelve el par vigente al token recién rotado; el cliente relee el token guardado y, si otra pestaña ya lo cambió, reintenta sin renovar. Fuera de la ventana la reutilización sigue revocando todo.
+- **Prueba de regresión:** CP-1666 y CP-1676 en `clients.test.ts` (401, renovación y reintento con el token nuevo; la carrera entre pestañas); CP-1660 y CP-1676 en `altas-y-sesion-del-portal.e2e-spec.ts` (forma de la respuesta, rotación, dos renovaciones a la vez y la ventana de gracia) y `portal-auth.service.spec.ts`.
 - **Evidencia rojo/verde:** CP-1666 falla contra el cliente anterior (no reintenta ni guarda el par) y pasa con la corrección (29 nov).
 
 ## DEF-235 — El portal devuelve las liquidaciones completas, con borradores
 
 - **Requisito afectado:** privacidad del inquilino.
 - **Origen:** revisión técnica del plan de personas y usuarios (29 nov).
-- **Caso que lo detecta:** CP-1661, CP-1662, CP-1663
+- **Caso que lo detecta:** CP-1661, CP-1662, CP-1663, CP-1677, CP-1678
 - **Severidad:** alta. `GET /portal/liquidaciones` traía la fila entera con el contrato, la propiedad completa y los renglones con su origen, sin mirar el estado; el comprobante de una liquidación ajena respondía 403 y el de un borrador se generaba.
-- **Resultado esperado:** solo las emitidas (enviadas, vencidas, pagadas y las anuladas que ya se habían enviado), con una lista cerrada de campos; el comprobante de una ajena, sin emitir o inexistente responde 404; un contrato en borrador no se muestra.
+- **Resultado esperado:** solo las emitidas (enviadas, vencidas, pagadas y las anuladas que ya se habían enviado), con una lista cerrada de campos; el comprobante de una ajena, sin emitir o inexistente responde 404; un contrato en borrador no se muestra. El PDF de una anulada tampoco se entrega (404) aunque se siga listando como anulada, y las liquidaciones de un contrato inactivo o en borrador no se listan, igual que el contrato.
 - **Resultado obtenido:** borradores y campos internos en la respuesta.
 - **Corrección:** `select` cerrado y filtro de estados en `PortalService`; revisión de contrato, reclamos, categorías, ingreso y renovación con valores testigo.
 - **Prueba de regresión:** CP-1661 a CP-1663 en `altas-y-sesion-del-portal.e2e-spec.ts` y `portal.service.spec.ts`.
@@ -1682,3 +1683,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la búsqueda de la credencial compara sin distinguir mayúsculas y, si hay varias fichas con el mismo correo, gana la credencial más antigua.
 - **Prueba de regresión:** CP-1665 en `altas-y-sesion-del-portal.e2e-spec.ts` y `portal-auth.service.spec.ts`.
 - **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+
+## DEF-239 — El ingreso revela por el tiempo de respuesta si un correo tiene cuenta
+
+- **Requisito afectado:** no revelar quién tiene acceso.
+- **Origen:** revisión técnica del plan de personas y usuarios (29 nov).
+- **Caso que lo detecta:** CP-1679.
+- **Severidad:** baja.
+- **Resultado esperado:** el ingreso con un correo sin cuenta tarda lo mismo que con una cuenta real.
+- **Resultado obtenido:** sin cuenta no se comparaba la contraseña (bcrypt de costo 12), así que la respuesta salía mucho antes.
+- **Corrección:** sin cuenta se compara la contraseña contra un hash fijo (`TIMING_EQUALIZER_HASH`), en el ingreso del equipo y en el del portal.
+- **Prueba de regresión:** CP-1679 en `auth.service.login.spec.ts` y `portal-auth.service.spec.ts`.
+- **Evidencia rojo/verde:** las pruebas fallan contra el código anterior (no se llama a la comparación) y pasan con la corrección (29 nov).
