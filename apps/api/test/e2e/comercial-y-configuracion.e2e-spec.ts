@@ -189,6 +189,21 @@ describe('Comercial y configuración (e2e)', () => {
       await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'historial-2' }).expect(200);
     });
 
+    it('CP-2261 — dos cambios simultáneos de identificador de la misma inmobiliaria: uno pasa y el otro recibe 409 SLUG_CHANGE_TOO_SOON', async () => {
+      const a = await agency('slug-q');
+      for (let round = 0; round < 3; round++) {
+        await ageSlugChange(a.tenantId);
+        const [r1, r2] = await Promise.all([
+          patch(a.token, `/tenants/${a.tenantId}`, { slug: `simultaneo-${round}-uno` }),
+          patch(a.token, `/tenants/${a.tenantId}`, { slug: `simultaneo-${round}-dos` }),
+        ]);
+        expect([r1.status, r2.status].sort()).toEqual([200, 409]);
+        expect((r1.status === 409 ? r1 : r2).body.error).toBe('SLUG_CHANGE_TOO_SOON');
+      }
+      // Cada ronda sumó exactamente una fila al historial (la del que ganó).
+      expect(await prisma.baseClient.tenantSlug.count({ where: { tenantId: a.tenantId } })).toBe(4);
+    });
+
     it('CP-2243 — POST /tenants ya no existe: las inmobiliarias se crean solo al registrarse', async () => {
       await http().post('/api/tenants').send({ name: 'Intrusa', slug: 'intrusa', cuit: '30-71234567-4', province: 'CABA' }).expect(404);
     });

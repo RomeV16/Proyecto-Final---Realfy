@@ -59,7 +59,7 @@ export class TenantsService {
     if (validated.slug) {
       const current = await this.prisma.baseClient.tenant.findUnique({
         where: { id },
-        select: { slug: true, slugChangedAt: true },
+        select: { slug: true },
       });
       // Repetir el identificador actual no es un cambio.
       if (current?.slug === validated.slug) {
@@ -74,16 +74,28 @@ export class TenantsService {
             message: `Slug "${validated.slug}" is reserved and cannot be used`,
           });
         }
-        if (current?.slugChangedAt && Date.now() - current.slugChangedAt.getTime() < SLUG_CHANGE_INTERVAL_MS) {
-          throw new ConflictException({
-            error: 'SLUG_CHANGE_TOO_SOON',
-            message: 'The slug was changed less than 24 hours ago; try again later',
-          });
-        }
         // El identificador se reclama en el historial y se escribe en la misma transacción: la unicidad de la
         // base decide una carrera, y uno que alguna vez fue de otra inmobiliaria no se asigna (409 `SLUG_ALREADY_TAKEN`).
+        // Lo primero es una actualización condicional de la fila de la inmobiliaria: solo pasa si no cambió el
+        // identificador en las últimas 24 horas, y además toma el bloqueo de la fila, así que dos pedidos
+        // simultáneos se serializan (el segundo ve el cambio del primero y recibe 409) y el tope de anteriores se
+        // cuenta sin cruce.
         try {
           tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            const now = new Date();
+            const gate = await tx.tenant.updateMany({
+              where: {
+                id,
+                OR: [{ slugChangedAt: null }, { slugChangedAt: { lt: new Date(now.getTime() - SLUG_CHANGE_INTERVAL_MS) } }],
+              },
+              data: { slugChangedAt: now },
+            });
+            if (gate.count === 0) {
+              throw new ConflictException({
+                error: 'SLUG_CHANGE_TOO_SOON',
+                message: 'The slug was changed less than 24 hours ago; try again later',
+              });
+            }
             const owned = await tx.tenantSlug.findUnique({ where: { slug: validated.slug as string }, select: { tenantId: true } });
             if (owned?.tenantId !== id) {
               // Un identificador nuevo suma una fila al historial: con 5 anteriores más el vigente no entran más.
@@ -96,7 +108,7 @@ export class TenantsService {
               }
             }
             await claimSlugOrConflict(tx, id, validated.slug as string);
-            return tx.tenant.update({ where: { id }, data: { ...validated, slugChangedAt: new Date() } });
+            return tx.tenant.update({ where: { id }, data: validated });
           });
         } catch (err) {
           if (isSlugUniqueViolation(err)) throw slugTaken(validated.slug);
