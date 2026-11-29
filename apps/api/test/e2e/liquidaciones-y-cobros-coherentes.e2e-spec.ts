@@ -348,15 +348,17 @@ describe('Liquidaciones y cobros coherentes (e2e)', () => {
     await pay(token, feb.id, { amount: '10000', paidAt: '2026-02-03T12:00:00.000Z' }).expect(200);
     await voidPayment(token, jan.id, bad.id).expect(200);
 
-    const page1 = (await get(token, '/payments?month=2026-01&limit=1&page=1').expect(200)).body;
+    const page1 = (await get(token, '/payments?month=2026-01&includeVoided=true&limit=1&page=1').expect(200)).body;
     expect(page1).toMatchObject({ month: '2026-01', total: 2, totalPages: 2, page: 1 });
+    // Sin pedirlo, el extracto lista solo los vigentes (DEF-279).
+    expect((await get(token, '/payments?month=2026-01').expect(200)).body.total).toBe(1);
     expect(page1.items).toHaveLength(1);
     expect(page1.totals).toEqual([{ currency: 'ARS', count: 1, amount: '30000.00' }]);
     expect(page1.byMethod).toEqual([{ currency: 'ARS', method: 'Efectivo', count: 1, amount: '30000.00' }]);
     // Del más reciente al más viejo: el anulado (día 6) se lista primero, marcado, y no suma.
     expect(page1.items[0]).toMatchObject({ id: bad.id, property: 'Unidad sintética', tenantName: 'Ines Inquilina' });
     expect(page1.items[0].voidedAt).toBeTruthy();
-    const page2 = (await get(token, '/payments?month=2026-01&limit=1&page=2').expect(200)).body;
+    const page2 = (await get(token, '/payments?month=2026-01&includeVoided=true&limit=1&page=2').expect(200)).body;
     expect(page2.items[0]).toMatchObject({ amount: '30000', voidedAt: null });
 
     const febList = (await get(token, '/payments?month=2026-02').expect(200)).body;
