@@ -80,6 +80,8 @@ export interface FiscalStatsResult {
     exists: boolean;
     daysToExpiry?: number;
     isProduction?: boolean;
+    /** `false`: la clave privada guardada no se puede leer y hay que volver a subir el certificado. */
+    keyReadable?: boolean;
   };
   issuers: {
     active: number;
@@ -856,7 +858,7 @@ export class DashboardService {
       // ── 3. Certificate ───────────────────────────────────────────────────
       (this.prisma.baseClient as any).arcaCertificate.findFirst({
         where: { tenantId },
-        select: { notAfter: true, isProduction: true, isActive: true },
+        select: { notAfter: true, isProduction: true, isActive: true, keyDekWrapped: true },
       }),
       // ── 4. Issuer delegation status counts ──────────────────────────────
       (this.prisma.baseClient as any).arcaIssuer.groupBy({
@@ -959,6 +961,7 @@ export class DashboardService {
         exists: true,
         daysToExpiry,
         isProduction: cert.isProduction as boolean,
+        keyReadable: Boolean(cert.keyDekWrapped),
       };
     }
 

@@ -63,6 +63,8 @@ export interface BillingEnvironmentDTO {
   simulated: boolean;
   hasCertificate: boolean;
   isProduction: boolean | null;
+  /** `false`: la clave privada guardada no se puede leer y hay que volver a subir el certificado; `null` sin certificado. */
+  keyReadable?: boolean | null;
 }
 
 export async function loadBillingEnvironment(): Promise<BillingEnvironmentDTO | null> {

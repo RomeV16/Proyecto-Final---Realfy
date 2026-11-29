@@ -3390,7 +3390,11 @@
    "testingStamp": "Homologación · comprobante de prueba sin validez fiscal",
    "simulatedTag": "Modo simulado",
    "simulatedBody": "La facturación está en modo simulado: los comprobantes no se envían a ARCA y no tienen validez fiscal.",
-   "simulatedStamp": "Modo simulado · comprobante de prueba sin validez fiscal"
+   "simulatedStamp": "Modo simulado · comprobante de prueba sin validez fiscal",
+   "keyUnreadableTitle": "Hay que volver a subir el certificado de ARCA",
+   "keyUnreadableBody": "La clave privada del certificado guardado no se puede leer (se cargó antes de que la clave tuviera su propia clave de datos): no se puede facturar contra ARCA con él.",
+   "keyUnreadableAction": "Subirlo de nuevo en Configuración fiscal",
+   "keyUnreadableAskAdmin": "Pedile a un Admin que lo vuelva a subir en Configuración fiscal."
   },
   "arcaStates": {
    "authorized": "Autorizado",

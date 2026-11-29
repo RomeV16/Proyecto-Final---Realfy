@@ -3390,7 +3390,11 @@
    "testingStamp": "Testing · sample fiscal document, not legally valid",
    "simulatedTag": "Simulated mode",
    "simulatedBody": "Invoicing is in simulated mode: fiscal documents are not sent to ARCA and have no fiscal validity.",
-   "simulatedStamp": "Simulated mode · sample fiscal document, not legally valid"
+   "simulatedStamp": "Simulated mode · sample fiscal document, not legally valid",
+   "keyUnreadableTitle": "The ARCA certificate has to be uploaded again",
+   "keyUnreadableBody": "The private key of the stored certificate cannot be read (it was stored before the key had its own data key): it cannot be used to invoice against ARCA.",
+   "keyUnreadableAction": "Upload it again in Fiscal settings",
+   "keyUnreadableAskAdmin": "Ask an Admin to upload it again in Fiscal settings."
   },
   "arcaStates": {
    "authorized": "Authorized",

@@ -46,6 +46,11 @@ export interface BillingEnvironment {
   hasCertificate: boolean;
   /** `null` si no hay certificado cargado. */
   isProduction: boolean | null;
+  /**
+   * `false`: la clave privada del certificado guardado no se puede leer (un certificado cargado antes de que la clave tuviera su
+   * propia clave de datos) y hay que volver a subirlo; `null` sin certificado. Es un sí o no, nada del certificado.
+   */
+  keyReadable: boolean | null;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -348,9 +353,14 @@ export class CertificateService {
     const tenantId = this.tenantContext.getTenantId()!;
     const row = await this.prisma.client.arcaCertificate.findFirst({
       where: { tenantId },
-      select: { isProduction: true },
+      select: { isProduction: true, keyDekWrapped: true },
     });
-    return { simulated: this.simulated(), hasCertificate: Boolean(row), isProduction: row ? row.isProduction : null };
+    return {
+      simulated: this.simulated(),
+      hasCertificate: Boolean(row),
+      isProduction: row ? row.isProduction : null,
+      keyReadable: row ? Boolean(row.keyDekWrapped) : null,
+    };
   }
 
   // ─── Metadata (no key material) ──────────────────────────────────────────
