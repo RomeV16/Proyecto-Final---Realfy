@@ -23,6 +23,6 @@ describe('useErrorText', () => {
     expect(result.current(new ApiRequestError(500, 'OTRO_CODIGO', ''), 'respaldo')).toBe('respaldo');
     expect(result.current(new Error('red'), 'respaldo')).toBe('respaldo');
     // Con `apiMessage: false` el texto de la API nunca se muestra.
-    expect(result.current(new ApiRequestError(400, 'VALIDATION_ERROR', 'Only image files are allowed'), 'respaldo', { apiMessage: false })).toBe('respaldo');
+    expect(result.current(new ApiRequestError(400, 'UNMAPPED_TEST_CODE', 'Only image files are allowed'), 'respaldo', { apiMessage: false })).toBe('respaldo');
   });
 });

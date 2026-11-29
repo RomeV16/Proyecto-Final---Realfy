@@ -156,7 +156,7 @@ describe('PropertyMediaUpload', () => {
   });
 
   it('CP-2123 — un rechazo sin traducción muestra el respaldo en español, nunca el texto de la API', async () => {
-    apiClient.mockRejectedValue(new ApiRequestError(400, 'VALIDATION_ERROR', 'Only image files are allowed'));
+    apiClient.mockRejectedValue(new ApiRequestError(400, 'UNMAPPED_TEST_CODE', 'Only image files are allowed'));
     const { container } = renderEs(<Harness initial={[]} />);
     fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, { target: { files: [image('a.jpg')] } });
     expect(await screen.findByText('Error al subir la imagen')).toBeInTheDocument();

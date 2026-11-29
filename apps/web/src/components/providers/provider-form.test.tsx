@@ -90,7 +90,7 @@ describe('ProviderForm', () => {
 
   it('un error de la API se muestra y el formulario sigue editable', async () => {
     const user = userEvent.setup();
-    apiClient.mockRejectedValue(new ApiRequestError(400, 'VALIDATION_ERROR', 'Correo inválido'));
+    apiClient.mockRejectedValue(new ApiRequestError(400, 'UNMAPPED_TEST_CODE', 'Correo inválido'));
     renderEs(<ProviderForm mode="create" onSaved={vi.fn()} />);
     await user.type(screen.getByLabelText(/^Nombre/), 'Tito');
     await user.type(screen.getByLabelText(/^Apellido/), 'Inventado');

@@ -137,7 +137,7 @@ describe('PropertyForm', () => {
 
   it('CP-2092 — si el alta falla no queda nada a medias: un solo pedido y el error a la vista', async () => {
     const user = userEvent.setup();
-    apiClient.mockRejectedValueOnce(new ApiRequestError(400, 'VALIDATION_ERROR', 'Dato inválido'));
+    apiClient.mockRejectedValueOnce(new ApiRequestError(400, 'UNMAPPED_TEST_CODE', 'Dato inválido'));
     renderEs(<PropertyForm mode="create" />);
     await user.type(screen.getByLabelText(/^Título/), 'Casa');
     await user.selectOptions(screen.getByLabelText(/^Tipo de propiedad/), 'Casa');
