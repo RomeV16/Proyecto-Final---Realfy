@@ -433,6 +433,21 @@ function generatedContracts(period: Date, monthEnd: Date) {
 }
 
 /**
+ * El contrato como estaba al aprobar un mes ya emitido, en cuanto a su fin: una entrega registrada
+ * DESPUÉS de aprobarlo (fin real dentro de ese mes y el contrato cerrado después) no lo prorratea,
+ * porque ese mes salió por el mes entero y la entrega lo deja como estaba; así la cuenta mide solo la
+ * diferencia del índice. Con la entrega registrada antes de aprobarlo, el mes salió prorrateado y se
+ * compara prorrateado con esa misma fecha.
+ */
+function endAsApproved(contract: any, period: Date, approvedAt: Date | null) {
+  const end = contract?.actualEndDate ? new Date(contract.actualEndDate) : null;
+  const closed = contract?.closedAt ? new Date(contract.closedAt) : null;
+  if (!approvedAt || !end || !closed) return contract;
+  if (monthOf(end).getTime() !== period.getTime() || closed.getTime() <= approvedAt.getTime()) return contract;
+  return { ...contract, actualEndDate: new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() + 1, 0)) };
+}
+
+/**
  * Los ajustes de un mes como se aprobó: los aplicados hasta entonces y la cadena de su tramo (el
  * provisorio que lo cubría y su definitivo). Un provisorio aplicado después de aprobarlo no entra.
  */
@@ -2146,7 +2161,7 @@ export class LiquidacionesService implements OnModuleInit {
       const visible = retro ? adjustments : adjustmentsAsApproved(adjustments, approvedAt, cover);
       // Un mes ya emitido se cuenta aunque el contrato haya terminado después (rescindido o vencido);
       // uno sin liquidación solo espera si el contrato todavía lo factura.
-      const forMonth = { ...contract, termsVersions: asApproved, adjustments: visible, ...(liq ? { status: ContractStatus.Activo } : {}) };
+      const forMonth = { ...(liq ? endAsApproved(contract, p, approvedAt) : contract), termsVersions: asApproved, adjustments: visible, ...(liq ? { status: ContractStatus.Activo } : {}) };
       const built = buildLiquidation(await this.rentInput(forMonth, p, defaults, db));
       if (built.skipped) continue;
       const expected = {
@@ -2754,7 +2769,7 @@ export class LiquidacionesService implements OnModuleInit {
       if (settlements.some((x: any) => same(x.period, p))) continue;
       if (charges.some((c: any) => same(c.forPeriod, p) && c.status !== PendingChargeStatus.Anulado)) continue;
       const asApproved = termsAsOf(terms, at, p);
-      const active = { ...contract, termsVersions: asApproved, status: ContractStatus.Activo };
+      const active = { ...endAsApproved(contract, p, at), termsVersions: asApproved, status: ContractStatus.Activo };
       const then = adjustments.filter((a: any) => appliedBy(a, at));
       // Sin un ajuste de entonces que rija el mes, el alquiler de entonces es el anterior al primero
       // aplicado después (no el alquiler actual del contrato). Vienen ordenados por fecha.
@@ -3200,7 +3215,7 @@ export class LiquidacionesService implements OnModuleInit {
     if (adjusted) return null;
     // Con las reglas con que se aprobó el mes: un convenio retroactivo cargado después no cambia la
     // diferencia del ajuste (ni le invierte el signo).
-    const asApproved = (c: any) => ({ ...c, termsVersions: termsAsOf(c.termsVersions ?? [], approvedAt, liq.period) });
+    const asApproved = (c: any) => ({ ...endAsApproved(c, liq.period, approvedAt), termsVersions: termsAsOf(c.termsVersions ?? [], approvedAt, liq.period) });
     return (await this.rentNet(asApproved(contract), liq.period, defaults)).minus(await this.rentNet(asApproved(without), liq.period, defaults));
   }
 
