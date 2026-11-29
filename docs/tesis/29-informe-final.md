@@ -93,8 +93,10 @@ Lo que sigue es un recorrido por dominio. El orden de la demostración está en
 Las propiedades se cargan con su dirección, sus características y sus fotos, y
 llevan una o más operaciones (alquiler, venta), cada una con su precio, su moneda
 y su estado. Las imágenes las procesa el servidor, que produce original y
-miniatura y las guarda en almacenamiento externo con enlaces firmados por
-petición. Con esto la ficha de la propiedad y su precio publicado dejan de estar
+miniatura y las guarda en almacenamiento externo. Las fotos de propiedades se leen
+por su dirección directa; los PDF de boletas, por enlaces firmados de 10 minutos
+(nota del 29/11/2026: este texto decía que todos los enlaces se firmaban por
+petición, y no era así). Con esto la ficha de la propiedad y su precio publicado dejan de estar
 en una planilla y una carpeta compartida.
 
 Las personas son un único registro con varios roles simultáneos: la misma persona

@@ -86,8 +86,10 @@ color de identidad y la repisa de chapas, y le devuelve el alto al contenido.
   porque ahí la alineación de columnas comunica; abajo de `md` colapsan a una
   pila de tarjetas con el mismo lenguaje.
 - `SmartImage` se queda con un `<img>` plano en lugar de `next/image`: las URLs
-  de media son enlaces firmados que se generan por request, así que el host no
-  se conoce en build time y `images.remotePatterns` no puede cubrirlo.
+  de media apuntan al host del almacenamiento de objetos, que se configura por
+  ambiente y no se conoce en build time, así que `images.remotePatterns` no puede
+  cubrirlo. (Corrección del 29/11/2026: este punto decía que eran enlaces firmados
+  generados por request; las fotos de propiedades usan una URL directa.)
 
 ## Addendum (27/11/2026): tarjetas para propiedades, estructuras propias para el resto
 
