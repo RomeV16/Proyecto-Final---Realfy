@@ -244,8 +244,10 @@ export class FiscalPdfService {
       }
     }
 
-    // Fallback: pdfmake. El encabezado, el pie y el QR llevan el CUIT del emisor del comprobante (el de la
-    // inmobiliaria si no hay otro); sin uno válido no se imprime un comprobante con el CUIT vacío.
+    // Fallback: pdfmake. El encabezado, el pie y el QR llevan el nombre, el domicilio y el CUIT del MISMO sujeto: el
+    // emisor del comprobante. Solo cuando el emisor es la inmobiliaria (no hay emisor propio, está marcado como la
+    // propia inmobiliaria o tiene su mismo CUIT) se completan con los de la inmobiliaria; un emisor que representa a
+    // otra persona imprime los suyos. Sin un CUIT válido no se imprime un comprobante con el CUIT vacío.
     const emitterCuit = canonicalCuit(String(issuer?.cuit ?? tenant.cuit ?? ''));
     if (!isPrintableCuit(emitterCuit)) {
       throw new BadRequestException({
@@ -253,10 +255,19 @@ export class FiscalPdfService {
         message: 'The comprobante has no valid issuer CUIT to print: load the agency CUIT in Settings or fix the issuer',
       });
     }
+    const issuerIsAgency =
+      !issuer || issuer.isSelf === true || (tenant.cuit != null && canonicalCuit(String(tenant.cuit)) === emitterCuit);
+    const emitterName = issuer?.businessName?.trim() || (issuerIsAgency ? tenant.name : '');
+    if (!emitterName) {
+      throw new BadRequestException({
+        error: 'FISCAL_ISSUER_DATA_MISSING',
+        message: 'The issuer has no business name to print: complete it before generating the PDF',
+      });
+    }
     const tenantData: TenantPdfData = {
-      name: tenant.name,
+      name: emitterName,
       cuit: emitterCuit,
-      address: (tenant as any).address ?? null,
+      address: issuer?.businessAddress?.trim() || (issuerIsAgency ? ((tenant as any).address ?? null) : null),
       fiscalCondition: issuer?.fiscalCondition ?? 'ResponsableInscripto',
     };
 
