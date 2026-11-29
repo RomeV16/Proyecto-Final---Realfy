@@ -19,6 +19,7 @@ import { MessageStatus } from '@realfy/shared';
  * | Fallar (agota intentos o el proveedor lo rechaza)       | se libera (*)           | sin cambio             |
  * | Bloquear (lista permitida, consentimiento)              | se libera (*)           | sin cambio             |
  * | Cancelar a mano                                         | se libera (*)           | sin cambio             |
+ * | Cancelar porque la persona fue eliminada (PERSON_DELETED) | se libera (*)       | sin cambio             |
  * | Vencer sin enviar (más viejo que el máximo)             | se libera (*)           | sin cambio             |
  * | Quedar «enviándose» y cortarse (`failStale`)            | se libera (*)           | sin cambio             |
  * | Reintentar a mano (Failed/Blocked/Cancelled/Expired)    | se fija otra vez (**)   | sin cambio             |
@@ -40,6 +41,7 @@ export const REPLY_HOLD_TRANSITIONS = [
   'failed',
   'blocked',
   'cancelled',
+  'person-deleted',
   'expired',
   'stale',
   'manual-retry',

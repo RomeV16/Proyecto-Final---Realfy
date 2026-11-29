@@ -38,7 +38,6 @@ interface LeadDetail {
   pipelineId: string;
   currentStageId: string;
   propertyId?: string | null;
-  property?: { id: string; title: string } | null;
   assignedToUserId?: string | null;
   source: string;
   status: string;
@@ -511,9 +510,8 @@ export default function LeadDetailPage() {
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
   const isClosed = lead.status === 'Convertido' || lead.status === 'Perdido';
-  // Un interesado eliminado se puede abrir pero no se toca: la API ya no lo encuentra para editarlo, asignarlo,
-  // convertirlo ni perderlo. (El campo `deletedAt` llega con la eliminación lógica; hasta entonces no existe.)
-  const canAct = canEdit && !(lead as { deletedAt?: string | null }).deletedAt;
+  // `canEdit` ya excluye al interesado eliminado (se ve con el aviso de eliminación, sin acciones).
+  const canAct = canEdit;
   const phone = lead.person.phone;
 
   return (

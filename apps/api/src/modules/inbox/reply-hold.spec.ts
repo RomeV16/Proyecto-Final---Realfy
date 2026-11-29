@@ -42,9 +42,9 @@ const HELD = new Date('2026-11-29T10:00:00Z');
 const conv = (over: Partial<Conv> = {}): Conv => ({ id: 'c1', status: 'EnCurso', firstResponseAt: null, replyHeldAt: HELD, ...over });
 
 describe('retención de la respuesta de una consulta (tabla de transiciones)', () => {
-  it('CP-2239 — la tabla documentada cubre las doce transiciones', () => {
+  it('CP-2239 — la tabla documentada cubre las trece transiciones', () => {
     expect([...REPLY_HOLD_TRANSITIONS]).toEqual([
-      'enqueue', 'hold', 'auto-retry', 'sent', 'failed', 'blocked', 'cancelled', 'expired', 'stale', 'manual-retry', 'reopen', 'failed-after-sent',
+      'enqueue', 'hold', 'auto-retry', 'sent', 'failed', 'blocked', 'cancelled', 'person-deleted', 'expired', 'stale', 'manual-retry', 'reopen', 'failed-after-sent',
     ]);
   });
 

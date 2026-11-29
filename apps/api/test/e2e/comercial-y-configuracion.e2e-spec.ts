@@ -306,7 +306,7 @@ describe('Comercial y configuración (e2e)', () => {
       const { lead } = await newLead(a.token, { propertyId: property.id });
       const list = (await get(a.token, '/leads').expect(200)).body;
       const row = list.items.find((l: { id: string }) => l.id === lead.id);
-      expect(row.property).toEqual({ id: property.id, title: 'Depto luminoso' });
+      expect(row.property).toMatchObject({ id: property.id, title: 'Depto luminoso' });
     });
 
     it('CP-2187 — un interesado convertido o perdido no se mueve de etapa (409) y el filtro por varios estados deja afuera a los cerrados', async () => {

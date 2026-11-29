@@ -127,6 +127,17 @@ describe('OutboxDispatcherService', () => {
     expect(client.person.findMany.mock.calls[0][0].where.id).toEqual({ in: ['p-1', 'p-2'] });
   });
 
+  it('CP-2266 — la respuesta de la bandeja a una persona eliminada se cancela y libera la retención de su consulta', async () => {
+    const rows = [message({ id: 'm-reply', templateKey: 'inbox_message', idempotencyKey: 'k-del' })];
+    const { dispatcher, client } = build({ rows, deletedPeople: ['p-1'] });
+    await dispatcher.dispatchTenant('t-1', NOON);
+    expect(rows[0]).toMatchObject({ status: 'Cancelled', statusReason: 'PERSON_DELETED' });
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({
+      where: { id: 'conv-1', firstResponseAt: null, replyHeldAt: { not: null } },
+      data: { replyHeldAt: null },
+    });
+  });
+
   describe('modo del ambiente', () => {
     it('off (por defecto): no manda nada y deja el motivo a la vista', async () => {
       const { dispatcher, rows, email } = build({ env: {} });

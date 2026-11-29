@@ -2453,7 +2453,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** responder una consulta, dejar que salga y recibir el aviso de rebote o de rechazo de WhatsApp.
 - **Resultado esperado:** la consulta vuelve a figurar sin responder, el plazo corre y se avisa al responsable.
 - **Causa raíz:** el aviso del proveedor solo actualizaba el estado del mensaje.
-- **Corrección:** `reopenAfterFailedDelivery` (`inbox/reply-hold.ts`, doce transiciones en su tabla): si era la única respuesta del equipo que salió y la consulta está abierta, se limpia `firstResponseAt` (y la consulta sigue retenida si otra respuesta del equipo espera en la cola, CP-2265), y el webhook avisa al responsable (o a la gerencia si no tiene).
+- **Corrección:** `reopenAfterFailedDelivery` (`inbox/reply-hold.ts`, trece transiciones en su tabla): si era la única respuesta del equipo que salió y la consulta está abierta, se limpia `firstResponseAt` (y la consulta sigue retenida si otra respuesta del equipo espera en la cola, CP-2265), y el webhook avisa al responsable (o a la gerencia si no tiene).
 - **Prueba de regresión:** CP-2257 en `inbox/reply-hold.spec.ts`; CP-2259 en `e2e/bandeja.e2e-spec.ts`.
 - **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
 
