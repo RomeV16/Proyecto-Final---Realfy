@@ -2259,7 +2259,7 @@ Banda CP-2830 a CP-2879 (usados CP-2830 a CP-2869, salvo CP-2852 y CP-2858 a CP-
 | CP-2869 | Reparación al arrancar | perfil, credencial, invitaciones y sesiones de una persona eliminada por una versión anterior se reparan; una segunda corrida no cambia nada | `common/prisma/soft-delete-coherence.spec.ts::CP-2869; e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2869` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 ## Facturación después del despliegue en demo (verificación por HTTP)
 
-Banda CP-2880 a CP-2919 (usados CP-2880 a CP-2912). Origen: el despliegue de la facturación en el ambiente de demostración y su prueba por HTTP en modo simulado; DEF-530 a DEF-539. El resultado esperado se fijó antes de corregir y cada caso de un defecto se corrió primero sin la corrección (falló). «Verde» es lo ejecutado en local (Postgres local y simulador de ARCA), todavía sin CI sobre esta rama.
+Banda CP-2880 a CP-2919 (usados CP-2880 a CP-2913). Origen: el despliegue de la facturación en el ambiente de demostración y su prueba por HTTP en modo simulado; DEF-530 a DEF-539. El resultado esperado se fijó antes de corregir y cada caso de un defecto se corrió primero sin la corrección (falló). «Verde» es lo ejecutado en local (Postgres local y simulador de ARCA), todavía sin CI sobre esta rama.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2296,5 +2296,6 @@ Banda CP-2880 a CP-2919 (usados CP-2880 a CP-2912). Origen: el despliegue de la 
 | CP-2910 | Detalle de una nota de débito (web) | ofrece su nota de crédito | `components/invoices/invoice-detail.screen.test.tsx::CP-2910` | verde (29 nov, local) |
 | CP-2911 | Acceso al portal en la ficha (web) | muestra si tiene acceso; «Desactivar acceso» pide confirmación y lo desactiva; sin permiso no se muestra | `components/persons/person-portal-access.test.tsx::CP-2911` | verde (29 nov, local) |
 | CP-2912 | Ensayo: notas de débito anteriores sin cobro | la que apunta sin ambigüedad a una factura con cobro queda en ese cobro, con su fila de auditoría; sin cobro, con dos asociados, con un número no numérico o de otro ambiente quedan igual | `test/migration-data/checks/50_nota_de_debito_con_el_cobro_de_su_comprobante.sql` | verde (29 nov, local; con la migración vacía falla) |
+| CP-2913 | Estado impreso de una Enviada vencida | con el vencimiento pasado el PDF de la liquidación dice «Estado: Vencida», como la pantalla (`isOverdue`, día de Buenos Aires); con el vencimiento por venir, «Enviada» | `liquidaciones/liquidaciones-recibo.spec.ts::CP-2913`, `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2830` | verde (29 nov, local) |
 
 Sobre CP-2888 y CP-2889: la barrera detiene la anulación justo después de leer los comprobantes del cobro, con la liquidación y el cobro bloqueados. La nota de débito lleva el cobro y su reserva lo bloquea (`lockPayment`), así que espera y ve el cobro anulado; la nota de crédito no toma el cobro y termina mientras la anulación está detenida, y lo único que puede hacer es bajar lo pendiente: la anulación responde con lo que leyó (409) y el reintento la ve.
