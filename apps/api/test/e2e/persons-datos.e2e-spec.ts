@@ -197,13 +197,19 @@ describe('Datos de persona, cuentas bancarias y referencias externas (e2e)', () 
       });
       expect(created.body).not.toHaveProperty('bankName');
 
+      // Al editar la persona el atajo ya no vale: las cuentas se tocan una por una (CP-2078).
       const patched = await request(app.getHttpServer())
         .patch(`/api/persons/${created.body.id}`)
         .set(auth(user.accessToken))
         .send({ bankName: 'Otro Banco' })
+        .expect(400);
+      expect(patched.body.error).toBe('BANK_FIELDS_NOT_ON_UPDATE');
+      const unchanged = await request(app.getHttpServer())
+        .get(`/api/persons/${created.body.id}/bank-accounts`)
+        .set(auth(user.accessToken))
         .expect(200);
-      expect(patched.body.bankAccounts).toHaveLength(1);
-      expect(patched.body.bankAccounts[0]).toMatchObject({ bankName: 'Otro Banco', cbu: CBU_1 });
+      expect(unchanged.body).toHaveLength(1);
+      expect(unchanged.body[0]).toMatchObject({ bankName: 'Banco Ficticio', cbu: CBU_1 });
 
       // Las columnas deprecadas no se escriben.
       const raw = await prisma.baseClient.$queryRaw<{ cbu: string | null }[]>`

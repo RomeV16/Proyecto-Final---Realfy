@@ -141,6 +141,15 @@ describe('Publicación en la ficha de la propiedad', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 
+  it('CP-2119 — si la tarjeta de publicación no carga ofrece reintentar y se recupera', async () => {
+    const user = userEvent.setup();
+    apiClient.mockRejectedValueOnce(new ApiRequestError(500, 'ERR_500', 'Falló')).mockResolvedValue(propertyListings());
+    renderEs(<PropertyPublication propertyId="p1" />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Zonaprop')).toBeInTheDocument();
+  });
+
   it('edita un aviso y manda la operación, el portal, el estado y las fechas', async () => {
     const user = userEvent.setup();
     apiClient.mockResolvedValueOnce(propertyListings()).mockResolvedValue(propertyListings());

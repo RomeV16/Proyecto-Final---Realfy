@@ -16,31 +16,39 @@ interface PersonPickerProps {
   disabled?: boolean;
   /** Personas que no se ofrecen (por ejemplo, el propio poderdante). */
   excludeIds?: string[];
+  /** Si se da, solo se ofrecen personas con ese rol (por ejemplo `Propietario`). */
+  role?: string;
 }
 
 /** Selector de persona con búsqueda: escribe, elige un resultado y queda fijada hasta que se cambia. */
-export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [] }: PersonPickerProps) {
+export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [], role }: PersonPickerProps) {
   const t = useTranslations('parties.picker');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PartyPerson[] | null>(null);
   const [searching, setSearching] = useState(false);
+  const [failed, setFailed] = useState(false);
   const request = useRef(0);
 
   async function search(text: string) {
     setQuery(text);
     const current = ++request.current;
+    setFailed(false);
     if (text.trim().length < 2) {
       setResults(null);
+      setSearching(false);
       return;
     }
     setSearching(true);
     try {
       const res = await apiClient<{ items: PartyPerson[] }>(
-        `/persons?search=${encodeURIComponent(text.trim())}&limit=8`,
+        `/persons?search=${encodeURIComponent(text.trim())}&limit=8${role ? `&role=${encodeURIComponent(role)}` : ''}`,
       );
       if (current === request.current) setResults(res.items ?? []);
     } catch {
-      if (current === request.current) setResults([]);
+      if (current === request.current) {
+        setResults([]);
+        setFailed(true);
+      }
     } finally {
       if (current === request.current) setSearching(false);
     }
@@ -79,7 +87,12 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
         )}
       </FormField>
       {searching && <p className="mt-1 text-xs text-[var(--color-muted)]">{t('searching')}</p>}
-      {results && !searching && visible.length === 0 && (
+      {failed && !searching && (
+        <p role="alert" className="mt-1 text-xs text-[var(--color-danger)]">
+          {t('searchError')}
+        </p>
+      )}
+      {results && !searching && !failed && visible.length === 0 && (
         <p className="mt-1 text-xs text-[var(--color-muted)]">{t('noResults')}</p>
       )}
       {visible.length > 0 && (

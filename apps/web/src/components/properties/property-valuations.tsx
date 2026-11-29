@@ -1,9 +1,10 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, useEffect, useCallback } from 'react';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { ValuationMethod, Currency } from '@realfy/shared';
+import { apiClient } from '@/lib/api-client';
+import { useErrorText } from '@/lib/use-error-text';
+import { ValuationMethod, Currency, readUserNumber, type NumberLocale } from '@realfy/shared';
 import { EntityRow } from '@/components/ui/entity-card';
 import { RowListSkeleton } from '@/components/ui/card-grid';
 import { Icon } from '@/components/ui/icon';
@@ -11,6 +12,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useCan } from '@/lib/permissions';
 import { Sparkline, TrendDelta } from '@/components/ui/micro-viz';
 import { formatMoney, formatDate } from '@/lib/format';
+import { today } from '@/lib/today';
 
 /* ──────────── Types ──────────── */
 
@@ -30,7 +32,13 @@ interface ValuationsResponse {
   total: number;
   page: number;
   limit: number;
+  totalPages: number;
 }
+
+/** Tasaciones que se piden por página (el máximo de la API). */
+const PAGE_SIZE = 100;
+/** Tope de páginas: una propiedad no tiene miles de tasaciones. */
+const MAX_PAGES = 50;
 
 interface ComparableProperty {
   id: string;
@@ -38,7 +46,8 @@ interface ComparableProperty {
   type: string;
   city?: string;
   rooms?: number;
-  totalArea?: number;
+  /** Superficie en m² (la API la llama `area`). */
+  area?: number;
   latestValuation?: {
     value: number;
     currency: string;
@@ -60,11 +69,21 @@ function pctChange(curr: number, prev: number): number {
   return Number((((curr - prev) / prev) * 100).toFixed(1));
 }
 
+/** Variación entre dos tasaciones; solo tiene sentido si están en la misma moneda. */
+function valuationChange(curr: Valuation, prev: Valuation | undefined): number | null {
+  if (!prev || prev.currency !== curr.currency) return null;
+  return pctChange(Number(curr.value), Number(prev.value));
+}
+
 /* ──────────── Component ──────────── */
 
 export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsProps) {
   const t = useTranslations('properties.valuations');
+  const tValidation = useTranslations('validation');
+  const locale = useLocale() as NumberLocale;
+  const tTypes = useTranslations('properties.types');
   const confirm = useConfirm();
+  const errorText = useErrorText();
   const canDelete = useCan('valuations.delete');
 
   const [valuations, setValuations] = useState<Valuation[]>([]);
@@ -75,7 +94,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
   const [showForm, setShowForm] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formData, setFormData] = useState({
-    valuationDate: new Date().toISOString().slice(0, 10),
+    valuationDate: today(),
     value: '',
     currency: Currency.ARS as string,
     method: ValuationMethod.Comparativo as string,
@@ -94,24 +113,36 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
   const loadValuations = useCallback(async () => {
     try {
       setError('');
-      const res = await apiClient<ValuationsResponse>(
-        `/properties/${propertyId}/valuations?limit=50`,
-      );
-      setValuations(res.items || []);
+      // Se recorren todas las páginas: la primera tasación y la variación dependen de la serie completa.
+      const all: Valuation[] = [];
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const res = await apiClient<ValuationsResponse>(
+          `/properties/${propertyId}/valuations?limit=${PAGE_SIZE}&page=${page}`,
+        );
+        all.push(...(res.items || []));
+        if (page >= (res.totalPages ?? 1)) break;
+      }
+      setValuations(all);
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('errorLoading'));
+      setError(errorText(err, t('errorLoading')));
     } finally {
       setLoading(false);
     }
-  }, [propertyId, t]);
+  }, [propertyId, t, errorText]);
 
   useEffect(() => {
-    loadValuations();
+    void loadValuations();
   }, [loadValuations]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    // Acepta coma o punto decimal; un valor ilegible se marca y no se manda.
+    const read = readUserNumber(formData.value, locale, { positive: true, maxDecimals: 2 });
+    if (read.ok !== true) {
+      setError(read.ok === false && read.reason === 'decimalSeparator' ? tValidation('numberSeparator') : t('invalidValue'));
+      return;
+    }
+    const parsed = read.value;
     setSaving(true);
     setError('');
     try {
@@ -120,7 +151,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
         body: JSON.stringify({
           propertyId,
           valuationDate: formData.valuationDate,
-          value: Number(formData.value),
+          value: Number(parsed),
           currency: formData.currency,
           method: formData.method,
           appraiser: formData.appraiser || null,
@@ -129,7 +160,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
       });
       setShowForm(false);
       setFormData({
-        valuationDate: new Date().toISOString().slice(0, 10),
+        valuationDate: today(),
         value: '',
         currency: Currency.ARS,
         method: ValuationMethod.Comparativo,
@@ -138,8 +169,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
       });
       await loadValuations();
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('errorSaving'));
+      setError(errorText(err, t('errorSaving')));
     } finally {
       setSaving(false);
     }
@@ -156,8 +186,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
       });
       await loadValuations();
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('errorDeleting'));
+      setError(errorText(err, t('errorDeleting')));
     } finally {
       setDeletingId(null);
     }
@@ -177,8 +206,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
       setComparables(res);
       setShowComparables(true);
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('errorLoading'));
+      setError(errorText(err, t('errorLoading')));
     } finally {
       setLoadingComparables(false);
     }
@@ -192,10 +220,12 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
   const chronological = [...valuations].sort(
     (a, b) => new Date(a.valuationDate).getTime() - new Date(b.valuationDate).getTime(),
   );
-  const sparkData = chronological.map((v) => Number(v.value));
   const latest = chronological[chronological.length - 1];
-  const first = chronological[0];
-  const overallPct = chronological.length > 1 ? pctChange(Number(latest.value), Number(first.value)) : null;
+  // La tendencia compara importes: solo entran las tasaciones en la moneda de la última.
+  const sameCurrency = latest ? chronological.filter((v) => v.currency === latest.currency) : [];
+  const sparkData = sameCurrency.map((v) => Number(v.value));
+  const first = sameCurrency[0];
+  const overallPct = sameCurrency.length > 1 ? valuationChange(latest, first) : null;
 
   // Newest → oldest for the row list.
   const sorted = [...chronological].reverse();
@@ -265,13 +295,12 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
             <div>
               <label className="mb-1 block text-xs font-medium text-[var(--color-muted)]">{t('value')}</label>
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={formData.value}
                 onChange={(e) => setFormData({ ...formData, value: e.target.value })}
                 required
-                min="1"
-                step="0.01"
-                placeholder="0.00"
+                placeholder={locale === 'es' ? '0,00' : '0.00'}
                 className="w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               />
             </div>
@@ -351,7 +380,7 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
         <div className="space-y-2">
           {sorted.map((v, idx) => {
             const older = sorted[idx + 1];
-            const pct = older ? pctChange(Number(v.value), Number(older.value)) : null;
+            const pct = valuationChange(v, older);
 
             return (
               <EntityRow
@@ -405,10 +434,10 @@ export function PropertyValuations({ propertyId, canEdit }: PropertyValuationsPr
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="truncate text-sm font-medium text-[var(--color-text)]">{cp.title}</p>
                     <div className="flex items-center gap-3 text-xs text-[var(--color-muted)]">
-                      <span>{cp.type}</span>
+                      <span>{tTypes(cp.type)}</span>
                       {cp.city && <span>· {cp.city}</span>}
-                      {cp.rooms != null && <span>· {cp.rooms} amb.</span>}
-                      {cp.totalArea != null && <span>· {cp.totalArea} m²</span>}
+                      {cp.rooms != null && <span>· {t('roomsCount', { count: cp.rooms })}</span>}
+                      {cp.area != null && <span>· {cp.area} m²</span>}
                     </div>
                   </div>
                   <div className="shrink-0 text-right">

@@ -197,14 +197,15 @@ describe('PersonPowers', () => {
     expect(JSON.parse(mutations()[0][1].body)).not.toHaveProperty('propertyId');
   });
 
-  it('un poder de propiedad elige entre las propiedades', async () => {
+  it('CP-2140 — un poder de propiedad busca la propiedad en el servidor, sin tope de 100', async () => {
     const { user } = await renderPowers();
     const dialog = await openNewPower(user);
     await user.click(within(dialog).getByLabelText('Cobrar'));
     await user.selectOptions(within(dialog).getByLabelText('Aplica a'), 'property');
-    const select = within(dialog).getByLabelText(/^Propiedad/);
-    await waitFor(() => expect(within(select).getAllByRole('option')).toHaveLength(2));
-    await user.selectOptions(select, PROPERTY_ID);
+    await user.type(within(dialog).getByLabelText(/^Propiedad/), 'Casa');
+    await user.click(await within(dialog).findByRole('button', { name: /Casa de prueba/ }));
+    expect(apiClient.mock.calls.some(([path]) => String(path).startsWith('/properties?search=Casa'))).toBe(true);
+    expect(apiClient.mock.calls.some(([path]) => String(path).includes('/properties?limit=100'))).toBe(false);
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() => expect(mutations()).toHaveLength(1));
     expect(JSON.parse(mutations()[0][1].body).propertyId).toBe(PROPERTY_ID);

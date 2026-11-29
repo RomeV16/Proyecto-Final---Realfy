@@ -41,6 +41,8 @@ const FULL_LESSOR = {
 
 function buildMocks() {
   const client: any = {
+    // El bloqueo de la fila de la propiedad (SELECT ... FOR UPDATE).
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'p' }]),
     contract: {
       findFirst: jest.fn().mockResolvedValue(DRAFT),
       findMany: jest.fn().mockResolvedValue([]),
@@ -393,11 +395,24 @@ describe('ContractsService — activación del contrato', () => {
       );
     });
 
-    it('un contrato temporario no ocupa la propiedad ni busca superposición', async () => {
+    it('CP-2460 — un contrato temporario ocupa la operación temporaria (Ocupado) y busca superposición solo entre temporarios', async () => {
       mocks.client.contract.findFirst.mockResolvedValue({
         ...DRAFT,
         contractType: 'AlquilerTemporario',
       });
+
+      await service.activate(CONTRACT_ID);
+
+      expect(mocks.client.contract.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ contractType: 'AlquilerTemporario' }) }),
+      );
+      expect(mocks.client.propertyOperation.create).toHaveBeenCalledWith({
+        data: { tenantId: TENANT_ID, propertyId: PROPERTY_ID, operationType: 'Temporario', state: 'Ocupado' },
+      });
+    });
+
+    it('CP-2460 — un contrato de venta no ocupa ninguna operación ni busca superposición', async () => {
+      mocks.client.contract.findFirst.mockResolvedValue({ ...DRAFT, contractType: 'Venta' });
 
       await service.activate(CONTRACT_ID);
 
@@ -430,10 +445,16 @@ describe('ContractsService — activación del contrato', () => {
 
       await service.activate(CONTRACT_ID);
 
+      // Disponible → Reservado → Alquilado, cada paso condicionado al estado que se leyó.
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
-        where: { id: OPERATION_ID },
+        where: { id: OPERATION_ID, state: 'Reservado' },
         data: { state: 'Alquilado' },
       });
+    });
+
+    it('CP-2461 — al activar bloquea la fila de la propiedad antes de leer y mover la operación', async () => {
+      await service.activate(CONTRACT_ID);
+      expect(mocks.client.$queryRaw).toHaveBeenCalled();
     });
 
     it('recorre cada paso por la máquina de estados de la propiedad', async () => {
@@ -692,7 +713,7 @@ describe('ContractsService — activación del contrato', () => {
         },
       });
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
-        where: { id: OPERATION_ID },
+        where: { id: OPERATION_ID, state: 'Alquilado' },
         data: { state: 'Disponible' },
       });
     });
@@ -737,7 +758,7 @@ describe('ContractsService — activación del contrato', () => {
       await service.update(CONTRACT_ID, { status: 'Vencido' });
 
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
-        where: { id: OPERATION_ID },
+        where: { id: OPERATION_ID, state: 'Alquilado' },
         data: { state: 'Disponible' },
       });
     });

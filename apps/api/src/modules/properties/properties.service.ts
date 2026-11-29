@@ -7,6 +7,11 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
+import { AuditService } from '../../common/audit/audit.service';
+import { lockPropertyRow } from './property-lock';
+import { auditJson } from '../cash/cash.errors';
+import { assertManualTransition } from './operation-state-rules';
+import { parsePropertyInput } from './property-input-errors';
 import {
   CreatePropertySchema,
   UpdatePropertySchema,
@@ -39,6 +44,7 @@ export class PropertiesService {
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
     private readonly media: MediaService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── List ───────────────────────────────────────────
@@ -166,40 +172,57 @@ export class PropertiesService {
   // ─── Create ─────────────────────────────────────────
 
   async create(data: unknown) {
-    const validated: any = parseOrThrow(CreatePropertySchema, data, 'Invalid property data');
+    const validated: any = parsePropertyInput(CreatePropertySchema, data, 'Invalid property data');
 
     const tenantId = this.tenantContext.getTenantId()!;
 
     await this.assertValidParent(null, validated.parentPropertyId);
 
+    const { initialOperation, ...propertyData } = validated;
+
+    // La propiedad, su precio inicial y su operación inicial se crean juntos: o quedan los
+    // tres o no queda ninguno.
     let property;
     try {
-      property = await this.prisma.client.property.create({
-        data: {
-          ...validated,
-          tenantId,
-        },
-        include: {
-          operations: true,
-          media: true,
-        },
+      property = await this.prisma.client.$transaction(async (tx: any) => {
+        const created = await tx.property.create({
+          data: { ...propertyData, tenantId },
+        });
+
+        // If price is set, create initial PriceHistory record
+        if (validated.price !== undefined && validated.price !== null) {
+          await tx.priceHistory.create({
+            data: {
+              propertyId: created.id,
+              price: validated.price,
+              currency: validated.currency ?? 'ARS',
+              changedByUserId: this.tenantContext.getUserId() ?? null,
+              tenantId,
+            },
+          });
+        }
+
+        if (initialOperation) {
+          await tx.propertyOperation.create({
+            data: {
+              propertyId: created.id,
+              operationType: initialOperation.operationType,
+              state: initialOperation.state ?? 'Borrador',
+              price: initialOperation.price,
+              currency: initialOperation.currency,
+              tenantId,
+            },
+          });
+        }
+
+        return tx.property.findFirstOrThrow({
+          where: { id: created.id },
+          include: { operations: true, media: true },
+        });
       });
     } catch (err) {
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.property, validated, DELETED_OWNER_CODES, 'propertyId');
       rethrowExternalRefConflict(err, 'property');
-    }
-
-    // If price is set, create initial PriceHistory record
-    if (validated.price !== undefined && validated.price !== null) {
-      await this.prisma.client.priceHistory.create({
-        data: {
-          propertyId: property.id,
-          price: validated.price,
-          currency: validated.currency ?? 'ARS',
-          changedByUserId: this.tenantContext.getUserId() ?? null,
-          tenantId,
-        },
-      });
     }
 
     return property;
@@ -245,7 +268,7 @@ export class PropertiesService {
   // ─── Update ─────────────────────────────────────────
 
   async update(id: string, data: unknown) {
-    const validated: any = parseOrThrow(UpdatePropertySchema, data, 'Invalid property data');
+    const validated: any = parsePropertyInput(UpdatePropertySchema, data, 'Invalid property data');
 
     // Fetch existing to check existence and compare price
     const existing = await this.prisma.client.property.findFirst({
@@ -284,12 +307,15 @@ export class PropertiesService {
     // Track price changes in PriceHistory
     const priceChanged =
       validated.price !== undefined &&
+      validated.price !== null &&
       String(validated.price) !== String(existing.price);
     const currencyChanged =
       validated.currency !== undefined &&
       validated.currency !== existing.currency;
 
-    if (priceChanged || currencyChanged) {
+    // Sin precio (nunca lo tuvo o se vació) no hay nada que registrar.
+    const nextPrice = validated.price === undefined ? existing.price : validated.price;
+    if ((priceChanged || currencyChanged) && nextPrice !== null) {
       const tenantId = this.tenantContext.getTenantId()!;
       await this.prisma.client.priceHistory.create({
         data: {
@@ -398,30 +424,36 @@ export class PropertiesService {
         operationId,
       }, 'Invalid state transition data');
 
-    // Fetch the operation
-    const operation = await this.prisma.client.propertyOperation.findFirst({
-      where: { id: operationId, propertyId },
-    });
-
-    if (!operation) {
-      throw new NotFoundException({
-        error: 'OPERATION_NOT_FOUND',
-        message: 'Property operation not found',
-      });
-    }
-
-    // Cambiar el estado de una operación (ponerla Disponible, por ejemplo) es una escritura sobre la
-    // propiedad: no sobre una eliminada.
-    await assertPropertyActive(this.prisma.client, propertyId);
-
-    const fromState = operation.state as PropertyState;
     const toState = validated.toState as PropertyState;
 
-    const updated = await applyOperationTransition(
-      this.prisma.client,
-      operation,
-      toState,
-    );
+    // La lectura, las reglas, el cambio y la auditoría van en la misma transacción.
+    const { updated, fromState } = await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockProperty(tx, propertyId);
+      const operation = await tx.propertyOperation.findFirst({
+        where: { id: operationId, propertyId },
+      });
+
+      if (!operation) {
+        throw new NotFoundException({
+          error: 'OPERATION_NOT_FOUND',
+          message: 'Property operation not found',
+        });
+      }
+
+      // La máquina de estados primero (400 INVALID_TRANSITION) y después lo que dicen los contratos y las ventas (409).
+      const result = await applyOperationTransition(tx, operation, toState, () =>
+        assertManualTransition(tx, operation, toState),
+      );
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'PropertyOperation',
+        entityId: operationId,
+        before: auditJson(operation),
+        after: auditJson(result),
+        metadata: { operation: 'property-operation-transition', propertyId },
+      });
+      return { updated: result, fromState: operation.state as PropertyState };
+    });
 
     this.logger.log(
       `State transition: operationId=${operationId} ${fromState} → ${toState}`,
@@ -431,6 +463,33 @@ export class PropertiesService {
   }
 
   // ─── Media ──────────────────────────────────────────
+
+  /** Bloquea la propiedad hasta el commit: las altas, bajas y reordenamientos de fotos y los cambios de estado de una misma propiedad se turnan. */
+  private async lockProperty(tx: any, propertyId: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    if (!(await lockPropertyRow(tx, propertyId, tenantId))) {
+      // No está viva: si existe eliminada es el 409 de las demás escrituras; si no existe, 404.
+      const row = await tx.property.findFirst({ where: { id: propertyId, ...includeDeleted() } });
+      if (!row) throw new NotFoundException({ error: 'PROPERTY_NOT_FOUND', message: 'Property not found' });
+      assertNotDeleted(row, 'property');
+    }
+  }
+
+  /** Deja la galería con posiciones 0..n-1 en su orden actual y con una sola portada: la primera. */
+  private async normalizeGallery(tx: any, propertyId: string) {
+    const items = await tx.propertyMedia.findMany({
+      where: { propertyId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+    for (const [index, item] of items.entries()) {
+      if (item.sortOrder !== index || item.isPrimary !== (index === 0)) {
+        await tx.propertyMedia.updateMany({
+          where: { id: item.id, propertyId },
+          data: { sortOrder: index, isPrimary: index === 0 },
+        });
+      }
+    }
+  }
 
   async uploadMedia(
     propertyId: string,
@@ -458,49 +517,66 @@ export class PropertiesService {
     // Upload to S3 BEFORE creating DB record — prevents orphan records on upload failure
     const processed = await this.media.processAndUpload(file, keyPrefix, { propertyPhoto: true });
 
-    // Get current media count for sort order
-    const mediaCount = await this.prisma.client.propertyMedia.count({
-      where: { propertyId },
-    });
-
-    const mediaRecord = await this.prisma.client.propertyMedia.create({
-      data: {
-        id: mediaId,
-        propertyId,
-        url: processed.url,
-        thumbnailUrl: processed.thumbnailUrl,
-        mimeType: 'image/jpeg',
-        sizeBytes: processed.sizeBytes,
-        width: processed.width,
-        height: processed.height,
-        sortOrder: mediaCount,
-        isPrimary: mediaCount === 0, // first image is primary by default
-        tenantId,
-      },
-    });
-
-    return mediaRecord;
+    try {
+      return await this.prisma.client.$transaction(async (tx: any) => {
+        await this.lockProperty(tx, propertyId);
+        // Siguiente posición: el máximo + 1 (no la cantidad, que se repite después de un borrado).
+        const last = await tx.propertyMedia.aggregate({ where: { propertyId }, _max: { sortOrder: true } });
+        const created = await tx.propertyMedia.create({
+          data: {
+            id: mediaId,
+            propertyId,
+            url: processed.url,
+            thumbnailUrl: processed.thumbnailUrl,
+            mimeType: 'image/jpeg',
+            sizeBytes: processed.sizeBytes,
+            width: processed.width,
+            height: processed.height,
+            sortOrder: (last._max.sortOrder ?? -1) + 1,
+            isPrimary: false,
+            tenantId,
+          },
+        });
+        // La portada es siempre la primera y es única: si la galería estaba vacía (o sin portada), la fija acá.
+        await this.normalizeGallery(tx, propertyId);
+        return tx.propertyMedia.findFirstOrThrow({ where: { id: created.id } });
+      });
+    } catch (err) {
+      // Sin fila en la base el archivo subido queda huérfano: se quita.
+      await this.media.deleteMedia(keyPrefix).catch((cleanupErr: unknown) => {
+        // Queda un archivo sin fila: se registra con la clave (inmobiliaria/propiedad/foto, sin datos personales) para el barrido.
+        this.logger.error(`Archivo huérfano de foto (la base falló y no se pudo borrar): ${keyPrefix}`, String(cleanupErr));
+      });
+      throw err;
+    }
   }
 
   async deleteMedia(propertyId: string, mediaId: string) {
-    const mediaRecord = await this.prisma.client.propertyMedia.findFirst({
-      where: { id: mediaId, propertyId },
-    });
-
-    if (!mediaRecord) {
-      throw new NotFoundException({
-        error: 'MEDIA_NOT_FOUND',
-        message: 'Media not found',
-      });
-    }
-
     const tenantId = this.tenantContext.getTenantId()!;
     const keyPrefix = `${tenantId}/properties/${propertyId}/${mediaId}`;
 
-    // Delete from S3 (best-effort) and database
-    await this.media.deleteMedia(keyPrefix);
-    await this.prisma.client.propertyMedia.delete({
-      where: { id: mediaId },
+    // Primero la base (con la portada ya reasignada y la auditoría) y recién después el almacenamiento.
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockProperty(tx, propertyId);
+      const mediaRecord = await tx.propertyMedia.findFirst({ where: { id: mediaId, propertyId } });
+      if (!mediaRecord) {
+        throw new NotFoundException({ error: 'MEDIA_NOT_FOUND', message: 'Media not found' });
+      }
+      await tx.propertyMedia.delete({ where: { id: mediaId } });
+      await this.normalizeGallery(tx, propertyId);
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'PropertyMedia',
+        entityId: mediaId,
+        before: auditJson(mediaRecord),
+        metadata: { operation: 'property-media-delete', propertyId },
+      });
+    });
+
+    // Best-effort: si el almacenamiento falla la foto ya no existe para el producto.
+    await this.media.deleteMedia(keyPrefix).catch((err: unknown) => {
+      // La foto ya no existe en la base y el archivo quedó huérfano: se registra la clave para el barrido.
+      this.logger.error(`Archivo huérfano de foto (borrada en la base, el almacenamiento falló): ${keyPrefix}`, String(err));
     });
 
     return { deleted: true };
@@ -514,32 +590,33 @@ export class PropertiesService {
       });
     }
 
-    // Verify property exists
-    const property = await this.prisma.client.property.findFirst({
-      where: { id: propertyId, ...includeDeleted() },
-    });
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockProperty(tx, propertyId);
 
-    if (!property) {
-      throw new NotFoundException({
-        error: 'PROPERTY_NOT_FOUND',
-        message: 'Property not found',
+      // El orden pedido manda y la primera imagen es la portada; las que el pedido no nombra
+      // (o que no son de esta propiedad, o se borraron mientras tanto) quedan al final en su orden actual.
+      const current = await tx.propertyMedia.findMany({
+        where: { propertyId },
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       });
-    }
-    assertNotDeleted(property, 'property');
+      const known = new Set(current.map((m: any) => m.id));
+      const requested = [...new Set(mediaIds)].filter((id) => known.has(id));
+      const ordered = [
+        ...requested,
+        ...current.map((m: any) => m.id).filter((id: string) => !requested.includes(id)),
+      ];
 
-    // Update sort order for each media record
-    const updates = mediaIds.map((id, index) =>
-      this.prisma.client.propertyMedia.updateMany({
-        where: { id, propertyId },
-        data: { sortOrder: index },
-      }),
-    );
+      for (const [index, id] of ordered.entries()) {
+        await tx.propertyMedia.updateMany({
+          where: { id, propertyId },
+          data: { sortOrder: index, isPrimary: index === 0 },
+        });
+      }
 
-    await Promise.all(updates);
-
-    return this.prisma.client.propertyMedia.findMany({
-      where: { propertyId },
-      orderBy: { sortOrder: 'asc' },
+      return tx.propertyMedia.findMany({
+        where: { propertyId },
+        orderBy: { sortOrder: 'asc' },
+      });
     });
   }
 }

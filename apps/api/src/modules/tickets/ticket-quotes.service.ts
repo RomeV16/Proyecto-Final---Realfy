@@ -1,3 +1,4 @@
+import { PROVIDER_ROLE_AND_PROFILE } from '../providers/provider-removal';
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   ApproveTicketQuoteSchema,
@@ -385,7 +386,7 @@ export class TicketQuotesService {
 
   private async assertProvider(providerId: string) {
     const provider = await this.prisma.client.person.findFirst({
-      where: { id: providerId, providerProfile: { isNot: null }, ...includeDeleted() },
+      where: { id: providerId, ...PROVIDER_ROLE_AND_PROFILE, ...includeDeleted() },
       select: { id: true, deletedAt: true },
     });
     if (!provider) throw notFound('PROVIDER_NOT_FOUND', `Provider ${providerId} not found`);

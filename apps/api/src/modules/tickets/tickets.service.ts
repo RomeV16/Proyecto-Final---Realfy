@@ -1,3 +1,4 @@
+import { PROVIDER_ROLE_AND_PROFILE } from '../providers/provider-removal';
 import {
   BadRequestException,
   ConflictException,
@@ -779,7 +780,7 @@ export class TicketsService {
       where: {
         id: validated.providerId,
         tenantId: ticket.tenantId,
-        providerProfile: { isNot: null },
+        ...PROVIDER_ROLE_AND_PROFILE,
         ...includeDeleted(),
       },
       include: { providerProfile: true },

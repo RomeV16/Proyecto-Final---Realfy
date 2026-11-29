@@ -4,11 +4,15 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
-const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
+const { apiClient, auth } = vi.hoisted(() => ({ apiClient: vi.fn(), auth: { role: 'Admin' } }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
   apiClient: (...args: unknown[]) => apiClient(...args),
+}));
+vi.mock('@/lib/auth-context', () => ({
+  useAuth: () => ({ user: { id: 'u1', role: auth.role, firstName: 'Ana', lastName: 'Prueba' } }),
+  useOptionalAuth: () => ({ user: { id: 'u1', role: auth.role, firstName: 'Ana', lastName: 'Prueba' } }),
 }));
 vi.mock('next/navigation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/navigation')>()),
@@ -55,6 +59,7 @@ const list = (data: unknown[], meta: Record<string, unknown> = {}) => ({
 describe('Listado de proveedores', () => {
   beforeEach(() => {
     apiClient.mockReset();
+    auth.role = 'Admin';
   });
 
   it('muestra rubros, zonas y contacto con accesos para llamar y escribir', async () => {
@@ -108,5 +113,26 @@ describe('Listado de proveedores', () => {
     renderEs(<ProviderListPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('falló');
     expect(screen.queryByText('Todavía no hay proveedores')).not.toBeInTheDocument();
+  });
+
+  it('CP-2116 — el botón de alta solo lo ve quien puede crear proveedores', async () => {
+    apiClient.mockResolvedValue(list(providers));
+    const view = renderEs(<ProviderListPage />);
+    await screen.findByText('Tito Inventado');
+    expect(screen.getByRole('button', { name: /Nuevo proveedor/ })).toBeInTheDocument();
+    view.unmount();
+    auth.role = 'Lectura';
+    renderEs(<ProviderListPage />);
+    await screen.findByText('Tito Inventado');
+    expect(screen.queryByRole('button', { name: /Nuevo proveedor/ })).not.toBeInTheDocument();
+  });
+
+  it('CP-2116 — un error de carga ofrece reintentar y recupera la lista', async () => {
+    const user = userEvent.setup();
+    apiClient.mockRejectedValueOnce(new ApiRequestError(500, 'X', 'Falló')).mockResolvedValue(list(providers));
+    renderEs(<ProviderListPage />);
+    expect(await screen.findByText('Falló')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Tito Inventado')).toBeInTheDocument();
   });
 });

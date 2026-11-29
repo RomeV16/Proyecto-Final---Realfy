@@ -111,6 +111,18 @@ export function getValidTransitions(
   return PROPERTY_MACHINES.get(opType)?.allowedFrom(from) ?? [];
 }
 
+/** Estados que fija el sistema desde los contratos y las ventas: no se eligen a mano. */
+export const SYSTEM_SET_STATES: readonly PropertyState[] = [
+  PropertyState.Alquilado,
+  PropertyState.Ocupado,
+  PropertyState.Vendido,
+];
+
+/** Los destinos que una persona puede elegir a mano: los válidos menos los que fija el sistema. */
+export function getManualTransitions(opType: PropertyOperationType, from: PropertyState): PropertyState[] {
+  return getValidTransitions(opType, from).filter((state) => !SYSTEM_SET_STATES.includes(state));
+}
+
 /**
  * Return the shortest sequence of states that leads from `from` to `to` for a
  * given operation type, without `from` and ending in `to`. An empty array means

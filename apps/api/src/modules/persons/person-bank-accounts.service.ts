@@ -10,7 +10,6 @@ import {
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
-import { hasBankData } from './person-bank-fields';
 
 /**
  * Cuentas bancarias de una persona, una o más por moneda. Regla: por cada
@@ -136,36 +135,6 @@ export class PersonBankAccountsService {
     await this.prisma.client.personBankAccount.delete({ where: { id: accountId } });
     this.logger.log(`Bank account deleted: personId=${personId} accountId=${accountId}`);
     return { deleted: true };
-  }
-
-  /**
-   * Atajo de compatibilidad (bankName/cbu/bankAlias en el PATCH de la persona):
-   * actualiza la cuenta predeterminada en pesos, o la crea si todavía no existe.
-   */
-  async applyShortcut(
-    personId: string,
-    bank: { bankName?: string | null; cbu?: string | null; bankAlias?: string | null },
-    holder: string,
-  ) {
-    const tenantId = this.tenantContext.getTenantId()!;
-    const current = await this.prisma.client.personBankAccount.findFirst({
-      where: { personId, currency: Currency.ARS, isDefault: true },
-    });
-    const fields = {
-      ...(bank.bankName !== undefined ? { bankName: bank.bankName } : {}),
-      ...(bank.cbu !== undefined ? { cbu: bank.cbu } : {}),
-      ...(bank.bankAlias !== undefined ? { alias: bank.bankAlias } : {}),
-    };
-    if (current) {
-      await this.prisma.client.personBankAccount.update({ where: { id: current.id }, data: fields });
-    } else if (hasBankData(bank)) {
-      const hasArs = await this.prisma.client.personBankAccount.count({
-        where: { personId, currency: Currency.ARS },
-      });
-      await this.prisma.client.personBankAccount.create({
-        data: { tenantId, personId, currency: Currency.ARS, holder, isDefault: hasArs === 0, ...fields },
-      });
-    }
   }
 
   private defaultRequired(currency: string) {

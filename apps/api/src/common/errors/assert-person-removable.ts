@@ -37,6 +37,36 @@ function blocked(error: string, message: string, items: RemovalBlocker[], extra:
 }
 
 /**
+ * Un proveedor con tickets abiertos o presupuestos pendientes no se da de baja. Es parte de la baja
+ * de la persona y también de la baja de su perfil de proveedor cuando la persona sigue activa con
+ * otros roles.
+ */
+export async function assertProviderHasNoOpenWork(client: any, personId: string): Promise<void> {
+  const [tickets, quotes] = await Promise.all([
+    client.ticket.findMany({
+      where: { providerId: personId, status: { notIn: CLOSED_TICKET_STATUSES } },
+      select: { id: true, title: true },
+      take: 5,
+    }),
+    client.ticketQuote.findMany({
+      where: { providerId: personId, status: 'Pendiente' },
+      select: { id: true, ticketId: true },
+      take: 5,
+    }),
+  ]);
+  if (tickets.length > 0 || quotes.length > 0) {
+    blocked(
+      'PROVIDER_HAS_OPEN_WORK',
+      'No se puede eliminar: el proveedor tiene tickets abiertos o presupuestos pendientes. Cerralos o reasignalos primero.',
+      [
+        ...tickets.map((t: any) => ({ entity: 'Ticket', id: t.id, label: t.title ?? t.id, href: `/tickets/${t.id}` })),
+        ...quotes.map((q: any) => ({ entity: 'TicketQuote', id: q.id, label: q.ticketId, href: `/tickets/${q.ticketId}` })),
+      ],
+    );
+  }
+}
+
+/**
  * Una persona no se puede eliminar mientras algo en curso depende de ella; primero hay que
  * resolverlo (ADR-0020). Corre dentro de la transacción de la baja (`client` es la
  * transacción). Rige para las bajas nuevas: la migración y la reparación al arrancar
@@ -190,28 +220,7 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
     );
   }
 
-  const [tickets, quotes] = await Promise.all([
-    client.ticket.findMany({
-      where: { providerId: personId, status: { notIn: CLOSED_TICKET_STATUSES } },
-      select: { id: true, title: true },
-      take: 5,
-    }),
-    client.ticketQuote.findMany({
-      where: { providerId: personId, status: 'Pendiente' },
-      select: { id: true, ticketId: true },
-      take: 5,
-    }),
-  ]);
-  if (tickets.length > 0 || quotes.length > 0) {
-    blocked(
-      'PROVIDER_HAS_OPEN_WORK',
-      'No se puede eliminar: el proveedor tiene tickets abiertos o presupuestos pendientes. Cerralos o reasignalos primero.',
-      [
-        ...tickets.map((t: any) => ({ entity: 'Ticket', id: t.id, label: t.title ?? t.id, href: `/tickets/${t.id}` })),
-        ...quotes.map((q: any) => ({ entity: 'TicketQuote', id: q.id, label: q.ticketId, href: `/tickets/${q.ticketId}` })),
-      ],
-    );
-  }
+  await assertProviderHasNoOpenWork(client, personId);
 
   const issuer = await client.arcaIssuer.findFirst({
     where: { personId, isActive: true },

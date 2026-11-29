@@ -21,6 +21,8 @@ const EXPECTED: Record<Action, string[]> = {
   'persons.manage': ['Admin', 'Gerente', 'Ventas'],
   'persons.delete': ['Admin', 'Gerente'],
   'persons.scoring': ['Admin', 'Gerente'],
+  'providers.manage': ['Admin', 'Gerente', 'Ventas'],
+  'providers.delete': ['Admin', 'Gerente'],
   'leads.manage': ['Admin', 'Gerente', 'Ventas'],
   'leads.assignable': ['Admin', 'Gerente', 'Ventas'],
   'pipeline.access': ['Admin', 'Gerente', 'Ventas'],

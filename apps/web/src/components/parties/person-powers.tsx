@@ -23,6 +23,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { PersonPicker } from './person-picker';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
 import { orNull, partyFormSchema } from './party-forms';
 import { dayOf, isCurrent, personName, type PartyPerson, type PowerOfAttorney } from './parties';
 
@@ -91,6 +92,7 @@ function PowerDialog({
 
   const [agent, setAgent] = useState<PartyPerson | null>(power?.agent ?? null);
   const [options, setOptions] = useState<Option[]>([]);
+  const [targetProperty, setTargetProperty] = useState<PickerProperty | null>(null);
 
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: partyFormSchema<Record<string, unknown>>(
@@ -122,22 +124,18 @@ function PowerDialog({
 
   // Contratos de la poderdante o propiedades, según a qué aplique el poder.
   useEffect(() => {
-    if (editing || values.applies === 'general') {
+    // Las propiedades se buscan en el servidor (selector); acá solo se listan los contratos de la poderdante.
+    if (editing || values.applies !== 'contract') {
       setOptions([]);
       return;
     }
     let cancelled = false;
-    const load =
-      values.applies === 'contract'
-        ? apiClient<{ items: { id: string; startDate: string; property?: { title: string } }[] }>(
-            `/contracts?personId=${principalId}&limit=100`,
-          ).then((r) =>
-            r.items.map((c) => ({ id: c.id, label: `${c.property?.title ?? c.id.slice(0, 8)} · ${dayOf(c.startDate)}` })),
-          )
-        : apiClient<{ items: { id: string; title: string }[] }>('/properties?limit=100').then((r) =>
-            r.items.map((p) => ({ id: p.id, label: p.title })),
-          );
-    load
+    void apiClient<{ items: { id: string; startDate: string; property?: { title: string } }[] }>(
+      `/contracts?personId=${principalId}&limit=100`,
+    )
+      .then((r) =>
+        r.items.map((c) => ({ id: c.id, label: `${c.property?.title ?? c.id.slice(0, 8)} · ${dayOf(c.startDate)}` })),
+      )
       .then((o) => !cancelled && setOptions(o))
       .catch(() => !cancelled && setOptions([]));
     return () => {
@@ -226,6 +224,7 @@ function PowerDialog({
                     onChange={(e) => {
                       set('applies', e.target.value as Applies);
                       set('targetId', '');
+                      setTargetProperty(null);
                     }}
                   >
                     <option value="general">{t('appliesGeneral')}</option>
@@ -235,9 +234,21 @@ function PowerDialog({
                 )}
               </FormField>
             )}
-            {!editing && values.applies !== 'general' && (
+            {!editing && values.applies === 'property' && (
+              <PropertyPicker
+                label={t('fields.property')}
+                required
+                value={targetProperty}
+                error={errors.targetId}
+                onChange={(p) => {
+                  setTargetProperty(p);
+                  set('targetId', p?.id ?? '');
+                }}
+              />
+            )}
+            {!editing && values.applies === 'contract' && (
               <FormField
-                label={values.applies === 'contract' ? t('fields.contract') : t('fields.property')}
+                label={t('fields.contract')}
                 error={errors.targetId}
                 required
               >

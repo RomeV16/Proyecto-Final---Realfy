@@ -789,6 +789,9 @@ model ProviderProfile {
   coverageZones String[]
   isActive      Boolean  @default(true)
   notes         String?
+  /// Baja de la condición de proveedor de una persona que sigue activa con otros roles (ADR-0020).
+  deletedAt     DateTime?
+  deletedById   String?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -796,6 +799,7 @@ model ProviderProfile {
 
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@map("provider_profiles")
 }
 

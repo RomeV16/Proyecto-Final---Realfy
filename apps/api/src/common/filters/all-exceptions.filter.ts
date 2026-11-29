@@ -9,6 +9,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
   BadRequestException,
+  PayloadTooLargeException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { ClsService } from 'nestjs-cls';
@@ -163,6 +164,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
 
     if (exception instanceof NotFoundException) {
       return { statusCode: HttpStatus.NOT_FOUND, message: exception.message, errorCode: 'NOT_FOUND' };
+    }
+
+    // El límite de tamaño de una subida (multer) llega sin código: se le da el de los archivos demasiado grandes.
+    if (exception instanceof PayloadTooLargeException) {
+      return { statusCode: HttpStatus.PAYLOAD_TOO_LARGE, message: exception.message, errorCode: 'FILE_TOO_LARGE' };
     }
 
     if (exception instanceof HttpException) {

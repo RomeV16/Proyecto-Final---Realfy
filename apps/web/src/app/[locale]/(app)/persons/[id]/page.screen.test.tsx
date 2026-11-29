@@ -81,10 +81,10 @@ function person(overrides: Record<string, unknown> = {}) {
       {
         id: 'd-1',
         fileName: 'dni-prueba.pdf',
-        fileSize: 2048,
+        sizeBytes: 2048,
         mimeType: 'application/pdf',
         url: 'https://archivos.prueba.test/dni.pdf',
-        createdAt: '2026-11-01T15:00:00.000Z',
+        uploadedAt: '2026-11-01T15:00:00.000Z',
       },
     ],
     createdAt: '2026-11-01T15:00:00.000Z',
@@ -144,7 +144,9 @@ function mockApi(opts: Opts = {}) {
     if (path === '/persons/pe-1/bank-accounts') return Promise.resolve([{ id: 'ba-1', currency: 'ARS', isDefault: true, alias: 'alias.prueba' }]);
     if (path.startsWith('/persons/pe-1/powers')) return Promise.resolve([]);
     if (path.startsWith('/contracts')) return Promise.resolve({ items: [] });
-    if (path.startsWith('/properties')) {
+    if (path === '/properties/p-1') return Promise.resolve({ id: 'p-1', title: 'Depto de prueba', isActive: true, deletedAt: null });
+    if (path === '/persons/pe-9') return Promise.resolve({ id: 'pe-9', firstName: 'Marta', lastName: 'Ficticia', isActive: true, deletedAt: null });
+    if (path.startsWith('/properties?')) {
       return Promise.resolve({ items: [{ id: 'p-1', title: 'Depto de prueba', street: 'Calle Falsa' }] });
     }
     if (path.startsWith('/persons?')) {
@@ -218,11 +220,11 @@ describe('PersonDetailPage', () => {
     mockApi();
     const base = apiClient.getMockImplementation()!;
     apiClient.mockImplementation((path: string, init?: { method?: string }) => {
-      if (path.startsWith('/properties')) {
-        return Promise.resolve({ items: [{ id: 'p-1', title: 'Depto de prueba', deletedAt: '2026-11-20T00:00:00.000Z' }] });
+      if (path === '/properties/p-1') {
+        return Promise.resolve({ id: 'p-1', title: 'Depto de prueba', deletedAt: '2026-11-20T00:00:00.000Z' });
       }
-      if (path.startsWith('/persons?')) {
-        return Promise.resolve({ items: [{ id: 'pe-9', firstName: 'Marta', lastName: 'Ficticia', deletedAt: '2026-11-20T00:00:00.000Z' }] });
+      if (path === '/persons/pe-9') {
+        return Promise.resolve({ id: 'pe-9', firstName: 'Marta', lastName: 'Ficticia', deletedAt: '2026-11-20T00:00:00.000Z' });
       }
       return base(path, init);
     });
@@ -230,9 +232,10 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByText(/Depto de prueba \(eliminado\)/)).toBeInTheDocument();
     expect(await screen.findByText(/Marta Ficticia \(eliminado\)/)).toBeInTheDocument();
     const paths = apiClient.mock.calls.map((c) => String(c[0]));
-    expect(paths).toContain('/properties?limit=100&deleted=include');
-    expect(paths).toContain('/persons?limit=100&role=Propietario&deleted=include');
-    expect(paths.some((p) => p.includes('isActive='))).toBe(false);
+    // Cada nombre se pide por su id (el detalle responde también por lo eliminado), sin listas con tope.
+    expect(paths).toContain('/properties/p-1');
+    expect(paths).toContain('/persons/pe-9');
+    expect(paths.some((p) => p.includes('limit=100'))).toBe(false);
   });
 
   it('CP-1759 — una persona eliminada se ve con el aviso y en solo lectura', async () => {
@@ -281,11 +284,11 @@ describe('PersonDetailPage', () => {
     mockApi();
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    expect(screen.getByText('¿Estás seguro de eliminar esta persona?')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
-    expect(screen.queryByText('¿Estás seguro de eliminar esta persona?')).not.toBeInTheDocument();
+    expect(await screen.findByText('¿Estás seguro de eliminar esta persona?')).toBeInTheDocument();
+    await answerDialog(user, 'Cancelar');
+    expect(apiClient).not.toHaveBeenCalledWith('/persons/pe-1', { method: 'DELETE' });
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     await waitFor(() => expect(push).toHaveBeenCalledWith('/persons'));
   });
 
@@ -294,7 +297,7 @@ describe('PersonDetailPage', () => {
     const user = await renderPage();
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     await waitFor(() => expect(push).toHaveBeenCalledWith('/persons'));
     expect(spy).toHaveBeenCalledWith({ queryKey: ['persons'] });
   });
@@ -312,7 +315,7 @@ describe('PersonDetailPage', () => {
     const user = await renderPage();
     const spy = vi.spyOn(queryClient, 'invalidateQueries');
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     expect(await screen.findByRole('alert')).toHaveTextContent('la persona es parte de un contrato Activo');
     expect(push).not.toHaveBeenCalled();
     expect(spy).not.toHaveBeenCalled();
@@ -328,7 +331,7 @@ describe('PersonDetailPage', () => {
     });
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     expect(await screen.findByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido o Borrador)');
     const link = screen.getByRole('link', { name: /Depto Centro · Borrador/ });
     expect(link.getAttribute('href')).toBe('/es/contracts/c-7');
@@ -342,7 +345,7 @@ describe('PersonDetailPage', () => {
     });
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
-    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    await answerDialog(user, 'Eliminar');
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudo eliminar la persona');
     expect(push).not.toHaveBeenCalled();
   });
@@ -386,7 +389,7 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByText('Sin puntuación')).toBeInTheDocument();
   });
 
-  it('agrega un rol de propiedad', async () => {
+  it('CP-2103 — agrega un rol de propiedad buscando la propiedad', async () => {
     mockApi({
       person: () => person({ roles: [], documents: [] }),
       mutate: (path) => ({ id: 'r-9', role: 'Propietario', assignedAt: '2026-11-01T00:00:00.000Z', path }),
@@ -395,8 +398,9 @@ describe('PersonDetailPage', () => {
     const add = screen.getByRole('button', { name: 'Agregar rol' });
     expect(add).toBeDisabled();
     await user.selectOptions(screen.getByLabelText('Agregar rol'), 'Propietario');
-    await screen.findByRole('option', { name: /Depto de prueba/ });
-    await user.selectOptions(screen.getByLabelText('Propiedad vinculada'), 'p-1');
+    // CP-2103: la propiedad se busca en el servidor, no se elige de una lista cortada en 100.
+    await user.type(screen.getByLabelText(/^Propiedad vinculada/), 'Depto');
+    await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
     await user.click(screen.getByRole('button', { name: 'Agregar rol' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
@@ -410,12 +414,14 @@ describe('PersonDetailPage', () => {
     await waitFor(() => expect(screen.queryByText('Sin roles asignados')).not.toBeInTheDocument());
   });
 
-  it('agrega un rol de garante eligiendo propietario', async () => {
+  it('CP-2103 — agrega un rol de garante buscando al titular', async () => {
     mockApi({ person: () => person({ roles: [], documents: [] }) });
     const user = await renderPage();
     await user.selectOptions(screen.getByLabelText('Agregar rol'), 'Garante');
-    await screen.findByRole('option', { name: 'Marta Ficticia' });
-    await user.selectOptions(screen.getByLabelText('Garante del titular'), 'pe-9');
+    await user.type(screen.getByLabelText('Garante del titular'), 'Marta');
+    await user.click(await screen.findByRole('button', { name: /Marta Ficticia/ }));
+    // CP-2103: solo se ofrecen personas con el rol de titular, buscadas en el servidor.
+    expect(apiClient.mock.calls.some(([path]) => String(path).includes('/persons?search=Marta') && String(path).includes('role=Propietario'))).toBe(true);
     await user.click(screen.getByRole('button', { name: 'Agregar rol' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith(
@@ -436,6 +442,36 @@ describe('PersonDetailPage', () => {
     await user.selectOptions(screen.getByLabelText('Agregar rol'), 'Lead');
     await user.click(screen.getByRole('button', { name: 'Agregar rol' }));
     expect(await screen.findByText('Rol duplicado')).toBeInTheDocument();
+  });
+
+  it('CP-2169 — si no se puede leer el nombre de lo vinculado a un rol se avisa y se puede reintentar', async () => {
+    let fail = true;
+    mockApi();
+    const base = apiClient.getMockImplementation()!;
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (fail && (path === '/properties/p-1' || path === '/persons/pe-9')) return Promise.reject(new Error('red'));
+      return base(path, init);
+    });
+    const user = await renderPage();
+    expect(await screen.findByText('No pudimos cargar algunos nombres.')).toBeInTheDocument();
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Depto de prueba')).toBeInTheDocument();
+    expect(await screen.findByText(/Marta Ficticia/)).toBeInTheDocument();
+    expect(screen.queryByText('No pudimos cargar algunos nombres.')).not.toBeInTheDocument();
+  });
+
+  it('CP-2109 — agregar o quitar un rol que falla con un error que no es de la API avisa en lugar de callar', async () => {
+    mockApi({
+      mutate: () => {
+        throw new Error('red caída');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getAllByTitle('Quitar rol')[0]);
+    await answerDialog(user, 'Quitar rol');
+    expect(await screen.findByRole('alert')).toHaveTextContent('red caída');
+    expect(screen.getAllByTitle('Quitar rol')).toHaveLength(2);
   });
 
   it('quita un rol y muestra el error si falla', async () => {
@@ -488,42 +524,62 @@ describe('PersonDetailPage', () => {
     expect(await screen.findByText('Error al eliminar el documento')).toBeInTheDocument();
   });
 
-  it('sube un documento con fetch directo', async () => {
+  it('CP-2104 — sube un documento con el cliente de la API y muestra su tamaño y fecha', async () => {
     const created = {
       id: 'd-2',
       fileName: 'contrato-prueba.pdf',
-      fileSize: 3 * 1024 * 1024,
+      sizeBytes: 3 * 1024 * 1024,
       mimeType: 'application/pdf',
       url: 'https://archivos.prueba.test/c.pdf',
-      createdAt: '2026-11-01T15:00:00.000Z',
+      uploadedAt: '2026-11-01T15:00:00.000Z',
     };
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => created });
-    vi.stubGlobal('fetch', fetchMock);
-    mockApi();
+    mockApi({ mutate: () => created });
     await renderPage();
     const input = document.getElementById('doc-upload') as HTMLInputElement;
     const file = new File(['x'], 'contrato-prueba.pdf', { type: 'application/pdf' });
     fireEvent.change(input, { target: { files: [file] } });
     expect(await screen.findByText('contrato-prueba.pdf')).toBeInTheDocument();
     expect(screen.getByText(/3,0 MB|3\.0 MB/)).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalled();
+    const call = apiClient.mock.calls.find(([path]) => path === '/persons/pe-1/documents');
+    expect(call?.[1].method).toBe('POST');
+    expect(call?.[1].body).toBeInstanceOf(FormData);
+  });
+
+  it('CP-2105 — los documentos muestran el tamaño y la fecha que devuelve la API, sin NaN ni guion', async () => {
+    mockApi();
+    await renderPage();
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
+    expect(screen.getByText(/2,0 KB|2\.0 KB/)).toBeInTheDocument();
+    expect(screen.getByText(/KB · \d{2}\/\d{2}\/2026/)).toBeInTheDocument();
+  });
+
+  it('CP-2105 — un documento sin tamaño guardado muestra un guion, no NaN', async () => {
+    mockApi({
+      person: () =>
+        person({
+          documents: [{ id: 'd-3', fileName: 'viejo.pdf', sizeBytes: null, mimeType: 'application/pdf', url: 'https://archivos.prueba.test/v.pdf', uploadedAt: '2026-11-01T15:00:00.000Z' }],
+        }),
+    });
+    await renderPage();
+    expect(screen.getByText(/^— · /)).toBeInTheDocument();
+    expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   });
 
   it('un fallo al subir muestra el mensaje del servidor o el genérico', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad', json: async () => ({ error: 'X', message: 'Archivo inválido' }) })
-      .mockRejectedValueOnce(new ApiRequestError(400, 'X', 'Muy grande'))
-      .mockRejectedValueOnce(new TypeError('network'));
-    vi.stubGlobal('fetch', fetchMock);
-    mockApi();
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(400, 'X', 'Archivo inválido');
+      },
+    });
     await renderPage();
     const input = document.getElementById('doc-upload') as HTMLInputElement;
     const file = new File(['x'], 'a.pdf', { type: 'application/pdf' });
     fireEvent.change(input, { target: { files: [file] } });
     expect(await screen.findByText('Archivo inválido')).toBeInTheDocument();
-    fireEvent.change(input, { target: { files: [file] } });
-    expect(await screen.findByText('Muy grande')).toBeInTheDocument();
+
+    apiClient.mockImplementation((_p: string, init?: { method?: string }) =>
+      init?.method ? Promise.reject(new Error('caída')) : Promise.resolve({}),
+    );
     fireEvent.change(input, { target: { files: [file] } });
     expect(await screen.findByText('Error al subir el documento')).toBeInTheDocument();
   });
@@ -577,6 +633,37 @@ describe('PersonDetailPage', () => {
     await user.click(edits[edits.length - 1]);
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('No se pudo guardar la puntuación')).toBeInTheDocument();
+  });
+
+  it('CP-2106 — un error de carga que no es 404 no se lee como "no existe": ofrece reintentar y recupera la ficha', async () => {
+    let calls = 0;
+    mockApi({
+      person: () => {
+        calls += 1;
+        if (calls === 1) throw new ApiRequestError(500, 'INTERNAL_ERROR', 'Falló el servidor');
+        return person();
+      },
+    });
+    render(
+      <NextIntlClientProvider locale="es" messages={es}>
+        <QueryClientProvider client={new QueryClient()}>
+          <ConfirmProvider>
+            <PersonDetailPage />
+          </ConfirmProvider>
+        </QueryClientProvider>
+      </NextIntlClientProvider>,
+    );
+    expect(await screen.findByText('No pudimos cargar la información.')).toBeInTheDocument();
+    expect(screen.queryByText('Persona no encontrada')).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByRole('heading', { name: 'Luis Inventado' })).toBeInTheDocument();
+  });
+
+  it('CP-2106 — sin permiso para ver la persona muestra el aviso de permiso, no "no existe"', async () => {
+    apiClient.mockImplementation(() => Promise.reject(new ApiRequestError(403, 'FORBIDDEN', 'Forbidden resource')));
+    renderEs(<PersonDetailPage />);
+    expect(await screen.findByText('Tu rol no tiene permiso para ver esto.')).toBeInTheDocument();
+    expect(screen.queryByText('Persona no encontrada')).not.toBeInTheDocument();
   });
 
   it('una persona inexistente muestra el estado vacío con enlace', async () => {

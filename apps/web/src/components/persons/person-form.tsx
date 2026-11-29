@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
+import { optionalText, withoutUndefined } from '@/lib/form-body';
 
 export interface PersonFormData {
   id?: string;
@@ -65,24 +66,29 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   });
 
   const handleSubmit = submit(async () => {
-    const body: Record<string, unknown> = {
-      firstName: form.firstName, lastName: form.lastName,
-      email: form.email || undefined, phone: form.phone || undefined,
-      phone2: form.phone2 || undefined, cuit: form.cuit || undefined,
-      fiscalCondition: form.fiscalCondition || undefined,
-      bankName: form.bankName || undefined, cbu: form.cbu || undefined,
-      bankAlias: form.bankAlias || undefined, notes: form.notes || undefined,
-    };
-    // Datos de la parte: al editar, vaciar un campo lo limpia (null); al crear, se omite.
-    const party: Record<string, string> = {
-      personType: form.personType, dni: form.dni, address: form.address,
-      maritalStatus: form.maritalStatus, nationality: form.nationality, payoutMethod: form.payoutMethod,
-    };
-    for (const [key, value] of Object.entries(party)) {
-      if (value) body[key] = value;
-      else if (mode === 'edit' && key !== 'personType') body[key] = null;
-    }
-    Object.keys(body).forEach((k) => { if (body[k] === undefined) delete body[k]; });
+    const text = (value: string) => optionalText(value, mode);
+    const body: Record<string, unknown> = withoutUndefined({
+      firstName: form.firstName,
+      lastName: form.lastName,
+      email: text(form.email),
+      phone: text(form.phone),
+      phone2: text(form.phone2),
+      cuit: text(form.cuit),
+      fiscalCondition: text(form.fiscalCondition),
+      notes: text(form.notes),
+      // Datos de la parte: al editar, vaciar un campo lo limpia (null); al crear, se omite.
+      // El tipo de persona no se puede quitar: solo se manda si hay uno elegido.
+      personType: optionalText(form.personType, 'create'),
+      dni: text(form.dni),
+      address: text(form.address),
+      maritalStatus: text(form.maritalStatus),
+      nationality: text(form.nationality),
+      payoutMethod: text(form.payoutMethod),
+      // El atajo de cuenta solo vale al crear la persona: al editar, las cuentas se tocan en su sección.
+      ...(mode === 'create'
+        ? { bankName: text(form.bankName), cbu: text(form.cbu), bankAlias: text(form.bankAlias) }
+        : {}),
+    });
     if (mode === 'create') {
       const res = await apiClient<{ id: string }>('/persons', { method: 'POST', body: JSON.stringify(body) });
       onSuccess?.(res.id);
@@ -166,6 +172,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
           </FormField>
         </div>
       </FormShell.Section>
+      {mode === 'create' && (
       <FormShell.Section title={tForm('bankingData')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('bankName')} error={errors.bankName}>
@@ -179,6 +186,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
           </FormField>
         </div>
       </FormShell.Section>
+      )}
       <FormShell.Section title={tForm('notes')} className="max-w-sm sm:max-w-none">
         <FormField label={<span className="sr-only">{tForm('notes')}</span>} error={errors.notes}>
           {(c) => <Textarea {...c} value={form.notes} onChange={(e) => set('notes', e.target.value)} placeholder={tForm('notesPlaceholder')} />}

@@ -6,10 +6,22 @@ import {
   findTransitionPath,
 } from '@realfy/shared';
 import { applyOperationTransition } from '../properties/operation-state';
+import { lockPropertyRow } from '../properties/property-lock';
 
-/** Sólo el alquiler tradicional ocupa la operación de alquiler de la propiedad. */
+/** Qué operación ocupa cada tipo de contrato y en qué estado la deja. La venta no ocupa nada. */
+const OCCUPATION: Partial<Record<string, { operationType: PropertyOperationType; state: PropertyState }>> = {
+  [ContractType.Alquiler]: { operationType: PropertyOperationType.Alquiler, state: PropertyState.Alquilado },
+  [ContractType.AlquilerTemporario]: { operationType: PropertyOperationType.Temporario, state: PropertyState.Ocupado },
+};
+
+/** El alquiler ocupa la operación de alquiler (Alquilado) y el alquiler temporario la temporaria (Ocupado). */
 export function occupiesRentalOperation(contractType: string): boolean {
-  return contractType === ContractType.Alquiler;
+  return contractType in OCCUPATION;
+}
+
+/** Operación y estado que fija un contrato de ese tipo. */
+export function occupationOf(contractType: string) {
+  return OCCUPATION[contractType];
 }
 
 export type OccupyResult =
@@ -29,9 +41,13 @@ export async function occupyRentalOperation(
   tx: any,
   tenantId: string,
   propertyId: string,
+  contractType: string = ContractType.Alquiler,
 ): Promise<OccupyResult> {
+  const target = OCCUPATION[contractType] ?? OCCUPATION[ContractType.Alquiler]!;
+  // Se turna con los cambios de estado a mano y con otros contratos de la misma propiedad.
+  await lockPropertyRow(tx, propertyId);
   const operation = await tx.propertyOperation.findFirst({
-    where: { propertyId, operationType: PropertyOperationType.Alquiler },
+    where: { propertyId, operationType: target.operationType },
   });
 
   if (!operation) {
@@ -39,15 +55,15 @@ export async function occupyRentalOperation(
       data: {
         tenantId,
         propertyId,
-        operationType: PropertyOperationType.Alquiler,
-        state: PropertyState.Alquilado,
+        operationType: target.operationType,
+        state: target.state,
       },
     });
     return { outcome: 'created', operationId: created.id };
   }
 
   const from = operation.state as PropertyState;
-  const path = findTransitionPath(PropertyOperationType.Alquiler, from, PropertyState.Alquilado);
+  const path = findTransitionPath(target.operationType, from, target.state);
   if (!path) return { outcome: 'unreachable', from };
   if (path.length === 0) return { outcome: 'unchanged' };
 
@@ -67,13 +83,15 @@ export async function occupyRentalOperation(
 export async function releaseRentalOperation(
   tx: any,
   contract: { id: string; propertyId: string; contractType: string },
-): Promise<{ operationId: string } | null> {
-  if (!occupiesRentalOperation(contract.contractType)) return null;
+): Promise<{ operationId: string; from: PropertyState } | null> {
+  const target = OCCUPATION[contract.contractType];
+  if (!target) return null;
+  await lockPropertyRow(tx, contract.propertyId);
 
   const stillActive = await tx.contract.count({
     where: {
       propertyId: contract.propertyId,
-      contractType: ContractType.Alquiler,
+      contractType: contract.contractType,
       status: ContractStatus.Activo,
       id: { not: contract.id },
     },
@@ -81,10 +99,10 @@ export async function releaseRentalOperation(
   if (stillActive > 0) return null;
 
   const operation = await tx.propertyOperation.findFirst({
-    where: { propertyId: contract.propertyId, operationType: PropertyOperationType.Alquiler },
+    where: { propertyId: contract.propertyId, operationType: target.operationType },
   });
-  if (!operation || operation.state !== PropertyState.Alquilado) return null;
+  if (!operation || operation.state !== target.state) return null;
 
   await applyOperationTransition(tx, operation, PropertyState.Disponible);
-  return { operationId: operation.id };
+  return { operationId: operation.id, from: operation.state as PropertyState };
 }

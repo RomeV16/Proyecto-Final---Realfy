@@ -50,6 +50,7 @@ import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
 import {
   occupiesRentalOperation,
+  occupationOf,
   occupyRentalOperation,
   releaseRentalOperation,
 } from './property-occupancy';
@@ -652,6 +653,7 @@ export class ContractsService {
         await this.assertNoOverlap(tx, {
           id,
           propertyId: existing.propertyId,
+          contractType: existing.contractType,
           startDate: existing.startDate,
           endDate: newEffectiveEnd,
         });
@@ -953,6 +955,7 @@ export class ContractsService {
     await this.assertNoOverlap(tx, {
       id: contract.id,
       propertyId: contract.propertyId,
+      contractType: contract.contractType,
       startDate: contract.startDate,
       endDate: effectiveEnd,
     });
@@ -1024,18 +1027,19 @@ export class ContractsService {
         problems.push(...(await this.overlapProblems(tx, candidate)));
       }
 
+      const target = occupationOf(candidate.contractType)!;
       const operation = await tx.propertyOperation.findFirst({
         where: {
           propertyId: candidate.propertyId,
-          operationType: PropertyOperationType.Alquiler,
+          operationType: target.operationType,
         },
       });
       if (
         operation &&
         findTransitionPath(
-          PropertyOperationType.Alquiler,
+          target.operationType,
           operation.state as PropertyState,
-          PropertyState.Alquilado,
+          target.state,
         ) === null
       ) {
         problems.push({ code: 'RENTAL_OPERATION_ARCHIVED' });
@@ -1081,12 +1085,12 @@ export class ContractsService {
    */
   private async overlapProblems(
     tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'startDate' | 'endDate'>,
+    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<ActivationProblem[]> {
     const overlapping = await tx.contract.findMany({
       where: {
         propertyId: candidate.propertyId,
-        contractType: ContractType.Alquiler,
+        contractType: candidate.contractType as ContractType,
         status: ContractStatus.Activo,
         ...(candidate.id ? { id: { not: candidate.id } } : {}),
         startDate: { lt: candidate.endDate },
@@ -1128,7 +1132,7 @@ export class ContractsService {
 
   private async assertNoOverlap(
     tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'startDate' | 'endDate'>,
+    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<void> {
     const problems = await this.overlapProblems(tx, candidate);
     if (problems.length > 0) this.throwNotActivatable(problems);
@@ -1142,7 +1146,7 @@ export class ContractsService {
   ): Promise<void> {
     if (!occupiesRentalOperation(candidate.contractType)) return;
     // `unreachable` ya se rechazó al validar la activación.
-    const result = await occupyRentalOperation(tx, tenantId, candidate.propertyId);
+    const result = await occupyRentalOperation(tx, tenantId, candidate.propertyId, candidate.contractType);
     if (result.outcome === 'created') {
       this.logger.log(
         `Rental operation created as Alquilado: propertyId=${candidate.propertyId} contractId=${candidate.id}`,
@@ -1162,7 +1166,7 @@ export class ContractsService {
     const released = await releaseRentalOperation(tx, contract);
     if (released) {
       this.logger.log(
-        `State transition: operationId=${released.operationId} Alquilado → Disponible (contractId=${contract.id})`,
+        `State transition: operationId=${released.operationId} ${released.from} → Disponible (contractId=${contract.id})`,
       );
     }
   }

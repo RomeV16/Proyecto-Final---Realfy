@@ -1,4 +1,4 @@
-import { ArgumentsHost, BadRequestException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, PayloadTooLargeException, ConflictException, NotFoundException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { AllExceptionsFilter, ErrorResponseBody } from './all-exceptions.filter';
 import { TenantIsolationError } from '../tenant/tenant-isolation.error';
 
@@ -63,6 +63,19 @@ describe('AllExceptionsFilter', () => {
     expect(body.errorCode).toBe('VALIDATION_ERROR');
     expect(Array.isArray(body.message)).toBe(true);
     expect(body.message).toContain('name must be a string');
+  });
+
+  it('CP-2455 — el límite de tamaño de una subida (413 de multer) sale con el código FILE_TOO_LARGE', () => {
+    const { host, status, json } = buildHost('POST', '/api/properties/p/media');
+    filter.catch(new PayloadTooLargeException('File too large'), host);
+    expect(status).toHaveBeenCalledWith(413);
+    expect(json.mock.calls[0][0]).toMatchObject({ statusCode: 413, errorCode: 'FILE_TOO_LARGE', error: 'FILE_TOO_LARGE' });
+  });
+
+  it('CP-2455 — un tipo de archivo no permitido conserva su propio código', () => {
+    const { host, json } = buildHost('POST', '/api/properties/p/media');
+    filter.catch(new BadRequestException({ error: 'FILE_TYPE_NOT_ALLOWED', message: 'Only image files are allowed' }), host);
+    expect(json.mock.calls[0][0]).toMatchObject({ statusCode: 400, errorCode: 'FILE_TYPE_NOT_ALLOWED' });
   });
 
   it('maps UnauthorizedException → 401', () => {

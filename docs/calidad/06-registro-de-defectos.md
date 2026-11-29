@@ -3304,7 +3304,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** alta.
 - **Resultado esperado:** la baja se bloquea con trabajos abiertos, no apaga a una persona que tiene otros roles y queda auditada.
 - **Resultado obtenido:** la baja ponía `isActive=false` en la persona aunque fuera además titular o garante, solo miraba contratos y ventas (no tickets ni presupuestos en curso), no auditaba y la pantalla decía «No se puede deshacer» siendo una baja lógica.
-- **Corrección:** 409 `PROVIDER_HAS_OPEN_TICKETS` con la lista de tickets (y enlaces en la ficha); con otros roles solo se quita el perfil de proveedor (la persona sigue activa); la baja se audita en la misma transacción; el texto aclara que queda en Eliminados y se puede restaurar.
+- **Corrección:** 409 `PROVIDER_HAS_OPEN_WORK` con la lista de tickets y presupuestos pendientes (y enlaces en la ficha); con otros roles el perfil de proveedor recibe su propia baja lógica (`deletedAt`) y la persona sigue activa; la baja se audita en la misma transacción; el texto aclara que queda en Eliminados y se puede restaurar.
 - **Prueba de regresión:** CP-2152 y CP-2153 (e2e, unitarios y pantalla).
 - **Evidencia rojo/verde:** con el código anterior fallan los casos de CP-2152 y CP-2153 (e2e, unitarios y pantalla); verde el 29 nov.
 
@@ -3400,7 +3400,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** media.
 - **Resultado esperado:** la baja es una sola con los controles dentro de la transacción; solo bloquean los contratos si se da de baja la persona entera; asignar exige un proveedor vigente; el alta reutiliza a la persona.
 - **Resultado obtenido:** `assertPersonRemovable` corría antes de saber si se daba de baja la persona; quitar el rol desde la ficha de la persona no controlaba nada ni auditaba; los tickets y los presupuestos aceptaban proveedores pausados, sin rol o dados de baja; `POST /providers` con el CUIT de una persona existente daba 409 o la duplicaba; los controles estaban fuera de la transacción.
-- **Corrección:** `removeProvider` única (la usan `DELETE /providers/:id` y quitar el rol): persona bloqueada, trabajos abiertos y, si solo es proveedor, la baja normal de la persona; con otros roles solo se quita el rol, con la auditoría completa de antes y después. `CURRENT_PROVIDER` (persona activa, rol y perfil sin pausar) en tickets, presupuestos y la búsqueda para un ticket. El alta reutiliza a la persona por CUIT. El texto de confirmación solo promete lo que existe. La marca de eliminación propia del perfil se hace al integrar con la eliminación lógica.
+- **Corrección:** `removeProvider` única (la usan `DELETE /providers/:id` y quitar el rol): persona bloqueada, trabajos abiertos y, si solo es proveedor, la baja normal de la persona; con otros roles el perfil de proveedor recibe su propia marca de eliminación lógica (`deletedAt` y `deletedById`, con su migración y su ensayo) y se quita el rol, con la auditoría completa de antes y después; el alta por CUIT lo reactiva. `CURRENT_PROVIDER` (persona activa, rol y perfil sin pausar ni eliminar) en tickets, presupuestos y la búsqueda para un ticket. El alta reutiliza a la persona por CUIT. El texto de confirmación solo promete lo que existe.
 - **Prueba de regresión:** CP-2152 a CP-2154, CP-2453, CP-2454, CP-2462 y CP-2463.
 - **Evidencia rojo/verde:** con el código anterior fallan los unitarios de CP-1487, CP-2153, CP-2453 y CP-2454 y los e2e de CP-2454, CP-2462 y CP-2463; verde el 29 nov.
 

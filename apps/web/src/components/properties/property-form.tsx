@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { FormShell } from '@/components/ui/form-shell';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
@@ -14,13 +14,17 @@ import {
   PropertyState,
   Currency,
   Province,
-  getValidTransitions,
+  INITIAL_OPERATION_STATES,
+  getManualTransitions,
+  type TransitionOperationBody,
 } from '@realfy/shared';
-import { propertyFormSchema } from '@realfy/shared/schemas';
-import { useState } from 'react';
+import { createPropertyFormSchema, type NumberLocale } from '@realfy/shared/schemas';
+import { useEffect, useMemo, useState } from 'react';
+import { PropertyPicker, type PickerProperty } from './property-picker';
 import { PropertyStateBadge } from './property-state-badge';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
 import { formatMoney, formatLocalDate } from '@/lib/format';
+import { optionalCoordinate, optionalList, optionalNumber, optionalText, withoutUndefined } from '@/lib/form-body';
 
 /* ──────────── Types ──────────── */
 
@@ -59,8 +63,11 @@ export interface PropertyData {
   city: string;
   province: string;
   postalCode: string;
-  latitude?: number;
-  longitude?: number;
+  latitude: string;
+  longitude: string;
+  cadastralId: string;
+  /** Edificio al que pertenece la unidad (vacío si no pertenece a ninguno). */
+  parentPropertyId: string;
   totalArea: string;
   rooms: string;
   bedrooms: string;
@@ -90,6 +97,10 @@ const EMPTY_PROPERTY: PropertyData = {
   city: '',
   province: '',
   postalCode: '',
+  latitude: '',
+  longitude: '',
+  cadastralId: '',
+  parentPropertyId: '',
   totalArea: '',
   rooms: '',
   bedrooms: '',
@@ -131,13 +142,28 @@ export function PropertyForm({
   const t = useTranslations('properties');
   const tForm = useTranslations('properties.form');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
+  const schema = useMemo(() => createPropertyFormSchema(locale), [locale]);
 
   const { values: form, set, setValues, errors, formError, setFormError, submitting, submit } = useZodForm({
-    schema: propertyFormSchema,
+    schema,
     initialValues: initialData || EMPTY_PROPERTY,
     translate: useSchemaMessages(),
   });
   const [newOpType, setNewOpType] = useState('');
+  // El edificio se elige con búsqueda; en la edición se pide su nombre para mostrarlo.
+  const [parent, setParent] = useState<PickerProperty | null>(null);
+  const parentId = initialData?.parentPropertyId;
+  useEffect(() => {
+    if (!parentId) return;
+    let cancelled = false;
+    void apiClient<PickerProperty>(`/properties/${parentId}`)
+      .then((p) => !cancelled && setParent(p))
+      .catch(() => !cancelled && setParent({ id: parentId, title: `#${parentId.slice(0, 8)}` }));
+    return () => {
+      cancelled = true;
+    };
+  }, [parentId]);
   const [addingOp, setAddingOp] = useState(false);
   const [transitionLoading, setTransitionLoading] = useState<string | null>(null);
 
@@ -151,51 +177,45 @@ export function PropertyForm({
   }
 
   const handleSubmit = submit(async () => {
-    const body: Record<string, unknown> = {
+    const body = withoutUndefined({
       title: form.title,
-      description: form.description || undefined,
+      description: optionalText(form.description, mode),
       type: form.type,
-      street: form.street || undefined,
-      number: form.number || undefined,
-      floor: form.floor || undefined,
-      apartment: form.apartment || undefined,
-      city: form.city || undefined,
-      province: form.province || undefined,
-      postalCode: form.postalCode || undefined,
-      latitude: form.latitude ?? undefined,
-      longitude: form.longitude ?? undefined,
-      area: form.totalArea ? Number(form.totalArea) : undefined,
-      rooms: form.rooms ? Number(form.rooms) : undefined,
-      bedrooms: form.bedrooms ? Number(form.bedrooms) : undefined,
-      bathrooms: form.bathrooms ? Number(form.bathrooms) : undefined,
-      garages: form.garages ? Number(form.garages) : undefined,
-      age: form.age ? Number(form.age) : undefined,
-      orientation: form.orientation || undefined,
-      price: form.price ? Number(form.price) : undefined,
+      street: optionalText(form.street, mode),
+      number: optionalText(form.number, mode),
+      floor: optionalText(form.floor, mode),
+      apartment: optionalText(form.apartment, mode),
+      city: optionalText(form.city, mode),
+      province: optionalText(form.province, mode),
+      zipCode: optionalText(form.postalCode, mode),
+      latitude: optionalCoordinate(form.latitude, mode, 90),
+      longitude: optionalCoordinate(form.longitude, mode, 180),
+      cadastralId: optionalText(form.cadastralId, mode),
+      parentPropertyId: form.parentPropertyId || (mode === 'edit' ? null : undefined),
+      area: optionalNumber(form.totalArea, mode, locale, { positive: true }),
+      rooms: optionalNumber(form.rooms, mode, locale, { integer: true }),
+      bedrooms: optionalNumber(form.bedrooms, mode, locale, { integer: true }),
+      bathrooms: optionalNumber(form.bathrooms, mode, locale, { integer: true }),
+      garages: optionalNumber(form.garages, mode, locale, { integer: true }),
+      age: optionalNumber(form.age, mode, locale, { integer: true }),
+      orientation: optionalText(form.orientation, mode),
+      price: optionalNumber(form.price, mode, locale, { positive: true, maxDecimals: 2 }),
       currency: form.currency || undefined,
-      amenities: form.amenities.length > 0 ? form.amenities : undefined,
-    };
-
-    // Remove undefined values
-    Object.keys(body).forEach((k) => {
-      if (body[k] === undefined) delete body[k];
+      amenities: optionalList(form.amenities, mode),
     });
 
     if (mode === 'create') {
-      const res = await apiClient<{ id: string }>('/properties', {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-      // Create initial operation if selected
-      if (form.initialOpType) {
-        await apiClient(`/properties/${res.id}/operations`, {
-          method: 'POST',
-          body: JSON.stringify({
+      // La propiedad y su operación inicial se crean en un solo pedido: o quedan las dos o ninguna.
+      const initialOperation = form.initialOpType
+        ? {
             operationType: form.initialOpType,
             state: form.initialOpState || 'Disponible',
-          }),
-        });
-      }
+          }
+        : undefined;
+      const res = await apiClient<{ id: string }>('/properties', {
+        method: 'POST',
+        body: JSON.stringify({ ...body, initialOperation }),
+      });
       onSuccess?.(res.id);
     } else {
       await apiClient(`/properties/${propertyId}`, {
@@ -217,19 +237,19 @@ export function PropertyForm({
       setValues((prev) => ({ operations: [...(prev.operations || []), res] }));
       setNewOpType('');
     } catch (err) {
-      if (err instanceof ApiRequestError) setFormError(err);
+      setFormError(err);
     } finally {
       setAddingOp(false);
     }
   }
 
-  async function handleTransition(opId: string, toState: string) {
+  async function handleTransition(opId: string, toState: PropertyState) {
     if (!propertyId) return;
     setTransitionLoading(opId);
     try {
       await apiClient(`/properties/${propertyId}/operations/${opId}/state`, {
         method: 'PATCH',
-        body: JSON.stringify({ state: toState }),
+        body: JSON.stringify({ toState } satisfies TransitionOperationBody),
       });
       // Update local state
       setValues((prev) => ({
@@ -238,7 +258,7 @@ export function PropertyForm({
         ),
       }));
     } catch (err) {
-      if (err instanceof ApiRequestError) setFormError(err);
+      setFormError(err);
     } finally {
       setTransitionLoading(null);
     }
@@ -253,14 +273,15 @@ export function PropertyForm({
   function textField(
     field: StringField,
     label: string,
-    options: { placeholder?: string; type?: string; required?: boolean; className?: string } = {},
+    options: { placeholder?: string; numeric?: boolean; required?: boolean; className?: string } = {},
   ) {
     return (
       <FormField label={label} required={options.required} error={errors[field]} className={options.className}>
         {(c) => (
           <Input
             {...c}
-            type={options.type}
+            type="text"
+            inputMode={options.numeric ? 'decimal' : undefined}
             value={String(form[field] ?? '')}
             onChange={(e) => set(field, e.target.value)}
             placeholder={options.placeholder}
@@ -328,6 +349,21 @@ export function PropertyForm({
             )}
           </FormField>
           {textField('postalCode', tForm('postalCode'), { placeholder: tForm('postalCodePlaceholder') })}
+          {textField('cadastralId', tForm('cadastralId'), { placeholder: tForm('cadastralIdPlaceholder') })}
+          {textField('latitude', tForm('latitude'), { numeric: true, placeholder: '-34,6037' })}
+          {textField('longitude', tForm('longitude'), { numeric: true, placeholder: '-58,3816' })}
+          <div className="sm:col-span-2">
+            <PropertyPicker
+              label={tForm('parentProperty')}
+              value={parent}
+              excludeIds={propertyId ? [propertyId] : []}
+              error={errors.parentPropertyId}
+              onChange={(p) => {
+                setParent(p);
+                set('parentPropertyId', p?.id ?? '');
+              }}
+            />
+          </div>
         </div>
       </FormShell.Section>
 
@@ -339,7 +375,8 @@ export function PropertyForm({
               <div className="relative">
                 <Input
                   {...c}
-                  type="number"
+                  type="text"
+                  inputMode="decimal"
                   value={form.totalArea}
                   onChange={(e) => set('totalArea', e.target.value)}
                 />
@@ -349,11 +386,11 @@ export function PropertyForm({
               </div>
             )}
           </FormField>
-          {textField('rooms', tForm('rooms'), { type: 'number' })}
-          {textField('bedrooms', tForm('bedrooms'), { type: 'number' })}
-          {textField('bathrooms', tForm('bathrooms'), { type: 'number' })}
-          {textField('garages', tForm('garages'), { type: 'number' })}
-          {textField('age', tForm('age'), { type: 'number' })}
+          {textField('rooms', tForm('rooms'), { numeric: true })}
+          {textField('bedrooms', tForm('bedrooms'), { numeric: true })}
+          {textField('bathrooms', tForm('bathrooms'), { numeric: true })}
+          {textField('garages', tForm('garages'), { numeric: true })}
+          {textField('age', tForm('age'), { numeric: true })}
           {textField('orientation', tForm('orientation'), { placeholder: tForm('orientationPlaceholder') })}
         </div>
       </FormShell.Section>
@@ -380,7 +417,7 @@ export function PropertyForm({
                     value={form.initialOpState || 'Disponible'}
                     onChange={(e) => set('initialOpState', e.target.value)}
                   >
-                    {Object.values(PropertyState).map((s) => (
+                    {INITIAL_OPERATION_STATES.map((s) => (
                       <option key={s} value={s}>{t(`states.${s}`)}</option>
                     ))}
                   </Select>
@@ -400,7 +437,7 @@ export function PropertyForm({
           ) : (
             <div className="space-y-3 mb-4">
               {(form.operations || []).map((op) => {
-                const validNext = getValidTransitions(
+                const validNext = getManualTransitions(
                   op.operationType as PropertyOperationType,
                   op.state as PropertyState,
                 );
@@ -425,7 +462,7 @@ export function PropertyForm({
                             key={next}
                             type="button"
                             disabled={transitionLoading === op.id}
-                            onClick={() => handleTransition(op.id, next)}
+                            onClick={() => void handleTransition(op.id, next)}
                             className="px-2.5 py-1 rounded-md text-xs font-medium border border-slate-200 text-slate-700 hover:bg-brand-50 hover:text-brand-700 hover:border-brand-200 transition-colors disabled:opacity-50"
                           >
                             {t(`states.${next}`)}
@@ -468,7 +505,7 @@ export function PropertyForm({
       {/* Pricing */}
       <FormShell.Section title={tForm('pricing')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {textField('price', tForm('price'), { placeholder: tForm('pricePlaceholder'), type: 'number' })}
+          {textField('price', tForm('price'), { placeholder: tForm('pricePlaceholder'), numeric: true })}
           <FormField label={tForm('currency')} error={errors.currency}>
             {(c) => (
               <Select {...c} value={form.currency} onChange={(e) => set('currency', e.target.value)}>

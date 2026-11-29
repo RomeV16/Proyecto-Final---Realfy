@@ -28,6 +28,12 @@ function pctChange(curr: number, prev: number): number {
   return Number((((curr - prev) / prev) * 100).toFixed(1));
 }
 
+/** Variación entre dos precios; si cambió la moneda no hay variación que mostrar. */
+function entryChange(curr: PriceHistoryEntry, prev: PriceHistoryEntry | undefined): number | null {
+  if (!prev || prev.currency !== curr.currency) return null;
+  return pctChange(Number(curr.price), Number(prev.price));
+}
+
 /* ──────────── Component ──────────── */
 
 export function PriceHistory({ entries }: PriceHistoryProps) {
@@ -48,10 +54,11 @@ export function PriceHistory({ entries }: PriceHistoryProps) {
   const chronological = [...entries].sort(
     (a, b) => new Date(a.changedAt).getTime() - new Date(b.changedAt).getTime(),
   );
-  const sparkData = chronological.map((e) => Number(e.price));
   const latest = chronological[chronological.length - 1];
-  const first = chronological[0];
-  const overallPct = chronological.length > 1 ? pctChange(Number(latest.price), Number(first.price)) : null;
+  // La tendencia compara importes: solo entran los precios en la moneda del último.
+  const sameCurrency = chronological.filter((e) => e.currency === latest.currency);
+  const sparkData = sameCurrency.map((e) => Number(e.price));
+  const overallPct = sameCurrency.length > 1 ? entryChange(latest, sameCurrency[0]) : null;
 
   // Newest → oldest: how the timeline reads top to bottom.
   const timeline = [...chronological].reverse();
@@ -80,7 +87,7 @@ export function PriceHistory({ entries }: PriceHistoryProps) {
         <div className="space-y-3">
           {timeline.map((entry, idx) => {
             const older = timeline[idx + 1];
-            const pct = older ? pctChange(Number(entry.price), Number(older.price)) : null;
+            const pct = entryChange(entry, older);
             const date = new Date(entry.changedAt);
             const dotColor =
               pct == null || pct === 0

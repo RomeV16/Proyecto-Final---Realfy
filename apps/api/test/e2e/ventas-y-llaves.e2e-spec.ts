@@ -172,6 +172,58 @@ describe('Ventas y llaves (e2e)', () => {
       await http().post('/api/sales-operations').set(auth(token)).send({ propertyId: s.propertyId }).expect(201);
     });
 
+    it('CP-2457: escriturar pasa la operación de venta a Vendido, pausa el aviso y el micrositio deja de ofrecer la propiedad', async () => {
+      const { token, tenantId } = await agency('v2457');
+      const slug = 'inmobiliaria-v2457';
+      await http().patch(`/api/tenants/${tenantId}`).set(auth(token)).send({ slug }).expect(200);
+      const s = await sale(token, 'v2457');
+      // La propiedad se ofrece como venta Disponible y publicada en el micrositio.
+      const op = (await http().post(`/api/properties/${s.propertyId}/operations`).set(auth(token)).send({ operationType: 'Venta', state: 'Disponible' }).expect(201)).body;
+      await http()
+        .put(`/api/properties/${s.propertyId}/listings`)
+        .set(auth(token))
+        .send({ listings: [{ operationType: 'Venta', portal: 'micrositio', status: 'Publicado' }] })
+        .expect(200);
+      const offered = await http().get(`/api/public/${slug}/properties`).expect(200);
+      expect(offered.body.items.map((i: any) => i.id)).toContain(s.propertyId);
+
+      await toSena(token, s.id, s.buyer);
+      const docs = (await http().get(`/api/sales-operations/${s.id}`).set(auth(token)).expect(200)).body.docs as Array<{ code: string; required: boolean }>;
+      for (const d of docs.filter((x) => x.required)) {
+        await http().patch(`/api/sales-operations/${s.id}/docs/${d.code}`).set(auth(token)).send({ done: true }).expect(200);
+      }
+      await move(token, s.id, { to: 'Boleto', boletoDate: inDays(0) });
+      // Mientras no se escritura, la operación de la propiedad no cambia.
+      expect((await prisma.baseClient.propertyOperation.findUniqueOrThrow({ where: { id: op.id } })).state).toBe('Disponible');
+      await move(token, s.id, { to: 'Escriturada', escrituraDate: inDays(0) });
+
+      // La operación de venta quedó Vendida (pasando por Reservado), con su fila de auditoría.
+      expect((await prisma.baseClient.propertyOperation.findUniqueOrThrow({ where: { id: op.id } })).state).toBe('Vendido');
+      const audit = await prisma.baseClient.auditLog.findMany({ where: { entity: 'PropertyOperation', entityId: op.id } });
+      expect(audit.some((r) => (r.changes as any)?.after?.state === 'Vendido')).toBe(true);
+      // El aviso se pausó y el micrositio ya no ofrece la propiedad.
+      const listing = await prisma.baseClient.propertyListing.findFirstOrThrow({ where: { propertyId: s.propertyId, operationType: 'Venta' } });
+      expect(listing.status).toBe('Pausado');
+      const after = await http().get(`/api/public/${slug}/properties`).expect(200);
+      expect(after.body.items.map((i: any) => i.id)).not.toContain(s.propertyId);
+      await http().get(`/api/public/${slug}/properties/${s.propertyId}`).expect(404);
+    });
+
+    it('CP-2457: escriturar una venta de una propiedad sin operación de venta la crea ya vendida', async () => {
+      const { token } = await agency('v2458');
+      const s = await sale(token, 'v2458');
+      await toSena(token, s.id, s.buyer);
+      const docs = (await http().get(`/api/sales-operations/${s.id}`).set(auth(token)).expect(200)).body.docs as Array<{ code: string; required: boolean }>;
+      for (const d of docs.filter((x) => x.required)) {
+        await http().patch(`/api/sales-operations/${s.id}/docs/${d.code}`).set(auth(token)).send({ done: true }).expect(200);
+      }
+      await move(token, s.id, { to: 'Boleto', boletoDate: inDays(0) });
+      await move(token, s.id, { to: 'Escriturada', escrituraDate: inDays(0) });
+      const ops = await prisma.baseClient.propertyOperation.findMany({ where: { propertyId: s.propertyId } });
+      expect(ops).toHaveLength(1);
+      expect(ops[0]).toMatchObject({ operationType: 'Venta', state: 'Vendido' });
+    });
+
     it('CP-703: pasar a boleto exige la documentación obligatoria o el motivo de seguir sin ella', async () => {
       const { token } = await agency('v703');
       const s = await sale(token, 'v703');

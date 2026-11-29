@@ -9,6 +9,31 @@ import {
 import { externalRefSchema } from './person.schema';
 import { multiEnum } from './multi-value';
 
+// ─── Property Operation ─────────────────────────────────
+
+/** Estados en los que una operación puede nacer: el resto lo fijan un contrato o una venta. */
+export const INITIAL_OPERATION_STATES = [PropertyState.Borrador, PropertyState.Disponible] as const;
+
+/** Datos de una operación nueva; el alta de propiedad los acepta como `initialOperation`. */
+export const PropertyOperationInputSchema = z.object({
+  operationType: z.nativeEnum(PropertyOperationType),
+  state: z.enum(INITIAL_OPERATION_STATES).optional(),
+  price: z.number().positive().optional(),
+  currency: z.nativeEnum(Currency).default(Currency.ARS),
+});
+
+export const CreatePropertyOperationSchema = PropertyOperationInputSchema.extend({
+  propertyId: z.string().uuid(),
+});
+
+export const TransitionPropertyStateSchema = z.object({
+  operationId: z.string().uuid(),
+  toState: z.nativeEnum(PropertyState),
+});
+
+/** Lo que el cliente manda para mover una operación (el `operationId` va en la ruta). */
+export type TransitionOperationBody = Omit<z.input<typeof TransitionPropertyStateSchema>, 'operationId'>;
+
 // ─── Property CRUD ──────────────────────────────────────
 
 export const CreatePropertySchema = z.object({
@@ -41,16 +66,44 @@ export const CreatePropertySchema = z.object({
   amenities: z.array(z.string().max(100)).default([]),
 
   // Pricing
-  price: z.number().nonnegative().optional(),
+  price: z.number().positive().optional(),
   currency: z.nativeEnum(Currency).default(Currency.ARS),
 
   // Catastro, edificio y referencia externa
   cadastralId: z.string().max(100).optional().nullable(),
   parentPropertyId: z.string().uuid().optional().nullable(),
   externalRef: externalRefSchema.optional().nullable(),
+
+  // Operación inicial: se crea junto con la propiedad, en una sola transacción
+  initialOperation: PropertyOperationInputSchema.optional(),
 });
 
-export const UpdatePropertySchema = CreatePropertySchema.partial();
+/**
+ * Edición: todo es opcional y los campos que no son obligatorios aceptan `null`
+ * para vaciarse (un `undefined` significa "no tocar").
+ */
+export const UpdatePropertySchema = CreatePropertySchema.omit({ initialOperation: true })
+  .partial()
+  .extend({
+    description: z.string().max(5000).nullable().optional(),
+    street: z.string().max(300).nullable().optional(),
+    number: z.string().max(20).nullable().optional(),
+    floor: z.string().max(10).nullable().optional(),
+    apartment: z.string().max(10).nullable().optional(),
+    city: z.string().max(200).nullable().optional(),
+    province: z.string().max(200).nullable().optional(),
+    zipCode: z.string().max(20).nullable().optional(),
+    latitude: z.number().min(-90).max(90).nullable().optional(),
+    longitude: z.number().min(-180).max(180).nullable().optional(),
+    area: z.number().positive().nullable().optional(),
+    rooms: z.number().int().min(0).nullable().optional(),
+    bedrooms: z.number().int().min(0).nullable().optional(),
+    bathrooms: z.number().int().min(0).nullable().optional(),
+    garages: z.number().int().min(0).nullable().optional(),
+    age: z.number().int().min(0).nullable().optional(),
+    orientation: z.string().max(50).nullable().optional(),
+    price: z.number().positive().nullable().optional(),
+  });
 
 // ─── Property Filtering ─────────────────────────────────
 
@@ -79,18 +132,3 @@ export const PropertyFilterSchema = z.object({
     .default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).transform(resolveDeletedFilter);
-
-// ─── Property Operation ─────────────────────────────────
-
-export const CreatePropertyOperationSchema = z.object({
-  propertyId: z.string().uuid(),
-  operationType: z.nativeEnum(PropertyOperationType),
-  state: z.nativeEnum(PropertyState).optional(),
-  price: z.number().nonnegative().optional(),
-  currency: z.nativeEnum(Currency).default(Currency.ARS),
-});
-
-export const TransitionPropertyStateSchema = z.object({
-  operationId: z.string().uuid(),
-  toState: z.nativeEnum(PropertyState),
-});
