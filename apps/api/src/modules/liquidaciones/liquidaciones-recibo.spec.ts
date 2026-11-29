@@ -87,9 +87,10 @@ describe('recibo: numeración al aprobar', () => {
     const { service, tx, client } = build(liquidacion());
     await service.transition('liq-1', { status: 'Aprobada' });
 
-    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
-    const sql = tx.$queryRaw.mock.calls[0][0];
-    expect(sql.values).toEqual([expect.any(String), 'tenant-1', 'RECIBO_LIQUIDACION']);
+    // La primera consulta bloquea la fila; la segunda pide el número de la serie.
+    const numbering = tx.$queryRaw.mock.calls.filter(([sql]: any[]) => (sql.values ?? []).includes('RECIBO_LIQUIDACION'));
+    expect(numbering).toHaveLength(1);
+    expect(numbering[0][0].values).toEqual([expect.any(String), 'tenant-1', 'RECIBO_LIQUIDACION']);
     expect(tx.liquidacion.update).toHaveBeenCalledWith({
       where: { id: 'liq-1' },
       data: expect.objectContaining({ status: 'Aprobada', receiptSeq: 6 }),
@@ -105,7 +106,7 @@ describe('recibo: numeración al aprobar', () => {
     // Ninguna llamada pide un número nuevo de la serie (anular bloquea la fila, pero no numera).
     const numbering = tx.$queryRaw.mock.calls.filter(([sql]: any[]) => (sql.values ?? []).includes('RECIBO_LIQUIDACION'));
     expect(numbering).toHaveLength(0);
-    expect(client.liquidacion.update).toHaveBeenCalledWith({
+    expect(tx.liquidacion.update).toHaveBeenCalledWith({
       where: { id: 'liq-1' },
       data: expect.not.objectContaining({ receiptSeq: expect.anything() }),
     });
@@ -114,7 +115,8 @@ describe('recibo: numeración al aprobar', () => {
   it('los pasos que no son aprobar ni enviar no numeran', async () => {
     const { service, tx } = build(liquidacion({ status: 'Borrador' }));
     await service.transition('liq-1', { status: 'Revision' });
-    expect(tx.$queryRaw).not.toHaveBeenCalled();
+    const numbering = tx.$queryRaw.mock.calls.filter(([sql]: any[]) => (sql.values ?? []).includes('RECIBO_LIQUIDACION'));
+    expect(numbering).toHaveLength(0);
   });
 
   it('el detalle muestra el número con ceros', async () => {
@@ -270,4 +272,17 @@ describe('recibo: PDF', () => {
     await service.generatePdf('liq-1');
     expect(texts(docs[0])).toContain('Son: Mil doscientos treinta y cuatro pesos con cincuenta centavos.');
   });
+
+  it('CP-1877 (DEF-277) — el comprobante lista solo los cobros vigentes', async () => {
+    const payments = [
+      { method: 'Efectivo', amount: '100000.00', paidAt: d('2026-11-05'), reference: 'vigente', voidedAt: null },
+      { method: 'Transferencia', amount: '212000.00', paidAt: d('2026-11-06'), reference: 'rechazado', voidedAt: d('2026-11-07') },
+    ];
+    const { service } = build(liquidacion({ receiptSeq: 9, payments }));
+    await service.generatePdf('liq-1');
+    const flat = JSON.stringify(docs[0].content);
+    expect(flat).toContain('vigente');
+    expect(flat).not.toContain('rechazado');
+  });
 });
+

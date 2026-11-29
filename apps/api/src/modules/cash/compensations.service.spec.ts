@@ -48,6 +48,8 @@ function build(opts: { payment?: any; lessorships?: number; custody?: any; balan
     ownerLedgerEntry: { createMany: jest.fn(async ({ data }: any) => ({ count: data.length })) },
   };
   tx.$transaction = jest.fn((fn: any) => fn(tx));
+  // La liquidación del cobro se bloquea antes de comprobar.
+  tx.$queryRaw = jest.fn(async () => [{ id: 'liq-1' }]);
   const cash = {
     lockAccount: jest.fn(),
     balances: jest.fn(async (_db: any, ids: string[]) => new Map(ids.map((id) => [id, new Decimal(opts.balance ?? '0')]))),

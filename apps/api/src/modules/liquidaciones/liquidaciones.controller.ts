@@ -189,6 +189,17 @@ export class LiquidacionesController {
   }
 
   /**
+   * POST /liquidaciones/:id/close-without-payment — Cierra sin cobro una liquidación emitida con
+   * total cero o negativo (pasa a Pagada sin pago ni recibo, con auditoría).
+   */
+  @Roles(...BILLING_ROLES)
+  @Post(':id/close-without-payment')
+  @HttpCode(200)
+  async closeWithoutPayment(@Param('id') id: string) {
+    return this.liquidacionesService.closeWithoutPayment(id);
+  }
+
+  /**
    * POST /liquidaciones/:id/payments — Register a payment.
    * Admin, Gerente, Liquidaciones roles.
    */

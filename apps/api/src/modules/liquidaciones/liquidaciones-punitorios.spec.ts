@@ -210,7 +210,7 @@ describe('liberación de los punitorios cobrados', () => {
         findFirst: jest.fn().mockResolvedValue(lineItem),
       },
       penalty: { count: jest.fn().mockResolvedValue(0) },
-      payment: { count: jest.fn().mockResolvedValue(0) },
+      payment: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
     };
     const client: any = {
       liquidacion: { findFirst: jest.fn().mockResolvedValue(liq), update: jest.fn() },

@@ -67,6 +67,8 @@ describe('LiquidacionesService: advertencia ADJUSTMENT_PENDING (DEF-132)', () =>
       },
     };
     client.$transaction = jest.fn((fn: any) => fn(client));
+    // La transición bloquea la fila antes de validar (DEF-276).
+    client.$queryRaw = jest.fn().mockResolvedValue([{ id: 'liq-1' }]);
     const defaults = {
       get: jest.fn().mockResolvedValue({ midMonthAdjustmentMode: opts.mode ?? 'DesdePeriodoSiguiente' }),
     };
@@ -151,7 +153,7 @@ describe('LiquidacionesService: advertencia ADJUSTMENT_PENDING (DEF-132)', () =>
     await expect(service.transition('liq-1', { status: 'Aprobada' })).rejects.toMatchObject({
       response: { error: ADJUSTMENT_PENDING, adjustmentDate: '2026-12-01', scheduleId: 's-1' },
     });
+    // Se valida con la fila bloqueada y la transacción se deshace sin escribir.
     expect(client.liquidacion.update).not.toHaveBeenCalled();
-    expect(client.$transaction).not.toHaveBeenCalled();
   });
 });

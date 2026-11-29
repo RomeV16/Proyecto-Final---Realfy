@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   CashCategory,
   CashDirection,
@@ -60,6 +61,14 @@ export class CompensationsService {
     const { cash, ownerAccounts } = await this.operationalDefaults.get(tenantId);
 
     return this.prisma.client.$transaction(async (tx: Db) => {
+      // La liquidación del cobro se bloquea antes de comprobar (DEF-276): una anulación
+      // simultánea del cobro espera, o la compensación ve el cobro ya anulado.
+      const head = await tx.payment.findFirst({ where: { id: input.paymentId }, select: { liquidacionId: true } });
+      if (!head) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+      const locked: { id: string }[] = await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${head.liquidacionId} AND "tenantId" = ${tenantId} FOR UPDATE`,
+      );
+      if (locked.length === 0) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
       const payment = await tx.payment.findFirst({
         where: { id: input.paymentId },
         include: { liquidacion: { include: { contract: { include: { lessors: true } } } }, compensations: true },

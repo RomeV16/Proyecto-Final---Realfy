@@ -1591,6 +1591,11 @@ model Payment {
   voidedAt         DateTime?
   voidedById       String?
   voidReason       String?
+  /// Renglón Multa que agregó un cobro con punitorios y punitorios que saldó: la anulación los revierte.
+  penaltyLineItemId String?
+  settledPenaltyIds Json?
+  /// Emisión de un comprobante sobre este cobro en curso: mientras dura, el cobro no se anula.
+  invoicingStartedAt DateTime?
   createdAt        DateTime        @default(now())
 
   liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
@@ -1833,6 +1838,8 @@ model Compensation {
   currency     Currency
   note         String?
   createdById  String?
+  /// El cobro se anuló: la compensación queda a la vista, anulada, con sus movimientos revertidos.
+  voidedAt     DateTime?
   createdAt    DateTime @default(now())
 
   payment    Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
@@ -3421,6 +3428,8 @@ enum LessorInvoiceKind {
 
 enum LessorInvoiceStatus {
   Pendiente
+  /// Reclamado por un proceso que está emitiendo: el cobro no se anula mientras tanto.
+  EnCurso
   Emitido
   Fallido
   /// No había nada para facturar (sin importe en el alcance o sin factura que anular).

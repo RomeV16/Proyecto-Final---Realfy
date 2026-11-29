@@ -16,7 +16,7 @@ function build(status = 'Borrador') {
       deleteMany: jest.fn().mockResolvedValue({}),
     },
     penalty: { count: jest.fn().mockResolvedValue(0) },
-    payment: { count: jest.fn().mockResolvedValue(0) },
+    payment: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   // La fila de la liquidación se bloquea antes de anular o de tocar un renglón.

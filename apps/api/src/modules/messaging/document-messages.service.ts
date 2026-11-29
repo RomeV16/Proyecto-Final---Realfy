@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
   OwnerStatementStatus,
   SendDocumentSchema,
@@ -88,6 +88,8 @@ export class DocumentMessagesService {
       },
     });
     if (!r) throw new NotFoundException({ error: 'RECEIPT_NOT_FOUND', message: 'Receipt not found' });
+    // El cobro de este recibo se anuló: no se le manda al inquilino (DEF-277).
+    if (r.voidedAt) throw new ConflictException({ error: 'RECEIPT_VOIDED', message: 'El recibo está anulado: su cobro se anuló.' });
     const liquidacion = r.payment?.liquidacion;
     const fee = r.feeInstallment?.fee;
     const recipient: Recipient | undefined = fee?.payer ?? (liquidacion ? getParty<any>(liquidacion.contract, 'Inquilino')?.person : undefined);

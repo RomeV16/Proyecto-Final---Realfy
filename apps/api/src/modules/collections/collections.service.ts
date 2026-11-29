@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import {
   AddCollectionNoteSchema,
+  OVERDUE_STATUSES,
   AssignCollectionCaseSchema,
   CloseCollectionCaseSchema,
   CollectionActionKind,
@@ -37,6 +38,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { getParties } from '../contracts/contract-parties';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { CollectionDebtService, type ContractDebt } from './collection-debt.service';
+import { ACTIVE_PAYMENTS, isOverdue, outstandingBalance } from '../liquidaciones/receivables';
 import { CollectionStateService, type CaseRow } from './collection-state.service';
 
 type Db = any;
@@ -100,32 +102,46 @@ export class CollectionsService {
       page: q.page,
       limit: q.limit,
       totalPages: Math.max(1, Math.ceil(total / q.limit)),
-      totals: await this.payoffTotals(db, where, rows, items, today),
+      totals: await this.payoffTotals(db, where, today),
     };
   }
 
   /**
-   * Lo adeudado hoy de todos los casos del filtro, por moneda (DEF-260): junto a "N casos" la
-   * pantalla mostraba la suma de la página. Los casos de la página ya están calculados; el resto
-   * se calcula igual que en la cola.
+   * Lo adeudado de todos los casos del filtro, por moneda (DEF-260, DEF-279): junto a "N casos" la
+   * pantalla mostraba la suma de la página. Son dos consultas para todo el filtro, sin recorrer
+   * caso por caso: el saldo vencido de las liquidaciones de esos contratos más los punitorios ya
+   * devengados por el proceso diario y sin cobrar ni condonar. El importe de cada caso de la cola
+   * suma además lo devengado desde la última corrida, así que puede diferir en ese tramo.
    */
   private async payoffTotals(
     db: Db,
     where: Prisma.CollectionCaseWhereInput,
-    rows: CaseRow[],
-    items: CollectionCaseItem[],
     today: Date,
   ): Promise<{ currency: string; payoffToday: string }[]> {
-    const onPage = new Set(rows.map((r) => r.id));
-    const others: CaseRow[] = await db.collectionCase.findMany({ where: { ...where, id: { notIn: [...onPage] } } });
-    const all = [...items];
-    for (const row of others) all.push((await this.present(db, row, today)).item);
+    const cases: { contractId: string }[] = await db.collectionCase.findMany({ where, select: { contractId: true } });
+    const contractIds = [...new Set(cases.map((c) => c.contractId))];
+    if (contractIds.length === 0) return [];
+    const rows: any[] = await db.liquidacion.findMany({
+      where: { contractId: { in: contractIds }, status: { in: [...OVERDUE_STATUSES] } },
+      select: {
+        status: true,
+        dueDate: true,
+        total: true,
+        currency: true,
+        payments: { where: ACTIVE_PAYMENTS, select: { amount: true } },
+        penalties: { where: { status: 'active', settledLiquidacionId: null }, select: { amount: true } },
+      },
+    });
     const byCurrency = new Map<string, Decimal>();
-    for (const item of all) {
-      byCurrency.set(item.currency, (byCurrency.get(item.currency) ?? new Decimal(0)).plus(item.payoffToday));
+    for (const r of rows) {
+      if (!isOverdue(r, today)) continue;
+      const balance = outstandingBalance({ total: r.total.toString(), payments: r.payments });
+      if (!balance.gt(0)) continue;
+      const penalty = (r.penalties ?? []).reduce((acc: Decimal, p: { amount: unknown }) => acc.plus(String(p.amount)), new Decimal(0));
+      byCurrency.set(r.currency, (byCurrency.get(r.currency) ?? new Decimal(0)).plus(balance.toString()).plus(penalty));
     }
     return [...byCurrency.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([x], [y]) => x.localeCompare(y))
       .map(([currency, amount]) => ({ currency, payoffToday: amount.toFixed(2) }));
   }
 

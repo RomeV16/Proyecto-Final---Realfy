@@ -33,15 +33,17 @@ export class PaymentsService {
    * igual, marcados). Cada cobro trae la propiedad y el inquilino de su contrato.
    */
   async list(query: Record<string, unknown> = {}) {
-    const filters = parseOrThrow(PaymentFilterSchema, query, 'Invalid payment filter') as { month?: string };
+    const filters = parseOrThrow(PaymentFilterSchema, query, 'Invalid payment filter') as { month?: string; includeVoided?: boolean };
     // La página y el tamaño llegan del querystring: un valor que no es número
     // o queda fuera de rango vuelve al valor por defecto en lugar de romper.
     const pageInput = Number(query.page ?? 1);
     const limitInput = Number(query.limit ?? 20);
     const page = Number.isInteger(pageInput) && pageInput >= 1 ? pageInput : 1;
     const limit = Number.isInteger(limitInput) && limitInput >= 1 ? Math.min(limitInput, MAX_PAGE_SIZE) : 20;
-    const where = filters.month ? { paidAt: monthRange(filters.month) } : {};
-    const active = { ...where, ...ACTIVE_PAYMENTS };
+    const period = filters.month ? { paidAt: monthRange(filters.month) } : {};
+    const active = { ...period, ...ACTIVE_PAYMENTS };
+    // Los cobros vigentes; con `includeVoided`, también los anulados, marcados (DEF-279).
+    const where = filters.includeVoided ? period : active;
     const skip = (page - 1) * limit;
     const [items, total, sums, methods] = await Promise.all([
       this.prisma.client.payment.findMany({
@@ -95,6 +97,7 @@ export class PaymentsService {
         const contract = p.liquidacion?.contract;
         return {
           ...p,
+          voided: Boolean(p.voidedAt),
           property: contract?.property?.title ?? null,
           tenantName: personName(getParty<any>(contract ?? {}, 'Inquilino')?.person) || null,
         };

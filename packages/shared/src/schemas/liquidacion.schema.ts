@@ -10,9 +10,13 @@ import {
 
 // ─── Helpers ────────────────────────────────────────────
 
+/** Importe no negativo con hasta 13 enteros y 2 decimales (lo que entra en `Decimal(15, 2)`). */
 const decimalString = z.union([z.string(), z.number().transform(String)]).pipe(
-  z.string().regex(/^\d+(\.\d{1,2})?$/, 'Must be a valid decimal with up to 2 decimal places')
+  z.string().regex(/^\d{1,13}(\.\d{1,2})?$/, 'Must be a valid decimal with up to 13 digits and 2 decimal places')
 );
+
+/** Importe de un cobro: como `decimalString`, pero mayor que cero (un cobro de $0 no existe). */
+const paymentAmount = decimalString.refine((v) => /[1-9]/.test(v), 'A payment amount must be greater than zero');
 
 const dateString = z.string().datetime({ offset: true }).or(z.coerce.date());
 
@@ -48,7 +52,7 @@ export const TransitionLiquidacionSchema = z.object({
 
 export const CreatePaymentSchema = z
   .object({
-    amount: decimalString,
+    amount: paymentAmount,
     method: z
       .nativeEnum(PaymentMethod)
       .refine((m) => m !== PaymentMethod.AplicacionDeposito, 'The deposit application is made by the move-out settlement'),
@@ -87,6 +91,11 @@ export const CreatePaymentSchema = z
 export const VoidPaymentSchema = z
   .object({
     reason: z.string().trim().min(3).max(500),
+    /**
+     * Confirmación de que el locador queda debiendo la parte de este cobro que ya se le entregó
+     * (estado de cuenta pagado o custodia entregada). Sin ella, esa anulación responde 409.
+     */
+    acknowledgeLessorDebt: z.boolean().optional(),
   })
   .strict();
 
@@ -101,6 +110,10 @@ export const PaymentFilterSchema = z
     month: z
       .string()
       .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'month must be YYYY-MM')
+      .optional(),
+    /** Lista también los cobros anulados, marcados; los totales nunca los cuentan. */
+    includeVoided: z
+      .union([z.boolean(), z.enum(['true', 'false']).transform((v) => v === 'true')])
       .optional(),
   })
   .passthrough();

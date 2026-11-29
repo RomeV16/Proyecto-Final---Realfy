@@ -28,6 +28,7 @@ import {
   monthStartUTC,
   periodFilter,
   todayInAR,
+  todayIsoInAR,
   InvalidLineAmountError,
   buildLiquidation,
   FirstDueMode,
@@ -92,8 +93,19 @@ import { ACTIVE_PAYMENTS, activePayments, isOverdue, outstandingBalance, paidAmo
 const PAYMENT_INCLUDE = {
   account: { select: { id: true, name: true, kind: true, currency: true } },
   receipt: { select: { id: true, series: true, number: true } },
-  compensations: { select: { id: true, fromLessorId: true, toLessorId: true, amount: true } },
+  compensations: { select: { id: true, fromLessorId: true, toLessorId: true, amount: true, voidedAt: true } },
 } as const;
+
+/**
+ * Día de un cobro como medianoche UTC (así se guardan las fechas sin hora). Una fecha sola, o una
+ * fecha a medianoche UTC (lo que manda la pantalla), es ese día; una fecha con hora es el día de
+ * Argentina de ese instante: a las 22 de Buenos Aires sigue siendo hoy (DEF-278).
+ */
+export function paymentDayOf(value: string | Date): string {
+  const iso = (value instanceof Date ? value : new Date(value)).toISOString();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(value)) || iso.endsWith('T00:00:00.000Z')) return `${iso.slice(0, 10)}T00:00:00.000Z`;
+  return `${todayIsoInAR(new Date(iso))}T00:00:00.000Z`;
+}
 
 /** Primer día del mes de una fecha, a medianoche UTC. */
 function monthOf(date: Date): Date {
@@ -801,9 +813,12 @@ export class LiquidacionesService implements OnModuleInit {
     const tenantId = this.tenantContext.getTenantId()!;
 
     const lineItem = await this.prisma.client.$transaction(async (tx: any) => {
-      const current = await tx.liquidacionLineItem.findFirst({
+      const found = await tx.liquidacionLineItem.findFirst({
         where: { id: lineItemId, ...(liquidacionId ? { liquidacionId } : {}) },
       });
+      if (found) await this.lockLiquidacion(tx, tenantId, found.liquidacionId);
+      // Se vuelve a leer con la fila bloqueada: otro pedido pudo haberlo quitado mientras tanto.
+      const current = found ? await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } }) : null;
 
       if (!current) {
         throw new NotFoundException({
@@ -812,7 +827,6 @@ export class LiquidacionesService implements OnModuleInit {
         });
       }
 
-      await this.lockLiquidacion(tx, tenantId, current.liquidacionId);
       await this.ensureEditable(current.liquidacionId, tx);
 
       // Si cambia el tipo y no se indica el destino ni la comisión, rigen los del tipo nuevo.
@@ -853,16 +867,18 @@ export class LiquidacionesService implements OnModuleInit {
     const tenantId = this.tenantContext.getTenantId()!;
     // Todo se lee dentro de la transacción: lo que queda en la auditoría es lo que se borró.
     const liquidacionId = await this.prisma.client.$transaction(async (tx: any) => {
-      const lineItem = await tx.liquidacionLineItem.findFirst({
+      const found = await tx.liquidacionLineItem.findFirst({
         where: { id: lineItemId, ...(ofLiquidacionId ? { liquidacionId: ofLiquidacionId } : {}) },
       });
+      if (found) await this.lockLiquidacion(tx, tenantId, found.liquidacionId);
+      // Se vuelve a leer con la fila bloqueada: dos quitas simultáneas dan 404 y no un 500.
+      const lineItem = found ? await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } }) : null;
       if (!lineItem) {
         throw new NotFoundException({
           error: 'LINE_ITEM_NOT_FOUND',
           message: 'Ese renglón ya no existe.',
         });
       }
-      await this.lockLiquidacion(tx, tenantId, lineItem.liquidacionId);
       await this.ensureEditable(lineItem.liquidacionId, tx);
 
       await tx.liquidacionLineItem.delete({ where: { id: lineItemId } });
@@ -917,77 +933,69 @@ export class LiquidacionesService implements OnModuleInit {
 
   async transition(id: string, data: unknown) {
     const validated: any = parseOrThrow(TransitionLiquidacionSchema, data, 'Invalid transition data');
-
-    const liquidacion = await this.prisma.client.liquidacion.findFirst({
-      where: { id },
-      include: {
-        lineItems: { orderBy: { sortOrder: 'asc' } },
-        payments: true,
-      },
-    });
-
-    if (!liquidacion) {
-      throw new NotFoundException({
-        error: 'LIQUIDACION_NOT_FOUND',
-        message: 'La liquidación ya no existe.',
-      });
-    }
-
-    const fromStatus = liquidacion.status as LiquidacionStatus;
+    const tenantId = this.tenantContext.getTenantId()!;
     const toStatus = validated.status as LiquidacionStatus;
+    const updateData: any = { status: toStatus };
+    let fromStatus: LiquidacionStatus | undefined;
 
-    assertTransition(liquidacionMachine, fromStatus, toStatus);
-
-    // Pagada no es una decisión de nadie (DEF-250): la fija el registro de los cobros cuando
-    // cubren el total. Marcarla a mano dejaría la liquidación saldada sin recibo, caja ni
-    // cuenta del locador, y como es terminal ya no se podría cobrar.
-    if (toStatus === LiquidacionStatus.Pagada) {
-      throw new ConflictException({
-        error: 'LIQUIDACION_PAID_ONLY_BY_PAYMENTS',
-        message: 'Una liquidación pasa a pagada sola, cuando sus cobros cubren el total: registrá el cobro.',
-      });
-    }
-
-    // Con un ajuste del mes sin aplicar el alquiler no es el que rige: no se aprueba (DEF-132).
-    if (toStatus === LiquidacionStatus.Aprobada) {
-      const [pending] = (await this.warningsFor([liquidacion]))[0];
-      if (pending) {
-        throw new ConflictException({
-          error: ADJUSTMENT_PENDING,
-          message: `El ajuste de alquiler del ${pending.adjustmentDate} todavía no se aplicó: aplicalo antes de aprobar la liquidación.`,
-          adjustmentDate: pending.adjustmentDate,
-          scheduleId: pending.scheduleId,
+    // La fila se bloquea y el estado se valida sobre la lectura bloqueada (DEF-276): una
+    // transición manual que corre a la vez que el cobro que salda no pisa Pagada.
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockLiquidacion(tx, tenantId, id);
+      const liquidacion = await tx.liquidacion.findFirst({ where: { id } });
+      if (!liquidacion) {
+        throw new NotFoundException({
+          error: 'LIQUIDACION_NOT_FOUND',
+          message: 'La liquidación ya no existe.',
         });
       }
-    }
+      fromStatus = liquidacion.status as LiquidacionStatus;
+      assertTransition(liquidacionMachine, fromStatus, toStatus);
 
-    const updateData: any = { status: toStatus };
+      // Pagada no es una decisión de nadie (DEF-250): la fija el registro de los cobros cuando
+      // cubren el total. Marcarla a mano dejaría la liquidación saldada sin recibo, caja ni
+      // cuenta del locador, y como es terminal ya no se podría cobrar. La única excepción es
+      // «Cerrar sin cobro» de una liquidación sin saldo (`closeWithoutPayment`).
+      if (toStatus === LiquidacionStatus.Pagada) {
+        throw new ConflictException({
+          error: 'LIQUIDACION_PAID_ONLY_BY_PAYMENTS',
+          message: 'Una liquidación pasa a pagada sola, cuando sus cobros cubren el total: registrá el cobro.',
+        });
+      }
 
-    // On transition to Enviada: trigger PDF + email
-    if (toStatus === LiquidacionStatus.Enviada) {
-      updateData.sentAt = new Date();
-    }
+      // Con un ajuste del mes sin aplicar el alquiler no es el que rige: no se aprueba (DEF-132).
+      if (toStatus === LiquidacionStatus.Aprobada) {
+        const [pending] = (await this.warningsFor([liquidacion]))[0];
+        if (pending) {
+          throw new ConflictException({
+            error: ADJUSTMENT_PENDING,
+            message: `El ajuste de alquiler del ${pending.adjustmentDate} todavía no se aplicó: aplicalo antes de aprobar la liquidación.`,
+            adjustmentDate: pending.adjustmentDate,
+            scheduleId: pending.scheduleId,
+          });
+        }
+      }
 
-    // El recibo se numera al aprobar (o al enviar, si se salteó ese paso): un
-    // borrador que se descarta no gasta número. El número no se reasigna.
-    const needsReceipt =
-      (toStatus === LiquidacionStatus.Aprobada || toStatus === LiquidacionStatus.Enviada) &&
-      liquidacion.receiptSeq == null;
+      if (toStatus === LiquidacionStatus.Anulada) {
+        await this.annulInTx(tx, id, 'liquidacion.annul');
+        return;
+      }
 
-    if (needsReceipt) {
-      const tenantId = this.tenantContext.getTenantId()!;
-      await this.prisma.client.$transaction(async (tx: any) => {
+      // On transition to Enviada: trigger PDF + email
+      if (toStatus === LiquidacionStatus.Enviada) {
+        updateData.sentAt = new Date();
+      }
+
+      // El recibo se numera al aprobar (o al enviar, si se salteó ese paso): un
+      // borrador que se descarta no gasta número. El número no se reasigna.
+      const needsReceipt =
+        (toStatus === LiquidacionStatus.Aprobada || toStatus === LiquidacionStatus.Enviada) &&
+        liquidacion.receiptSeq == null;
+      if (needsReceipt) {
         updateData.receiptSeq = await nextDocumentNumber(tx, tenantId, RECEIPT_SERIES);
-        await tx.liquidacion.update({ where: { id }, data: updateData });
-      });
-    } else if (toStatus === LiquidacionStatus.Anulada) {
-      await this.annul(id, 'liquidacion.annul');
-    } else {
-      await this.prisma.client.liquidacion.update({
-        where: { id },
-        data: updateData,
-      });
-    }
+      }
+      await tx.liquidacion.update({ where: { id }, data: updateData });
+    });
 
     this.logger.log('Liquidación transitioned', {
       liquidacionId: id,
@@ -1007,11 +1015,53 @@ export class LiquidacionesService implements OnModuleInit {
     return updated;
   }
 
+  /**
+   * «Cerrar sin cobro» (DEF-278): una liquidación emitida con total cero o negativo no tiene nada
+   * que cobrar y ningún cobro la salda (un cobro de $0 no existe). Pasa a Pagada sin pago ni
+   * recibo, con auditoría. Es la única forma de llegar a Pagada sin cobros.
+   */
+  async closeWithoutPayment(id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockLiquidacion(tx, tenantId, id);
+      const liquidacion = await tx.liquidacion.findFirst({ where: { id }, select: { id: true, status: true, total: true } });
+      if (!liquidacion) {
+        throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });
+      }
+      const status = liquidacion.status as LiquidacionStatus;
+      if (![LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(status)) {
+        throw new ConflictException({
+          error: 'CANNOT_CLOSE_WITHOUT_PAYMENT',
+          message: 'Solo se cierra sin cobro una liquidación aprobada, enviada o vencida.',
+        });
+      }
+      if (new Decimal(liquidacion.total.toString()).gt(0)) {
+        throw new ConflictException({
+          error: 'LIQUIDACION_HAS_BALANCE',
+          message: 'La liquidación tiene un total a cobrar: se salda registrando el cobro.',
+        });
+      }
+      const paidAt = new Date();
+      await tx.liquidacion.update({ where: { id }, data: { status: LiquidacionStatus.Pagada, paidAt } });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: id,
+        before: { status },
+        after: { status: LiquidacionStatus.Pagada, paidAt },
+        metadata: { operation: 'liquidacion.close-without-payment', total: liquidacion.total.toString() },
+      });
+    });
+    return this.findOne(id);
+  }
+
   // ─── Payments ───────────────────────────────────────
 
   async registerPayment(liquidacionId: string, data: unknown) {
     const validated: any = parseOrThrow(CreatePaymentSchema, data, 'Invalid payment data');
     const tenantId = this.tenantContext.getTenantId()!;
+    // El cobro es de un día de Argentina (DEF-278): una fecha con hora se pasa a su día local.
+    validated.paidAt = paymentDayOf(validated.paidAt);
 
     // La regla de punitorios se resuelve antes de bloquear la fila: pago tardío o cobro con punitorios.
     const paidDay = parseDay(new Date(validated.paidAt).toISOString().slice(0, 10));
@@ -1035,7 +1085,7 @@ export class LiquidacionesService implements OnModuleInit {
         // Dos reintentos simultáneos con la misma clave: el segundo choca con el índice único y
         // devuelve el cobro que registró el primero.
         if ((error as { code?: string }).code === 'P2002' && validated.clientRequestId) {
-          const replay = await this.replayPayment(this.prisma.client, liquidacionId, validated.clientRequestId);
+          const replay = await this.replayPayment(this.prisma.client, liquidacionId, validated);
           if (replay) return replay;
         }
         throw error;
@@ -1095,7 +1145,7 @@ export class LiquidacionesService implements OnModuleInit {
 
     // Un reintento del mismo cobro (misma clave del formulario) no registra otro: devuelve el primero.
     if (validated.clientRequestId) {
-      const replay = await this.replayPayment(tx, liquidacionId, validated.clientRequestId);
+      const replay = await this.replayPayment(tx, liquidacionId, validated);
       if (replay) return replay;
     }
 
@@ -1124,6 +1174,9 @@ export class LiquidacionesService implements OnModuleInit {
     // Cobro con punitorios: lo devengado a la fecha del pago, sin lo condonado ni lo ya cobrado en
     // otra liquidación, entra como renglón Multa y el pago tiene que cubrir el total.
     let penaltySettled: { amount: string; days: number } | null = null;
+    // Lo que el cobro agrega y salda de punitorios: la anulación lo revierte (DEF-275).
+    let penaltyLineItemId: string | null = null;
+    let settledPenaltyIds: string[] | null = null;
     if (validated.settlePenalties && penaltyCtx) {
       const { result } = await this.penalties.accrue(tx, liquidacion, penaltyCtx, paidDay, 'payment');
       const rows: { id: string; amount: unknown }[] = await tx.penalty.findMany({
@@ -1157,6 +1210,8 @@ export class LiquidacionesService implements OnModuleInit {
         liquidacion.total = updated.total;
         liquidacion.lineItems = [...(liquidacion.lineItems ?? []), multa];
         penaltySettled = { amount: due.toFixed(2), days: result.daysOverdue };
+        penaltyLineItemId = multa.id;
+        settledPenaltyIds = rows.map((r) => r.id);
       }
     }
 
@@ -1207,6 +1262,8 @@ export class LiquidacionesService implements OnModuleInit {
         currency: liquidacion.currency,
         externalRef: validated.externalRef ?? null,
         clientRequestId: validated.clientRequestId ?? null,
+        penaltyLineItemId,
+        ...(settledPenaltyIds ? { settledPenaltyIds } : {}),
       },
     });
 
@@ -1268,13 +1325,25 @@ export class LiquidacionesService implements OnModuleInit {
    * El cobro ya registrado con esa clave del formulario, si existe. Con la clave de otra
    * liquidación responde 409: la clave no se reutiliza.
    */
-  private async replayPayment(db: any, liquidacionId: string, clientRequestId: string) {
-    const prior = await db.payment.findFirst({ where: { clientRequestId }, include: PAYMENT_INCLUDE });
+  private async replayPayment(db: any, liquidacionId: string, validated: any) {
+    const prior = await db.payment.findFirst({ where: { clientRequestId: validated.clientRequestId }, include: PAYMENT_INCLUDE });
     if (!prior) return null;
     if (prior.liquidacionId !== liquidacionId) {
       throw new ConflictException({
         error: 'PAYMENT_REQUEST_REUSED',
         message: 'Esa clave de cobro ya se usó en otra liquidación.',
+      });
+    }
+    // La misma clave con otro contenido no es un reintento (DEF-278): importe, medio, día y punitorios.
+    const sameContent =
+      new Decimal(prior.amount.toString()).eq(validated.amount) &&
+      prior.method === validated.method &&
+      new Date(prior.paidAt).toISOString().slice(0, 10) === new Date(validated.paidAt).toISOString().slice(0, 10) &&
+      Boolean(prior.penaltyLineItemId) === Boolean(validated.settlePenalties);
+    if (!sameContent) {
+      throw new ConflictException({
+        error: 'IDEMPOTENCY_KEY_REUSED',
+        message: 'Esa clave de cobro ya se usó con otro importe, medio, fecha o punitorios.',
       });
     }
     return { replay: true as const, payment: prior };
@@ -1345,7 +1414,8 @@ export class LiquidacionesService implements OnModuleInit {
         beneficiary: li.beneficiary,
         commissionable: li.commissionable,
       })),
-      (liquidacion.payments ?? []).map((p: any) => ({
+      // Solo los cobros vigentes: un cobro anulado no figura en el comprobante (DEF-277).
+      activePayments(liquidacion.payments ?? []).map((p: any) => ({
         method: p.method,
         amount: p.amount.toString(),
         paidAt: p.paidAt,
@@ -1455,60 +1525,73 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /**
-   * Anula una liquidación (DEF-251): bloquea la fila, vuelve a leer el estado y los cobros en la
-   * transacción y, si queda algún cobro vigente, responde 409 con la lista de esos cobros: el
-   * dinero que entró (caja, recibo y cuenta del locador) no se deja huérfano. Hay que anular
-   * primero cada cobro (`POST /liquidaciones/:id/payments/:paymentId/void`). Sin cobros, libera
-   * lo que la liquidación había tomado y deja la auditoría, todo en la misma transacción.
+   * Anula una liquidación (DEF-251) en su propia transacción: bloquea la fila y delega en
+   * `annulInTx`. Hay que anular primero cada cobro (`POST /liquidaciones/:id/payments/:paymentId/void`).
    */
   private async annul(id: string, operation: string) {
     const tenantId = this.tenantContext.getTenantId()!;
     await this.prisma.client.$transaction(async (tx: any) => {
       await this.lockLiquidacion(tx, tenantId, id);
-      const current = await tx.liquidacion.findFirst({
-        where: { id },
-        include: {
-          payments: {
-            where: ACTIVE_PAYMENTS,
-            orderBy: { paidAt: 'asc' },
-            include: { receipt: { select: { id: true, series: true, number: true } }, account: { select: { name: true } } },
-          },
-        },
-      });
-      if (!current) {
-        throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });
-      }
-      const fromStatus = current.status as LiquidacionStatus;
-      assertTransition(liquidacionMachine, fromStatus, LiquidacionStatus.Anulada);
-      const active = activePayments(current.payments ?? []);
-      if (active.length > 0) {
-        throw new ConflictException({
-          error: 'LIQUIDACION_HAS_ACTIVE_PAYMENTS',
-          message: `La liquidación tiene ${active.length === 1 ? 'un cobro vigente' : `${active.length} cobros vigentes`}: anulá primero ${active.length === 1 ? 'ese cobro' : 'esos cobros'} y después la liquidación.`,
-          payments: active.map((p: any) => ({
-            id: p.id,
-            amount: new Decimal(p.amount.toString()).toFixed(2),
-            currency: p.currency,
-            paidAt: p.paidAt,
-            receipt: withReceiptLabel(p).receipt ?? null,
-          })),
-        });
-      }
-      await tx.liquidacion.update({ where: { id }, data: { status: LiquidacionStatus.Anulada } });
-      await this.releaseSources(tx, id, 'annulled', fromStatus);
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'Liquidacion',
-        entityId: id,
-        before: { status: fromStatus },
-        after: { status: LiquidacionStatus.Anulada },
-        metadata: { operation },
-      });
+      await this.annulInTx(tx, id, operation);
     });
   }
 
-  /** Bloquea la fila de la liquidación hasta el fin de la transacción (el SQL crudo filtra la inmobiliaria a mano). */
-  private async lockLiquidacion(tx: any, tenantId: string, id: string) {
+  /**
+   * Anulación dentro de una transacción ya abierta, con la fila ya bloqueada (`lockLiquidacion`):
+   * vuelve a leer el estado, comprueba la transición y que no queden cobros vigentes, libera lo
+   * que la liquidación había tomado y deja la auditoría. No abre otra transacción.
+   */
+  async annulInTx(tx: any, id: string, operation: string) {
+    const current = await tx.liquidacion.findFirst({ where: { id }, select: { id: true, status: true } });
+    if (!current) {
+      throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });
+    }
+    const fromStatus = current.status as LiquidacionStatus;
+    assertTransition(liquidacionMachine, fromStatus, LiquidacionStatus.Anulada);
+    await this.assertNoActivePaymentsInTx(tx, id);
+    await tx.liquidacion.update({ where: { id }, data: { status: LiquidacionStatus.Anulada } });
+    await this.releaseSources(tx, id, 'annulled', fromStatus);
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Liquidacion',
+      entityId: id,
+      before: { status: fromStatus },
+      after: { status: LiquidacionStatus.Anulada },
+      metadata: { operation },
+    });
+  }
+
+  /**
+   * 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS` con la lista de cobros si la liquidación tiene alguno
+   * vigente: el dinero que entró (caja, recibo y cuenta del locador) no se deja huérfano. Corre en
+   * la transacción de quien llama, después de bloquear la fila.
+   */
+  async assertNoActivePaymentsInTx(tx: any, id: string) {
+    const active: any[] = await tx.payment.findMany({
+      where: { liquidacionId: id, ...ACTIVE_PAYMENTS },
+      orderBy: [{ paidAt: 'asc' }, { createdAt: 'asc' }],
+      include: { receipt: { select: { id: true, series: true, number: true } }, account: { select: { name: true } } },
+    });
+    if (active.length === 0) return;
+    throw new ConflictException({
+      error: 'LIQUIDACION_HAS_ACTIVE_PAYMENTS',
+      message: `La liquidación tiene ${active.length === 1 ? 'un cobro vigente' : `${active.length} cobros vigentes`}: anulá primero ${active.length === 1 ? 'ese cobro' : 'esos cobros'} y después la liquidación.`,
+      payments: active.map((p: any) => ({
+        id: p.id,
+        amount: new Decimal(p.amount.toString()).toFixed(2),
+        currency: p.currency,
+        paidAt: p.paidAt,
+        receipt: withReceiptLabel(p).receipt ?? null,
+      })),
+    });
+  }
+
+  /**
+   * Bloquea la fila de la liquidación hasta el fin de la transacción (el SQL crudo filtra la
+   * inmobiliaria a mano). Es el único bloqueo de la liquidación: lo usan las transiciones, los
+   * renglones, la anulación y la anulación de un cobro.
+   */
+  async lockLiquidacion(tx: any, tenantId: string, id: string) {
     const locked: { id: string }[] = await tx.$queryRaw(
       Prisma.sql`SELECT id FROM liquidaciones WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`,
     );
@@ -1835,6 +1918,11 @@ export class LiquidacionesService implements OnModuleInit {
     return liquidacion;
   }
 
+  /** Recalcula subtotal y total desde los renglones, en la transacción de quien llama. */
+  recalculateTotalsInTx(tx: any, liquidacionId: string) {
+    return this.recalculateTotals(liquidacionId, tx);
+  }
+
   private async recalculateTotals(liquidacionId: string, db: any = this.prisma.client) {
     const lineItems = await db.liquidacionLineItem.findMany({
       where: { liquidacionId },
@@ -1948,6 +2036,14 @@ export class LiquidacionesService implements OnModuleInit {
           });
         }
         await this.transition(id, { status: LiquidacionStatus.Revision });
+        try {
+          await this.transition(id, { status: LiquidacionStatus.Aprobada });
+        } catch (error) {
+          // Atómico por liquidación (DEF-278): si no llega a Aprobada, vuelve a Borrador.
+          await this.transition(id, { status: LiquidacionStatus.Borrador }).catch(() => undefined);
+          throw error;
+        }
+        return;
       }
       await this.transition(id, { status: LiquidacionStatus.Aprobada });
     });
