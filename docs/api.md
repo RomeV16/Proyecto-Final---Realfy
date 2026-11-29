@@ -1119,12 +1119,14 @@ pantalla lo avisa en el borrador y al aprobar, y la aprobación lo deja en la au
 `POST /invoices/emit` con `paymentId` (y la facturación por cuenta del locador, que pasa por el
 mismo camino) bloquea el cobro, lo relee y rechaza uno anulado (409 `PAYMENT_VOIDED`). Antes de
 pedir el CAE deja una marca de emisión en curso, una por emisión (dos emisiones a la vez no se
-pisan), y la quita al terminar, bien o mal. Mientras la marca exista, la anulación del cobro
+pisan), y la quita al terminar, bien o mal, con la fila del cobro bloqueada. La anulación toma
+esa misma fila y, ya con ella, mira primero las marcas y después los comprobantes del cobro: una
+emisión que termina mientras tanto ya dejó su comprobante guardado antes de quitar la marca. Mientras la marca exista, la anulación del cobro
 responde 409 `PAYMENT_INVOICE_IN_PROGRESS`. Una marca abandonada (el proceso se cayó) deja de
 bloquear a los 15 minutos; una emisión real tarda a lo sumo unos 150 s (ticket de WSAA, último
 número y CAE, sin reintentos). Si ARCA autorizó, la marca pasa a autorizada, con el CAE, el tipo, el punto de venta y el número,
 antes de guardar el comprobante: si guardarlo falla, sigue bloqueando la anulación sin vencer (hay
-un CAE real que nadie registró) hasta que exista el comprobante de ESA emisión (el mismo CAE, o el
-mismo tipo, punto de venta y número sobre el cobro; otro comprobante del cobro no alcanza) o un
-Admin la libere (`POST /payments/:id/invoicing-claims/release`,
+un CAE real que nadie registró) hasta que exista, sobre ese mismo cobro, el comprobante de ESA emisión (el mismo CAE, o el mismo
+tipo, punto de venta y número; otro comprobante del cobro, o uno de otro cobro con el mismo CAE,
+no alcanza) o un Admin la libere (`POST /payments/:id/invoicing-claims/release`,
 ver el manual de operación). Un error al escribir o quitar la marca se registra como error.

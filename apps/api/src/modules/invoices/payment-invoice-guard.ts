@@ -80,7 +80,14 @@ export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { au
     return;
   }
   try {
-    await db.paymentInvoicingClaim.delete({ where: { id: claimId } });
+    // Se quita con la fila del cobro bloqueada, la misma que bloquea la anulación: una anulación en
+    // curso termina antes (y ve la marca) o empieza después (y ve el comprobante ya guardado).
+    await db.$transaction(async (tx: Db) => {
+      const claim = await tx.paymentInvoicingClaim.findFirst({ where: { id: claimId }, select: { paymentId: true, tenantId: true } });
+      if (!claim) return;
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM payments WHERE id = ${claim.paymentId} AND "tenantId" = ${claim.tenantId} FOR UPDATE`);
+      await tx.paymentInvoicingClaim.delete({ where: { id: claimId } });
+    });
   } catch (error) {
     logger.error('No se pudo quitar la marca de emisión de un comprobante sobre un cobro (vence sola)', {
       claimId,
@@ -108,10 +115,12 @@ export async function hasInvoicingInProgress(db: Db, paymentId: string, now = ne
     const same: Record<string, unknown>[] = [];
     if (claim.cae) same.push({ cae: claim.cae });
     if (claim.cbteTipo != null && claim.puntoDeVenta != null && claim.numero != null) {
-      same.push({ paymentId, cbteTipo: claim.cbteTipo, puntoDeVenta: claim.puntoDeVenta, numero: claim.numero });
+      same.push({ cbteTipo: claim.cbteTipo, puntoDeVenta: claim.puntoDeVenta, numero: claim.numero });
     }
     if (same.length === 0) return true;
-    const stored = await db.comprobante.count({ where: { OR: same } });
+    // Siempre el comprobante de ESTE cobro: un CAE igual en el comprobante de otro cobro no
+    // resuelve la marca (el simulador de ARCA devuelve siempre el mismo; CP-1888, CP-1885).
+    const stored = await db.comprobante.count({ where: { paymentId, OR: same } });
     if (stored === 0) return true;
   }
   return false;

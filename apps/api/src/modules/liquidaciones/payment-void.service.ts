@@ -111,7 +111,6 @@ export class PaymentVoidService {
         where: { id: paymentId, liquidacionId },
         include: {
           compensations: true,
-          comprobantes: { select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } } },
         },
       });
       if (!payment) throw notFound('PAYMENT_NOT_FOUND', 'Ese cobro no es de esta liquidación.');
@@ -124,7 +123,14 @@ export class PaymentVoidService {
       }
       await this.assertIsLastActive(tx, liquidacionId, payment);
       await this.assertNoInvoicingInProgress(tx, payment);
-      if ((payment.comprobantes ?? []).some(isActiveInvoice)) {
+      // Los comprobantes se leen DESPUÉS de mirar las marcas, con la fila del cobro bloqueada: una
+      // emisión que terminó entre la lectura del cobro y la de las marcas ya dejó su comprobante
+      // guardado antes de quitar la marca, así que esta lectura lo ve (CP-1885).
+      const comprobantes = await tx.comprobante.findMany({
+        where: { paymentId: payment.id },
+        select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } },
+      });
+      if (comprobantes.some(isActiveInvoice)) {
         throw conflict(
           'PAYMENT_HAS_INVOICE',
           'El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.',

@@ -1649,7 +1649,7 @@ Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2235). Origen: el barrido funcional
 
 ## Liquidaciones, cobros y morosidad coherentes (revisión del profesor)
 
-Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1884 y CP-1886 a CP-1899). Origen: la revisión funcional del circuito de dinero y las tres revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
+Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a CP-1835 y CP-1840 a CP-1899). Origen: la revisión funcional del circuito de dinero y las tres revisiones del cambio; DEF-250 a DEF-279. Datos sintéticos; el resultado esperado se fijó antes de implementar.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -1726,6 +1726,7 @@ Banda CP-1800 a CP-1899 (usados CP-1800 a CP-1813, CP-1820 a CP-1827, CP-1830 a 
 | CP-1882 | Marca de emisión | una por emisión; con un CAE que no se guardó queda y no vence; en curso cuenta la vigente | `invoices/payment-invoice-guard.spec.ts` | verde (29 nov) |
 | CP-1883 | Aprobar en lote | si un borrador no llega a Aprobada, queda en Borrador y sin número de recibo | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1883` | verde (29 nov) |
 | CP-1884 | Cuenta que cubre lo entregado | la cuenta en la que entró el cobro, sin crear cuentas | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1884` | verde (29 nov) |
+| CP-1885 | Emisión y anulación en cada entrelazado | con barreras en ARCA, antes y después de guardar el comprobante, la anulación libre o detenida tras leer el cobro, con y sin otro cobro facturado con el mismo CAE: nunca un cobro anulado con un comprobante vigente | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts::CP-1885` | verde (29 nov) |
 | CP-1886 | Ya pagado al locador | se informa el mínimo entre su parte y lo pagado después del cobro, también en custodia | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1886` | verde (29 nov) |
 | CP-1887 | Período del contraasiento | un asiento que no entró en un estado emitido se revierte en su mismo período | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1887` | verde (29 nov) |
 | CP-1888 | Factura de la inmobiliaria sobre un cobro | con el cobro anulado 409; emitida bloquea la anulación; emisión y anulación a la vez nunca terminan las dos | `e2e/anulacion-de-cobros.e2e-spec.ts::CP-1888` | verde (29 nov) |

@@ -17,6 +17,7 @@ function db(voidedAt: Date | null | undefined) {
       update: jest.fn(async () => ({})),
       count: jest.fn(async () => 0),
       findMany: jest.fn(async () => [] as any[]),
+      findFirst: jest.fn(async () => ({ paymentId: 'pay-1', tenantId: 't-1' })),
     },
     comprobante: { count: jest.fn(async () => 0) },
   };
@@ -30,7 +31,11 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     expect(await beginPaymentInvoicing(client, 't-1', 'pay-1')).toBe('claim-1');
     expect(client.$queryRaw.mock.calls[0][0].strings.join('?')).toContain('FOR UPDATE');
     expect(client.paymentInvoicingClaim.create).toHaveBeenCalledWith({ data: { tenantId: 't-1', paymentId: 'pay-1' }, select: { id: true } });
+    client.$queryRaw.mockClear();
     await endPaymentInvoicing(client, 'claim-1');
+    // Se quita con la fila del cobro bloqueada, la misma que bloquea la anulación (CP-1885).
+    expect(client.$queryRaw.mock.calls[0][0].strings.join('?')).toContain('FOR UPDATE');
+    expect(client.$queryRaw.mock.calls[0][0].values).toEqual(['pay-1', 't-1']);
     expect(client.paymentInvoicingClaim.delete).toHaveBeenCalledWith({ where: { id: 'claim-1' } });
   });
 
@@ -75,8 +80,9 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     // F1 (y su nota de crédito) existen, F2 no: el conteo por el CAE o la serie de F2 da cero.
     client.comprobante.count.mockResolvedValueOnce(0);
     expect(await hasInvoicingInProgress(client, 'pay-1')).toBe(true);
+    // Siempre el comprobante de ESTE cobro: un CAE igual en otro cobro no cuenta (CP-1885).
     expect(client.comprobante.count).toHaveBeenLastCalledWith({
-      where: { OR: [{ cae: 'CAE-F2' }, { paymentId: 'pay-1', cbteTipo: 11, puntoDeVenta: 3, numero: 2 }] },
+      where: { paymentId: 'pay-1', OR: [{ cae: 'CAE-F2' }, { cbteTipo: 11, puntoDeVenta: 3, numero: 2 }] },
     });
     // F2 guardada (o recuperada): deja de bloquear.
     client.comprobante.count.mockResolvedValueOnce(1);
