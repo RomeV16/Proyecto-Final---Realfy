@@ -214,6 +214,27 @@ describe('PersonDetailPage', () => {
     );
   });
 
+  it('CP-1739 — los nombres de los roles se resuelven también para lo eliminado, marcado por deletedAt', async () => {
+    mockApi();
+    const base = apiClient.getMockImplementation()!;
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (path.startsWith('/properties')) {
+        return Promise.resolve({ items: [{ id: 'p-1', title: 'Depto de prueba', deletedAt: '2026-11-20T00:00:00.000Z' }] });
+      }
+      if (path.startsWith('/persons?')) {
+        return Promise.resolve({ items: [{ id: 'pe-9', firstName: 'Marta', lastName: 'Ficticia', deletedAt: '2026-11-20T00:00:00.000Z' }] });
+      }
+      return base(path, init);
+    });
+    await renderPage();
+    expect(await screen.findByText(/Depto de prueba \(eliminado\)/)).toBeInTheDocument();
+    expect(await screen.findByText(/Marta Ficticia \(eliminado\)/)).toBeInTheDocument();
+    const paths = apiClient.mock.calls.map((c) => String(c[0]));
+    expect(paths).toContain('/properties?limit=100&deleted=include');
+    expect(paths).toContain('/persons?limit=100&role=Propietario&deleted=include');
+    expect(paths.some((p) => p.includes('isActive='))).toBe(false);
+  });
+
   it.each(['Admin', 'Gerente'])('%s ve Editar, Eliminar y la puntuación', async (role) => {
     auth.role = role;
     mockApi();

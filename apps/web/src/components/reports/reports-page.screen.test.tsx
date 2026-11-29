@@ -173,31 +173,31 @@ describe('ReportsPage', () => {
         return Promise.resolve({
           items: [
             { id: 'own-1', firstName: 'Ana', lastName: 'Torres' },
-            { id: 'own-2', firstName: 'Beto', lastName: 'Baja', isActive: false },
+            { id: 'own-2', firstName: 'Beto', lastName: 'Baja', deletedAt: '2026-11-01T00:00:00.000Z' },
           ],
         });
       }
       if (path.startsWith('/properties')) {
-        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', deletedAt: '2026-11-01T00:00:00.000Z' }] });
       }
       return Promise.resolve(report());
     });
     await pickType('Estado de cuenta del locador');
     expect(await screen.findByRole('option', { name: 'Baja, Beto (eliminado)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Torres, Ana' })).toBeInTheDocument();
-    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/persons?role=Propietario&limit=100&isActive=all');
+    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/persons?role=Propietario&limit=100&deleted=include');
   });
 
   it('CP-1489 — el selector de propiedades también incluye las eliminadas, marcadas', async () => {
     apiClient.mockImplementation((path: string) => {
       if (path.startsWith('/properties')) {
-        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', isActive: false }] });
+        return Promise.resolve({ items: [{ id: 'prop-1', title: 'Depto Viejo', deletedAt: '2026-11-01T00:00:00.000Z' }] });
       }
       return Promise.resolve(report());
     });
     await pickType('Rentabilidad por propiedad');
     expect(await screen.findByRole('option', { name: 'Depto Viejo (eliminado)' })).toBeInTheDocument();
-    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/properties?limit=100&isActive=all');
+    expect(apiClient.mock.calls.map((c) => String(c[0]))).toContain('/properties?limit=100&deleted=include');
   });
 
   it('el estado de cuenta espera a que se elija el propietario', async () => {

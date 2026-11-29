@@ -187,7 +187,6 @@ export function KanbanBoard() {
         const params = new URLSearchParams({
           pipelineId: selectedPipelineId,
           limit: '500',
-          isActive: 'true',
         });
         const data = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
         if (cancelled) return;

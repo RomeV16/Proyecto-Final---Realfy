@@ -90,12 +90,12 @@ interface PersonItem {
   id: string;
   firstName?: string | null;
   lastName?: string | null;
-  isActive?: boolean;
+  deletedAt?: string | null;
 }
 interface PropertyItem {
   id: string;
   title?: string | null;
-  isActive?: boolean;
+  deletedAt?: string | null;
 }
 interface ContractItem {
   id: string;
@@ -117,20 +117,20 @@ const ENTITY_FILTER: Partial<
     key: 'ownerId',
     required: true,
     load: async () =>
-      listOf(await apiClient<{ items: PersonItem[] }>('/persons?role=Propietario&limit=100&isActive=all')).map((person) => ({
+      listOf(await apiClient<{ items: PersonItem[] }>('/persons?role=Propietario&limit=100&deleted=include')).map((person) => ({
         id: person.id,
         label: [person.lastName, person.firstName].filter(Boolean).join(', '),
-        deleted: person.isActive === false,
+        deleted: person.deletedAt != null,
       })),
   },
   propertyProfitability: {
     key: 'propertyId',
     required: false,
     load: async () =>
-      listOf(await apiClient<{ items: PropertyItem[] }>('/properties?limit=100&isActive=all')).map((property) => ({
+      listOf(await apiClient<{ items: PropertyItem[] }>('/properties?limit=100&deleted=include')).map((property) => ({
         id: property.id,
         label: property.title ?? '',
-        deleted: property.isActive === false,
+        deleted: property.deletedAt != null,
       })),
   },
   commissionSummary: {

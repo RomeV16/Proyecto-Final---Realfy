@@ -35,7 +35,7 @@ interface PersonRoleAssignment {
 interface PropertyOption {
   id: string;
   title: string;
-  isActive?: boolean;
+  deletedAt?: string | null;
   street?: string;
   city?: string;
 }
@@ -44,7 +44,7 @@ interface PersonOption {
   id: string;
   firstName: string;
   lastName: string;
-  isActive?: boolean;
+  deletedAt?: string | null;
 }
 
 interface PersonDocument {
@@ -168,7 +168,7 @@ function RoleSection({
   useEffect(() => {
     if (!needsProperty && !needsGuarantee) return;
     if (needsProperty && properties.length === 0) {
-      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&isActive=true')
+      apiClient<{ items: PropertyOption[] }>('/properties?limit=100')
         .then((r) => setProperties(r.items))
         .catch(() => {});
     }
@@ -187,12 +187,12 @@ function RoleSection({
   useEffect(() => {
     // Los nombres de los roles ya asignados se resuelven también para lo dado de baja.
     if (hasPropertyRole && properties.length === 0) {
-      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&isActive=all')
+      apiClient<{ items: PropertyOption[] }>('/properties?limit=100&deleted=include')
         .then((r) => setProperties(r.items))
         .catch(() => {});
     }
     if (hasGuarantorRole && propietarios.length === 0) {
-      apiClient<{ items: PersonOption[] }>('/persons?limit=100&role=Propietario&isActive=all')
+      apiClient<{ items: PersonOption[] }>('/persons?limit=100&role=Propietario&deleted=include')
         .then((r) => setPropietarios(r.items))
         .catch(() => {});
     }
@@ -202,14 +202,14 @@ function RoleSection({
     if (!id) return '';
     const p = properties.find((x) => x.id === id);
     if (!p) return `#${id.slice(0, 8)}`;
-    return p.isActive === false ? `${p.title} ${tCommon('deletedSuffix')}` : p.title;
+    return p.deletedAt ? `${p.title} ${tCommon('deletedSuffix')}` : p.title;
   };
   const guarantorName = (id?: string | null) => {
     if (!id) return '';
     const g = propietarios.find((p) => p.id === id);
     if (!g) return `#${id.slice(0, 8)}`;
     const name = `${g.firstName} ${g.lastName}`;
-    return g.isActive === false ? `${name} ${tCommon('deletedSuffix')}` : name;
+    return g.deletedAt ? `${name} ${tCommon('deletedSuffix')}` : name;
   };
 
   async function handleAddRole() {
@@ -336,7 +336,7 @@ function RoleSection({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
                 >
                   <option value="">{tRoles('propertyPlaceholder')}</option>
-                  {properties.filter((p) => p.isActive !== false).map((p) => (
+                  {properties.filter((p) => !p.deletedAt).map((p) => (
                     <option key={p.id} value={p.id}>{p.title}{p.street ? ` — ${p.street}` : ''}</option>
                   ))}
                 </select>
@@ -355,7 +355,7 @@ function RoleSection({
                   className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
                 >
                   <option value="">{tRoles('guarantorForPlaceholder')}</option>
-                  {propietarios.filter((p) => p.isActive !== false).map((p) => (
+                  {propietarios.filter((p) => !p.deletedAt).map((p) => (
                     <option key={p.id} value={p.id}>{p.firstName} {p.lastName}</option>
                   ))}
                 </select>
