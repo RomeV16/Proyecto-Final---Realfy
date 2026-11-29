@@ -408,6 +408,24 @@ describe('Centro de carga: alta rápida', () => {
     }
   });
 
+  it('CP-2802 — si el mes ya tiene un saldo vigente, anular otro cargo de diferencia avisa dónde deshacerlo', async () => {
+    auth.role = 'Gerente';
+    const diff = charge('d2', { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: '2026-12-01T00:00:00.000Z', description: 'Diferencia de diciembre' });
+    setup({
+      list: [diff],
+      post: () => {
+        throw new ApiRequestError(409, 'MONTH_ALREADY_SETTLED', 'That month already has a live settlement');
+      },
+    });
+    const user = userEvent.setup();
+    await screen.findAllByText('Diferencia de diciembre');
+    await user.click(screen.getAllByRole('button', { name: 'Anular' })[0]);
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Motivo'), 'Acordado');
+    await user.click(within(dialog).getByRole('button', { name: 'Anular' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Ese mes ya tiene un saldo vigente')));
+  });
+
   it('CP-2736 — un crédito al inquilino fuera de una devolución: Liquidaciones ve el aviso; Admin carga el motivo', async () => {
     for (const role of ['Liquidaciones', 'Admin']) {
       auth.role = role;

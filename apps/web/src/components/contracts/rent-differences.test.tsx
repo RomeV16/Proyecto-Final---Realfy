@@ -16,7 +16,7 @@ vi.mock('@/lib/auth-context', () => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
-import { RentDifferences, type RentDifferenceReport } from './rent-differences';
+import { RentDifferences, type RentDifferenceReport, type RentDifferenceReview } from './rent-differences';
 
 const nb = (s: string | null) => (s ?? '').replace(/[\u00a0\u202f]/g, ' ');
 
@@ -38,9 +38,10 @@ const PENDING = { period: '2026-12', status: 'pending' as const, delta: '459.00'
 const WAITING = { period: '2026-11', status: 'waiting' as const, delta: '0.00', expected: '94554.00', base: null, charged: '0.00' };
 const CREDIT = { period: '2027-01', status: 'pending' as const, delta: '-300.00', expected: '94554.00', base: '94854.00', charged: '0.00' };
 
-function serve(initial: RentDifferenceReport[], onSettle?: (body: unknown, path: string) => unknown) {
+function serve(initial: RentDifferenceReport[], onSettle?: (body: unknown, path: string) => unknown, review: RentDifferenceReview[] = []) {
   apiClient.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path === '/contracts/c-1/adjustments?pendingTrueUp=true') return initial;
+    if (path === '/liquidaciones/rent-differences/review?contractId=c-1') return review;
     if (String(path).startsWith('/liquidaciones/rent-differences/') && init?.method === 'POST') return onSettle?.(JSON.parse(init.body ?? '{}'), path);
     throw new Error(`inesperado: ${path}`);
   });
@@ -189,5 +190,91 @@ describe('RentDifferences', () => {
     ]);
     renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
     expect(await screen.findByText(/Ada Admin deshizo el .* el saldo de Gina Gerente \(«Acordado»\): «Se cargó por error»\./)).toBeInTheDocument();
+  });
+
+  const LEGACY: RentDifferenceReview = {
+    period: '2026-12',
+    liquidacionId: 'liq-dec',
+    emitted: '100000.00',
+    provisionalRent: '104550',
+    officialRent: '105060',
+    generatedThen: '100000.00',
+    expectedNow: '105060.00',
+    lateAdjustments: [{ id: 'adj-prov', adjustmentDate: '2026-12-01T00:00:00.000Z', newAmount: '104550' }],
+    existing: {
+      lines: [{ id: 'li-1', liquidacionId: 'liq-mar', period: '2027-03', type: 'AjusteRetroactivo', amount: '1530', description: 'Corrección de ajuste provisorio (2026-12 a 2027-02)' }],
+      charges: [{ id: 'pc-1', amount: '4550', status: 'Imputado', description: 'diferencia del ajuste del 01/12/2026' }],
+    },
+    suggested: '5060.00',
+  };
+
+  it('CP-2807 — los meses aprobados antes del cambio se listan aparte, con lo que hay y una diferencia sugerida', async () => {
+    serve([], undefined, [LEGACY]);
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    expect(await screen.findByText('A revisar a mano: meses aprobados antes del cambio')).toBeInTheDocument();
+    const text = nb(screen.getByRole('region').textContent);
+    expect(text).toContain('Emitido $ 100.000,00; el sistema generaba $ 100.000,00; hoy correspondería $ 105.060,00.');
+    expect(text).toContain('Provisorio $ 104.550,00, definitivo $ 105.060,00.');
+    expect(text).toContain('Ya hay un renglón en la liquidación de 03/2027: «Corrección de ajuste provisorio (2026-12 a 2027-02)», $ 1.530,00.');
+    expect(text).toContain('Ya hay un cargo: «diferencia del ajuste del 01/12/2026», $ 4.550,00 (Imputado).');
+    expect(text).toContain('Diferencia sugerida (no es una deuda): $ 5.060,00.');
+    expect(screen.queryByText('No queda ninguna diferencia pendiente.')).not.toBeInTheDocument();
+  });
+
+  it('CP-2807 — convertir un mes a revisar en un cargo manda el importe editado y el motivo, y lo saca de la lista', async () => {
+    let sent: { body: any; path: string } | undefined;
+    serve(
+      [],
+      (body, path) => {
+        sent = { body, path };
+        return [];
+      },
+      [LEGACY],
+    );
+    const user = userEvent.setup();
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    await screen.findByText(/Diferencia sugerida/);
+    await user.click(screen.getByRole('button', { name: 'Convertir en un cargo' }));
+    const amount = screen.getByLabelText(/Importe/);
+    expect(amount).toHaveValue('5060.00');
+    const submit = screen.getByRole('button', { name: 'Crear el cargo' });
+    await user.type(screen.getByLabelText('Motivo'), 'El cargo viejo cubrió el provisorio');
+    await user.clear(amount);
+    await user.type(amount, '0');
+    expect(submit).toBeDisabled();
+    await user.clear(amount);
+    await user.type(amount, '510');
+    await user.click(submit);
+    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/charge', body: { contractId: 'c-1', period: '2026-12', reason: 'El cargo viejo cubrió el provisorio', amount: '510' } });
+    expect(await screen.findByText('La diferencia de 12/2026 quedó como un cargo al inquilino.')).toBeInTheDocument();
+    expect(screen.queryByText(/Diferencia sugerida/)).not.toBeInTheDocument();
+  });
+
+  it('CP-2807 — darlo por saldado manda solo el motivo; Liquidaciones lo ve sin acciones', async () => {
+    let sent: any;
+    serve(
+      [],
+      (body) => {
+        sent = body;
+        return [];
+      },
+      [LEGACY],
+    );
+    const user = userEvent.setup();
+    const { unmount } = renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    await screen.findByText(/Diferencia sugerida/);
+    await user.click(screen.getByRole('button', { name: 'Dar por saldada' }));
+    expect(screen.queryByLabelText(/Importe/)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText('Motivo'), 'Cobrado en marzo');
+    await user.click(screen.getAllByRole('button', { name: 'Dar por saldada' }).at(-1)!);
+    expect(sent).toEqual({ contractId: 'c-1', period: '2026-12', reason: 'Cobrado en marzo' });
+    unmount();
+
+    auth.role = 'Liquidaciones';
+    serve([], undefined, [LEGACY]);
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    await screen.findByText(/Diferencia sugerida/);
+    expect(screen.queryByRole('button', { name: 'Convertir en un cargo' })).not.toBeInTheDocument();
+    expect(screen.getByText('Dar por saldada la diferencia de un mes, o convertirla en un cargo, lo hace Admin o Gerente.')).toBeInTheDocument();
   });
 });

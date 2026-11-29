@@ -828,8 +828,11 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       const [late] = (await get(base.admin, `/charges?contractId=${contract.id}`).expect(200)).body.items;
       expect(late).toMatchObject({ amount: String(P - 100000), forPeriod: '2026-12-01T00:00:00.000Z', status: 'Pendiente' });
       await post(base.tokens[UserRole.Gerente], `/charges/${late.id}/cancel`, { reason: 'Acordado' }).expect(200);
-      expect(await report(base.admin, contract.id)).toEqual([]);
+      // Se ve como saldado en la ficha (para poder deshacerlo), con el ajuste que dejó el cargo.
+      const settled = await report(base.admin, contract.id);
+      expect(settled).toEqual([expect.objectContaining({ provisionalRent: null, officialRent: String(P), months: [expect.objectContaining({ period: '2026-12', status: 'settled', settlement: expect.objectContaining({ cancelledChargeId: late.id }) })] })]);
       await post(base.admin, '/liquidaciones/rent-differences/unsettle', { contractId: contract.id, period: '2026-12', reason: 'Se anuló por error' }).expect(200);
+      expect(await report(base.admin, contract.id)).toEqual([]);
       const [back] = (await get(base.admin, `/charges?contractId=${contract.id}`).expect(200)).body.items;
       expect(back).toMatchObject({ id: late.id, status: 'Pendiente', amount: String(P - 100000) });
       await generate(base.admin, 1, 2027);
