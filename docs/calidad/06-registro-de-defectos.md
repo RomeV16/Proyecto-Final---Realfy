@@ -221,6 +221,36 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-460 | Si el proceso muere después de pedir el CAE y antes de la respuesta, la marca se daba por abandonada a los 15 minutos: la anulación pasaba y otra emisión podía empezar con una factura posible en ARCA sin registrar | Alta | — | CP-2630, CP-2631, CP-2632, CP-2635 | — | Corregido (29 nov) |
 | DEF-461 | Una segunda recuperación manual sobre lo ya recuperado respondía 500, y su auditoría iba fuera del guardado | Baja | — | CP-2518 | — | Corregido (29 nov) |
 | DEF-462 | Un fallo del aviso del CAE tardío cambiaba el resultado de la marca, y «requiere nota de crédito» solo se apagaba con una única nota de crédito total | Baja | — | CP-2633, CP-2634 | — | Corregido (29 nov) |
+| DEF-330 | Cambiar el estado de una operación de la propiedad responde 400 siempre | Alta | — | CP-2073, CP-2096, CP-2108 | — | Corregido (29 nov) |
+| DEF-331 | Editar una persona que solo tiene cuenta en dólares crea una cuenta en pesos con el CBU de la de dólares | Alta | — | CP-2077, CP-2078, CP-2079, CP-2100, CP-2102 | — | Corregido (29 nov) |
+| DEF-332 | Proveedores: la ficha es de solo lectura, sin forma de editar, pausar ni dar de baja | Alta | — | CP-2110 a CP-2116 | — | Corregido (29 nov) |
+| DEF-333 | El código postal de la propiedad nunca se guarda | Media | — | CP-2090, CP-2094 | — | Corregido (29 nov) |
+| DEF-334 | Al editar una propiedad o una persona no se pueden vaciar campos opcionales ni desmarcar la última comodidad | Media | — | CP-2074 a CP-2076, CP-2093, CP-2101, CP-2150 | — | Corregido (29 nov) |
+| DEF-335 | Los documentos de la persona muestran «NaN MB · —» | Media | — | CP-2080, CP-2105 | — | Corregido (29 nov) |
+| DEF-336 | «Imagen principal» no persiste, una portada eliminada no tiene reemplazo y no hay reordenamiento sin mouse | Media | — | CP-2081 a CP-2084, CP-2120 a CP-2122 | — | Corregido (29 nov) |
+| DEF-337 | Subir varias fotos juntas muestra solo una | Media | — | CP-2123 | — | Corregido (29 nov) |
+| DEF-338 | Selectores con tope fijo dejan elementos inalcanzables (roles de persona, poderes, locaciones, tasaciones) | Media | — | CP-2103, CP-2130, CP-2140 a CP-2142 | — | Corregido (29 nov) |
+| DEF-339 | El alta de propiedad deja crear una operación en cualquier estado y guarda la propiedad y la operación en dos pasos que pueden quedar a medias | Media | — | CP-2070 a CP-2072, CP-2090 a CP-2092 | — | Corregido (29 nov) |
+| DEF-340 | Las fichas de persona, propiedad y proveedor dicen «no existe» ante cualquier error, y agregar o quitar un rol falla en silencio | Media | — | CP-2106, CP-2107, CP-2109, CP-2110, CP-2117 | — | Corregido (29 nov) |
+| DEF-341 | Comparables de la tasación sin superficie, con textos fijos y variaciones entre monedas; la ficha escribe «Piso» y «Depto.» fijos | Baja | — | CP-2131, CP-2135, CP-2136 | — | Corregido (29 nov) |
+| DEF-342 | La fecha «de hoy» de las tasaciones y de las llaves se calcula en UTC: de 21:00 a 24:00 propone el día siguiente | Baja | — | CP-2132, CP-2137, CP-2151 | — | Corregido (29 nov) |
+| DEF-343 | Las subidas de fotos y de documentos de persona no renuevan la sesión y pierden el motivo del rechazo | Baja | — | CP-2104, CP-2123 | — | Corregido (29 nov) |
+| DEF-344 | Un juego de llaves no se puede editar ni dar de baja desde la ficha | Baja | — | CP-2133, CP-2134 | — | Corregido (29 nov) |
+| DEF-345 | La propiedad no tiene campos para el catastro, las coordenadas ni el edificio al que pertenece una unidad | Baja | — | CP-2094, CP-2095 | — | Corregido (29 nov) |
+| DEF-346 | La tarjeta de publicación de la propiedad queda con el estado viejo tras cambiar una operación y no ofrece reintentar si no carga | Baja | — | CP-2118, CP-2119 | — | Corregido (29 nov) |
+| DEF-347 | Los cambios de estado de una operación no miran los contratos ni las ventas y no se auditan | Alta | — | CP-2157 a CP-2161 | — | Corregido (29 nov) |
+| DEF-348 | Dar de baja un proveedor apaga a la persona entera, ignora los trabajos abiertos y no deja registro | Alta | — | CP-2152, CP-2153 | — | Corregido (29 nov) |
+| DEF-349 | La edición de un proveedor acepta el atajo bancario mientras la persona lo rechaza | Media | — | CP-2154 | — | Corregido (29 nov) |
+| DEF-350 | Las fotos de una propiedad tienen carreras: dos portadas, ninguna portada, posiciones repetidas y 500 al reordenar | Media | — | CP-2155, CP-2156, CP-2162 a CP-2165 | — | Corregido (29 nov) |
+| DEF-351 | Un número que no se puede interpretar se manda como null y borra el dato | Media | — | CP-2166 | — | Corregido (29 nov) |
+| DEF-352 | Los avisos de error muestran el texto en inglés de la API, y se ofrece dar de baja un juego de llaves que está prestado | Baja | — | CP-2167, CP-2168 | — | Corregido (29 nov) |
+| DEF-353 | Los nombres de lo vinculado a un rol no se reintentan si el pedido falla | Baja | — | CP-2169 | — | Corregido (29 nov) |
+| DEF-354 | «1.500» se guarda como 1,5 y «150.000» como 150 en el precio, la superficie y la tasación | Alta | — | CP-2450 a CP-2452, CP-2166 | — | Corregido (29 nov) |
+| DEF-355 | Vendido y Ocupado no se pueden alcanzar de ninguna forma | Media | — | CP-2457, CP-2460 | — | Corregido (29 nov) |
+| DEF-356 | Quitar el perfil de proveedor se bloquea por los contratos de la persona, el rol se puede quitar sin controles, la asignación no exige un proveedor vigente y el alta duplica a la persona | Media | — | CP-2152 a CP-2154, CP-2453, CP-2454, CP-2462, CP-2463 | — | Corregido (29 nov) |
+| DEF-357 | Archivar mira cualquier contrato de la propiedad y un cambio a mano puede pisar la activación de un contrato | Media | — | CP-2456, CP-2459 a CP-2461 | — | Corregido (29 nov) |
+| DEF-358 | Los errores de la subida de fotos salen en inglés y la lista de tipos del aviso no es la que acepta el servidor | Media | — | CP-2167, CP-2455 | — | Corregido (29 nov) |
+| DEF-359 | Archivos huérfanos sin registro, pruebas de concurrencia que no fuerzan el cruce y pruebas con códigos que el endpoint no emite | Baja | — | CP-2162 a CP-2164, CP-2155, CP-2156, CP-2167 | — | Corregido (29 nov) |
 
 ---
 
@@ -3050,3 +3080,362 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-2633 y CP-2634 en `payment-invoice-guard.spec.ts`.
 - **Evidencia:** causa confirmada leyendo el código; pruebas nuevas en verde.
 
+## DEF-330 — Cambiar el estado de una operación de la propiedad responde 400 siempre
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de las pantallas de operación.
+- **Caso que lo detecta:** CP-2073 (API) y CP-2096 (pantalla).
+- **Severidad:** alta.
+- **Resultado esperado:** la transición del estado de una operación se aplica y la ficha lo refleja.
+- **Resultado obtenido:** la pantalla mandaba `{ state }` y el esquema compartido exige `toState`: la API respondía 400 `Invalid state transition data` ante cualquier botón de transición. La prueba de pantalla simulaba la llamada y fijaba el cuerpo equivocado, por eso nadie lo vio.
+- **Corrección:** la ficha y el formulario mandan `{ toState }` tipado con `TransitionOperationBody` del paquete compartido, y la prueba de pantalla valida el cuerpo real contra `TransitionPropertyStateSchema` (CP-2096). La ficha vuelve a pedir el listado de propiedades tras el cambio (CP-2108).
+- **Prueba de regresión:** CP-2073 en `fichas-propiedad-persona.e2e-spec.ts`; CP-2096 y CP-2108 en `properties/[id]/page.screen.test.tsx`; el caso de la operación en `property-form.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2096 (el cuerpo era `{ state }`) y CP-2108; verde el 29 nov.
+
+## DEF-331 — Editar una persona que solo tiene cuenta en dólares crea una cuenta en pesos con el CBU de la de dólares
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de la ficha de persona.
+- **Caso que lo detecta:** CP-2077 y CP-2078 (API), CP-2100 (formulario).
+- **Severidad:** alta.
+- **Resultado esperado:** guardar la ficha de una persona no crea, duplica ni pisa una cuenta bancaria; las cuentas solo cambian desde su sección.
+- **Resultado obtenido:** el formulario llenaba banco, CBU y alias con la cuenta predeterminada (la de dólares) y los reenviaba en cada guardado; `applyShortcut` no hallaba cuenta en pesos y creaba una con esos datos. Corrompía el dato que alimenta el cobro al locador.
+- **Corrección:** el atajo de cuenta (`bankName`, `cbu`, `bankAlias`) vale solo en el alta de la persona; `PATCH /persons/:id` lo rechaza con 400 `BANK_FIELDS_NOT_ON_UPDATE` y se retiró `applyShortcut`. El formulario de edición no muestra ni manda esos campos.
+- **Prueba de regresión:** CP-2077, CP-2078 y CP-2079 en `fichas-propiedad-persona.e2e-spec.ts` (el CP-112 existente se ajustó); CP-2100 y CP-2102 en `person-form.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2078 (la API aceptaba el atajo al editar) y CP-2100 (el formulario mostraba y mandaba el banco, el CBU y el alias); CP-2077 y CP-2079 pasan antes y después y fijan lo que no debe romperse; verde el 29 nov.
+
+## DEF-332 — Proveedores: la ficha es de solo lectura, sin forma de editar, pausar ni dar de baja
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de proveedores.
+- **Caso que lo detecta:** CP-2111 a CP-2115 (ficha y formulario) y CP-2116 (listado).
+- **Severidad:** alta.
+- **Resultado esperado:** la ficha permite editar contacto, rubros, zonas y notas, pausar y reanudar, y eliminar con confirmación y bloqueo, con los permisos de la API.
+- **Resultado obtenido:** la ficha no tenía ningún botón aunque el listado muestra «Inactivo» y el filtro «Solo activos»; cargar mal un rubro obligaba a crear otro proveedor. El listado mostraba «Nuevo proveedor» a roles sin permiso y no ofrecía reintentar ante un error.
+- **Corrección:** nuevo formulario compartido `ProviderForm` (alta y edición; al editar, vaciar un dato manda `null`), botones Editar y Pausar o Reanudar (Admin, Gerente, Ventas) y Eliminar con el diálogo de confirmación (Admin y Gerente) que muestra y enlaza los contratos que bloquean la baja. El listado oculta el alta a quien no puede, reintenta y descarta las respuestas fuera de orden.
+- **Prueba de regresión:** CP-2110 a CP-2115 en `providers/[id]/page.screen.test.tsx` y `providers/provider-form.test.tsx`; CP-2116 en `providers/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2110 a CP-2114 y CP-2116 (la ficha no tenía acciones ni reintento y el listado ofrecía el alta a todos los roles); CP-2115 prueba el formulario nuevo; verde el 29 nov.
+
+## DEF-333 — El código postal de la propiedad nunca se guarda
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional del alta y la edición de propiedades.
+- **Caso que lo detecta:** CP-2090 y CP-2094.
+- **Severidad:** media.
+- **Resultado esperado:** el código postal cargado queda guardado y se muestra en la ficha.
+- **Resultado obtenido:** la pantalla mandaba `postalCode` y la API valida `zipCode`: el dato se descartaba en silencio.
+- **Corrección:** el formulario manda `zipCode`; la prueba valida el cuerpo contra `CreatePropertySchema` y `UpdatePropertySchema`.
+- **Prueba de regresión:** CP-2090 y CP-2094 en `property-form.test.tsx`; el alta de CP-2070 verifica `zipCode` en la API.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2090 y CP-2094 (el cuerpo llevaba `postalCode`); verde el 29 nov.
+
+## DEF-334 — Al editar una propiedad o una persona no se pueden vaciar campos opcionales ni desmarcar la última comodidad
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de las ediciones.
+- **Caso que lo detecta:** CP-2093 y CP-2101 (pantalla), CP-2074 a CP-2076 (API), CP-2150 (capa común).
+- **Severidad:** media.
+- **Resultado esperado:** un campo vaciado se borra al guardar y se puede quitar la última comodidad.
+- **Resultado obtenido:** el cliente omitía los valores vacíos en lugar de mandar `null` o `[]`, así que el valor viejo quedaba; el esquema de actualización de la propiedad tampoco aceptaba `null` en los campos numéricos ni en el resto de los opcionales.
+- **Corrección:** capa común `lib/form-body.ts` (`optionalText`, `optionalNumber`, `optionalList`): al crear omite lo vacío y al editar manda `null` o `[]`. `UpdatePropertySchema` acepta `null` en todos los opcionales (no en título, tipo, país ni moneda) y vaciar el precio no deja un renglón de historial sin importe.
+- **Prueba de regresión:** CP-2093 en `property-form.test.tsx`; CP-2101 en `person-form.test.tsx`; CP-2074 a CP-2076 en `fichas-propiedad-persona.e2e-spec.ts`; CP-2150 en `lib/form-body.test.ts`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2093, CP-2101 y CP-2074 (el esquema de la propiedad rechazaba `null`); CP-2075 y CP-2076 pasan antes y después y fijan lo que no se puede vaciar y lo que la persona ya aceptaba; CP-2150 prueba la capa nueva; verde el 29 nov.
+
+## DEF-335 — Los documentos de la persona muestran «NaN MB · —»
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de la ficha de persona.
+- **Caso que lo detecta:** CP-2105 (pantalla) y CP-2080 (API).
+- **Severidad:** media.
+- **Resultado esperado:** cada documento muestra su tamaño y su fecha de carga.
+- **Resultado obtenido:** la pantalla leía `fileSize` y `createdAt`; la API devuelve `sizeBytes` y `uploadedAt`.
+- **Corrección:** la ficha lee `sizeBytes` y `uploadedAt`; un documento sin tamaño guardado muestra un guion.
+- **Prueba de regresión:** CP-2105 en `persons/[id]/page.screen.test.tsx`; CP-2080 fija en la API los nombres que la pantalla lee.
+- **Evidencia rojo/verde:** con el código anterior falla CP-2105 en sus dos casos («NaN MB»); CP-2080 pasa antes y después porque el defecto era de la pantalla; verde el 29 nov.
+
+## DEF-336 — «Imagen principal» no persiste, una portada eliminada no tiene reemplazo y no hay reordenamiento sin mouse
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de la galería de la propiedad.
+- **Caso que lo detecta:** CP-2081 a CP-2084 (API), CP-2120 a CP-2122 (pantalla).
+- **Severidad:** media.
+- **Resultado esperado:** la portada elegida se guarda y se ve después de recargar; si se borra la portada, la siguiente pasa a serlo.
+- **Resultado obtenido:** la pantalla cambiaba `isPrimary` solo en su estado y mandaba un reordenamiento que únicamente guardaba `sortOrder`; la portada solo se fijaba al subir la primera imagen. El listado, el micrositio y los avisos usan `isPrimary`, así que al recargar volvía la portada original.
+- **Corrección:** `reorderMedia` renumera todas las imágenes y deja como portada a la primera de la lista; `deleteMedia` promueve la siguiente cuando se borra la portada; la subida solo marca portada si todavía no hay una. La pantalla guarda el orden, se queda con la respuesta del servidor, revierte y avisa si falla, y suma los botones «Mover antes» y «Mover después» (el arrastre no sirve con teclado ni en el celular).
+- **Prueba de regresión:** CP-2081 a CP-2084 en `properties.media.spec.ts`; CP-2120 a CP-2122 en `property-media-upload.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2081, CP-2082, CP-2083 y CP-2122 (CP-2084 pasa antes y después); verde el 29 nov.
+
+## DEF-337 — Subir varias fotos juntas muestra solo una
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de la galería de la propiedad.
+- **Caso que lo detecta:** CP-2123.
+- **Severidad:** media.
+- **Resultado esperado:** todas las fotos elegidas aparecen y la primera es la portada.
+- **Resultado obtenido:** cada subida terminaba con `onMediaChange([...media, nueva])` sobre la lista que había al elegir los archivos, así que cada una pisaba a la anterior; en el servidor quedaban todas y en pantalla solo la última hasta recargar.
+- **Corrección:** las fotos se suben de a una y cada una se agrega con la forma funcional del estado.
+- **Prueba de regresión:** CP-2123 en `property-media-upload.screen.test.tsx` (tres fotos, nunca dos subidas a la vez, una sola portada).
+- **Evidencia rojo/verde:** con el código anterior fallan los dos casos de CP-2123; verde el 29 nov.
+
+## DEF-338 — Selectores con tope fijo dejan elementos inalcanzables (roles de persona, poderes, locaciones, tasaciones)
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de las fichas.
+- **Caso que lo detecta:** CP-2103, CP-2130, CP-2140, CP-2141 y CP-2142.
+- **Severidad:** media.
+- **Resultado esperado:** cualquier propiedad o titular se puede elegir y ninguna lista se corta en silencio.
+- **Resultado obtenido:** las propiedades y titulares de los roles y de los poderes se pedían con `limit=100`; las locaciones de la persona con `limit=50` contratos; las tasaciones con `limit=50`, de modo que la primera tasación y la variación se calculaban sobre las 50 más nuevas. Los nombres de lo ya asignado quedaban como `#12345678` fuera de las primeras 100.
+- **Corrección:** los roles y los poderes usan los selectores con búsqueda en el servidor (`PropertyPicker`, `PersonPicker` con filtro de rol y aviso si la búsqueda falla); los nombres de lo ya asignado se piden por id; las locaciones y las tasaciones recorren todas las páginas.
+- **Prueba de regresión:** CP-2103 en `persons/[id]/page.screen.test.tsx`; CP-2130 en `property-valuations.screen.test.tsx`; CP-2140 en `person-powers.test.tsx`; CP-2141 en `person-lessorships.test.tsx`; CP-2142 en `person-picker.test.tsx` y `contract-parties.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2103 (dos casos), CP-2130, CP-2140, CP-2141 y CP-2142 (dos casos); verde el 29 nov.
+
+## DEF-339 — El alta de propiedad deja crear una operación en cualquier estado y guarda la propiedad y la operación en dos pasos que pueden quedar a medias
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional del alta de propiedades.
+- **Caso que lo detecta:** CP-2070 a CP-2072 (API) y CP-2090 a CP-2092 (pantalla).
+- **Severidad:** media.
+- **Resultado esperado:** una operación solo nace en un estado inicial y el alta es atómica.
+- **Resultado obtenido:** el selector ofrecía todos los estados y `addOperation` los aceptaba, de modo que se podía crear un alquiler «Alquilado» o «Vendido» sin contrato (que además cuenta como ocupado en el panel). La propiedad y la operación se creaban con dos pedidos: si el segundo fallaba la propiedad ya existía y reintentar la duplicaba.
+- **Corrección:** `POST /properties` acepta `initialOperation` y crea la propiedad, su primer precio y la operación en una transacción; el estado inicial solo puede ser `Borrador` o `Disponible` (`INITIAL_OPERATION_STATES`, también en `POST /properties/:id/operations`). El formulario manda un solo pedido y solo ofrece esos dos estados.
+- **Prueba de regresión:** CP-2070 a CP-2072 en `fichas-propiedad-persona.e2e-spec.ts` (el e2e CP-1493 se ajustó); CP-2090 a CP-2092 en `property-form.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2070, CP-2071, CP-2072, CP-2090 y CP-2091 (CP-2092 pasa antes y después); verde el 29 nov.
+
+## DEF-340 — Las fichas de persona, propiedad y proveedor dicen «no existe» ante cualquier error, y agregar o quitar un rol falla en silencio
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de las fichas.
+- **Caso que lo detecta:** CP-2106 (persona), CP-2107 (propiedad), CP-2110 (proveedor), CP-2109 (roles).
+- **Severidad:** media.
+- **Resultado esperado:** la ficha distingue no encontrado, sin permiso y error de carga con reintento; toda acción que falla lo avisa.
+- **Resultado obtenido:** solo el 404 se marcaba; un 500, un 403 o una caída de red dejaban el registro en `null` y se mostraba el mensaje de «no existe». Agregar o quitar un rol ignoraba los errores que no eran de la API. La baja de una persona o una propiedad usaba un aviso propio en lugar del diálogo compartido.
+- **Corrección:** componente `LoadFailure` (no encontrado, sin permiso y error de carga con «Reintentar») en las tres fichas; los errores de roles se muestran siempre; la baja de persona y de propiedad usa el diálogo de confirmación compartido y muestra, con enlace, los contratos que la bloquean.
+- **Prueba de regresión:** CP-2106 en `persons/[id]/page.screen.test.tsx` y `ui/load-failure.test.tsx`; CP-2107 en `properties/[id]/page.screen.test.tsx`; CP-2110 en `providers/[id]/page.screen.test.tsx`; CP-2109 en la ficha de persona; CP-2117 (baja de la propiedad con el diálogo compartido).
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2106 (dos casos), CP-2107 (dos casos), CP-2110 (dos casos), CP-2109 y CP-2117; verde el 29 nov.
+
+## DEF-341 — Comparables de la tasación sin superficie, con textos fijos y variaciones entre monedas; la ficha escribe «Piso» y «Depto.» fijos
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de tasaciones y del historial de precios.
+- **Caso que lo detecta:** CP-2131, CP-2135 y CP-2136.
+- **Severidad:** baja.
+- **Resultado esperado:** la superficie del comparable se muestra, los textos salen en el idioma activo y no se compara un precio en pesos con uno en dólares.
+- **Resultado obtenido:** la pantalla leía `totalArea` y la API devuelve `area`; «amb.» estaba escrito en el código, el tipo se mostraba sin traducir y la ficha escribía «Piso» y «Depto.». El historial de precios y las tasaciones calculaban la variación entre importes de monedas distintas.
+- **Corrección:** se lee `area`, los ambientes y el tipo salen de los mensajes, la línea de la dirección usa los textos de la ficha y la variación y la tendencia solo comparan importes de la misma moneda.
+- **Prueba de regresión:** CP-2131 y CP-2136 en `property-valuations.screen.test.tsx`; CP-2135 en `price-history.test.tsx`; la línea de la dirección en la prueba de la ficha de propiedad.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2131, CP-2135 y CP-2136; verde el 29 nov.
+
+## DEF-342 — La fecha «de hoy» de las tasaciones y de las llaves se calcula en UTC: de 21:00 a 24:00 propone el día siguiente
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de fechas por defecto.
+- **Caso que lo detecta:** CP-2132, CP-2137 y CP-2151.
+- **Severidad:** baja.
+- **Resultado esperado:** la fecha propuesta es el día de Buenos Aires.
+- **Resultado obtenido:** `new Date().toISOString().slice(0, 10)` da el día de mañana a la noche; en llaves la API rechaza esa fecha con `DATE_IN_FUTURE`.
+- **Corrección:** `todayInArgentina()` (zona `America/Argentina/Buenos_Aires`) en el alta de tasaciones y en los diálogos de llaves.
+- **Prueba de regresión:** CP-2151 en `lib/today.test.ts`; CP-2132 en `property-valuations.screen.test.tsx`; CP-2137 en `keys.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2132 y CP-2137; CP-2151 prueba la función nueva; verde el 29 nov.
+
+## DEF-343 — Las subidas de fotos y de documentos de persona no renuevan la sesión y pierden el motivo del rechazo
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de las subidas de archivos.
+- **Caso que lo detecta:** CP-2104 y CP-2123.
+- **Severidad:** baja.
+- **Resultado esperado:** la subida usa el cliente de la API: renueva la sesión vencida y muestra el motivo real.
+- **Resultado obtenido:** `fetch` y `XMLHttpRequest` directos: una sesión vencida fallaba y la causa real (formato, tamaño) se reemplazaba por «no se pudo subir».
+- **Corrección:** las dos subidas usan `apiClient` con `FormData`; la barra de avance real se reemplazó por un indicador de subida en curso.
+- **Prueba de regresión:** CP-2104 en `persons/[id]/page.screen.test.tsx`; CP-2123 en `property-media-upload.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2104 y el rechazo de CP-2123; verde el 29 nov.
+
+## DEF-344 — Un juego de llaves no se puede editar ni dar de baja desde la ficha
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de llaves.
+- **Caso que lo detecta:** CP-2133 y CP-2134.
+- **Severidad:** baja.
+- **Resultado esperado:** la tarjeta de llaves permite editar un juego y darlo de baja o reactivarlo, con los permisos de la API.
+- **Resultado obtenido:** la tarjeta muestra la marca «Dado de baja» y la API soporta `PATCH /keys/:id`, pero ningún botón lo usaba.
+- **Corrección:** botones Editar, Dar de baja (con confirmación) y Reactivar; la API sigue exigiendo que el juego esté en la oficina para darlo de baja.
+- **Prueba de regresión:** CP-2133 y CP-2134 en `keys.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2133 y CP-2134; verde el 29 nov.
+
+## DEF-345 — La propiedad no tiene campos para el catastro, las coordenadas ni el edificio al que pertenece una unidad
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional del alta de propiedades.
+- **Caso que lo detecta:** CP-2094 y CP-2095.
+- **Severidad:** baja.
+- **Resultado esperado:** la nomenclatura catastral, la latitud y la longitud y el edificio se cargan y se editan.
+- **Resultado obtenido:** la API los acepta pero el formulario no los mostraba; la ficha solo mostraba coordenadas si ya venían cargadas.
+- **Corrección:** campos de catastro, latitud, longitud y selector de edificio con búsqueda (se puede quitar con `null`).
+- **Prueba de regresión:** CP-2094 y CP-2095 en `property-form.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2094 y CP-2095; verde el 29 nov.
+
+## DEF-346 — La tarjeta de publicación de la propiedad queda con el estado viejo tras cambiar una operación y no ofrece reintentar si no carga
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión funcional de la publicación en portales.
+- **Caso que lo detecta:** CP-2118 y CP-2119.
+- **Severidad:** baja.
+- **Resultado esperado:** toda acción refresca lo que cambió y un error de carga se puede reintentar.
+- **Resultado obtenido:** la tarjeta pedía sus avisos una sola vez: después de mover una operación de estado seguía mostrando el estado anterior hasta recargar la página, y un error de carga solo mostraba el aviso.
+- **Corrección:** la tarjeta se vuelve a montar (y a pedir sus avisos) cuando cambia el estado de una operación y el aviso de error ofrece «Reintentar».
+- **Prueba de regresión:** CP-2118 en `properties/[id]/page.screen.test.tsx`; CP-2119 en `listings/listings.screen.test.tsx`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2118 y CP-2119; verde el 29 nov.
+
+## DEF-347 — Los cambios de estado de una operación no miran los contratos ni las ventas y no se auditan
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión del cambio de estado de la operación (A-1, DEF-330) por otra persona del equipo.
+- **Caso que lo detecta:** CP-2157 a CP-2161.
+- **Severidad:** alta.
+- **Resultado esperado:** un cambio manual respeta lo que dicen los contratos y las ventas, y queda auditado.
+- **Resultado obtenido:** con `{ toState }` ya funcionando, se podía archivar o liberar una propiedad con un contrato activo, pasar a Alquilado sin contrato o a Vendido sin venta, y el cambio solo quedaba en el registro de texto.
+- **Corrección:** `transitionState` corre en una transacción y rechaza con 409 `ARCHIVE_WITH_ACTIVE_CONTRACT`, `STATE_HELD_BY_ACTIVE_CONTRACT`, `STATE_NEEDS_ACTIVE_CONTRACT` y `STATE_NEEDS_CLOSED_SALE` (después de la máquina de estados); cada cambio deja una fila `UPDATE` con el estado de antes y el de después. La web ya no ofrece a mano Alquilado, Ocupado ni Vendido.
+- **Prueba de regresión:** CP-2157 a CP-2161 en `fichas-estados-y-fotos.e2e-spec.ts`.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2157 a CP-2161 (el cambio se aplicaba sin control y sin fila de auditoría; el segundo caso de CP-2161, el 400 de la máquina de estados, pasa antes y después); verde el 29 nov.
+
+## DEF-348 — Dar de baja un proveedor apaga a la persona entera, ignora los trabajos abiertos y no deja registro
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de la baja de proveedores.
+- **Caso que lo detecta:** CP-2152, CP-2153.
+- **Severidad:** alta.
+- **Resultado esperado:** la baja se bloquea con trabajos abiertos, no apaga a una persona que tiene otros roles y queda auditada.
+- **Resultado obtenido:** la baja ponía `isActive=false` en la persona aunque fuera además titular o garante, solo miraba contratos y ventas (no tickets ni presupuestos en curso), no auditaba y la pantalla decía «No se puede deshacer» siendo una baja lógica.
+- **Corrección:** 409 `PROVIDER_HAS_OPEN_TICKETS` con la lista de tickets (y enlaces en la ficha); con otros roles solo se quita el perfil de proveedor (la persona sigue activa); la baja se audita en la misma transacción; el texto aclara que queda en Eliminados y se puede restaurar.
+- **Prueba de regresión:** CP-2152 y CP-2153 (e2e, unitarios y pantalla).
+- **Evidencia rojo/verde:** con el código anterior fallan los casos de CP-2152 y CP-2153 (e2e, unitarios y pantalla); verde el 29 nov.
+
+## DEF-349 — La edición de un proveedor acepta el atajo bancario mientras la persona lo rechaza
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de la edición de proveedores.
+- **Caso que lo detecta:** CP-2154.
+- **Severidad:** media.
+- **Resultado esperado:** una sola regla: el atajo bancario vale solo en el alta, para personas y proveedores.
+- **Resultado obtenido:** `PATCH /providers/:id` pasaba los campos bancarios a la persona sin controlarlos (error de base o dato sucio).
+- **Corrección:** 400 `BANK_FIELDS_NOT_ON_UPDATE` también en proveedores.
+- **Prueba de regresión:** CP-2154 (e2e y unitario).
+- **Evidencia rojo/verde:** con el código anterior falla CP-2154; verde el 29 nov.
+
+## DEF-350 — Las fotos de una propiedad tienen carreras: dos portadas, ninguna portada, posiciones repetidas y 500 al reordenar
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de la galería.
+- **Caso que lo detecta:** CP-2155, CP-2156, CP-2162 a CP-2165.
+- **Severidad:** media.
+- **Resultado esperado:** con pedidos simultáneos la portada es siempre la primera y es única, las posiciones son contiguas y ningún pedido responde 500.
+- **Resultado obtenido:** subir, borrar y reordenar leían fuera de la transacción: dos subidas a la vez dejaban dos portadas, borrar la portada con una subida en vuelo dejaba la galería sin portada, la posición era la cantidad (se repetía tras un borrado), reordenar con una foto borrada daba 500, el archivo se borraba antes que la fila y el borrado no se auditaba.
+- **Corrección:** subir, borrar y reordenar corren en una transacción con bloqueo por propiedad; la posición es el máximo más uno; `updateMany` con `id` y `propertyId`; se normaliza la galería (primera = portada única); se borra primero la base y después el archivo; el borrado se audita.
+- **Prueba de regresión:** CP-2155 y CP-2156 (unitarios), CP-2162 a CP-2165 (e2e con pedidos concurrentes).
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2155 y CP-2156 (los unitarios ya no compilan contra el servicio anterior) y CP-2162 a CP-2165 (las carreras se prueban con pedidos simultáneos y se verifican las condiciones finales); verde el 29 nov.
+
+## DEF-351 — Un número que no se puede interpretar se manda como null y borra el dato
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de los formularios con números.
+- **Caso que lo detecta:** CP-2166.
+- **Severidad:** media.
+- **Resultado esperado:** un texto ilegible nunca borra el dato; «65,5» funciona igual en todos los navegadores.
+- **Resultado obtenido:** el campo numérico del navegador devuelve vacío ante «65,5» en Firefox y el formulario lo mandaba como `null` al editar.
+- **Corrección:** los campos numéricos son de texto con teclado decimal, el esquema del formulario acepta coma o punto (hasta 6 decimales, sin separador de miles) y marca lo ilegible, y `optionalNumber` falla en voz alta en lugar de mandar `null`; solo un campo vacío manda `null`. Lo mismo en el valor de la tasación.
+- **Prueba de regresión:** CP-2166.
+- **Evidencia rojo/verde:** con el código anterior fallan los casos de coma y de texto ilegible de CP-2166 (propiedad, tasación y capa común); verde el 29 nov.
+
+## DEF-352 — Los avisos de error muestran el texto en inglés de la API, y se ofrece dar de baja un juego de llaves que está prestado
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de los avisos de las fichas.
+- **Caso que lo detecta:** CP-2167, CP-2168.
+- **Severidad:** baja.
+- **Resultado esperado:** el aviso traduce por código y la baja de un juego prestado no se ofrece.
+- **Resultado obtenido:** las fotos, las tasaciones y las llaves mostraban `err.message`; `KEY_SET_OUT` y los códigos de las subidas no tenían traducción.
+- **Corrección:** `useErrorText` (código traducido, texto de la API como segunda opción y respaldo al final), códigos nuevos en `errors.codes` y botón de baja solo con el juego en la oficina.
+- **Prueba de regresión:** CP-2167 y CP-2168.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2167 y CP-2168; verde el 29 nov.
+
+## DEF-353 — Los nombres de lo vinculado a un rol no se reintentan si el pedido falla
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** revisión de la ficha de persona.
+- **Caso que lo detecta:** CP-2169.
+- **Severidad:** baja.
+- **Resultado esperado:** si un nombre no carga se avisa y se puede reintentar.
+- **Resultado obtenido:** un pedido fallido quedaba marcado como hecho y el nombre se mostraba como `#id` sin salida.
+- **Corrección:** el pedido sale a una función propia (`role-target-name.ts`), un fallo se puede reintentar con un botón y el aviso lo dice.
+- **Prueba de regresión:** CP-2169.
+- **Evidencia rojo/verde:** con el código anterior falla CP-2169; verde el 29 nov.
+
+## DEF-354 — «1.500» se guarda como 1,5 y «150.000» como 150 en el precio, la superficie y la tasación
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2450 a CP-2452, CP-2166.
+- **Severidad:** alta.
+- **Resultado esperado:** el punto separa los miles en español y «65.5» se rechaza con un aviso; en inglés al revés.
+- **Resultado obtenido:** el esquema del formulario y `toDecimalString` leían el punto como decimal: un precio de «150.000» quedaba en 150. «1.500,25» se rechazaba. Los ambientes admitían decimales y la superficie y el precio, cero.
+- **Corrección:** lector único `readUserNumber` en el paquete compartido (idioma de la interfaz, miles bien formados, texto decimal canónico sin coma flotante), usado por el esquema del formulario de propiedad, el cuerpo del formulario, la tasación y las copias de un juego de llaves; coordenadas con punto siempre y sin tope de decimales; los valores guardados se muestran en el formato del idioma; la API responde `INTEGER_REQUIRED` y `MUST_BE_POSITIVE` (con el campo). `toDecimalString` no cambia: sigue en caja, honorarios, cargos, boletas, cuenta corriente e índices (ver la lista de llamadores por migrar).
+- **Prueba de regresión:** CP-2450 a CP-2452 (compartido), CP-2166 (propiedad, tasación, llaves, capa común) y CP-2451.
+- **Evidencia rojo/verde:** con el código anterior fallan en la pantalla todos los casos nuevos de CP-2166 (propiedad, tasación y llaves: «1.500», «150.000», «65.5», enteros, cero, coordenadas, inglés), CP-2150 y CP-2451 de la capa común; el lector compartido (CP-2450 a CP-2452) es código nuevo y se prueba con su tabla en los dos idiomas; verde el 29 nov.
+
+## DEF-355 — Vendido y Ocupado no se pueden alcanzar de ninguna forma
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2457, CP-2460.
+- **Severidad:** media.
+- **Resultado esperado:** la venta escriturada fija Vendido, el alquiler temporario fija Ocupado y los mensajes dicen lo que el sistema hace.
+- **Resultado obtenido:** la web dejó de ofrecerlos y ninguna parte del sistema los fijaba: después de escriturar la operación quedaba en Reservado y el micrositio seguía ofreciendo una propiedad vendida; el contrato temporario no tocaba su operación.
+- **Corrección:** escriturar pasa la operación de venta a Vendido en la misma transacción (con la fila de la propiedad bloqueada, la auditoría y los avisos publicados en Pausado); el contrato de alquiler temporario ocupa y libera la operación temporaria igual que el de alquiler ocupa la de alquiler (con su superposición de fechas por tipo). Escriturada es un estado final: no hay reversión que deshacer.
+- **Prueba de regresión:** CP-2457 y CP-2460 (e2e del recorrido completo de una venta hasta que el micrositio deja de ofrecerla; unitarios).
+- **Evidencia rojo/verde:** con el código anterior fallan los dos e2e de CP-2457 (la venta escriturada dejaba la operación sin Vendido y el micrositio la seguía ofreciendo), los tres unitarios de CP-2457, CP-2460 (unitario y e2e) y el unitario CP-2461; verde el 29 nov.
+
+## DEF-356 — Quitar el perfil de proveedor se bloquea por los contratos de la persona, el rol se puede quitar sin controles, la asignación no exige un proveedor vigente y el alta duplica a la persona
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2152 a CP-2154, CP-2453, CP-2454, CP-2462, CP-2463.
+- **Severidad:** media.
+- **Resultado esperado:** la baja es una sola con los controles dentro de la transacción; solo bloquean los contratos si se da de baja la persona entera; asignar exige un proveedor vigente; el alta reutiliza a la persona.
+- **Resultado obtenido:** `assertPersonRemovable` corría antes de saber si se daba de baja la persona; quitar el rol desde la ficha de la persona no controlaba nada ni auditaba; los tickets y los presupuestos aceptaban proveedores pausados, sin rol o dados de baja; `POST /providers` con el CUIT de una persona existente daba 409 o la duplicaba; los controles estaban fuera de la transacción.
+- **Corrección:** `removeProvider` única (la usan `DELETE /providers/:id` y quitar el rol): persona bloqueada, trabajos abiertos y, si solo es proveedor, la baja normal de la persona; con otros roles solo se quita el rol, con la auditoría completa de antes y después. `CURRENT_PROVIDER` (persona activa, rol y perfil sin pausar) en tickets, presupuestos y la búsqueda para un ticket. El alta reutiliza a la persona por CUIT. El texto de confirmación solo promete lo que existe. La marca de eliminación propia del perfil se hace al integrar con la eliminación lógica.
+- **Prueba de regresión:** CP-2152 a CP-2154, CP-2453, CP-2454, CP-2462 y CP-2463.
+- **Evidencia rojo/verde:** con el código anterior fallan los unitarios de CP-1487, CP-2153, CP-2453 y CP-2454 y los e2e de CP-2454, CP-2462 y CP-2463; verde el 29 nov.
+
+## DEF-357 — Archivar mira cualquier contrato de la propiedad y un cambio a mano puede pisar la activación de un contrato
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2456, CP-2459 a CP-2461.
+- **Severidad:** media.
+- **Resultado esperado:** archivar solo lo retiene el contrato que ocupa esa operación y un cambio a mano nunca pisa un cambio concurrente.
+- **Resultado obtenido:** una propiedad alquilada y en venta no podía archivar su venta; un contrato de venta bloqueaba archivar el alquiler; la escritura del estado era incondicional y los contratos no bloqueaban la fila de la propiedad.
+- **Corrección:** `ARCHIVE_WITH_ACTIVE_CONTRACT` filtra por el tipo de contrato de esa operación; la escritura es condicional (`OPERATION_STATE_CHANGED`) y activar y liberar un contrato bloquean la misma fila.
+- **Prueba de regresión:** CP-2456, CP-2459, CP-2460 y CP-2461.
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2456 (los dos casos de escritura condicional), CP-2459 (e2e) y CP-2461; verde el 29 nov.
+
+## DEF-358 — Los errores de la subida de fotos salen en inglés y la lista de tipos del aviso no es la que acepta el servidor
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2167, CP-2455.
+- **Severidad:** media.
+- **Resultado esperado:** el aviso traduce por código y, sin traducción, muestra el respaldo en español; el servidor da código al tipo no permitido y al tamaño excedido.
+- **Resultado obtenido:** los rechazos de multer llegaban sin código («Only image files are allowed», 413) y la pantalla mostraba el texto en inglés; el aviso decía «JPG, PNG o WebP» cuando se aceptan también GIF, AVIF y TIFF.
+- **Corrección:** `FILE_TYPE_NOT_ALLOWED` y `FILE_TOO_LARGE` en el servidor, con su traducción; en la subida la pantalla nunca muestra el texto de la API.
+- **Prueba de regresión:** CP-2167 (pantalla) y CP-2455 (filtro de errores).
+- **Evidencia rojo/verde:** con el código anterior fallan CP-2455 (el 413 sin código) y los casos de CP-2167 y CP-2123 de la pantalla (mostraba el texto de la API); verde el 29 nov.
+
+## DEF-359 — Archivos huérfanos sin registro, pruebas de concurrencia que no fuerzan el cruce y pruebas con códigos que el endpoint no emite
+
+- **Requisito afectado:** que cada botón y cada función de las fichas de propiedad, persona y proveedor funcione.
+- **Origen:** segunda revisión de la rama de las fichas.
+- **Caso que lo detecta:** CP-2162 a CP-2164, CP-2155, CP-2156, CP-2167.
+- **Severidad:** baja.
+- **Resultado esperado:** un archivo huérfano deja registrada su clave, las pruebas de concurrencia fallan sin el bloqueo y usan los códigos reales.
+- **Resultado obtenido:** si fallaba la base al subir o el almacenamiento al borrar el archivo quedaba sin rastro; las pruebas lanzaban los pedidos con `Promise.all` sin garantizar que se crucen; usaban `DATE_IN_FUTURE` y `UNSUPPORTED_IMAGE_TYPE`, que esos endpoints no emiten.
+- **Corrección:** los dos fallos se registran con la clave (sin datos personales); las pruebas e2e de fotos usan una barrera que cruza los pedidos y fallan si se quita el bloqueo; las pruebas usan `PROPERTY_NOT_FOUND` y `FILE_TYPE_NOT_ALLOWED`.
+- **Prueba de regresión:** CP-2155, CP-2156 (huérfanos), CP-2162 a CP-2164 (barrera) y CP-2167.
+- **Evidencia rojo/verde:** sin el bloqueo por propiedad fallan CP-2162, CP-2163 y CP-2164 (con la barrera que cruza los pedidos; el registro queda en el log de la corrida «barrera-sin-bloqueo»); con el código anterior fallan los dos casos de archivos huérfanos de CP-2155 y CP-2156; verde el 29 nov.

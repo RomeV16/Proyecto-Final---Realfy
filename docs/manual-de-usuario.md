@@ -239,15 +239,52 @@ tipo de propiedad, la dirección completa con provincia y código postal, y las
 características: superficie total y cubierta, ambientes y el resto de los
 atributos de la propiedad.
 
+El mismo formulario permite elegir una operación inicial (alquiler, alquiler
+temporario o venta) y su estado, que solo puede ser *Borrador* o *Disponible*:
+*Reservado*, *Alquilado*, *Vendido* u *Ocupado* los fija un contrato o una venta.
+La propiedad y su operación se guardan juntas: si algo falla no queda una
+propiedad a medias. También se cargan el código postal, la nomenclatura catastral,
+las coordenadas y, si la propiedad es una unidad, el edificio al que pertenece
+(se busca por nombre). Al editar, vaciar un dato lo borra, y se puede desmarcar
+hasta la última comodidad.
+
 Guardada la propiedad, el detalle (`/properties/[id]`) es donde se completa el
-resto. Ahí se suben las fotos, que el servidor redimensiona a un original de
-1920 píxeles de ancho y una miniatura de 400, y se reordenan arrastrándolas. En
+resto. Ahí se suben las fotos (se pueden elegir varias a la vez), que el servidor
+redimensiona a un original de 1920 píxeles de ancho y una miniatura de 400. La
+primera foto es la portada: se cambia con *Establecer como principal* y las
+fotos se reordenan arrastrándolas o con los botones *Mover antes* y *Mover
+después*; si se elimina la portada, la siguiente pasa a serlo. En
 el mismo detalle se agregan las operaciones (alquiler, alquiler temporario o
 venta) con su precio. Cada operación tiene sus propios estados: el cambio de
-estado se hace sobre la operación, no sobre la propiedad. También se
+estado se hace sobre la operación, no sobre la propiedad. La ficha solo ofrece los
+estados que se eligen a mano. Tres los fija el sistema y no se eligen: *Alquilado* lo pone un
+contrato de alquiler al activarse y lo libera al terminar; *Ocupado* hace lo mismo con un
+contrato de alquiler temporario; y *Vendido* lo pone la venta al pasar a *Escriturada* (en ese
+momento los avisos de la propiedad en los portales y en el sitio pasan a *Pausado* y el
+sitio deja de ofrecerla). El sistema rechaza (con el motivo) archivar una operación mientras el
+contrato que la ocupa esté activo, salir de Alquilado u Ocupado con ese contrato activo, pasar
+a esos estados sin el contrato o a Vendido sin una venta escriturada, y cualquier cambio que la
+secuencia de estados no permita; si dos personas cambian la misma operación a la vez, la
+segunda recibe un aviso para actualizar la pantalla. Cada cambio de estado queda en la
+auditoría con el estado de antes y el de después. Una venta escriturada es definitiva: no se
+revierte, así que Vendido tampoco.
+
+**Cómo se escriben los números.** En la interfaz en español la coma es el decimal y el punto
+separa los miles: «65,5», «1.500» (mil quinientos), «150.000» y «1.500,25» son válidos. «65.5» se
+rechaza con un aviso («usá coma para los decimales») porque es ambiguo, y también «1,500.25». En
+inglés es al revés (`65.5`, `1,500`, `1,500.25`). Los miles solo se aceptan bien formados (grupos de
+tres). Los ambientes y demás cantidades son enteros (no admiten decimales), y la superficie y el
+precio tienen que ser mayores que cero. Latitud y longitud son la excepción: el decimal es siempre
+un punto (por ejemplo -34.6037), en los dos idiomas. Un texto que no se puede interpretar marca el
+campo y no se guarda nunca; solo un campo vacío borra el dato. Al editar, los valores guardados se
+muestran en el formato del idioma. También se
 vinculan las personas relacionadas, se consulta el historial de precios y se
 cargan las tasaciones, que ofrecen comparables de la propia cartera por ciudad,
-tipo y ambientes.
+tipo y ambientes. La tendencia del historial de precios y de las tasaciones solo
+compara importes de la misma moneda, y la fecha que se propone para una tasación
+nueva es la de hoy en Buenos Aires. Si la ficha de una propiedad no carga por un
+error del servidor, la pantalla ofrece *Reintentar* en lugar de decir que la
+propiedad no existe.
 
 Borrar una propiedad es una operación de Admin o Gerente; editarla, también de
 Ventas.
@@ -309,7 +346,21 @@ garantes, proveedores, compradores e interesados convertidos son todos registros
 persona. El listado muestra a cada persona con sus roles y sus datos de contacto,
 con accesos para llamarla o escribirle un correo; se busca por nombre, apellido o
 CUIT y se filtra por rol. **Proveedores** (`/providers`) tiene un listado del mismo
-tipo, con filtros por rubro, zona y *Solo activos*. El alta (`/persons/new`) pide
+tipo, con búsqueda por nombre y el filtro *Solo activos*. La ficha del proveedor
+permite *Editar* (datos de contacto, rubros, zonas de cobertura y notas; vaciar un
+dato lo borra), *Pausar* o *Reanudar* (un proveedor pausado figura como inactivo y
+no se ofrece para asignar tickets) y *Eliminar*, que pide confirmación y se
+bloquea si el proveedor es parte de un contrato abierto o de una venta abierta
+(el aviso enlaza los contratos). Editar y pausar son de Admin, Gerente y Ventas;
+eliminar, de Admin y Gerente. La baja se bloquea si el proveedor tiene trabajos abiertos (el
+aviso lista y enlaza los tickets). Si la persona solo es proveedor, es la baja normal de la persona
+(con sus bloqueos por contratos y ventas abiertos). Si además tiene otros roles, solo deja de ser
+proveedor: la persona sigue activa y sus contratos no lo impiden. Quitar el rol Proveedor desde la ficha
+de la persona es la misma baja, con los mismos bloqueos, y toda baja queda en la auditoría. Un proveedor
+dado de baja, sin el rol o pausado no se ofrece ni se acepta para asignarle un ticket o pedirle un
+presupuesto. Si se vuelve a dar de alta a alguien que ya existe (mismo CUIT), se reutiliza la persona y
+se reactiva su perfil en lugar de crear un duplicado. Por ahora no hay una vista de eliminados ni
+restauración. El alta (`/persons/new`) pide
 los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
@@ -323,6 +374,15 @@ La ficha se divide en cuatro pestañas: *Datos* (tipo de persona, documento,
 domicilio, estado civil, nacionalidad, forma de cobro, datos fiscales, roles,
 documentos y puntaje), *Cuentas bancarias*, *Poderes* y *Contratos como locador*.
 Todos los datos de la parte son opcionales; vaciar uno al editar lo borra.
+
+El formulario de alta de la persona pide, opcionalmente, un banco, un CBU y un
+alias: se guardan como su cuenta en pesos predeterminada. Al editar la persona
+esos datos no aparecen: las cuentas se modifican una por una en la pestaña
+*Cuentas bancarias*, de modo que guardar la ficha nunca crea, duplica ni pisa una
+cuenta. Los roles que piden una propiedad o un titular (por ejemplo, garante de un
+titular) se eligen buscando por nombre, sin límite de cantidad. Si una ficha no
+carga por un error del servidor, la pantalla ofrece *Reintentar* y no dice que la
+persona no existe; si falta permiso, lo aclara.
 
 **Cuentas bancarias.** Una persona puede tener varias cuentas, en pesos o en
 dólares. Con *Agregar cuenta* se carga la moneda, el banco, el CBU (22 dígitos),
@@ -925,7 +985,9 @@ de vencimiento (vencida, vence hoy, vence pronto).
 baulera) con sus copias, el lugar donde se guarda en la oficina y quién lo tiene hoy. *Registrar
 salida* anota a quién se entrega (un integrante del equipo, el titular, el inquilino o un tercero como un
 escribano o un plomero), para qué y cuándo debería volver; *Registrar devolución* lo deja de nuevo en
-la oficina. **Llaves fuera** (`/llaves`) es un tablero con las salidas abiertas, en cuatro columnas
+la oficina. *Editar* cambia el nombre, las copias y el lugar donde se guarda; *Dar de baja* (con
+confirmación) deja el juego inactivo sin borrarlo y solo se puede si está en la oficina, y *Reactivar* lo
+vuelve a habilitar. **Llaves fuera** (`/llaves`) es un tablero con las salidas abiertas, en cuatro columnas
 según quién tiene el juego: *Propietarios*, *Inquilinos*, *Personal* y *Terceros*. Cada tarjeta
 muestra quién lo tiene, la propiedad y el juego, desde cuándo, para qué y cuándo vuelve, y el botón
 *Registrar devolución*; las atrasadas llevan la marca con los días de atraso. Arriba figura cuántos
