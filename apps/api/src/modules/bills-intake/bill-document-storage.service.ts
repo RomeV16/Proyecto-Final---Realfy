@@ -14,7 +14,9 @@ export class BillDocumentStorage {
 
   async put(key: string, content: Buffer): Promise<void> {
     assertAllowedContent(content, PDF_FILE_TYPES);
-    await this.s3.upload(key, content, 'application/pdf');
+    await this.s3.upload(key, content, 'application/pdf', {
+      contentDisposition: 'attachment; filename="boleta.pdf"',
+    });
   }
 
   /** Enlace temporal de lectura. */

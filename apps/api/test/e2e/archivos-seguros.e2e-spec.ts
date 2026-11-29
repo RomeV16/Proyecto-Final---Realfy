@@ -203,6 +203,22 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
       }
     });
 
+    it('CP-1635 — GIF, TIFF y AVIF se aceptan como foto y salen como JPEG con claves de ids', async () => {
+      const s = await setup('media-formatos');
+      const base = { create: { width: 16, height: 16, channels: 3 as const, background: '#336699' } };
+      for (const content of [await sharp(base).gif().toBuffer(), await sharp(base).tiff().toBuffer(), await sharp(base).avif().toBuffer()]) {
+        send.mockClear();
+        await attach(
+          request(app.getHttpServer()).post(`/api/properties/${s.property.id}/media`).set(s.auth),
+          content,
+          'foto.bin',
+          'image/gif',
+        ).expect(201);
+        expect(keys()).toHaveLength(2);
+        expect(keys().every((k) => k.endsWith('.jpg'))).toBe(true);
+      }
+    });
+
     it('CP-1645 — un PDF, un SVG o HTML declarados como imagen dan 400 y no suben nada', async () => {
       const s = await setup('media-tipos');
       for (const content of [PDF, SVG, HTML]) {
@@ -260,8 +276,45 @@ describe('Archivos subidos: claves seguras (e2e)', () => {
     });
   });
 
+  describe('POST /tickets/:id/photos (fotos del alta)', () => {
+    it('CP-1646 — con nombres maliciosos la clave solo lleva ids', async () => {
+      const s = await setup('tk-fotos');
+      await attach(
+        request(app.getHttpServer()).post(`/api/tickets/${s.ticket.id}/photos`).set(s.auth),
+        png,
+        'a./properties/x',
+        'image/png',
+      ).expect(201);
+      expect(keys()).toHaveLength(2);
+      for (const key of keys()) {
+        expect(key).toMatch(
+          new RegExp(`^tenants/${s.tenantId}/tickets/${s.ticket.id}/comments/${UUID}/(original|thumb)\\.jpg$`),
+        );
+      }
+    });
+
+    it('CP-1647 — contenido corrupto o que no es imagen da 400 y no deja comentario', async () => {
+      const s = await setup('tk-fotos-mal');
+      const corrupt = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), Buffer.from('no es una imagen')]);
+      for (const [content, error] of [
+        [corrupt, 'INVALID_IMAGE'],
+        [PDF, 'FILE_TYPE_NOT_ALLOWED'],
+      ] as Array<[Buffer, string]>) {
+        const res = await attach(
+          request(app.getHttpServer()).post(`/api/tickets/${s.ticket.id}/photos`).set(s.auth),
+          content,
+          'foto.jpg',
+          'image/jpeg',
+        ).expect(400);
+        expect(res.body.error).toBe(error);
+      }
+      expect(keys()).toHaveLength(0);
+      expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: s.ticket.id } })).toBe(0);
+    });
+  });
+
   describe('POST /bills-intake/documents', () => {
-    it('CP-1648 — solo PDF por contenido: el nombre y el tipo declarado no cuentan', async () => {
+    it('el controlador responde NOT_A_PDF según el contenido, no el nombre ni el tipo declarado', async () => {
       const s = await setup('boletas');
       const res = await request(app.getHttpServer())
         .post('/api/bills-intake/documents')

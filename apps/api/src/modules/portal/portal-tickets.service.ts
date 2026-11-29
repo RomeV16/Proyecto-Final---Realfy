@@ -7,7 +7,6 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
-import { assertAllowedContent, IMAGE_FILE_TYPES } from '../../common/media/file-signature';
 import { TicketNotificationService } from '../tickets/ticket-notification.service';
 import { TicketsService } from '../tickets/tickets.service';
 import {
@@ -215,8 +214,9 @@ export class PortalTicketsService {
       }
     }
 
-    // El contenido debe ser una imagen real antes de crear nada
-    if (file) assertAllowedContent(file.buffer, IMAGE_FILE_TYPES);
+    // La imagen se valida y se recodifica antes de escribir en la base: si no se puede leer,
+    // no queda un reclamo o un comentario a medias que el reintento duplicaría
+    const image = file ? await this.media.processImage(file) : null;
 
     const slaDeadline = await this.tickets.computeSlaDeadline(TicketPriority.Media, tenantId);
 
@@ -238,7 +238,7 @@ export class PortalTicketsService {
     });
 
     // If a photo was uploaded, create a comment with the attachment
-    if (file) {
+    if (image) {
       const comment = await this.prisma.client.ticketComment.create({
         data: {
           tenantId,
@@ -250,7 +250,7 @@ export class PortalTicketsService {
       });
 
       const keyPrefix = `tenants/${tenantId}/tickets/${ticket.id}/comments/${comment.id}`;
-      const processed = await this.media.processAndUpload(file, keyPrefix);
+      const processed = await this.media.uploadProcessed(image, keyPrefix);
 
       await this.prisma.client.ticketAttachment.create({
         data: {
@@ -327,8 +327,9 @@ export class PortalTicketsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // El contenido debe ser una imagen real antes de crear nada
-    if (file) assertAllowedContent(file.buffer, IMAGE_FILE_TYPES);
+    // La imagen se valida y se recodifica antes de escribir en la base: si no se puede leer,
+    // no queda un reclamo o un comentario a medias que el reintento duplicaría
+    const image = file ? await this.media.processImage(file) : null;
 
     const comment = await this.prisma.client.ticketComment.create({
       data: {
@@ -343,9 +344,9 @@ export class PortalTicketsService {
 
     // Process photo attachment if provided
     let attachment: any = null;
-    if (file) {
+    if (image) {
       const keyPrefix = `tenants/${tenantId}/tickets/${ticketId}/comments/${comment.id}`;
-      const processed = await this.media.processAndUpload(file, keyPrefix);
+      const processed = await this.media.uploadProcessed(image, keyPrefix);
 
       attachment = await this.prisma.client.ticketAttachment.create({
         data: {

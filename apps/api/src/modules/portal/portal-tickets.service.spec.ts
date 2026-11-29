@@ -41,7 +41,7 @@ describe('PortalTicketsService', () => {
       getPersonId: jest.fn(),
       getTenantId: jest.fn().mockReturnValue('tenant-1'),
     };
-    media = { processAndUpload: jest.fn() };
+    media = { processImage: jest.fn().mockResolvedValue({}), uploadProcessed: jest.fn() };
     ticketNotifications = {
       notifyStaffOnNewTicket: jest.fn().mockResolvedValue(undefined),
       notifyOnComment: jest.fn().mockResolvedValue(undefined),
@@ -227,7 +227,7 @@ describe('PortalTicketsService', () => {
     it('la foto inicial queda como comentario visible', async () => {
       prisma.client.contractPerson.findMany.mockResolvedValue([contract({ propertyId: body.propertyId })]);
       prisma.client.ticketComment.create.mockResolvedValue({ id: 'cm1' });
-      media.processAndUpload.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
+      media.uploadProcessed.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
 
       await service.createTicket(body, { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]) } as Express.Multer.File);
 
@@ -259,7 +259,7 @@ describe('PortalTicketsService', () => {
         createdByPersonId: 'person-1',
       });
       prisma.client.ticketComment.create.mockResolvedValue({ id: 'cm1' });
-      media.processAndUpload.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
+      media.uploadProcessed.mockResolvedValue({ url: 'u', thumbnailUrl: 't', sizeBytes: 1, width: 1, height: 1 });
       prisma.client.ticketAttachment.create.mockResolvedValue({ id: 'a1' });
 
       const res = await service.addComment('t1', { content: 'hola' }, { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]) } as Express.Multer.File);

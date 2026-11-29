@@ -79,4 +79,28 @@ describe('S3Service.upload', () => {
     await s3.upload('t-1/properties/p-1/m-1/original.jpg', Buffer.from('x'), 'image/jpeg', { propertyPhoto: true });
     expect(send).toHaveBeenCalledTimes(2);
   });
+
+  it('CP-1640 — manda el nombre de descarga fijo como Content-Disposition', async () => {
+    const s3 = service();
+    const send = jest.spyOn((s3 as any).client, 'send').mockResolvedValue({});
+    await s3.upload('t-1/persons/p-1/d-1.pdf', Buffer.from('x'), 'application/pdf', {
+      contentDisposition: 'attachment; filename="documento.pdf"',
+    });
+    expect((send.mock.calls[0][0] as any).input.ContentDisposition).toBe('attachment; filename="documento.pdf"');
+  });
+
+  it('CP-1640 — un fallo del almacenamiento no devuelve el bucket ni la clave al cliente', async () => {
+    const s3 = service();
+    jest.spyOn((s3 as any).client, 'send').mockRejectedValue(new Error('boom'));
+    const err = await s3.upload('t-1/persons/p-1/d-1.pdf', Buffer.from('x'), 'application/pdf').catch((e) => e);
+    expect(err.getResponse()).toEqual({ error: 'S3_UPLOAD_FAILED', message: 'Failed to upload file to storage' });
+  });
+
+  it('CP-1631 — keyFromObjectUrl devuelve la clave de una URL del bucket y null si es de otro lado', () => {
+    const s3 = service();
+    const url = s3.getObjectUrl('t-1/persons/p-1/d-1./properties/x');
+    expect(s3.keyFromObjectUrl(url)).toBe('t-1/persons/p-1/d-1./properties/x');
+    expect(s3.keyFromObjectUrl('https://otro.test/x')).toBeNull();
+    expect(s3.keyFromObjectUrl(s3.getObjectUrl(''))).toBeNull();
+  });
 });

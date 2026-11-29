@@ -14,6 +14,7 @@ import { S3Service } from '../../common/media/s3.service';
 import {
   assertAllowedContent,
   DOCUMENT_FILE_TYPES,
+  DOCUMENT_IMAGE_FILE_TYPES,
   extensionFor,
   mimeTypeFor,
   sanitizeDisplayFileName,
@@ -364,7 +365,7 @@ export class PersonsService {
     if (type !== 'pdf') {
       // Las imágenes se redimensionan y se guardan como JPEG
       const keyPrefix = `${tenantId}/persons/${personId}/${docId}`;
-      const processed = await this.media.processAndUpload(file, keyPrefix);
+      const processed = await this.media.processAndUpload(file, keyPrefix, { allowed: DOCUMENT_IMAGE_FILE_TYPES });
 
       const doc = await this.prisma.client.personDocument.create({
         data: {
@@ -385,7 +386,9 @@ export class PersonsService {
 
     // PDF: se sube el contenido tal cual, con una clave que solo lleva ids generados por el servidor
     const key = `${tenantId}/persons/${personId}/${docId}.${extensionFor(type)}`;
-    await this.s3.upload(key, file.buffer, mimeTypeFor(type));
+    await this.s3.upload(key, file.buffer, mimeTypeFor(type), {
+      contentDisposition: 'attachment; filename="documento.pdf"',
+    });
     const url = this.s3.getObjectUrl(key);
 
     const doc = await this.prisma.client.personDocument.create({
@@ -419,19 +422,24 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Best-effort S3 cleanup
-    const imagePrefix = `${tenantId}/persons/${personId}/${docId}`;
-
-    if (doc.mimeType.startsWith('image/')) {
-      await this.media.deleteMedia(imagePrefix);
-    } else {
-      await this.s3.delete(`${imagePrefix}.pdf`);
-      // Documentos subidos antes: la extensión salía del nombre del archivo
-      const legacyExtension = doc.fileName.split('.').pop() ?? '';
-      if (/^[A-Za-z0-9]{1,5}$/.test(legacyExtension) && legacyExtension !== 'pdf') {
-        await this.s3.delete(`${imagePrefix}.${legacyExtension}`);
-      }
+    // Best-effort S3 cleanup. La clave sale de la URL guardada del documento: los subidos antes
+    // de que la clave dejara de depender del nombre pueden tener una clave que no se puede
+    // reconstruir (por ejemplo, con `./properties/x`), y ese objeto no puede quedar sin borrar.
+    const docPrefix = `${tenantId}/persons/${personId}/${docId}`;
+    const keys = new Set<string>();
+    const storedKey = this.s3.keyFromObjectUrl(doc.url);
+    const ownsKey = (key: string) =>
+      (key === docPrefix || key.startsWith(`${docPrefix}.`) || key.startsWith(`${docPrefix}/`)) &&
+      !key.split('/').includes('..');
+    if (storedKey && ownsKey(storedKey)) {
+      keys.add(storedKey);
+      if (storedKey.endsWith('/original.jpg')) keys.add(`${storedKey.slice(0, -'original.jpg'.length)}thumb.jpg`);
+    } else if (doc.url) {
+      this.logger.warn(`Document ${docId}: stored URL is not under its own prefix; not used to delete objects`);
     }
+    keys.add(doc.mimeType.startsWith('image/') ? `${docPrefix}/original.jpg` : `${docPrefix}.pdf`);
+    if (doc.mimeType.startsWith('image/')) keys.add(`${docPrefix}/thumb.jpg`);
+    for (const key of keys) await this.s3.delete(key);
 
     await this.prisma.client.personDocument.delete({
       where: { id: docId },

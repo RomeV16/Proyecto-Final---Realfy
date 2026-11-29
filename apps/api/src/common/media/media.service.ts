@@ -1,7 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import sharp from 'sharp';
 import { S3Service } from './s3.service';
-import { assertAllowedContent, IMAGE_FILE_TYPES } from './file-signature';
+import { assertAllowedContent, DetectedFileType, IMAGE_FILE_TYPES } from './file-signature';
 
 export interface ProcessedMedia {
   originalKey: string;
@@ -12,6 +12,18 @@ export interface ProcessedMedia {
   height: number;
   sizeBytes: number;
 }
+
+/** Las dos versiones de una imagen ya decodificada y recodificada, todavía sin subir. */
+export interface ProcessedImage {
+  original: Buffer;
+  thumbnail: Buffer;
+  width: number;
+  height: number;
+  sizeBytes: number;
+}
+
+/** Tope de píxeles de la imagen de entrada (alto por ancho): protege la memoria del servidor. */
+export const MAX_INPUT_PIXELS = 40_000_000;
 
 @Injectable()
 export class MediaService {
@@ -25,16 +37,18 @@ export class MediaService {
   constructor(private readonly s3: S3Service) {}
 
   /**
-   * Process a Multer file buffer: resize to original + thumbnail, upload both to S3.
-   * Returns S3 keys and URLs for both versions.
+   * Valida el contenido, decodifica una sola vez y recodifica a JPEG (original y miniatura),
+   * respetando la orientación EXIF antes de descartar los metadatos. No toca el
+   * almacenamiento: se llama ANTES de escribir nada en la base, para que un archivo
+   * ilegible no deje registros a medias.
    *
-   * Buffer-to-buffer processing — no temp files.
+   * 400 `EMPTY_FILE`, `FILE_TYPE_NOT_ALLOWED`, `HEIC_NOT_SUPPORTED`, `IMAGE_TOO_LARGE`
+   * o `INVALID_IMAGE`.
    */
-  async processAndUpload(
-    file: { buffer: Buffer; mimetype: string; originalname: string },
-    keyPrefix: string,
-    opts: { propertyPhoto?: boolean } = {},
-  ): Promise<ProcessedMedia> {
+  async processImage(
+    file: { buffer: Buffer },
+    allowed: readonly DetectedFileType[] = IMAGE_FILE_TYPES,
+  ): Promise<ProcessedImage> {
     if (!file.buffer || file.buffer.length === 0) {
       throw new BadRequestException({
         error: 'EMPTY_FILE',
@@ -42,67 +56,81 @@ export class MediaService {
       });
     }
 
-    // El tipo sale del contenido (jpeg, png o webp), no del nombre ni del tipo declarado
-    assertAllowedContent(file.buffer, IMAGE_FILE_TYPES);
+    // El tipo sale del contenido, no del nombre ni del tipo declarado
+    assertAllowedContent(file.buffer, allowed);
 
-    // Get image metadata
-    const metadata = await sharp(file.buffer)
-      .metadata()
-      .catch(() => {
-        throw new BadRequestException({
-          error: 'INVALID_IMAGE',
-          message: 'Could not read the image',
-        });
-      });
-    if (!metadata.width || !metadata.height) {
-      throw new BadRequestException({
-        error: 'INVALID_IMAGE',
-        message: 'Could not read image dimensions',
-      });
-    }
-
-    let originalBuffer: Buffer;
-    let thumbnailBuffer: Buffer;
-    let originalMeta: sharp.Metadata;
     try {
-      // Resize original to max 1920px wide, JPEG 80%
-      originalBuffer = await sharp(file.buffer)
+      const decoded = await sharp(file.buffer, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true })
+        .rotate()
         .resize({ width: this.originalMaxWidth, withoutEnlargement: true })
         .jpeg({ quality: 80 })
-        .toBuffer();
+        .toBuffer({ resolveWithObject: true });
+      if (!decoded.info.width || !decoded.info.height) throw new Error('no dimensions');
 
-      // Resize thumbnail to 400px wide, JPEG 70%
-      thumbnailBuffer = await sharp(file.buffer)
+      // La miniatura sale del original ya reducido: no se decodifica la imagen grande otra vez
+      const thumbnail = await sharp(decoded.data)
         .resize({ width: this.thumbnailWidth, withoutEnlargement: true })
         .jpeg({ quality: 70 })
         .toBuffer();
 
-      // Get processed dimensions
-      originalMeta = await sharp(originalBuffer).metadata();
-    } catch {
+      return {
+        original: decoded.data,
+        thumbnail,
+        width: decoded.info.width,
+        height: decoded.info.height,
+        sizeBytes: decoded.data.length,
+      };
+    } catch (err) {
+      if (/pixel limit/i.test((err as Error).message)) {
+        throw new BadRequestException({
+          error: 'IMAGE_TOO_LARGE',
+          message: 'The image has too many pixels',
+        });
+      }
       throw new BadRequestException({
         error: 'INVALID_IMAGE',
         message: 'Could not read the image',
       });
     }
+  }
 
+  /**
+   * Sube las dos versiones de una imagen ya procesada.
+   * Si alguna subida falla, S3Service lanza con contexto.
+   */
+  async uploadProcessed(
+    processed: ProcessedImage,
+    keyPrefix: string,
+    opts: { propertyPhoto?: boolean } = {},
+  ): Promise<ProcessedMedia> {
     const originalKey = `${keyPrefix}/original.jpg`;
     const thumbnailKey = `${keyPrefix}/thumb.jpg`;
 
-    // Upload to S3 — upload both before returning
-    // If either upload fails, the S3Service throws with context
-    await this.s3.upload(originalKey, originalBuffer, 'image/jpeg', opts);
-    await this.s3.upload(thumbnailKey, thumbnailBuffer, 'image/jpeg', opts);
+    await this.s3.upload(originalKey, processed.original, 'image/jpeg', opts);
+    await this.s3.upload(thumbnailKey, processed.thumbnail, 'image/jpeg', opts);
 
     return {
       originalKey,
       thumbnailKey,
       url: this.s3.getObjectUrl(originalKey),
       thumbnailUrl: this.s3.getObjectUrl(thumbnailKey),
-      width: originalMeta.width ?? metadata.width,
-      height: originalMeta.height ?? metadata.height,
-      sizeBytes: originalBuffer.length,
+      width: processed.width,
+      height: processed.height,
+      sizeBytes: processed.sizeBytes,
     };
+  }
+
+  /**
+   * Procesa y sube. Los puntos de subida que crean registros usan `processImage` antes de
+   * escribir en la base y `uploadProcessed` después; esto es para los que no crean nada antes.
+   */
+  async processAndUpload(
+    file: { buffer: Buffer; mimetype?: string; originalname?: string },
+    keyPrefix: string,
+    opts: { propertyPhoto?: boolean; allowed?: readonly DetectedFileType[] } = {},
+  ): Promise<ProcessedMedia> {
+    const processed = await this.processImage(file, opts.allowed);
+    return this.uploadProcessed(processed, keyPrefix, { propertyPhoto: opts.propertyPhoto });
   }
 
   /**

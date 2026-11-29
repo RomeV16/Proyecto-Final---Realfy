@@ -74,7 +74,7 @@ export class S3Service implements OnModuleInit {
     key: string,
     buffer: Buffer,
     contentType: string,
-    opts: { propertyPhoto?: boolean } = {},
+    opts: { propertyPhoto?: boolean; contentDisposition?: string } = {},
   ): Promise<void> {
     assertSafeObjectKey(key, opts);
     try {
@@ -84,6 +84,7 @@ export class S3Service implements OnModuleInit {
           Key: key,
           Body: buffer,
           ContentType: contentType,
+          ...(opts.contentDisposition ? { ContentDisposition: opts.contentDisposition } : {}),
         }),
       );
       this.logger.log(`S3 upload success: bucket=${this.bucket} key=${key}`);
@@ -92,11 +93,11 @@ export class S3Service implements OnModuleInit {
       this.logger.error(
         `S3 upload failed: bucket=${this.bucket} key=${key} error=${message}`,
       );
+      // El bucket y la clave quedan en el registro del servidor; el cliente no los ve
       throw new HttpException(
         {
           error: 'S3_UPLOAD_FAILED',
-          message: `Failed to upload file to storage`,
-          context: { bucket: this.bucket, key },
+          message: 'Failed to upload file to storage',
         },
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
@@ -142,5 +143,16 @@ export class S3Service implements OnModuleInit {
   getObjectUrl(key: string): string {
     const endpoint = this.config.get<string>('S3_ENDPOINT', 'http://localhost:9000');
     return `${endpoint}/${this.bucket}/${key}`;
+  }
+
+  /**
+   * Inverso de `getObjectUrl`: la clave de un objeto a partir de la URL que se guardó en la
+   * base, o `null` si la URL no es de este bucket.
+   */
+  keyFromObjectUrl(url: string): string | null {
+    const prefix = this.getObjectUrl('');
+    return typeof url === 'string' && url.startsWith(prefix) && url.length > prefix.length
+      ? url.slice(prefix.length)
+      : null;
   }
 }

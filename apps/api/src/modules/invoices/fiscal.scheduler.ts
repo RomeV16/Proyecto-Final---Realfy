@@ -343,7 +343,9 @@ export class FiscalScheduler extends CronBaseService {
 
       // ── Upload to S3 ──────────────────────────────────────────────────────
       const s3Key = `fiscal/${tenantId}/libro-iva-ventas/${periodLabel}.xlsx`;
-      await this.s3.upload(s3Key, buffer, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      await this.s3.upload(s3Key, buffer, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', {
+        contentDisposition: `attachment; filename="libro-iva-ventas-${periodLabel}.xlsx"`,
+      });
       const fileUrl = this.s3.getObjectUrl(s3Key);
 
       // ── Record in LibroIvaExport ──────────────────────────────────────────
