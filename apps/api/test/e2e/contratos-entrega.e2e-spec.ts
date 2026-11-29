@@ -550,4 +550,79 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect(res.body.error).toBe('CHARGE_RULE_EXISTS');
     });
   });
+
+  // ─── Integración con la eliminación lógica (ADR-0020) ───
+
+  describe('lo eliminado y el bloqueo del contrato', () => {
+    const softDelete = async (table: 'persons' | 'properties', id: string) => {
+      await prisma.baseClient.$executeRawUnsafe(`UPDATE ${table} SET "deletedAt" = now(), "isActive" = false WHERE id = $1`, id);
+    };
+
+    it('CP-2591 — registrar la entrega, rescindir, archivar y deshacer una prórroga funcionan sobre un contrato cuyo inquilino, locador y propiedad se eliminaron', async () => {
+      const ctx = await context('existente-eliminado');
+      const sets: Array<{ property: any; owner: any; tenant: any }> = [{ property: ctx.property, owner: ctx.owner, tenant: ctx.tenant }];
+      for (let i = 0; i < 3; i++) {
+        sets.push({
+          property: await ctx.mkProperty(`Depto ${i}`, `Calle ${i}`),
+          owner: await ctx.mkPerson(`Locador${i}`, PersonRole.Propietario),
+          tenant: await ctx.mkPerson(`Inquilino${i}`, PersonRole.Inquilino),
+        });
+      }
+      const mk = (set: (typeof sets)[number]) =>
+        create(ctx, {
+          status: ContractStatus.Activo,
+          propertyId: set.property.id,
+          persons: [
+            { personId: set.owner.id, role: PersonRole.Propietario },
+            { personId: set.tenant.id, role: PersonRole.Inquilino },
+          ],
+        });
+      const [c1, c2, c3, c4] = [await mk(sets[0]), await mk(sets[1]), await mk(sets[2]), await mk(sets[3])];
+      await post(ctx, `contracts/${c4.id}/oral-extension`, { until: '2028-06-30', note: 'Por error' }).expect(201);
+      for (const set of sets) {
+        await softDelete('persons', set.tenant.id);
+        await softDelete('persons', set.owner.id);
+        await softDelete('properties', set.property.id);
+      }
+
+      await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c1.id } })).status).toBe('Vencido');
+      await post(ctx, `contracts/${c2.id}/terminate`, { reason: 'Mutuo acuerdo', terminationDate: '2026-11-15' }).expect(201);
+      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c2.id } })).status).toBe('Rescindido');
+      await patch(ctx, c3.id, { status: ContractStatus.Archivado }).expect(200);
+      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c3.id } })).status).toBe('Archivado');
+      await post(ctx, `contracts/${c4.id}/oral-extension/undo`).expect(201);
+      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c4.id } })).actualEndDate).toBeNull();
+    });
+
+    it('CP-2592 — una baja de persona que retiene su fila y la activación de un contrato que la usa no se interbloquean: la activación espera y responde 409, nunca 500', async () => {
+      const ctx = await context('baja-cruzada');
+      const draft = await create(ctx);
+      const tenantId = ctx.tenant.id as string;
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const gotLock = new Promise<void>((resolve) => (locked = resolve));
+      const remover = prisma.baseClient.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT id FROM persons WHERE id = ${tenantId} FOR UPDATE`;
+          await tx.$executeRaw`UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = ${tenantId}`;
+          locked();
+          await released;
+        },
+        { timeout: 60_000, maxWait: 30_000 },
+      );
+      await gotLock;
+      let res: request.Response;
+      try {
+        res = await mustWait(release, post(ctx, `contracts/${draft.id}/activate`));
+      } finally {
+        release();
+        await remover;
+      }
+      expect(res.status).toBe(409);
+      expect(res.status).not.toBe(500);
+      expect(JSON.stringify(res.body)).toMatch(/PARTY_INACTIVE|PERSON_INACTIVE|CONTRACT_BUSY/);
+    });
+  });
 });

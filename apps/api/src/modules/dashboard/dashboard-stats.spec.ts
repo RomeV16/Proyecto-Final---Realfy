@@ -109,7 +109,7 @@ describe('DashboardService.getStats', () => {
       await new DashboardService(prisma, {} as any).getStats();
 
       const where = prisma.client.ticket.findMany.mock.calls[0][0].where;
-      expect(where).toEqual({ status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] }, property: { isActive: true } });
+      expect(where).toEqual({ status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] }, property: { deletedAt: null } });
     });
   });
 

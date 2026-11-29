@@ -212,7 +212,7 @@ export class ReportSchedulerService extends CronBaseService {
   /** La persona del filtro existe, no está dada de baja y tiene el rol de propietario. */
   private async ownerAvailable(ownerId: string): Promise<boolean> {
     const person = await this.prisma.client.person.findFirst({
-      where: { id: ownerId, isActive: true, roles: { some: { role: PersonRole.Propietario } } },
+      where: { id: ownerId, deletedAt: null, roles: { some: { role: PersonRole.Propietario } } },
       select: { id: true },
     });
     return !!person;

@@ -11,6 +11,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import {
@@ -46,10 +47,11 @@ export class ReportScheduleController {
       });
     }
     const checks: Array<[string, () => Promise<unknown>]> = [
+      // Los filtros miran también lo eliminado: el reporte de un locador o una propiedad dados de baja es su historia.
       ['ownerId', () => this.prisma.client.person.findFirst({
-          where: { id: parsed.filters.ownerId, isActive: true, roles: { some: { role: PersonRole.Propietario } } },
+          where: { id: parsed.filters.ownerId, ...includeDeleted(), roles: { some: { role: PersonRole.Propietario } } },
         })],
-      ['propertyId', () => this.prisma.client.property.findFirst({ where: { id: parsed.filters.propertyId } })],
+      ['propertyId', () => this.prisma.client.property.findFirst({ where: { id: parsed.filters.propertyId, ...includeDeleted() } })],
       ['contractId', () => this.prisma.client.contract.findFirst({ where: { id: parsed.filters.contractId } })],
       ['pipelineId', () => this.prisma.client.pipeline.findFirst({ where: { id: parsed.filters.pipelineId } })],
     ];

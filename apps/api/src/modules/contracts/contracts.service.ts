@@ -87,14 +87,15 @@ export interface ActivationProblem {
     | 'PARTY_INACTIVE'
     | 'LESSOR_INACTIVE';
   contractId?: string;
-  /** Para PARTY_INACTIVE y LESSOR_INACTIVE: las personas eliminadas que hay que reemplazar. */
+  /**
+   * Para PARTY_INACTIVE y LESSOR_INACTIVE: las personas eliminadas que hay que reemplazar; para
+   * LESSOR_NOT_TITULAR: los locadores que no figuran como titulares de la propiedad.
+   */
   personIds?: string[];
   startDate?: Date;
   endDate?: Date;
   /** Para LESSOR_SHARES_INVALID: fechas en que los locadores vigentes no suman 100 %. */
   invalidDates?: InvalidShareDate[];
-  /** Para LESSOR_NOT_TITULAR: locadores que no figuran como titulares de la propiedad. */
-  personIds?: string[];
 }
 
 /** Datos del contrato que intervienen en la activación. */
@@ -673,7 +674,7 @@ export class ContractsService {
     const endChanged = changed.includes('endDate');
 
     if (propertyChanged) {
-      const property = await tx.property.findFirst({ where: { id: validated.propertyId } });
+      const property = await tx.property.findFirst({ where: { id: validated.propertyId, ...includeDeleted() } });
       if (!property) {
         throw new BadRequestException({
           error: 'PROPERTY_NOT_FOUND',
