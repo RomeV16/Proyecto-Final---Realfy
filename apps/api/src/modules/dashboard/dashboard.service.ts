@@ -170,7 +170,7 @@ export class DashboardService {
         },
       }),
       this.prisma.client.ticket.findMany({
-        // Abierto = no resuelto, cerrado ni cancelado: lo mismo que lista `/tickets?open=true`.
+        // Abierto = no resuelto, cerrado ni cancelado y de una propiedad vigente: lo mismo que lista `/tickets?open=true`.
         where: {
           status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] },
           property: { deletedAt: null },

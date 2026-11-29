@@ -2,40 +2,86 @@ import { ContractHandoverService } from './contract-handover.service';
 
 const utc = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d));
 
-function build(over: { contract?: any; lastBilled?: any; drafts?: any[]; agreement?: any; beyond?: any[] } = {}) {
+interface Over {
+  contract?: any;
+  lastIssued?: any;
+  later?: any[];
+  agreement?: any;
+  beyond?: any[];
+  schedule?: { id: string }[];
+  deposit?: any;
+  /** Última novedad auditada del fin del contrato (para deshacer la entrega) y la de la prórroga. */
+  endEvent?: any;
+  extensionEvent?: any;
+  afterHandover?: any[];
+}
+
+function build(over: Over = {}) {
   const contract =
     over.contract === undefined
-      ? { id: 'c1', status: 'Activo', isActive: true, startDate: utc(2026, 1, 1), endDate: utc(2028, 1, 1), actualEndDate: null, propertyId: 'p1', contractType: 'Alquiler' }
+      ? {
+          id: 'c1',
+          status: 'Activo',
+          isActive: true,
+          closedAt: null,
+          startDate: utc(2026, 1, 1),
+          endDate: utc(2028, 1, 1),
+          actualEndDate: null,
+          propertyId: 'p1',
+          contractType: 'Alquiler',
+        }
       : over.contract;
   const tx: any = {
     $queryRaw: jest.fn().mockResolvedValue([]),
     contract: { findFirst: jest.fn().mockResolvedValue(contract), update: jest.fn() },
     liquidacion: {
-      findFirst: jest.fn().mockResolvedValue(over.lastBilled ?? null),
-      findMany: jest.fn().mockImplementation((args: any) => Promise.resolve(args.where.status === 'Borrador' ? over.drafts ?? [] : over.beyond ?? [])),
+      findFirst: jest.fn().mockResolvedValue(over.lastIssued ?? null),
+      findMany: jest.fn().mockImplementation((args: any) => {
+        if (args.where.status?.in) return Promise.resolve(over.later ?? []);
+        if (args.where.OR) return Promise.resolve(over.afterHandover ?? []);
+        return Promise.resolve(over.beyond ?? []);
+      }),
     },
-    adjustmentSchedule: { updateMany: jest.fn() },
+    adjustmentSchedule: { findMany: jest.fn().mockResolvedValue(over.schedule ?? [{ id: 's1' }, { id: 's2' }]), updateMany: jest.fn() },
     contractAgreement: { findFirst: jest.fn().mockResolvedValue(over.agreement ?? null), delete: jest.fn() },
+    property: { findMany: jest.fn().mockResolvedValue([]) },
+    contractDeposit: { findFirst: jest.fn().mockResolvedValue(over.deposit ?? null) },
+    auditLog: {
+      findFirst: jest.fn().mockImplementation((args: any) => {
+        const op = JSON.stringify(args.where);
+        return Promise.resolve(op.includes('"agreementId"') ? (over.extensionEvent ?? null) : (over.endEvent ?? null));
+      }),
+    },
   };
   const prisma = { client: { $transaction: jest.fn((fn: any) => fn(tx)) } };
   const audit = { record: jest.fn() };
   const contracts = {
     releaseProperty: jest.fn(),
+    occupyProperty: jest.fn(),
+    assertNoOverlap: jest.fn(),
     summarizeClosure: jest.fn(),
     findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
     dropAdjustmentsBeyond: jest.fn(),
     rebuildPendingSchedule: jest.fn(),
     moveOpenFollowUps: jest.fn(),
   };
-  const followUps = { closeOpenForContract: jest.fn().mockResolvedValue(1) };
-  const service = new ContractHandoverService(prisma as any, { getTenantId: () => 't1' } as any, audit as any, contracts as any, followUps as any);
-  return { service, tx, audit, contracts, followUps };
+  const followUps = { closeOpenIds: jest.fn().mockResolvedValue(['f1']), reopen: jest.fn().mockResolvedValue(1) };
+  const liquidaciones = { recalculateDraftRent: jest.fn().mockResolvedValue({ recalculated: ['2026-11-01'], kept: [] }) };
+  const service = new ContractHandoverService(
+    prisma as any,
+    { getTenantId: () => 't1' } as any,
+    audit as any,
+    contracts as any,
+    followUps as any,
+    liquidaciones as any,
+  );
+  return { service, tx, audit, contracts, followUps, liquidaciones };
 }
 
-describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571)', () => {
-  it('graba la entrega como fin real, pasa a Vencido, cierra seguimientos, libera la propiedad y audita', async () => {
-    const { service, tx, audit, contracts, followUps } = build();
-    await service.register('c1', { deliveredAt: '2026-11-15', note: 'Se fue' });
+describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571, CP-2662)', () => {
+  it('graba la entrega como fin real, pasa a Vencido, cierra seguimientos, recalcula el borrador del mes, libera la propiedad y audita con lo que salteó', async () => {
+    const { service, tx, audit, contracts, followUps, liquidaciones } = build({ deposit: { id: 'd1', amount: '100000', currency: 'ARS', status: 'Cobrado' } });
+    const res = await service.register('c1', { deliveredAt: '2026-11-15', note: 'Se fue' });
 
     expect(tx.$queryRaw).toHaveBeenCalled();
     expect(tx.contract.update).toHaveBeenCalledWith({
@@ -43,19 +89,38 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571)', 
       data: { actualEndDate: utc(2026, 11, 15), status: 'Vencido', isActive: false, closedAt: expect.any(Date) },
     });
     expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { contractId: 'c1', status: 'Pending' }, data: { status: 'Skipped' } });
-    expect(followUps.closeOpenForContract).toHaveBeenCalledWith(tx, 'c1', 'Devuelto');
+    expect(followUps.closeOpenIds).toHaveBeenCalledWith(tx, 'c1', 'Devuelto');
+    expect(liquidaciones.recalculateDraftRent).toHaveBeenCalledWith(tx, 't1', 'c1', utc(2026, 11, 1), 'handover-prorate');
     expect(contracts.releaseProperty).toHaveBeenCalled();
     expect(contracts.summarizeClosure).toHaveBeenCalledWith('t1', 'c1');
-    expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { operation: 'handover' } });
+    expect(audit.record.mock.calls[0][1].metadata).toMatchObject({
+      operation: 'handover',
+      skippedScheduleIds: ['s1', 's2'],
+      followUpIds: ['f1'],
+      recalculatedPeriods: ['2026-11-01'],
+      previous: { status: 'Activo', isActive: true },
+    });
+    expect(res.handover).toMatchObject({
+      recalculatedPeriods: ['2026-11-01'],
+      settledMonth: null,
+      deposit: { id: 'd1', amount: '100000', currency: 'ARS' },
+    });
   });
 
-  it('rechaza una fecha futura, anterior al inicio o al fin del último período liquidado, con borradores posteriores o sin contrato activo', async () => {
+  it('acepta la fecha real aunque el mes ya esté emitido: no lo toca, lo informa y queda en la auditoría', async () => {
+    const { service, audit } = build({ lastIssued: { id: 'l9', period: utc(2026, 11, 1), status: 'Enviada' } });
+    const res = await service.register('c1', { deliveredAt: '2026-11-10' });
+    expect(res.handover.settledMonth).toEqual({ liquidacionId: 'l9', period: '2026-11-01', status: 'Enviada' });
+    expect(audit.record.mock.calls[0][1].metadata.fullMonthSettlement).toMatchObject({ liquidacionId: 'l9' });
+  });
+
+  it('rechaza una fecha futura, anterior al inicio o al comienzo del último período emitido, con borradores de meses posteriores o sin contrato activo', async () => {
     await expect(build().service.register('c1', { deliveredAt: '2999-01-01' })).rejects.toMatchObject({ response: { error: 'HANDOVER_IN_FUTURE' } });
     await expect(build().service.register('c1', { deliveredAt: '2025-12-01' })).rejects.toMatchObject({ response: { error: 'HANDOVER_BEFORE_START' } });
-    await expect(build({ lastBilled: { period: utc(2026, 11, 1) } }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
-      response: { error: 'HANDOVER_TOO_EARLY', minimum: '2026-11-30' },
+    await expect(build({ lastIssued: { id: 'l', period: utc(2026, 11, 1), status: 'Enviada' } }).service.register('c1', { deliveredAt: '2026-10-31' })).rejects.toMatchObject({
+      response: { error: 'HANDOVER_TOO_EARLY', minimum: '2026-11-01' },
     });
-    await expect(build({ drafts: [{ id: 'l1', period: utc(2026, 12, 1) }] }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
+    await expect(build({ later: [{ id: 'l1', period: utc(2026, 12, 1) }] }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
       response: { error: 'CONTRACT_HAS_DRAFT_SETTLEMENTS' },
     });
     await expect(build({ contract: { id: 'c1', status: 'Rescindido', startDate: utc(2026, 1, 1) } }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
@@ -63,10 +128,68 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571)', 
     });
     await expect(build({ contract: null }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({ response: { error: 'CONTRACT_NOT_FOUND' } });
   });
+
+  it('CP-2663 — un vencido sin decisión (activo y sin fecha de cierre) también se entrega; uno ya cerrado, no', async () => {
+    const undecided = { id: 'c1', status: 'Vencido', isActive: true, closedAt: null, startDate: utc(2026, 1, 1), endDate: utc(2026, 6, 1), actualEndDate: null, propertyId: 'p1', contractType: 'Alquiler' };
+    await expect(build({ contract: undecided }).service.register('c1', { deliveredAt: '2026-11-15' })).resolves.toBeDefined();
+    await expect(build({ contract: { ...undecided, isActive: false, closedAt: utc(2026, 11, 1) } }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
+      response: { error: 'CONTRACT_NOT_ACTIVE' },
+    });
+  });
 });
 
-describe('ContractHandoverService — deshacer la prórroga (CP-2572)', () => {
-  const extended = { id: 'c1', status: 'Activo', startDate: utc(2026, 1, 1), endDate: utc(2028, 1, 1), actualEndDate: utc(2028, 6, 1) };
+describe('ContractHandoverService — deshacer la entrega (CP-2664)', () => {
+  const closed = {
+    id: 'c1',
+    status: 'Vencido',
+    isActive: false,
+    closedAt: utc(2026, 11, 16),
+    startDate: utc(2026, 1, 1),
+    endDate: utc(2028, 1, 1),
+    actualEndDate: utc(2026, 11, 15),
+    propertyId: 'p1',
+    contractType: 'Alquiler',
+  };
+  const event = {
+    id: 'a1',
+    createdAt: new Date('2026-11-16T10:00:00Z'),
+    changes: {
+      operation: 'handover',
+      skippedScheduleIds: ['s1', 's2'],
+      followUpIds: ['f1'],
+      previous: { status: 'Activo', isActive: true, actualEndDate: null, closedAt: null },
+    },
+  };
+
+  it('devuelve el contrato a como estaba: estado, fin real, cierre, cronograma, seguimientos, ocupación y borrador del mes', async () => {
+    const { service, tx, audit, contracts, followUps, liquidaciones } = build({ contract: closed, endEvent: event });
+    await service.undoHandover('c1');
+    expect(contracts.assertNoOverlap).toHaveBeenCalled();
+    expect(tx.contract.update).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      data: { status: 'Activo', isActive: true, actualEndDate: null, closedAt: null },
+    });
+    expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['s1', 's2'] }, status: 'Skipped' }, data: { status: 'Pending' } });
+    expect(followUps.reopen).toHaveBeenCalledWith(tx, ['f1']);
+    expect(contracts.occupyProperty).toHaveBeenCalled();
+    expect(liquidaciones.recalculateDraftRent).toHaveBeenCalledWith(tx, 't1', 'c1', utc(2026, 11, 1), 'handover-undo');
+    expect(audit.record.mock.calls[0][1].metadata).toMatchObject({ operation: 'handover-undo', scheduleRestored: 2, followUpsReopened: 1 });
+  });
+
+  it('se rechaza sin entrega que deshacer, si lo último no es la entrega o con liquidaciones generadas después', async () => {
+    await expect(build({ contract: { ...closed, status: 'Activo', isActive: true } }).service.undoHandover('c1')).rejects.toMatchObject({ response: { error: 'NO_HANDOVER' } });
+    await expect(build({ contract: closed, endEvent: null }).service.undoHandover('c1')).rejects.toMatchObject({ response: { error: 'NO_HANDOVER' } });
+    await expect(build({ contract: closed, endEvent: { ...event, changes: { operation: 'oral-extension' } } }).service.undoHandover('c1')).rejects.toMatchObject({
+      response: { error: 'NO_HANDOVER' },
+    });
+    await expect(
+      build({ contract: closed, endEvent: event, afterHandover: [{ id: 'l2', period: utc(2026, 12, 1), status: 'Borrador' }] }).service.undoHandover('c1'),
+    ).rejects.toMatchObject({ response: { error: 'HANDOVER_HAS_SETTLEMENTS' } });
+  });
+});
+
+describe('ContractHandoverService — deshacer la prórroga (CP-2572, CP-2665)', () => {
+  const extended = { id: 'c1', status: 'Activo', startDate: utc(2026, 1, 1), endDate: utc(2028, 1, 1), actualEndDate: utc(2028, 6, 1), propertyId: 'p1', contractType: 'Alquiler' };
   const agreement = { id: 'a1', effectiveFrom: utc(2028, 1, 1), effectiveTo: utc(2028, 6, 1) };
 
   it('vuelve el fin real al anterior (el pactado si era la primera), anula el convenio y rehace el cronograma', async () => {
@@ -76,13 +199,31 @@ describe('ContractHandoverService — deshacer la prórroga (CP-2572)', () => {
     expect(tx.contractAgreement.delete).toHaveBeenCalledWith({ where: { id: 'a1' } });
     expect(tx.contract.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { actualEndDate: null } });
     expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', tx);
-    expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { operation: 'oral-extension-undo' } });
+    expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { operation: 'oral-extension-undo', reactivated: false } });
   });
 
   it('con una prórroga anterior el fin real queda en el fin de esa', async () => {
     const { service, tx } = build({ contract: extended, agreement: { ...agreement, effectiveFrom: utc(2028, 3, 1) } });
     await service.undoExtension('c1');
     expect(tx.contract.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { actualEndDate: utc(2028, 3, 1) } });
+  });
+
+  it('CP-2665 — si la prórroga había reactivado un contrato vencido, lo devuelve a Vencido con su fecha de cierre, libera la propiedad y reabre el seguimiento', async () => {
+    const closedAt = utc(2026, 11, 16);
+    const { service, tx, contracts, followUps, audit } = build({
+      contract: { ...extended, actualEndDate: utc(2027, 3, 31) },
+      agreement: { id: 'a2', effectiveFrom: utc(2026, 11, 15), effectiveTo: utc(2027, 3, 31) },
+      extensionEvent: { changes: { operation: 'oral-extension', reactivated: true, followUpIds: ['f1'], previous: { status: 'Vencido', isActive: false, closedAt } } },
+    });
+    await service.undoExtension('c1');
+    expect(tx.contract.update).toHaveBeenCalledWith({
+      where: { id: 'c1' },
+      data: { actualEndDate: utc(2026, 11, 15), status: 'Vencido', isActive: false, closedAt },
+    });
+    expect(contracts.releaseProperty).toHaveBeenCalled();
+    expect(followUps.reopen).toHaveBeenCalledWith(tx, ['f1']);
+    expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { contractId: 'c1', status: 'Pending' }, data: { status: 'Skipped' } });
+    expect(audit.record.mock.calls[0][1]).toMatchObject({ metadata: { reactivated: true, followUpsReopened: 1 } });
   });
 
   it('se rechaza sin prórroga, sin convenio, con liquidaciones más allá del fin anterior o con el contrato no activo', async () => {

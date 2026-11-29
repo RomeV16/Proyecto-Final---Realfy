@@ -500,6 +500,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.undoHandover": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.renew": [
     "Admin",
     "Gerente"

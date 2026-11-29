@@ -295,6 +295,8 @@ export class TicketsService {
       prismaWhere.status = where.status
         ? { in: [where.status].filter((status) => !CLOSED_STATUSES.includes(status)) }
         : { notIn: CLOSED_STATUSES };
+      // Lo mismo que cuenta el panel de inicio: los tickets de propiedades eliminadas no están entre los abiertos.
+      prismaWhere.property = { deletedAt: null };
     }
     if (where.priority) prismaWhere.priority = where.priority;
     if (where.assignedToUserId)

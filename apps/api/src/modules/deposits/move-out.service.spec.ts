@@ -43,6 +43,7 @@ const draftItems = [
 function build(over: { deposit?: any; settlement?: any; followUps?: any[]; defaults?: any; balance?: string } = {}) {
   const dep = over.deposit === undefined ? deposit() : over.deposit;
   const tx: any = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     contract: { findFirst: jest.fn().mockResolvedValue(contract) },
     contractDeposit: { findFirst: jest.fn().mockResolvedValue(dep), update: jest.fn() },
     moveOutSettlement: {

@@ -17,6 +17,7 @@ import { OralExtensionDialog } from './oral-extension-dialog';
 import { RenewDialog, type RenewGuarantor } from './renew-dialog';
 import { HandoverDialog } from './handover-dialog';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useErrorText } from '@/components/cash/use-cash-data';
 
 interface Period {
   id: string;
@@ -31,6 +32,9 @@ interface Props {
   contract: {
     id: string;
     status: string;
+    /** Un contrato Vencido que sigue activo y sin fecha de cierre está «sin decisión»; el cerrado por entrega, no. */
+    isActive?: boolean;
+    closedAt?: string | null;
     endDate?: string;
     actualEndDate?: string | null;
     rentAmount?: string | number;
@@ -51,11 +55,17 @@ export function ContractExpiration({ contract, onChanged }: Props) {
   const t = useTranslations('followUps');
   const canAdminister = useCan('expirations.administer');
   const confirm = useConfirm();
+  const errorText = useErrorText();
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
   const [periods, setPeriods] = useState<Period[]>([]);
   const [dialog, setDialog] = useState<Dialog>('');
   // Un contrato vencido que en la práctica sigue corriendo se regulariza con estas dos acciones.
   const canAct = contract.status === 'Activo' || contract.status === 'Vencido';
+  // La entrega vale desde un contrato activo o desde un vencido sin decisión (activo y sin fecha de cierre).
+  const undecided = contract.status === 'Vencido' && contract.isActive === true && !contract.closedAt;
+  const canHandover = contract.status === 'Activo' || undecided;
+  // Un vencido ya cerrado (con su fecha de cierre) puede ser el de una entrega: el servidor dice si se puede deshacer.
+  const closedByHandover = contract.status === 'Vencido' && contract.isActive === false && !!contract.closedAt;
   const signedEnd = contract.endDate ?? '';
   const effectiveEnd = contract.actualEndDate ?? signedEnd;
 
@@ -95,8 +105,27 @@ export function ContractExpiration({ contract, onChanged }: Props) {
       await apiClient(`/contracts/${contract.id}/oral-extension/undo`, { method: 'POST' });
       toast.success(t('card.undoDone'));
       changed();
-    } catch {
-      toast.error(t('card.undoFailed'));
+    } catch (err) {
+      // El motivo real (liquidaciones posteriores, contrato que no está activo...), no un aviso genérico.
+      toast.error(errorText(err, t('card.undoFailed')));
+    }
+  }
+
+  /** Deshace una entrega cargada por error: el contrato vuelve a como estaba. */
+  async function undoHandover() {
+    const ok = await confirm({
+      title: t('card.undoHandoverTitle'),
+      body: t('card.undoHandoverBody'),
+      confirmLabel: t('card.undoHandoverConfirm'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await apiClient(`/contracts/${contract.id}/handover/undo`, { method: 'POST' });
+      toast.success(t('card.undoHandoverDone'));
+      changed();
+    } catch (err) {
+      toast.error(errorText(err, t('card.undoHandoverFailed')));
     }
   }
 
@@ -185,7 +214,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
           <Button type="button" onClick={() => setDialog('renew')}>
             {t('card.renew')}
           </Button>
-          {contract.status === 'Activo' && (
+          {canHandover && (
             <Button type="button" variant="secondary" onClick={() => setDialog('handover')}>
               {t('card.handover')}
             </Button>
@@ -195,9 +224,14 @@ export function ContractExpiration({ contract, onChanged }: Props) {
               {t('card.undoExtension')}
             </Button>
           )}
+          {closedByHandover && (
+            <Button type="button" variant="ghost" onClick={() => void undoHandover()}>
+              {t('card.undoHandover')}
+            </Button>
+          )}
         </div>
       )}
-      {canAct && canAdminister && contract.status === 'Activo' && (
+      {canAct && canAdminister && canHandover && (
         <p className="mt-2 text-xs text-[var(--color-muted)]">{t('card.handoverVsTerminate')}</p>
       )}
 

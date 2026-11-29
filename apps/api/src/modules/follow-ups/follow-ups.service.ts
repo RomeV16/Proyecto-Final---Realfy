@@ -359,4 +359,29 @@ export class FollowUpsService {
     });
     return result.count;
   }
+
+  /** Como `closeOpenForContract`, pero devuelve los ids cerrados (quien los cierra puede tener que reabrirlos). */
+  async closeOpenIds(tx: any, contractId: string, outcome: FollowUpOutcome): Promise<string[]> {
+    const open: { id: string }[] = await tx.contractFollowUp.findMany({
+      where: { contractId, status: FollowUpStatus.Abierto },
+      select: { id: true },
+    });
+    if (open.length === 0) return [];
+    const ids = open.map((f) => f.id);
+    await tx.contractFollowUp.updateMany({
+      where: { id: { in: ids } },
+      data: { status: FollowUpStatus.Cerrado, outcome, closedAt: new Date() },
+    });
+    return ids;
+  }
+
+  /** Reabre seguimientos cerrados por una acción que se deshace; solo los que siguen cerrados por ella. */
+  async reopen(tx: any, ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const result = await tx.contractFollowUp.updateMany({
+      where: { id: { in: ids }, status: FollowUpStatus.Cerrado },
+      data: { status: FollowUpStatus.Abierto, outcome: FollowUpOutcome.Pendiente, closedAt: null },
+    });
+    return result.count;
+  }
 }

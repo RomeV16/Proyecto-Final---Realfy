@@ -51,8 +51,32 @@ const PORTAL_PDF_LIQUIDACIONES: Prisma.LiquidacionWhereInput = {
   status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida, LiquidacionStatus.Pagada] },
 };
 
-/** Contratos que el inquilino ve: los activos y no en borrador. Lo usan el contrato y sus liquidaciones. */
-const PORTAL_VISIBLE_CONTRACT: Prisma.ContractWhereInput = { isActive: true, status: { not: 'Borrador' } };
+/** Días después de emitida una liquidación en que el inquilino sigue viendo un contrato cerrado (para ver y pagar el último mes). */
+const CLOSED_CONTRACT_VISIBLE_DAYS = 60;
+
+/**
+ * Contratos que el inquilino ve (el contrato y sus liquidaciones): los no borrador que siguen activos, y los ya
+ * cerrados (por ejemplo, con la entrega registrada) mientras tengan liquidaciones sin pagar o emitidas en los
+ * últimos 60 días. Un contrato cerrado se ve solo para eso: no ofrece cronograma ni reclamos de uno en curso.
+ */
+export function portalVisibleContract(now: Date = new Date()): Prisma.ContractWhereInput {
+  const since = new Date(now.getTime() - CLOSED_CONTRACT_VISIBLE_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    status: { not: 'Borrador' },
+    OR: [
+      { isActive: true },
+      { liquidaciones: { some: { status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida] } } } },
+      {
+        liquidaciones: {
+          some: {
+            status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida, LiquidacionStatus.Pagada] },
+            sentAt: { gte: since },
+          },
+        },
+      },
+    ],
+  };
+}
 
 @Injectable()
 export class PortalService {
@@ -82,6 +106,7 @@ export class PortalService {
       where: {
         personId,
         role: 'Inquilino',
+        contract: portalVisibleContract(),
       },
       include: {
         contract: {
@@ -105,8 +130,7 @@ export class PortalService {
     });
 
     return contractPersons
-      // Un contrato en borrador todavía no se firmó: el inquilino no lo ve.
-      .filter((cp: any) => (cp as any).contract?.isActive && (cp as any).contract?.status !== 'Borrador')
+      // La visibilidad (sin borradores; cerrados solo con liquidaciones por ver o pagar) ya la resolvió la consulta.
       .map((cp: any) => {
         const c = (cp as any).contract;
         return {
@@ -158,7 +182,7 @@ export class PortalService {
       where: {
         personId,
         role: 'Inquilino',
-        contract: PORTAL_VISIBLE_CONTRACT,
+        contract: portalVisibleContract(),
       },
       select: { contractId: true },
     });
@@ -210,7 +234,7 @@ export class PortalService {
       where: {
         id: liquidacionId,
         ...PORTAL_PDF_LIQUIDACIONES,
-        contract: { ...PORTAL_VISIBLE_CONTRACT, persons: { some: { personId, role: 'Inquilino' } } },
+        contract: { ...portalVisibleContract(), persons: { some: { personId, role: 'Inquilino' } } },
       },
       select: { id: true },
     });

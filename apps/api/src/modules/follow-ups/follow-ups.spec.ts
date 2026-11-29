@@ -194,7 +194,7 @@ describe('OralExtensionService', () => {
       reactivateExpired: jest.fn(),
       lockRentalProperty: jest.fn(),
     };
-    const followUps = { closeOpenForContract: jest.fn().mockResolvedValue(1) };
+    const followUps = { closeOpenForContract: jest.fn().mockResolvedValue(1), closeOpenIds: jest.fn().mockResolvedValue(['f1']), reopen: jest.fn().mockResolvedValue(1) };
     const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u1' };
     const service = new OralExtensionService(
       prisma as any,
@@ -217,7 +217,7 @@ describe('OralExtensionService', () => {
       createdById: 'u1',
     });
     expect(tx.contract.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { actualEndDate: utc(2027, 3, 31) } });
-    expect(followUps.closeOpenForContract).toHaveBeenCalledWith(tx, 'c1', 'Prorrogado');
+    expect(followUps.closeOpenIds).toHaveBeenCalledWith(tx, 'c1', 'Prorrogado');
     expect(audit.record.mock.calls[0][1]).toMatchObject({ entity: 'Contract', metadata: { operation: 'oral-extension' } });
     expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', tx);
   });

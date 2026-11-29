@@ -1,4 +1,4 @@
-import { ConflictException, BadRequestException } from '@nestjs/common';
+import { ConflictException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { ContractStatus } from '@realfy/shared';
@@ -150,10 +150,17 @@ export function lockTimeoutMs(): number {
   return Number.isFinite(configured) && configured > 0 ? configured : 15_000;
 }
 
-/** El error es de contención: interbloqueo, tiempo de espera del bloqueo o de la transacción misma. */
+const isTransactionError = (err: unknown) => `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''}`.includes('P2028');
+
+/**
+ * El error es de contención real: interbloqueo, tiempo de espera del bloqueo, conflicto de escritura o una
+ * transacción que venció esperando (el tiempo de la transacción corrió mientras otra tenía el bloqueo). Los demás
+ * P2028 (no se pudo abrir la transacción a tiempo, transacción inexistente) no son contención.
+ */
 export function isLockContention(err: unknown): boolean {
   const text = `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''} ${(err as any)?.message ?? ''}`;
-  return /40P01|55P03|P2034|P2028|deadlock detected|lock timeout|could not obtain lock|Transaction already closed|timeout for this transaction/i.test(text);
+  if (/40P01|55P03|P2034|deadlock detected|lock timeout|could not obtain lock/i.test(text)) return true;
+  return isTransactionError(err) && /timeout for this transaction|expired transaction|Transaction already closed/i.test(text);
 }
 
 /** Un interbloqueo o un tiempo de espera (del bloqueo o de la transacción) se responde 409 (reintentar), nunca 500. */
@@ -162,6 +169,13 @@ export function rethrowLockContention(err: unknown): never {
     throw new ConflictException({
       error: 'CONTRACT_BUSY',
       message: 'The contract is being changed by another request: try again',
+    });
+  }
+  if (isTransactionError(err)) {
+    // No es contención sino que no se pudo abrir la transacción: su propio aviso, no «contrato ocupado».
+    throw new ServiceUnavailableException({
+      error: 'TRANSACTION_UNAVAILABLE',
+      message: 'The operation could not start in time: try again in a moment',
     });
   }
   throw err;

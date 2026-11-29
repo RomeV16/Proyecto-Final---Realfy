@@ -1470,7 +1470,7 @@ export class ContractsService {
   }
 
   /** Ocupa la operación de alquiler al activar (ver `occupyRentalOperation`). */
-  private async occupyProperty(
+  async occupyProperty(
     tx: any,
     tenantId: string,
     candidate: ActivationCandidate,

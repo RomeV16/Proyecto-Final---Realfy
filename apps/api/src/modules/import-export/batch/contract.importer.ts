@@ -510,8 +510,10 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   let changed = false;
   if (!existing) {
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-    // Un contrato histórico ya cerrado (dato heredado) entra con los efectos de un cerrado: inactivo y con su fecha de cierre.
-    const closedNow = isClosedStatus(row.status);
+    // Un contrato histórico ya cerrado (Rescindido, Renovado o Archivado) entra con los efectos de un cerrado: inactivo y con
+    // su fecha de cierre. Un Vencido heredado entra «sin decisión»: sigue activo y sin fecha de cierre, a la vista en
+    // Vencimientos y en calidad de datos, hasta que se prorrogue, renueve, entregue o rescinda.
+    const closedNow = isClosedStatus(row.status) && row.status !== ContractStatus.Vencido;
     const contract = await db.contract.create({
       data: {
         ...data,

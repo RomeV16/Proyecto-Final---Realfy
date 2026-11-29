@@ -1,3 +1,4 @@
+import { LiquidacionesModule } from '../liquidaciones/liquidaciones.module';
 import { Module } from '@nestjs/common';
 import { ContractsModule } from '../contracts/contracts.module';
 import { TenantsModule } from '../tenants/tenants.module';
@@ -12,7 +13,7 @@ import { ContractRenewalService } from './contract-renewal.service';
 
 /** Vencimientos: semáforo, seguimientos con checklist y prórroga de palabra y renovación. */
 @Module({
-  imports: [ContractsModule, TenantsModule, FeesModule],
+  imports: [ContractsModule, TenantsModule, FeesModule, LiquidacionesModule],
   controllers: [FollowUpsController, ContractExpirationsController],
   providers: [
     FollowUpsService,

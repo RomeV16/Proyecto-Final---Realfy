@@ -93,7 +93,8 @@ export class ReportSchedulerService extends CronBaseService {
 
           // El dueño del estado de cuenta tiene que seguir vivo y figurar como propietario.
           if (parsed.filters.ownerId && !(await this.ownerAvailable(parsed.filters.ownerId))) {
-            await this.recordFailure(schedule.id, 'OWNER_NOT_AVAILABLE');
+            // El locador ya no está: el envío no puede llegar a salir nunca, así que se desactiva con el motivo a la vista.
+            await this.recordFailure(schedule.id, 'OWNER_NOT_AVAILABLE', undefined, true);
             failed++;
             continue;
           }
@@ -222,10 +223,11 @@ export class ReportSchedulerService extends CronBaseService {
    * Deja el intento fallido registrado con un código estable y, a lo sumo, un dato corto sin
    * direcciones ni mensajes de terceros; `nextRunAt` no se mueve, así que se reintenta en la próxima corrida.
    */
-  private async recordFailure(scheduleId: string, code: string, detail?: string): Promise<void> {
+  private async recordFailure(scheduleId: string, code: string, detail?: string, deactivate = false): Promise<void> {
     await this.prisma.client.reportSchedule.update({
       where: { id: scheduleId },
       data: {
+        ...(deactivate && { isActive: false }),
         lastAttemptAt: new Date(),
         lastStatus: 'failed',
         lastError: detail ? `${code}: ${detail}`.slice(0, 500) : code,

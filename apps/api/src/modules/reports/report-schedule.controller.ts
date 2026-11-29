@@ -47,9 +47,10 @@ export class ReportScheduleController {
       });
     }
     const checks: Array<[string, () => Promise<unknown>]> = [
-      // Los filtros miran también lo eliminado: el reporte de un locador o una propiedad dados de baja es su historia.
+      // El locador de un envío periódico tiene que seguir vivo: un envío a quien ya no existe fallaría siempre. La
+      // propiedad puede estar eliminada (su historia sigue siendo un reporte válido).
       ['ownerId', () => this.prisma.client.person.findFirst({
-          where: { id: parsed.filters.ownerId, ...includeDeleted(), roles: { some: { role: PersonRole.Propietario } } },
+          where: { id: parsed.filters.ownerId, roles: { some: { role: PersonRole.Propietario } } },
         })],
       ['propertyId', () => this.prisma.client.property.findFirst({ where: { id: parsed.filters.propertyId, ...includeDeleted() } })],
       ['contractId', () => this.prisma.client.contract.findFirst({ where: { id: parsed.filters.contractId } })],

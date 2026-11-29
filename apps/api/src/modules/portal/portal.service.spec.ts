@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { PortalService } from './portal.service';
+import { PortalService, portalVisibleContract } from './portal.service';
 
 describe('PortalService', () => {
   let service: PortalService;
@@ -28,7 +28,7 @@ describe('PortalService', () => {
       );
     });
 
-    it('returns only active contracts for the inquilino', async () => {
+    it('lists the inquilino contracts the query lets through', async () => {
       tenantContext.getPersonId.mockReturnValue('person-1');
       prisma.client.contractPerson.findMany.mockResolvedValue([
         {
@@ -49,7 +49,6 @@ describe('PortalService', () => {
             schedules: [],
           },
         },
-        { contract: { id: 'c2', isActive: false } },
       ]);
 
       const result = await service.getContracts();
@@ -110,11 +109,11 @@ describe('PortalService', () => {
       expect(args.include).toBeUndefined();
       expect(Object.keys(args.select).sort()).toEqual(LISTA);
       expect(args.where.contractId).toEqual({ in: ['c1'] });
-      // Los mismos contratos que ve `getContracts`: activos y fuera de borrador.
+      // Los mismos contratos que ve `getContracts`: fuera de borrador, activos o con liquidaciones por ver o pagar.
       expect(prisma.client.contractPerson.findMany.mock.calls[0][0].where).toEqual({
         personId: 'person-1',
         role: 'Inquilino',
-        contract: { isActive: true, status: { not: 'Borrador' } },
+        contract: portalVisibleContract(),
       });
       expect(args.where.OR).toEqual([
         { status: { in: ['Enviada', 'Vencida', 'Pagada'] } },
@@ -133,8 +132,7 @@ describe('PortalService', () => {
       expect(where.status).toEqual({ in: ['Enviada', 'Vencida', 'Pagada'] });
       expect(where.OR).toBeUndefined();
       expect(where.contract).toEqual({
-        isActive: true,
-        status: { not: 'Borrador' },
+        ...portalVisibleContract(),
         persons: { some: { personId: 'person-1', role: 'Inquilino' } },
       });
       expect(liquidacionesService.generatePdf).not.toHaveBeenCalled();
@@ -144,12 +142,22 @@ describe('PortalService', () => {
       await expect(service.getLiquidacionPdf('l1')).resolves.toEqual(Buffer.from('pdf'));
     });
 
-    it('un contrato en borrador no se lista', async () => {
+    it('CP-2661 — un contrato en borrador no se lista; uno cerrado solo con liquidaciones sin pagar o emitidas en los últimos 60 días', async () => {
       tenantContext.getPersonId.mockReturnValue('person-1');
-      prisma.client.contractPerson.findMany.mockResolvedValue([
-        { contract: { id: 'c1', isActive: true, status: 'Borrador', property: null, rentAmount: { toString: () => '1' }, adjustments: [], schedules: [] } },
+      prisma.client.contractPerson.findMany.mockResolvedValue([]);
+      await service.getContracts();
+      const where = prisma.client.contractPerson.findMany.mock.calls[0][0].where;
+      expect(where.contract.status).toEqual({ not: 'Borrador' });
+      const now = new Date('2026-12-20T12:00:00.000Z');
+      expect(portalVisibleContract(now).OR).toEqual([
+        { isActive: true },
+        { liquidaciones: { some: { status: { in: ['Enviada', 'Vencida'] } } } },
+        {
+          liquidaciones: {
+            some: { status: { in: ['Enviada', 'Vencida', 'Pagada'] }, sentAt: { gte: new Date('2026-10-21T12:00:00.000Z') } },
+          },
+        },
       ]);
-      await expect(service.getContracts()).resolves.toEqual([]);
     });
   });
 });

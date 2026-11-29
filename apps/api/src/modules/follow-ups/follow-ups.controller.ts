@@ -85,6 +85,16 @@ export class ContractExpirationsController {
   }
 
   /**
+   * POST /contracts/:id/handover/undo — deshace una entrega cargada por error: el contrato vuelve a como estaba,
+   * con su cronograma, sus seguimientos y la ocupación de la propiedad. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/handover/undo')
+  async undoHandover(@Param('id') id: string) {
+    return this.handoverService.undoHandover(id);
+  }
+
+  /**
    * POST /contracts/:id/renew — renovación como período del mismo contrato:
    * alquiler nuevo, regla de ajuste, garantes y honorarios. Admin y Gerente.
    */

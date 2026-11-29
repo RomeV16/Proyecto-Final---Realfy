@@ -75,7 +75,7 @@ export class OralExtensionService {
       });
       if (wasExpired) await this.contracts.reactivateExpired(tx, contract, until);
       await tx.contract.update({ where: { id: contractId }, data: { actualEndDate: until } });
-      const closed = await this.followUps.closeOpenForContract(tx, contractId, FollowUpOutcome.Prorrogado);
+      const closedIds = await this.followUps.closeOpenIds(tx, contractId, FollowUpOutcome.Prorrogado);
       // El cronograma de ajustes llega hasta el fin efectivo.
       await this.contracts.rebuildPendingSchedule(contractId, tx);
       await this.audit.record(tx, {
@@ -92,8 +92,11 @@ export class OralExtensionService {
           operation: 'oral-extension',
           agreementId: created.id,
           note: input.note,
-          followUpsClosed: closed,
+          followUpsClosed: closedIds.length,
+          // Para deshacer la prórroga: los seguimientos que cerró y, si reactivó un vencido, cómo estaba.
+          followUpIds: closedIds,
           reactivated: wasExpired,
+          previous: auditJson({ status: contract.status, isActive: contract.isActive, closedAt: contract.closedAt }),
         },
       });
       return created;
