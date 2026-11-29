@@ -2535,7 +2535,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** 200 y la liquidación Pagada sin cobros.
 - **Corrección:** la transición genérica rechaza `Pagada` (`liquidaciones.service.ts`, `transition`); la pantalla usa `getManualLiquidacionTransitions` (paquete compartido), que excluye Pagada. Se revisaron la semilla del ensayo, el importador de contratos y los guiones de carga de la demo: ninguno pasa una liquidación a Pagada sin cobro (los guiones registran el cobro).
 - **Prueba de regresión:** CP-1800 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`; CP-1820 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-251 — Anular una liquidación con cobros registrados deja vigentes los cobros, recibos, caja y cuenta del locador
 
@@ -2546,9 +2546,9 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** registrar un pago parcial en una liquidación Enviada y pulsar *Anular* (o `DELETE /liquidaciones/:id`).
 - **Resultado esperado:** 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS` con los cobros que lo impiden; cada cobro se anula aparte y después la liquidación.
 - **Resultado obtenido:** la liquidación quedaba Anulada con sus cobros vigentes.
-- **Corrección:** anular (transición o baja) bloquea la fila y rechaza con los cobros vigentes. Se agregó la anulación de un cobro (`POST /liquidaciones/:id/payments/:paymentId/void`, mismos roles que registrarlo, motivo obligatorio): en una transacción el cobro queda anulado y visible (`voidedAt`, `voidedById`, `voidReason`), cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento, cada asiento del locador su contraasiento, el recibo queda anulado, los trabajos de facturación sin emitir se omiten y la liquidación Pagada vuelve a Enviada o Vencida; todo queda en la auditoría (`payment.void`). Todas las sumas de cobros (saldo, deuda, morosidad, cobranza, reportes, panel, punitorios, egreso) leen solo los cobros vigentes. La migración `20261129062646_anulacion_de_cobros` agrega las columnas, vacías, y su verificación del ensayo es `31_anulacion_de_cobros.sql`.
+- **Corrección:** anular (transición o baja) bloquea la fila y rechaza con los cobros vigentes. Se agregó la anulación de un cobro (`POST /liquidaciones/:id/payments/:paymentId/void`, mismos roles que registrarlo, motivo obligatorio): en una transacción el cobro queda anulado y visible (`voidedAt`, `voidedById`, `voidReason`), cada movimiento de caja del cobro y de sus compensaciones recibe su contramovimiento, cada asiento del locador su contraasiento, el recibo queda anulado, los trabajos de facturación sin emitir se omiten y la liquidación Pagada vuelve a Enviada o Vencida; todo queda en la auditoría (`payment.void`). Todas las sumas de cobros (saldo, deuda, morosidad, cobranza, reportes, panel, punitorios, egreso) leen solo los cobros vigentes. La migración `20261129062646_anulacion_de_cobros` agrega las columnas, vacías, y su verificación del ensayo es `32_anulacion_de_cobros.sql`.
 - **Prueba de regresión:** CP-1801 a CP-1803 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`; CP-1822 a CP-1824 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-252 — Las acciones en lote informan éxito aunque fallen, y aprobar borradores falla siempre
 
@@ -2561,7 +2561,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** éxito siempre y ningún cambio.
 - **Corrección:** la máquina tiene Borrador -> Revisión -> Aprobada y la pantalla trata los dos como «para aprobar»; como aprobar en lote es de Admin y Gerente, el servidor pasa el borrador por revisión y lo aprueba (comprobando antes que no tenga un ajuste pendiente). Enviar en lote toma solo las aprobadas. La respuesta suma `failures` con el código y el motivo; la pantalla dice a cuántas de la selección se aplica cada botón, confirma y lista las que fallaron.
 - **Prueba de regresión:** CP-1805 (e2e), CP-1813 en `liquidaciones-coherencia.spec.ts`, CP-1831 y CP-1832 en `liquidacion-list.lote.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-253 — «Generar mes» no informa los contratos que no se pudieron liquidar
 
@@ -2574,7 +2574,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** solo los contadores, sin `failed` ni detalle en la pantalla.
 - **Corrección:** `GenerationSummary.failures` (`contractId`, `property`, `reason`) y el aviso de la pantalla (`liquidacion-outcome.tsx`).
 - **Prueba de regresión:** CP-1811 en `liquidaciones-coherencia.spec.ts`; CP-1833 en `liquidacion-list.lote.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-254 — Saldos e importes calculados en coma flotante en el navegador
 
@@ -2587,7 +2587,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el saldo restado en `Number` y el monto enviado con `parseFloat`.
 - **Corrección:** la API devuelve `paidAmount` y `balance` (texto con 2 decimales) en el detalle y en el listado; la pantalla usa esos valores y, donde suma, la aritmética decimal del paquete compartido (`lib/money.ts`): saldo y subtotales del detalle, totales del libro, deuda y tramos de morosidad, total de la cobranza y la proporción cobrada del depósito en el egreso. El formulario de cobro y el de conceptos mandan el importe como texto.
 - **Prueba de regresión:** CP-1806 (e2e), CP-1821 en `liquidacion-detail.cobros.screen.test.tsx`, CP-1840 en `lib/money.test.ts`, CP-1842 en `payment-form.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-255 — Los totales del libro no cuentan los pagos parciales y se calculan sobre la página
 
@@ -2600,7 +2600,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el total completo como pendiente y totales de la página.
 - **Corrección:** `GET /liquidaciones` devuelve `summary` (por mes y moneda, sobre todo el filtro) y cada fila trae `paidAmount`, `balance` e `isOverdue`; el libro usa esos totales.
 - **Prueba de regresión:** CP-1806 (e2e) y CP-1834 en `liquidacion-list.lote.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-256 — El extracto de cobros se arma con los últimos 200
 
@@ -2613,7 +2613,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** solo los meses que entraban en los últimos 200.
 - **Corrección:** `GET /payments?month=YYYY-MM` filtra y pagina en el servidor y devuelve `totals` y `byMethod` del mes (sin los anulados) y la propiedad y el inquilino de cada cobro; la pantalla pide el mes, página a página.
 - **Prueba de regresión:** CP-1808 (e2e) y CP-1846 en `pagos/page.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-257 — La deuda y la morosidad suman monedas distintas
 
@@ -2626,7 +2626,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** una sola cifra, en pesos y redondeada al peso.
 - **Corrección:** `GET /payments/debt` devuelve `byCurrency` con importes exactos y `GET /penalties/delinquent-tenants` agrupa por inquilino, propiedad y moneda; las pantallas muestran un resumen por moneda.
 - **Prueba de regresión:** CP-1807 (e2e), CP-1846 en `pagos/page.screen.test.tsx` y CP-1849 en `delinquency/page.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-258 — Un error al abrir una liquidación se muestra como «no existe»
 
@@ -2639,7 +2639,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** siempre «no existe».
 - **Corrección:** el detalle distingue 404 de los demás errores y no vacía lo que ya mostraba.
 - **Prueba de regresión:** CP-1826 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-259 — Selectores con tope fijo de 100 contratos o propiedades
 
@@ -2652,7 +2652,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** solo los primeros 100.
 - **Corrección:** selector reutilizable con búsqueda en el servidor (`contracts/contract-picker.tsx`, sobre `ui/search-picker.tsx`, que también usa `PropertyPicker`) en el alta de cargos, el alta de honorarios y el libro y los movimientos de caja; la planilla de cargos, que reconoce el contrato de cada renglón pegado por su nombre, trae todos los contratos activos página a página. El libro usa el `tenantName` que ya devuelve la API.
 - **Prueba de regresión:** CP-1847 en `contract-picker.test.tsx` y CP-1830 en `liquidacion-list.lote.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-260 — Filtros y totales calculados sobre la página en el centro de carga y la cobranza
 
@@ -2665,7 +2665,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** los de la página.
 - **Corrección:** `GET /charges` filtra por `kind` y `GET /collection-cases` devuelve `totals` por moneda de todo el filtro.
 - **Prueba de regresión:** CP-1810 (e2e) y CP-1850 en `collections-center.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-261 — La fecha «de hoy» de los formularios de dinero es la UTC
 
@@ -2678,7 +2678,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** la de mañana.
 - **Corrección:** un único helper (`todayIsoInAR` en el paquete compartido, `lib/today.ts` en la web) en el cobro, el cálculo para pagar hoy, la caja, el pago al locador, honorarios y comisiones, cargos y planilla, reglas de cargo y de punitorio, quién debe lo cobrado por el locador, el egreso y la cuota del depósito. La API ya usaba `todayInAR` para «vencido hoy».
 - **Prueba de regresión:** CP-1841 en `lib/money.test.ts` y CP-1845 en `payment-form.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-262 — Reglas de cargo: un reintento crea otro acuerdo
 
@@ -2691,7 +2691,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** un acuerdo por intento.
 - **Corrección:** el editor guarda el acuerdo creado y lo reutiliza mientras la fecha no cambie.
 - **Prueba de regresión:** CP-1851 en `contract-charge-rules.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-263 — Cobrar una cuota del depósito siempre en efectivo y sin fecha
 
@@ -2704,7 +2704,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el cobro inmediato en efectivo con fecha de hoy.
 - **Corrección:** `deposits/deposit-collect-dialog.tsx`.
 - **Prueba de regresión:** CP-1848 en `contract-deposit.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-264 — El egreso no se confirma cuando se exige la conformidad del locador
 
@@ -2717,7 +2717,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** 409 `LESSOR_APPROVAL_REQUIRED` sin salida.
 - **Corrección:** ante ese 409 el asistente pide la conformidad y reintenta con `lessorApproved: true`.
 - **Prueba de regresión:** CP-1852 en `move-out-wizard.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-265 — Avisos de lectura de una boleta con el código interno
 
@@ -2730,7 +2730,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** `NO_AMOUNT`, `NO_PERIOD`, etc.
 - **Corrección:** rótulos en español y en inglés para los seis códigos.
 - **Prueba de regresión:** CP-1853 en `bill-documents.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-266 — Renglones y totales en pasos separados
 
@@ -2743,7 +2743,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** sentencias separadas y la baja recalculaba fuera de la transacción.
 - **Corrección:** alta, edición y baja de un renglón corren en una transacción que bloquea la fila de la liquidación (`SELECT … FOR UPDATE`) y recalculan los totales dentro.
 - **Prueba de regresión:** CP-1809 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-267 — Un renglón se edita desde la URL de otra liquidación
 
@@ -2756,7 +2756,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** se editaba el renglón de A.
 - **Corrección:** el controlador pasa el `:id` y el servicio busca el renglón dentro de esa liquidación.
 - **Prueba de regresión:** CP-1809 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-268 — Filtro de mes sin año y años distintos
 
@@ -2769,7 +2769,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** siempre el año en curso; el filtro ofrecía dos años atrás y uno adelante, y el diálogo de generar uno atrás y tres adelante.
 - **Corrección:** `findAll` resuelve el año y la pantalla usa `ledgerYears` en los dos lugares.
 - **Prueba de regresión:** CP-1812 en `liquidaciones-coherencia.spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-269 — Enviar y las acciones en lote sin confirmación
 
@@ -2782,7 +2782,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** se ejecutaba sin preguntar.
 - **Corrección:** confirmación en *Enviar* del detalle y en las dos acciones en lote.
 - **Prueba de regresión:** CP-1825 en `liquidacion-detail.cobros.screen.test.tsx` y CP-1831 en `liquidacion-list.lote.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-270 — Un reintento del mismo cobro registra dos cobros
 
@@ -2795,7 +2795,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** dos cobros (solo los frenaba el saldo).
 - **Corrección:** el formulario genera una clave por cobro (`clientRequestId`, el mismo mecanismo que la emisión de comprobantes) y la API, con la liquidación bloqueada y un índice único por inmobiliaria, devuelve el cobro ya registrado (`idempotentReplay`); el botón ya se bloqueaba y además se ignora un segundo envío antes de redibujarse.
 - **Prueba de regresión:** CP-1804 (e2e) y CP-1843 y CP-1844 en `payment-form.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-271 — El menú muestra «Cobros» a roles que la API rechaza
 
@@ -2808,7 +2808,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** la entrada y un 403.
 - **Corrección:** la entrada pide `cash.view`, los mismos roles que `GET /payments`.
 - **Prueba de regresión:** CP-1854 en `sidebar.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-272 — Una liquidación enviada con el vencimiento pasado figura como abierta en el libro
 
@@ -2821,7 +2821,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** «abierta» hasta que alguien la marcara a mano.
 - **Corrección:** la API devuelve `isOverdue` (el mismo criterio que la deuda y la morosidad, con la fecha de Buenos Aires) y `summary` la suma en `overdue`; el libro la usa.
 - **Prueba de regresión:** CP-1835 en `liquidacion-list.lote.screen.test.tsx` y CP-1806 (e2e).
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-273 — Anular un cobro que no es el último descuadra el reparto, y el dinero ya entregado se trata distinto según el flujo
 
@@ -2834,7 +2834,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** se anulaba cualquier cobro y el reparto siguiente salía mal; en custodia se rechazaba o se aceptaba según el saldo general.
 - **Corrección:** 409 `PAYMENT_NOT_LAST` con el cobro a anular antes; regla única de lo entregado (custodia medida por la parte de este cobro, o estado de cuenta emitido y pagado): 409 `LESSOR_SHARE_ALREADY_DELIVERED` con los importes, y con `acknowledgeLessorDebt` el locador queda debiendo y la parte de custodia entregada sale de la caja de la inmobiliaria; las cuentas se bloquean en orden de id.
 - **Prueba de regresión:** CP-1855, CP-1856 y CP-1861 en `anulacion-de-cobros.e2e-spec.ts`; CP-1873 y CP-1874 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-274 — Se puede emitir un comprobante sobre un cobro anulado
 
@@ -2847,7 +2847,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** se facturaba el cobro anulado.
 - **Corrección:** `enqueueAuto` filtra los anulados; el reclamo de un trabajo bloquea el cobro, lo relee y lo deja `EnCurso` (o `Omitido` si se anuló); `POST /invoices/emit` con `paymentId` bloquea el cobro, rechaza uno anulado (409 `PAYMENT_VOIDED`) y marca la emisión en curso; la anulación responde 409 `PAYMENT_INVOICE_IN_PROGRESS` mientras dura.
 - **Prueba de regresión:** CP-1862 y CP-1863 (e2e), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872 en `payment-invoice-guard.spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-275 — Anular un cobro con punitorios deja el renglón y los punitorios cobrados
 
@@ -2860,7 +2860,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el renglón y los punitorios marcados como cobrados quedaban.
 - **Corrección:** el cobro guarda el renglón que agregó y los punitorios que saldó; la anulación los revierte y recalcula el total.
 - **Prueba de regresión:** CP-1859 en `anulacion-de-cobros.e2e-spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-276 — Operaciones simultáneas con una anulación o un cobro
 
@@ -2873,7 +2873,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** leían sin bloquear.
 - **Corrección:** la compensación bloquea la liquidación antes de comprobar; las compensaciones de un cobro anulado quedan con `voidedAt` y se muestran anuladas; `transition` bloquea la fila con `lockLiquidacion` y la anulación usa `annulInTx` y `assertNoActivePaymentsInTx` dentro de la transacción de quien llama.
 - **Prueba de regresión:** CP-1858 y CP-1864 en `anulacion-de-cobros.e2e-spec.ts`, CP-1876 en `liquidacion-detail.cobros.screen.test.tsx`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-277 — Documentos con cobros anulados
 
@@ -2886,7 +2886,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el PDF los listaba sin marca y el recibo se enviaba.
 - **Corrección:** el comprobante de la liquidación (también el del portal) usa los cobros vigentes; enviar un recibo anulado responde 409 `RECEIPT_VOIDED`.
 - **Prueba de regresión:** CP-1869 en `anulacion-de-cobros.e2e-spec.ts` y CP-1877 en `liquidaciones-recibo.spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-278 — Bordes del cobro
 
@@ -2899,7 +2899,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** se devolvía el primer cobro, se aceptaba $0, el día se tomaba en UTC y una liquidación de total cero no tenía forma de llegar a pagada.
 - **Corrección:** comparación de importe, medio, día y punitorios en la clave; esquema con importe positivo de hasta 13 enteros; `paymentDayOf`; `POST /liquidaciones/:id/close-without-payment`; vuelta a Borrador si un borrador no llega a Aprobada; relectura del renglón; `InvalidAmountError`, `currentMonthKey` y `toCents` con el decimal compartido.
 - **Prueba de regresión:** CP-1857, CP-1860 y CP-1865 a CP-1868 en `anulacion-de-cobros.e2e-spec.ts`; CP-1875 en `liquidacion-detail.cobros.screen.test.tsx`; `lib/money.test.ts` y `payments/statement.test.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-279 — Reportes y totales con cobros anulados
 
@@ -2912,5 +2912,5 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** sin criterio escrito, extracto mezclado y total caso por caso.
 - **Corrección:** criterio en `docs/api.md` y en el manual; `GET /payments?includeVoided=true`; `payoffTotals` con dos consultas para todo el filtro.
 - **Prueba de regresión:** CP-1869 en `anulacion-de-cobros.e2e-spec.ts` y CP-1808 en `liquidaciones-y-cobros-coherentes.e2e-spec.ts`.
-- **Evidencia rojo/verde:** la prueba falla contra el código anterior y pasa con la corrección (29 nov).
+- **Evidencia:** causa confirmada leyendo el código anterior; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
