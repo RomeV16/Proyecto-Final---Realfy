@@ -1925,7 +1925,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** sin CUIT cargado, el documento avisa que falta; Configuración permite cargarlo y corregirlo con el dígito verificador validado.
 - **Causa raíz:** el registro guardaba `00-<números>-0` («se actualiza durante el onboarding», que no existe), el esquema de edición lo omitía y la pantalla lo mostraba de solo lectura.
 - **Corrección:** el CUIT pasa a ser opcional (migración `20261129063000_cuit_de_la_inmobiliaria_opcional`, que no toca ningún dato existente), Configuración lo carga y lo corrige, y generar un documento cuya plantilla imprime el CUIT responde 400 `TENANT_CUIT_REQUIRED` mientras falta. La migración `20261129080000_historial_de_identificadores_respuesta_retenida_y_cuit_provisorio` deja en nulo los provisorios del registro (`00-NNNNNNNN-0`) y conserva cualquier otro valor; uno ya cargado que no pasa la validación se marca para corregir y no impide guardar el resto (ver DEF-386).
-- **Prueba de regresión:** CP-2173 y CP-2174 en `test/e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2175 en `contract-templates/contract-templates.service.spec.ts`; CP-2176 en `configuracion/page.screen.test.tsx`; el check 31 del ensayo de migraciones.
+- **Prueba de regresión:** CP-2173 y CP-2174 en `test/e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2175 en `contract-templates/contract-templates.service.spec.ts`; CP-2176 en `configuracion/page.screen.test.tsx`; la verificación 32 del ensayo de migraciones.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
 ## DEF-362 — El rol Ventas no puede reasignar interesados ni elegir responsable
@@ -2224,7 +2224,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** el anterior no se asigna a otra nunca; los enlaces y el correo entrante viejos siguen llegando a su dueña.
 - **Causa raíz:** solo se comprobaba que nadie lo usara en ese momento; con él la otra recibía las consultas, las boletas (`consultas+<slug>@`, `boletas+<slug>@`) y el dominio propio de la primera.
 - **Corrección:** tabla `tenant_slugs` con cada identificador que una inmobiliaria usó (única, sembrada por la migración); reclamarlo es una inserción que ignora el duplicado, de modo que ante una carrera gana la primera y la otra recibe 409 `SLUG_ALREADY_TAKEN`; la dueña original puede volver a uno suyo. El micrositio, el correo de la bandeja y de boletas y el WhatsApp configurado resuelven un identificador anterior a su dueña, y la web redirige del anterior al vigente (salvo en un dominio propio).
-- **Prueba de regresión:** CP-2224 y CP-2225 en `e2e/comercial-y-configuracion.e2e-spec.ts`, `e2e/bandeja.e2e-spec.ts` y `tenants/tenant-slug.spec.ts`; la verificación 32 del ensayo de migraciones.
+- **Prueba de regresión:** CP-2224 y CP-2225 en `e2e/comercial-y-configuracion.e2e-spec.ts`, `e2e/bandeja.e2e-spec.ts` y `tenants/tenant-slug.spec.ts`; la verificación 33 del ensayo de migraciones.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
 ## DEF-385 — Los identificadores nuevos se pueden adivinar, la respuesta pública expone el id interno y el nombre de quien se registró, y dos registros simultáneos dan un error engañoso
@@ -2250,7 +2250,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** el documento avisa en lugar de imprimir un CUIT provisorio o con el dígito verificador mal.
 - **Causa raíz:** la migración anterior no tocó los datos y la comprobación solo miraba que no estuviera vacío.
 - **Corrección:** la migración deja en nulo los `00-NNNNNNNN-0` (prefijo inexistente) y conserva el resto; la comprobación y la variable de la plantilla exigen formato y dígito verificador válidos.
-- **Prueba de regresión:** CP-2223 en `contract-templates/contract-templates.service.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; la verificación 32 del ensayo de migraciones, con una inmobiliaria provisoria que pasa a nulo y otra cargada que se conserva.
+- **Prueba de regresión:** CP-2223 en `contract-templates/contract-templates.service.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; la verificación 33 del ensayo de migraciones, con una inmobiliaria provisoria que pasa a nulo y otra cargada que se conserva.
 - **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
 
 ## DEF-387 — Los errores de la subida de CSV salen en inglés crudo en la pantalla en español
