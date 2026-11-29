@@ -195,7 +195,8 @@ describe('Panel de calidad de datos (e2e)', () => {
 
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(201);
     const credentials = await db().inquilinoCredential.findMany({ where: { tenantId }, orderBy: { personId: 'asc' } });
-    expect(credentials.map((c) => [c.personId, c.isActive]).sort()).toEqual([[a.id, true], [b.id, false]].sort());
+    expect(credentials.map((c) => [c.personId, c.isActive])).toEqual(expect.arrayContaining([[a.id, true], [b.id, false]]));
+    expect(credentials).toHaveLength(2);
   });
 
   it('CP-433 — unir personas mueve titularidades, cuentas y contratos, da de baja a la unida y deja auditoría', async () => {
