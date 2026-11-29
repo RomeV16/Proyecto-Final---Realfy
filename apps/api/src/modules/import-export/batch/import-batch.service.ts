@@ -180,6 +180,7 @@ export class ImportBatchService {
     const ctx: ImportContext = {
       tenantId,
       batchId: batch.id,
+      dryRun: request.dryRun,
       audit: this.audit,
       defaults,
       reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),

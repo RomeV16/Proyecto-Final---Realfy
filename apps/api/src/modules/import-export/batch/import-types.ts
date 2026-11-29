@@ -28,6 +28,8 @@ export interface ImportContext {
   defaults: OperationalDefaults;
   /** Lote que se está aplicando: queda en la auditoría de lo que el importador quita. */
   batchId: string;
+  /** Ensayo: no escribe nada, así que no retiene bloqueos de los contratos. */
+  dryRun?: boolean;
   audit: AuditService;
   /** Recalcula las partes de las boletas de un servicio desde una fecha (tras cambiar sus reglas). */
   reallocateService?: (db: Db, serviceId: string, from: Date) => Promise<unknown>;

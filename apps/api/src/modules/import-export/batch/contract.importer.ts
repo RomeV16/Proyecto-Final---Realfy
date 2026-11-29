@@ -354,14 +354,23 @@ async function assertImportAllowed(
   fields: Record<string, unknown>,
   parties: Array<{ role: PersonRole; personId: string }>,
 ): Promise<void> {
-  if (existing.status === ContractStatus.Borrador) return;
+  if (existing.status === ContractStatus.Borrador) {
+    // Un borrador se activa o se archiva por lote; no se cierra por atajo (rescindir y entregar tienen sus acciones).
+    if ([ContractStatus.Rescindido, ContractStatus.Vencido, ContractStatus.Renovado].includes(row.status as ContractStatus)) {
+      throw reject(`A draft contract cannot become ${row.status} by an import`, 'status');
+    }
+    return;
+  }
   const closed = isClosedStatus(existing.status);
 
-  // Estado: por la máquina, y un contrato cerrado (o en curso) no vuelve a Borrador, a Activo ni a Renovado.
+  // Estado: por lote un contrato existente solo puede archivarse. Rescindir y registrar la entrega tienen sus acciones
+  // (con sus efectos), y un contrato cerrado no se reabre.
   if (row.status !== existing.status) {
-    const reopens = [ContractStatus.Borrador, ContractStatus.Activo, ContractStatus.Renovado].includes(row.status as ContractStatus);
-    if (reopens || !contractMachine.canTransition(existing.status as ContractStatus, row.status as ContractStatus)) {
-      throw reject(`A ${existing.status} contract cannot become ${row.status} by an import`, 'status');
+    if (row.status !== ContractStatus.Archivado || !contractMachine.canTransition(existing.status as ContractStatus, ContractStatus.Archivado)) {
+      throw reject(
+        `A ${existing.status} contract only moves to Archivado by an import: use terminate or the handover action to close it`,
+        'status',
+      );
     }
   }
 
@@ -395,6 +404,13 @@ async function assertImportAllowed(
   // al último período liquidado, y el alquiler nuevo es el que ella trae.
   const history = row.adjustmentsHistory ?? [];
   const stored: any[] = existing.adjustments ?? [];
+  // Todo ajuste guardado es inmutable para el lote, provisorio o no (el provisorio se corrige con su corrección).
+  const provisional = new Set(stored.filter((e) => e.isProvisional).map((e) => e.periodNumber));
+  for (const entry of history) {
+    if (provisional.has(entry.periodNumber)) {
+      throw reject(`Period ${entry.periodNumber} has a provisional adjustment: it is corrected with the true-up, not by an import`, 'adjustmentsHistory');
+    }
+  }
   for (const entry of stored.filter((e) => !e.isProvisional && e.appliedAt)) {
     const sent = history.find((h) => h.periodNumber === entry.periodNumber);
     if (
@@ -440,8 +456,13 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     where: { tenantId: ctx.tenantId, externalRef: row.externalRef },
     select: { id: true },
   });
+  const include = { persons: true, lessors: true, commission: true, adjustments: true };
+  // Por fila el bloqueo se libera con la fila; en el modo todo o nada se retiene hasta el final del lote, y en un ensayo
+  // (que no escribe nada) no se toma.
   const existing = found
-    ? await lockContract(db, ctx.tenantId, found.id, { persons: true, lessors: true, commission: true, adjustments: true })
+    ? ctx.dryRun
+      ? await db.contract.findFirst({ where: { id: found.id }, include })
+      : await lockContract(db, ctx.tenantId, found.id, include)
     : null;
 
   const deleted: DeletedRefs = new Map();
@@ -489,8 +510,15 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   let changed = false;
   if (!existing) {
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+    // Un contrato histórico ya cerrado (dato heredado) entra con los efectos de un cerrado: inactivo y con su fecha de cierre.
+    const closedNow = isClosedStatus(row.status);
     const contract = await db.contract.create({
-      data: { ...data, tenantId: ctx.tenantId, externalRef: row.externalRef },
+      data: {
+        ...data,
+        tenantId: ctx.tenantId,
+        externalRef: row.externalRef,
+        ...(closedNow && { isActive: false, closedAt: new Date(row.actualEndDate ?? row.endDate) }),
+      },
     });
     contractId = contract.id;
     created = true;
@@ -500,8 +528,15 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     if (diff.length > 0) {
       await db.contract.update({
         where: { id: contractId },
-        data: Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]])),
+        data: {
+          ...Object.fromEntries(diff.map((k) => [k, (fields as Record<string, unknown>)[k]])),
+          // Archivar cierra el contrato: inactivo, con fecha de cierre y sin cronograma pendiente.
+          ...(diff.includes('status') && row.status === ContractStatus.Archivado && { isActive: false, closedAt: existing.closedAt ?? new Date() }),
+        },
       });
+      if (diff.includes('status') && row.status === ContractStatus.Archivado) {
+        await db.adjustmentSchedule.updateMany({ where: { contractId, status: 'Pending' }, data: { status: 'Skipped' } });
+      }
       changed = true;
     }
   }

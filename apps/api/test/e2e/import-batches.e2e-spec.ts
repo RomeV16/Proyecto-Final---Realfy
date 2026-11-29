@@ -360,18 +360,19 @@ describe('Importación por lotes (e2e)', () => {
     expect(terms.indexLagMonths).toBe(0);
   });
 
-  it('un contrato que deja de estar activo libera la propiedad', async () => {
+  it('un lote no cierra un contrato activo (vencerlo o rescindirlo tiene sus acciones): la fila se rechaza y la propiedad sigue alquilada', async () => {
     await post({ dryRun: false, ...portfolio() }).expect(201);
 
     const next = portfolio();
     next.contracts[0].status = 'Vencido';
     const res = await post({ dryRun: false, ...next }).expect(201);
 
-    expect(rowFor(res, 'C-1').action).toBe('Actualizado');
+    expect(rowFor(res, 'C-1').action).toBe('Error');
+    expect(rowFor(res, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
     const op = await prisma.baseClient.propertyOperation.findFirstOrThrow({
       where: { property: { externalRef: 'U-1' }, operationType: 'Alquiler' },
     });
-    expect(op.state).toBe('Disponible');
+    expect(op.state).toBe('Alquilado');
   });
 
   it('autoadministrado: cobra directo y sólo lleva la comisión inicial', async () => {
