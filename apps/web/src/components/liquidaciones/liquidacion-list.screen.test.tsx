@@ -333,6 +333,18 @@ describe('LiquidacionList', () => {
     ).toBeInTheDocument();
   });
 
+  it('CP-2813 — avisa los meses anteriores al cambio que la generación dejó para revisar a mano', async () => {
+    mockList(
+      () => page([item('l-1')]),
+      () => Promise.resolve({ created: 1, skipped: 0, legacyToReview: { count: 1, contracts: [{ contractId: 'c-9', periods: ['2026-12'] }] } }),
+    );
+    const user = await mount();
+    await user.click(screen.getByRole('button', { name: 'Generar mes' }));
+    await user.click(screen.getByRole('button', { name: 'Generar' }));
+    expect(await screen.findByText('1 mes anterior al cambio quedó para revisar a mano (no se cobran solos):')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Contrato' }).getAttribute('href')).toContain('/contracts/c-9?tab=ajustes');
+  });
+
   it('CP-1263 — informa las liquidaciones bloqueadas por un ajuste pendiente al generar', async () => {
     mockList(() => page([item('l-1')]), () => Promise.resolve({ created: 3, skipped: 0, adjustmentPending: 2 }));
     const user = await mount();

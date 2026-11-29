@@ -201,27 +201,36 @@ describe('RentDifferences', () => {
     generatedThen: '100000.00',
     expectedNow: '105060.00',
     lateAdjustments: [{ id: 'adj-prov', adjustmentDate: '2026-12-01T00:00:00.000Z', newAmount: '104550' }],
-    existing: {
-      lines: [{ id: 'li-1', liquidacionId: 'liq-mar', period: '2027-03', type: 'AjusteRetroactivo', amount: '1530', description: 'Corrección de ajuste provisorio (2026-12 a 2027-02)' }],
-      charges: [{ id: 'pc-1', amount: '4550', status: 'Imputado', description: 'diferencia del ajuste del 01/12/2026' }],
-    },
-    suggested: '5060.00',
+    alreadyCollected: [{ kind: 'charge', id: 'pc-1', liquidacionId: null, documentPeriod: null, amount: '4550.00', status: 'Imputado', description: 'diferencia del ajuste del 01/12/2026 no incluida en la liquidación de 2026-12' }],
+    possible: [],
+    collectedBefore: '4550.00',
+    suggested: '510.00',
+    coveredByOld: false,
   };
+  const CLEAN: RentDifferenceReview = { ...LEGACY, period: '2027-01', lateAdjustments: [], alreadyCollected: [], collectedBefore: '0.00', suggested: '510.00', generatedThen: '104550.00' };
+  const COVERED = (period: string): RentDifferenceReview => ({
+    ...LEGACY,
+    period,
+    lateAdjustments: [],
+    alreadyCollected: [{ kind: 'line', id: `li-${period}`, liquidacionId: 'liq-mar', documentPeriod: '2027-03', amount: '510.00', description: 'Corrección de ajuste provisorio (2026-12 a 2027-02)' }],
+    collectedBefore: '510.00',
+    suggested: '0.00',
+    coveredByOld: true,
+  });
 
-  it('CP-2807 — los meses aprobados antes del cambio se listan aparte, con lo que hay y una diferencia sugerida', async () => {
+  it('CP-2807 — los meses aprobados antes del cambio se listan aparte, con lo probablemente ya cobrado de ese mes y la sugerencia', async () => {
     serve([], undefined, [LEGACY]);
     renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
     expect(await screen.findByText('A revisar a mano: meses aprobados antes del cambio')).toBeInTheDocument();
     const text = nb(screen.getByRole('region').textContent);
     expect(text).toContain('Emitido $ 100.000,00; el sistema generaba $ 100.000,00; hoy correspondería $ 105.060,00.');
     expect(text).toContain('Provisorio $ 104.550,00, definitivo $ 105.060,00.');
-    expect(text).toContain('Ya hay un renglón en la liquidación de 03/2027: «Corrección de ajuste provisorio (2026-12 a 2027-02)», $ 1.530,00.');
-    expect(text).toContain('Ya hay un cargo: «diferencia del ajuste del 01/12/2026», $ 4.550,00 (Imputado).');
-    expect(text).toContain('Diferencia sugerida (no es una deuda): $ 5.060,00.');
+    expect(text).toContain('Probablemente ya cobrado: $ 4.550,00 por el cargo «diferencia del ajuste del 01/12/2026 no incluida en la liquidación de 2026-12».');
+    expect(text).toContain('Diferencia sugerida (no es una deuda): $ 510,00.');
     expect(screen.queryByText('No queda ninguna diferencia pendiente.')).not.toBeInTheDocument();
   });
 
-  it('CP-2807 — convertir un mes a revisar en un cargo manda el importe editado y el motivo, y lo saca de la lista', async () => {
+  it('CP-2815 — con algo del mecanismo anterior en el mes, el diálogo no trae el importe: muestra el cálculo y pide escribirlo', async () => {
     let sent: { body: any; path: string } | undefined;
     serve(
       [],
@@ -235,22 +244,76 @@ describe('RentDifferences', () => {
     renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
     await screen.findByText(/Diferencia sugerida/);
     await user.click(screen.getByRole('button', { name: 'Convertir en un cargo' }));
-    const amount = screen.getByLabelText(/Importe/);
-    expect(amount).toHaveValue('5060.00');
-    const submit = screen.getByRole('button', { name: 'Crear el cargo' });
-    await user.type(screen.getByLabelText('Motivo'), 'El cargo viejo cubrió el provisorio');
-    await user.clear(amount);
-    await user.type(amount, '0');
+    const dialog = await screen.findByRole('dialog');
+    const amount = within(dialog).getByLabelText(/Importe/);
+    expect(amount).toHaveValue('');
+    const breakdown = nb(dialog.textContent);
+    expect(breakdown).toContain('Corresponde hoy$ 105.060,00');
+    expect(breakdown).toContain('Se emitió$ 100.000,00');
+    expect(breakdown).toContain('Probablemente ya cobrado$ 4.550,00');
+    expect(breakdown).toContain('Sugerido$ 510,00');
+    const submit = within(dialog).getByRole('button', { name: 'Crear el cargo' });
+    await user.type(within(dialog).getByLabelText('Motivo'), 'Revisado con la inmobiliaria');
     expect(submit).toBeDisabled();
-    await user.clear(amount);
     await user.type(amount, '510');
     await user.click(submit);
-    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/charge', body: { contractId: 'c-1', period: '2026-12', reason: 'El cargo viejo cubrió el provisorio', amount: '510' } });
+    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/charge', body: { contractId: 'c-1', period: '2026-12', reason: 'Revisado con la inmobiliaria', amount: '510' } });
     expect(await screen.findByText('La diferencia de 12/2026 quedó como un cargo al inquilino.')).toBeInTheDocument();
     expect(screen.queryByText(/Diferencia sugerida/)).not.toBeInTheDocument();
   });
 
-  it('CP-2807 — darlo por saldado manda solo el motivo; Liquidaciones lo ve sin acciones', async () => {
+  it('CP-2807 — sin nada del mecanismo anterior, el importe viene con la sugerencia y se puede cambiar', async () => {
+    let sent: any;
+    serve(
+      [],
+      (body) => {
+        sent = body;
+        return [];
+      },
+      [CLEAN],
+    );
+    const user = userEvent.setup();
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    await screen.findByText(/Diferencia sugerida/);
+    await user.click(screen.getByRole('button', { name: 'Convertir en un cargo' }));
+    const amount = screen.getByLabelText(/Importe/);
+    expect(amount).toHaveValue('510.00');
+    const submit = screen.getByRole('button', { name: 'Crear el cargo' });
+    await user.type(screen.getByLabelText('Motivo'), 'Revisado');
+    await user.clear(amount);
+    await user.type(amount, '0');
+    expect(submit).toBeDisabled();
+    await user.clear(amount);
+    await user.type(amount, '400');
+    await user.click(submit);
+    expect(sent).toEqual({ contractId: 'c-1', period: '2027-01', reason: 'Revisado', amount: '400' });
+  });
+
+  it('CP-2816 — los meses que lo anterior ya cubrió se agrupan y se saldan en 0 de a varios, con un motivo común', async () => {
+    let sent: { body: any; path: string } | undefined;
+    serve(
+      [],
+      (body, path) => {
+        sent = { body, path };
+        return [];
+      },
+      [COVERED('2026-12'), COVERED('2027-01'), COVERED('2027-02')],
+    );
+    const user = userEvent.setup();
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    expect(await screen.findByText('Cubiertos por lo cobrado antes del cambio')).toBeInTheDocument();
+    expect(screen.queryByText('A revisar a mano: meses aprobados antes del cambio')).not.toBeInTheDocument();
+    expect(nb(screen.getByRole('region').textContent)).toContain('Probablemente ya cobrado: $ 510,00 por el renglón de la liquidación de 03/2027.');
+    await user.click(screen.getByRole('checkbox', { name: 'Elegir 01/2027' }));
+    await user.click(screen.getByRole('button', { name: 'Saldar en 0 los elegidos (2)' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Motivo'), 'Cobrado en marzo');
+    await user.click(within(dialog).getByRole('button', { name: 'Saldar en 0' }));
+    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/settle-covered', body: { contractId: 'c-1', periods: ['2026-12', '2027-02'], reason: 'Cobrado en marzo' } });
+    expect(await screen.findByText('Se saldaron en 0 2 meses.')).toBeInTheDocument();
+  });
+
+  it('CP-2807 — darlo por saldado manda solo el motivo; Liquidaciones lo ve sin acciones; Ventas no pide la lista', async () => {
     let sent: any;
     serve(
       [],
@@ -272,9 +335,17 @@ describe('RentDifferences', () => {
 
     auth.role = 'Liquidaciones';
     serve([], undefined, [LEGACY]);
-    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    const second = renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
     await screen.findByText(/Diferencia sugerida/);
     expect(screen.queryByRole('button', { name: 'Convertir en un cargo' })).not.toBeInTheDocument();
     expect(screen.getByText('Dar por saldada la diferencia de un mes, o convertirla en un cargo, lo hace Admin o Gerente.')).toBeInTheDocument();
+    second.unmount();
+
+    auth.role = 'Ventas';
+    apiClient.mockReset();
+    serve([report([PENDING])], undefined, [LEGACY]);
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    await screen.findByText(/Se cobran/);
+    expect(apiClient.mock.calls.map(([path]) => path)).not.toContain('/liquidaciones/rent-differences/review?contractId=c-1');
   });
 });

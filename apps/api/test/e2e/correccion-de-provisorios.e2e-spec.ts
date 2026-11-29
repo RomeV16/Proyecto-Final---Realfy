@@ -930,7 +930,8 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await post(b.admin, `/contracts/${b.contract.id}/terminate`).expect(201);
       await moveOut(b.admin, b.contract.id);
       expect((await post(b.admin, '/liquidaciones/rent-differences/unsettle', { contractId: b.contract.id, period: '2026-12', reason: 'Por error' }).expect(409)).body.error).toBe('NO_PLACE_TO_COLLECT');
-      expect((await get(b.admin, `/charges?contractId=${b.contract.id}`).expect(200)).body.items).toEqual([expect.objectContaining({ id: late.id, status: 'Anulado' })]);
+      // El cargo sigue anulado (el egreso deja aparte su propio saldo como cargo).
+      expect(((await get(b.admin, `/charges?contractId=${b.contract.id}`).expect(200)).body.items as any[]).find((c) => c.id === late.id)).toMatchObject({ status: 'Anulado' });
       expect(await rawPrisma().rentDifferenceSettlement.count({ where: { contractId: b.contract.id, revokedAt: null } })).toBe(1);
     });
 
