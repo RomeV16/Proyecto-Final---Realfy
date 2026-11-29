@@ -128,6 +128,10 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-225 | La extensión de un documento de persona salía del nombre que manda el usuario: un PDF llamado `a./properties/x` producía una clave dentro de la lectura anónima del bucket | Alta | — | CP-1630, CP-1631, CP-1641 | sin issue | Corregido (29 nov) |
 | DEF-226 | El tipo de un archivo subido se tomaba del `Content-Type` declarado: un PDF o HTML declarado como imagen terminaba en un 500 de `sharp` y el tipo guardado en la base era el declarado | Media | — | CP-1632 a CP-1635, CP-1643 a CP-1649 | sin issue | Corregido (29 nov) |
 | DEF-227 | La documentación decía que las URL de lectura de los archivos se firman y vencen; solo las boletas usan URL firmada | Media | — | — | sin issue | Corregido (29 nov) |
+| DEF-240 | Los interesados de una persona eliminada siguen en el embudo | Media | — | CP-1732, CP-1744 | — | Corregido (29 nov) |
+| DEF-241 | Dar de alta una persona o propiedad con el CUIT o la referencia de una eliminada da un error genérico de clave única | Media | — | CP-1740, CP-1743 | — | Corregido (29 nov) |
+| DEF-242 | Eliminar un proveedor también lo pausa, y después no se distingue un proveedor pausado de uno eliminado | Media | — | CP-1735, CP-1745 | — | Corregido (29 nov); los datos anteriores quedan pausados |
+| DEF-243 | El importador actualiza en silencio a una persona o propiedad eliminada con la misma referencia | Media | — | CP-1738, CP-1743 | — | Corregido (29 nov) |
 
 ---
 
@@ -1736,3 +1740,51 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** textos corregidos con el estado real, la política de lectura anónima del bucket y cómo aplicarla; en los documentos históricos, una nota fechada.
 - **Prueba de regresión:** no aplica (documentación).
 - **Evidencia rojo/verde:** no aplica.
+
+## DEF-240 — Los interesados de una persona eliminada siguen en el embudo
+
+- **Requisito afectado:** lo eliminado no aparece en la operación diaria y se puede recuperar.
+- **Origen:** revisión de la eliminación lógica (ADR-0020).
+- **Caso que lo detecta:** CP-1744.
+- **Severidad:** media. Ventas veía en el embudo, y contaba en sus reportes, interesados de alguien que ya no estaba.
+- **Resultado esperado:** al eliminar a la persona caen sus interesados vivos, marcados para volver con ella.
+- **Resultado obtenido:** quedaban activos.
+- **Corrección:** la eliminación de una persona (también la de un proveedor) elimina sus interesados vivos con `deletedVia` = la persona, en la misma transacción. La migración aplica lo mismo a los datos existentes.
+- **Prueba de regresión:** CP-1732 y CP-1744.
+- **Evidencia rojo/verde:** CP-1744 es un caso nuevo; contra el código anterior el interesado seguía con `isActive` verdadero; verde el 29 nov.
+
+## DEF-241 — Dar de alta una persona o propiedad con el CUIT o la referencia de una eliminada da un error genérico de clave única
+
+- **Requisito afectado:** no cargar dos fichas de la misma persona.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1743.
+- **Severidad:** media. El error no decía que el dueño del CUIT estaba eliminado ni cuál era.
+- **Resultado esperado:** 409 con un código propio y el id de la eliminada, para restaurarla en lugar de duplicarla.
+- **Resultado obtenido:** 409 genérico de clave única (CUIT) o `EXTERNAL_REF_TAKEN` (referencia).
+- **Corrección:** ante la violación del índice único, el servicio busca al dueño entre lo eliminado y responde `PERSON_CUIT_BELONGS_TO_DELETED`, `PERSON_EXTERNAL_REF_BELONGS_TO_DELETED` o `PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED` con su id; la web muestra el texto.
+- **Prueba de regresión:** CP-1740 y CP-1743.
+- **Evidencia rojo/verde:** CP-1743 falla contra el código anterior (código de error distinto) y pasa con la corrección.
+
+## DEF-242 — Eliminar un proveedor también lo pausa, y después no se distingue un proveedor pausado de uno eliminado
+
+- **Requisito afectado:** restaurar lo eliminado tal como estaba.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1745.
+- **Severidad:** media. Al eliminar se apagaban la persona y el perfil, así que al restaurarlo no se sabría si estaba pausado antes.
+- **Resultado esperado:** eliminar el proveedor es eliminar a su persona; la pausa del perfil queda como estaba.
+- **Resultado obtenido:** el perfil quedaba con `isActive` falso.
+- **Corrección:** la baja del proveedor usa la misma eliminación que la persona y no toca el perfil. Los proveedores eliminados antes de este cambio quedan pausados (no hay forma de saber cómo estaban): es lo más seguro, no reciben reclamos sin que alguien lo decida.
+- **Prueba de regresión:** CP-1735 y CP-1745.
+- **Evidencia rojo/verde:** CP-1735 falla contra el código anterior (actualizaba el perfil) y pasa con la corrección.
+
+## DEF-243 — El importador actualiza en silencio a una persona o propiedad eliminada con la misma referencia
+
+- **Requisito afectado:** trazabilidad de las cargas masivas; lo eliminado no se usa.
+- **Origen:** misma revisión.
+- **Caso que lo detecta:** CP-1743.
+- **Severidad:** media. Un lote con la referencia de una persona eliminada la modificaba y la informaba como «Actualizado», sin que volviera a verse.
+- **Resultado esperado:** error de la fila, sin escribir.
+- **Resultado obtenido:** la fila eliminada se actualizaba.
+- **Corrección:** la búsqueda por referencia ya no encuentra lo eliminado, y antes de dar de alta se comprueba si la referencia es de una eliminada: la fila responde `EXTERNAL_REF_DELETED`.
+- **Prueba de regresión:** CP-1738 y CP-1743.
+- **Evidencia rojo/verde:** CP-1738 y CP-1743 son casos nuevos; contra el código anterior la fila salía «Actualizado»; verde el 29 nov.
