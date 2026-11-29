@@ -15,6 +15,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
+import { assertSafeObjectKey } from './object-key';
 
 @Injectable()
 export class S3Service implements OnModuleInit {
@@ -63,8 +64,19 @@ export class S3Service implements OnModuleInit {
 
   /**
    * Upload a buffer to S3.
+   *
+   * Toda subida pasa por acá: la clave se valida antes de escribir (solo `[A-Za-z0-9_-]`,
+   * sin `..` ni segmentos vacíos) y solo una foto de propiedad (`propertyPhoto`) puede
+   * llevar el segmento `properties`, el único que el bucket deja leer sin firma. Una
+   * clave inválida es un error de programación y lanza `InvalidObjectKeyError`.
    */
-  async upload(key: string, buffer: Buffer, contentType: string): Promise<void> {
+  async upload(
+    key: string,
+    buffer: Buffer,
+    contentType: string,
+    opts: { propertyPhoto?: boolean } = {},
+  ): Promise<void> {
+    assertSafeObjectKey(key, opts);
     try {
       await this.client.send(
         new PutObjectCommand({

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { S3Service } from '../../common/media/s3.service';
+import { assertAllowedContent, PDF_FILE_TYPES } from '../../common/media/file-signature';
 
 /** Almacenamiento de los PDF de boletas: el mismo almacenamiento de objetos que usan los adjuntos. */
 @Injectable()
@@ -12,6 +13,7 @@ export class BillDocumentStorage {
   }
 
   async put(key: string, content: Buffer): Promise<void> {
+    assertAllowedContent(content, PDF_FILE_TYPES);
     await this.s3.upload(key, content, 'application/pdf');
   }
 

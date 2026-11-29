@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
+import { assertAllowedContent, IMAGE_FILE_TYPES } from '../../common/media/file-signature';
 import { TicketNotificationService } from '../tickets/ticket-notification.service';
 import { TicketsService } from '../tickets/tickets.service';
 import {
@@ -214,6 +215,9 @@ export class PortalTicketsService {
       }
     }
 
+    // El contenido debe ser una imagen real antes de crear nada
+    if (file) assertAllowedContent(file.buffer, IMAGE_FILE_TYPES);
+
     const slaDeadline = await this.tickets.computeSlaDeadline(TicketPriority.Media, tenantId);
 
     const ticket = await this.prisma.client.ticket.create({
@@ -322,6 +326,9 @@ export class PortalTicketsService {
     if (!ticket) this.ticketNotFound(ticketId);
 
     const tenantId = this.tenantContext.getTenantId()!;
+
+    // El contenido debe ser una imagen real antes de crear nada
+    if (file) assertAllowedContent(file.buffer, IMAGE_FILE_TYPES);
 
     const comment = await this.prisma.client.ticketComment.create({
       data: {

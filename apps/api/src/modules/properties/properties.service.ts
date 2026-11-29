@@ -464,7 +464,7 @@ export class PropertiesService {
     const keyPrefix = `${tenantId}/properties/${propertyId}/${mediaId}`;
 
     // Upload to S3 BEFORE creating DB record — prevents orphan records on upload failure
-    const processed = await this.media.processAndUpload(file, keyPrefix);
+    const processed = await this.media.processAndUpload(file, keyPrefix, { propertyPhoto: true });
 
     // Get current media count for sort order
     const mediaCount = await this.prisma.client.propertyMedia.count({

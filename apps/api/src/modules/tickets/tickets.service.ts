@@ -10,6 +10,7 @@ import { assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
+import { assertAllowedContent, IMAGE_FILE_TYPES } from '../../common/media/file-signature';
 import { TicketNotificationService } from './ticket-notification.service';
 import {
   CreateTicketSchema,

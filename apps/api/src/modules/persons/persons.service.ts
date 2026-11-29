@@ -12,6 +12,13 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { MediaService } from '../../common/media/media.service';
 import { S3Service } from '../../common/media/s3.service';
 import {
+  assertAllowedContent,
+  DOCUMENT_FILE_TYPES,
+  extensionFor,
+  mimeTypeFor,
+  sanitizeDisplayFileName,
+} from '../../common/media/file-signature';
+import {
   CreatePersonSchema,
   UpdatePersonSchema,
   PersonFilterSchema,
@@ -348,12 +355,14 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
     const docId = crypto.randomUUID();
-    const extension = file.originalname.split('.').pop() || 'bin';
-    const key = `${tenantId}/persons/${personId}/${docId}.${extension}`;
 
-    // For images, process through MediaService for resizing
-    // For PDFs/other files, upload raw to S3
-    if (file.mimetype.startsWith('image/')) {
+    // El tipo sale de los primeros bytes: ni el nombre ni el tipo que declara el cliente
+    // intervienen en la clave. Solo imágenes (jpeg, png, webp) y PDF.
+    const type = assertAllowedContent(file.buffer, DOCUMENT_FILE_TYPES);
+    const fileName = sanitizeDisplayFileName(file.originalname);
+
+    if (type !== 'pdf') {
+      // Las imágenes se redimensionan y se guardan como JPEG
       const keyPrefix = `${tenantId}/persons/${personId}/${docId}`;
       const processed = await this.media.processAndUpload(file, keyPrefix);
 
@@ -362,22 +371,21 @@ export class PersonsService {
           id: docId,
           personId,
           tenantId,
-          fileName: file.originalname,
+          fileName,
           url: processed.url,
-          mimeType: file.mimetype,
+          mimeType: mimeTypeFor('jpeg'),
           sizeBytes: processed.sizeBytes,
         },
       });
 
-      this.logger.log(
-        `Document uploaded (image): personId=${personId} docId=${docId} fileName=${file.originalname}`,
-      );
+      this.logger.log(`Document uploaded (image): personId=${personId} docId=${docId}`);
 
       return doc;
     }
 
-    // Non-image (PDF, etc.) — upload raw buffer to S3
-    await this.s3.upload(key, file.buffer, file.mimetype);
+    // PDF: se sube el contenido tal cual, con una clave que solo lleva ids generados por el servidor
+    const key = `${tenantId}/persons/${personId}/${docId}.${extensionFor(type)}`;
+    await this.s3.upload(key, file.buffer, mimeTypeFor(type));
     const url = this.s3.getObjectUrl(key);
 
     const doc = await this.prisma.client.personDocument.create({
@@ -385,16 +393,14 @@ export class PersonsService {
         id: docId,
         personId,
         tenantId,
-        fileName: file.originalname,
+        fileName,
         url,
-        mimeType: file.mimetype,
+        mimeType: mimeTypeFor(type),
         sizeBytes: file.buffer.length,
       },
     });
 
-    this.logger.log(
-      `Document uploaded (file): personId=${personId} docId=${docId} fileName=${file.originalname}`,
-    );
+    this.logger.log(`Document uploaded (file): personId=${personId} docId=${docId}`);
 
     return doc;
   }
@@ -413,15 +419,18 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Best-effort S3 cleanup — try both key patterns
-    const docExtension = doc.fileName.split('.').pop() || 'bin';
-    const rawKey = `${tenantId}/persons/${personId}/${docId}.${docExtension}`;
+    // Best-effort S3 cleanup
     const imagePrefix = `${tenantId}/persons/${personId}/${docId}`;
 
     if (doc.mimeType.startsWith('image/')) {
       await this.media.deleteMedia(imagePrefix);
     } else {
-      await this.s3.delete(rawKey);
+      await this.s3.delete(`${imagePrefix}.pdf`);
+      // Documentos subidos antes: la extensión salía del nombre del archivo
+      const legacyExtension = doc.fileName.split('.').pop() ?? '';
+      if (/^[A-Za-z0-9]{1,5}$/.test(legacyExtension) && legacyExtension !== 'pdf') {
+        await this.s3.delete(`${imagePrefix}.${legacyExtension}`);
+      }
     }
 
     await this.prisma.client.personDocument.delete({
