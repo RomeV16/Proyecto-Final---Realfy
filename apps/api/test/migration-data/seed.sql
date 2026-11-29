@@ -243,3 +243,17 @@ COMMIT;
 UPDATE "contracts" SET "depositAmount" = 100000.00, "depositCurrency" = 'ARS' WHERE "id" = 'con-1';
 UPDATE "contracts" SET "depositAmount" = 1500.00, "depositCurrency" = 'USD' WHERE "id" = 'con-2';
 UPDATE "contracts" SET "depositAmount" = 120000.00 WHERE "id" = 'con-3';
+
+-- Baja en cascada de personas eliminadas: perfiles de proveedor y credenciales del portal.
+--   p12 y p18 (eliminadas): perfil vivo y credencial activa con una sesión.
+--   p13 (viva): credencial activa con una sesión; no cambia.
+INSERT INTO "provider_profiles" ("id", "personId", "tenantId", "rubros", "coverageZones", "isActive", "updatedAt") VALUES
+  ('prv-12', 'p12', 'tenant-a', ARRAY['Gas'], ARRAY['Ciudad de prueba'], true,  '2026-06-15 12:00:00'),
+  ('prv-18', 'p18', 'tenant-a', ARRAY['Pintura'], ARRAY['Ciudad de prueba'], false, '2026-08-04 09:00:00');
+INSERT INTO "inquilino_credentials" ("id", "personId", "tenantId", "passwordHash", "isActive", "updatedAt") VALUES
+  ('cred-12', 'p12', 'tenant-a', 'hash-inventado', true, '2026-06-15 12:00:00'),
+  ('cred-18', 'p18', 'tenant-a', 'hash-inventado', true, '2026-08-04 09:00:00'),
+  ('cred-13', 'p13', 'tenant-a', 'hash-inventado', true, '2026-06-20 08:00:00');
+INSERT INTO "portal_refresh_tokens" ("id", "token", "personId", "tenantId", "expiresAt") VALUES
+  ('rt-12', 'token-inventado-12', 'p12', 'tenant-a', '2027-01-01 00:00:00'),
+  ('rt-13', 'token-inventado-13', 'p13', 'tenant-a', '2027-01-01 00:00:00');
