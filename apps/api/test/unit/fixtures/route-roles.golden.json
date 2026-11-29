@@ -159,19 +159,9 @@
     "Gerente",
     "Liquidaciones"
   ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.list": [
+  "src/modules/collections/collections.controller.ts#CollectionsController.agreement": [
     "Admin",
     "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.runNow": [
-    "Admin"
-  ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.get": [
-    "Admin",
-    "Gerente",
-    "Lectura",
     "Liquidaciones"
   ],
   "src/modules/collections/collections.controller.ts#CollectionsController.assign": [
@@ -179,20 +169,29 @@
     "Gerente",
     "Liquidaciones"
   ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.note": [
+  "src/modules/collections/collections.controller.ts#CollectionsController.close": [
     "Admin",
     "Gerente",
     "Liquidaciones"
   ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.agreement": [
+  "src/modules/collections/collections.controller.ts#CollectionsController.derive": [
     "Admin",
-    "Gerente",
-    "Liquidaciones"
+    "Gerente"
   ],
   "src/modules/collections/collections.controller.ts#CollectionsController.editLetter": [
     "Admin",
     "Gerente",
     "Liquidaciones"
+  ],
+  "src/modules/collections/collections.controller.ts#CollectionsController.get": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/collections/collections.controller.ts#CollectionsController.judicial": [
+    "Admin",
+    "Gerente"
   ],
   "src/modules/collections/collections.controller.ts#CollectionsController.letterPdf": [
     "Admin",
@@ -205,18 +204,19 @@
     "Gerente",
     "Liquidaciones"
   ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.derive": [
+  "src/modules/collections/collections.controller.ts#CollectionsController.list": [
     "Admin",
-    "Gerente"
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
   ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.judicial": [
-    "Admin",
-    "Gerente"
-  ],
-  "src/modules/collections/collections.controller.ts#CollectionsController.close": [
+  "src/modules/collections/collections.controller.ts#CollectionsController.note": [
     "Admin",
     "Gerente",
     "Liquidaciones"
+  ],
+  "src/modules/collections/collections.controller.ts#CollectionsController.runNow": [
+    "Admin"
   ],
   "src/modules/contract-templates/contract-templates.controller.ts#ContractTemplatesController.findAll": [
     "Admin",
@@ -451,6 +451,31 @@
     "Marketing",
     "Ventas"
   ],
+  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.list": null,
+  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.get": null,
+  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.update": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.toggleTask": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.extend": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.renew": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.addendumPdf": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/fees/fees.controller.ts#FeesController.findAll": [
     "Admin",
     "Gerente",
@@ -519,31 +544,6 @@
   "src/modules/fees/fees.controller.ts#StaffCommissionsController.pay": [
     "Admin",
     "Gerente"
-  ],
-  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.list": null,
-  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.get": null,
-  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.update": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
-  "src/modules/follow-ups/follow-ups.controller.ts#FollowUpsController.toggleTask": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
-  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.extend": [
-    "Admin",
-    "Gerente"
-  ],
-  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.renew": [
-    "Admin",
-    "Gerente"
-  ],
-  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.addendumPdf": [
-    "Admin",
-    "Gerente",
-    "Ventas"
   ],
   "src/modules/import-export/batch/import-batch.controller.ts#ImportBatchController.run": [
     "Admin"
@@ -852,94 +852,6 @@
     "Soporte",
     "Ventas"
   ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.settings": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.saveSettings": [
-    "Admin",
-    "Gerente"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.createIssuer": [
-    "Admin",
-    "Gerente"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.paymentInvoices": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.invoicePayment": [
-    "Admin",
-    "Gerente",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.statementInvoices": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.invoiceStatement": [
-    "Admin",
-    "Gerente",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.pending": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Liquidaciones"
-  ],
-  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.run": [
-    "Admin",
-    "Gerente",
-    "Liquidaciones"
-  ],
-  "src/modules/keys/keys.controller.ts#PropertyKeysController.list": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Soporte",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#PropertyKeysController.create": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#KeysController.out": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Soporte",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#KeysController.findOne": [
-    "Admin",
-    "Gerente",
-    "Lectura",
-    "Soporte",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#KeysController.update": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#KeysController.checkOut": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
-  "src/modules/keys/keys.controller.ts#KeysController.checkIn": [
-    "Admin",
-    "Gerente",
-    "Ventas"
-  ],
   "src/modules/leads/leads.controller.ts#LeadsController.findAll": null,
   "src/modules/leads/leads.controller.ts#LeadsController.assignableUsers": [
     "Admin",
@@ -1042,6 +954,9 @@
     "Gerente",
     "Liquidaciones"
   ],
+  "src/modules/listings/listings.controller.ts#ListingsController.adCopy": null,
+  "src/modules/listings/listings.controller.ts#ListingsController.findForProperty": null,
+  "src/modules/listings/listings.controller.ts#ListingsController.getPortals": null,
   "src/modules/listings/listings.controller.ts#ListingsController.overview": null,
   "src/modules/listings/listings.controller.ts#ListingsController.pauseUnavailable": [
     "Admin",
@@ -1049,19 +964,16 @@
     "Marketing",
     "Ventas"
   ],
-  "src/modules/listings/listings.controller.ts#ListingsController.getPortals": null,
   "src/modules/listings/listings.controller.ts#ListingsController.updatePortals": [
     "Admin",
     "Gerente"
   ],
-  "src/modules/listings/listings.controller.ts#ListingsController.findForProperty": null,
   "src/modules/listings/listings.controller.ts#ListingsController.upsertForProperty": [
     "Admin",
     "Gerente",
     "Marketing",
     "Ventas"
   ],
-  "src/modules/listings/listings.controller.ts#ListingsController.adCopy": null,
   "src/modules/messaging/messaging.controller.ts#OutboxController.list": [
     "Admin",
     "Gerente",
@@ -1404,8 +1316,8 @@
     "Gerente"
   ],
   "src/modules/public/public.controller.ts#PublicController.getProfile": null,
-  "src/modules/public/public.controller.ts#PublicController.listProperties": null,
   "src/modules/public/public.controller.ts#PublicController.getSitemap": null,
+  "src/modules/public/public.controller.ts#PublicController.listProperties": null,
   "src/modules/public/public.controller.ts#PublicController.getProperty": null,
   "src/modules/public/public.controller.ts#PublicController.createInquiry": null,
   "src/modules/renditions/renditions.controller.ts#RenditionsController.findAll": null,
@@ -1639,6 +1551,11 @@
     "Soporte"
   ],
   "src/modules/tickets/tickets.controller.ts#TicketsController.findAll": null,
+  "src/modules/tickets/tickets.controller.ts#TicketsController.addPhoto": [
+    "Admin",
+    "Gerente",
+    "Soporte"
+  ],
   "src/modules/tickets/tickets.controller.ts#TicketsController.assignableUsers": [
     "Admin",
     "Gerente",
@@ -1666,11 +1583,6 @@
     "Soporte"
   ],
   "src/modules/tickets/tickets.controller.ts#TicketsController.addComment": [
-    "Admin",
-    "Gerente",
-    "Soporte"
-  ],
-  "src/modules/tickets/tickets.controller.ts#TicketsController.addPhoto": [
     "Admin",
     "Gerente",
     "Soporte"
@@ -1763,5 +1675,93 @@
   "src/modules/valuations/valuations.controller.ts#ValuationsController.remove": [
     "Admin",
     "Gerente"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.settings": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.saveSettings": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.createIssuer": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.paymentInvoices": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.invoicePayment": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.statementInvoices": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.invoiceStatement": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.pending": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/lessor-invoicing.controller.ts#LessorInvoicingController.run": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/keys/keys.controller.ts#PropertyKeysController.list": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Soporte",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#PropertyKeysController.create": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#KeysController.out": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Soporte",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#KeysController.findOne": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Soporte",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#KeysController.update": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#KeysController.checkOut": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/keys/keys.controller.ts#KeysController.checkIn": [
+    "Admin",
+    "Gerente",
+    "Ventas"
   ]
 }
