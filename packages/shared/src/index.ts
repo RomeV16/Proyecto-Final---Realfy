@@ -216,6 +216,9 @@ export {
   CreatePersonBankAccountSchema,
   UpdatePersonBankAccountSchema,
   validateCuit,
+  canonicalCuit,
+  cuitDigits,
+  cuitField,
 } from './schemas/person.schema';
 
 // Schemas — locadores, poderes y titularidad
@@ -972,6 +975,8 @@ export {
 export {
   CreateProviderProfileSchema,
   UpdateProviderProfileSchema,
+  CreateProviderSchema,
+  UpdateProviderSchema,
   ProviderFilterSchema,
   AssignProviderSchema,
 } from './schemas/provider.schema';

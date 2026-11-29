@@ -5,7 +5,7 @@ let portalAccessTokenMem: string | null = null;
 
 // Token management — stored in memory + localStorage for persistence
 export function getPortalAccessToken(): string | null {
-  if (portalAccessTokenMem) return portalAccessTokenMem;
+  // Lo guardado manda sobre la memoria: otra pestaña pudo renovar la sesión y el token de ésta quedó viejo.
   if (typeof window !== 'undefined') {
     portalAccessTokenMem = localStorage.getItem('portalAccessToken');
   }
@@ -38,6 +38,12 @@ export function clearPortalTokens() {
   }
 }
 
+/** Par de tokens que devuelve `POST /portal/auth/refresh`. */
+interface PortalTokenPair {
+  accessToken: string;
+  refreshToken: string;
+}
+
 /** El portal usa el mismo error normalizado que el personal. */
 export { ApiRequestError as PortalApiRequestError };
 
@@ -58,8 +64,10 @@ async function refreshPortalSession(): Promise<boolean> {
       body: JSON.stringify({ refreshToken }),
     });
     if (!res.ok) return false;
-    const data = await res.json();
-    setPortalTokens(data.tokens.accessToken, data.tokens.refreshToken);
+    // POST /portal/auth/refresh devuelve el par sin envoltorio (a diferencia del ingreso, que lo trae en `tokens`).
+    const data: Partial<PortalTokenPair> = await res.json();
+    if (typeof data.accessToken !== 'string' || typeof data.refreshToken !== 'string') return false;
+    setPortalTokens(data.accessToken, data.refreshToken);
     return true;
   } catch {
     return false;

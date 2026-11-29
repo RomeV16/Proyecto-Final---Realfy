@@ -277,6 +277,7 @@ piloto.
 | `e2e/notifications.e2e-spec.ts` | Generación de avisos y su marcado como leídos. |
 | `e2e/portal-auth.e2e-spec.ts` | Invitación al portal, definición de contraseña, ingreso, rotación del token de refresco y rechazo de tokens del ámbito equivocado. |
 | `e2e/portal.e2e-spec.ts` | El inquilino ve su contrato y sus liquidaciones, y solo las suyas. |
+| `e2e/altas-y-sesion-del-portal.e2e-spec.ts` | Proveedores que rechazan campos ajenos y validan el CUIT, CUIT en una sola forma, responsable de un interesado, correo del equipo sin distinguir mayúsculas y, del portal: renovación de sesión, liquidaciones emitidas con lista cerrada de campos, baja de la credencial en el pedido siguiente y correo del ingreso. |
 | `e2e/portal-tickets.e2e-spec.ts` | El inquilino abre un reclamo, lo comenta y lo ve en su listado. |
 | `e2e/public.e2e-spec.ts` | El micrositio sin sesión: perfil por slug, catálogo con solo las propiedades disponibles, ficha no publicada y consulta que entra como interesado. |
 | `e2e/index-data-scraper.e2e-spec.ts` | Los índices obtenidos automáticamente son visibles para la inmobiliaria y alimentan el ajuste sin carga manual. |

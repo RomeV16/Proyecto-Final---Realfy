@@ -7,11 +7,15 @@ import { assertPersonRemovable } from '../../common/errors/assert-person-removab
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
+import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
+import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from '../persons/person-write';
+import { PersonBankAccountsService } from '../persons/person-bank-accounts.service';
 import {
-  CreateProviderProfileSchema,
-  UpdateProviderProfileSchema,
+  CreateProviderSchema,
+  UpdateProviderSchema,
   ProviderFilterSchema,
   PersonRole,
+  personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 
@@ -22,68 +26,64 @@ export class ProvidersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly bankAccounts: PersonBankAccountsService,
   ) {}
 
   // ─── Create ─────────────────────────────────────────
 
   /**
    * Create a provider: Person with Proveedor role + ProviderProfile in a single transaction.
-   * Body must include person fields (firstName, lastName, etc.) plus profile fields (rubros, coverageZones).
+   * The body is validated with the person schema of `POST /persons` plus the provider profile
+   * (rubros, coverageZones, notes); only an explicit list of fields reaches Prisma.
    */
   async create(body: unknown) {
-    const data = body as Record<string, any>;
+    const validated = parseOrThrow(CreateProviderSchema, body, 'Invalid provider data');
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Extract profile fields
-    const profileFields = {
-      rubros: data.rubros,
-      coverageZones: data.coverageZones,
-      notes: data.notes,
-    };
+    const { rubros, coverageZones, notes, ...personData } = validated;
+    const { rest: personBody, bank } = splitBankShortcut(personData as Record<string, any>);
+    const personFields = pickPersonFields(personBody);
 
-    // Extract person fields (everything else)
-    const {
-      rubros: _r,
-      coverageZones: _c,
-      notes: _n,
-      ...personFields
-    } = data;
+    await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
 
     // Create Person + Proveedor role + ProviderProfile in one transaction
-    const result = await this.prisma.client.$transaction(async (tx: any) => {
-      // Create the person
-      const person = await tx.person.create({
-        data: {
-          ...personFields,
-          tenantId,
-        },
+    let result;
+    try {
+      result = await this.prisma.client.$transaction(async (tx: any) => {
+        const person = await tx.person.create({
+          data: {
+            ...personFields,
+            tenantId,
+            bankAccounts: defaultAccountForCreate(
+              tenantId,
+              bank,
+              personName(personFields as { firstName: string; lastName: string }),
+            ),
+          },
+        });
+
+        // Assign Proveedor role
+        await ensureRole(tx, person.id, PersonRole.Proveedor);
+
+        const profile = await tx.providerProfile.create({
+          data: {
+            personId: person.id,
+            tenantId,
+            rubros,
+            coverageZones,
+            notes: notes ?? null,
+          },
+        });
+
+        return {
+          ...person,
+          providerProfile: profile,
+          roles: [{ role: PersonRole.Proveedor }],
+        };
       });
-
-      // Assign Proveedor role
-      await ensureRole(tx, person.id, PersonRole.Proveedor);
-
-      // Validate and create provider profile
-      const profileValidated: any = parseOrThrow(CreateProviderProfileSchema, {
-          personId: person.id,
-          ...profileFields,
-        }, 'Invalid provider profile data');
-
-      const profile = await tx.providerProfile.create({
-        data: {
-          personId: person.id,
-          tenantId,
-          rubros: profileValidated.rubros,
-          coverageZones: profileValidated.coverageZones,
-          notes: profileValidated.notes ?? null,
-        },
-      });
-
-      return {
-        ...person,
-        providerProfile: profile,
-        roles: [{ role: PersonRole.Proveedor }],
-      };
-    });
+    } catch (err) {
+      rethrowPersonConflict(err, 'person');
+    }
 
     this.logger.log(
       `Provider created: personId=${result.id} name=${result.firstName} ${result.lastName}`,
@@ -189,7 +189,7 @@ export class ProvidersService {
   // ─── Update ───────────────────────────────────────────
 
   async update(id: string, body: unknown) {
-    const data = body as Record<string, any>;
+    const validated = parseOrThrow(UpdateProviderSchema, body, 'Invalid provider data');
 
     // Find provider (person with providerProfile)
     const existing = await this.prisma.client.person.findFirst({
@@ -207,44 +207,48 @@ export class ProvidersService {
       });
     }
 
-    // Separate profile fields from person fields
-    const { rubros, coverageZones, notes, isActive: profileIsActive, ...personFields } = data;
-    const profileData: Record<string, any> = {};
-
+    // Separate profile fields from person fields; both go to Prisma as explicit lists.
+    const { rubros, coverageZones, notes, isActive, ...personData } = validated;
+    const { rest: personBody, bank } = splitBankShortcut(personData as Record<string, any>);
+    const wanted = pickPersonFields(personBody);
+    const profileData: Record<string, unknown> = {};
     if (rubros !== undefined) profileData.rubros = rubros;
     if (coverageZones !== undefined) profileData.coverageZones = coverageZones;
     if (notes !== undefined) profileData.notes = notes;
-    if (profileIsActive !== undefined) profileData.isActive = profileIsActive;
+    if (isActive !== undefined) profileData.isActive = isActive;
 
-    // Validate profile updates if any
-    if (Object.keys(profileData).length > 0) {
-      parseOrThrow(UpdateProviderProfileSchema, profileData, 'Invalid provider profile data');
-    }
+    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    const personFields = withoutUnchangedCuit(wanted, existing.cuit);
 
     // Update person fields and profile in transaction
-    const result = await this.prisma.client.$transaction(async (tx: any) => {
-      // Update person fields if any
-      let person: any;
-      if (Object.keys(personFields).length > 0) {
-        person = await tx.person.update({
-          where: { id },
-          data: personFields,
-        });
-      } else {
-        person = existing;
-      }
+    let result;
+    try {
+      result = await this.prisma.client.$transaction(async (tx: any) => {
+        let person: any = existing;
+        if (Object.keys(personFields).length > 0) {
+          person = await tx.person.update({
+            where: { id },
+            data: personFields,
+          });
+        }
 
-      // Update profile if any profile fields changed
-      let profile = existing.providerProfile;
-      if (Object.keys(profileData).length > 0) {
-        profile = await tx.providerProfile.update({
-          where: { id: existing.providerProfile!.id },
-          data: profileData,
-        });
-      }
+        let profile = existing.providerProfile;
+        if (Object.keys(profileData).length > 0) {
+          profile = await tx.providerProfile.update({
+            where: { id: existing.providerProfile!.id },
+            data: profileData,
+          });
+        }
 
-      return { ...person, providerProfile: profile };
-    });
+        return { ...person, providerProfile: profile };
+      });
+    } catch (err) {
+      rethrowPersonConflict(err, 'person');
+    }
+
+    if (bank) {
+      await this.bankAccounts.applyShortcut(id, bank, personName(result));
+    }
 
     this.logger.log(`Provider updated: personId=${id}`);
 

@@ -13,7 +13,7 @@ describe('ProvidersService.softDelete', () => {
       salesOperation: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
-    const service = new ProvidersService({ client } as any, {} as any);
+    const service = new ProvidersService({ client } as any, {} as any, {} as any);
     return { service, client, tx };
   }
 

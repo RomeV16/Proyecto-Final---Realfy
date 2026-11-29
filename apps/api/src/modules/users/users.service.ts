@@ -23,6 +23,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { CommonEmailService } from '../../common/email/common-email.service';
 import { OutboxService } from '../../common/messaging/outbox.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
 import {
   buildWebLink,
   expiryFromNow,
@@ -219,26 +220,35 @@ export class UsersService {
   }
 
   /**
+   * Un correo, una cuenta en todo el sistema. Se mira con el cliente base (todas las inmobiliarias) y el
+   * rechazo es el mismo exista el correo en la propia inmobiliaria o en otra: no revela dónde está.
+   */
+  private async assertEmailFree(email: string): Promise<void> {
+    const existing = await this.prisma.baseClient.user.findFirst({
+      where: { email: sameEmail(email) },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new BadRequestException({
+        error: 'USER_ALREADY_EXISTS',
+        message: 'A user with this email already exists',
+      });
+    }
+  }
+
+  /**
    * Invite a user to the current tenant. The token is random (256 bits), only
    * its SHA-256 is stored, and it is returned once, to the Admin, as a link.
    */
   async invite(data: unknown): Promise<ShareableLink> {
     const validated = parseOrThrow(InviteUserSchema, data, 'Invalid invitation data');
     const { tenantId, userId } = this.requireAdminContext();
-    const email = validated.email.trim();
+    const email = normalizeLoginEmail(validated.email);
 
-    const existingUser = await this.prisma.client.user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
-    });
-    if (existingUser) {
-      throw new BadRequestException({
-        error: 'USER_ALREADY_EXISTS',
-        message: 'A user with this email already exists in your organization',
-      });
-    }
+    await this.assertEmailFree(email);
 
     const pending = await this.prisma.client.userInvitation.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' }, acceptedAt: null },
+      where: { email: sameEmail(email), acceptedAt: null },
     });
     if (pending && !isExpired(pending.expiresAt)) {
       throw new ConflictException({
@@ -357,6 +367,9 @@ export class UsersService {
       });
     }
 
+    // Un correo, una cuenta en todo el sistema: la invitación pudo emitirse antes de que otra inmobiliaria lo usara.
+    await this.assertEmailFree(invitation.email);
+
     const passwordHash = await bcrypt.hash(validated.password, this.bcryptRounds);
 
     const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
@@ -374,7 +387,7 @@ export class UsersService {
       }
       return tx.user.create({
         data: {
-          email: invitation.email,
+          email: normalizeLoginEmail(invitation.email),
           passwordHash,
           firstName: validated.firstName,
           lastName: validated.lastName,

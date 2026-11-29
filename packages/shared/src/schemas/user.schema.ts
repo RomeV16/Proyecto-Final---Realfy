@@ -10,7 +10,7 @@ export const CreateUserSchema = z.object({
 });
 
 export const InviteUserSchema = z.object({
-  email: z.string().email(),
+  email: z.string().trim().email(),
   role: z.nativeEnum(UserRole),
 });
 

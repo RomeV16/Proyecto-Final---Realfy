@@ -13,7 +13,7 @@ function build(opts: { mailConfigured?: boolean; userId?: string | undefined } =
     passwordResetToken: resetModel,
   };
   const base = {
-    user: { findFirst: jest.fn().mockResolvedValue(null) },
+    user: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     passwordResetToken: resetModel,
     $transaction: jest.fn().mockResolvedValue([]),
   };
@@ -40,7 +40,7 @@ describe('PasswordResetService', () => {
 
     it('sin servicio de correo no crea token ni envía', async () => {
       const { service, base, email } = build({ mailConfigured: false });
-      base.user.findFirst.mockResolvedValue({ id: 'u', tenantId: 't', firstName: 'Ana' });
+      base.user.findMany.mockResolvedValue([{ id: 'u', tenantId: 't', firstName: 'Ana', email: 'ana@example.com', createdAt: new Date() }]);
       await service.requestByEmail({ email: 'ana@example.com' });
       expect(email.sendEmail).not.toHaveBeenCalled();
       expect(base.$transaction).not.toHaveBeenCalled();
@@ -48,7 +48,7 @@ describe('PasswordResetService', () => {
 
     it('con correo configurado guarda el hash y manda el enlace', async () => {
       const { service, base, email, resetModel } = build({ mailConfigured: true });
-      base.user.findFirst.mockResolvedValue({ id: 'u', tenantId: 't', firstName: '<Ana>' });
+      base.user.findMany.mockResolvedValue([{ id: 'u', tenantId: 't', firstName: '<Ana>', email: 'ana@example.com', createdAt: new Date() }]);
       await service.requestByEmail({ email: 'ana@example.com' });
       const created = resetModel.create.mock.calls[0][0].data;
       const mail = email.sendEmail.mock.calls[0][0];
@@ -56,6 +56,17 @@ describe('PasswordResetService', () => {
       expect(created.tokenHash).toBe(hashToken(token));
       expect(mail.html).toContain('&lt;Ana&gt;');
       expect(mail.html).toContain('https://app.example.com/auth/password-reset?token=');
+    });
+
+    it('CP-1667: busca el correo sin distinguir mayúsculas ni espacios y escribe a la dirección guardada', async () => {
+      const { service, base, email } = build({ mailConfigured: true });
+      base.user.findMany.mockResolvedValue([{ id: 'u', tenantId: 't', firstName: 'Ana', email: 'Ana@Example.com', createdAt: new Date() }]);
+      await service.requestByEmail({ email: '  ANA@example.com ' });
+      expect(base.user.findMany.mock.calls[0][0].where).toEqual({
+        email: { equals: 'ana@example.com', mode: 'insensitive' },
+        isActive: true,
+      });
+      expect(email.sendEmail.mock.calls[0][0].to).toBe('Ana@Example.com');
     });
 
     it('valida el correo', async () => {

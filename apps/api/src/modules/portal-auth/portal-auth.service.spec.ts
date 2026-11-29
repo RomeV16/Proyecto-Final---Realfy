@@ -1,6 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { PortalAuthService } from './portal-auth.service';
+import { PortalAuthService, PORTAL_REFRESH_GRACE_MS } from './portal-auth.service';
 
 jest.mock('bcrypt');
 
@@ -16,18 +16,21 @@ describe('PortalAuthService', () => {
       baseClient: {
         inquilinoCredential: {
           findFirst: jest.fn(),
+          findMany: jest.fn().mockResolvedValue([]),
           update: jest.fn(),
         },
         portalRefreshToken: {
           create: jest.fn().mockResolvedValue({}),
           update: jest.fn(),
-          updateMany: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           findUnique: jest.fn(),
+          findFirst: jest.fn().mockResolvedValue(null),
         },
         portalInvitation: {
           findUnique: jest.fn(),
           update: jest.fn(),
         },
+        $transaction: jest.fn(async (fn: any) => fn(prisma.baseClient)),
       },
     };
 
@@ -51,7 +54,7 @@ describe('PortalAuthService', () => {
 
   describe('login', () => {
     it('throws UnauthorizedException when no active credential exists', async () => {
-      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue(null);
+      prisma.baseClient.inquilinoCredential.findMany.mockResolvedValue([]);
 
       await expect(
         service.login('nobody@example.com', 'secret'),
@@ -60,13 +63,14 @@ describe('PortalAuthService', () => {
     });
 
     it('throws UnauthorizedException when the password does not match', async () => {
-      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({
+      prisma.baseClient.inquilinoCredential.findMany.mockResolvedValue([{
         id: 'cred-1',
+        createdAt: new Date(),
         personId: 'person-1',
         tenantId: 'tenant-1',
         passwordHash: 'hash',
         person: { id: 'person-1', email: 'a@b.com', isActive: true },
-      });
+      }]);
       (bcrypt.compare as jest.Mock).mockResolvedValue(false);
 
       await expect(
@@ -75,8 +79,9 @@ describe('PortalAuthService', () => {
     });
 
     it('returns person + tokens on valid credentials', async () => {
-      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({
+      prisma.baseClient.inquilinoCredential.findMany.mockResolvedValue([{
         id: 'cred-1',
+        createdAt: new Date(),
         personId: 'person-1',
         tenantId: 'tenant-1',
         passwordHash: 'hash',
@@ -87,7 +92,7 @@ describe('PortalAuthService', () => {
           lastName: 'Lovelace',
           isActive: true,
         },
-      });
+      }]);
       (bcrypt.compare as jest.Mock).mockResolvedValue(true);
 
       const result = await service.login('a@b.com', 'right');
@@ -97,6 +102,131 @@ describe('PortalAuthService', () => {
       expect(typeof result.tokens.refreshToken).toBe('string');
       expect(prisma.baseClient.inquilinoCredential.update).toHaveBeenCalled();
       expect(prisma.baseClient.portalRefreshToken.create).toHaveBeenCalled();
+    });
+  });
+
+  describe('correo del ingreso (CP-1665)', () => {
+    it('compara sin distinguir mayúsculas ni espacios de los extremos', async () => {
+      await service.login('  ANA@Test.COM ', 'x').catch(() => undefined);
+      expect(prisma.baseClient.inquilinoCredential.findMany.mock.calls[0][0].where.person.email).toEqual({
+        equals: 'ana@test.com',
+        mode: 'insensitive',
+      });
+    });
+
+    it('CP-1671: `_` y `%` del correo no valen como comodines', async () => {
+      await service.login('%@x.test', 'x').catch(() => undefined);
+      await service.login('a_b@x.test', 'x').catch(() => undefined);
+      const emails = prisma.baseClient.inquilinoCredential.findMany.mock.calls.map((c: any) => c[0].where.person.email.equals);
+      expect(emails).toEqual(['\\%@x.test', 'a\\_b@x.test']);
+    });
+
+    it('CP-1673: con dos credenciales para el mismo correo gana la más antigua', async () => {
+      const mk = (id: string, createdAt: string) => ({
+        id, createdAt: new Date(createdAt), personId: id, tenantId: 't', passwordHash: 'h',
+        person: { id, email: 'a@b.com', firstName: 'A', lastName: 'B', isActive: true },
+      });
+      prisma.baseClient.inquilinoCredential.findMany.mockResolvedValue([mk('nueva', '2026-01-01'), mk('vieja', '2025-01-01')]);
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+      const res = await service.login('a@b.com', 'x');
+      expect(res.person.id).toBe('vieja');
+    });
+
+    it('CP-1679: sin credencial compara contra un hash fijo para no revelar por el tiempo si el correo existe', async () => {
+      (bcrypt.compare as jest.Mock).mockClear();
+      await service.login('nadie@x.test', 'secreto').catch(() => undefined);
+      expect(bcrypt.compare).toHaveBeenCalledTimes(1);
+      expect((bcrypt.compare as jest.Mock).mock.calls[0][0]).toBe('secreto');
+      expect((bcrypt.compare as jest.Mock).mock.calls[0][1]).toMatch(/^\$2b\$12\$/);
+    });
+  });
+
+  describe('refreshToken (CP-1660, CP-1676)', () => {
+    const stored = (over: Record<string, unknown> = {}) => ({
+      id: 'rt-1',
+      token: 'tok',
+      personId: 'person-1',
+      tenantId: 'tenant-1',
+      isRevoked: false,
+      createdAt: new Date(Date.now() - 3600_000),
+      expiresAt: new Date(Date.now() + 60_000),
+      person: { id: 'person-1', isActive: true },
+      ...over,
+    });
+    const successor = (ageMs: number) => ({
+      id: 'rt-2',
+      token: 'sucesor',
+      personId: 'person-1',
+      isRevoked: false,
+      createdAt: new Date(Date.now() - ageMs),
+      expiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    it('rota el par, en una transacción, cuando la credencial sigue activa', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      const tokens = await service.refreshToken('tok');
+      expect(Object.keys(tokens).sort()).toEqual(['accessToken', 'refreshToken']);
+      expect(prisma.baseClient.$transaction).toHaveBeenCalledTimes(1);
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rt-1', isRevoked: false },
+        data: { isRevoked: true },
+      });
+      expect(prisma.baseClient.portalRefreshToken.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('no renueva si la credencial se dio de baja o la persona está eliminada', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue(null);
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+      expect(prisma.baseClient.$transaction).not.toHaveBeenCalled();
+
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ person: { id: 'person-1', isActive: false } }));
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+    });
+
+    it('un token que otro pedido acaba de rotar (carrera) devuelve el par nuevo en vez de revocar todo', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      // El reclamo pierde la carrera: otro pedido ya lo había revocado.
+      prisma.baseClient.portalRefreshToken.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(2_000));
+      const tokens = await service.refreshToken('tok');
+      expect(tokens.refreshToken).toBe('sucesor');
+      expect(tokens.accessToken).toBe('signed.jwt.token');
+      expect(prisma.baseClient.portalRefreshToken.create).not.toHaveBeenCalled();
+      // Solo se intentó el reclamo: no se revocó nada más.
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('un token ya revocado, dentro de la ventana de gracia, devuelve el par vigente', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS - 1_000));
+      await expect(service.refreshToken('tok')).resolves.toMatchObject({ refreshToken: 'sucesor' });
+      expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('fuera de la ventana, o sin sucesor, la reutilización revoca todos los tokens de la persona', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS + 5_000));
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+        where: { personId: 'person-1' },
+        data: { isRevoked: true },
+      });
+
+      prisma.baseClient.portalRefreshToken.updateMany.mockClear();
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(null);
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('dentro de la ventana, una credencial dada de baja tampoco recibe el par', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true }));
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(1_000));
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue(null);
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
     });
   });
 

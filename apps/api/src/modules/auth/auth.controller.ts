@@ -14,8 +14,11 @@ import { Public } from '../../common/auth/public.decorator';
 import { Throttle } from '@nestjs/throttler';
 import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
 import { IsEmail, IsString, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { trimmed } from '../../common/auth/trim-transform';
 
 class RegisterDto {
+  @Transform(trimmed)
   @IsEmail()
   email!: string;
   @IsString()
@@ -28,6 +31,7 @@ class RegisterDto {
 }
 
 class LoginDto {
+  @Transform(trimmed)
   @IsEmail()
   email!: string;
   @IsString()

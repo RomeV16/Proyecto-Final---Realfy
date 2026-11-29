@@ -4,6 +4,7 @@ import {
   Currency,
   FiscalCondition,
 } from '../enums';
+import { cuitField } from './person.schema';
 
 /**
  * Relaxed import schemas — coerce strings to numbers (CSV values are always strings),
@@ -72,7 +73,7 @@ export const PersonImportRowSchema = z.object({
   email: z.string().email().max(300).optional().nullable(),
   phone: z.string().max(50).optional().nullable(),
   phone2: z.string().max(50).optional().nullable(),
-  cuit: z.string().max(13).optional().nullable(),
+  cuit: cuitField,
   fiscalCondition: z.nativeEnum(FiscalCondition).optional().nullable(),
   bankName: z.string().max(200).optional().nullable(),
   cbu: z.string().regex(/^\d{22}$/, 'CBU must be exactly 22 digits').optional().nullable(),

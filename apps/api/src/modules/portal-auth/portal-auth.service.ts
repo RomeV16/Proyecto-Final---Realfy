@@ -11,6 +11,11 @@ import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
+import { pickOldestAccount, sameEmail } from '../../common/auth/login-email';
+import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+
+/** Tiempo en que un token recién rotado sigue valiendo para una segunda pestaña que todavía tenía el anterior. */
+export const PORTAL_REFRESH_GRACE_MS = 10_000;
 
 export interface PortalAuthTokens {
   accessToken: string;
@@ -49,21 +54,25 @@ export class PortalAuthService {
 
     try {
       // Find person by email with active portal credential
-      const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
+      const matches = await this.prisma.baseClient.inquilinoCredential.findMany({
         where: {
           isActive: true,
           person: {
-            email,
+            email: sameEmail(email),
             isActive: true,
           },
         },
         include: {
           person: true,
         },
+        take: 5,
       });
+      // Un mismo correo puede estar en más de una ficha: gana siempre la credencial más antigua.
+      const credential = pickOldestAccount(matches, this.logger, 'Portal login');
 
       if (!credential) {
-        this.logger.warn(`Portal login failed: no active credential for email=${email}`);
+        await bcrypt.compare(password, TIMING_EQUALIZER_HASH);
+        this.logger.warn('Portal login failed: no active credential for the given email');
         throw new UnauthorizedException({
           error: 'INVALID_CREDENTIALS',
           message: 'Invalid email or password',
@@ -130,20 +139,7 @@ export class PortalAuthService {
         });
       }
 
-      if (storedToken.isRevoked) {
-        // Potential token theft — revoke ALL tokens for this person
-        this.logger.warn(
-          `Portal revoked refresh token reuse detected: personId=${storedToken.personId} tokenId=${storedToken.id}`,
-        );
-        await this.prisma.baseClient.portalRefreshToken.updateMany({
-          where: { personId: storedToken.personId },
-          data: { isRevoked: true },
-        });
-        throw new UnauthorizedException({
-          error: 'TOKEN_REVOKED',
-          message: 'Refresh token has been revoked',
-        });
-      }
+      if (storedToken.isRevoked) return await this.reuseOrRevoke(storedToken);
 
       if (storedToken.expiresAt < new Date()) {
         throw new UnauthorizedException({
@@ -152,23 +148,19 @@ export class PortalAuthService {
         });
       }
 
-      if (!storedToken.person.isActive) {
-        throw new UnauthorizedException({
-          error: 'PERSON_INACTIVE',
-          message: 'Account is deactivated',
+      await this.assertAccessActive(storedToken);
+
+      // Rotate: revoke the old token and issue the new one in a single transaction. Reclamar el token con
+      // `isRevoked: false` hace que, si dos pedidos llegan juntos, solo uno rote; el otro espera el commit.
+      const tokens = await this.prisma.baseClient.$transaction(async (tx: any) => {
+        const claimed = await tx.portalRefreshToken.updateMany({
+          where: { id: storedToken.id, isRevoked: false },
+          data: { isRevoked: true },
         });
-      }
-
-      // Rotate: revoke old, issue new
-      await this.prisma.baseClient.portalRefreshToken.update({
-        where: { id: storedToken.id },
-        data: { isRevoked: true },
+        if (claimed.count !== 1) return null;
+        return this.generateTokens(storedToken.personId, storedToken.tenantId, tx);
       });
-
-      const tokens = await this.generateTokens(
-        storedToken.personId,
-        storedToken.tenantId,
-      );
+      if (!tokens) return await this.reuseOrRevoke(storedToken);
 
       this.logger.log(
         `Portal token refresh: personId=${storedToken.personId}`,
@@ -178,6 +170,61 @@ export class PortalAuthService {
     } finally {
       this.tenantContext.setBypassTenantFilter(false);
     }
+  }
+
+  /** Una persona eliminada o una credencial dada de baja no renueva la sesión. */
+  private async assertAccessActive(stored: { personId: string; tenantId: string; person: { isActive: boolean } }) {
+    const credential = stored.person.isActive
+      ? await this.prisma.baseClient.inquilinoCredential.findFirst({
+          where: { personId: stored.personId, tenantId: stored.tenantId, isActive: true },
+          select: { id: true },
+        })
+      : null;
+    if (!credential) {
+      throw new UnauthorizedException({
+        error: 'PERSON_INACTIVE',
+        message: 'Account is deactivated',
+      });
+    }
+  }
+
+  /**
+   * Llega un token que ya se rotó. Si el token que lo reemplazó es de hace unos segundos es la misma
+   * sesión renovada desde otra pestaña (o dos pedidos a la vez): se devuelve ese par, sin rotar de nuevo.
+   * Fuera de esa ventana es una reutilización, posible robo: se revocan todos los de la persona.
+   */
+  private async reuseOrRevoke(stored: {
+    id: string;
+    personId: string;
+    tenantId: string;
+    createdAt: Date;
+    person: { isActive: boolean };
+  }): Promise<PortalAuthTokens> {
+    const successor = await this.prisma.baseClient.portalRefreshToken.findFirst({
+      where: { personId: stored.personId, isRevoked: false, createdAt: { gt: stored.createdAt } },
+      orderBy: { createdAt: 'asc' },
+    });
+    const now = Date.now();
+    if (successor && successor.expiresAt.getTime() > now && now - successor.createdAt.getTime() <= PORTAL_REFRESH_GRACE_MS) {
+      await this.assertAccessActive(stored);
+      const accessToken = this.jwtService.sign(
+        { sub: stored.personId, tenantId: stored.tenantId, type: 'portal' } satisfies Omit<PortalJwtPayload, 'iat' | 'exp'>,
+        { expiresIn: this.accessTokenExpiry as any },
+      );
+      return { accessToken, refreshToken: successor.token };
+    }
+
+    this.logger.warn(
+      `Portal revoked refresh token reuse detected: personId=${stored.personId} tokenId=${stored.id}`,
+    );
+    await this.prisma.baseClient.portalRefreshToken.updateMany({
+      where: { personId: stored.personId },
+      data: { isRevoked: true },
+    });
+    throw new UnauthorizedException({
+      error: 'TOKEN_REVOKED',
+      message: 'Refresh token has been revoked',
+    });
   }
 
   /**
@@ -287,6 +334,7 @@ export class PortalAuthService {
   private async generateTokens(
     personId: string,
     tenantId: string,
+    db: any = this.prisma.baseClient,
   ): Promise<PortalAuthTokens> {
     const payload: Omit<PortalJwtPayload, 'iat' | 'exp'> = {
       sub: personId,
@@ -302,7 +350,7 @@ export class PortalAuthService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + this.refreshTokenDays);
 
-    await this.prisma.baseClient.portalRefreshToken.create({
+    await db.portalRefreshToken.create({
       data: {
         token: refreshTokenValue,
         personId,

@@ -50,7 +50,6 @@ function invoice(id: string, overrides: Record<string, unknown> = {}) {
     paidAt: null,
     contract: { id: 'c-1', property: { id: 'p-1', title: 'Depto de prueba', street: 'Calle Falsa', number: '123', city: 'Ciudad Ejemplo' } },
     lineItems: [],
-    _count: { payments: 0 },
     ...overrides,
   };
 }

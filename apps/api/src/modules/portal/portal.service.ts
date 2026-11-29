@@ -7,6 +7,52 @@ import {
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
+import { Prisma } from '@prisma/client';
+import { LiquidacionStatus } from '@realfy/shared';
+
+/**
+ * Lo que el portal muestra de una liquidación. Lista cerrada: la fila tiene notas internas, el
+ * enlace al PDF, el número de recibo, los renglones con su origen y otros datos que son del personal.
+ */
+const PORTAL_LIQUIDACION_SELECT = {
+  id: true,
+  period: true,
+  status: true,
+  dueDate: true,
+  total: true,
+  currency: true,
+  sentAt: true,
+  paidAt: true,
+  contract: {
+    select: {
+      id: true,
+      property: { select: { id: true, title: true, street: true, number: true, city: true } },
+    },
+  },
+} as const;
+
+/**
+ * Qué liquidaciones llegaron al inquilino: las enviadas, vencidas y pagadas. Una en borrador, en
+ * revisión o aprobada todavía es del personal. Una anulada solo se muestra si ya se había enviado
+ * (el inquilino la recibió y tiene que ver que no vale); la anulada antes de salir no existe para él.
+ */
+const PORTAL_VISIBLE_LIQUIDACIONES: Prisma.LiquidacionWhereInput = {
+  OR: [
+    { status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida, LiquidacionStatus.Pagada] } },
+    { status: LiquidacionStatus.Anulada, sentAt: { not: null } },
+  ],
+};
+
+/**
+ * Del comprobante en PDF se entregan solo las vigentes: una anulada se sigue listando como anulada, pero
+ * su PDF saldría igual que el de una válida (`generatePdf` no marca el estado), así que responde 404.
+ */
+const PORTAL_PDF_LIQUIDACIONES: Prisma.LiquidacionWhereInput = {
+  status: { in: [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida, LiquidacionStatus.Pagada] },
+};
+
+/** Contratos que el inquilino ve: los activos y no en borrador. Lo usan el contrato y sus liquidaciones. */
+const PORTAL_VISIBLE_CONTRACT: Prisma.ContractWhereInput = { isActive: true, status: { not: 'Borrador' } };
 
 @Injectable()
 export class PortalService {
@@ -59,7 +105,8 @@ export class PortalService {
     });
 
     return contractPersons
-      .filter((cp: any) => (cp as any).contract?.isActive)
+      // Un contrato en borrador todavía no se firmó: el inquilino no lo ve.
+      .filter((cp: any) => (cp as any).contract?.isActive && (cp as any).contract?.status !== 'Borrador')
       .map((cp: any) => {
         const c = (cp as any).contract;
         return {
@@ -111,6 +158,7 @@ export class PortalService {
       where: {
         personId,
         role: 'Inquilino',
+        contract: PORTAL_VISIBLE_CONTRACT,
       },
       select: { contractId: true },
     });
@@ -121,18 +169,12 @@ export class PortalService {
       return { items: [], total: 0, page, limit, totalPages: 0 };
     }
 
-    const where = { contractId: { in: contractIds } };
+    const where = { contractId: { in: contractIds }, ...PORTAL_VISIBLE_LIQUIDACIONES };
 
     const [items, total] = await Promise.all([
       this.prisma.client.liquidacion.findMany({
         where,
-        include: {
-          contract: {
-            include: { property: true },
-          },
-          lineItems: { orderBy: { sortOrder: 'asc' } },
-          _count: { select: { payments: true } },
-        },
+        select: PORTAL_LIQUIDACION_SELECT,
         orderBy: { period: 'desc' },
         skip,
         take: limit,
@@ -163,32 +205,20 @@ export class PortalService {
       });
     }
 
-    // Verify ownership: liquidacion must belong to a contract
-    // where this person is an Inquilino
+    // Un comprobante ajeno, sin emitir o inexistente responde igual: 404.
     const liquidacion = await this.prisma.client.liquidacion.findFirst({
-      where: { id: liquidacionId },
-      select: { id: true, contractId: true },
+      where: {
+        id: liquidacionId,
+        ...PORTAL_PDF_LIQUIDACIONES,
+        contract: { ...PORTAL_VISIBLE_CONTRACT, persons: { some: { personId, role: 'Inquilino' } } },
+      },
+      select: { id: true },
     });
 
     if (!liquidacion) {
       throw new NotFoundException({
         error: 'LIQUIDACION_NOT_FOUND',
         message: 'Liquidación not found',
-      });
-    }
-
-    const ownership = await this.prisma.client.contractPerson.findFirst({
-      where: {
-        contractId: liquidacion.contractId,
-        personId,
-        role: 'Inquilino',
-      },
-    });
-
-    if (!ownership) {
-      throw new ForbiddenException({
-        error: 'PORTAL_ACCESS_DENIED',
-        message: 'You do not have access to this liquidación',
       });
     }
 

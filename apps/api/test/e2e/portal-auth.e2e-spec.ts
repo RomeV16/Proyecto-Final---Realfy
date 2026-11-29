@@ -288,6 +288,12 @@ describe('Portal Auth (e2e)', () => {
         .send({ refreshToken: setup.portalTokens.refreshToken })
         .expect(200);
 
+      // Pasada la ventana de gracia (la rotación de arriba es de hace segundos), la reutilización revoca todo.
+      await prisma.baseClient.portalRefreshToken.updateMany({
+        where: { isRevoked: false },
+        data: { createdAt: new Date(Date.now() - 60_000) },
+      });
+
       // Second attempt with OLD token — triggers revocation
       const res = await request(app.getHttpServer())
         .post('/api/portal/auth/refresh')

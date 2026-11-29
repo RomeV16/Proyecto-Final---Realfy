@@ -16,8 +16,8 @@ import { multiEnum } from './multi-value';
  * 4. Check digit = 11 - remainder (with special cases: 11→0, 10→invalid for most prefixes)
  */
 export function validateCuit(cuit: string): boolean {
-  // Accept with or without dashes
-  const clean = cuit.replace(/-/g, '');
+  // Con o sin guiones, puntos o espacios: se validan los dígitos, los mismos que `canonicalCuit` guarda
+  const clean = cuitDigits(cuit);
   if (!/^\d{11}$/.test(clean)) return false;
 
   const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
@@ -37,6 +37,38 @@ export function validateCuit(cuit: string): boolean {
   return digits[10] === checkDigit;
 }
 
+/**
+ * El CUIT/CUIL sin los separadores habituales (espacios, puntos y guiones). Cualquier otro carácter que
+ * no sea un dígito queda, y hace inválido el CUIT: la validación y la forma única usan este mismo criterio.
+ */
+export function cuitDigits(cuit: string): string {
+  return cuit.replace(/[\s.\-]/g, '');
+}
+
+/**
+ * Forma única en que se guarda un CUIT/CUIL: `XX-XXXXXXXX-X`, la misma que
+ * muestra y escribe la pantalla. Lo que no tiene 11 dígitos queda como vino
+ * (la validación lo rechaza antes). Dos escrituras del mismo número dan el
+ * mismo texto, así que el índice único `(tenantId, cuit)` las reconoce.
+ */
+export function canonicalCuit(cuit: string): string {
+  const d = cuitDigits(cuit);
+  if (!/^\d{11}$/.test(d)) return cuit.trim();
+  return `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`;
+}
+
+/** Largo máximo del texto de un CUIT tal como se escribe (11 dígitos más separadores). */
+export const CUIT_INPUT_MAX = 20;
+
+/** CUIT del cuerpo de un pedido: validado y en su forma única; vacío es "sin CUIT". */
+export const cuitField = z
+  .string()
+  .max(CUIT_INPUT_MAX)
+  .optional()
+  .nullable()
+  .refine((val) => !val || validateCuit(val), { message: 'Invalid CUIT/CUIL check digit' })
+  .transform((val) => (val ? canonicalCuit(val) : val === undefined ? undefined : null));
+
 // ─── Person CRUD ────────────────────────────────────────
 
 const cbuSchema = z.string().regex(/^\d{22}$/, 'CBU must be exactly 22 digits');
@@ -50,15 +82,7 @@ export const CreatePersonSchema = z.object({
   email: z.string().email().max(300).optional().nullable(),
   phone: z.string().max(50).optional().nullable(),
   phone2: z.string().max(50).optional().nullable(),
-  cuit: z
-    .string()
-    .max(13)
-    .optional()
-    .nullable()
-    .refine(
-      (val) => !val || validateCuit(val),
-      { message: 'Invalid CUIT/CUIL check digit' },
-    ),
+  cuit: cuitField,
   fiscalCondition: z.nativeEnum(FiscalCondition).optional().nullable(),
   personType: z.nativeEnum(PersonType).optional(),
   dni: z.string().max(20).optional().nullable(),

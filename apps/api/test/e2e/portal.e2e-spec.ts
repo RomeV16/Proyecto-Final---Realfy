@@ -169,6 +169,14 @@ describe('Portal Data (e2e)', () => {
     };
   }
 
+  /** El portal solo muestra lo emitido: las liquidaciones generadas nacen en borrador y salen al enviarse. */
+  async function emitirLiquidaciones(contractId: string) {
+    await prisma.baseClient.liquidacion.updateMany({
+      where: { contractId },
+      data: { status: LiquidacionStatus.Enviada, sentAt: new Date() },
+    });
+  }
+
   // ─── Contract Scoping ────────────────────────────────
 
   describe('Contract scoping', () => {
@@ -260,6 +268,8 @@ describe('Portal Data (e2e)', () => {
         .send({ month: 3, year: 2026 })
         .expect(201);
 
+      await emitirLiquidaciones(setup.contract.id);
+
       const res = await request(app.getHttpServer())
         .get('/api/portal/liquidaciones')
         .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
@@ -326,6 +336,8 @@ describe('Portal Data (e2e)', () => {
         .send({ month: 2, year: 2026 })
         .expect(201);
 
+      await emitirLiquidaciones(setup.contract.id);
+
       // Page 1 with limit 1
       const page1 = await request(app.getHttpServer())
         .get('/api/portal/liquidaciones?page=1&limit=1')
@@ -359,6 +371,8 @@ describe('Portal Data (e2e)', () => {
         .set('Authorization', `Bearer ${setup.staff.accessToken}`)
         .send({ month: 3, year: 2026 })
         .expect(201);
+
+      await emitirLiquidaciones(setup.contract.id);
 
       // Get the liquidacion ID
       const liqRes = await request(app.getHttpServer())
@@ -470,14 +484,28 @@ describe('Portal Data (e2e)', () => {
         .expect(200);
 
       const bLiqId = bLiqRes.body.items[0].id;
+      // Emitida: sin esto el 404 vendría de que está en borrador y no del aislamiento entre inmobiliarias.
+      await emitirLiquidaciones(setupB.contract.id);
 
       // Tenant A's portal user tries to access B's PDF
       const res = await request(app.getHttpServer())
         .get(`/api/portal/liquidaciones/${bLiqId}/pdf`)
         .set('Authorization', `Bearer ${setupA.portalTokens.accessToken}`);
 
-      // Should be 403 (access denied) or 404 (not found via tenant scoping)
-      expect([403, 404]).toContain(res.status);
+      // La de otra inmobiliaria responde como una inexistente.
+      expect(res.status).toBe(404);
+      expect(res.body.error).toBe('LIQUIDACION_NOT_FOUND');
+
+      // Control: su dueño sí la descarga, así que el 404 de arriba es por el aislamiento.
+      await request(app.getHttpServer())
+        .get('/api/portal/liquidaciones')
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .expect(200)
+        .expect((r) => expect(r.body.items.map((i: any) => i.id)).toContain(bLiqId));
+      await request(app.getHttpServer())
+        .get(`/api/portal/liquidaciones/${bLiqId}/pdf`)
+        .set('Authorization', `Bearer ${setupB.portalTokens.accessToken}`)
+        .expect(200);
     });
   });
 });

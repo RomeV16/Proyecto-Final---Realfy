@@ -124,7 +124,8 @@ export function createApiClient(config: ApiClientConfig) {
     return refreshPromise;
   };
 
-  const send = (path: string, options: RequestInit) => {
+  /** Manda el pedido y devuelve, junto con la respuesta, el token con el que salió. */
+  const send = async (path: string, options: RequestInit): Promise<{ response: Response; sentToken: string | null }> => {
     const headers: Record<string, string> = {
       ...((options.headers as Record<string, string>) || {}),
     };
@@ -132,22 +133,28 @@ export function createApiClient(config: ApiClientConfig) {
     if (!options.body || typeof options.body === 'string') {
       headers['Content-Type'] = headers['Content-Type'] || 'application/json';
     }
-    const token = getToken?.();
+    const token = getToken?.() ?? null;
     if (token) headers['Authorization'] = `Bearer ${token}`;
-    return fetch(`${baseUrl}${path}`, {
+    const response = await fetch(`${baseUrl}${path}`, {
       ...options,
       headers,
       ...(credentials ? { credentials } : {}),
     });
+    return { response, sentToken: token };
   };
 
   async function execute(path: string, options: RequestInit): Promise<Response> {
-    let response = await send(path, options);
+    let { response, sentToken } = await send(path, options);
 
     // Ante un 401 se renueva la sesión y se reintenta una sola vez.
     if (response.status === 401) {
-      if (await attemptRefresh()) {
-        response = await send(path, options);
+      // Otra pestaña ya renovó la sesión mientras este pedido viajaba: el token guardado cambió.
+      // Se reintenta con ese, sin renovar de nuevo (renovar con un token ya rotado cerraría la sesión).
+      const current = getToken?.() ?? null;
+      if (sentToken && current && current !== sentToken) {
+        ({ response } = await send(path, options));
+      } else if (await attemptRefresh()) {
+        ({ response } = await send(path, options));
       } else {
         onUnauthorized?.();
         if (typeof window !== 'undefined') {

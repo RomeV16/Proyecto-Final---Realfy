@@ -21,11 +21,11 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
-import { rethrowExternalRefConflict } from '../../common/validation/external-ref';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
 import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { ensureRole } from './person-roles.service';
+import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
 
 const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelationInput[] } = {
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
@@ -127,7 +127,10 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    const { rest, bank } = splitBankShortcut(validated as Record<string, any>);
+    const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
+    const rest = pickPersonFields(body);
+
+    await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
 
     let person;
     try {
@@ -138,7 +141,7 @@ export class PersonsService {
           bankAccounts: defaultAccountForCreate(
             tenantId,
             bank,
-            personName(rest),
+            personName(rest as { firstName: string; lastName: string }),
           ),
         } as any,
         include: {
@@ -148,7 +151,7 @@ export class PersonsService {
         },
       });
     } catch (err) {
-      rethrowExternalRefConflict(err, 'person');
+      rethrowPersonConflict(err, 'person');
     }
 
     this.logger.log(
@@ -174,7 +177,11 @@ export class PersonsService {
       });
     }
 
-    const { rest, bank } = splitBankShortcut(validated as Record<string, any>);
+    const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
+    const wanted = pickPersonFields(body);
+
+    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    const rest = withoutUnchangedCuit(wanted, existing.cuit);
 
     let updated;
     try {
@@ -187,7 +194,7 @@ export class PersonsService {
         },
       });
     } catch (err) {
-      rethrowExternalRefConflict(err, 'person');
+      rethrowPersonConflict(err, 'person');
     }
 
     if (bank) {

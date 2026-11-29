@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PortalService } from './portal.service';
 
 describe('PortalService', () => {
@@ -92,6 +92,64 @@ describe('PortalService', () => {
         limit: 20,
         totalPages: 0,
       });
+    });
+  });
+
+  describe('liquidaciones emitidas y lista cerrada (CP-1661, CP-1662)', () => {
+    const LISTA = ['contract', 'currency', 'dueDate', 'id', 'paidAt', 'period', 'sentAt', 'status', 'total'];
+
+    it('consulta solo las emitidas y selecciona una lista cerrada de campos', async () => {
+      tenantContext.getPersonId.mockReturnValue('person-1');
+      prisma.client.contractPerson.findMany.mockResolvedValue([{ contractId: 'c1' }]);
+      prisma.client.liquidacion.findMany.mockResolvedValue([]);
+      prisma.client.liquidacion.count.mockResolvedValue(0);
+
+      await service.getLiquidaciones({});
+
+      const args = prisma.client.liquidacion.findMany.mock.calls[0][0];
+      expect(args.include).toBeUndefined();
+      expect(Object.keys(args.select).sort()).toEqual(LISTA);
+      expect(args.where.contractId).toEqual({ in: ['c1'] });
+      // Los mismos contratos que ve `getContracts`: activos y fuera de borrador.
+      expect(prisma.client.contractPerson.findMany.mock.calls[0][0].where).toEqual({
+        personId: 'person-1',
+        role: 'Inquilino',
+        contract: { isActive: true, status: { not: 'Borrador' } },
+      });
+      expect(args.where.OR).toEqual([
+        { status: { in: ['Enviada', 'Vencida', 'Pagada'] } },
+        { status: 'Anulada', sentAt: { not: null } },
+      ]);
+      expect(prisma.client.liquidacion.count.mock.calls[0][0].where).toEqual(args.where);
+    });
+
+    it('el PDF exige que sea del inquilino y esté emitida; si no, 404', async () => {
+      tenantContext.getPersonId.mockReturnValue('person-1');
+      prisma.client.liquidacion.findFirst.mockResolvedValue(null);
+      await expect(service.getLiquidacionPdf('l1')).rejects.toBeInstanceOf(NotFoundException);
+      const where = prisma.client.liquidacion.findFirst.mock.calls[0][0].where;
+      expect(where.id).toBe('l1');
+      // Solo vigentes: una anulada se lista pero su PDF no se entrega.
+      expect(where.status).toEqual({ in: ['Enviada', 'Vencida', 'Pagada'] });
+      expect(where.OR).toBeUndefined();
+      expect(where.contract).toEqual({
+        isActive: true,
+        status: { not: 'Borrador' },
+        persons: { some: { personId: 'person-1', role: 'Inquilino' } },
+      });
+      expect(liquidacionesService.generatePdf).not.toHaveBeenCalled();
+
+      prisma.client.liquidacion.findFirst.mockResolvedValue({ id: 'l1' });
+      liquidacionesService.generatePdf.mockResolvedValue(Buffer.from('pdf'));
+      await expect(service.getLiquidacionPdf('l1')).resolves.toEqual(Buffer.from('pdf'));
+    });
+
+    it('un contrato en borrador no se lista', async () => {
+      tenantContext.getPersonId.mockReturnValue('person-1');
+      prisma.client.contractPerson.findMany.mockResolvedValue([
+        { contract: { id: 'c1', isActive: true, status: 'Borrador', property: null, rentAmount: { toString: () => '1' }, adjustments: [], schedules: [] } },
+      ]);
+      await expect(service.getContracts()).resolves.toEqual([]);
     });
   });
 });
