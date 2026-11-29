@@ -1,4 +1,4 @@
--- migracion: 20261129062646_anulacion_de_cobros
+-- migracion: 20261129150207_anulacion_de_cobros
 -- Anulación de cobros: la migración solo agrega columnas vacías y el estado «en curso» de los
 -- trabajos de facturación. Todo cobro, recibo y compensación que ya existía sigue vigente (sin
 -- fecha de anulación, motivo ni autor), ningún cobro queda con una clave de idempotencia o una
