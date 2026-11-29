@@ -101,8 +101,8 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| POST | `/auth/register` | Da de alta una inmobiliaria y su primer usuario, con rol Admin. | Público, 5/min |
-| POST | `/auth/login` | Inicia sesión y emite el par de tokens. | Público, 5/min |
+| POST | `/auth/register` | Da de alta una inmobiliaria y su primer usuario, con rol Admin. El correo se guarda en minúsculas y no puede repetir el de otra cuenta aunque cambien las mayúsculas (409 `EMAIL_EXISTS`). | Público, 5/min |
+| POST | `/auth/login` | Inicia sesión y emite el par de tokens. El correo no distingue mayúsculas ni espacios al inicio o al final. | Público, 5/min |
 | POST | `/auth/refresh` | Rota el token de refresco y emite uno nuevo de acceso. | Público |
 | POST | `/auth/logout` | Invalida el token de refresco de la sesión. | Autenticado |
 | POST | `/auth/change-password` | Cambia la contraseña propia. Pide `currentPassword` y `newPassword` (8 a 128 caracteres) y cierra las demás sesiones: la actual, identificada por su cookie de refresco, sigue abierta. Responde 204; con la actual equivocada, 400 `INVALID_CURRENT_PASSWORD`. | Autenticado, 5/min |
@@ -122,7 +122,7 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 | PUT | `/tenants/me/operational-defaults` | Reemplaza los valores; lo que falte toma el del código. 400 `VALIDATION_ERROR` ante un valor fuera de rango, un campo desconocido o `yellowDays` menor que `redDays`. Un contrato nuevo nace con `dueDay`, `ipcLagMonths` y las cuatro convenciones de liquidación de acá (una opción desconocida responde 400 `VALIDATION_ERROR`). | Admin, Gerente |
 | GET | `/tenants/me/read-access` | Qué recursos puede leer el rol del usuario actual: `{ role, resources: { <recurso>: boolean } }`. Lo usa la web para ocultar secciones. | Autenticado |
 | GET | `/users` | El equipo: usuarios más invitaciones pendientes, cada uno con `status` (`invited`, `active` o `inactive`). En una invitación, `id` es el de la invitación y vienen `invitationExpiresAt` e `invitationExpired`. | Admin, Gerente |
-| POST | `/users/invite` | Invita a un usuario con un rol asignado (`email`, `role`). Responde 201 con el enlace de aceptación (ver abajo). Errores: 400 `USER_ALREADY_EXISTS`, 409 `INVITATION_ALREADY_PENDING`. | Admin |
+| POST | `/users/invite` | Invita a un usuario con un rol asignado (`email`, `role`). Responde 201 con el enlace de aceptación (ver abajo). El correo se guarda en minúsculas y se compara sin distinguir mayúsculas ni espacios. Errores: 400 `USER_ALREADY_EXISTS`, 409 `INVITATION_ALREADY_PENDING`. | Admin |
 | POST | `/users/accept-invitation` | Acepta la invitación (`token`, `password`, `firstName`, `lastName`) y crea el usuario con el rol de la invitación. Errores: 400 `INVITATION_NOT_FOUND`, `INVITATION_EXPIRED`, `INVITATION_ALREADY_ACCEPTED`. | Público, 5/min |
 | PATCH | `/users/me` | Edita los datos propios. | Autenticado |
 | PATCH | `/users/:id` | Cambia el rol de un usuario (`role`). 409 `LAST_ADMIN` si dejaría a la inmobiliaria sin un Admin activo. | Admin |
@@ -177,6 +177,8 @@ Cuelgan de la propiedad.
 
 `POST` y `PATCH /persons` aceptan además `personType` (`Fisica` o `Juridica`), `dni`, `address`, `maritalStatus`, `nationality`, `payoutMethod` (`Transferencia`, `Efectivo` o `Custodia`) y `externalRef`, todos opcionales. Los campos planos `bankName`, `cbu` y `bankAlias` siguen aceptándose como atajo y se guardan como la cuenta predeterminada en pesos; las respuestas ya no los devuelven, traen `bankAccounts`. `GET /persons` filtra por `externalRef` y `personType`.
 
+**CUIT en una sola forma.** `POST` y `PATCH /persons`, `POST` y `PATCH /providers` y las importaciones validan el CUIT o CUIL con su dígito verificador y lo guardan como `XX-XXXXXXXX-X`, escrito como se lo escriba (con o sin guiones); un valor vacío queda en `null`. Si otra persona de la inmobiliaria (activa o dada de baja) ya tiene ese número, la respuesta es 409 `PERSON_CUIT_EXISTS` con el `personId` de la que lo tiene; la comparación es sobre los 11 dígitos, así que también alcanza a las fichas anteriores que lo guardaron sin normalizar. Esas fichas se normalizan en un cambio aparte. Solo se escriben las columnas propias de la persona: ningún campo ajeno ni relación anidada llega a la base.
+
 **Bajas lógicas y listados.** Personas, propiedades, leads y proveedores se eliminan con `DELETE` poniendo `isActive` en falso; el registro no se borra. Los listados (`GET /persons`, `/properties`, `/leads`, `/providers`) **devuelven solo los activos por defecto**. `isActive=false` devuelve solo los eliminados (para acceder a ellos desde una ficha o por enlace directo; todavía no hay una vista de eliminados ni restauración) y `isActive=all` devuelve ambos, para los selectores de históricos como los reportes. En `/providers`, `isActive` se refiere al perfil (pausado o activo) y la persona eliminada nunca se lista. `GET /:id` sigue devolviendo un registro eliminado.
 
 Lo eliminado no se puede usar: crear o editar un contrato, un locador, una venta, un ticket, un lead, un cargo directo a una propiedad, una titularidad o un servicio con una persona o propiedad eliminada responde 409 `PERSON_INACTIVE` o `PROPERTY_INACTIVE`; una fila de importación que la referencie falla con `REFERENCE_INACTIVE`. La renovación y la prórroga de palabra de un contrato vencido también lo verifican. Un cargo sobre un contrato existente se acepta aunque su propiedad se haya eliminado después. Las altas de leads, públicas o internas, sin `personId` no se enganchan a una persona eliminada con el mismo mail o teléfono: se crea una nueva.
@@ -213,8 +215,8 @@ La baja de una persona (o de un proveedor) responde 409 `PERSON_HAS_OPEN_CONTRAC
 | GET | `/providers` | Listado. | Autenticado |
 | GET | `/providers/:id` | Detalle. | Autenticado |
 | GET | `/providers/for-ticket/:ticketId` | Proveedores habilitados para ese ticket, según rubro y zona. | Admin, Gerente, Soporte |
-| POST | `/providers` | Alta. | Admin, Gerente, Ventas |
-| PATCH | `/providers/:id` | Edición. | Admin, Gerente, Ventas |
+| POST | `/providers` | Alta de la persona con el rol Proveedor y su perfil. El cuerpo lleva los datos de la persona con las mismas reglas que `POST /persons` (incluido el CUIT) más `rubros` y `coverageZones` (al menos uno cada uno) y `notes`, que es la nota del perfil. Un campo que no está en esa lista o una relación anidada (`roles`, `portalCredential`, `tenantId`, `id`…) responde 400 `VALIDATION_ERROR` y no escribe nada. 409 `PERSON_CUIT_EXISTS`. | Admin, Gerente, Ventas |
+| PATCH | `/providers/:id` | Edición de los datos de la persona y del perfil (`rubros`, `coverageZones`, `notes`, `isActive` del perfil), con la misma validación y el mismo rechazo que el alta. | Admin, Gerente, Ventas |
 | DELETE | `/providers/:id` | Baja. | Admin, Gerente |
 
 ## Contratos
@@ -700,7 +702,7 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | POST | `/leads` | Alta. | Admin, Gerente, Ventas |
 | PATCH | `/leads/:id` | Edición. | Admin, Gerente, Ventas |
 | PATCH | `/leads/:id/stage` | Mueve el lead a otra etapa. | Admin, Gerente, Ventas |
-| PATCH | `/leads/:id/assign` | Asigna un responsable. | Admin, Gerente, Ventas |
+| PATCH | `/leads/:id/assign` | Asigna un responsable. Igual que `assignedToUserId` en el alta (`POST /leads`), el usuario tiene que existir en la inmobiliaria (404 `USER_NOT_FOUND`, también si es de otra), estar activo (400 `USER_INACTIVE`) y tener un rol que gestiona interesados: Admin, Gerente o Ventas (400 `USER_CANNOT_MANAGE_LEADS`). La edición (`PATCH /leads/:id`) no cambia el responsable. | Admin, Gerente, Ventas |
 | POST | `/leads/:id/convert` | Convierte el lead en persona. | Admin, Gerente, Ventas |
 | POST | `/leads/:id/lose` | Descarta el lead con motivo. | Admin, Gerente, Ventas |
 | DELETE | `/leads/:id` | Borra el lead. | Admin, Gerente, Ventas |
@@ -988,13 +990,13 @@ delimitado por la persona a la que pertenece el token.
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| POST | `/portal/auth/login` | Ingreso del inquilino. | Público, 5/min |
-| POST | `/portal/auth/refresh` | Rota el token de refresco del portal. | Público |
-| POST | `/portal/auth/set-password` | Define la contraseña a partir del token de invitación. | Público |
+| POST | `/portal/auth/login` | Ingreso del inquilino. El correo no distingue mayúsculas ni espacios al inicio o al final. Responde `{ person, tokens: { accessToken, refreshToken } }`. | Público, 5/min |
+| POST | `/portal/auth/refresh` | Rota el token de refresco del portal. Responde `{ accessToken, refreshToken }`, sin el envoltorio `tokens` del ingreso. 401 si el token ya se usó (y revoca todos los de la persona), venció, o si la credencial se dio de baja o la persona está eliminada. | Público |
+| POST | `/portal/auth/set-password` | Define la contraseña a partir del token de invitación. | Público, 5/min |
 | POST | `/portal/auth/logout` | Cierra la sesión. | Sesión del portal |
-| GET | `/portal/contract` | Contratos del inquilino. | Sesión del portal |
-| GET | `/portal/liquidaciones` | Sus liquidaciones. | Sesión del portal |
-| GET | `/portal/liquidaciones/:id/pdf` | Comprobante en PDF. | Sesión del portal |
+| GET | `/portal/contract` | Contratos del inquilino, sin los que están en borrador. Lista cerrada de campos: no devuelve notas, depósito ni comisión. | Sesión del portal |
+| GET | `/portal/liquidaciones` | Sus liquidaciones emitidas (`Enviada`, `Vencida`, `Pagada`, y las `Anulada` que ya se habían enviado, para que vea que no valen); nunca `Borrador`, `Revision` ni `Aprobada`. Cada ítem trae solo `id`, `period`, `status`, `dueDate`, `total`, `currency`, `sentAt`, `paidAt` y `contract { id, property { id, title, street, number, city } }`: sin notas internas, enlace al PDF, número de recibo ni renglones. | Sesión del portal |
+| GET | `/portal/liquidaciones/:id/pdf` | Comprobante en PDF. Una liquidación ajena, sin emitir o inexistente responde igual: 404 `LIQUIDACION_NOT_FOUND`. | Sesión del portal |
 | GET | `/portal/categories` | Categorías disponibles para abrir un reclamo. | Sesión del portal |
 | GET | `/portal/tickets` | Sus reclamos: los que abrió la persona y los vinculados a un contrato del que es parte que el personal marcó con `visibleToTenant`. | Sesión del portal |
 | POST | `/portal/tickets` | Abre un reclamo, con adjunto opcional; guarda el contrato vigente del inquilino y calcula el plazo de atención como el alta del backoffice. | Sesión del portal |
@@ -1003,6 +1005,8 @@ delimitado por la persona a la que pertenece el token.
 
 El token de refresco del portal rota en cada uso, y reutilizar uno ya revocado
 revoca todos los de esa persona: es la detección de robo de token.
+
+**La baja del acceso rige en el pedido siguiente.** Cada pedido con un token del portal vuelve a leer que la credencial (`InquilinoCredential`) siga activa y que la persona no esté eliminada; si no, responde 401 `PORTAL_ACCESS_REVOKED`, sin esperar a que venza el token de 15 minutos. El ingreso y la definición de contraseña comparten el límite de 5 intentos por minuto de las demás rutas con credenciales; la renovación no lo lleva, como la del personal.
 
 ## Bandeja de consultas
 

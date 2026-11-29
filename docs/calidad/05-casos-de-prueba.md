@@ -1386,3 +1386,31 @@ Banda CP-1550 a CP-1569 (usados CP-1550 a CP-1562). Origen: la revisión de la i
 | CP-1560 | Marco del acceso | el título de la pestaña, el pie y las frases del costado salen en cada idioma | `app/[locale]/auth/layout.test.tsx::CP-1560` | verde (28 nov) |
 | CP-1561 | Descripción del sitio | los metadatos llevan la descripción en el idioma de la página y un idioma desconocido no genera metadatos | `app/[locale]/layout.test.tsx::CP-1561` | verde (28 nov) |
 | CP-1562 | Error del layout raíz | la pantalla de último recurso muestra el texto fijo en español y en inglés y reintenta | `app/global-error.test.tsx::CP-1562` | verde (28 nov) |
+
+## Altas validadas y sesión del portal (revisión de personas y usuarios, PR P0 y A0)
+
+Banda CP-1650 a CP-1689 (usados CP-1650 a CP-1670). Origen: la revisión técnica del plan de personas y usuarios; DEF-230 a DEF-238. Datos sintéticos; las pruebas se escribieron antes que la corrección.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1650 | CUIT en una sola forma | las 91 escrituras que admite el esquema dan `XX-XXXXXXXX-X`; vacío es `null`; el dígito verificador sigue rigiendo; la importación lo normaliza | `packages/shared/src/schemas/person.schema.spec.ts::CP-1650` | verde (29 nov) |
+| CP-1651 | Esquema del proveedor | valida la persona como `POST /persons`, exige rubros y zonas y rechaza campos ajenos y relaciones anidadas | `packages/shared/src/schemas/person.schema.spec.ts::CP-1651` | verde (29 nov) |
+| CP-1652 | Proveedor con campos ajenos | `portalCredential`, `roles`, `bankAccounts`, `id`, `isActive` o `tenantId` responden 400 en el alta y en la edición, sin escribir nada | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1652` | verde (29 nov) |
+| CP-1653 | CUIT y datos del proveedor | el CUIT con dígito verificador incorrecto responde 400, uno válido se guarda con guiones y los datos bancarios crean la cuenta | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1653` | verde (29 nov) |
+| CP-1654 | Mismo CUIT con y sin guiones | el segundo responde 409 `PERSON_CUIT_EXISTS`, también contra fichas anteriores sin normalizar y entre persona y proveedor; volver a mandar el propio no choca | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1654`, `persons/person-write.spec.ts::CP-1654` | verde (29 nov) |
+| CP-1655 | Importación con CUIT | la fila con dígito verificador incorrecto se salta, la repetida choca y la válida se guarda con guiones | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1655` | verde (29 nov) |
+| CP-1656 | Responsable al dar de alta un interesado | un usuario inexistente, de otra inmobiliaria, dado de baja o sin rol de ventas se rechaza y no se crea el interesado | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1656`, `leads/leads.assign.spec.ts` | verde (29 nov) |
+| CP-1657 | Reasignar un interesado | la misma regla; si falla no cambia el responsable, y la edición no lo cambia | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1657`, `leads/leads.assign.spec.ts` | verde (29 nov) |
+| CP-1658 | Correo del equipo en el registro y el ingreso | se guarda en minúsculas, entra con otras mayúsculas o con espacios y no admite el mismo correo escrito distinto; una cuenta guardada con mayúsculas sigue entrando | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1658` | verde (29 nov) |
+| CP-1659 | Correo de la invitación | se guarda en minúsculas, no se repite con otras mayúsculas y la cuenta aceptada entra con cualquier escritura | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1659` | verde (29 nov) |
+| CP-1660 | Renovación de la sesión del portal | responde `{ accessToken, refreshToken }`, rota el token y la reutilización corta la sesión; con la credencial dada de baja no renueva | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1660`, `portal-auth/portal-auth.service.spec.ts::CP-1660` | verde (29 nov) |
+| CP-1661 | Liquidaciones del portal | solo enviadas, vencidas, pagadas y anuladas ya enviadas, con una lista cerrada de campos y sin valores testigo internos | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1661`, `portal/portal.service.spec.ts::CP-1661` | verde (29 nov) |
+| CP-1662 | Comprobante del portal | un borrador, una liquidación ajena o una inexistente responden 404 `LIQUIDACION_NOT_FOUND` | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1662`, `portal/portal.service.spec.ts::CP-1662` | verde (29 nov) |
+| CP-1663 | Campos del portal | ninguna respuesta (contrato, liquidaciones, reclamos, categorías, ingreso, renovación) trae notas, CUIT, DNI ni hashes; un contrato en borrador no se lista | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1663` | verde (29 nov) |
+| CP-1664 | Baja del acceso al portal | dar de baja la credencial, eliminar a la persona o borrar la credencial corta el pedido siguiente con 401; reactivarla vuelve a dejar pasar | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1664`, `common/auth/portal-jwt.strategy.spec.ts::CP-1664` | verde (29 nov) |
+| CP-1665 | Correo del ingreso al portal | entra con otras mayúsculas o con espacios | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1665`, `portal-auth/portal-auth.service.spec.ts::CP-1665` | verde (29 nov) |
+| CP-1666 | Cliente del portal ante un 401 | renueva con el token de refresco, guarda el par nuevo y repite el pedido original con el token nuevo; una respuesta sin tokens cuenta como fallida | `lib/clients.test.ts::CP-1666` | verde (29 nov) |
+| CP-1667 | Normalización del correo | minúsculas, sin espacios de los extremos; el restablecimiento busca sin distinguir mayúsculas y escribe a la dirección guardada | `common/auth/login-email.spec.ts::CP-1667`, `auth/password-reset.service.spec.ts::CP-1667` | verde (29 nov) |
+| CP-1668 | Columnas de persona escribibles | la lista no incluye identidad, inmobiliaria, estado ni relaciones y descarta lo ajeno | `persons/person-write.spec.ts::CP-1668` | verde (29 nov) |
+| CP-1669 | Política de escrituras de personas | todo archivo que escribe personas está revisado y filtra con `pickPersonFields` o arma los campos uno por uno | `test/unit/person-writes-policy.spec.ts::CP-1669` | verde (29 nov) |
+| CP-1670 | Límite de intentos del portal | el ingreso y la definición de contraseña llevan los 5 intentos por minuto de las demás rutas con credenciales | `test/unit/credentials-throttle.spec.ts::CP-1670` | verde (29 nov) |
