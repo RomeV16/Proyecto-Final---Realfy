@@ -4,6 +4,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { environmentFilter } from '../invoices/arca/arca-environment';
+import { netInvoicedByCurrency } from '../invoices/payment-fiscal-status';
 import { getParty } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -371,7 +372,7 @@ export class ReportsService {
             },
           },
         },
-        comprobantes: { where: { ...envFilter, origin: 'plataforma' } },
+        comprobantes: { where: { ...envFilter, origin: 'plataforma' }, include: { creditNotes: true } },
       },
     });
 
@@ -407,10 +408,10 @@ export class ReportsService {
 
       existing.cobrado = existing.cobrado.plus(payment.amount.toString());
 
-      // Sum invoiced amounts from comprobantes, in the voucher's own currency
-      for (const comp of payment.comprobantes ?? []) {
-        const target = bucket((comp.currency as string) ?? (payment.currency as string));
-        target.facturado = target.facturado.plus(comp.impTotal.toString());
+      // Lo facturado neto, en la moneda de cada comprobante: la nota de crédito resta y la de débito suma.
+      for (const [currency, amount] of netInvoicedByCurrency(payment.comprobantes ?? [], payment.currency as string)) {
+        const target = bucket(currency);
+        target.facturado = target.facturado.plus(amount);
       }
 
       // Commission amounts from contract commission config
@@ -483,7 +484,7 @@ export class ReportsService {
         ...ACTIVE_PAYMENTS,
       },
       include: {
-        comprobantes: { where: { ...envFilter, origin: 'plataforma' } },
+        comprobantes: { where: { ...envFilter, origin: 'plataforma' }, include: { creditNotes: true } },
       },
     });
 
@@ -532,9 +533,10 @@ export class ReportsService {
       if (!inRange.has(key)) continue;
       const entry = flowOf(payment.currency, key);
       entry.ingresos = entry.ingresos.plus(payment.amount.toString());
-      for (const comp of payment.comprobantes ?? []) {
-        const invoiced = flowOf((comp.currency as string) ?? payment.currency, key);
-        invoiced.facturado = invoiced.facturado.plus(comp.impTotal.toString());
+      // Lo facturado neto, en la moneda de cada comprobante: la nota de crédito resta y la de débito suma.
+      for (const [currency, amount] of netInvoicedByCurrency(payment.comprobantes ?? [], payment.currency as string)) {
+        const invoiced = flowOf(currency, key);
+        invoiced.facturado = invoiced.facturado.plus(amount);
       }
     }
 

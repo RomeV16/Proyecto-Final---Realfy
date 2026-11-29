@@ -110,15 +110,25 @@ export async function fullyCreditedVoucher(db: Db, original: { id: string; impTo
  * Lo facturado neto de un grupo de comprobantes (los de un cobro, con sus notas de crédito): cada comprobante con su signo y
  * cada nota de crédito una sola vez, venga en el grupo o colgada de su original.
  */
-export function netInvoiced(
-  vouchers: Array<{ id: string; cbteTipo: number; impTotal: unknown; status?: string; creditNotes?: Array<{ id: string; cbteTipo: number; impTotal: unknown; status?: string }> }>,
-): Decimal {
-  const seen = new Map<string, { cbteTipo: number; impTotal: unknown }>();
-  for (const v of vouchers) {
-    if (v.status === undefined || v.status === 'Emitido') seen.set(v.id, v);
-    for (const n of v.creditNotes ?? []) if (n.status === undefined || n.status === 'Emitido') seen.set(n.id, n);
-  }
+export function netInvoiced(vouchers: VoucherWithNotes[]): Decimal {
   let net = new Decimal(0);
-  for (const v of seen.values()) net = net.plus(signedTotal(v));
+  for (const amount of netInvoicedByCurrency(vouchers, 'ARS').values()) net = net.plus(amount);
   return net;
+}
+
+type VoucherLike = { id: string; cbteTipo: number; impTotal: unknown; status?: string; currency?: string | null };
+type VoucherWithNotes = VoucherLike & { creditNotes?: VoucherLike[] };
+
+/** Lo facturado neto por moneda (la de cada comprobante; la de su original si una nota no la trae): nunca se suman monedas. */
+export function netInvoicedByCurrency(vouchers: VoucherWithNotes[], fallbackCurrency: string): Map<string, Decimal> {
+  const seen = new Map<string, VoucherLike & { currency: string }>();
+  const emitted = (v: VoucherLike) => v.status === undefined || v.status === 'Emitido';
+  for (const v of vouchers) {
+    const currency = v.currency ?? fallbackCurrency;
+    if (emitted(v)) seen.set(v.id, { ...v, currency });
+    for (const n of v.creditNotes ?? []) if (emitted(n) && !seen.has(n.id)) seen.set(n.id, { ...n, currency: n.currency ?? currency });
+  }
+  const out = new Map<string, Decimal>();
+  for (const v of seen.values()) out.set(v.currency, (out.get(v.currency) ?? new Decimal(0)).plus(signedTotal(v)));
+  return out;
 }
