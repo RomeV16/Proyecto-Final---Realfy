@@ -200,6 +200,18 @@ describe('Altas validadas y sesión del portal (e2e)', () => {
     });
   });
 
+  describe('Un CUIT con letras o símbolos no se acepta', () => {
+    it('CP-1650: el alta y la edición de personas y proveedores rechazan `20a123456786` y no guardan nada', async () => {
+      const a = await admin();
+      await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Ana', lastName: 'Letras', cuit: '20a123456786' }).expect(400);
+      await http().post('/api/providers').set(as(a.accessToken)).send({ firstName: 'Pro', lastName: 'Letras', rubros: ['Gas'], coverageZones: ['CABA'], cuit: '20/12345678/6' }).expect(400);
+      const ok = await http().post('/api/persons').set(as(a.accessToken)).send({ firstName: 'Ana', lastName: 'Bien', cuit: '20.12345678.6' }).expect(201);
+      expect(ok.body.cuit).toBe(CUIT);
+      await http().patch(`/api/persons/${ok.body.id}`).set(as(a.accessToken)).send({ cuit: '20-12345678-6x' }).expect(400);
+      expect(await prisma.baseClient.person.count()).toBe(1);
+    });
+  });
+
   // ─── Asignación de interesados ───────────────────────
 
   describe('A quién se asigna un interesado', () => {

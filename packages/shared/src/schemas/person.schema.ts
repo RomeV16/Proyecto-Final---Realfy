@@ -37,9 +37,12 @@ export function validateCuit(cuit: string): boolean {
   return digits[10] === checkDigit;
 }
 
-/** Los 11 dígitos de un CUIT/CUIL escrito de cualquier forma (con o sin guiones). */
+/**
+ * El CUIT/CUIL sin los separadores habituales (espacios, puntos y guiones). Cualquier otro carácter que
+ * no sea un dígito queda, y hace inválido el CUIT: la validación y la forma única usan este mismo criterio.
+ */
 export function cuitDigits(cuit: string): string {
-  return cuit.replace(/\D/g, '');
+  return cuit.replace(/[\s.\-]/g, '');
 }
 
 /**

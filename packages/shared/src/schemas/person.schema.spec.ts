@@ -57,6 +57,15 @@ describe('CUIT en su forma única (CP-1650)', () => {
     expect(CreatePersonSchema.safeParse({ ...base, cuit: 'x'.repeat(21) }).success).toBe(false);
   });
 
+  it('CP-1650: una letra u otro símbolo hace inválido el CUIT y no se normaliza', () => {
+    for (const w of ['20a123456786', '20-12345678-6x', '20/12345678/6', '20_12345678_6', '20,12345678,6', '２０123456786', '20+12345678-6']) {
+      expect(validateCuit(w)).toBe(false);
+      expect(CreatePersonSchema.safeParse({ ...base, cuit: w }).success).toBe(false);
+      expect(PersonImportRowSchema.safeParse({ ...base, cuit: w }).success).toBe(false);
+      expect(canonicalCuit(w)).toBe(w.trim());
+    }
+  });
+
   it('la importación lo guarda en la forma única', () => {
     expect(PersonImportRowSchema.parse({ ...base, cuit: '20123456786' }).cuit).toBe(CUIT);
   });
