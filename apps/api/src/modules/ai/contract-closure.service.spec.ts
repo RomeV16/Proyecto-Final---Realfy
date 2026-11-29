@@ -492,8 +492,9 @@ describe('ContractClosureService', () => {
       expect(result.summary).toBeNull();
     });
 
-    it('no vuelve a la base en cada pintada de la ficha', async () => {
+    it('no vuelve a la base en cada pintada de la ficha (un contrato cerrado con su resumen)', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: STORED });
       ({ module } = await buildService(mocks));
       const service = module.get(ContractClosureService);
 
@@ -505,6 +506,7 @@ describe('ContractClosureService', () => {
 
     it('regenerar invalida lo cacheado', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: STORED });
       ({ module } = await buildService(mocks));
       const service = module.get(ContractClosureService);
 

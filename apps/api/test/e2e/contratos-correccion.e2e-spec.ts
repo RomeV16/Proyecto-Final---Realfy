@@ -457,8 +457,8 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       const first = await mkTicket('Pérdida de agua');
       await mkTicket('Timbre roto');
       const third = await mkTicket('Ventana trabada');
-      await http().post(`/api/tickets/${third.id}/transition`).set(ctx.auth).send({ status: 'Cancelado' }).expect(201);
-      await http().post(`/api/tickets/${first.id}/transition`).set(ctx.auth).send({ status: 'Cancelado' }).expect(201);
+      await http().post(`/api/tickets/${third.id}/transition`).set(ctx.auth).send({ status: 'Cancelado' }).expect(200);
+      await http().post(`/api/tickets/${first.id}/transition`).set(ctx.auth).send({ status: 'Cancelado' }).expect(200);
 
       // Una propiedad dada de baja no saca sus tickets abiertos del número: la lista también los muestra.
       const stats = (await http().get('/api/dashboard/stats').set(ctx.auth).expect(200)).body;

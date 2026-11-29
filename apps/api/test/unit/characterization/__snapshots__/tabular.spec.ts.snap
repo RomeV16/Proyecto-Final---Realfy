@@ -3,17 +3,18 @@
 exports[`Caracterización de Excel de reportes con resumen y columnas numéricas 1`] = `
 [
   {
-    "autoFilter": "A1:G1",
+    "autoFilter": "A1:H1",
     "columnWidths": [
       14,
       30,
+      10,
       16,
       16,
       16,
       16,
       18,
     ],
-    "name": "Estado de Cuenta del Propietari",
+    "name": "Estado de Cuenta del Locador",
     "rows": [
       {
         "cells": [
@@ -60,6 +61,28 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
             },
             "numFmt": undefined,
             "value": "Propiedad",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -190,6 +213,13 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
             "value": "Depto Centro",
           },
           {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "ARS",
+          },
+          {
             "alignment": {
               "horizontal": "right",
             },
@@ -284,6 +314,273 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
               "family": 2,
               "name": "Calibri",
               "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 141500.5,
+          },
+        ],
+      },
+      {
+        "cells": [
+          {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "03/2025",
+          },
+          {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "Depto Centro",
+          },
+          {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "USD",
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 500,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 25,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 0,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 0,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 475,
+          },
+        ],
+      },
+      {
+        "cells": [
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "TOTAL",
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "ARS",
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 150000.5,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 7500,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": null,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": null,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
               "size": 11,
             },
             "numFmt": "#,##0.00",
@@ -326,9 +623,7 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
             "value": null,
           },
           {
-            "alignment": {
-              "horizontal": "right",
-            },
+            "alignment": undefined,
             "fill": {
               "fgColor": {
                 "argb": "FFE2EFDA",
@@ -340,8 +635,8 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
               "bold": true,
               "size": 11,
             },
-            "numFmt": "#,##0.00",
-            "value": 150000.5,
+            "numFmt": undefined,
+            "value": "USD",
           },
           {
             "alignment": {
@@ -359,7 +654,25 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
               "size": 11,
             },
             "numFmt": "#,##0.00",
-            "value": 7500,
+            "value": 500,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 25,
           },
           {
             "alignment": {
@@ -413,7 +726,7 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
               "size": 11,
             },
             "numFmt": "#,##0.00",
-            "value": 141500.5,
+            "value": 475,
           },
         ],
       },
@@ -440,9 +753,10 @@ exports[`Caracterización de Excel de reportes con resumen y columnas numéricas
 exports[`Caracterización de Excel de reportes encabezados de cashFlow 1`] = `
 [
   {
-    "autoFilter": "A1:E1",
+    "autoFilter": "A1:F1",
     "columnWidths": [
       22,
+      10,
       16,
       16,
       16,
@@ -473,6 +787,28 @@ exports[`Caracterización de Excel de reportes encabezados de cashFlow 1`] = `
             },
             "numFmt": undefined,
             "value": "Mes",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -587,12 +923,13 @@ exports[`Caracterización de Excel de reportes encabezados de cashFlow 1`] = `
 exports[`Caracterización de Excel de reportes encabezados de commissionSummary 1`] = `
 [
   {
-    "autoFilter": "A1:G1",
+    "autoFilter": "A1:H1",
     "columnWidths": [
       30,
       25,
       14,
       16,
+      10,
       16,
       16,
       16,
@@ -643,7 +980,7 @@ exports[`Caracterización de Excel de reportes encabezados de commissionSummary 
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Propietario",
+            "value": "Locador",
           },
           {
             "alignment": {
@@ -688,6 +1025,28 @@ exports[`Caracterización de Excel de reportes encabezados de commissionSummary 
             },
             "numFmt": undefined,
             "value": "Tipo Comisión",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -973,9 +1332,10 @@ exports[`Caracterización de Excel de reportes encabezados de morosidad 1`] = `
 exports[`Caracterización de Excel de reportes encabezados de propertyProfitability 1`] = `
 [
   {
-    "autoFilter": "A1:E1",
+    "autoFilter": "A1:F1",
     "columnWidths": [
       30,
+      10,
       16,
       16,
       16,
@@ -1006,6 +1366,28 @@ exports[`Caracterización de Excel de reportes encabezados de propertyProfitabil
             },
             "numFmt": undefined,
             "value": "Propiedad",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -1175,7 +1557,7 @@ exports[`Caracterización de Excel de reportes sin resumen 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Leads Actuales",
+            "value": "Interesados Actuales",
           },
           {
             "alignment": {
