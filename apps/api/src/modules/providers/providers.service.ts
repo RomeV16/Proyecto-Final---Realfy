@@ -289,12 +289,14 @@ export class ProvidersService {
       });
     }
 
-    await assertPersonRemovable(this.prisma.client, id);
-
     // Eliminar un proveedor es eliminar a su persona (con sus interesados). El perfil no se
-    // toca: su `isActive` es solo la pausa, y al restaurarlo vuelve como estaba.
+    // toca: su `isActive` es solo la pausa, y al restaurarlo vuelve como estaba. La
+    // comprobación y la baja van en la misma transacción.
     const userId = this.tenantContext.getUserId();
-    await this.prisma.client.$transaction((tx: any) => softDeletePerson(tx, id, userId));
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await assertPersonRemovable(tx, id);
+      return softDeletePerson(tx, id, userId);
+    });
 
     this.logger.log(`Provider soft-deleted: personId=${id}`);
 

@@ -262,12 +262,12 @@ export class PersonsService {
       });
     }
 
-    await assertPersonRemovable(this.prisma.client, id);
-
+    // La comprobación y la baja van en la misma transacción.
     const userId = this.tenantContext.getUserId();
-    const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction((tx: any) =>
-      softDeletePerson(tx, id, userId),
-    );
+    const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction(async (tx: any) => {
+      await assertPersonRemovable(tx, id);
+      return softDeletePerson(tx, id, userId);
+    });
 
     this.logger.log(`Person soft-deleted: personId=${id} leadsDeleted=${leadsDeleted}`);
 

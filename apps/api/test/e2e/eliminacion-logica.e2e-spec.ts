@@ -499,6 +499,155 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: baja.id } })).deletedAt).not.toBeNull();
   });
 
+  it('CP-1772 — la unión reemplaza a la unida en los garantes de los períodos de renovación, sin repetir a la conservada', async () => {
+    const user = await admin('cp1772');
+    const token = user.accessToken;
+    const keep = await persona(token, 'Conserva', {}, PersonRole.Garante);
+    const dup = await persona(token, 'Duplicada', {}, PersonRole.Garante);
+    const otro = await persona(token, 'Otro', {}, PersonRole.Garante);
+    const owner = await persona(token, 'Dueña');
+    const tenant = await persona(token, 'Inquilina', {}, PersonRole.Inquilino);
+    const casa = await propiedad(token, 'Casa garantes');
+    const c = await contratoCerrado(token, casa.id, owner.id, tenant.id);
+    const period = (ids: string[], seq: number) =>
+      rawPrisma().contractPeriod.create({
+        data: {
+          tenantId: user.user.tenantId,
+          contractId: c.id,
+          seq,
+          kind: 'Renovacion',
+          startDate: new Date(`202${seq}-01-01T00:00:00Z`),
+          endDate: new Date(`202${seq}-12-31T00:00:00Z`),
+          initialRent: '1',
+          guarantorPersonIds: ids,
+        },
+      });
+    const p1 = await period([dup.id, otro.id], 7);
+    const p2 = await period([keep.id, dup.id], 8);
+    const preview = (await http().post('/api/data-quality/persons/merge/preview').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201)).body;
+    expect(preview.items).toContainEqual({ entity: 'contractPeriod', field: 'guarantorPersonIds', count: 2 });
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
+    expect((await rawPrisma().contractPeriod.findUniqueOrThrow({ where: { id: p1.id } })).guarantorPersonIds).toEqual([keep.id, otro.id]);
+    expect((await rawPrisma().contractPeriod.findUniqueOrThrow({ where: { id: p2.id } })).guarantorPersonIds).toEqual([keep.id]);
+  });
+
+  it('CP-1773 — una persona con algo en curso no se elimina: cobradora, saldo, liquidaciones impagas, depósito, llaves, trabajo de proveedor, facturación automática y poder vigente', async () => {
+    const user = await admin('cp1773');
+    const token = user.accessToken;
+    const tenantId = user.user.tenantId as string;
+    const db: any = prisma.baseClient;
+    const owner = await persona(token, 'Dueña');
+    const tenant = await persona(token, 'Inquilina', {}, PersonRole.Inquilino);
+    const eliminar = (id: string) => http().delete(`/api/persons/${id}`).set(auth(token));
+    const expectBlocked = async (id: string, error: string, href: RegExp) => {
+      const res = await eliminar(id).expect(409);
+      expect(res.body.error).toBe(error);
+      expect(res.body.items[0].href).toMatch(href);
+      expect((await rawPrisma().person.findUniqueOrThrow({ where: { id } })).deletedAt).toBeNull();
+    };
+
+    // Cobradora de un locador vigente de un borrador.
+    const cobradora = await persona(token, 'Cobradora');
+    const casaA = await propiedad(token, 'Casa A');
+    const draft = (
+      await http()
+        .post('/api/contracts')
+        .set(auth(token))
+        .send({
+          propertyId: casaA.id,
+          contractType: ContractType.Alquiler,
+          startDate: '2026-01-01T00:00:00.000Z',
+          endDate: '2028-01-01T00:00:00.000Z',
+          rentAmount: '100000.00',
+          adjustmentType: AdjustmentType.IPC,
+          adjustmentPeriod: AdjustmentPeriod.Trimestral,
+          persons: [{ personId: tenant.id, role: PersonRole.Inquilino }],
+          lessors: [{ personId: owner.id, payoutPct: '100', payeePersonId: cobradora.id }],
+        })
+        .expect(201)
+    ).body;
+    await expectBlocked(cobradora.id, 'PERSON_HAS_OPEN_CONTRACTS', new RegExp(`/contracts/${draft.id}$`));
+
+    // Inquilina con una liquidación impaga de un contrato ya cerrado.
+    const deudora = await persona(token, 'Deudora', {}, PersonRole.Inquilino);
+    const cerrado = await contratoCerrado(token, (await propiedad(token, 'Casa B')).id, owner.id, deudora.id);
+    const liq = await db.liquidacion.create({
+      data: { tenantId, contractId: cerrado.id, period: new Date('2025-12-01'), status: 'Vencida', subtotal: '1', total: '1' },
+    });
+    await expectBlocked(deudora.id, 'PERSON_HAS_UNPAID_LIQUIDACIONES', new RegExp(`/liquidaciones/${liq.id}$`));
+    await db.liquidacion.update({ where: { id: liq.id }, data: { status: 'Pagada' } });
+    await eliminar(deudora.id).expect(200);
+
+    // Locador con saldo en la cuenta corriente, y con saldo en una custodia.
+    const conSaldo = await persona(token, 'Con saldo');
+    const asiento = (type: string, amount: string, sourceId: string) =>
+      db.ownerLedgerEntry.create({
+        data: { tenantId, personId: conSaldo.id, date: new Date(), period: new Date('2026-01-01'), type, amount, currency: 'ARS', description: type, sourceType: 'Manual', sourceId },
+      });
+    await asiento('SaldoInicial', '100', 'cp1773-a');
+    await expectBlocked(conSaldo.id, 'PERSON_HAS_BALANCE', new RegExp(`/locadores/${conSaldo.id}$`));
+    // Saldo en cero en la cuenta corriente: ahora bloquea la custodia.
+    await asiento('Ajuste', '-100', 'cp1773-b');
+    const custodia = await db.financialAccount.create({ data: { tenantId, kind: 'Custodia', name: 'Custodia Con saldo', currency: 'ARS', ownerPersonId: conSaldo.id } });
+    await db.cashMovement.create({ data: { tenantId, accountId: custodia.id, date: new Date(), direction: 'In', amount: '50', currency: 'ARS', category: 'AlquilerCobrado' } });
+    await expectBlocked(conSaldo.id, 'PERSON_HAS_BALANCE', /\/caja$/);
+
+    // Tenedora de un depósito sin devolver.
+    const tenedora = await persona(token, 'Tenedora');
+    const otro = await contratoCerrado(token, (await propiedad(token, 'Casa C')).id, owner.id, tenant.id);
+    await db.contractDeposit.create({
+      data: { tenantId, contractId: otro.id, amount: '1000', currency: 'ARS', heldBy: 'Locador', refundRule: 'MismaMoneda', heldByPersonId: tenedora.id, status: 'Cobrado' },
+    });
+    await expectBlocked(tenedora.id, 'PERSON_HOLDS_DEPOSIT', new RegExp(`/contracts/${otro.id}$`));
+
+    // Con un juego de llaves en la mano.
+    const conLlaves = await persona(token, 'Con llaves');
+    const casaD = await propiedad(token, 'Casa D');
+    const juego = await db.keySet.create({ data: { tenantId, propertyId: casaD.id, label: 'Juego 1', holder: 'Tercero', holderPersonId: conLlaves.id } });
+    await expectBlocked(conLlaves.id, 'PERSON_HOLDS_KEYS', new RegExp(`/properties/${casaD.id}$`));
+    await db.keySet.update({ where: { id: juego.id }, data: { holder: 'Oficina', holderPersonId: null } });
+    await eliminar(conLlaves.id).expect(200);
+
+    // Proveedor con un reclamo abierto o un presupuesto pendiente.
+    const proveedor = await persona(token, 'Proveedor');
+    const ticket = await db.ticket.create({ data: { tenantId, propertyId: casaD.id, title: 'Pérdida', providerId: proveedor.id, status: 'Asignado' } });
+    await expectBlocked(proveedor.id, 'PROVIDER_HAS_OPEN_WORK', new RegExp(`/tickets/${ticket.id}$`));
+    await db.ticket.update({ where: { id: ticket.id }, data: { status: 'Cerrado' } });
+    await db.ticketQuote.create({ data: { tenantId, ticketId: ticket.id, providerId: proveedor.id, amount: '500' } });
+    await expectBlocked(proveedor.id, 'PROVIDER_HAS_OPEN_WORK', new RegExp(`/tickets/${ticket.id}$`));
+
+    // Emisor fiscal activo con la facturación automática encendida; apagada, se elimina.
+    const emisora = await persona(token, 'Emisora');
+    const issuer = await db.arcaIssuer.create({
+      data: { tenantId, cuit: '27-11111111-0', businessName: 'Emisora', fiscalCondition: 'Monotributista', personId: emisora.id, invoicingSettings: { when: 'AlPagar' } },
+    });
+    await expectBlocked(emisora.id, 'PERSON_HAS_AUTO_INVOICING', new RegExp(`/persons/${emisora.id}$`));
+    await db.arcaIssuer.update({ where: { id: issuer.id }, data: { invoicingSettings: { when: 'Manual' } } });
+    await eliminar(emisora.id).expect(200);
+
+    // Apoderada con un poder vigente.
+    const apoderada = await persona(token, 'Apoderada');
+    await db.powerOfAttorney.create({ data: { tenantId, principalId: owner.id, agentId: apoderada.id, scopes: [], validFrom: new Date('2025-01-01') } });
+    await expectBlocked(apoderada.id, 'PERSON_HAS_ACTIVE_POWERS', new RegExp(`/persons/${owner.id}$`));
+  });
+
+  it('CP-1775 — una propiedad con reclamos abiertos o llaves fuera de la oficina no se elimina', async () => {
+    const user = await admin('cp1775');
+    const token = user.accessToken;
+    const tenantId = user.user.tenantId as string;
+    const db: any = prisma.baseClient;
+    const casa = await propiedad(token, 'Casa con pendientes');
+    const ticket = await db.ticket.create({ data: { tenantId, propertyId: casa.id, title: 'Gotera' } });
+    let res = await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(409);
+    expect(res.body).toMatchObject({ error: 'PROPERTY_HAS_OPEN_TICKETS', items: [{ href: `/tickets/${ticket.id}` }] });
+    await db.ticket.update({ where: { id: ticket.id }, data: { status: 'Resuelto' } });
+    const juego = await db.keySet.create({ data: { tenantId, propertyId: casa.id, label: 'Juego del portero', holder: 'Empleado', holderName: 'Portero' } });
+    res = await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(409);
+    expect(res.body).toMatchObject({ error: 'PROPERTY_KEYS_OUT', items: [{ label: 'Juego del portero' }] });
+    await db.keySet.update({ where: { id: juego.id }, data: { holder: 'Oficina', holderName: null } });
+    await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(200);
+  });
+
   it('CP-1762 — al arrancar, la API repara lo que una versión anterior eliminó solo con isActive, y no toca nada más', async () => {
     const user = await admin('cp1762');
     const token = user.accessToken;

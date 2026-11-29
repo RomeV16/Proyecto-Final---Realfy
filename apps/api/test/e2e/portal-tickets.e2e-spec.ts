@@ -11,6 +11,7 @@ import {
   portalLogin,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { S3Service } from '../../src/common/media/s3.service';
 import {
   PersonRole,
@@ -205,6 +206,18 @@ describe('Portal Tickets (e2e)', () => {
       expect(res.body.createdByPersonId).toBe(setup.inquilino.id);
       expect(res.body.createdByPerson).toBeDefined();
       expect(res.body.createdByPerson.firstName).toBe('Ana');
+    });
+
+    it('CP-1774 — un reclamo nuevo sobre la propiedad eliminada del contrato da 409 PROPERTY_INACTIVE y no se crea', async () => {
+      const setup = await setupPortalWithContract('tc-baja');
+      await rawPrisma().property.update({ where: { id: setup.property.id }, data: { isActive: false, deletedAt: new Date() } });
+      const res = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${setup.portalTokens.accessToken}`)
+        .send({ propertyId: setup.property.id, title: 'Gotera', description: 'Gotea el techo.' })
+        .expect(409);
+      expect(res.body).toMatchObject({ error: 'PROPERTY_INACTIVE', propertyId: setup.property.id });
+      expect(await prisma.baseClient.ticket.count({ where: { propertyId: setup.property.id } })).toBe(0);
     });
 
     it('inquilino creates ticket with valid category → category association persisted', async () => {

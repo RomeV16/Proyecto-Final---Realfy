@@ -33,6 +33,8 @@ describe('PortalTicketsService', () => {
           create: jest.fn(),
         },
         ticketCategory: { findMany: jest.fn(), findUnique: jest.fn() },
+        // Propiedades eliminadas (ninguna por defecto).
+        property: { findMany: jest.fn().mockResolvedValue([]) },
         ticketComment: { create: jest.fn() },
         ticketAttachment: { create: jest.fn() },
       },

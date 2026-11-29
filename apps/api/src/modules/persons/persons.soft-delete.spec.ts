@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { PersonsService } from './persons.service';
+import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
 describe('PersonsService.softDelete', () => {
   function build(contracts: any[], person: any = { id: 'p-1' }, sales = 0) {
@@ -10,8 +11,7 @@ describe('PersonsService.softDelete', () => {
       },
       lead: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      contract: { findMany: jest.fn().mockResolvedValue(contracts) },
-      salesOperation: { count: jest.fn().mockResolvedValue(sales) },
+      ...removalMocks({ contracts, sales }),
     };
     client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
     const service = new PersonsService(
@@ -56,6 +56,8 @@ describe('PersonsService.softDelete', () => {
     expect(where.OR[0]).toEqual({ persons: { some: { personId: 'p-1' } } });
     expect(where.OR[1].periods.some.guarantorPersonIds).toEqual({ has: 'p-1' });
     expect(where.OR[2].lessors.some.personId).toBe('p-1');
+    // CP-1773: el cobrador vigente también.
+    expect(where.OR[3].lessors.some.payeePersonId).toBe('p-1');
   });
 
   it('responde 409 y nombra el contrato si es parte de uno abierto', async () => {
@@ -82,7 +84,7 @@ describe('PersonsService.softDelete', () => {
     const { service, client } = build([], { id: 'p-1' }, 1);
     const err = await service.softDelete('p-1').catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PERSON_HAS_OPEN_SALES' });
-    expect(client.salesOperation.count.mock.calls[0][0].where.parties).toEqual({ some: { personId: 'p-1' } });
+    expect(client.salesOperation.findMany.mock.calls[0][0].where.parties).toEqual({ some: { personId: 'p-1' } });
     expect(client.person.update).not.toHaveBeenCalled();
   });
 

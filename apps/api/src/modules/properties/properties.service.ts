@@ -2,7 +2,6 @@ import {
   Injectable,
   Logger,
   BadRequestException,
-  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -15,8 +14,6 @@ import {
   CreatePropertyOperationSchema,
   TransitionPropertyStateSchema,
   PropertyState,
-  ContractStatus,
-  OPEN_SALES_STATUSES,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -26,6 +23,7 @@ import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete'
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
+import { assertPropertyRemovable } from '../../common/errors/assert-person-removable';
 
 /** Campo único → 409 cuando el valor es de una propiedad eliminada (ADR-0020). */
 const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
@@ -324,52 +322,16 @@ export class PropertiesService {
       });
     }
 
-    const openContracts = await this.prisma.client.contract.findMany({
-      where: {
-        propertyId: id,
-        status: { in: [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido] },
-      },
-      select: { id: true, status: true, startDate: true, endDate: true },
-      orderBy: { startDate: 'asc' },
-      take: 5,
-    });
-
-    if (openContracts.length > 0) {
-      const named = openContracts
-        .map(
-          (c: any) =>
-            `${c.status}, ${c.startDate.toISOString().slice(0, 10)} a ${c.endDate.toISOString().slice(0, 10)}`,
-        )
-        .join('; ');
-      throw new ConflictException({
-        error: 'PROPERTY_HAS_ACTIVE_CONTRACTS',
-        message: `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos o en Borrador (${named}). Resolvelos primero.`,
-        activeContracts: openContracts.length,
-        contracts: openContracts.map((c: any) => ({
-          id: c.id,
-          status: c.status,
-          startDate: c.startDate.toISOString().slice(0, 10),
-          endDate: c.endDate.toISOString().slice(0, 10),
-        })),
-      });
-    }
-
-    const openSales = await this.prisma.client.salesOperation.count({
-      where: { propertyId: id, status: { in: [...OPEN_SALES_STATUSES] } },
-    });
-    if (openSales > 0) {
-      throw new ConflictException({
-        error: 'PROPERTY_HAS_OPEN_SALES',
-        message: 'No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.',
-      });
-    }
-
     // Los servicios conservan su estado: los procesos que los toman ignoran los de una
     // propiedad eliminada, y así se distingue un servicio pausado a mano de uno de una baja.
-    // `isActive = false` por la escritura doble de la transición (ADR-0020).
-    return this.prisma.client.property.update({
-      where: { id },
-      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+    // `isActive = false` por la escritura doble de la transición (ADR-0020). La comprobación y la
+    // baja van en la misma transacción.
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await assertPropertyRemovable(tx, id);
+      return tx.property.update({
+        where: { id },
+        data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
+      });
     });
   }
 

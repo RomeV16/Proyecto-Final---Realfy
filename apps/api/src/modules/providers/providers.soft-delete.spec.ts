@@ -1,9 +1,11 @@
 import { ConflictException } from '@nestjs/common';
 import { ProvidersService } from './providers.service';
+import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
 describe('ProvidersService.softDelete', () => {
   function build(contracts: any[] = []) {
     const tx = {
+      ...removalMocks({ contracts }),
       person: { update: jest.fn().mockResolvedValue({}) },
       lead: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
@@ -11,8 +13,6 @@ describe('ProvidersService.softDelete', () => {
     };
     const client = {
       person: { findFirst: jest.fn().mockResolvedValue({ id: 'pv-1', providerProfile: { id: 'prof-1' } }) },
-      contract: { findMany: jest.fn().mockResolvedValue(contracts) },
-      salesOperation: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(tx)),
     };
     const service = new ProvidersService({ client } as any, { getUserId: () => 'u-1' } as any, {} as any);
