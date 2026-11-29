@@ -6,6 +6,7 @@ import {
   NotFoundException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import {
   FiscalCondition,
   LessorInvoiceScope,
@@ -90,6 +91,10 @@ interface StoredSettings extends LessorInvoicingOverride {
 }
 
 const conflict = (error: string, message: string) => new ConflictException({ error, message });
+
+/** Un trabajo «en curso» más viejo que esto se da por abandonado y se puede volver a reclamar. */
+const STALE_CLAIM_MS = 15 * 60_000;
+const staleClaimLimit = () => new Date(Date.now() - STALE_CLAIM_MS);
 const badRequest = (error: string, message: string) => new BadRequestException({ error, message });
 const notFound = (error: string, message: string) => new NotFoundException({ error, message });
 
@@ -339,7 +344,7 @@ export class LessorInvoicingService {
     const filters = parseOrThrow(LessorInvoiceJobFilterSchema, query, 'Invalid filter parameters');
     const where: Record<string, unknown> = { tenantId: this.tenantId };
     if (filters.status) where.status = filters.status;
-    else where.status = { in: ['Pendiente', 'Fallido'] };
+    else where.status = { in: ['Pendiente', 'EnCurso', 'Fallido'] };
     if (filters.personId) where.personId = filters.personId;
     const [items, total] = await Promise.all([
       this.prisma.client.lessorInvoiceJob.findMany({
@@ -367,10 +372,10 @@ export class LessorInvoicingService {
    */
   async runPending(options: { retryAll?: boolean; personId?: string } = {}) {
     const enqueued = await this.enqueueAuto();
-    const statuses = ['Pendiente', 'Fallido'];
     const where: Record<string, unknown> = {
       tenantId: this.tenantId,
-      status: { in: statuses },
+      // Pendientes, fallidos y los «en curso» abandonados (un proceso que se cortó a mitad de emisión).
+      OR: [{ status: { in: ['Pendiente', 'Fallido'] } }, { status: 'EnCurso', lastAttemptAt: { lt: staleClaimLimit() } }],
       ...(options.retryAll ? {} : { attempts: { lt: MAX_AUTO_ATTEMPTS } }),
       ...(options.personId ? { personId: options.personId } : {}),
     };
@@ -432,6 +437,15 @@ export class LessorInvoicingService {
           take: 500,
         });
         sources = [...new Set<string>(rows.map((r: { sourceId: string }) => r.sourceId))];
+        // Un cobro anulado no se factura (DEF-274): sus asientos originales siguen, pero ya no cuenta.
+        if (sources.length > 0) {
+          const voided = await this.prisma.client.payment.findMany({
+            where: { id: { in: sources }, voidedAt: { not: null } },
+            select: { id: true },
+          });
+          const skip = new Set(voided.map((p: { id: string }) => p.id));
+          sources = sources.filter((id) => !skip.has(id));
+        }
       } else {
         sourceType = 'OwnerStatement';
         const rows = await this.prisma.client.ownerStatement.findMany({
@@ -487,11 +501,15 @@ export class LessorInvoicingService {
     if (job.status === 'Emitido' || job.status === 'Omitido') {
       return this.resultOf(job, includeDone ? await this.comprobantesOf(job) : []);
     }
-    const claim = await this.prisma.client.lessorInvoiceJob.updateMany({
-      where: { id: job.id, updatedAt: job.updatedAt, status: { in: ['Pendiente', 'Fallido'] } },
-      data: { attempts: { increment: 1 }, lastAttemptAt: new Date() },
-    });
-    if (claim.count === 0) return this.resultOf(job, []);
+    const claimed = await this.claim(job);
+    if (claimed === 'taken') return this.resultOf(job, []);
+    if (claimed === 'voided') {
+      const skipped = await this.prisma.client.lessorInvoiceJob.update({
+        where: { id: job.id },
+        data: { status: 'Omitido', lastError: 'El cobro se anuló.' },
+      });
+      return this.resultOf(skipped, []);
+    }
     let outcome: { status: 'Emitido' | 'Omitido'; ids: string[]; note?: string };
     try {
       outcome = job.kind === 'Factura' ? await this.emitInvoices(job) : await this.emitCreditNotes(job);
@@ -524,6 +542,31 @@ export class LessorInvoicingService {
       });
     }
     return this.resultOf(done, outcome.ids);
+  }
+
+  /**
+   * Reclama el trabajo y lo deja «en curso» (DEF-274). Para la factura de un cobro, en la misma
+   * transacción bloquea el cobro y vuelve a leerlo: si se anuló, no se emite; si no, la anulación
+   * que llegue mientras se emite ve el trabajo en curso y responde 409.
+   */
+  private async claim(job: any): Promise<'claimed' | 'taken' | 'voided'> {
+    return this.prisma.client.$transaction(async (tx: any) => {
+      if (job.sourceType === 'Payment') {
+        const rows: { voidedAt: Date | null }[] = await tx.$queryRaw(
+          Prisma.sql`SELECT "voidedAt" FROM payments WHERE id = ${job.sourceId} AND "tenantId" = ${this.tenantId} FOR UPDATE`,
+        );
+        if (rows.length > 0 && rows[0].voidedAt) return 'voided';
+      }
+      const claim = await tx.lessorInvoiceJob.updateMany({
+        where: {
+          id: job.id,
+          updatedAt: job.updatedAt,
+          OR: [{ status: { in: ['Pendiente', 'Fallido'] } }, { status: 'EnCurso', lastAttemptAt: { lt: staleClaimLimit() } }],
+        },
+        data: { status: 'EnCurso', attempts: { increment: 1 }, lastAttemptAt: new Date() },
+      });
+      return claim.count === 0 ? 'taken' : 'claimed';
+    });
   }
 
   private resultOf(job: any, comprobanteIds: string[]): JobResult {
@@ -699,6 +742,7 @@ export class LessorInvoicingService {
         include: { liquidacion: { select: { period: true } } },
       });
       if (!payment) throw notFound('PAYMENT_NOT_FOUND', 'Payment not found');
+      if (payment.voidedAt) throw conflict('PAYMENT_VOIDED', 'The payment was voided');
       return { period: payment.liquidacion.period };
     }
     const statement = await this.prisma.client.ownerStatement.findFirst({ where: { id: job.sourceId } });

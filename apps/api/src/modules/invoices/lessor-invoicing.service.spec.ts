@@ -28,7 +28,11 @@ function build(overrides: { defaults?: any } = {}) {
     },
     payment: {
       findFirst: jest.fn(async () => ({ id: 'pay-1', liquidacion: { period: new Date('2026-10-01T00:00:00Z') } })),
+      // Cobros anulados entre los asientos de la cola (ninguno por defecto).
+      findMany: jest.fn(async () => []),
     },
+    // El reclamo bloquea el cobro y vuelve a leerlo: vigente por defecto.
+    $queryRaw: jest.fn(async () => [{ voidedAt: null }]),
     ownerStatement: {
       findFirst: jest.fn(async () => ({ id: 'st-1', personId: 'p-1', status: 'Emitido', period: new Date('2026-10-01T00:00:00Z') })),
       findMany: jest.fn(async () => []),
@@ -57,6 +61,7 @@ function build(overrides: { defaults?: any } = {}) {
       count: jest.fn(async () => 0),
     },
   };
+  client.$transaction = jest.fn((fn: any) => fn(client));
   const prisma = { client };
   const tenantContext = { getTenantId: () => 't-1' };
   const invoices = {
@@ -465,6 +470,29 @@ describe('LessorInvoicingService — cola y facturación automática', () => {
     expect(client.lessorInvoiceJob.createMany.mock.calls[0][0]).toMatchObject({ skipDuplicates: true });
   });
 
+  it('CP-1870 — un cobro anulado no entra en la cola aunque sus asientos sigan', async () => {
+    const { service, client } = build({ defaults: { invoicing: { scope: 'Alquiler', when: 'AlPagar', vatPct: 0 } } });
+    client.arcaIssuer.findMany.mockResolvedValue([ISSUER]);
+    client.ownerLedgerEntry.findMany.mockResolvedValue([{ sourceId: 'pay-1' }, { sourceId: 'pay-2' }]);
+    client.payment.findMany.mockResolvedValue([{ id: 'pay-1' }]);
+    expect(await service.enqueueAuto()).toBe(1);
+    expect(client.lessorInvoiceJob.createMany.mock.calls[0][0].data.map((d: any) => d.sourceId)).toEqual(['pay-2']);
+  });
+
+  it('CP-1871 — el reclamo deja el trabajo en curso; si el cobro se anuló, queda omitido sin emitir', async () => {
+    const { service, client, invoices } = build();
+    client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob());
+    client.$queryRaw.mockResolvedValueOnce([{ voidedAt: new Date() }]);
+    const result = await service.process('j-1', false);
+    expect(result.status).toBe('Omitido');
+    expect(invoices.emitFromDto).not.toHaveBeenCalled();
+    expect(client.lessorInvoiceJob.update).toHaveBeenCalledWith({ where: { id: 'j-1' }, data: { status: 'Omitido', lastError: 'El cobro se anuló.' } });
+
+    client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob());
+    await service.process('j-1', false);
+    expect(client.lessorInvoiceJob.updateMany.mock.calls.at(-1)[0].data).toMatchObject({ status: 'EnCurso' });
+  });
+
   it('por estado de cuenta toma los emitidos; manual no pone nada en cola', async () => {
     const { service, client } = build({ defaults: { invoicing: { scope: 'Alquiler', when: 'AlEmitirEstado', vatPct: 0 } } });
     client.arcaIssuer.findMany.mockResolvedValue([ISSUER]);
@@ -514,7 +542,7 @@ describe('LessorInvoicingService — cola y facturación automática', () => {
     client.lessorInvoiceJob.count.mockResolvedValue(45);
     const page = await service.listJobs({ page: '2', limit: '20' });
     expect(client.lessorInvoiceJob.findMany.mock.calls[0][0]).toMatchObject({
-      where: { tenantId: 't-1', status: { in: ['Pendiente', 'Fallido'] } },
+      where: { tenantId: 't-1', status: { in: ['Pendiente', 'EnCurso', 'Fallido'] } },
       skip: 20,
       take: 20,
     });

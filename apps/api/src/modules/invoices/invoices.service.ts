@@ -21,6 +21,7 @@ import type {
   EmitNotaCreditoDto,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
+import { beginPaymentInvoicing, endPaymentInvoicing } from './payment-invoice-guard';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -292,10 +293,13 @@ export class InvoicesService {
       emitPayload.fchVtoPago = new Date(dto.fchVtoPago);
     }
 
+    // Ningún comprobante sobre un cobro anulado, y la anulación espera mientras se emite (DEF-274).
+    if (dto.paymentId) await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId);
     let result: any;
     try {
       result = await this.arcaService.emit(tenantId, issuer.id, emitPayload);
     } catch (err: any) {
+      if (dto.paymentId) await endPaymentInvoicing(this.prisma.client, dto.paymentId);
       const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
       throw new UnprocessableEntityException({
         errorCode: afipCode,
@@ -339,6 +343,7 @@ export class InvoicesService {
       cbtesAsoc: dto.cbtesAsoc ?? null,
     };
     const comprobante = await this.persistAuthorized(comprobanteData, result);
+    if (dto.paymentId) await endPaymentInvoicing(this.prisma.client, dto.paymentId);
 
     return { comprobante, isIdempotentReplay: false };
   }
