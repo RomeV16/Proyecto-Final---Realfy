@@ -172,10 +172,6 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     kind: 'derived',
     reason: 'Los asientos de un origen que no entraron en un estado emitido se quitan y se vuelven a postear (ledger-posting).',
   },
-  ContractPerson: {
-    kind: 'internal',
-    reason: 'Las partes de un contrato se reemplazan como conjunto (contract.importer) y la unión de personas descarta duplicados.',
-  },
   SalesParty: {
     kind: 'internal',
     reason: 'Las partes de una venta se reemplazan como conjunto (sales.service).',
