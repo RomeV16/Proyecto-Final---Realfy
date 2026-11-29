@@ -1,0 +1,322 @@
+# Política de copias de seguridad
+
+Define qué se copia, con qué frecuencia, dónde queda cada copia, cómo se verifica
+y cómo se restaura. Reúne lo que estaba repartido entre `despliegue.md`,
+`operacion-piloto.md`, `privacidad-datos.md` y los riesgos R-12 y R-14 de
+`calidad/04-riesgos.md`; esos documentos conservan un resumen y remiten a este.
+
+La versión 1.0 es del 28 de noviembre de 2026. Describe la política objetivo y,
+aparte, el estado real a esa fecha: no son lo mismo, y la diferencia está
+marcada en cada sección.
+
+## Objetivos
+
+| Objetivo | Valor | Qué significa |
+|---|---|---|
+| RPO (pérdida máxima de datos) | 24 horas | Ante la pérdida de la base o del almacenamiento de `piloto`, se pierde como máximo un día de movimientos. |
+| RTO (tiempo hasta volver a operar) | 2 horas | Desde que se decide restaurar hasta que la inmobiliaria puede usar el sistema con los datos recuperados. |
+
+El RPO de 24 horas se cumple con una copia externa diaria, no semanal. Antes de
+cada despliegue y de cada carga de datos se toma además una copia adicional, de
+modo que el RPO respecto de esos cambios es cero.
+
+## Alcance
+
+| Ambiente | Contenido | Tratamiento |
+|---|---|---|
+| `piloto` | Datos reales de la inmobiliaria: base PostgreSQL (`db`) y archivos (bucket `realfy-media` en `storage`) | Política completa: todas las capas de este documento. |
+| `production` | Demostración con datos inventados | Sin copia externa. Los datos se reconstruyen con el sembrado y los scripts de demostración (`demo.md`). Se pueden activar las copias nativas del proveedor si se quiere, pero perder este ambiente no pierde información de nadie. |
+| Local y CI | Bases efímeras de desarrollo y pruebas | Sin copia. |
+
+No existen otros ambientes en Railway. Si se crea uno con datos reales (por
+ejemplo, para una segunda inmobiliaria con ambiente propio), entra en el alcance
+completo antes de cargarle datos.
+
+Dentro de `piloto` se copian dos cosas: la base (personas, contratos, pagos,
+ajustes, bitácora) y los archivos (fotos, adjuntos y boletas del bucket
+`realfy-media`). El código está en el repositorio y las imágenes se reconstruyen
+desde `main`, por lo que no se respaldan.
+
+Quedan fuera de las copias de datos, y por eso se tratan aparte, los secretos del
+ambiente: contraseñas de la base y del almacenamiento, `JWT_SECRET` y
+`ARCA_MASTER_KEY`. Esta última cifra credenciales guardadas en la base: una copia
+de la base restaurada sin ella deja esos datos inutilizables. Los secretos deben
+tener un registro propio, fuera de Railway, en el gestor de contraseñas del
+equipo. Que ese registro esté completo y al día es un punto a verificar (ver
+«Pendientes»).
+
+## Capas de copia
+
+| Capa | Qué cubre | Frecuencia | Retención | Dónde |
+|---|---|---|---|---|
+| 1. Copia nativa de Railway | Volúmenes de `db` y `storage` de `piloto` | Diaria y semanal | Diaria: 6 días; semanal: 27 días (valores de la documentación del proveedor) | Railway, mismo proyecto y ambiente |
+| 2. Copia lógica de la base | `pg_dump -Fc` por `railway ssh`, cifrada | Diaria, 06:30 UTC | Local: 14 copias. R2: todas las de 30 días, la del lunes de cada semana hasta 12 semanas y la del día 1 de cada mes hasta 12 meses | Servidor del equipo y bucket privado de Cloudflare R2 |
+| 3. Copia de los archivos | Directorio de datos del volumen de `storage`, comprimido y cifrado | Diaria, junto con la anterior | Igual que la capa 2 | Servidor del equipo y R2 |
+| 4. Copia previa a un cambio | La base, con el mismo procedimiento que la capa 2 y el parámetro de solo base | Antes de cada despliegue a `piloto` y de cada carga de datos | Se rota con las locales | Servidor del equipo y R2 |
+
+Cada capa cubre un fallo distinto. La capa 1 resuelve la corrupción o el borrado
+del volumen con rapidez, pero vive en el mismo proveedor, proyecto y cuenta que
+los datos. Las capas 2 a 4 resuelven la pérdida de la cuenta, del proyecto o del
+proveedor, y un borrado propio que la capa 1 también habría perdido: borrar un
+volumen borra sus copias nativas.
+
+### Copias nativas de Railway: qué se sabe y qué no
+
+La documentación pública de Railway describe las copias de volúmenes así:
+programaciones diaria, semanal y mensual, que pueden combinarse en un mismo
+volumen; retención de 6 días para la diaria, 27 para la semanal y 89 para la
+mensual; restauración solo dentro del mismo proyecto y ambiente; y las copias
+manuales no pueden superar la mitad del tamaño del volumen. Se facturan por
+tamaño incremental.
+
+Esa documentación no dice qué planes incluyen las copias, y la página de planes
+(Free, Hobby, Pro) tampoco las menciona. El proyecto está en el plan Hobby. El
+registro de despliegue indica que las copias nativas se activaron en los dos
+volúmenes de `piloto`, pero no hay registro de que se haya comprobado en el
+panel su frecuencia, su retención ni que haya copias existentes. Hasta que se
+verifique en la pestaña Backups de cada volumen (qué programaciones están
+activas, qué copias existen y desde cuándo), esta política no cuenta con la capa
+1 para cumplir el RPO: se apoya en las capas 2 y 3. Si el plan no las ofreciera,
+el almacenamiento queda protegido solo por la capa 3.
+
+Un volumen Hobby tiene 5 GB por defecto; el tamaño del bucket y el de las copias
+manuales deben vigilarse contra ese límite.
+
+## Cifrado y gestión de la clave
+
+Las copias que salen del proveedor se cifran con `age` antes de guardarse o
+subirse. Se usa criptografía de clave pública, de modo que el servidor que genera
+las copias solo conoce la clave pública y no puede descifrarlas.
+
+- **Clave pública.** Está en un archivo de configuración del servidor del equipo,
+  con la lista de destinatarios. Se recomienda al menos dos destinatarios: el
+  responsable del proyecto y otro integrante del equipo, para que perder una
+  clave no deje las copias ilegibles.
+- **Clave privada.** No vive en el servidor ni en el repositorio. Cada
+  destinatario genera su par en su propio equipo y guarda la privada en su
+  gestor de contraseñas, con una copia fuera de línea en un lugar distinto.
+- **Rotación.** Si una privada se compromete o un integrante deja el equipo, se
+  genera un par nuevo, se reemplaza la pública en el servidor y se vuelve a
+  cifrar o se eliminan las copias que esa clave podía abrir. Las copias nuevas ya
+  no pueden abrirse con la clave retirada.
+- **Prueba de descifrado.** Cada ensayo de restauración (ver el calendario)
+  descifra una copia real con la clave privada guardada. Una copia que no se
+  puede descifrar equivale a no tenerla.
+
+Los datos están protegidos además por el acceso a cada ubicación, descrito abajo.
+Las copias de la capa 1 las cifra el proveedor en reposo; no se gestionan
+claves.
+
+## Ubicaciones y accesos
+
+| Ubicación | Contenido | Quién accede |
+|---|---|---|
+| Railway (copias nativas) | Volúmenes de `db` y `storage` | Miembros del proyecto en Railway |
+| Servidor del equipo | Últimas 14 copias cifradas, el registro de ejecuciones y los archivos de «última copia correcta». Directorio con permisos 700 y archivos con 600 | Usuario del servicio de copias; administradores del servidor |
+| Bucket privado de Cloudflare R2 | Copias cifradas con sus `sha256`, en los prefijos `piloto/db/` y `piloto/media/` | Titular de la cuenta de Cloudflare; el token de acceso del servidor |
+| Claves privadas de `age` | Descifrado de las copias | Solo sus destinatarios, fuera del servidor |
+
+El bucket no tiene acceso público ni dominio asociado. El token de R2 del servidor
+se limita a ese bucket y a lectura y escritura de objetos, y se guarda en un
+archivo con permisos 600 que no se versiona. Una copia cifrada que alguien
+obtuviera sin la clave privada no revela datos, pero el acceso al bucket se
+trata igual como sensible: el listado de objetos muestra la fecha y el tamaño de
+cada copia.
+
+## Verificación de cada copia
+
+Cada ejecución, antes de dar la copia por buena:
+
+1. Comprueba que las herramientas, la clave pública y las credenciales existen,
+   y que el archivo de credenciales tiene permisos 600. Si falta algo, termina
+   con error y lo registra.
+2. Base: lista el contenido del volcado con `pg_restore -l` y exige un mínimo de
+   50 entradas; calcula el `sha256` del volcado.
+3. Archivos: comprueba la integridad del `tar.gz` y que no esté vacío.
+4. Cifra, calcula el `sha256` del archivo cifrado y lo guarda junto al de origen.
+5. Sube a R2 y compara el tamaño remoto con el local.
+6. Solo entonces actualiza el archivo de «última copia correcta» con la fecha.
+
+Si cualquier paso falla, la ejecución termina con código distinto de cero, deja
+en el registro la línea `FALLO` con la causa y no toca el archivo de «última copia
+correcta». El volcado sin cifrar se borra del disco apenas se cifra.
+
+La verificación anterior comprueba que el archivo está completo y se puede
+listar. Que se pueda restaurar y que los datos sean los esperados se comprueba
+en los ensayos.
+
+## Monitoreo y alerta
+
+- Cada ejecución del servicio de copias deja líneas con fecha y resultado en un
+  registro propio. Una ejecución que no deja ninguna línea es ya una anomalía.
+- Una comprobación independiente corre una hora después de la copia. Lee los
+  archivos de «última copia correcta» (base y archivos) y, si alguno tiene más de
+  26 horas o falta, termina con error, deja una línea `ALERTA` en el registro y,
+  si está configurado, avisa por un webhook.
+- El canal que recibe el aviso lo define el responsable (correo o mensajería del
+  equipo). Mientras no esté definido, el control es el registro: se revisa a
+  mano cada lunes.
+- Si falla la propia tarea programada, la comprobación lo detecta por
+  consecuencia: sin ejecución no se actualiza la fecha y a las 26 horas salta el
+  aviso.
+
+## Estado real al 28 de noviembre de 2026
+
+Esta sección se actualiza en cada revisión. Hoy la política objetivo no se cumple
+en estos puntos:
+
+- **La copia externa programada nunca generó una copia.** La tarea semanal
+  instalada se programó para los lunes a las 06:30 UTC. Su registro quedó vacío
+  desde el 2 de noviembre y no hay copias de los lunes 2, 9, 16 ni 23 de
+  noviembre. Las únicas copias externas son manuales: 3 y 4 de noviembre y 27 de
+  noviembre. Entre el 4 y el 27 de noviembre no hubo ninguna, y nadie lo supo
+  porque no existía una alerta.
+- **Causa probable.** Al correr desde cron, el `PATH` no incluye el directorio
+  de Node donde está instalado el cliente de Railway. Reproducido con un `PATH`
+  mínimo, el comando `railway` no se encuentra. El script anterior descartaba
+  los errores del comando y terminaba en silencio por la opción de salir ante un
+  fallo, lo que explica el registro vacío. El syslog del servidor no es legible
+  para el usuario del equipo, así que no se pudo ver la línea de cron de cada
+  lunes: la causa es una hipótesis muy consistente con lo observado, no una
+  comprobación directa. Tampoco se comprobó si la sesión de Railway se mantiene
+  vigente al correr sin terminal.
+- **El almacenamiento no tenía copia externa.** Solo dependía de la capa 1,
+  pendiente de verificar (ver más arriba).
+- **Las copias no estaban cifradas** y estaban en una sola ubicación, el servidor
+  del equipo.
+- **Frecuencia.** La copia externa era semanal, es decir, un RPO de hasta 7 días,
+  y en la práctica de más de tres semanas por lo anterior.
+- **RTO medido solo en parte.** El 2 de noviembre la restauración de la base en
+  un PostgreSQL local tardó unos 3 segundos, con una copia de alrededor de 1 MB.
+  No se midió nunca el recorrido completo: crear la base nueva en Railway,
+  restaurar, apuntar la API y verificar. El RTO de 2 horas es una meta, no una
+  medición. Tampoco se restauró nunca el almacenamiento.
+- **Solo `piloto` estaba contemplado.**
+
+La corrección está preparada pero no activada: una versión del script que cifra,
+sube a R2, copia también los archivos, registra cada ejecución, falla de forma
+visible y deja la fecha de la última copia correcta, más el script de
+comprobación. Se activa con los pasos de «Activación». Mientras no se active, el
+estado real es el descrito arriba.
+
+## Activación
+
+Pasos del responsable, que no se hacen desde el repositorio:
+
+1. Crear un bucket privado en Cloudflare R2 y un token limitado a ese bucket con
+   lectura y escritura de objetos.
+2. Cada destinatario genera su par de claves con `age-keygen` en su equipo y
+   entrega solo la clave pública; la privada va a su gestor de contraseñas y a
+   una copia fuera de línea.
+3. En el servidor del equipo, instalar `age` y `rclone`, guardar la lista de
+   claves públicas y el archivo de configuración de `rclone` con las credenciales
+   de R2 (permisos 600).
+4. Ejecutar el script nuevo con el parámetro de comprobación previa: valida
+   herramientas y archivos sin conectarse a ninguna base.
+5. Reemplazar el script anterior, instalar la tarea diaria (06:30 UTC) y la de
+   comprobación (07:30 UTC) y definir el canal de aviso.
+6. Mirar el registro al día siguiente y hacer el primer ensayo de restauración
+   de la sección siguiente.
+
+## Procedimiento de restauración previsto
+
+Es el procedimiento previsto: se valida y se corrige en el primer ensayo en
+Railway, que es una tarea aparte. Hasta entonces, los pasos de Railway son
+hipótesis basadas en su documentación.
+
+### Antes de empezar
+
+1. Declarar el incidente y avisar a la inmobiliaria de que el sistema queda
+   detenido. Anotar la hora: es el inicio del RTO.
+2. Elegir el origen. Si el volumen se corrompió o se borró hace poco y la capa 1
+   tiene copias, es lo más rápido; si no, o si se perdió el proyecto o la cuenta,
+   se usa la copia externa.
+3. Antes de tocar nada, tomar una copia de lo que quede, si se puede.
+
+### Base de datos
+
+Desde la copia nativa:
+
+1. En la pestaña Backups del volumen de `db`, elegir la copia por su fecha y
+   restaurar. Railway deja el cambio en preparación: revisarlo en los detalles
+   del proyecto y desplegar.
+2. El volumen restaurado se monta en el mismo servicio; el original queda sin
+   montar y se conserva hasta cerrar el incidente.
+
+Desde la copia externa:
+
+1. En una máquina del equipo (no el servidor de copias), descargar de R2 la copia
+   elegida y su `sha256`.
+2. Descifrar con la clave privada y comprobar el `sha256`.
+3. Comprobar el contenido con `pg_restore -l`.
+4. Crear una base PostgreSQL vacía en `piloto` (servicio nuevo, o el volumen vaciado
+   del existente).
+5. Restaurar con `pg_restore --no-owner --no-privileges` sobre la base vacía, ya
+   sea por el acceso de red temporal del servicio o enviando el archivo por
+   `railway ssh`.
+6. Verificar: migraciones aplicadas y conteos de personas, contratos y pagos
+   iguales a los de la copia.
+7. Apuntar `DATABASE_URL` del servicio `api` a la base restaurada y desplegar la
+   configuración vigente del servicio (no un redeploy).
+8. Verificar `/api/health`, iniciar sesión y revisar con la inmobiliaria los
+   últimos movimientos: lo posterior a la copia hay que volver a cargarlo.
+
+### Archivos
+
+Desde la copia nativa: igual que la base, sobre el volumen de `storage`.
+
+Desde la copia externa:
+
+1. Descargar y descifrar la copia de archivos más reciente y comprobar su
+   `sha256`.
+2. Con el servicio `storage` detenido o en un volumen vacío, extraer el contenido
+   en el punto de montaje del volumen (el directorio de datos de MinIO). La copia
+   contiene el formato interno de MinIO, por lo que se devuelve al volumen y no
+   se sube objeto por objeto.
+3. Desplegar la configuración de `storage` y comprobar en la aplicación que las
+   fotos y los adjuntos abren, y que el conteo de objetos coincide con el de la
+   copia.
+
+### Cierre
+
+Registrar la hora de fin y el tiempo total, qué origen se usó, qué se perdió
+respecto del RPO y qué falló o sobró en el procedimiento. Corregir este documento
+con lo aprendido.
+
+## Calendario de ensayos
+
+| Ensayo | Frecuencia | Qué se hace | Registro |
+|---|---|---|---|
+| Restauración de la base en local | Mensual y antes de cada cierre de ciclo | Descifrar la copia más reciente de R2 con la clave privada, restaurar en un PostgreSQL local y comparar conteos | Fecha, copia usada, tiempo, conteos |
+| Restauración completa en Railway | Trimestral; el primero, lo antes posible tras activar la política | Base y archivos en un ambiente temporal del mismo proyecto, apuntando una API temporal; cronometrar de punta a punta y borrar el ambiente al terminar | Tiempo total (RTO medido) y desvíos del procedimiento |
+| Descifrado con la clave de cada destinatario | Semestral y tras cualquier cambio de claves | Cada destinatario descifra una copia con su clave | Quién, cuándo, resultado |
+| Revisión de la alerta | Trimestral | Simular una copia vencida (por ejemplo, con la fecha de «última copia correcta» atrasada en una copia de prueba del directorio) y comprobar que la comprobación avisa | Resultado y canal |
+| Copias nativas en el panel | Mensual | Confirmar programaciones activas, copias existentes y su antigüedad | Captura o nota |
+
+El ensayo no se hace sobre la base de `piloto` en uso, y nunca con
+`prisma migrate reset` (ver `operacion-piloto.md`).
+
+## Responsables y revisión
+
+| Rol | Responsabilidad |
+|---|---|
+| Responsable del proyecto | Dueño de esta política; titular de las cuentas de Cloudflare y Railway; activa y cambia las tareas programadas; destinatario de las alertas |
+| Segundo destinatario de la clave | Guarda una clave privada independiente y participa en el ensayo de descifrado |
+| Equipo | Toma la copia previa a cada despliegue y carga de datos; registra los ensayos |
+
+La política se revisa cada tres meses, antes de cada cierre de ciclo y tras
+cualquier incidente que haya requerido restaurar o que muestre una laguna. Una
+revisión actualiza la sección de estado real con la fecha y los resultados de
+los ensayos.
+
+## Pendientes
+
+- Activar el servicio de copias nuevo y la comprobación (sección «Activación»).
+- Verificar en el panel qué copias nativas existen en el plan Hobby y con qué
+  retención.
+- Hacer el primer ensayo de restauración completa en Railway y medir el RTO.
+- Elegir el canal de aviso de la alerta.
+- Confirmar que los secretos del ambiente `piloto` tienen un registro propio
+  fuera de Railway.
+- Confirmar con un ensayo el punto de montaje del volumen de `storage` y que
+  la copia de su directorio de datos se restaura bien.
