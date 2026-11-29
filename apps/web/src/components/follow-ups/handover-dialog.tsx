@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { formatMoney } from '@/lib/format';
-import { apiClient } from '@/lib/api-client';
+import { ApiRequestError, apiClient } from '@/lib/api-client';
 import { today } from '@/lib/today';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
@@ -44,6 +44,9 @@ export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Prop
   const [error, setError] = useState<unknown>(null);
   const [dateError, setDateError] = useState('');
   const [report, setReport] = useState<HandoverReport | null>(null);
+  // La entrega anterior al último período emitido nombra la liquidación que fija el mínimo: se ofrece abrirla.
+  const settlement = error instanceof ApiRequestError ? (error.details.settlement as { id?: string } | undefined) : undefined;
+  const tooEarlyLink = error instanceof ApiRequestError && error.errorCode === 'HANDOVER_TOO_EARLY' ? (settlement?.id ?? null) : null;
   const max = today();
 
   async function save(event: React.FormEvent) {
@@ -114,6 +117,13 @@ export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Prop
         </DialogHeader>
         <DialogBody className="space-y-4">
           {error != null && <ErrorNotice error={error} fallback={t('saveError')} />}
+          {tooEarlyLink && (
+            <p className="text-sm">
+              <Link href={`/liquidaciones/${tooEarlyLink}`} className="font-medium underline">
+                {t('viewSettlement')}
+              </Link>
+            </p>
+          )}
           <FormField label={t('deliveredAt')} hint={t('deliveredAtHint')} error={dateError} required>
             {(c) => (
               <Input

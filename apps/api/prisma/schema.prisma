@@ -3372,7 +3372,7 @@ model ReportSchedule {
   nextRunAt  DateTime
   /// Último intento, haya salido bien o no.
   lastAttemptAt DateTime?
-  /// Resultado del último intento: ok, partial (llegó a algunos) o failed.
+  /// Resultado del último intento: ok, partial (llegó a algunos), failed o held (retenido por el modo de mensajería del ambiente: no se arma ni se envía y el cronograma avanza).
   lastStatus String?
   /// Motivo del último intento fallido o parcial; nulo si salió bien.
   lastError  String?

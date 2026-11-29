@@ -67,8 +67,9 @@ export function PropertyPicker({
       onChange={onChange}
       search={search}
       pageSize={PAGE_SIZE}
-      labelOf={propertyLabel}
-      changeLabel={(p) => p.title}
+      // La propiedad elegida también se marca si está eliminada (se eligió para sacar su historia).
+      labelOf={(p) => deletedLabel(propertyLabel(p), p.deletedAt)}
+      changeLabel={titled}
       renderItem={(p) => (
         <>
           <span className="font-medium text-[var(--color-text)]">{titled(p)}</span>

@@ -299,6 +299,7 @@
    "MEDIA_NOT_FOUND": "La foto ya no existe. Actualizá la pantalla.",
    "PROVIDER_NOT_FOUND": "El proveedor ya no existe. Actualizá la pantalla.",
    "RENTAL_OPERATION_ARCHIVED": "La operación de alquiler de la propiedad está archivada: no se puede volver a ocupar.",
+   "HANDOVER_MONTH_SETTLED": "No se puede deshacer la entrega: la liquidación del mes de la entrega quedó prorrateada y ya se emitió. Anulala (y volvé a emitirla) o registrá la diferencia antes de deshacer.",
    "LOCK_CONFLICT": "Otra operación está modificando lo mismo en este momento. Esperá unos segundos e intentá de nuevo.",
    "LAST_ROLE_USE_PERSON_REMOVAL": "Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.",
    "BANK_FIELDS_NOT_ON_UPDATE": "El banco, el CBU y el alias se cargan solo al crear; para cambiarlos usá la sección Cuentas bancarias.",
@@ -8282,6 +8283,7 @@
    "keptDrafts": "El alquiler de la liquidación en borrador de {periods} se cargó a mano: revisalo, no se recalculó.",
    "deposit": "Hay un depósito por devolver ({amount}). Se liquida en el egreso.",
    "depositLink": "Ir al depósito",
+   "viewSettlement": "Ver la liquidación que fija el mínimo",
    "close": "Entendido"
   },
   "oralExtension": {

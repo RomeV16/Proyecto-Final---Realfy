@@ -1,5 +1,7 @@
 import { ConflictException, HttpException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isLockConflict } from '../../common/errors/lock-errors';
+import { lockTimeoutMs } from '../../common/prisma/lock-timeout';
 import Decimal from 'decimal.js';
 import { ContractStatus } from '@realfy/shared';
 
@@ -144,25 +146,15 @@ export async function lockContract(tx: any, tenantId: string, id: string, includ
     await tx.$queryRaw(Prisma.sql`SELECT id FROM contracts WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
   } catch (err) {
     // La contención por el CONTRATO se responde acá, con su código: CONTRACT_BUSY. (Ver «Criterio de bloqueos».)
-    if (isRawLockConflict(err)) throw contractBusy();
+    if (isLockConflict(err)) throw contractBusy();
     throw err;
   }
   return tx.contract.findFirst({ where: { id }, ...(include ? { include } : {}) });
 }
 
-/** Cuánto espera un pedido el bloqueo del contrato (15 s; `CONTRACT_LOCK_TIMEOUT_MS` lo acorta en las pruebas). */
-export function lockTimeoutMs(): number {
-  const configured = Number(process.env.CONTRACT_LOCK_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0 ? configured : 15_000;
-}
+export { lockTimeoutMs };
 
 const isTransactionError = (err: unknown) => `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''}`.includes('P2028');
-
-/** Interbloqueo (40P01), tiempo de espera de un bloqueo (55P03) o conflicto de escritura (P2034): lo que Postgres aborta. */
-function isRawLockConflict(err: unknown): boolean {
-  const text = `${(err as any)?.code ?? ''} ${(err as any)?.meta?.code ?? ''} ${(err as any)?.message ?? ''}`;
-  return /40P01|55P03|P2034|deadlock detected|lock timeout|could not obtain lock/i.test(text);
-}
 
 const contractBusy = () =>
   new ConflictException({ error: 'CONTRACT_BUSY', message: 'The contract is being changed by another request: try again' });
@@ -173,7 +165,7 @@ const contractBusy = () =>
  * transacción inexistente) no son contención.
  */
 export function isLockContention(err: unknown): boolean {
-  if (isRawLockConflict(err)) return true;
+  if (isLockConflict(err)) return true;
   const text = `${(err as any)?.message ?? ''}`;
   return isTransactionError(err) && /timeout for this transaction|expired transaction|Transaction already closed/i.test(text);
 }
@@ -187,7 +179,7 @@ export function isLockContention(err: unknown): boolean {
  */
 export function rethrowLockContention(err: unknown): never {
   if (err instanceof HttpException) throw err;
-  if (isLockContention(err) && !isRawLockConflict(err)) throw contractBusy();
+  if (isLockContention(err) && !isLockConflict(err)) throw contractBusy();
   if (isTransactionError(err)) {
     // No es contención sino que no se pudo abrir la transacción: su propio aviso, no «contrato ocupado».
     throw new ServiceUnavailableException({

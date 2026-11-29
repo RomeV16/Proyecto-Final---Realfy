@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
+import { today } from '@/lib/today';
 import { renderEs } from '../index-data/test-utils';
 
 const { apiClient, auth, downloadFile, toast } = vi.hoisted(() => ({
@@ -50,7 +51,8 @@ import { ReportsPage } from './reports-page';
 const norm = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
 
 /** El "hasta" por defecto: último día del mes en curso (calendario de Buenos Aires; el proceso corre en UTC). */
-const [YEAR, MONTH] = new Date().toISOString().slice(0, 7).split('-').map(Number);
+// El mes actual según el calendario de Buenos Aires (no el de UTC, que de noche ya marca el mes siguiente).
+const [YEAR, MONTH] = today().slice(0, 7).split('-').map(Number);
 const monthEnd = () => {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${YEAR}-${pad(MONTH)}-${pad(new Date(Date.UTC(YEAR, MONTH, 0)).getUTCDate())}`;

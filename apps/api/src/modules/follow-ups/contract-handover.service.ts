@@ -95,8 +95,10 @@ export class ContractHandoverService {
         const minimum = dayIso(new Date(lastIssued.period));
         throw new ConflictException({
           error: 'HANDOVER_TOO_EARLY',
-          message: `The handover cannot be before ${minimum}, the start of the last issued period`,
+          message: `The handover cannot be before ${minimum}, the start of the last issued period (settlement ${lastIssued.id}): void it or pick a later date`,
           minimum,
+          // La liquidación que fija el mínimo: es la que hay que anular si la entrega fue antes.
+          settlement: { id: lastIssued.id, period: lastIssued.period, status: lastIssued.status },
         });
       }
       const deliveryMonth = monthStart(deliveredAt);
@@ -220,6 +222,25 @@ export class ContractHandoverService {
         });
       }
 
+      // El mes de la entrega quedó prorrateado por la entrega: si esa liquidación ya no se edita (aprobada, enviada,
+      // vencida, pagada o cerrada sin cobro), volver al mes entero la dejaría cobrada por medio mes sin diferencia.
+      const prorated: string[] = meta.recalculatedPeriods ?? [];
+      const deliveryKey = monthStart(deliveredAt).toISOString().slice(0, 7);
+      if (prorated.includes(deliveryKey)) {
+        const issued = await tx.liquidacion.findFirst({
+          where: { contractId, period: monthStart(deliveredAt), status: { notIn: NOT_ISSUED } },
+          select: { id: true, period: true, status: true },
+        });
+        if (issued) {
+          throw new ConflictException({
+            error: 'HANDOVER_MONTH_SETTLED',
+            message:
+              'The settlement of the handover month was prorated by the handover and is already issued: void it, or record the difference, before undoing the handover',
+            settlement: { id: issued.id, period: issued.period, status: issued.status },
+          });
+        }
+      }
+
       const previous = meta.previous ?? {};
       const previousActual: Date | null = previous.actualEndDate ? new Date(previous.actualEndDate) : null;
       const previousStatus: string = previous.status ?? ContractStatus.Activo;
@@ -333,14 +354,16 @@ export class ContractHandoverService {
       let reopened = 0;
       if (reactivated) {
         // Vuelve a Vencido, con su fecha de cierre, sin ocupar la propiedad y con el seguimiento abierto otra vez.
+        // Vuelve exactamente a como estaba: un vencido cerrado (por una entrega) con su fecha de cierre, y uno «sin
+        // decisión» (activo y sin fecha de cierre) otra vez a la vista en Vencimientos.
         const previous = extension?.changes?.previous ?? {};
         await tx.contract.update({
           where: { id: contractId },
           data: {
             actualEndDate: restored,
             status: ContractStatus.Vencido,
-            isActive: false,
-            closedAt: previous.closedAt ? new Date(previous.closedAt) : new Date(),
+            isActive: previous.isActive ?? false,
+            closedAt: previous.closedAt ? new Date(previous.closedAt) : previous.isActive ? null : new Date(),
           },
         });
         await tx.adjustmentSchedule.updateMany({

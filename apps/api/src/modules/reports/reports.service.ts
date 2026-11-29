@@ -174,13 +174,39 @@ export interface ReportResult<T> {
 }
 
 /**
- * Un cobro anulado no cuenta como cobrado: su renglón de la cuenta corriente y el contrarrenglón que dejó la
- * anulación (`PaymentVoid`) se descartan juntos, y el reporte queda como si el cobro no se hubiera registrado.
+ * Un cobro anulado no cuenta como cobrado en el período en que se registró y se anuló: su renglón de la cuenta
+ * corriente y el contrarrenglón que dejó la anulación (`PaymentVoid`) se descartan juntos solo si caen en el MISMO
+ * período. Si el cobro es de un período ya emitido y la anulación es de uno posterior, cada reporte muestra lo suyo:
+ * el cobro en su período y la reversión en el de la anulación (la cuenta del locador la muestra en la fecha en que se
+ * anuló). Los contrarrenglones se leen sin el filtro de período del reporte.
  */
-function withoutVoided<T extends { id: string; sourceType: string; sourceId: string }>(entries: readonly T[]): T[] {
-  const reversed = new Set<string>(entries.filter((e) => e.sourceType === 'PaymentVoid').map((e) => e.sourceId));
-  const present = new Set<string>(entries.map((e) => e.id));
-  return entries.filter((e) => !reversed.has(e.id) && !(e.sourceType === 'PaymentVoid' && present.has(e.sourceId)));
+async function withoutVoided<T extends { id: string; sourceType: string; sourceId: string; period: Date }>(
+  db: any,
+  entries: readonly T[],
+): Promise<T[]> {
+  if (entries.length === 0) return [];
+  const reversalOriginals = entries.filter((e) => e.sourceType === 'PaymentVoid').map((e) => e.sourceId);
+  const others: { id: string; sourceType: string; sourceId: string; period: Date }[] = await db.ownerLedgerEntry.findMany({
+    where: {
+      OR: [
+        { sourceType: 'PaymentVoid', sourceId: { in: entries.map((e) => e.id) } },
+        ...(reversalOriginals.length > 0 ? [{ id: { in: reversalOriginals } }] : []),
+      ],
+    },
+    select: { id: true, sourceType: true, sourceId: true, period: true },
+  });
+  const periodOf = new Map<string, string>();
+  for (const e of [...entries, ...others]) periodOf.set(e.id, periodKey(new Date(e.period)));
+  const reversalOf = new Map<string, string>(); // id del original -> id de su contrarrenglón
+  for (const e of [...entries, ...others]) if (e.sourceType === 'PaymentVoid') reversalOf.set(e.sourceId, e.id);
+  return entries.filter((e) => {
+    if (e.sourceType === 'PaymentVoid') {
+      const original = e.sourceId;
+      return !(periodOf.has(original) && periodOf.get(original) === periodOf.get(e.id));
+    }
+    const reversal = reversalOf.get(e.id);
+    return !(reversal && periodOf.get(reversal) === periodOf.get(e.id));
+  });
 }
 
 @Injectable()
@@ -217,7 +243,7 @@ export class ReportsService {
       include: { property: { select: PROPERTY_LABEL_SELECT } },
       orderBy: [{ period: 'asc' }, { date: 'asc' }],
     });
-    const counted = withoutVoided(entries);
+    const counted = await withoutVoided(this.prisma.client, entries);
     const zero = () => new Decimal(0);
     const groups = new Map<string, { period: Date; moneda: string; propiedad: string; cobrado: Decimal; comision: Decimal; honorarios: Decimal; deducciones: Decimal }>();
     for (const e of counted) {
@@ -613,7 +639,7 @@ export class ReportsService {
       orderBy: [{ period: 'asc' }, { date: 'asc' }],
     });
     const groups = new Map<string, { period: Date; row: Omit<CommissionSummaryRow, 'comision' | 'honorarios' | 'total'>; comision: Decimal; honorarios: Decimal }>();
-    for (const e of withoutVoided(entries)) {
+    for (const e of await withoutVoided(this.prisma.client, entries)) {
       const key = `${periodKey(new Date(e.period))}|${e.contractId ?? ''}|${e.personId}|${e.currency}`;
       const g = groups.get(key) ?? {
         period: new Date(e.period),

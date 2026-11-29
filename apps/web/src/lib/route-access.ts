@@ -30,6 +30,8 @@ export const ROUTE_ACTIONS: readonly { href: string; action: Action }[] = [
 
 /** La acción que exige la ruta (la entrada más específica que la contiene), o null si es libre para el personal. */
 export function requiredAction(pathname: string): Action | null {
+  // La edición de un contrato lleva su id en la ruta: pide lo mismo que `PATCH /contracts/:id`.
+  if (/^\/contracts\/[^/]+\/edit\/?$/.test(pathname)) return 'contracts.manage';
   let best: { href: string; action: Action } | null = null;
   for (const route of ROUTE_ACTIONS) {
     const matches = pathname === route.href || pathname.startsWith(`${route.href}/`);

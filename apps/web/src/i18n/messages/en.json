@@ -299,6 +299,7 @@
    "MEDIA_NOT_FOUND": "The photo no longer exists. Refresh the page.",
    "PROVIDER_NOT_FOUND": "The provider no longer exists. Refresh the page.",
    "RENTAL_OPERATION_ARCHIVED": "The rental operation of the property is archived: it cannot be occupied again.",
+   "HANDOVER_MONTH_SETTLED": "The handover cannot be undone: the settlement of the handover month was prorated and is already issued. Void it (and issue it again) or record the difference before undoing.",
    "LOCK_CONFLICT": "Another operation is changing the same record right now. Wait a few seconds and try again.",
    "LAST_ROLE_USE_PERSON_REMOVAL": "Provider is the person's only role: to remove it, delete the person from their sheet or the provider from Providers.",
    "BANK_FIELDS_NOT_ON_UPDATE": "The bank, CBU and alias are entered only on creation; to change them use the Bank accounts section.",
@@ -8282,6 +8283,7 @@
    "keptDrafts": "The rent of the draft settlement of {periods} was entered by hand: review it, it was not recalculated.",
    "deposit": "There is a deposit to return ({amount}). It is settled in the move-out.",
    "depositLink": "Go to the deposit",
+   "viewSettlement": "View the settlement that sets the minimum",
    "close": "Got it"
   },
   "oralExtension": {
