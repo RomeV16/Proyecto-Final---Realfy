@@ -53,7 +53,7 @@ const DIFFERENT: Record<string, unknown> = {
   liquidationRules: { prorationMode: 'Mes30' },
 };
 
-describe('campos editables del contrato por estado (CP-2064, CP-2350)', () => {
+describe('campos editables del contrato por estado (CP-2064, CP-2700)', () => {
   it('CP-2064 — todo campo del esquema de edición está clasificado, con su comprobador de cambio y su dato a escribir', () => {
     const fields = schemaFields();
     expect(fields.length).toBeGreaterThan(5);
@@ -70,7 +70,7 @@ describe('campos editables del contrato por estado (CP-2064, CP-2350)', () => {
     expect([...fields].sort()).toEqual([...CONTRACT_PATCH_FIELDS].sort());
   });
 
-  it('CP-2350 — un valor igual al guardado no cuenta como cambio, y solo se escribe lo que cambió', () => {
+  it('CP-2700 — un valor igual al guardado no cuenta como cambio, y solo se escribe lo que cambió', () => {
     const same = { notes: null, rentAmount: '100000', rentCurrency: 'ARS', endDate: '2027-01-01', externalRef: null };
     expect(changedFieldsOf(same, EXISTING)).toEqual([]);
 
@@ -124,7 +124,7 @@ describe('campos editables del contrato por estado (CP-2064, CP-2350)', () => {
     for (const status of ['Borrador', 'Activo', 'Vencido']) expect(() => assertContractOpen(status)).not.toThrow();
   });
 
-  it('CP-2350 — esperar el bloqueo del contrato y no obtenerlo responde 409 CONTRACT_BUSY; un conflicto de otro recurso sigue crudo hasta el filtro (LOCK_CONFLICT)', async () => {
+  it('CP-2700 — esperar el bloqueo del contrato y no obtenerlo responde 409 CONTRACT_BUSY; un conflicto de otro recurso sigue crudo hasta el filtro (LOCK_CONFLICT)', async () => {
     for (const err of [{ code: '40P01' }, { message: 'deadlock detected' }, { meta: { code: '55P03' } }, { code: 'P2034' }]) {
       // El del contrato lo convierte `lockContract` en CONTRACT_BUSY...
       const tx: any = { $queryRaw: jest.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(err) };

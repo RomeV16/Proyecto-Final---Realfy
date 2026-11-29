@@ -20,7 +20,7 @@ import {
 } from '@realfy/shared';
 
 /**
- * Segunda revisión de la corrección de contratos (CP-2351 a CP-2376): el PATCH solo archiva, la prórroga solo por su
+ * Segunda revisión de la corrección de contratos (CP-2352 a CP-2376 y CP-2700 a CP-2704): el PATCH solo archiva, la prórroga solo por su
  * acción, el bloqueo del contrato como primer paso de cada escritura (con el cruce forzado: una transacción abierta
  * retiene el `FOR UPDATE`, el pedido lanzado tiene que ESPERAR) y las piezas derivadas del borrador.
  */
@@ -167,7 +167,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
   // ─── N1 / N2: el PATCH no es un atajo ───
 
   describe('estado y prórroga solo por su acción', () => {
-    it('CP-2351 — el PATCH solo archiva: rescindir va por terminate, Renovado y Vencido no se fijan a mano', async () => {
+    it('CP-2701 — el PATCH solo archiva: rescindir va por terminate, Renovado y Vencido no se fijan a mano', async () => {
       const ctx = await context('estado');
       const active = await create(ctx, { status: ContractStatus.Activo });
       for (const [status, error] of [
@@ -306,7 +306,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
       expect(later!.adjustmentType).toBe('UVA');
     });
 
-    it('CP-2360 — rescindir y una prórroga que se cruzan: el contrato queda Rescindido, inactivo y sin cronograma rehecho', async () => {
+    it('CP-2702 — rescindir y una prórroga que se cruzan: el contrato queda Rescindido, inactivo y sin cronograma rehecho', async () => {
       const ctx = await context('rescindir-cruce');
       const active = await create(ctx, { status: ContractStatus.Activo });
       const [ended, extended] = await holdingLock(active.id, async (release) =>
@@ -324,7 +324,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
       if (extended.status === 409) expect(row!.actualEndDate).toBeNull();
     });
 
-    it('CP-2361 — el depósito y el PATCH de inicio y moneda que se cruzan terminan sin interbloqueo y coherentes', async () => {
+    it('CP-2703 — el depósito y el PATCH de inicio y moneda que se cruzan terminan sin interbloqueo y coherentes', async () => {
       const ctx = await context('deposito-cruce');
       const draft = await create(ctx);
       const deposit = { amount: '300000.00', currency: 'ARS', heldBy: 'Inmobiliaria', installments: 3, refundRule: 'PesosActualizado' };
@@ -345,7 +345,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
       expect(row!.installmentRows).toHaveLength(row!.installments);
     });
 
-    it('CP-2362 — acortar el fin y aplicar un ajuste que se cruzan nunca dan 500', async () => {
+    it('CP-2704 — acortar el fin y aplicar un ajuste que se cruzan nunca dan 500', async () => {
       const ctx = await context('ajuste-cruce');
       const active = await create(ctx, { status: ContractStatus.Activo });
       const schedule = (await prisma.baseClient.adjustmentSchedule.findFirst({ where: { contractId: active.id, status: 'Pending' }, orderBy: { periodNumber: 'asc' } }))!;

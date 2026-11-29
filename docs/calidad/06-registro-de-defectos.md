@@ -417,13 +417,13 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-327 | «Facturado» se sumaba en la moneda del pago y el panel sumaba monedas distintas | Media | — | CP-2052, CP-2059, CP-2063 | — | Corregido (29 nov) |
 | DEF-328 | Un listado filtrado mostraba la respuesta tardía sin filtro, y «Cargar más» de avisos se salteaba avisos | Media | — | CP-2053, CP-2056, CP-2057, CP-2058 | — | Corregido (29 nov) |
 | DEF-329 | Detalles de la revisión: borrador del asistente, garante del período, tope de carga masiva y textos | Baja | — | CP-2048, CP-2049, CP-2050, CP-2060, CP-2061, CP-2065, CP-2066, CP-2067 | — | Corregido (29 nov) |
-| DEF-410 | El PATCH del contrato cambiaba el estado y saltaba `terminate`: Ventas rescindía y Renovado se fijaba sin renovación | Alta | — | CP-2351, CP-2352 | — | Corregido (29 nov) |
+| DEF-410 | El PATCH del contrato cambiaba el estado y saltaba `terminate`: Ventas rescindía y Renovado se fijaba sin renovación | Alta | — | CP-2701, CP-2352 | — | Corregido (29 nov) |
 | DEF-411 | La prórroga de palabra se cargaba por PATCH, sin los controles de su acción | Alta | — | CP-2353, CP-2354 | — | Corregido (29 nov) |
 | DEF-412 | El importador saltaba la tabla de campos por estado y la máquina de estados | Media | — | CP-2370 | — | Corregido (29 nov) |
-| DEF-413 | Convenios, prórroga, renovación, depósito, ajustes y locadores escribían sin bloqueo ni control de estado, con riesgo de interbloqueo | Alta | — | CP-2356 a CP-2363 | — | Corregido (29 nov) |
+| DEF-413 | Convenios, prórroga, renovación, depósito, ajustes y locadores escribían sin bloqueo ni control de estado, con riesgo de interbloqueo | Alta | — | CP-2356 a CP-2359, CP-2702 a CP-2704 y CP-2363 | — | Corregido (29 nov) |
 | DEF-414 | Acortar el fin dejaba liquidaciones en borrador, seguimientos de devolución y avisos de vencimiento sin acompañar | Media | — | CP-2364, CP-2365, CP-2366, CP-2374 | — | Corregido (29 nov) |
 | DEF-415 | Moneda, honorarios y reglas de cargos del borrador quedaban incoherentes | Media | — | CP-2367, CP-2368, CP-2369 | — | Corregido (29 nov) |
-| DEF-416 | El PATCH escribía todo lo recibido y la prueba de exhaustividad no exigía comprobador de cambio | Media | — | CP-2064, CP-2350 | — | Corregido (29 nov) |
+| DEF-416 | El PATCH escribía todo lo recibido y la prueba de exhaustividad no exigía comprobador de cambio | Media | — | CP-2064, CP-2700 | — | Corregido (29 nov) |
 | DEF-417 | Rentabilidad, flujo de caja, valor de la cartera, comisión fija e importes fiscales del panel sumaban monedas; los avisos mostraban respuestas tardías | Media | — | CP-2371, CP-2372, CP-2373, CP-2376, CP-2063 | — | Corregido (29 nov) |
 | DEF-418 | Envíos programados sin correo configurado se regeneraban a diario, y los viejos mostraban correos | Baja | — | CP-2375, CP-2355 | — | Corregido (29 nov) |
 | DEF-419 | Los casos de la primera corrección describían más de lo que sus pruebas fijaban y no había evidencia de corrida | Baja | — | CP-2039, CP-2040, CP-2042, CP-2068 | — | Corregido (29 nov) |
@@ -4594,12 +4594,12 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
 - **Origen:** segunda revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
-- **Caso que lo detecta:** CP-2351, CP-2352.
+- **Caso que lo detecta:** CP-2701, CP-2352.
 - **Severidad:** alta.
 - **Resultado obtenido:** Un PATCH a Rescindido no ponía el contrato inactivo ni salteaba el cronograma pendiente, y quedaba facturando y a la vista del portal; Ventas rescindía un contrato activo; Renovado se fijaba a mano.
 - **Causa raíz:** El cambio de estado por PATCH era un atajo con el rol de edición y sin los efectos de la acción propia.
 - **Corrección:** El PATCH solo acepta el paso a Archivado (deja el contrato inactivo, con fecha de cierre, sin cronograma pendiente y sin seguimientos abiertos); rescindir es solo `terminate` (gerencia), que además cierra los seguimientos abiertos; Renovado lo fija la renovación y Vencido no tiene cierre manual.
-- **Prueba de regresión:** CP-2351, CP-2352.
+- **Prueba de regresión:** CP-2701, CP-2352.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida y su resultado es el de la corrida posterior a la última edición (ver el estado de cada caso).
 
 ## DEF-411 — La prórroga de palabra se cargaba por PATCH, sin los controles de su acción
@@ -4630,12 +4630,12 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
 - **Origen:** segunda revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
-- **Caso que lo detecta:** CP-2356 a CP-2363.
+- **Caso que lo detecta:** CP-2356 a CP-2359, CP-2702 a CP-2704 y CP-2363.
 - **Severidad:** alta.
 - **Resultado obtenido:** Una rescisión a la vez dejaba una prórroga grabada sobre un rescindido; un convenio en paralelo con un PATCH de reglas perdía su versión; el depósito y el PATCH de inicio escribían en orden inverso (interbloqueo); un contrato cerrado aceptaba locadores, convenios y depósito.
 - **Causa raíz:** Solo el PATCH, la activación, la rescisión y las partes tomaban el bloqueo del contrato.
 - **Corrección:** El bloqueo del contrato es el primer paso de toda transacción que lo escribe o escribe sus piezas (convenios, prórroga, renovación, depósito, cálculo y aplicación de ajustes, locadores, garantías, importador, ajuste masivo y corrección de provisorios), con el estado revalidado sobre la lectura bloqueada y un orden único (primero el contrato); un interbloqueo o un tiempo de espera se responde 409 `CONTRACT_BUSY`.
-- **Prueba de regresión:** CP-2356 a CP-2363.
+- **Prueba de regresión:** CP-2356 a CP-2359, CP-2702 a CP-2704 y CP-2363.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida y su resultado es el de la corrida posterior a la última edición (ver el estado de cada caso).
 
 ## DEF-414 — Acortar el fin dejaba liquidaciones en borrador, seguimientos de devolución y avisos de vencimiento sin acompañar
@@ -4666,12 +4666,12 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 
 - **Requisito afectado:** que todo botón y toda función de la aplicación funcione y que los datos no queden inconsistentes.
 - **Origen:** segunda revisión independiente de la rama de corrección de contratos, reportes, panel y avisos.
-- **Caso que lo detecta:** CP-2064, CP-2350.
+- **Caso que lo detecta:** CP-2064, CP-2700.
 - **Severidad:** media.
 - **Resultado obtenido:** Un campo nuevo clasificado como solo de borrador y sin comprobador no contaba como cambiado y se escribía en cualquier estado.
 - **Causa raíz:** El servidor escribía `{ ...validated }` y el mapa de cambios era aparte de la clasificación.
 - **Corrección:** Una sola tabla por campo con su clase, su comprobador y su dato a escribir; el servidor escribe solo los campos que cambiaron y que el estado permite, y la prueba exige la entrada de cada campo del esquema.
-- **Prueba de regresión:** CP-2064, CP-2350.
+- **Prueba de regresión:** CP-2064, CP-2700.
 - **Evidencia:** la causa se confirmó leyendo el código y el informe de la revisión; no se corrió una prueba en rojo contra el código anterior; los casos nuevos fijan la conducta corregida y su resultado es el de la corrida posterior a la última edición (ver el estado de cada caso).
 
 ## DEF-417 — Rentabilidad, flujo de caja, valor de la cartera, comisión fija e importes fiscales del panel sumaban monedas; los avisos mostraban respuestas tardías
