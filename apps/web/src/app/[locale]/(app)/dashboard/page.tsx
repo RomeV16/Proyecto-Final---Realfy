@@ -13,6 +13,7 @@ import { DashboardSkeleton } from '@/components/dashboard/dashboard-skeleton';
 import { DailyPriorities } from '@/components/dashboard/daily-priorities';
 import { PortfolioAnalytics } from '@/components/dashboard/portfolio-analytics';
 import { CollectionChart } from '@/components/dashboard/collection-chart';
+import { CertificateKeyNotice } from '@/components/invoices/arca-environment';
 import { Icon, type IconName } from '@/components/ui/icon';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { formatMoneyRounded, formatMoneyCompact, formatDate, formatLocalDate, formatPercent } from '@/lib/format';
@@ -242,6 +243,8 @@ export default function DashboardPage() {
   const canSeeDelinquency = useCan('delinquency.view');
   // Los widgets de ocupación y rentabilidad van contra endpoints de Admin/Gerencia.
   const canSeeAnalytics = useCan('dashboard.analytics');
+  // Quien ve las facturas se entera en el panel si el certificado de ARCA hay que volver a subirlo.
+  const canSeeInvoices = useCan('invoices.view');
 
   if (error) {
     return (
@@ -329,6 +332,8 @@ export default function DashboardPage() {
             </div>
             {today && <p className="text-sm text-[var(--color-muted)] first-letter:uppercase">{today}</p>}
           </div>
+
+          {canSeeInvoices && <CertificateKeyNotice />}
 
           {/* Indicadores: cada uno con su unidad, su período y el listado al que lleva */}
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

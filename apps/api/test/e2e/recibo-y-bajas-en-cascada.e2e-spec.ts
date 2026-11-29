@@ -114,7 +114,8 @@ describe('Recibo solo con cobros y bajas en cascada de la persona (e2e)', () => 
     const jan = await enviada(token, contract.id, 1);
     expect(jan.receiptNumber).toBe('00000001');
     const { textos, flat } = await documento(token, jan.id);
-    expect(textos).toEqual(expect.arrayContaining(['LIQUIDACIÓN', 'Liquidación Nº 00000001', 'Estado: Enviada']));
+    // Enviada con el vencimiento de enero ya pasado: se imprime «Vencida», como la muestra la pantalla (CP-2913).
+    expect(textos).toEqual(expect.arrayContaining(['LIQUIDACIÓN', 'Liquidación Nº 00000001', 'Estado: Vencida']));
     expect(textos.some((t) => t.startsWith('Total: '))).toBe(true);
     expect(textos).toContain('A cobrar por cuenta y orden de Ana Locadora.');
     expect(textos.some((t) => t.startsWith('Son:') || t.includes('Cobrado'))).toBe(false);

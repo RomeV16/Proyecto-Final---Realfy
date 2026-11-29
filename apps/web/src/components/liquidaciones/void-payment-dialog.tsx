@@ -4,7 +4,10 @@ import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { useDeletedLabel } from '@/components/ui/deleted-mark';
-import { formatLocalDate, formatMoneyFixed } from '@/lib/format';
+import { Link } from '@/i18n/navigation';
+import { formatCompNumber, formatLocalDate, formatMoneyFixed } from '@/lib/format';
+import { newRequestId } from '@/lib/money';
+import { useCan } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -50,6 +53,22 @@ interface CoverAccount {
   name: string | null;
 }
 
+/** Comprobante vigente del cobro (409 `PAYMENT_HAS_INVOICE`): una factura o nota de débito con algo por acreditar. */
+interface PendingInvoice {
+  id: string;
+  type: string;
+  puntoDeVenta: number;
+  numero: number;
+  currency: string;
+  pending: string;
+}
+
+function pendingInvoicesOf(err: unknown): PendingInvoice[] | null {
+  if (!(err instanceof ApiRequestError) || err.errorCode !== 'PAYMENT_HAS_INVOICE') return null;
+  const invoices = (err.details ?? {}).invoices;
+  return Array.isArray(invoices) ? (invoices as PendingInvoice[]) : [];
+}
+
 function deliveredOf(err: unknown): { shares: DeliveredShare[]; covers: CoverAccount[] } | null {
   if (!(err instanceof ApiRequestError) || err.errorCode !== 'LESSOR_SHARE_ALREADY_DELIVERED') return null;
   const details = (err.details ?? {}) as { delivered?: DeliveredShare[]; coverAccounts?: CoverAccount[] };
@@ -64,6 +83,8 @@ function deliveredOf(err: unknown): { shares: DeliveredShare[]; covers: CoverAcc
 export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', onClose, onVoided }: Props) {
   const t = useTranslations('liquidaciones.payments.voidDialog');
   const tCommon = useTranslations('common');
+  const tTypes = useTranslations('invoices.typesLong');
+  const canEmit = useCan('invoices.emit');
   const deletedLabel = useDeletedLabel();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<unknown>(null);
@@ -73,6 +94,29 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
   const [delivered, setDelivered] = useState<DeliveredShare[] | null>(null);
   const [covers, setCovers] = useState<CoverAccount[]>([]);
   const sending = useRef(false);
+  // Con un comprobante vigente, primero su nota de crédito por lo pendiente («Anular comprobante»); una clave por
+  // comprobante, la misma en cada reintento: «Anular» dos veces devuelve la misma nota.
+  const [invoices, setInvoices] = useState<PendingInvoice[] | null>(null);
+  const [crediting, setCrediting] = useState<string | null>(null);
+  const [credited, setCredited] = useState<string[]>([]);
+  const [creditError, setCreditError] = useState<unknown>(null);
+  const creditKeys = useRef(new Map<string, string>());
+
+  async function creditInvoice(invoice: PendingInvoice) {
+    if (crediting) return;
+    const key = creditKeys.current.get(invoice.id) ?? newRequestId();
+    creditKeys.current.set(invoice.id, key);
+    setCreditError(null);
+    setCrediting(invoice.id);
+    try {
+      await apiClient(`/invoices/${invoice.id}/void`, { method: 'POST', body: JSON.stringify({ clientRequestId: key }) });
+      setCredited((list) => [...list, invoice.id]);
+    } catch (err) {
+      setCreditError(err);
+    } finally {
+      setCrediting(null);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -93,11 +137,14 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
       onVoided();
     } catch (err) {
       const shares = deliveredOf(err);
+      const pendingInvoices = pendingInvoicesOf(err);
       if (shares) {
         setDelivered(shares.shares);
         setCovers(shares.covers);
-      }
-      else setError(err);
+      } else if (pendingInvoices) {
+        setInvoices(pendingInvoices);
+        setCredited([]);
+      } else setError(err);
     } finally {
       sending.current = false;
       setSubmitting(false);
@@ -120,6 +167,34 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
           </p>
           <p className="text-sm text-[var(--color-muted)]">{t('effects')}</p>
           {error != null && <ErrorNotice error={error} fallback={t('error')} />}
+          {invoices && (
+            <div role="alert" className="space-y-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <p className="font-medium">{t('invoicesTitle')}</p>
+              <ul className="space-y-2">
+                {invoices.map((inv) => {
+                  const label = `${tTypes.has(inv.type) ? tTypes(inv.type) : inv.type} ${formatCompNumber(inv.puntoDeVenta, inv.numero)}`;
+                  const done = credited.includes(inv.id);
+                  return (
+                    <li key={inv.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <Link href={`/invoices/${inv.id}`} className="underline">{label}</Link>
+                        {': '}
+                        {done ? t('invoiceCredited') : t('invoicePending', { amount: formatMoneyFixed(inv.pending, inv.currency) })}
+                      </span>
+                      {!done && canEmit && (
+                        <Button type="button" size="sm" variant="secondary" onClick={() => void creditInvoice(inv)} disabled={crediting !== null}>
+                          {crediting === inv.id && <Spinner className="h-4 w-4" />}
+                          {t('creditInvoice')}
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {creditError != null && <ErrorNotice error={creditError} fallback={t('creditError')} />}
+              <p>{invoices.every((inv) => credited.includes(inv.id)) ? t('invoicesDone') : canEmit ? t('invoicesHint') : t('invoicesNoPermission')}</p>
+            </div>
+          )}
           {delivered && (
             <div role="alert" className="space-y-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
               <p className="font-medium">{t('deliveredTitle')}</p>

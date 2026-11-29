@@ -17,7 +17,8 @@ import { INVOICING_CLAIM_TTL_MS, emissionMayBeAlive, lockPayment, notifyManagers
 import { ArcaService } from './arca/arca.service';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
 import type { WsfevAuthorizedVoucher } from './arca/wsfev1-client';
-import { assertWithinOriginal } from './credit-note-cap';
+import { assertWithinOriginal, creditedOfRequest, creditedOfVoucher } from './credit-note-cap';
+import { isCreditable } from './payment-fiscal-status';
 import type { IvaLine } from './credit-note-cap';
 
 /**
@@ -532,7 +533,9 @@ export class EmissionService {
       const include = { payment: true, originalComprobante: true, creditNotes: true };
       const existing = await tx.comprobante.findFirst({ where: { ...series, numero: found.CbteDesde }, include });
       if (existing) throw new ConflictException({ error: 'NUMBER_TAKEN', message: 'The number already belongs to another voucher' });
-      const voidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      const lockedVoidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      // Solo una factura o una nota de débito requiere su nota de crédito (la regla única de `payment-fiscal-status`).
+      const voidedAt = lockedVoidedAt && isCreditable(attempt.cbteTipo) ? lockedVoidedAt : null;
       const reason = 'ARCA lo autorizó sobre un cobro que se anuló mientras se emitía: hay que emitir su nota de crédito.';
       const comprobante = await tx.comprobante.create({
         data: {
@@ -866,7 +869,9 @@ export class EmissionService {
    * acá la comprobación de que el cobro no esté anulado.
    */
   private async assertReferences(tx: any, tenantId: string, payload: AttemptPayload, ownAttemptId: string | null): Promise<void> {
-    const paymentId = payload.dto.paymentId;
+    // Una nota de crédito no toma el cobro (su `paymentId` es solo una referencia): acreditar el comprobante de un cobro anulado
+    // tiene que poder hacerse, y no frena ni la frena otra emisión sobre el cobro.
+    const paymentId = isCreditable(payload.dto.cbteTipo) ? payload.dto.paymentId : undefined;
     if (paymentId) {
       // Se bloquea la fila del cobro (la misma que bloquea la anulación) y se vuelve a leer: ningún comprobante sobre un cobro
       // anulado, y una sola emisión viva por cobro.
@@ -936,51 +941,47 @@ export class EmissionService {
   ): Promise<void> {
     const originalId = payload.originalId as string;
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "comprobantes" WHERE "id" = ${originalId} FOR UPDATE`);
-    const original = await tx.comprobante.findFirst({ where: { id: originalId, tenantId } });
-    if (!original) {
+    const { original, credited } = await this.creditState(tx, tenantId, environment, originalId, ownKey);
+    assertWithinOriginal(original, credited, creditedOfRequest(impTotal, payload.dto, payload.ivaArray));
+  }
+
+  /**
+   * El original de una nota de crédito y lo que ya acreditan las notas emitidas y las que están en curso (sin contar la del
+   * pedido `ownKey`), en el formato del tope. La reserva lo lee con el original bloqueado; la vista previa y «Anular», sin
+   * bloquear (la reserva lo vuelve a comprobar).
+   */
+  async creditState(db: any, tenantId: string, environment: ArcaEnvironmentName, originalId: string, ownKey: string | null) {
+    const row = await db.comprobante.findFirst({ where: { id: originalId, tenantId } });
+    if (!row) {
       throw new ConflictException({
         error: 'ORIGINAL_NOT_FOUND',
         message: 'The associated voucher was not emitted by this system',
       });
     }
-    const notes = await tx.comprobante.findMany({
+    const notes = await db.comprobante.findMany({
       where: { tenantId, originalComprobanteId: originalId },
       select: { impTotal: true, impNeto: true, impIva: true, impTotConc: true, impOpEx: true, impTrib: true, ivaArray: true, tributos: true },
     });
-    const inProgress = await tx.emissionAttempt.findMany({
-      where: { tenantId, environment, originalComprobanteId: originalId, status: { in: [...UNRESOLVED] }, NOT: { clientRequestId: ownKey } },
+    const inProgress = await db.emissionAttempt.findMany({
+      where: {
+        tenantId,
+        environment,
+        originalComprobanteId: originalId,
+        status: { in: [...UNRESOLVED] },
+        ...(ownKey ? { NOT: { clientRequestId: ownKey } } : {}),
+      },
       select: { impTotal: true, payload: true },
     });
-    const tributosOf = (list: unknown) =>
-      Array.isArray(list) ? (list as Array<{ id: number; importe: string | number }>).map((t) => ({ id: Number(t.id), importe: t.importe })) : [];
-    const ofRow = (r: any) => ({
-      total: r.impTotal.toString(),
-      iva: r.ivaArray as IvaLine[] | null,
-      neto: r.impNeto?.toString(),
-      ivaTotal: r.impIva?.toString(),
-      conc: r.impTotConc?.toString(),
-      opEx: r.impOpEx?.toString(),
-      trib: r.impTrib?.toString(),
-      tributos: tributosOf(r.tributos),
-    });
-    const ofDto = (total: string, dto: AttemptPayload['dto'], iva: IvaLine[] | null) => ({
-      total,
-      iva,
-      neto: dto.impNeto,
-      ivaTotal: dto.impIVA,
-      conc: dto.impTotConc,
-      opEx: dto.impOpEx,
-      trib: dto.impTrib,
-      tributos: tributosOf(dto.tributos),
-    });
-    assertWithinOriginal(
-      ofRow(original),
-      [
-        ...notes.map(ofRow),
-        ...inProgress.map((a: any) => ofDto(a.impTotal.toString(), (a.payload as AttemptPayload).dto, (a.payload as AttemptPayload).ivaArray)),
+    return {
+      row,
+      original: creditedOfVoucher(row),
+      credited: [
+        ...notes.map(creditedOfVoucher),
+        ...inProgress.map((a: any) => creditedOfRequest(a.impTotal.toString(), (a.payload as AttemptPayload).dto, (a.payload as AttemptPayload).ivaArray)),
       ],
-      ofDto(impTotal, payload.dto, payload.ivaArray),
-    );
+      // El detalle de tributos de cada nota, en el mismo orden que `credited` (lo usa «Anular» para repartir lo pendiente).
+      tributos: [...notes.map((n: any) => n.tributos ?? null), ...inProgress.map((a: any) => (a.payload as AttemptPayload).dto.tributos ?? null)] as unknown[],
+    };
   }
 
   // ─── Cierre ─────────────────────────────────────────────────────────────────
@@ -1138,27 +1139,40 @@ export class EmissionService {
       // El guardado de un comprobante de un cobro bloquea la fila del cobro y relee `voidedAt`: si se anuló mientras tanto, el
       // comprobante existe igual (ARCA ya lo autorizó y el CAE no puede perderse) pero queda marcado «requiere nota de crédito»,
       // con auditoría y aviso a la gerencia; quien emitió recibe el 409 de la anulación durante la emisión.
-      const voidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      // Solo una factura o una nota de débito requiere su nota de crédito (la regla única de `payment-fiscal-status`); una nota de
+      // crédito no toma el cobro.
+      const lockedVoidedAt =
+        attempt.paymentId && isCreditable(data.cbteTipo) ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      const voidedAt = lockedVoidedAt;
       const reason = 'ARCA lo autorizó sobre un cobro que se anuló mientras se emitía: hay que emitir su nota de crédito.';
       const comprobante =
         existing ??
         (await tx.comprobante.create({ data: { ...data, ...(voidedAt ? { requiresCreditNote: true, requiresCreditNoteReason: reason } : {}) }, include }));
-      if (voidedAt && !existing) {
+      // El alta del comprobante se audita acá, donde se crea y en su transacción, una sola vez: lo guarde la emisión, un
+      // reintento con la misma clave, el conciliador o la sincronización. Un reintento sobre un comprobante ya guardado no
+      // escribe nada (y el interceptor de la respuesta tampoco).
+      if (!existing) {
         await this.audit.record(tx, {
           action: 'CREATE',
           entity: 'Comprobante',
           entityId: comprobante.id,
           tenantId: attempt.tenantId,
           metadata: {
-            operation: 'comprobante.requires-credit-note',
+            operation: voidedAt ? 'comprobante.requires-credit-note' : 'comprobante.emitted',
+            attemptId: attempt.id,
+            clientRequestId: attempt.clientRequestId,
             paymentId: attempt.paymentId,
             cae: attempt.cae,
             cbteTipo: attempt.cbteTipo,
             puntoDeVenta: attempt.puntoDeVenta,
             numero: attempt.numero,
-            reason,
+            environment: attempt.environment,
+            impTotal: String(attempt.impTotal),
+            ...(voidedAt ? { reason } : {}),
           },
         });
+      }
+      if (voidedAt && !existing) {
         await notifyManagers(tx, attempt.tenantId, {
           title: 'Comprobante sobre un cobro anulado',
           message: `ARCA autorizó el comprobante ${attempt.puntoDeVenta}-${attempt.numero} (CAE ${attempt.cae}) sobre un cobro que se anuló mientras se emitía. Quedó guardado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
@@ -1546,7 +1560,14 @@ export class EmissionService {
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${seriesKey(series)}))::text AS locked`);
       if ((await this.localLast(series, tx)) !== found.CbteDesde - 1) return false;
       if ((await tx.emissionAttempt.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } })) > 0) return false;
-      await tx.comprobante.create({ data: this.externalVoucherData(series, issuer, found) });
+      const created = await tx.comprobante.create({ data: this.externalVoucherData(series, issuer, found) });
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'Comprobante',
+        entityId: created.id,
+        tenantId: series.tenantId,
+        metadata: { operation: 'comprobante.registered-external', cae: found.CAE, cbteTipo: series.cbteTipo, puntoDeVenta: series.puntoDeVenta, numero: found.CbteDesde },
+      });
       return true;
     }, TX_OPTIONS);
   }

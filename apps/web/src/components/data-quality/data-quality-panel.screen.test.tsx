@@ -297,6 +297,18 @@ describe('Unir personas repetidas', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('providerProfile')));
   });
 
+  it('CP-2902 — dos accesos al portal (409 MERGE_PORTAL_CREDENTIALS) dicen qué hacer, traducido', async () => {
+    routes({
+      'POST /data-quality/persons/merge/preview': new ApiRequestError(409, 'MERGE_PORTAL_CREDENTIALS', 'Las dos personas tienen acceso', {
+        error: 'MERGE_PORTAL_CREDENTIALS',
+        conflicts: [{ entity: 'inquilinoCredential', field: 'personId', count: 1 }],
+      }),
+    });
+    const user = await openMerge();
+    await user.click(await screen.findByRole('button', { name: 'Revisar qué se mueve' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('desactivá el acceso al portal')));
+  });
+
   it('otro error de la API muestra su mensaje, y uno desconocido el genérico', async () => {
     routes({ 'POST /data-quality/persons/merge/preview': new ApiRequestError(500, 'INTERNAL_ERROR', 'Se cayó') });
     const user = await openMerge();

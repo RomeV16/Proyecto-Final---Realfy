@@ -255,12 +255,16 @@ describe('CP-1926: CertificateService: ambiente', () => {
       const { service, arcaCertificate } = await build(null);
       process.env['ARCA_MOCK'] = '1';
       expect(service.simulated()).toBe(true);
-      await expect(service.getEnvironment()).resolves.toEqual({ simulated: true, hasCertificate: false, isProduction: null });
+      await expect(service.getEnvironment()).resolves.toEqual({ simulated: true, hasCertificate: false, isProduction: null, keyReadable: null });
 
       process.env['ARCA_MOCK'] = '0';
-      arcaCertificate.findFirst.mockResolvedValue({ isProduction: true });
-      await expect(service.getEnvironment()).resolves.toEqual({ simulated: false, hasCertificate: true, isProduction: true });
-      expect(arcaCertificate.findFirst).toHaveBeenLastCalledWith({ where: { tenantId: TENANT_ID }, select: { isProduction: true } });
+      arcaCertificate.findFirst.mockResolvedValue({ isProduction: true, keyDekWrapped: Buffer.from('dek') });
+      await expect(service.getEnvironment()).resolves.toEqual({ simulated: false, hasCertificate: true, isProduction: true, keyReadable: true });
+      expect(arcaCertificate.findFirst).toHaveBeenLastCalledWith({ where: { tenantId: TENANT_ID }, select: { isProduction: true, keyDekWrapped: true } });
+
+      // CP-2897: un certificado cargado antes de que la clave tuviera su propia clave de datos se informa como ilegible (sin datos).
+      arcaCertificate.findFirst.mockResolvedValue({ isProduction: false, keyDekWrapped: null });
+      await expect(service.getEnvironment()).resolves.toEqual({ simulated: false, hasCertificate: true, isProduction: false, keyReadable: false });
     } finally {
       if (previous === undefined) delete process.env['ARCA_MOCK'];
       else process.env['ARCA_MOCK'] = previous;

@@ -37,6 +37,7 @@ import { InvoicesService } from './invoices.service';
 import { environmentFilter } from './arca/arca-environment';
 import { IssuersService } from './issuers.service';
 import { creditNoteRequestId, invoiceRequestId } from './lessor-invoice-queue';
+import { fullyCreditedVoucher } from './payment-fiscal-status';
 import type { LessorInvoiceSourceType } from './lessor-invoice-queue';
 
 type Db = any;
@@ -717,7 +718,7 @@ export class LessorInvoicingService {
     };
   }
 
-  /** Notas de crédito de las facturas del origen que no tienen una. */
+  /** Notas de crédito por lo pendiente de las facturas y notas de débito del origen que no están acreditadas por completo. */
   private async emitCreditNotes(job: any): Promise<{ status: 'Emitido' | 'Omitido'; ids: string[]; note?: string }> {
     // Solo las facturas del ambiente actual: una simulada no se acredita en uno real (su nota no podría emitirse).
     const envFilter = await environmentFilter(this.prisma, this.tenantId);
@@ -726,14 +727,16 @@ export class LessorInvoicingService {
         ...envFilter,
         issuer: { personId: job.personId },
         ...(job.sourceType === 'Payment' ? { paymentId: job.sourceId } : { ownerStatementId: job.sourceId }),
-        type: { in: FACTURA_TYPES },
+        // Lo que se acredita: las facturas y las notas de débito del origen (una nota de débito también deja saldo).
+        type: { in: [...FACTURA_TYPES, ...ND_TYPES] },
       },
-      include: { creditNotes: { select: { id: true } } },
+      include: { creditNotes: { where: { status: 'Emitido' }, select: { id: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
     const ids: string[] = [];
     for (const original of originals) {
-      if (original.creditNotes.length > 0) {
+      // Una factura acreditada solo en parte sigue vigente: se acredita lo pendiente (la regla única de `payment-fiscal-status`).
+      if (original.creditNotes.length > 0 && (await fullyCreditedVoucher(this.prisma.client, original))) {
         ids.push(original.creditNotes[0].id);
         continue;
       }
@@ -810,3 +813,4 @@ export class LessorInvoicingService {
 
 const FACTURA_TYPES: any[] = ['FacturaA', 'FacturaB', 'FacturaC'];
 const NC_TYPES: any[] = ['NotaCreditoA', 'NotaCreditoB', 'NotaCreditoC'];
+const ND_TYPES: any[] = ['NotaDebitoA', 'NotaDebitoB', 'NotaDebitoC'];

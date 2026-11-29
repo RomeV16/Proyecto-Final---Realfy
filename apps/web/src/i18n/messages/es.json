@@ -482,7 +482,7 @@
    "PAYMENT_ALREADY_VOIDED": "Ese cobro ya está anulado.",
    "PAYMENT_VOIDED": "Ese cobro está anulado.",
    "PAYMENT_FROM_DEPOSIT": "La aplicación del depósito no se anula. Mientras exista, los cobros anteriores de esta liquidación tampoco se pueden anular.",
-   "PAYMENT_HAS_INVOICE": "El cobro tiene una factura vigente: emití primero la nota de crédito y después anulá el cobro.",
+   "PAYMENT_HAS_INVOICE": "El cobro tiene un comprobante vigente (una factura o una nota de débito sin acreditar del todo): emití primero la nota de crédito por lo pendiente («Anular comprobante») y después anulá el cobro.",
    "PAYMENT_REQUEST_REUSED": "Esa clave de cobro ya se usó en otra liquidación.",
    "BULK_INVALID_STATUS": "La liquidación no está en un estado que admita esta acción.",
    "LESSOR_APPROVAL_REQUIRED": "Los descuentos del depósito necesitan la conformidad del locador.",
@@ -1365,6 +1365,17 @@
   }
  },
  "persons": {
+  "portalAccess": {
+   "title": "Acceso al portal de inquilinos",
+   "none": "No tiene acceso al portal.",
+   "active": "Tiene acceso al portal activo.",
+   "inactive": "Su acceso al portal está desactivado.",
+   "lastLogin": "Último ingreso: {date}.",
+   "deactivate": "Desactivar acceso",
+   "confirmTitle": "Desactivar el acceso al portal",
+   "confirmBody": "La persona ya no va a poder ingresar al portal y sus sesiones abiertas se cierran. No se borra nada. Es lo que hace falta antes de unirla con otra persona que también tiene acceso.",
+   "confirmAction": "Desactivar acceso"
+  },
   "title": "Personas",
   "subtitle": "Titulares, inquilinos, garantes y demás personas de la inmobiliaria.",
   "newPerson": "Nueva persona",
@@ -2293,7 +2304,15 @@
     "deliveredBalanceAfter": "Su cuenta corriente queda en {balance}.",
     "deliveredCover": "Lo que ya salió de la custodia lo pone la cuenta {account} ({currency}).",
     "deliveredNoCover": "La inmobiliaria no tiene una caja en {currency} para cubrir lo que ya salió de la custodia: creala antes de anular.",
-    "confirmWithDebt": "Anular y dejar al locador debiendo"
+    "confirmWithDebt": "Anular y dejar al locador debiendo",
+    "invoicesTitle": "El cobro tiene comprobantes vigentes: antes de anularlo hay que acreditar lo pendiente de cada uno.",
+    "invoicePending": "pendiente de acreditar {amount}.",
+    "invoiceCredited": "acreditado por completo.",
+    "creditInvoice": "Anular comprobante",
+    "creditError": "No se pudo emitir la nota de crédito.",
+    "invoicesHint": "«Anular comprobante» emite la nota de crédito por lo pendiente. Después volvé a anular el cobro.",
+    "invoicesNoPermission": "Pedile a quien factura que emita la nota de crédito por lo pendiente y después volvé a anular el cobro.",
+    "invoicesDone": "Los comprobantes ya están acreditados: podés anular el cobro."
    },
    "voidNotLast": "Para anular este cobro, anulá primero los cobros posteriores: el reparto de cada cobro depende de los anteriores."
   },
@@ -3382,7 +3401,11 @@
    "testingStamp": "Homologación · comprobante de prueba sin validez fiscal",
    "simulatedTag": "Modo simulado",
    "simulatedBody": "La facturación está en modo simulado: los comprobantes no se envían a ARCA y no tienen validez fiscal.",
-   "simulatedStamp": "Modo simulado · comprobante de prueba sin validez fiscal"
+   "simulatedStamp": "Modo simulado · comprobante de prueba sin validez fiscal",
+   "keyUnreadableTitle": "Hay que volver a subir el certificado de ARCA",
+   "keyUnreadableBody": "La clave privada del certificado guardado no se puede leer (se cargó antes de que la clave tuviera su propia clave de datos): no se puede facturar contra ARCA con él.",
+   "keyUnreadableAction": "Subirlo de nuevo en Configuración fiscal",
+   "keyUnreadableAskAdmin": "Pedile a un Admin que lo vuelva a subir en Configuración fiscal."
   },
   "arcaStates": {
    "authorized": "Autorizado",
@@ -5507,7 +5530,8 @@
     "confirmLabel": "Unir personas",
     "done": "Personas unidas.",
     "error": "No se pudo unir a las personas.",
-    "conflict": "No se pueden unir: hay datos que no se pueden combinar ({entities}). Resolvelos antes."
+    "conflict": "No se pueden unir: hay datos que no se pueden combinar ({entities}). Resolvelos antes.",
+    "portalCredentials": "Las dos personas tienen acceso al portal de inquilinos y una persona tiene uno solo: desactivá el acceso al portal de la que no se conserva (en su ficha, «Desactivar acceso») y volvé a unir."
   },
   "plan": {
     "personBankAccount": "Cuentas bancarias",

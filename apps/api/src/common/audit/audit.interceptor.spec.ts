@@ -35,11 +35,13 @@ function build(serviceAudits = 0) {
     response: unknown,
     params: Record<string, string> = {},
     routePath?: string,
+    responseHeaders: Record<string, string> = {},
   ) => {
     const context: any = {
       getHandler: () => handler,
       switchToHttp: () => ({
         getRequest: () => ({ method, url, body, params, headers: {}, route: routePath ? { path: routePath } : undefined }),
+        getResponse: () => ({ getHeader: (name: string) => responseHeaders[name] }),
       }),
     };
     await lastValueFrom(interceptor.intercept(context, { handle: () => of(response) }));
@@ -74,6 +76,14 @@ describe('AuditInterceptor', () => {
     const { record, run } = build(1);
     await run(h.plain, 'DELETE', '/api/liquidaciones/l1/line-items/i1', undefined, { id: 'l1' }, { id: 'l1' });
     expect(record).not.toHaveBeenCalled();
+  });
+
+  it('CP-2894 — un reintento idempotente (`X-Idempotent-Replay: true`) no deja otra fila de alta', async () => {
+    const { record, run } = build();
+    await run(h.plain, 'POST', '/api/invoices/emit', { impTotal: '1' }, { id: 'c1' }, {}, undefined, { 'X-Idempotent-Replay': 'true' });
+    expect(record).not.toHaveBeenCalled();
+    await run(h.plain, 'POST', '/api/invoices/emit', { impTotal: '1' }, { id: 'c1' });
+    expect(record).toHaveBeenCalledTimes(1);
   });
 
   it('CP-1627 — en una colección anidada sin auditoría de servicio la fila es del hijo, con la ruta y el padre', async () => {

@@ -330,9 +330,9 @@ pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 (solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
 testigo»).
-### Facturación electrónica: migraciones, reversión y bitácora
+### Facturación electrónica: migraciones, despliegue, vuelta atrás y bitácora
 
-**Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main`:
+**Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main` (y una quinta, posterior, completa el cobro de las notas de débito anteriores: ver «Notas de débito anteriores sin cobro»):
 `20261129155100_emision_con_reserva_ambiente_y_libro_iva_por_emisor`, `20261129155200_recuperacion_de_emisiones_ticket_y_libros_anteriores`,
 `20261129155250_reserva_del_intento_de_emision` (columna `reservedAt`) y `20261129155300_retiro_de_las_marcas_de_emision_de_cobros`.
 Se ensayan con las verificaciones 41, 42 y 43 de `scripts/migration-rehearsal.sh` (la 43 siembra una marca de cada resultado en
@@ -390,77 +390,142 @@ mejor esperar a que esas marcas terminen (unos minutos) antes de desplegar que m
   libros de producción.
 - *Comprobantes y libros nuevos:* `origin = 'plataforma'` para todo lo existente; las tablas nuevas nacen vacías.
 
-**Advertencia.** El código anterior a esta migración **no puede correr con el esquema nuevo**: no completa las
-columnas obligatorias de `comprobantes` (ambiente, fecha informada) ni conoce la unicidad nueva del libro. Si hay
-que volver atrás se vuelve el esquema y el código juntos, nunca solo el código.
+**Advertencia.** El código anterior a estas migraciones **no puede correr con el esquema nuevo**: no completa las
+columnas obligatorias de `comprobantes` (ambiente, fecha informada), no conoce la unicidad nueva del libro y escribe en
+`payment_invoicing_claims`, que la última migración elimina. Si hay que volver atrás se vuelve el esquema y el código
+juntos, nunca solo el código.
 
-**Cuándo ya no se puede revertir.** El esquema anterior exigía que el número de un comprobante fuera único por
-inmobiliaria, emisor, punto de venta y tipo, y que la clave de idempotencia fuera única por inmobiliaria, **sin
-distinguir ambientes**. Apenas hay dos comprobantes con el mismo número (o la misma clave) en ambientes distintos, que
-es lo normal en el piloto después de salir a real (la numeración de homologación y de producción empieza cada una en 1),
-la reversión falla en sus dos `CREATE UNIQUE INDEX` y **ya no es posible sin descartar comprobantes**. Antes de
-intentarla hay que correr estas dos consultas: si devuelven filas, no se revierte; se sigue adelante con el esquema nuevo.
+**Vuelta atrás: la única soportada es restaurar la copia previa.** No hay un SQL de reversión de estas cuatro migraciones:
+la última retira la tabla de marcas convirtiéndolas en intentos de emisión, y deshacerla a mano no devuelve las marcas
+(lo que se convirtió y lo que se emitió después no tiene forma en el esquema anterior). El procedimiento es el de
+«Copias de seguridad y restauración» con la copia tomada justo antes del despliegue, más tres condiciones:
+
+1. **Solo si después del despliegue no se autorizó ningún comprobante real.** Restaurar la copia previa borra de la base
+   todo lo emitido después, y un comprobante con CAE de homologación o de producción ya existe en ARCA: perderlo es un
+   problema fiscal. Antes de restaurar, en la base desplegada (solo lectura):
+
+   ```sql
+   SELECT environment, count(*) FROM comprobantes
+   WHERE "createdAt" >= '<hora UTC del despliegue>' AND environment <> 'simulado'
+   GROUP BY environment;
+   SELECT status, environment, count(*) FROM emission_attempts
+   WHERE "createdAt" >= '<hora UTC del despliegue>' AND status IN ('EnCurso', 'SinGuardar', 'Autorizado')
+   GROUP BY status, environment;
+   ```
+
+   Con alguna fila fuera de `simulado`, **no se restaura**: se sigue adelante con el esquema nuevo y se corrige hacia
+   adelante. En demo (todo simulado) se puede restaurar sin esa restricción.
+2. **Exportar antes lo que se pierde** (cobros, recibos y movimientos cargados después del despliegue): se vuelven a cargar
+   a mano después de restaurar.
+3. **Con el servicio de la API detenido** mientras se restaura (abajo), y se vuelve a desplegar el commit anterior
+   (`da65fc2a` para esta facturación) desde su copia limpia.
+
+Después de restaurar, `prisma migrate status` tiene que mostrar las migraciones del commit anterior y ninguna de las
+cuatro de este cambio; `prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma`
+(con el `schema.prisma` del commit anterior) tiene que decir «No difference detected».
+
+**Cómo se despliega (ensayado en demo el 29 nov).** Railway, por defecto, deja viva la instancia vieja durante el build,
+la migración (que corre al arrancar la nueva) y el chequeo de salud (hasta 300 s): en esa ventana la versión vieja
+escribiría en `payment_invoicing_claims`, que ya no existe. Por eso se detiene antes:
+
+1. Desde un directorio enlazado explícitamente al proyecto y al ambiente (`railway link`), comprobar con `railway status`
+   que el proyecto, el ambiente y el servicio son los que corresponden. `railway down` no acepta `--project`: actúa
+   sobre lo que está enlazado.
+2. `railway down --service api --environment <ambiente> -y`. El despliegue anterior pasa a REMOVED y `/api/health`
+   responde 404.
+3. Desde la copia limpia del commit (`git archive`, ver «Despliegue controlado»):
+   `railway up --service api --environment <ambiente> --detach`. Ya no hace falta `--no-gitignore`: el único archivo
+   versionado que caía en un `*.pem` de un `.gitignore` global (el certificado de prueba del cifrado) ahora es
+   `apps/api/src/common/crypto/fixtures/test-cert.pem.txt`. Desde una copia de `git archive` la opción tampoco sube nada
+   de más, así que usarla no hace daño.
+4. El corte esperado es de unos **2 minutos** (en demo, 1 min 45 s del `railway down` al despliegue en SUCCESS), sin
+   ningún momento con dos versiones a la vez. En `piloto` se avisa a la inmobiliaria antes.
+5. Después: `/api/health` en 200 con `files: ready`, las migraciones aplicadas iguales a las del commit
+   (`SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name`) y la
+   verificación del certificado (abajo).
+
+**El certificado de ARCA antes y después del despliegue.** La clave privada de un certificado cargado antes de este
+cambio se cifró con una clave de datos que nunca se guardó (solo se guardó la del certificado), así que **no se puede
+recuperar con nada que tenga el servidor**: `ARCA_MASTER_KEY` envuelve claves de datos, no la clave privada, y la única
+envuelta que existe es la del certificado (que no abre la clave: CP-1951). La migración agrega `keyDekWrapped` vacía y
+ese certificado queda inutilizable (`keyReadable: false`, 422 `CERT_KEY_UNREADABLE` al pedir un ticket) hasta reemplazarlo
+desde Configuración fiscal. La pantalla de configuración fiscal y el panel lo avisan. **Ojo:** en esa misma época la
+auditoría no tapaba la clave privada, así que una subida de entonces pudo dejarla en texto plano en `audit_logs`. Por eso,
+en este orden:
+
+1. **Buscar en la auditoría** con la consulta de solo lectura de «Depuración de la bitácora» (abajo). Recorre TODA la
+   tabla, no solo las inmobiliarias que hoy tienen certificado, y no imprime ningún contenido: por cada fila da su id, la
+   inmobiliaria, la fecha y qué aparece en ella (`tiene_clave`, `tiene_certificado`).
+2. **Recorrer cada fila que devuelva**, también las de inmobiliarias que ya reemplazaron o borraron su certificado:
+   - **Con `tiene_clave` (aparece `keyPem` sin tapar o un bloque `PRIVATE KEY`):** la clave privada está expuesta, también en
+     el WAL y en las copias de respaldo. Si ese certificado lo emitió ARCA (abajo), **revocarlo en ARCA aunque ya no esté en
+     uso**, y si es el que la inmobiliaria tiene hoy, **no volver a subir el mismo**: generar una clave y un certificado
+     nuevos y subir el nuevo desde Configuración fiscal. Si la fila no trae el certificado para mirarlo, se trata como
+     emitido por ARCA salvo que el archivo `.crt` de la inmobiliaria de esa fecha muestre que era uno de prueba.
+   - **Solo con `tiene_certificado` (sin la clave):** el certificado es público; no hace falta revocar nada por esa fila.
+3. **Depurar TODAS las filas** que devolvió la búsqueda, las de los dos casos (abajo), y repetir la búsqueda: tiene que dar 0.
+4. **Volver a subir el certificado y su clave** de cada inmobiliaria con `keyReadable: false` cuya clave no apareció en el
+   paso 2 (o cuyo certificado era de prueba).
+
+**Cómo saber si un certificado lo emitió ARCA**, mirando solo datos públicos (emisor y sujeto), sin imprimir la clave:
+
+- Del archivo del certificado que tiene la inmobiliaria: `openssl x509 -in <certificado>.crt -noout -issuer -subject -dates`.
+- De la fila de la auditoría que encontró la búsqueda, pasando SOLO el certificado a `openssl` (la clave no se selecciona):
+
+  ```bash
+  psql "$DATABASE_URL" -At -c "SELECT changes->>'certPem' FROM audit_logs WHERE id = '<id>'" | openssl x509 -noout -issuer -subject -dates
+  ```
+
+Lo emitió ARCA si el emisor es la autoridad de ARCA (AFIP): `O=AFIP` con `CN=Computadores Test` en homologación o
+`CN=Computadores` en producción, y el sujeto lleva `serialNumber=CUIT <cuit del emisor>`. Uno de prueba es autofirmado
+(emisor igual al sujeto, por ejemplo el de demo, `CN=valdomero-homo`, `CA:TRUE`): no hace falta revocarlo, pero su fila se
+depura igual.
+
+- *Antes de desplegar* (solo lectura; dice qué certificados habrá que reemplazar o volver a subir):
+
+  ```sql
+  SELECT "tenantId", "commonName", "isProduction", "notAfter" FROM arca_certificates;
+  ```
+
+  Todos los que existan antes de este cambio quedan para reemplazar: tener a mano el certificado y su clave (los archivos
+  `.crt` y `.key` que se generaron para ARCA), o lo necesario para generar uno nuevo si el paso 2 encuentra su clave.
+- *Después de desplegar* (solo lectura), los que siguen sin poder usarse:
+
+  ```sql
+  SELECT "tenantId", "commonName", "isProduction" FROM arca_certificates WHERE "keyDekWrapped" IS NULL;
+  ```
+
+  Y por HTTP, con un usuario Admin de la inmobiliaria: `GET /api/invoices/certificate` (o `GET /api/invoices/environment`,
+  que puede leer quien ve facturas) tiene que decir `"keyReadable": true`. Con `false`, seguir los pasos 1 a 4 y repetir la
+  llamada.
+
+**Notas de débito anteriores sin cobro** (migración `20261129224300_nota_de_debito_con_el_cobro_de_su_comprobante`). Una nota
+de débito sobre un comprobante de un cobro queda en ese cobro (y, mientras no se acredite, impide anularlo). La migración
+completa el cobro de las notas de débito anteriores que apuntan sin ambigüedad (un único comprobante asociado, de la misma
+inmobiliaria, emisor y ambiente, con cobro) y deja una fila `comprobante.debit-note-payment-backfill` en la auditoría; se
+ensaya con la verificación 50. Las que no pudo completar se listan con esta consulta de solo lectura y se revisan a mano:
 
 ```sql
-SELECT "tenantId", "issuerId", "puntoDeVenta", "cbteTipo", "numero", count(*)
-FROM "comprobantes" GROUP BY 1, 2, 3, 4, 5 HAVING count(*) > 1;
-SELECT "tenantId", "clientRequestId", count(*)
-FROM "comprobantes" WHERE "clientRequestId" IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;
-```
-
-**SQL de reversión** (solo poco después del despliegue y solo si las consultas de arriba no devuelven nada). Guarda
-copias en JSON antes de borrar. **Los comprobantes externos se borran de `comprobantes`** (el código anterior no sabe
-distinguirlos y los tomaría por propios): quedan en `respaldo_comprobantes_externos`, con todo lo que devolvió ARCA.
-
-```sql
-BEGIN;
--- 0. Copias de lo que se va a perder
--- (como JSON, para que no dependan de los tipos que se borran más abajo)
-CREATE TABLE "respaldo_libro_iva_exports" AS SELECT to_jsonb(t) AS fila FROM "libro_iva_exports" t;
-CREATE TABLE "respaldo_emission_attempts" AS SELECT to_jsonb(t) AS fila FROM "emission_attempts" t;
-CREATE TABLE "respaldo_comprobantes_externos" AS SELECT to_jsonb(t) AS fila FROM "comprobantes" t WHERE t."origin" = 'externo';
--- 1. Segunda migración
-DROP TABLE "arca_access_tickets";
-DROP INDEX "comprobantes_tenantId_environment_clientRequestId_key";
-DROP INDEX "emission_attempts_tenantId_environment_clientRequestId_key";
--- Los externos no son de la plataforma y no tienen receptor: se sacan antes de volver obligatorias esas columnas.
-DELETE FROM "comprobantes" WHERE "origin" = 'externo';
-ALTER TABLE "comprobantes" ALTER COLUMN "receptorName" SET NOT NULL, ALTER COLUMN "receptorFiscalCondition" SET NOT NULL;
-ALTER TABLE "comprobantes" DROP COLUMN "origin", DROP COLUMN "requiresCreditNote";
-DROP TYPE "ComprobanteOrigin";
-ALTER TABLE "libro_iva_exports" DROP COLUMN "legacy";
-CREATE UNIQUE INDEX "comprobantes_tenantId_clientRequestId_key" ON "comprobantes"("tenantId", "clientRequestId");
--- 2. Primera migración
-DROP TABLE "emission_attempts";
-DROP TYPE "EmissionAttemptStatus";
-DROP INDEX "comprobantes_tenantId_issuerId_puntoDeVenta_cbteTipo_enviro_key";
-DROP INDEX "libro_iva_exports_tenantId_issuerId_period_environment_vers_key";
-ALTER TABLE "libro_iva_exports" DROP CONSTRAINT "libro_iva_exports_issuerId_fkey";
--- una sola fila por inmobiliaria y período (la última versión); el resto queda en el respaldo
-DELETE FROM "libro_iva_exports" a USING "libro_iva_exports" b
-WHERE a."tenantId" = b."tenantId" AND a."period" = b."period" AND (a."version", a."id") < (b."version", b."id");
-ALTER TABLE "libro_iva_exports" DROP COLUMN "environment", DROP COLUMN "issuerId", DROP COLUMN "presentedAt",
-  DROP COLUMN "presentedById", DROP COLUMN "version";
-ALTER TABLE "comprobantes" DROP COLUMN "cbteFch", DROP COLUMN "environment", DROP COLUMN "issuerAddress",
-  DROP COLUMN "issuerCuit", DROP COLUMN "issuerFiscalCondition", DROP COLUMN "issuerIibb", DROP COLUMN "issuerName",
-  DROP COLUMN "items";
-ALTER TABLE "arca_certificates" DROP COLUMN "keyDekWrapped";
-DROP TYPE "ArcaEnvironment";
-CREATE UNIQUE INDEX "comprobantes_tenantId_issuerId_puntoDeVenta_cbteTipo_numero_key"
-  ON "comprobantes"("tenantId", "issuerId", "puntoDeVenta", "cbteTipo", "numero");
-CREATE UNIQUE INDEX "libro_iva_exports_tenantId_period_key" ON "libro_iva_exports"("tenantId", "period");
--- 3. Que Prisma vuelva a aplicarlas cuando se redespliegue el código nuevo
-DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
-  ('20261129093933_recuperacion_de_emisiones_ticket_y_libros_anteriores',
-   '20261129075121_emision_con_reserva_ambiente_y_libro_iva_por_emisor');
-COMMIT;
+SELECT nd.id, nd."tenantId", nd."issuerId", nd.environment, nd."puntoDeVenta", nd.numero, nd."cbtesAsoc"
+FROM comprobantes nd
+WHERE nd."cbteTipo" IN (2, 7, 12) AND nd."paymentId" IS NULL AND nd."cbtesAsoc" IS NOT NULL
+  AND EXISTS (
+    SELECT 1 FROM comprobantes o, jsonb_array_elements(CASE WHEN jsonb_typeof(nd."cbtesAsoc") = 'array' THEN nd."cbtesAsoc" ELSE '[]'::jsonb END) a
+    WHERE o."tenantId" = nd."tenantId" AND o."paymentId" IS NOT NULL
+      AND o."cbteTipo"::text = a->>'tipo' AND o."puntoDeVenta"::text = a->>'ptoVta' AND o.numero::text = a->>'nro'
+  );
 ```
 
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
-`POST /invoices/certificate` en `changes`. Búsqueda, solo lectura:
+`POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
+qué campo aparece), sobre todas las inmobiliarias:
 
 ```sql
-SELECT id, "tenantId", "userId", action, entity, "entityId", "createdAt"
+SELECT id, "tenantId", "userId", action, entity, "entityId", "createdAt",
+  ( changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+    OR (jsonb_path_exists(changes, '$.**.keyPem') AND NOT changes @? '$.**.keyPem ? (@ == "[REDACTED]")') ) AS tiene_clave,
+  ( changes::text LIKE '%-----BEGIN CERTIFICATE-----%'
+    OR (jsonb_path_exists(changes, '$.**.certPem') AND NOT changes @? '$.**.certPem ? (@ == "[REDACTED]")') ) AS tiene_certificado
 FROM audit_logs
 WHERE changes IS NOT NULL
   AND ( changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
@@ -484,8 +549,9 @@ WHERE changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
 COMMIT;
 ```
 
-Si la búsqueda devuelve alguna fila en `piloto` o producción, la clave sigue en el WAL y en las copias de respaldo
-(incluida la copia externa diaria): hay que **revocar el certificado en ARCA y emitir uno nuevo**; depurar no alcanza.
+Si la búsqueda devuelve en `piloto` o producción alguna fila con `tiene_clave`, esa clave sigue en el WAL y en las copias
+de respaldo (incluida la copia externa diaria): si su certificado lo emitió ARCA hay que **revocarlo en ARCA y emitir uno
+nuevo**, aunque ya no esté en uso; depurar no alcanza. Una fila que solo trae el certificado se depura y nada más.
 `arca_request_logs` no guarda el ticket ni la clave.
 
 **Emisión real.** `ARCA_PRODUCTION_ENABLED` está apagado por defecto. Se enciende solo después de completar la lista de

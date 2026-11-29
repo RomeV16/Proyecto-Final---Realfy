@@ -482,7 +482,7 @@
    "PAYMENT_ALREADY_VOIDED": "That payment is already voided.",
    "PAYMENT_VOIDED": "That payment is voided.",
    "PAYMENT_FROM_DEPOSIT": "The deposit application cannot be voided. While it exists, the earlier payments of this settlement cannot be voided either.",
-   "PAYMENT_HAS_INVOICE": "The payment has an active invoice: issue the credit note first, then void the payment.",
+   "PAYMENT_HAS_INVOICE": "The payment has an active voucher (an invoice or a debit note not fully credited): first issue the credit note for what is still to be credited (\"Void voucher\"), then void the payment.",
    "PAYMENT_REQUEST_REUSED": "That payment key was already used in another settlement.",
    "BULK_INVALID_STATUS": "The settlement is not in a status that allows this action.",
    "LESSOR_APPROVAL_REQUIRED": "The deposit deductions need the lessor approval.",
@@ -1365,6 +1365,17 @@
   }
  },
  "persons": {
+  "portalAccess": {
+   "title": "Tenant portal access",
+   "none": "Has no portal access.",
+   "active": "Has active portal access.",
+   "inactive": "Their portal access is deactivated.",
+   "lastLogin": "Last sign-in: {date}.",
+   "deactivate": "Deactivate access",
+   "confirmTitle": "Deactivate portal access",
+   "confirmBody": "The person will no longer be able to sign in to the portal and their open sessions are closed. Nothing is deleted. This is what is needed before merging them with another person who also has access.",
+   "confirmAction": "Deactivate access"
+  },
   "title": "People",
   "subtitle": "Owners, tenants, guarantors and everyone else the agency works with.",
   "newPerson": "New person",
@@ -2293,7 +2304,15 @@
     "deliveredBalanceAfter": "Their lessor account ends at {balance}.",
     "deliveredCover": "What already left custody is covered by the {account} account ({currency}).",
     "deliveredNoCover": "The agency has no cash account in {currency} to cover what already left custody: create it before voiding.",
-    "confirmWithDebt": "Void and leave the lessor owing"
+    "confirmWithDebt": "Void and leave the lessor owing",
+    "invoicesTitle": "The payment has active vouchers: what is still to be credited on each must be credited before voiding it.",
+    "invoicePending": "{amount} still to be credited.",
+    "invoiceCredited": "fully credited.",
+    "creditInvoice": "Void voucher",
+    "creditError": "The credit note could not be issued.",
+    "invoicesHint": "\"Void voucher\" issues the credit note for what is still to be credited. Then void the payment again.",
+    "invoicesNoPermission": "Ask someone who invoices to issue the credit note for what is still to be credited, then void the payment again.",
+    "invoicesDone": "The vouchers are already credited: you can void the payment."
    },
    "voidNotLast": "To void this payment, first void the later payments: each payment is split based on the earlier ones."
   },
@@ -3382,7 +3401,11 @@
    "testingStamp": "Testing · sample fiscal document, not legally valid",
    "simulatedTag": "Simulated mode",
    "simulatedBody": "Invoicing is in simulated mode: fiscal documents are not sent to ARCA and have no fiscal validity.",
-   "simulatedStamp": "Simulated mode · sample fiscal document, not legally valid"
+   "simulatedStamp": "Simulated mode · sample fiscal document, not legally valid",
+   "keyUnreadableTitle": "The ARCA certificate has to be uploaded again",
+   "keyUnreadableBody": "The private key of the stored certificate cannot be read (it was stored before the key had its own data key): it cannot be used to invoice against ARCA.",
+   "keyUnreadableAction": "Upload it again in Fiscal settings",
+   "keyUnreadableAskAdmin": "Ask an Admin to upload it again in Fiscal settings."
   },
   "arcaStates": {
    "authorized": "Authorized",
@@ -5507,7 +5530,8 @@
     "confirmLabel": "Merge people",
     "done": "People merged.",
     "error": "Could not merge the people.",
-    "conflict": "They cannot be merged: some records cannot be combined ({entities}). Resolve them first."
+    "conflict": "They cannot be merged: some records cannot be combined ({entities}). Resolve them first.",
+    "portalCredentials": "Both people have access to the tenant portal and a person can have only one: deactivate the portal access of the one that is not kept (on their page, Deactivate access) and merge again."
   },
   "plan": {
     "personBankAccount": "Bank accounts",

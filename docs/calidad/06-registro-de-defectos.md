@@ -4980,3 +4980,122 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** baja.
 - **Corrección:** la unión aplica a la absorbida la misma cascada (perfil vivo, credencial, invitaciones y sesiones); `repairSoftDeleteCoherence` repara al arrancar lo que deje una versión anterior.
 - **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+## DEF-530 — Se podía anular un cobro con su factura acreditada solo en parte
+
+- **Requisito afectado:** que ningún cobro quede anulado con un comprobante fiscal vigente sin acreditar.
+- **Origen:** despliegue en el ambiente de demostración, prueba por HTTP en modo simulado.
+- **Caso que lo detecta:** CP-2880.
+- **Severidad:** alta (dinero y fiscal).
+- **Resultado obtenido:** Con una factura de 10000 y una nota de crédito de 3000, la anulación del cobro respondía 200: el cobro quedaba anulado con 7000 de la factura vigentes y sin la marca «requiere nota de crédito».
+- **Causa raíz:** La anulación daba la factura por no vigente apenas tenía UNA nota de crédito emitida, sin mirar el importe; la facturación por cuenta del locador y la marca «requiere nota de crédito» usaban criterios propios (alguna nota, la suma del total).
+- **Corrección:** Una sola regla (`invoices/payment-fiscal-status.ts`): una factura o una nota de débito sigue vigente mientras lo acreditado por sus notas emitidas sea menor que el original, con la misma cuenta por componente del tope (`outstandingCredit`). La usan la anulación (409 `PAYMENT_HAS_INVOICE` con lo pendiente de cada comprobante), el guardado protegido de la emisión, del conciliador y de la sincronización (una nota de crédito nunca queda «requiere nota de crédito»), el apagado de esa marca, la facturación del locador, el panel y los reportes. La pantalla de anulación ofrece «Anular comprobante» por lo pendiente.
+- **Prueba de regresión:** CP-2880 a CP-2883, CP-2888 a CP-2891, CP-2895, CP-2896, CP-2903.
+- **Evidencia:** CP-2880 falló sin la corrección (200 en lugar de 409); CP-2890 y CP-2895 también. En la revisión, «Anular» fallaba siempre con dos o más tributos (todo lo pendiente iba al primero y el tope por tributo lo rechazaba): ahora lo pendiente se arma tributo por tributo con la cuenta del tope; CP-2903 falló con dos y tres tributos antes de corregirlo.
+
+## DEF-531 — Un certificado cargado antes de la migración queda inutilizable sin aviso en el panel
+
+- **Requisito afectado:** que el despliegue no deje la facturación real sin poder emitir sin que se sepa.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2897, CP-2899.
+- **Severidad:** media (importante para un ambiente con facturación real).
+- **Resultado obtenido:** Después de migrar, el certificado cargado antes informaba `keyReadable: false` y pedir un ticket daba 422 `CERT_KEY_UNREADABLE`; solo lo decía la configuración fiscal, no el panel ni la sección de despliegue.
+- **Causa raíz:** Antes, la clave privada se cifraba con una clave de datos propia que no se guardaba (solo se guardaba la del certificado): no hay con qué leerla, ni con `ARCA_MASTER_KEY` ni con nada que tenga el servidor (CP-1951 lo comprueba con el cifrado real). La migración agrega `keyDekWrapped` vacía.
+- **Corrección:** No se puede recuperar: `GET /invoices/environment` y `GET /dashboard/fiscal` informan `keyReadable`, el panel avisa que hay que volver a subir el certificado (con el enlace para el Admin) y `docs/despliegue.md` dice cómo comprobarlo antes y después (consultas de solo lectura y la llamada HTTP). Como en esa época la auditoría no tapaba la clave privada, el documento pide primero buscarla en `audit_logs`: si aparece la de un certificado emitido por ARCA, se revoca y se sube uno nuevo (no el mismo); cómo distinguirlo mirando solo emisor y sujeto.
+- **Prueba de regresión:** CP-2897, CP-2899, CP-1951.
+- **Evidencia:** la causa se confirmó leyendo el código de subida anterior (`da65fc2a`) y con CP-1951.
+
+## DEF-532 — El SQL de reversión de la facturación nombraba migraciones que no existen
+
+- **Requisito afectado:** que el procedimiento de vuelta atrás documentado funcione.
+- **Origen:** despliegue en el ambiente de demostración (lectura del documento).
+- **Caso que lo detecta:** revisión del despliegue (sin caso automático).
+- **Severidad:** media.
+- **Resultado obtenido:** El SQL borraba de `_prisma_migrations` nombres inexistentes, no contemplaba dos de las cuatro migraciones y no recreaba `payment_invoicing_claims`.
+- **Causa raíz:** El documento quedó de una versión anterior de las migraciones.
+- **Corrección:** Se quitó el SQL: la única vuelta atrás soportada es restaurar la copia previa, solo si no se autorizó ningún comprobante real después del despliegue (consulta incluida). Se documentó el despliegue ensayado en demo: `railway down` del servicio desde un directorio enlazado y verificado con `railway status`, `railway up` desde la copia limpia y el corte de unos 2 minutos.
+- **Prueba de regresión:** ninguna automática (documento).
+- **Evidencia:** informe del despliegue en demo.
+
+## DEF-533 — «Anular» repetido con la misma clave respondía 409
+
+- **Requisito afectado:** idempotencia de la emisión.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2884.
+- **Severidad:** baja.
+- **Resultado obtenido:** Un segundo «Anular» con la misma `clientRequestId` respondía 409 `ALREADY_FULLY_CREDITED` en lugar de devolver la nota ya emitida.
+- **Causa raíz:** Se calculaba lo pendiente antes de mirar la clave.
+- **Corrección:** Con la clave de una nota de ese comprobante, se repite el pedido guardado en el intento (misma lectura previa de la emisión) y responde la misma nota con `X-Idempotent-Replay: true`; con otra clave sigue el 409. «Anular» de una nota de débito emite la nota de crédito de su letra. El reintento se busca antes de controlar el tipo y la fecha: repetido días después devuelve la nota y no `INVALID_CBTE_DATE`.
+- **Prueba de regresión:** CP-2884, CP-2882, CP-2909.
+- **Evidencia:** CP-2884 falló sin la corrección.
+
+## DEF-534 — La vista previa de una nota de crédito por más de lo pendiente respondía 201
+
+- **Requisito afectado:** que la pantalla avise antes de emitir.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2885.
+- **Severidad:** baja.
+- **Resultado obtenido:** Solo la emisión rechazaba la nota.
+- **Causa raíz:** La vista previa no aplicaba el tope.
+- **Corrección:** La vista previa aplica el mismo tope (notas emitidas y en curso, misma función) y responde el mismo error.
+- **Prueba de regresión:** CP-2885.
+- **Evidencia:** CP-2885 falló sin la corrección.
+
+## DEF-535 — El reintento idempotente de una factura dejaba otra fila de alta en la auditoría
+
+- **Requisito afectado:** que la auditoría diga lo que pasó.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2886.
+- **Severidad:** baja.
+- **Resultado obtenido:** Dos filas `CREATE Comprobante` para el mismo comprobante.
+- **Causa raíz:** El interceptor de auditoría registraba cada POST, también la respuesta de un reintento.
+- **Corrección:** Con `X-Idempotent-Replay: true` el interceptor no escribe la fila, y el alta del comprobante se audita donde se guarda (`persistFromAttempt`, y el registro de externos de la sincronización), una vez y en su transacción: también cuando lo guarda un reintento después de un error al guardar.
+- **Prueba de regresión:** CP-2886, CP-2894, CP-2904.
+- **Evidencia:** CP-2886 falló sin la corrección (dos filas).
+
+## DEF-536 — El panel fiscal y los reportes sumaban las notas de crédito en positivo
+
+- **Requisito afectado:** que los números del panel y de los reportes sean los fiscales.
+- **Origen:** despliegue en el ambiente de demostración (ya venía de main).
+- **Caso que lo detecta:** CP-2887.
+- **Severidad:** media.
+- **Resultado obtenido:** 20000 facturados por una factura de 10000 ya anulada; los reportes no restaban las notas de crédito (que no llevan el cobro).
+- **Causa raíz:** Se sumaba `impTotal` de todo comprobante sin signo.
+- **Corrección:** El panel da una fila por emisor, moneda y ambiente con lo facturado, lo acreditado y el neto; los reportes suman lo facturado neto del cobro (sus comprobantes y las notas de crédito de cada uno) en la moneda de cada comprobante, como el Libro IVA.
+- **Prueba de regresión:** CP-2887, CP-2892.
+- **Evidencia:** CP-2887 falló sin la corrección.
+
+## DEF-537 — Una nota de débito sobre la factura de un cobro no quedaba en el cobro
+
+- **Requisito afectado:** que un comprobante que deja saldo sobre un cobro impida anularlo.
+- **Origen:** caso de la nota de débito del pedido de corrección de DEF-530.
+- **Caso que lo detecta:** CP-2882.
+- **Severidad:** media.
+- **Resultado obtenido:** La nota de débito se guardaba sin `paymentId`, así que no bloqueaba la anulación ni pasaba por el bloqueo del cobro; anularla emitía una nota de crédito B sea cual fuera su letra.
+- **Causa raíz:** La nota de débito solo llevaba el cobro si el pedido lo traía, y la tabla de tipos de «Anular» solo tenía facturas.
+- **Corrección:** La nota de débito sobre un comprobante de un cobro hereda su `paymentId` (uno distinto es 400 `DEBIT_NOTE_PAYMENT_MISMATCH`); «Anular» usa la nota de crédito de la letra de la nota de débito; una nota de crédito no toma el cobro (acreditar el comprobante de un cobro anulado funciona); el detalle de una nota de débito ofrece su nota de crédito y la facturación del locador también la acredita. Las notas de débito anteriores sin cobro se completan con la migración `20261129224300` cuando apuntan sin ambigüedad; las demás se listan con la consulta de `docs/despliegue.md`.
+- **Prueba de regresión:** CP-2882, CP-2888, CP-2906 a CP-2908, CP-2910, CP-2912.
+- **Evidencia:** CP-2882 falló sin la corrección (`paymentId` nulo).
+
+## DEF-538 — La unión de dos personas con acceso al portal daba un 409 genérico en inglés
+
+- **Requisito afectado:** que cada error diga qué hacer.
+- **Origen:** revisión del núcleo (pendiente menor).
+- **Caso que lo detecta:** CP-2900, CP-2902.
+- **Severidad:** baja.
+- **Resultado obtenido:** 409 `MERGE_CONFLICT` «The persons have records that cannot be combined», y no había forma de desactivar un acceso para destrabarla (uno desactivado también chocaba).
+- **Causa raíz:** El acceso al portal era una regla de choque más, sin código ni salida.
+- **Corrección:** 409 `MERGE_PORTAL_CREDENTIALS` con el mensaje traducido; `GET` y `POST /persons/:id/portal-access/deactivate` (Admin y Gerente, audita y revoca las sesiones) y en la ficha de la persona la sección del acceso con «Desactivar acceso»; un acceso desactivado de una persona unida no choca y queda con ella, y si la conservada tiene el suyo desactivado recibe el único activo de la unida.
+- **Prueba de regresión:** CP-2900 a CP-2902, CP-2905, CP-2911.
+- **Evidencia:** CP-2900 falló sin la corrección.
+
+## DEF-539 — Un archivo versionado quedaba fuera del despliegue por un `.gitignore` global
+
+- **Requisito afectado:** que lo desplegado sea exactamente el commit.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2898.
+- **Severidad:** baja.
+- **Resultado obtenido:** `apps/api/src/common/crypto/fixtures/test-cert.pem` caía en un `*.pem` del `.gitignore` global de la máquina que despliega y hubo que usar `railway up --no-gitignore`.
+- **Causa raíz:** El certificado de prueba tenía la extensión que esos patrones ignoran.
+- **Corrección:** Se renombró a `test-cert.pem.txt`; `git ls-files -ci --exclude-standard` ya no lista ningún archivo.
+- **Prueba de regresión:** CP-2898.
+- **Evidencia:** informe del despliegue y la consulta de git.

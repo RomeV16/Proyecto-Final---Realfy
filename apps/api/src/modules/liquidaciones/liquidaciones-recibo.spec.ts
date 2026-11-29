@@ -249,7 +249,8 @@ describe('liquidación: PDF', () => {
       ['Pagada', [cobro('p1', '312000.00')]],
     ] as const) {
       docs = [];
-      const { service } = build(liquidacion({ status, receiptSeq: 42, payments }));
+      // Con el vencimiento por venir: una Enviada vencida se imprime «Vencida» (CP-2913).
+      const { service } = build(liquidacion({ status, receiptSeq: 42, payments, dueDate: d('2099-01-10') }));
       await service.generatePdf('liq-1');
       const all = texts(docs[0]);
       expect(all).toContain('LIQUIDACIÓN');
@@ -257,6 +258,20 @@ describe('liquidación: PDF', () => {
       expect(all).toContain(`Estado: ${status}`);
       expect(everything(docs[0])).not.toMatch(/RECIBO/);
       expect(everything(docs[0])).not.toContain('Recibo Nº 00000042');
+    }
+  });
+
+  it('CP-2913 — una Enviada con el vencimiento pasado imprime «Estado: Vencida», como la pantalla; con el vencimiento por venir, «Enviada»', async () => {
+    for (const [dueDate, shown] of [
+      [d('2020-01-10'), 'Vencida'],
+      [d('2099-01-10'), 'Enviada'],
+    ] as const) {
+      docs = [];
+      const { service } = build(liquidacion({ status: 'Enviada', receiptSeq: 7, dueDate }));
+      await service.generatePdf('liq-1');
+      const all = texts(docs[0]);
+      expect(all).toContain(`Estado: ${shown}`);
+      expect(all.filter((t) => t.startsWith('Estado:'))).toHaveLength(1);
     }
   });
 

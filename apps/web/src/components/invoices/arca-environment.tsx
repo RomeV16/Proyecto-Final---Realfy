@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { Link } from '@/i18n/navigation';
 import { loadBillingEnvironment } from '@/lib/invoices';
+import { useCan } from '@/lib/permissions';
 import { cn } from '@/lib/cn';
 
 export type ArcaEnvironment = 'production' | 'testing' | 'unknown';
@@ -12,6 +14,8 @@ export interface BillingEnvironment {
   environment: ArcaEnvironment;
   /** El servidor factura contra un simulador: nada llega a ARCA. */
   simulated: boolean;
+  /** `false`: la clave privada del certificado guardado no se puede leer y hay que volver a subirlo. */
+  keyReadable?: boolean | null;
 }
 
 /**
@@ -28,6 +32,7 @@ export function useBillingEnvironment(): BillingEnvironment {
       setState({
         environment: env.isProduction === null ? 'unknown' : env.isProduction ? 'production' : 'testing',
         simulated: env.simulated,
+        keyReadable: env.keyReadable ?? null,
       });
     })();
     return () => {
@@ -64,6 +69,32 @@ export function SimulatedNotice({ environment, className }: { environment: Billi
     <div role="note" className={cn(NOTICE, className)}>
       <span className={TAG}>{t('simulatedTag')}</span>
       <span>{t('simulatedBody')}</span>
+    </div>
+  );
+}
+
+/**
+ * Aviso del panel: el certificado guardado no se puede usar (su clave privada se guardó sin poder recuperarla) y hay que volver a
+ * subirlo. Quien administra el certificado tiene el enlace a la configuración fiscal; el resto, a quién pedírselo.
+ */
+export function CertificateKeyNotice({ className }: { className?: string }) {
+  const t = useTranslations('invoices.environment');
+  const canManage = useCan('fiscal.certificate');
+  const { keyReadable } = useBillingEnvironment();
+  if (keyReadable !== false) return null;
+  return (
+    <div role="alert" className={cn('rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800', className)}>
+      <p className="font-medium">{t('keyUnreadableTitle')}</p>
+      <p>
+        {t('keyUnreadableBody')}{' '}
+        {canManage ? (
+          <Link href="/configuracion/fiscal" className="font-medium underline">
+            {t('keyUnreadableAction')}
+          </Link>
+        ) : (
+          t('keyUnreadableAskAdmin')
+        )}
+      </p>
     </div>
   );
 }

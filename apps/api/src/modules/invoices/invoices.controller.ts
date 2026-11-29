@@ -465,12 +465,15 @@ export class InvoicesController {
 
   /**
    * POST /invoices/:id/void
-   * Void a comprobante via NC emission (convenience wrapper).
+   * Anula un comprobante con una nota de crédito por lo pendiente. Un reintento con la misma `clientRequestId` devuelve la
+   * misma nota con `X-Idempotent-Replay: true`.
    */
   @Roles(...BILLING_ROLES)
   @Post(':id/void')
-  async voidComprobante(@Param('id') id: string, @Body() body: Record<string, any>) {
-    return this.invoicesService.voidComprobante(id, body);
+  async voidComprobante(@Param('id') id: string, @Body() body: Record<string, any>, @Res({ passthrough: true }) res: Response) {
+    const { comprobante, isIdempotentReplay } = await this.invoicesService.voidVoucher(id, body ?? {});
+    if (isIdempotentReplay) res.setHeader('X-Idempotent-Replay', 'true');
+    return comprobante;
   }
 
   /**

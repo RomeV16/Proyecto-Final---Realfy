@@ -218,6 +218,23 @@ export class PersonsController {
     return this.personsService.createPortalInvitation(id);
   }
 
+  /** GET /persons/:id/portal-access — Si la persona tiene acceso al portal de inquilinos y si está activo. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Get(':id/portal-access')
+  async getPortalAccess(@Param('id') id: string) {
+    return this.personsService.getPortalAccess(id);
+  }
+
+  /**
+   * POST /persons/:id/portal-access/deactivate — Desactiva el acceso de la persona al portal de inquilinos y revoca sus sesiones
+   * (nada se borra). Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/portal-access/deactivate')
+  async deactivatePortalAccess(@Param('id') id: string) {
+    return this.personsService.deactivatePortalAccess(id);
+  }
+
   // ─── Poderes ────────────────────────────────────────
 
   /**

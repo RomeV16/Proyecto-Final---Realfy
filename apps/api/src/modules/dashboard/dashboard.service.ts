@@ -10,6 +10,7 @@ import { ACTIVE_PAYMENTS,
 } from '../liquidaciones/receivables';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { environmentFilter } from '../invoices/arca/arca-environment';
+import { signedTotal } from '../invoices/payment-fiscal-status';
 import { getParty } from '../contracts/contract-parties';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import {
@@ -53,12 +54,19 @@ export interface DelinquencyResult {
 export interface FiscalStatsResult {
   emissionsLast30d: {
     count: number;
+    /**
+     * Una fila por emisor, moneda y ambiente (nunca se suman pesos con dólares ni lo simulado con lo real). `invoiced`: facturas
+     * y notas de débito; `credited`: notas de crédito; `totalAmount`: el neto (lo facturado menos lo acreditado).
+     */
     byIssuer: Array<{
       issuerId: string;
       cuit: string;
       businessName: string;
-      count: number;
       currency: string;
+      environment: string;
+      count: number;
+      invoiced: string;
+      credited: string;
       totalAmount: string;
     }>;
   };
@@ -72,6 +80,8 @@ export interface FiscalStatsResult {
     exists: boolean;
     daysToExpiry?: number;
     isProduction?: boolean;
+    /** `false`: la clave privada guardada no se puede leer y hay que volver a subir el certificado. */
+    keyReadable?: boolean;
   };
   issuers: {
     active: number;
@@ -834,8 +844,7 @@ export class DashboardService {
         },
       }),
       // ── 2. Comprobantes per issuer last 30 days ──────────────────────────
-      (this.prisma.baseClient as any).comprobante.groupBy({
-        by: ['issuerId', 'currency'],
+      (this.prisma.baseClient as any).comprobante.findMany({
         where: {
           tenantId,
           status: 'Emitido',
@@ -844,13 +853,12 @@ export class DashboardService {
           // Lo que se registró de un sistema externo no es facturación emitida por la plataforma.
           origin: 'plataforma',
         },
-        _count: { _all: true },
-        _sum: { impTotal: true },
+        select: { issuerId: true, currency: true, environment: true, cbteTipo: true, impTotal: true },
       }),
       // ── 3. Certificate ───────────────────────────────────────────────────
       (this.prisma.baseClient as any).arcaCertificate.findFirst({
         where: { tenantId },
-        select: { notAfter: true, isProduction: true, isActive: true },
+        select: { notAfter: true, isProduction: true, isActive: true, keyDekWrapped: true },
       }),
       // ── 4. Issuer delegation status counts ──────────────────────────────
       (this.prisma.baseClient as any).arcaIssuer.groupBy({
@@ -861,9 +869,7 @@ export class DashboardService {
     ]);
 
     // ── Resolve issuer details for byIssuer ─────────────────────────────────
-    const issuerIds = (issuerRows as any[])
-      .map((r: any) => r.issuerId)
-      .filter(Boolean);
+    const issuerIds = [...new Set((issuerRows as any[]).map((r: any) => r.issuerId as string).filter(Boolean))];
 
     const issuerDetails: any[] =
       issuerIds.length > 0
@@ -875,20 +881,40 @@ export class DashboardService {
 
     const issuerMap = new Map(issuerDetails.map((i: any) => [i.id, i]));
 
-    const byIssuer = (issuerRows as any[]).map((row: any) => {
-      const info = issuerMap.get(row.issuerId) ?? { cuit: '', businessName: '' };
-      // Keep as Decimal → stringify; never coerce to Number
-      const totalAmount = new Decimal(row._sum?.impTotal?.toString() ?? '0');
-      return {
+    // Una nota de crédito resta y una de débito suma (como el Libro IVA), por emisor, moneda y ambiente. Siempre en Decimal.
+    const groups = new Map<string, { issuerId: string; currency: string; environment: string; count: number; invoiced: Decimal; credited: Decimal }>();
+    for (const row of issuerRows as any[]) {
+      const key = `${row.issuerId}|${row.currency}|${row.environment}`;
+      const group = groups.get(key) ?? {
         issuerId: row.issuerId as string,
-        cuit: info.cuit as string,
-        businessName: info.businessName as string,
-        count: row._count._all as number,
-        // El importe va en la moneda del comprobante: un renglón por emisor y moneda.
-        currency: (row.currency as string) ?? 'ARS',
-        totalAmount: totalAmount.toFixed(2),
+        currency: row.currency as string,
+        environment: row.environment as string,
+        count: 0,
+        invoiced: new Decimal(0),
+        credited: new Decimal(0),
       };
-    });
+      const signed = signedTotal(row);
+      group.count++;
+      if (signed.isNegative()) group.credited = group.credited.minus(signed);
+      else group.invoiced = group.invoiced.plus(signed);
+      groups.set(key, group);
+    }
+    const byIssuer = [...groups.values()]
+      .sort((a, b) => byCode(a.issuerId, b.issuerId) || byCode(a.currency, b.currency) || byCode(a.environment, b.environment))
+      .map((group) => {
+        const info = issuerMap.get(group.issuerId) ?? { cuit: '', businessName: '' };
+        return {
+          issuerId: group.issuerId,
+          cuit: info.cuit as string,
+          businessName: info.businessName as string,
+          currency: group.currency,
+          environment: group.environment,
+          count: group.count,
+          invoiced: group.invoiced.toFixed(2),
+          credited: group.credited.toFixed(2),
+          totalAmount: group.invoiced.minus(group.credited).toFixed(2),
+        };
+      });
 
     // ── Aggregate emit log metrics ───────────────────────────────────────────
     const totalEmissions = (emitLogs as any[]).length;
@@ -935,6 +961,7 @@ export class DashboardService {
         exists: true,
         daysToExpiry,
         isProduction: cert.isProduction as boolean,
+        keyReadable: Boolean(cert.keyDekWrapped),
       };
     }
 

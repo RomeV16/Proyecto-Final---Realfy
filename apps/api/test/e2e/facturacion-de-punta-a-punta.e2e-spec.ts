@@ -482,12 +482,12 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
       const marketing = await tokenFor(tenantId, UserRole.Marketing);
 
       const before = await http().get('/api/invoices/environment').set(auth(gerente)).expect(200);
-      expect(before.body).toEqual({ simulated: true, hasCertificate: false, isProduction: null });
+      expect(before.body).toEqual({ simulated: true, hasCertificate: false, isProduction: null, keyReadable: null });
       await http().get('/api/invoices/environment').set(auth(marketing)).expect(403);
 
       await upload(token, makeCertificate({ cuit: RI_CUIT.replace(/-/g, '') })).expect(201);
       const homologation = await http().get('/api/invoices/environment').set(auth(gerente)).expect(200);
-      expect(homologation.body).toEqual({ simulated: true, hasCertificate: true, isProduction: false });
+      expect(homologation.body).toEqual({ simulated: true, hasCertificate: true, isProduction: false, keyReadable: true });
       expect(JSON.stringify(homologation.body)).not.toMatch(/PEM|KEY|commonName/);
 
       // Pasar a producción es explícito y exclusivo del Admin.

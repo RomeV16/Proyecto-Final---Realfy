@@ -65,7 +65,9 @@ export function MergePersonsDialog({
   const firstRef = useRef<HTMLInputElement>(null);
 
   function fail(err: unknown) {
-    if (err instanceof ApiRequestError && err.errorCode === 'MERGE_CONFLICT') {
+    if (err instanceof ApiRequestError && err.errorCode === 'MERGE_PORTAL_CREDENTIALS') {
+      toast.error(t('portalCredentials'));
+    } else if (err instanceof ApiRequestError && err.errorCode === 'MERGE_CONFLICT') {
       const conflicts = (err.body?.conflicts ?? []) as MergePersonsPlanItem[];
       const entities = [...new Set(conflicts.map((c) => c.entity))].join(', ');
       toast.error(t('conflict', { entities }));

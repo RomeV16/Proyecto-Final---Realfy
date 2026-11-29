@@ -348,14 +348,37 @@ describe('LessorInvoicingService — emisión', () => {
   it('emite la nota de crédito de cada factura del origen que no tiene una', async () => {
     const { service, client, invoices } = build();
     client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob({ kind: 'NotaCredito', sourceType: 'OwnerStatement', sourceId: 'st-1' }));
-    client.comprobante.findMany.mockResolvedValue([
-      { id: 'cmp-1', creditNotes: [] },
-      { id: 'cmp-2', creditNotes: [{ id: 'nc-old' }] },
-    ]);
+    client.comprobante.findMany
+      .mockResolvedValueOnce([
+        { id: 'cmp-1', impTotal: '1000.00', creditNotes: [] },
+        { id: 'cmp-2', impTotal: '1000.00', creditNotes: [{ id: 'nc-old' }] },
+      ])
+      // Las notas emitidas de cmp-2: la acreditan por completo.
+      .mockResolvedValueOnce([{ impTotal: '1000.00' }]);
     const result = await service.process('j-1', false);
     expect(result).toMatchObject({ status: 'Emitido', comprobanteIds: ['nc-1', 'nc-old'] });
     expect(invoices.voidComprobante).toHaveBeenCalledTimes(1);
     expect(invoices.voidComprobante).toHaveBeenCalledWith('cmp-1', { clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
+  it('CP-2906 — la nota de crédito del locador también acredita las notas de débito del origen', async () => {
+    const { service, client, invoices } = build();
+    client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob({ kind: 'NotaCredito', sourceType: 'OwnerStatement', sourceId: 'st-1' }));
+    client.comprobante.findMany.mockResolvedValueOnce([{ id: 'nd-1', type: 'NotaDebitoC', impTotal: '500.00', creditNotes: [] }]);
+    await service.process('j-1', false);
+    expect(client.comprobante.findMany.mock.calls[0][0].where.type.in).toEqual(expect.arrayContaining(['FacturaC', 'NotaDebitoC']));
+    expect(invoices.voidComprobante).toHaveBeenCalledWith('nd-1', { clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+  });
+
+  it('CP-2890 — una factura del origen acreditada solo en parte sigue vigente: se emite la nota por lo pendiente', async () => {
+    const { service, client, invoices } = build();
+    client.lessorInvoiceJob.findFirst.mockResolvedValue(pendingJob({ kind: 'NotaCredito', sourceType: 'OwnerStatement', sourceId: 'st-1' }));
+    client.comprobante.findMany
+      .mockResolvedValueOnce([{ id: 'cmp-2', impTotal: '1000.00', creditNotes: [{ id: 'nc-parcial' }] }])
+      .mockResolvedValueOnce([{ impTotal: '300.00' }]);
+    const result = await service.process('j-1', false);
+    expect(result).toMatchObject({ status: 'Emitido', comprobanteIds: ['nc-1'] });
+    expect(invoices.voidComprobante).toHaveBeenCalledWith('cmp-2', { clientRequestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
   });
 
   it('sin facturas que anular, la nota de crédito queda omitida', async () => {

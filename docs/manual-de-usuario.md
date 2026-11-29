@@ -1234,8 +1234,13 @@ vía: un estado de cuenta pagado, una transferencia, una entrega o un adelanto),
 muestra cuánto y a quién antes de confirmar: con *Anular y dejar al locador debiendo*, el locador
 queda debiendo ese importe en su próximo estado de cuenta y, si era efectivo en custodia, la
 parte entregada la pone la cuenta de la inmobiliaria en la que entró el cobro (o su caja de esa
-moneda). No se anula un cobro con una factura vigente (primero se emite la nota de crédito) ni un
-cobro mientras se está emitiendo un comprobante sobre él (se vuelve a intentar al terminar).
+moneda). No se anula un cobro con un comprobante vigente ni un cobro mientras se está emitiendo un
+comprobante sobre él (se vuelve a intentar al terminar). Un comprobante sigue vigente mientras no
+esté acreditado por completo: una factura con una nota de crédito por una parte, o una nota de débito
+posterior, todavía impide anular el cobro. En ese caso la ventana de *Anular cobro* lista cada
+comprobante con lo que falta acreditar y ofrece *Anular comprobante*, que emite la nota de crédito por
+lo pendiente (repetirlo no emite otra); con todo acreditado se vuelve a tocar *Anular cobro*. Quien
+no factura ve a quién pedírselo.
 
 **Limitación conocida: la aplicación del depósito.** La aplicación del depósito en la liquidación
 de egreso no se anula, y como solo se anula el último cobro, mientras exista tampoco se pueden
@@ -1441,7 +1446,8 @@ pestañas que puede usar):
   certificado para producción tiene que llevar el CUIT de su titular y ser el de un
   emisor activo. Si la pantalla avisa que *no se puede leer la clave privada
   guardada* (certificados cargados antes de esta mejora), hay que volver a subir el
-  certificado y su clave: mientras tanto no se puede facturar. Si el servidor está en modo simulado, la pantalla lo avisa:
+  certificado y su clave: mientras tanto no se puede facturar. El panel de inicio también lo avisa a
+  quien ve facturas (con el enlace a la configuración fiscal para el Admin). Si el servidor está en modo simulado, la pantalla lo avisa:
   el cambio de ambiente queda guardado pero no tiene efecto hasta que se desactive.
 - **Emisores.** Se dan de alta, propios o delegados, y se verifica su delegación. *Dar
   de baja* pide confirmación; un emisor que ya emitió comprobantes no se puede dar
@@ -1532,8 +1538,9 @@ menos las notas de crédito anteriores); un comprobante ya acreditado por comple
 ofrece otra nota. La nota tiene que ser sobre un comprobante emitido por el sistema (con el mismo
 emisor y ambiente), va al mismo receptor y con la misma letra, y no puede superar lo que
 queda por acreditar ni en total ni en cada alícuota, aunque se emitan dos a la vez desde
-puntos de venta distintos. *Anular* acredita lo que todavía no se acreditó: si ya hay
-notas parciales, la nota de la anulación lleva el saldo. Emitir y anular son operaciones de Admin, Gerente y Liquidaciones;
+puntos de venta distintos; la vista previa avisa lo mismo antes de emitir. *Anular* acredita lo que
+todavía no se acreditó (también una nota de débito, con la nota de crédito de su letra): si ya hay
+notas parciales, la nota de la anulación lleva el saldo, y repetir *Anular* devuelve la misma nota. Emitir y anular son operaciones de Admin, Gerente y Liquidaciones;
 el resto de los roles tiene lectura. Quien no tiene permiso para una pantalla ve un
 aviso y no la pantalla rota.
 
@@ -2310,7 +2317,7 @@ En un hallazgo de personas repetidas, el Admin tiene el botón *Unir*. Se elige 
 - las otras quedan dadas de baja, sin CUIT, con una nota que dice con quién se unieron; no se borran, y siguen consultables entre las personas inactivas;
 - queda una fila de auditoría con el antes y el después de cada persona.
 
-La unión se rechaza con un aviso, sin cambiar nada, si hay datos que no se pueden combinar: las dos personas tienen perfil de proveedor, acceso al portal, puntaje de inquilino, una rendición del mismo contrato y período, un movimiento de cuenta corriente del mismo origen (por ejemplo, las dos tienen saldo inicial en la misma moneda), un estado de cuenta del mismo mes y moneda o una custodia en la misma moneda, o hay un poder entre ellas. Hay que resolver eso primero (por ejemplo, dar de baja el perfil que sobra). La unión no se deshace sola: si hubo un error, se corrige a mano con la auditoría a la vista.
+La unión se rechaza con un aviso, sin cambiar nada, si hay datos que no se pueden combinar: las dos personas tienen perfil de proveedor, acceso al portal, puntaje de inquilino, una rendición del mismo contrato y período, un movimiento de cuenta corriente del mismo origen (por ejemplo, las dos tienen saldo inicial en la misma moneda), un estado de cuenta del mismo mes y moneda o una custodia en la misma moneda, o hay un poder entre ellas. Hay que resolver eso primero (por ejemplo, dar de baja el perfil que sobra). Si las dos tienen acceso al portal de inquilinos, el aviso lo dice: se desactiva el acceso de la que no se conserva (en su ficha, sección *Acceso al portal de inquilinos*, *Desactivar acceso*; Admin y Gerente) y se vuelve a unir; el acceso desactivado queda con la persona unida. Si la conservada tiene el acceso desactivado y la unida el único activo, no hace falta nada: el activo pasa a la conservada. La unión no se deshace sola: si hubo un error, se corrige a mano con la auditoría a la vista.
 
 ### Permisos de lectura
 

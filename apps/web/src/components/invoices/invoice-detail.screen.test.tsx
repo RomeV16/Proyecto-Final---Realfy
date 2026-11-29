@@ -283,6 +283,13 @@ describe('InvoiceDetail', () => {
     expect(ncLink()).toBeDefined();
   });
 
+  it('CP-2910: el detalle de una nota de débito también ofrece la nota de crédito (la anula por lo pendiente)', async () => {
+    mockInvoice(factura({ type: 'NotaDebitoA', cbteTipo: 2 }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Cliente de Prueba SA');
+    expect(ncLink()).toBeDefined();
+  });
+
   it('CP-1939: un fallo del servidor no se muestra como "no existe": avisa y deja reintentar', async () => {
     let attempt = 0;
     apiClient.mockImplementation((path: string) => {

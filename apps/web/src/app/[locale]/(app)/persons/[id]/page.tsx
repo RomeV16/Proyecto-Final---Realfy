@@ -11,6 +11,7 @@ import { fetchRoleTargetName } from '@/components/persons/role-target-name';
 import { PersonForm, type PersonFormData } from '@/components/persons/person-form';
 import { PersonRoleBadge } from '@/components/persons/person-role-badge';
 import { PersonConsents } from '@/components/persons/person-consents';
+import { PersonPortalAccess } from '@/components/persons/person-portal-access';
 import { EntityRow } from '@/components/ui/entity-card';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { LoadFailure } from '@/components/ui/load-failure';
@@ -1078,6 +1079,9 @@ export default function PersonDetailPage() {
 
           {/* Consentimiento de mensajes por mail y WhatsApp */}
           <PersonConsents personId={person.id} />
+
+          {/* Acceso al portal de inquilinos — Admin/Gerente */}
+          <PersonPortalAccess personId={person.id} />
 
           {/* Documents */}
           <DocumentsSection

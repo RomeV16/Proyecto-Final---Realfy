@@ -29,8 +29,9 @@ import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { EmissionService, hashRequest, isDbTimeout } from './emission.service';
 import { clearRequiresCreditNote, invoicingTimings, notifyManagers } from './payment-invoice-guard';
+import { isCreditable } from './payment-fiscal-status';
 import type { AttemptPayload, AttemptRow, SeriesRef } from './emission.service';
-import { remainingToCredit } from './credit-note-cap';
+import { assertWithinOriginal, creditedOfRequest, pendingCreditNote } from './credit-note-cap';
 import type { IvaLine } from './credit-note-cap';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -316,7 +317,7 @@ export class InvoicesService {
     issuerId: string,
     environment: ArcaEnvironmentName,
     dto: AnyDto,
-  ): Promise<{ id: string; cbteFch: Date } | null> {
+  ): Promise<{ id: string; cbteFch: Date; paymentId: string | null } | null> {
     const info = voucherTypeInfo(dto.cbteTipo);
     const ref = dto.cbtesAsoc?.[0];
     if (!info || info.kind === 'factura' || !ref) return null;
@@ -371,7 +372,40 @@ export class InvoicesService {
         });
       }
     }
-    return { id: original.id, cbteFch: original.cbteFch };
+    return { id: original.id, cbteFch: original.cbteFch, paymentId: original.paymentId ?? null };
+  }
+
+  /**
+   * Una nota de débito sobre un comprobante de un cobro es parte de ese cobro: se emite con su `paymentId` (pasa por el bloqueo
+   * del cobro y la anulación del cobro la ve como vigente hasta que se acredite). Una nota de crédito no lleva el cobro.
+   */
+  private withInheritedPayment<T extends AnyDto>(dto: T, original: { paymentId: string | null } | null): T {
+    if (!original || voucherTypeInfo(dto.cbteTipo)?.kind !== 'debito') return dto;
+    // El cobro de la nota de débito es el de su comprobante: uno distinto (o uno cuando el comprobante no tiene) es un error.
+    if (dto.paymentId && dto.paymentId !== original.paymentId) {
+      throw new BadRequestException({
+        error: 'DEBIT_NOTE_PAYMENT_MISMATCH',
+        message: 'A debit note belongs to the payment of the voucher it refers to: send that paymentId or none',
+        expectedPaymentId: original.paymentId,
+      });
+    }
+    return original.paymentId ? { ...dto, paymentId: original.paymentId } : dto;
+  }
+
+  /**
+   * La nota de crédito no puede pasar de lo pendiente del original (el mismo tope que la reserva, sin bloquear: la reserva lo
+   * vuelve a comprobar con el original bloqueado). La vista previa responde el mismo error que la emisión.
+   */
+  private async assertCreditFits(
+    tenantId: string,
+    environment: ArcaEnvironmentName,
+    dto: AnyDto,
+    original: { id: string } | null,
+    ivaArray: IvaLine[] | null,
+  ): Promise<void> {
+    if (!original || voucherTypeInfo(dto.cbteTipo)?.kind !== 'credito') return;
+    const state = await this.emission.creditState(this.prisma.client, tenantId, environment, original.id, dto.clientRequestId ?? null);
+    assertWithinOriginal(state.original, state.credited, creditedOfRequest(dto.impTotal, dto, ivaArray));
   }
 
   // ─── previewEmitFromDto ───────────────────────────────────────────────────
@@ -394,6 +428,7 @@ export class InvoicesService {
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
     const original = await this.resolveOriginal(tenantId, issuer.id, environment, dto);
     const payload = this.buildEmitPayload(dto, puntoDeVenta, issuer.cuit, original?.cbteFch);
+    await this.assertCreditFits(tenantId, environment, dto, original, (payload.ivaArray as IvaLine[] | undefined) ?? null);
     const nextNumero = await this.arcaService
       .getLastVoucher(tenantId, issuer.id, puntoDeVenta, dto.cbteTipo)
       .then((n) => n + 1);
@@ -454,17 +489,19 @@ export class InvoicesService {
     operation: EmitOperation,
   ): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
     const tenantId = this.tenantContext.getTenantId()!;
-    const dto = this.revalidate(input, operation);
-    const issuer = await this.resolveIssuerContext(tenantId, dto.issuerId);
-    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, dto.ptoVta);
+    const validated = this.revalidate(input, operation);
+    const issuer = await this.resolveIssuerContext(tenantId, validated.issuerId);
+    const puntoDeVenta = await this.resolvePuntoDeVenta(issuer.id, validated.ptoVta);
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
 
+    // El cobro, el estado de cuenta y la cuota de honorario se validan dentro de la transacción de reserva. El tipo y la fecha
+    // (`assertEmittable`) se controlan DESPUÉS de buscar el reintento: repetir un pedido ya resuelto devuelve lo que quedó
+    // guardado aunque su fecha ya esté fuera de la ventana de ARCA.
+    assertSupportedCurrency(validated.monId);
+    const original = await this.resolveOriginal(tenantId, issuer.id, environment, validated);
+    const dto = this.withInheritedPayment(validated, original);
     const feeInstallmentId = 'feeInstallmentId' in dto ? (dto.feeInstallmentId ?? null) : null;
     const ownerStatementId = 'ownerStatementId' in dto ? (dto.ownerStatementId ?? null) : null;
-    // El cobro, el estado de cuenta y la cuota de honorario se validan dentro de la transacción de reserva.
-    this.assertEmittable(issuer, dto);
-    assertSupportedCurrency(dto.monId);
-    const original = await this.resolveOriginal(tenantId, issuer.id, environment, dto);
     const emitPayload = this.buildEmitPayload(dto, puntoDeVenta, issuer.cuit, original?.cbteFch);
 
     const series: SeriesRef = {
@@ -512,10 +549,12 @@ export class InvoicesService {
       { issuerId: issuer.id, puntoDeVenta, cbteTipo: dto.cbteTipo, docNro: dto.receptor.docNro, impTotal: dto.impTotal },
     );
     if (replay) return { comprobante: this.replayOf(replay), isIdempotentReplay: true };
+    this.assertEmittable(issuer, dto);
 
     // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar
-    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada.
-    if (dto.paymentId) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
+    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada. Una nota de crédito no toma el cobro:
+    // acreditar el comprobante de un cobro anulado es justo lo que hace falta.
+    if (dto.paymentId && isCreditable(dto.cbteTipo)) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
 
     return this.inQueue(`${series.tenantId}:${series.issuerId}:${series.puntoDeVenta}:${series.cbteTipo}:${series.environment}`, () =>
       this.runEmission({ series, key, hash, payload, emitPayload, impTotal: dto.impTotal }),
@@ -776,6 +815,15 @@ export class InvoicesService {
    * de la anulación lleva el saldo (total y por alícuota), no el importe completo del original.
    */
   async voidComprobante(id: string, options: Record<string, any> = {}) {
+    return (await this.voidVoucher(id, options)).comprobante;
+  }
+
+  /**
+   * «Anular» con su respuesta de reintento. Un reintento con la MISMA clave devuelve la nota que dejó el primer pedido (como la
+   * factura: `isIdempotentReplay`), aunque el original ya esté acreditado por completo; con OTRA clave y nada pendiente, 409
+   * `ALREADY_FULLY_CREDITED`. La clave de otro comprobante es un 409 `IDEMPOTENCY_KEY_REUSED`.
+   */
+  async voidVoucher(id: string, options: Record<string, any> = {}): Promise<{ comprobante: any; isIdempotentReplay: boolean }> {
     const tenantId = this.tenantContext.getTenantId()!;
 
     const original = await this.prisma.client.comprobante.findFirst({
@@ -798,8 +846,13 @@ export class InvoicesService {
       });
     }
 
+    const clientRequestId: string | undefined = typeof options.clientRequestId === 'string' && options.clientRequestId ? options.clientRequestId : undefined;
+    if (clientRequestId) {
+      const replay = await this.voidReplay(tenantId, original, clientRequestId);
+      if (replay) return replay;
+    }
+
     const ncCbteTipo = this.resolveNcTipo(original.cbteTipo);
-    const clientRequestId = options.clientRequestId ?? undefined;
     const today = isoDay(todayInAR());
     const dayOf = (d: Date | null) => (d ? isoDay(d) : today);
     const pending = await this.pendingToCredit(tenantId, original);
@@ -838,74 +891,57 @@ export class InvoicesService {
         : {}),
     } as EmitNotaCreditoDto;
 
-    const { comprobante } = await this.emitNotaCreditoFromDto(dto);
-    return comprobante;
+    return this.emitNotaCreditoFromDto(dto);
+  }
+
+  /**
+   * Lo que ya dejó un «Anular» anterior con la misma clave: la nota guardada (o el intento que la guarda), siempre que sea una
+   * nota de ESTE comprobante. El pedido se repite tal como se guardó en el intento, así que pasa por la misma lectura previa de
+   * la emisión (`findReplay`): un intento autorizado devuelve su nota, uno «autorizado sin guardar» la guarda y uno en curso
+   * responde `EMISSION_IN_PROGRESS`. Uno liberado (ARCA lo rechazó) no es un reintento: se vuelve a emitir por lo pendiente.
+   */
+  private async voidReplay(tenantId: string, original: { id: string }, key: string) {
+    const { environment } = await resolveEnvironment(this.prisma, tenantId);
+    const attempt = (await this.prisma.client.emissionAttempt.findFirst({
+      where: { tenantId, environment, clientRequestId: key },
+    })) as unknown as AttemptRow | null;
+    if (attempt) {
+      if (attempt.originalComprobanteId !== original.id) this.voidKeyReused();
+      if (attempt.status === 'Liberado' || !attempt.payload?.dto) return null;
+      return this.emitNotaCreditoFromDto(attempt.payload.dto as EmitNotaCreditoDto);
+    }
+    // Una nota de antes de los intentos de emisión: se compara por el comprobante al que acredita.
+    const saved = await this.prisma.client.comprobante.findFirst({
+      where: { tenantId, environment, clientRequestId: key },
+      include: { payment: true, originalComprobante: true, creditNotes: true },
+    });
+    if (!saved) return null;
+    if (saved.originalComprobanteId !== original.id) this.voidKeyReused();
+    return { comprobante: this.replayOf(saved), isIdempotentReplay: true };
+  }
+
+  private voidKeyReused(): never {
+    throw new ConflictException({
+      error: 'IDEMPOTENCY_KEY_REUSED',
+      message: 'clientRequestId was already used for a different voucher',
+    });
   }
 
   /**
    * Lo que queda por acreditar de un comprobante, por componente: lo del original menos lo de las notas emitidas
-   * y las que están en curso.
+   * y las que están en curso (la misma cuenta del tope, `outstandingCredit`).
    */
   private async pendingToCredit(tenantId: string, original: any) {
-    const notes = await this.prisma.client.comprobante.findMany({
-      where: { tenantId, originalComprobanteId: original.id },
-    });
-    const inProgress = await this.prisma.client.emissionAttempt.findMany({
-      where: { tenantId, originalComprobanteId: original.id, status: 'EnCurso' },
-    });
-    const originalIva = Array.isArray(original.ivaArray) ? (original.ivaArray as IvaLine[]) : [];
-    const credited = [
-      ...notes.map((n: any) => ({
-        total: n.impTotal.toString(),
-        iva: n.ivaArray as IvaLine[] | null,
-        parts: n,
-      })),
-      ...inProgress.map((a: any) => {
-        const note = (a.payload as AttemptPayload).dto;
-        return {
-          total: a.impTotal.toString(),
-          iva: (a.payload as AttemptPayload).ivaArray,
-          parts: {
-            impNeto: note.impNeto,
-            impIva: note.impIVA,
-            impTotConc: note.impTotConc,
-            impOpEx: note.impOpEx,
-            impTrib: note.impTrib,
-          },
-        };
-      }),
-    ];
-    const remaining = remainingToCredit({ total: original.impTotal.toString(), iva: originalIva }, credited);
-    if (!remaining.total.greaterThan(0)) {
+    const { environment } = await resolveEnvironment(this.prisma, tenantId);
+    const state = await this.emission.creditState(this.prisma.client, tenantId, environment, original.id, null);
+    const pending = pendingCreditNote(original, state.credited.map((amount, i) => ({ amount, tributos: state.tributos[i] })));
+    if (!pending) {
       throw new ConflictException({
         error: 'ALREADY_FULLY_CREDITED',
         message: 'The voucher has already been fully credited',
       });
     }
-    const left = (field: string, ours: unknown) =>
-      credited.reduce((acc, c) => acc.minus((c.parts as any)[field]?.toString() ?? '0'), new Decimal(String(ours ?? '0')));
-    const fixed = (value: Decimal) => value.toDecimalPlaces(2).toFixed(2);
-
-    const iva = [...remaining.iva.entries()]
-      .filter(([, v]) => v.base.greaterThan(0) || v.iva.greaterThan(0))
-      .map(([ivaId, v]) => ({ id: ivaId, baseImp: fixed(v.base), importe: fixed(v.iva) }));
-    // Los tributos pendientes se informan con el detalle del original, por el importe que falta.
-    const impTrib = left('impTrib', original.impTrib);
-    const originalTributos = Array.isArray(original.tributos) ? (original.tributos as any[]) : [];
-    const tributos =
-      impTrib.greaterThan(0) && originalTributos.length > 0
-        ? [{ ...originalTributos[0], baseImp: fixed(left('impNeto', original.impNeto)), importe: fixed(impTrib) }]
-        : [];
-    return {
-      total: fixed(remaining.total),
-      impNeto: fixed(left('impNeto', original.impNeto)),
-      impIVA: fixed(left('impIva', original.impIva)),
-      impTotConc: fixed(left('impTotConc', original.impTotConc)),
-      impOpEx: fixed(left('impOpEx', original.impOpEx)),
-      impTrib: fixed(impTrib),
-      iva,
-      tributos,
-    };
+    return pending;
   }
 
   // ─── findOneWithLogs ──────────────────────────────────────────────────────
@@ -943,10 +979,14 @@ export class InvoicesService {
   }
 
   private resolveNcTipo(cbteTipo: number): number {
+    // La nota de crédito de una factura o de una nota de débito es la de su misma letra.
     const ncMap: Record<number, number> = {
-      1: 3,   // Factura A → NC A
-      6: 8,   // Factura B → NC B
+      1: 3, // Factura A → NC A
+      2: 3, // Nota de débito A → NC A
+      6: 8, // Factura B → NC B
+      7: 8, // Nota de débito B → NC B
       11: 13, // Factura C → NC C
+      12: 13, // Nota de débito C → NC C
     };
     return ncMap[cbteTipo] ?? 8;
   }

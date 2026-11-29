@@ -52,6 +52,9 @@ export type VoucherState = 'authorized' | 'credited' | 'pending';
 
 export const isCreditNote = (type: string) => type.startsWith('NotaCredito');
 export const isInvoice = (type: string) => type.startsWith('Factura');
+export const isDebitNote = (type: string) => type.startsWith('NotaDebito');
+/** Lo que se acredita con una nota de crédito: una factura o una nota de débito. */
+export const isCreditable = (type: string) => isInvoice(type) || isDebitNote(type);
 
 /** La letra del comprobante (A, B o C), que es el último carácter del tipo. */
 export const voucherLetter = (type: string) => type.slice(-1).toUpperCase();

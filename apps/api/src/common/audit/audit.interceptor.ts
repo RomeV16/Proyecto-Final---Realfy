@@ -81,6 +81,11 @@ export class AuditInterceptor implements NestInterceptor {
         // el cuerpo del pedido), la genérica sería un duplicado o, en una ruta anidada, engañosa.
         if (this.tenantContext.getServiceAuditCount() > 0) return;
 
+        // Un reintento idempotente devuelve lo que ya existía: no es un alta ni un cambio, y su fila ya está.
+        const httpContext = context.switchToHttp();
+        const response = typeof httpContext.getResponse === 'function' ? httpContext.getResponse<{ getHeader?: (name: string) => unknown }>() : null;
+        if (String(response?.getHeader?.('X-Idempotent-Replay') ?? '') === 'true') return;
+
         // En una colección anidada el id es el del hijo; si no, el de la respuesta o el de la URL.
         const entityId = target.entityId || responseBody?.id || request.params?.id || null;
 
