@@ -60,6 +60,7 @@ function build(
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const adjustments = {
     applyDueAdjustments: jest.fn().mockResolvedValue(opts.adjustmentRun ?? { applied: [], skipped: [] }),
+    legacyLeftToReview: jest.fn().mockResolvedValue({ count: 0, contracts: [] }),
   };
   const serviceBills = {
     pendingLines: jest.fn().mockResolvedValue(opts.serviceLines ?? []),

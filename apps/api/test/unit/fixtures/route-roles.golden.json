@@ -990,6 +990,10 @@
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.recalculateDrafts": [
     "Admin"
   ],
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.settleCoveredRentDifferences": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.settleRentDifference": [
     "Admin",
     "Gerente"
@@ -1022,7 +1026,12 @@
     "Gerente",
     "Liquidaciones"
   ],
-  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.rentDifferenceReview": null,
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.rentDifferenceReview": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.restoreRentLines": [
     "Admin",
     "Gerente",

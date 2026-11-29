@@ -117,6 +117,14 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const [confirming, setConfirming] = useState<'' | 'activate' | 'terminate'>('');
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'ajustes'>('resumen');
+  // `?tab=ajustes` (el enlace de los avisos de meses a revisar) abre la pestaña de ajustes.
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get('tab') === 'ajustes') setActiveTab('ajustes');
+    } catch {
+      // Sin la URL (prerender), queda el resumen.
+    }
+  }, []);
   const deletedLabel = useDeletedLabel();
   const cancelConfirmRef = useRef<HTMLButtonElement>(null);
 

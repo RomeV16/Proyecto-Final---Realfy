@@ -75,16 +75,30 @@ export interface RentDifferenceReview {
   generatedThen: string;
   expectedNow: string;
   lateAdjustments: { id: string; adjustmentDate: string; newAmount: string }[];
-  /** Lo que ya hay del mecanismo anterior, sin mes: se muestra, no se descuenta de la sugerencia. */
-  existing: {
-    lines: { id: string; liquidacionId: string; period: string; type: string; amount: string; description: string }[];
-    charges: { id: string; amount: string; status: string; description: string }[];
-  };
-  /** Diferencia SUGERIDA: lo que correspondería hoy menos lo generado entonces y lo cobrado con su mes. */
+  /** Lo del mecanismo anterior atribuido a este mes («probablemente ya cobrado»): se descuenta. */
+  alreadyCollected: OldItem[];
+  /** Lo del mecanismo anterior que podría ser de este mes sin poder saberlo: se muestra, no se descuenta. */
+  possible: OldItem[];
+  collectedBefore: string;
+  /** Diferencia SUGERIDA: lo de hoy menos lo generado entonces, lo cobrado con su mes y lo atribuido. */
   suggested: string;
+  /** Sugiere 0 porque lo cobró el mecanismo anterior: se salda en 0 con otros. */
+  coveredByOld: boolean;
 }
 
-type Action = 'settle' | 'unsettle' | 'charge';
+/** Un renglón (en una liquidación) o un cargo del mecanismo anterior. */
+export interface OldItem {
+  kind: 'line' | 'charge';
+  id: string;
+  liquidacionId: string | null;
+  /** `YYYY-MM` de la liquidación del renglón. */
+  documentPeriod: string | null;
+  description: string;
+  amount: string;
+  status?: string;
+}
+
+type Action = 'settle' | 'unsettle' | 'charge' | 'settleCovered';
 
 /** `YYYY-MM` como `MM/YYYY`, igual que en las descripciones de los renglones. */
 const monthLabel = (period: string) => period.split('-').reverse().join('/');
@@ -115,10 +129,12 @@ export function RentDifferences({
   const t = useTranslations('contracts.rentDifferences');
   const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
   const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
+  const canViewReview = useCan('liquidaciones.viewRentReview');
   const [reports, setReports] = useState<RentDifferenceReport[] | null>(null);
   const [review, setReview] = useState<RentDifferenceReview[]>([]);
   const [error, setError] = useState<unknown>(null);
-  const [action, setAction] = useState<{ kind: Action; period: string; manual?: boolean } | null>(null);
+  const [action, setAction] = useState<{ kind: Action; period: string; manual?: boolean; row?: RentDifferenceReview } | null>(null);
+  const [coveredChosen, setCoveredChosen] = useState<Set<string>>(new Set());
   const [reason, setReason] = useState('');
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
@@ -130,14 +146,17 @@ export function RentDifferences({
     try {
       const [data, manual] = await Promise.all([
         apiClient<RentDifferenceReport[]>(`/contracts/${contractId}/adjustments?pendingTrueUp=true`),
-        apiClient<RentDifferenceReview[]>(`/liquidaciones/rent-differences/review?contractId=${contractId}`),
+        // La lista a revisar la ven los roles de liquidaciones; los demás no la piden.
+        canViewReview ? apiClient<RentDifferenceReview[]>(`/liquidaciones/rent-differences/review?contractId=${contractId}`) : Promise.resolve([]),
       ]);
       setReports(Array.isArray(data) ? data : []);
-      setReview(Array.isArray(manual) ? manual : []);
+      const rows = Array.isArray(manual) ? manual : [];
+      setReview(rows);
+      setCoveredChosen(new Set(rows.filter((r) => r.coveredByOld).map((r) => r.period)));
     } catch (err) {
       setError(err);
     }
-  }, [contractId]);
+  }, [contractId, canViewReview]);
 
   useEffect(() => {
     void load();
@@ -145,10 +164,11 @@ export function RentDifferences({
 
   const money = (value: string) => formatMoneyFixed(value, currency);
 
-  function open(kind: Action, period: string, suggested?: string) {
-    setAction({ kind, period, manual: suggested !== undefined });
+  function open(kind: Action, period: string, row?: RentDifferenceReview) {
+    setAction({ kind, period, manual: row !== undefined, row });
     setReason('');
-    setAmount(suggested ?? '');
+    // Con algo del mecanismo anterior atribuido o posible, el importe no viene cargado: se escribe.
+    setAmount(row && row.alreadyCollected.length === 0 && row.possible.length === 0 ? row.suggested : '');
     setDialogError(null);
     setFeedback(null);
   }
@@ -158,6 +178,17 @@ export function RentDifferences({
     setBusy(true);
     setDialogError(null);
     try {
+      if (action.kind === 'settleCovered') {
+        const periods = review.filter((r) => r.coveredByOld && coveredChosen.has(r.period)).map((r) => r.period);
+        const next = await apiClient<RentDifferenceReview[]>('/liquidaciones/rent-differences/settle-covered', {
+          method: 'POST',
+          body: JSON.stringify({ contractId, periods, reason: reason.trim() }),
+        });
+        setReview(Array.isArray(next) ? next : []);
+        setFeedback(t('settleCoveredDone', { count: periods.length }));
+        setAction(null);
+        return;
+      }
       const body = { contractId, period: action.period, reason: reason.trim(), ...(action.manual && action.kind === 'charge' ? { amount: amount.trim() } : {}) };
       const next = await apiClient<RentDifferenceReport[]>(`/liquidaciones/rent-differences/${action.kind}`, {
         method: 'POST',
@@ -181,6 +212,10 @@ export function RentDifferences({
     .map((r) => ({ ...r, months: pendingOnly ? r.months.filter((m) => m.status === 'pending') : r.months }))
     .filter((r) => r.months.length > 0);
   if (shown.length === 0 && review.length === 0 && !feedback) return null;
+  const covered = review.filter((r) => r.coveredByOld);
+  const toDecide = review.filter((r) => !r.coveredByOld);
+  const documentOf = (x: OldItem) =>
+    x.kind === 'line' && x.documentPeriod ? t('documentLiquidacion', { month: monthLabel(x.documentPeriod) }) : t('documentCharge', { description: x.description });
   const amountValid = /^-?\d+(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) !== 0;
   const canSubmit = reason.trim().length >= 3 && (!action?.manual || action.kind !== 'charge' || amountValid);
 
@@ -270,12 +305,12 @@ export function RentDifferences({
           </ul>
         </div>
       ))}
-      {review.length > 0 && (
+      {toDecide.length > 0 && (
         <div className="space-y-2">
           <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('reviewTitle')}</h3>
           <p className="text-sm text-[var(--color-muted)]">{t('reviewIntro')}</p>
           <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">
-            {review.map((r) => (
+            {toDecide.map((r) => (
               <li key={r.period} className="flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm">
                 <div className="space-y-1">
                   <span className="font-medium text-[var(--color-text)]">{monthLabel(r.period)}</span>
@@ -290,24 +325,24 @@ export function RentDifferences({
                       {t('reviewLate', { date: formatLocalDate(a.adjustmentDate, 'long'), amount: money(a.newAmount) })}
                     </p>
                   ))}
-                  {r.existing.lines.map((l) => (
-                    <p key={l.id} className="text-xs text-[var(--color-muted)]">
-                      {t('reviewExistingLine', { month: monthLabel(l.period), description: l.description, amount: money(l.amount) })}
+                  {r.alreadyCollected.map((x) => (
+                    <p key={x.id} className="text-xs text-[var(--color-muted)]">
+                      {t('reviewAlreadyCollected', { amount: money(x.amount), document: documentOf(x) })}
                     </p>
                   ))}
-                  {r.existing.charges.map((c) => (
-                    <p key={c.id} className="text-xs text-[var(--color-muted)]">
-                      {t('reviewExistingCharge', { description: c.description, amount: money(c.amount), status: c.status })}
+                  {r.possible.map((x) => (
+                    <p key={x.id} className="text-xs text-[var(--color-warning)]">
+                      {t('reviewPossible', { amount: money(x.amount), document: documentOf(x) })}
                     </p>
                   ))}
                   <p className="font-medium text-[var(--color-text)]">{t('reviewSuggested', { amount: money(r.suggested) })}</p>
                 </div>
                 {canSettle && (
                   <div className="flex flex-wrap gap-2">
-                    <Button size="sm" onClick={() => open('charge', r.period, r.suggested)}>
+                    <Button size="sm" onClick={() => open('charge', r.period, r)}>
                       {t('charge')}
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => open('settle', r.period, r.suggested)}>
+                    <Button size="sm" variant="secondary" onClick={() => open('settle', r.period, r)}>
                       {t('settle')}
                     </Button>
                   </div>
@@ -315,6 +350,47 @@ export function RentDifferences({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {covered.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('coveredTitle')}</h3>
+          <p className="text-sm text-[var(--color-muted)]">{t('coveredIntro')}</p>
+          <ul className="divide-y divide-[var(--color-border)] rounded-[var(--radius-lg)] border border-[var(--color-border)]">
+            {covered.map((r) => (
+              <li key={r.period} className="flex flex-wrap items-start gap-2 px-3 py-2 text-sm">
+                {canSettle && (
+                  <input
+                    type="checkbox"
+                    aria-label={t('coveredChoose', { month: monthLabel(r.period) })}
+                    checked={coveredChosen.has(r.period)}
+                    onChange={(e) =>
+                      setCoveredChosen((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(r.period);
+                        else next.delete(r.period);
+                        return next;
+                      })
+                    }
+                    className="mt-1"
+                  />
+                )}
+                <div className="space-y-1">
+                  <span className="font-medium text-[var(--color-text)]">{monthLabel(r.period)}</span>
+                  {r.alreadyCollected.map((x) => (
+                    <p key={x.id} className="text-xs text-[var(--color-muted)]">
+                      {t('reviewAlreadyCollected', { amount: money(x.amount), document: documentOf(x) })}
+                    </p>
+                  ))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          {canSettle && (
+            <Button size="sm" variant="secondary" disabled={coveredChosen.size === 0} onClick={() => open('settleCovered', '')}>
+              {t('settleCovered', { count: covered.filter((r) => coveredChosen.has(r.period)).length })}
+            </Button>
+          )}
         </div>
       )}
       {readOnly && (shown.length > 0 || review.length > 0) && <p className="text-xs text-[var(--color-muted)]">{t('resolveInContract')}</p>}
@@ -331,11 +407,26 @@ export function RentDifferences({
         >
           <DialogHeader>
             <h3 className="text-base font-semibold text-[var(--color-text)]">
-              {action ? t(`${action.kind}Title`, { month: monthLabel(action.period) }) : ''}
+              {action ? (action.kind === 'settleCovered' ? t('settleCoveredTitle') : t(`${action.kind}Title`, { month: monthLabel(action.period) })) : ''}
             </h3>
           </DialogHeader>
           <DialogBody className="space-y-3">
             <p className="text-sm text-[var(--color-text)]">{action ? t(action.manual && action.kind === 'charge' ? 'reviewChargeBody' : `${action.kind}Body`) : ''}</p>
+            {action?.manual && action.kind === 'charge' && action.row && (action.row.alreadyCollected.length > 0 || action.row.possible.length > 0) && (
+              <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded-[var(--radius-lg)] border border-[var(--color-border)] p-3 text-sm">
+                <dt className="text-[var(--color-muted)]">{t('breakdownExpected')}</dt>
+                <dd className="text-right">{money(action.row.expectedNow)}</dd>
+                <dt className="text-[var(--color-muted)]">{t('breakdownGenerated')}</dt>
+                <dd className="text-right">{money(action.row.generatedThen)}</dd>
+                <dt className="text-[var(--color-muted)]">{t('breakdownEmitted')}</dt>
+                <dd className="text-right">{money(action.row.emitted)}</dd>
+                <dt className="text-[var(--color-muted)]">{t('breakdownCollected')}</dt>
+                <dd className="text-right">{money(action.row.collectedBefore)}</dd>
+                <dt className="font-medium">{t('breakdownSuggested')}</dt>
+                <dd className="text-right font-medium">{money(action.row.suggested)}</dd>
+                {action.row.possible.length > 0 && <dd className="col-span-2 text-xs text-[var(--color-warning)]">{t('breakdownPossible')}</dd>}
+              </dl>
+            )}
             {action?.manual && action.kind === 'charge' && (
               <label className="block text-xs font-medium text-[var(--color-muted)]">
                 {t('amount')}
@@ -346,7 +437,9 @@ export function RentDifferences({
                   required
                   className="mt-1 block w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
                 />
-                <span className="mt-1 block font-normal">{t('amountHint')}</span>
+                <span className="mt-1 block font-normal">
+                  {action.row && (action.row.alreadyCollected.length > 0 || action.row.possible.length > 0) ? t('amountHintWrite') : t('amountHint')}
+                </span>
               </label>
             )}
             <label className="block text-xs font-medium text-[var(--color-muted)]">

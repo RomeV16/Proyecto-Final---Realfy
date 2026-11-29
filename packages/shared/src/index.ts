@@ -287,6 +287,8 @@ export {
   RecalculateDraftsSchema,
   SettleRentDifferenceSchema,
   ChargeRentDifferenceSchema,
+  SettleCoveredRentDifferencesSchema,
+  RentDifferenceReviewQuerySchema,
   CreatePaymentSchema,
   VoidPaymentSchema,
   LiquidacionFilterSchema,

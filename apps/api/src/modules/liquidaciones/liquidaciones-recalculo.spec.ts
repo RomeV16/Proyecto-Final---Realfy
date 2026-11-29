@@ -33,7 +33,7 @@ function build(rawDrafts: any[]) {
     liquidacion: { findMany: jest.fn().mockResolvedValue(rawDrafts.map((d: any) => ({ id: d.id }))) },
     $transaction: jest.fn(),
   };
-  const adjustments = { onApplied: jest.fn(), useRentDifferences: jest.fn() };
+  const adjustments = { onApplied: jest.fn(), useRentDifferences: jest.fn(), useLegacyReview: jest.fn(), legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })) };
   const service = new LiquidacionesService(
     { client } as unknown as PrismaService,
     { getTenantId: () => 'tenant-1', getUserId: jest.fn() } as unknown as TenantContextService,

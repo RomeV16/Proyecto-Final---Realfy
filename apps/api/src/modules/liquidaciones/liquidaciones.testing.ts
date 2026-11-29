@@ -194,7 +194,7 @@ export function fakeDb(init: {
 /** El servicio sobre la base en memoria, con la auditoría y los valores de la inmobiliaria simulados. */
 export function serviceOver(db: any, opts: { defaults?: Record<string, unknown> } = {}) {
   const audit = { record: jest.fn() };
-  const adjustments = { onApplied: jest.fn(), useRentDifferences: jest.fn() };
+  const adjustments = { onApplied: jest.fn(), useRentDifferences: jest.fn(), useLegacyReview: jest.fn(), legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })) };
   const charges = { releaseFromLiquidation: jest.fn().mockResolvedValue(0) };
   const penalties = { release: jest.fn().mockResolvedValue(0) };
   const serviceBills = { release: jest.fn().mockResolvedValue(0) };

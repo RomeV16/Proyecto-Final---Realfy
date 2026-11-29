@@ -19,7 +19,7 @@ import { PenaltiesService } from '../penalties/penalties.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { PayoffQuerySchema } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
-import { ADMIN_ONLY, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
+import { ADMIN_ONLY, BILLING_READ_ROLES, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
 @Controller('liquidaciones')
 export class LiquidacionesController {
@@ -112,9 +112,21 @@ export class LiquidacionesController {
    * cambio que un ajuste toca: fuera de la cuenta automática, con una diferencia sugerida, para
    * resolverlos a mano (convertir en cargo o dar por saldado).
    */
+  @Roles(...BILLING_READ_ROLES)
   @Get('rent-differences/review')
   async rentDifferenceReview(@Query('contractId') contractId: string) {
     return this.liquidacionesService.rentDifferenceReview(contractId);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/settle-covered — Saldar en 0, de a varios y con un motivo
+   * común, meses a revisar a mano que lo cobrado antes del cambio ya cubre. Devuelve la lista.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/settle-covered')
+  @HttpCode(200)
+  async settleCoveredRentDifferences(@Body() body: unknown) {
+    return this.liquidacionesService.settleCoveredRentDifferences(body);
   }
 
   /**

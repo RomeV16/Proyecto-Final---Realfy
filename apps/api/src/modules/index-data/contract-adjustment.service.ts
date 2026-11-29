@@ -106,6 +106,12 @@ export interface AdjustmentApplied {
   adjustmentId: string | null;
 }
 
+/** Meses anteriores al cambio que quedaron para revisar a mano, por contrato. */
+export interface LegacyLeftToReview {
+  count: number;
+  contracts: { contractId: string; periods: string[] }[];
+}
+
 /** Ajuste que no se pudo aplicar: sigue pendiente. */
 export interface AdjustmentSkipped {
   contractId: string;
@@ -252,6 +258,7 @@ export class ContractAdjustmentService {
   private readonly logger = new Logger(ContractAdjustmentService.name);
   private readonly appliedListeners: AdjustmentAppliedListener[] = [];
   private rentDifferences: RentDifferencesReport | null = null;
+  private legacyReview: ((contractId: string) => Promise<{ period: string; adjustmentId: string | null; lateAdjustments: { id: string }[] }[]>) | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -275,6 +282,30 @@ export class ContractAdjustmentService {
    */
   useRentDifferences(report: RentDifferencesReport): void {
     this.rentDifferences = report;
+  }
+
+  /** Quién lista los meses anteriores al cambio para revisar a mano: las liquidaciones. */
+  useLegacyReview(review: (contractId: string) => Promise<{ period: string; adjustmentId: string | null; lateAdjustments: { id: string }[] }[]>): void {
+    this.legacyReview = review;
+  }
+
+  /**
+   * Los meses aprobados antes del cambio que estos ajustes recién aplicados dejaron para revisar a
+   * mano (los que la cuenta no toca), por contrato: para avisarlo en la respuesta y en la pantalla.
+   */
+  async legacyLeftToReview(applied: { contractId: string; adjustmentId: string | null }[]): Promise<LegacyLeftToReview> {
+    const byContract = new Map<string, Set<string>>();
+    for (const a of applied) {
+      if (!a.adjustmentId) continue;
+      byContract.set(a.contractId, new Set([...(byContract.get(a.contractId) ?? []), a.adjustmentId]));
+    }
+    const contracts: LegacyLeftToReview['contracts'] = [];
+    for (const [contractId, ids] of byContract) {
+      const rows = this.legacyReview ? await this.legacyReview(contractId) : [];
+      const periods = rows.filter((r) => (r.adjustmentId && ids.has(r.adjustmentId)) || r.lateAdjustments.some((x) => ids.has(x.id))).map((r) => r.period);
+      if (periods.length) contracts.push({ contractId, periods });
+    }
+    return { count: contracts.reduce((n, c) => n + c.periods.length, 0), contracts };
   }
 
   /**
@@ -656,39 +687,52 @@ export class ContractAdjustmentService {
 
   /**
    * Todos los ajustes vencidos de un contrato hasta `until`, calculados en orden como los aplicaría
-   * la generación (cada uno parte del alquiler que dejó el anterior), sin escribir nada. Lo usa la
-   * prueba del mantenimiento para mostrar lo que cobraría la próxima generación. Sin los índices que
-   * necesita, lanza como el cálculo real.
+   * la generación (`applyDueAdjustments`), sin escribir nada: solo para un contrato activo; cada uno
+   * parte del alquiler que dejó el anterior; dentro de los meses fijos iniciales no cambia nada; el
+   * que no se puede calcular (faltan índices) o bajaría el alquiler se saltea, como en la generación,
+   * y los demás siguen. Lo usa la prueba del mantenimiento para mostrar lo que cobraría la próxima
+   * generación.
    */
-  async previewDueSchedules(contractId: string, until: Date) {
+  async previewDueSchedules(contractId: string, until: Date): Promise<{ adjustments: any[]; skipped: AdjustmentSkipped[] }> {
     const contract = await this.prisma.client.contract.findFirst({ where: { id: contractId } });
-    if (!contract) return [];
+    if (!contract || contract.status !== ContractStatus.Activo || contract.isActive === false) return { adjustments: [], skipped: [] };
     const schedules = await this.prisma.client.adjustmentSchedule.findMany({
       where: { contractId, status: ScheduleStatus.Pending, nextAdjustmentDate: { lte: until } },
       orderBy: { nextAdjustmentDate: 'asc' },
     });
-    if (schedules.length === 0) return [];
+    if (schedules.length === 0) return { adjustments: [], skipped: [] };
     const allowProvisional = await this.isProvisionalAllowed(contract.tenantId);
     let current: any = contract;
-    const out = [];
+    const adjustments = [];
+    const skipped: AdjustmentSkipped[] = [];
     for (const schedule of schedules) {
-      const window = await resolveAdjustmentWindow(this.prisma.client, current, schedule.nextAdjustmentDate);
-      const loaded = await this.loadParams(current, window, { tenantId: contract.tenantId, allowProvisional });
-      const result = calculateAdjustment(loaded.params);
-      out.push({
-        id: `prueba-${schedule.id}`,
-        contractId,
-        periodNumber: schedule.periodNumber,
-        adjustmentDate: schedule.nextAdjustmentDate,
-        previousAmount: new Decimal(current.rentAmount.toString()).toFixed(2),
-        newAmount: result.newRent.toFixed(2),
-        isProvisional: loaded.isProvisional,
-        trueUpOfId: null,
-        appliedAt: new Date(),
-      });
-      current = { ...current, rentAmount: result.newRent.toFixed(2) };
+      const appliedPeriod = schedule.nextAdjustmentDate.toISOString().slice(0, 7);
+      try {
+        const currentRent = new Decimal(current.rentAmount.toString());
+        const window = await resolveAdjustmentWindow(this.prisma.client, current, schedule.nextAdjustmentDate);
+        const loaded = await this.loadParams(current, window, { tenantId: contract.tenantId, allowProvisional });
+        const result = calculateAdjustment(loaded.params);
+        if (loaded.fixedInitial) continue;
+        if (result.newRent.lt(currentRent)) {
+          throw new RentDecreaseRequiresReviewError(currentRent.toString(), result.newRent.toString(), rentChangePct(currentRent, result.newRent));
+        }
+        adjustments.push({
+          id: `prueba-${schedule.id}`,
+          contractId,
+          periodNumber: schedule.periodNumber,
+          adjustmentDate: schedule.nextAdjustmentDate,
+          previousAmount: currentRent.toFixed(2),
+          newAmount: result.newRent.toFixed(2),
+          isProvisional: loaded.isProvisional,
+          trueUpOfId: null,
+          appliedAt: new Date(),
+        });
+        current = { ...current, rentAmount: result.newRent.toFixed(2) };
+      } catch (err: unknown) {
+        skipped.push({ contractId, scheduleId: schedule.id, appliedPeriod, reason: this.skipReason(err) } as AdjustmentSkipped);
+      }
     }
-    return out;
+    return { adjustments, skipped };
   }
 
   // ─── Aplicar un cronograma ─────────────────────────────────────────────────

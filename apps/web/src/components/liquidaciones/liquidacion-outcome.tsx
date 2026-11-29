@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
+import { LegacyReviewNotice } from '@/components/contracts/legacy-review-notice';
 import type { BulkAction, BulkResult, GenerationSummary } from './liquidacion-bulk';
 
 type Tone = 'success' | 'danger' | 'warning';
@@ -47,6 +48,7 @@ export function GenerationOutcome({ summary, onDismiss }: { summary: GenerationS
   return (
     <Panel tone={failures.length > 0 ? 'danger' : 'success'} onDismiss={onDismiss}>
       <p>{parts.join(' · ')}</p>
+      <LegacyReviewNotice legacy={summary.legacyToReview} />
       {failures.length > 0 && (
         <>
           <p className="font-medium">{tOut('failedTitle', { count: failures.length })}</p>

@@ -84,6 +84,16 @@ export const SettleRentDifferenceSchema = z.object({
   reason: z.string().trim().min(3).max(500),
 });
 
+/** Saldar en 0, de a varios y con un motivo común, meses a revisar que lo anterior ya cubrió. */
+export const SettleCoveredRentDifferencesSchema = z.object({
+  contractId: z.string().uuid(),
+  periods: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM')).min(1).max(120),
+  reason: z.string().trim().min(3).max(500),
+});
+
+/** `contractId` de la lista de meses a revisar a mano: obligatorio. */
+export const RentDifferenceReviewQuerySchema = z.object({ contractId: z.string().uuid() });
+
 /**
  * Convertir en un cargo al inquilino la diferencia de un mes: el de la cuenta (su importe lo calcula
  * la cuenta) o uno anterior al cambio que está para revisar a mano (el importe lo decide la persona;

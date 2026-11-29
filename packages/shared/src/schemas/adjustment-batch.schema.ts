@@ -95,4 +95,6 @@ export interface AdjustmentApplyResult {
 export interface AdjustmentApplyBatch {
   period: string;
   results: AdjustmentApplyResult[];
+  /** Meses aprobados antes del cambio que los ajustes aplicados dejaron para revisar a mano. */
+  legacyToReview?: { count: number; contracts: { contractId: string; periods: string[] }[] };
 }

@@ -18,7 +18,7 @@ function build(client: any, extra: { adjustments?: any; defaults?: any } = {}) {
     none,
     extra.defaults ?? { get: jest.fn().mockResolvedValue({ leadDays: 10 }) },
     { record: jest.fn() } as any,
-    extra.adjustments ?? { applyDueAdjustments: jest.fn().mockResolvedValue({ applied: [], skipped: [] }) },
+    extra.adjustments ?? { applyDueAdjustments: jest.fn().mockResolvedValue({ applied: [], skipped: [] }), legacyLeftToReview: jest.fn().mockResolvedValue({ count: 0, contracts: [] }) },
     none,
     none,
     none,

@@ -147,6 +147,7 @@ export class AdjustmentBatchService {
     const confirmed = new Set(confirmRentDecrease);
 
     const results: AdjustmentApplyResult[] = [];
+    const appliedIds: { contractId: string; adjustmentId: string | null }[] = [];
     for (const contractId of [...new Set(contractIds)]) {
       const schedule = byContract.get(contractId);
       if (!schedule) {
@@ -167,6 +168,7 @@ export class AdjustmentBatchService {
           allowProvisional,
           allowRentDecrease: confirmed.has(contractId),
         });
+        appliedIds.push({ contractId, adjustmentId: applied.adjustmentId });
         results.push({
           contractId,
           result: 'applied',
@@ -183,7 +185,8 @@ export class AdjustmentBatchService {
         results.push(this.failure(contractId, err, tenantId));
       }
     }
-    return { period, results };
+    // Los meses anteriores al cambio que estos ajustes tocan no se cobran solos: se avisa.
+    return { period, results, legacyToReview: await this.adjustments.legacyLeftToReview(appliedIds) };
   }
 
   /**

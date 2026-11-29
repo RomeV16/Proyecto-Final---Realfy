@@ -52,6 +52,8 @@ export const ACTION_ROLES = {
   'liquidaciones.confirmRent': [Admin, Gerente],
   /** Dar por saldada la diferencia de alquiler de un mes (corrección de un ajuste provisorio): los mismos roles que acepta la API. */
   'liquidaciones.settleRentDifference': [Admin, Gerente],
+  /** Ver los meses a revisar a mano: los roles de `GET /liquidaciones/rent-differences/review`. */
+  'liquidaciones.viewRentReview': [Admin, Gerente, Liquidaciones, Lectura],
   /** Deshacer el saldo de la diferencia de un mes: solo Admin, como la API. */
   'liquidaciones.unsettleRentDifference': [Admin],
   /** Cargar un crédito al inquilino fuera de una devolución (una nota de crédito): los mismos roles que acepta la API. */

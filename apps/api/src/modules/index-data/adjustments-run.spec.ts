@@ -56,6 +56,7 @@ describe('AdjustmentBatchService', () => {
       loadParams: jest.fn(),
       applySchedule: jest.fn(),
       skipReason: jest.fn((e: any) => e?.getResponse?.()?.error ?? 'ADJUSTMENT_FAILED'),
+      legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })),
     };
     const tenantContext: any = { getTenantId: () => 't1', getUserId: () => 'u1' };
     return { service: new AdjustmentBatchService(prisma, tenantContext, adjustments), findMany, adjustments };

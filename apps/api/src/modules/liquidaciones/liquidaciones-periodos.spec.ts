@@ -63,6 +63,7 @@ describe('LiquidacionesService: períodos independientes de la zona horaria', ()
       {} as any,
       {
         applyDueAdjustments: jest.fn().mockResolvedValue({ applied: [], skipped: [] }),
+    legacyLeftToReview: jest.fn().mockResolvedValue({ count: 0, contracts: [] }),
       } as any,
       { pendingLines: jest.fn().mockResolvedValue([]), unbilledOtherCurrency: jest.fn().mockResolvedValue([]), markBilled: jest.fn().mockResolvedValue(0), release: jest.fn() } as any,
       { pendingLines: jest.fn().mockResolvedValue({ lines: [], rowIds: [] }), markSettled: jest.fn().mockResolvedValue(0), release: jest.fn().mockResolvedValue(0) } as any,

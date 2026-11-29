@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { LegacyReviewNotice } from '@/components/contracts/legacy-review-notice';
 import { useLocale, useTranslations } from 'next-intl';
 import type {
   AdjustmentApplyBatch,
@@ -63,6 +64,7 @@ export function MonthlyAdjustments() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [applying, setApplying] = useState(false);
   const [results, setResults] = useState<Map<string, AdjustmentApplyResult>>(new Map());
+  const [legacy, setLegacy] = useState<AdjustmentApplyBatch['legacyToReview'] | null>(null);
 
   const load = useCallback(async () => {
     setRows(null);
@@ -138,6 +140,7 @@ export function MonthlyAdjustments() {
         }),
       });
       setResults(new Map(res.results.map((r) => [r.contractId, r])));
+      setLegacy(res.legacyToReview ?? null);
       const applied = res.results.filter((r) => r.result === 'applied').length;
       const skipped = res.results.length - applied;
       toast.success(
@@ -344,6 +347,13 @@ export function MonthlyAdjustments() {
 
   return (
     <div className="max-w-7xl space-y-5">
+      <LegacyReviewNotice
+        legacy={legacy}
+        labelOf={(id) => {
+          const row = rows?.find((r) => r.contractId === id);
+          return row ? rowTitle(row) : undefined;
+        }}
+      />
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="h1">{t('title')}</h1>
