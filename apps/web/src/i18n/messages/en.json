@@ -168,7 +168,8 @@
    "pending": "Pending",
    "creditNote": "Credit note",
    "new": "New"
-  }
+  },
+  "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}"
  },
  "dataTable": {
   "pagination": {
@@ -950,7 +951,8 @@
    "noResults": "No properties match.",
    "results": "Matching properties",
    "change": "Change property {name}",
-   "changeShort": "Change"
+   "changeShort": "Change",
+   "moreResults": "There are more results: type more letters to narrow the search."
   },
   "createTitle": "Create property",
   "editTitle": "Edit property",
@@ -1482,7 +1484,9 @@
    "personPlaceholder": "Search person…",
    "adjustmentType": "Adjustment type",
    "adjustmentTypePlaceholder": "All adjustments",
-   "clear": "Clear filters"
+   "clear": "Clear filters",
+   "endDateFrom": "Ends from",
+   "endDateTo": "Ends until"
   },
   "card": {
    "dateRange": "{start} — {end}",
@@ -1578,7 +1582,8 @@
     "propertyHint": "Type at least two letters of the name or address.",
     "propertyNoResults": "No properties match that name or address.",
     "propertyCreate": "Add a property",
-    "endDateHint": "The term sets the adjustment schedule and the expiry reminders."
+    "endDateHint": "The term sets the adjustment schedule and the expiry reminders.",
+    "draftKept": "What you have entered so far is kept when you come back."
    },
    "step2": {
     "title": "Contract parties",
@@ -1598,7 +1603,11 @@
     "searchLabel": "Search person",
     "noResults": "Nobody matches that name or CUIT.",
     "createPerson": "Add a person",
-    "roleHint": "Anyone can be a lessor. To add someone as tenant or guarantor they need that role on their profile."
+    "roleHint": "Anyone can be a lessor. To add someone as tenant or guarantor they need that role on their profile.",
+    "missingPerson": "Is the person missing?",
+    "venta": {
+     "partyRequired": "Add at least one person to the contract (seller as lessor or buyer as tenant)."
+    }
    },
    "step3": {
     "title": "Rent and adjustment",
@@ -1623,7 +1632,8 @@
     "short": "Rent and adjustment",
     "conventionsShow": "View and change",
     "conventionsHide": "Hide",
-    "conventionsHint": "Optional: if you leave them alone, the agency defaults apply."
+    "conventionsHint": "Optional: if you leave them alone, the agency defaults apply.",
+    "summaryUVA": "The rent is adjusted by the BCRA purchasing-power unit (UVA)."
    },
    "step4": {
     "title": "Guarantees",
@@ -1644,7 +1654,11 @@
     "removeGuarantee": "Remove guarantee",
     "noGuarantees": "No guarantees added yet.",
     "expiryPreview": "Expiration preview",
-    "short": "Guarantees"
+    "short": "Guarantees",
+    "currency": "Currency",
+    "typeRequired": "Choose the guarantee type or clear the data you entered.",
+    "amountInvalid": "Enter an amount with up to two decimals.",
+    "fixGuarantees": "Fix the marked guarantees before saving."
    },
    "back": "Previous",
    "next": "Next",
@@ -1666,8 +1680,11 @@
     "rentAmount": "Enter the monthly rent, greater than zero.",
     "adjustmentType": "Choose how the rent is adjusted.",
     "adjustmentPeriod": "Choose how often it is adjusted.",
-    "customPct": "Enter the adjustment percentage."
-   }
+    "customPct": "Enter the adjustment percentage.",
+    "amountDecimals": "Enter an amount with up to two decimals."
+   },
+   "draftRestored": "We restored what you had entered for this contract.",
+   "draftDiscard": "Start over"
   },
   "detail": {
    "title": "Contract details",
@@ -1726,7 +1743,11 @@
    "activateSuccess": "Contract activated",
    "activateError": "The contract could not be activated",
    "draftHint": "This contract is a draft: it generates no settlements or adjustments until you activate it.",
-   "terminateConfirmTitle": "Terminate contract"
+   "terminateConfirmTitle": "Terminate contract",
+   "notFound": "This contract does not exist or is no longer available.",
+   "loadError": "The contract could not be loaded.",
+   "applyConfirmTitle": "Apply the adjustment",
+   "applyConfirmBody": "The rent goes from {previous} to {next} and draft settlements take the new amount. This cannot be undone."
   },
   "timeline": {
    "title": "Adjustment timeline",
@@ -1810,7 +1831,10 @@
     "type": "Type",
     "prevRent": "Previous rent",
     "newRent": "New rent",
-    "change": "Change"
+    "change": "Change",
+    "date": "Date",
+    "status": "Status",
+    "actions": "Actions"
    },
    "period": "Period",
    "indexType": "Index",
@@ -1820,7 +1844,30 @@
    "projectedDelta": "Change",
    "noConfigHint": "Set up an index or percentage adjustment on the contract to see projections.",
    "historyEmpty": "No adjustments applied yet",
-   "historyEmptyHint": "Once you apply an adjustment, the history will appear here."
+   "historyEmptyHint": "Once you apply an adjustment, the history will appear here.",
+   "notActive": "The contract is not active.",
+   "notActiveHint": "The next adjustment is only projected for active contracts.",
+   "status": {
+    "Applied": "Applied",
+    "Calculated": "Calculated"
+   },
+   "provisionalBadge": "On account",
+   "showDetail": "View calculation",
+   "hideDetail": "Hide calculation",
+   "apply": "Apply",
+   "detail": {
+    "method": "Method",
+    "window": "Months considered",
+    "lag": "Index lag",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "calculatedAt": "Calculated on",
+    "provisional": "Calculated with estimated indexes: it is corrected when the official figure is published.",
+    "observationIndex": "Index",
+    "observationPeriod": "Period",
+    "observationValue": "Value",
+    "estimate": "estimate",
+    "noObservations": "This adjustment does not use a published index."
+   }
   },
   "closure": {
    "title": "Management summary at closing",
@@ -1875,7 +1922,8 @@
     "PARTY_INACTIVE": "Some tenants or guarantors have been deleted: replace them before activating the contract.",
     "LESSOR_INACTIVE": "Some current lessors or payees have been deleted: replace them before activating the contract.",
     "UNKNOWN": "The contract does not meet the conditions to be activated."
-   }
+   },
+   "fix": "Fix"
   },
   "list": {
    "searchLabel": "Search contracts",
@@ -1908,6 +1956,39 @@
    "noAdjustment": "No adjustment",
    "noMoreAdjustments": "None left"
   },
+  "edit": {
+   "title": "Edit contract",
+   "draftIntro": "This is a draft: you can fix all its details, parties and guarantees before activating it.",
+   "activeIntro": "The contract is in force. You can fix the notes, the agreed end date, the adjustment method, guarantors and guarantees. To change the rent, the start date or the tenant, use an adjustment, an agreement, an extension or a renewal.",
+   "lockedHint": "The start date, rent, currency, type and property cannot be changed while the contract is in force because they would move settlements already issued.",
+   "depositHint": "The security deposit is fixed in the Deposit section of the contract page.",
+   "generalTitle": "General details and dates",
+   "partiesTitle": "Tenant and guarantors",
+   "tenantLocked": "The tenant of a contract in force is changed with a renewal.",
+   "save": "Save changes",
+   "saved": "Changes saved",
+   "nothingToSave": "There are no changes to save.",
+   "backToContract": "Back to the contract",
+   "notFound": "This contract does not exist or is no longer available.",
+   "loadError": "The contract could not be loaded.",
+   "closed": "A closed contract cannot be edited.",
+   "forbidden": "Your role cannot edit contracts.",
+   "personAdded": "Person added",
+   "personRemoved": "Person removed",
+   "removePersonTitle": "Remove from the contract",
+   "removePersonBody": "{name} no longer appears in this contract. The person is not deleted.",
+   "remove": "Remove",
+   "addGuarantee": "Add guarantee",
+   "saveGuarantee": "Save guarantee",
+   "guaranteeSaved": "Guarantee saved",
+   "guaranteeRemoved": "Guarantee removed",
+   "guaranteeCancelled": "Guarantee cancelled",
+   "removeGuaranteeTitle": "Remove the guarantee",
+   "removeGuaranteeBody": "The guarantee is removed from the draft. It stays recorded in the audit log.",
+   "cancelGuaranteeTitle": "Cancel the guarantee",
+   "cancelGuaranteeBody": "The guarantee of a contract in force is not deleted: it becomes Cancelled and stays in the history.",
+   "cancelGuarantee": "Cancel guarantee"
+  },
   "picker": {
    "hint": "Type at least 2 letters of the tenant, the lessor or the address.",
    "placeholder": "Search contract",
@@ -1915,6 +1996,7 @@
    "searchError": "Contracts could not be searched. Try again.",
    "noResults": "No contracts match.",
    "results": "Matching contracts",
+   "moreResults": "There are more results: type more letters to narrow the search.",
    "change": "Change contract {name}",
    "changeShort": "Change"
   }
@@ -1946,7 +2028,8 @@
    "year": "Year",
    "yearPlaceholder": "All years",
    "clear": "Clear filters",
-   "search": "Search"
+   "search": "Search",
+   "receivable": "To collect"
   },
   "months": {
    "1": "January",
@@ -2554,7 +2637,10 @@
    "view": "View",
    "emptyTitle": "You have no notifications",
    "emptySubtitle": "Due dates, debts and contract changes will show up here.",
-   "loadError": "We couldn't load the notifications."
+   "loadError": "We couldn't load the notifications.",
+   "loadMore": "Show more notifications ({shown} of {total})",
+   "loadingMore": "Loading…",
+   "loadMoreError": "More notifications could not be loaded. Try again."
   }
  },
  "pipeline": {
@@ -4124,21 +4210,24 @@
     "comision": "Commission",
     "honorarios": "Fees",
     "deducciones": "Deductions",
-    "depositoNeto": "Net to lessor"
+    "depositoNeto": "Net to lessor",
+    "moneda": "Currency"
    },
    "propertyProfitability": {
     "propiedad": "Property",
     "cobrado": "Collected",
     "facturado": "Invoiced",
     "comisiones": "Commissions",
-    "ingresoNeto": "Net income"
+    "ingresoNeto": "Net income",
+    "moneda": "Currency"
    },
    "cashFlow": {
     "mes": "Month",
     "ingresos": "Inflows",
     "egresos": "Outflows",
     "facturado": "Invoiced",
-    "saldoNeto": "Net balance"
+    "saldoNeto": "Net balance",
+    "moneda": "Currency"
    },
    "commissionSummary": {
     "propiedad": "Property",
@@ -4147,7 +4236,8 @@
     "tipoComision": "Commission type",
     "comision": "Commission",
     "honorarios": "Fees",
-    "total": "Total"
+    "total": "Total",
+    "moneda": "Currency"
    },
    "pipelineAnalytics": {
     "etapa": "Stage",
@@ -4216,7 +4306,25 @@
    "recipientsRequired": "Enter at least one recipient",
    "saveFailed": "Could not save the schedule",
    "deleteFailed": "Could not delete the schedule",
-   "recipientsPlaceholder": "collections@agency.com, management@agency.com"
+   "recipientsPlaceholder": "collections@agency.com, management@agency.com",
+   "filterRequired": "Choose the lessor: it is required to generate the statement.",
+   "filterKept": "The lessor already chosen is kept; choose another one to change it.",
+   "neverSent": "Not sent yet.",
+   "loadFailed": "The scheduled deliveries could not be loaded.",
+   "lastStatus": {
+    "ok": "Last delivery {date}: sent",
+    "partial": "Last delivery {date}: not delivered to everyone",
+    "failed": "Last attempt {date}: not sent"
+   },
+   "errors": {
+    "FILTERS_INVALID": "The report is missing required data",
+    "REPORT_FAILED": "The report could not be generated",
+    "UNKNOWN_REPORT_TYPE": "The report type no longer exists",
+    "MESSAGING_OFF": "Email sending is turned off in this environment",
+    "NOT_IN_ALLOWLIST": "The recipient is not on the allowed list",
+    "EMAIL_NOT_CONFIGURED": "The email service is not configured",
+    "EMAIL_REJECTED": "The email was rejected"
+   }
   },
   "forbidden": "You do not have access to reports",
   "forbiddenHint": "Ask an administrator for the Manager or Settlements role to generate reports.",
@@ -4235,7 +4343,8 @@
   "chart": {
    "money": "In pesos, for the chosen period",
    "count": "Number of leads, for the chosen period"
-  }
+  },
+  "filtersChanged": "You changed the filters: generate the report again. Downloads are of the report you see."
  },
  "tickets": {
   "title": "Tickets",
@@ -4256,7 +4365,8 @@
    "mine": "My tickets",
    "property": "Property",
    "propertyPlaceholder": "All properties",
-   "clear": "Clear filters"
+   "clear": "Clear filters",
+   "statusOpen": "Open (unresolved)"
   },
   "statuses": {
    "Abierto": "Open",
@@ -5943,7 +6053,9 @@
    "placeholder": "Search person…",
    "searching": "Searching…",
    "noResults": "No people match",
-   "results": "Search results"
+   "results": "Search results",
+   "searchError": "People could not be searched. Try again.",
+   "moreResults": "There are more results: type more letters to narrow the search."
   },
   "capacity": {
    "Propietario": "Owner",
@@ -6810,6 +6922,38 @@
    "saving": "Saving…",
    "saved": "Rule updated.",
    "saveError": "The rule could not be changed.",
+   "cancel": "Cancel"
+  },
+  "addAgreement": "Add agreement",
+  "editAgreement": "Edit",
+  "remove": "Remove",
+  "removeTitle": "Remove the agreement",
+  "removeBody": "The {kind} agreement is removed and the rules go back to what they were. This is only possible if no later agreement depends on it.",
+  "removed": "Agreement removed",
+  "agreementForm": {
+   "title": "Add agreement",
+   "editTitle": "Edit agreement",
+   "kind": "Agreement type",
+   "effectiveFrom": "Effective from",
+   "effectiveTo": "Effective until",
+   "effectiveToHint": "Optional: without a date it applies until the end of the contract.",
+   "documentUrl": "Document (web address)",
+   "notes": "Notes",
+   "changes": "What changes",
+   "changesHint": "Fill in only what the agreement changes; anything left blank stays as it is.",
+   "unchanged": "No change",
+   "fromRequired": "Enter the date it takes effect.",
+   "toAfterFrom": "The end date must be after the start date.",
+   "urlInvalid": "Enter a web address starting with http:// or https://.",
+   "patchRequired": "This type of agreement must change at least one rule.",
+   "decimalInvalid": "Enter a number with up to two decimals.",
+   "dueDayInvalid": "The due day is between 1 and 28.",
+   "lagInvalid": "The lag is between 0 and 12 months.",
+   "created": "Agreement added",
+   "updated": "Agreement updated",
+   "saveError": "The agreement could not be saved.",
+   "save": "Save",
+   "saving": "Saving…",
    "cancel": "Cancel"
   }
  },
