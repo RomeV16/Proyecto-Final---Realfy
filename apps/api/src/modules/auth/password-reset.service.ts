@@ -16,6 +16,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { CommonEmailService } from '../../common/email/common-email.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { pickByTypedEmail, sameEmail } from '../../common/auth/login-email';
 import {
   buildWebLink,
   expiryFromNow,
@@ -62,10 +63,12 @@ export class PasswordResetService {
   async requestByEmail(data: unknown): Promise<void> {
     const { email } = parseOrThrow(PasswordResetRequestSchema, data, 'Invalid request');
 
-    const user = await this.prisma.baseClient.user.findFirst({
-      where: { email, isActive: true },
-      select: { id: true, tenantId: true, firstName: true },
+    const matches = await this.prisma.baseClient.user.findMany({
+      where: { email: sameEmail(email), isActive: true },
+      select: { id: true, tenantId: true, firstName: true, email: true, createdAt: true },
+      take: 5,
     });
+    const user = pickByTypedEmail(matches, email);
     if (!user) return;
 
     if (!this.email.isConfigured()) {
@@ -86,7 +89,7 @@ export class PasswordResetService {
     ]);
 
     await this.email.sendEmail({
-      to: email,
+      to: user.email,
       subject: 'Recuperá tu contraseña de Realfy',
       html:
         `<p>Hola ${escapeHtml(user.firstName)},</p>` +

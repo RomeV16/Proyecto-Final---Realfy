@@ -23,6 +23,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { CommonEmailService } from '../../common/email/common-email.service';
 import { OutboxService } from '../../common/messaging/outbox.service';
 import { parseOrThrow } from '../../common/validation/zod';
+import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
 import {
   buildWebLink,
   expiryFromNow,
@@ -225,10 +226,10 @@ export class UsersService {
   async invite(data: unknown): Promise<ShareableLink> {
     const validated = parseOrThrow(InviteUserSchema, data, 'Invalid invitation data');
     const { tenantId, userId } = this.requireAdminContext();
-    const email = validated.email.trim();
+    const email = normalizeLoginEmail(validated.email);
 
     const existingUser = await this.prisma.client.user.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' } },
+      where: { email: sameEmail(email) },
     });
     if (existingUser) {
       throw new BadRequestException({
@@ -238,7 +239,7 @@ export class UsersService {
     }
 
     const pending = await this.prisma.client.userInvitation.findFirst({
-      where: { email: { equals: email, mode: 'insensitive' }, acceptedAt: null },
+      where: { email: sameEmail(email), acceptedAt: null },
     });
     if (pending && !isExpired(pending.expiresAt)) {
       throw new ConflictException({
@@ -374,7 +375,7 @@ export class UsersService {
       }
       return tx.user.create({
         data: {
-          email: invitation.email,
+          email: normalizeLoginEmail(invitation.email),
           passwordHash,
           firstName: validated.firstName,
           lastName: validated.lastName,
