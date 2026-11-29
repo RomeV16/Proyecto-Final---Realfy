@@ -129,5 +129,21 @@ describe('retención de la respuesta de una consulta (tabla de transiciones)', (
       expect(await reopenAfterFailedDelivery(fakeDb(open, [{ outboxMessageId: 'm1', status: 'Failed' }]), 'm1')).toBeNull();
       expect(await reopenAfterFailedDelivery(fakeDb(conv(), []), 'otro')).toBeNull();
     });
+
+    it('CP-2265 — si otra respuesta del equipo sigue en la cola, la consulta queda retenida (no nula) para que al salir esa quede respondida', async () => {
+      const c = conv({ replyHeldAt: null, firstResponseAt: HELD });
+      const reopened = await reopenAfterFailedDelivery(
+        fakeDb(c, [
+          { outboxMessageId: 'm1', status: 'Failed' },
+          { outboxMessageId: 'm2', status: 'Pending' },
+        ]),
+        'm1',
+      );
+      expect(reopened).not.toBeNull();
+      expect(c.firstResponseAt).toBeNull();
+      expect(c.replyHeldAt).toBeInstanceOf(Date);
+      await completeReply(fakeDb(c, [{ outboxMessageId: 'm2', status: 'Sent' }]), 'm2', NOW);
+      expect(c.firstResponseAt).toEqual(NOW);
+    });
   });
 });

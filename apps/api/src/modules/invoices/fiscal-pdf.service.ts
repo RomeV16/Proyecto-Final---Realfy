@@ -261,7 +261,7 @@ export class FiscalPdfService {
     if (!emitterName) {
       throw new BadRequestException({
         error: 'FISCAL_ISSUER_DATA_MISSING',
-        message: 'The issuer has no business name to print: complete it before generating the PDF',
+        message: 'The issuer needs a business name (razón social) and a valid CUIT to print; the address is optional',
       });
     }
     const tenantData: TenantPdfData = {

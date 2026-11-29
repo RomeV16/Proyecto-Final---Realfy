@@ -162,18 +162,16 @@ export class OutboxDispatcherService extends CronBaseService {
   }
 
   /**
-   * `true` si el mensaje estuvo retenido (por el envío apagado o por cualquier otro motivo) y desde su primera
-   * retención pasó más que el máximo; uno programado a futuro cuenta desde su hora programada. La marca
-   * `firstHeldAt` no se pisa, así que otro motivo posterior (proveedor sin configurar, horario, reintentos) no
-   * reinicia ni saltea el plazo. Quedan afuera los mensajes con un enlace de un solo uso (invitaciones): tienen su
-   * propio vencimiento.
+   * `true` si el mensaje es más viejo que el máximo desde que debió salir (`scheduledAt`: la creación, o la hora
+   * programada si era a futuro), tenga o no marca de retención y sea cual sea su motivo actual. No depende de
+   * `firstHeldAt` (que es un dato informativo): un pendiente sin marca tras días con el despachador detenido
+   * también vence. Única excepción: los mensajes con un enlace de un solo uso (la invitación al equipo), que tienen su
+   * propio vencimiento. El reintento a mano reinicia `scheduledAt` (deliberado, de a uno).
    */
   private isStaleHeldMessage(message: any, now: Date): boolean {
-    if (!message.firstHeldAt) return false;
     const secrets = MESSAGE_TEMPLATES[message.templateKey as MessageTemplateKey]?.secretVars ?? [];
     if (secrets.length > 0) return false;
-    const since = Math.max(new Date(message.firstHeldAt).getTime(), new Date(message.scheduledAt).getTime());
-    return now.getTime() - since > this.config.maxPendingAgeMs;
+    return now.getTime() - new Date(message.scheduledAt).getTime() > this.config.maxPendingAgeMs;
   }
 
   /** Estado final «vencido sin enviar» (`EXPIRED_WHILE_OFF` si lo retenía el envío apagado, `EXPIRED_HELD` si otro motivo): queda a la vista en la cola para reenviarlo a mano y libera la consulta. */

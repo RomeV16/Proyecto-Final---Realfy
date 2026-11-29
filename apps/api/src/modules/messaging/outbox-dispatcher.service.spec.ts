@@ -339,7 +339,7 @@ describe('OutboxDispatcherService', () => {
     const previous = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';
     try {
-      const { dispatcher, email } = build({ rows: [message({ templateKey: 'staff_alert' })] });
+      const { dispatcher, email } = build({ rows: [message({ templateKey: 'staff_alert', scheduledAt: new Date(Date.now() - 60_000) })] });
       await dispatcher.handleDispatch();
       expect(email.sent).toHaveLength(1);
     } finally {
@@ -394,7 +394,7 @@ describe('OutboxDispatcherService', () => {
       }
     });
 
-    it('CP-2256 — la primera retención se marca al retener (proveedor, horario, reintento) y no se pisa; un mensaje nunca retenido sale', async () => {
+    it('CP-2256 — la primera retención se marca al retener (proveedor, horario, reintento) y no se pisa', async () => {
       const noProvider = build({ rows: [message()] });
       noProvider.email.configured = false;
       await noProvider.dispatcher.dispatchTenant('t-1', NOON);
@@ -402,9 +402,28 @@ describe('OutboxDispatcherService', () => {
       noProvider.rows[0].nextAttemptAt = null;
       await noProvider.dispatcher.dispatchTenant('t-1', new Date(NOON.getTime() + 60_000));
       expect(noProvider.rows[0].firstHeldAt).toEqual(NOON);
+    });
 
-      const fresh = build({ rows: [message({ scheduledAt: DAYS_3 })] });
-      expect((await fresh.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+    it('CP-2264 — la regla no depende de la marca: sin marca y sin motivo, de hace 3 días, con el envío activo, no sale', async () => {
+      const { dispatcher, email, rows } = build({ rows: [message({ scheduledAt: DAYS_3, statusReason: null, firstHeldAt: null })] });
+      expect((await dispatcher.dispatchTenant('t-1', NOON)).expired).toBe(1);
+      expect(email.sent).toHaveLength(0);
+      expect(rows[0]).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_HELD' });
+    });
+
+    it('CP-2264 — uno marcado «ahora» pero programado hace 3 días no sale (hold() no reinicia el reloj)', async () => {
+      const { dispatcher, email, rows } = build({ rows: [message({ scheduledAt: DAYS_3, firstHeldAt: NOON, statusReason: 'QUIET_HOURS' })] });
+      expect((await dispatcher.dispatchTenant('t-1', NOON)).expired).toBe(1);
+      expect(email.sent).toHaveLength(0);
+      expect(rows[0].status).toBe('Expired');
+    });
+
+    it('CP-2264 — uno reciente sale, con o sin marca; el motivo del vencido distingue el envío apagado', async () => {
+      const recent = build({ rows: [message({ scheduledAt: HOUR_1 }), message({ id: 'm-2', scheduledAt: HOUR_1, firstHeldAt: DAYS_3, statusReason: 'QUIET_HOURS', idempotencyKey: 'k-2' })] });
+      expect((await recent.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(2);
+      const off = build({ rows: [held()] });
+      await off.dispatcher.dispatchTenant('t-1', NOON);
+      expect(off.rows[0].statusReason).toBe('EXPIRED_WHILE_OFF');
     });
 
     it('CP-2256 — un mensaje programado a futuro cuenta desde su hora programada, no desde su retención', async () => {
@@ -430,7 +449,7 @@ describe('OutboxDispatcherService', () => {
       expect((await invalid.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
     });
 
-    it('las invitaciones y demás mensajes con enlace de un solo uso no pasan por esta retención', async () => {
+    it('CP-2264 — la invitación vieja (enlace de un solo uso) sale: es la única excepción', async () => {
       const { dispatcher, email } = build({
         rows: [held({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' } })],
       });

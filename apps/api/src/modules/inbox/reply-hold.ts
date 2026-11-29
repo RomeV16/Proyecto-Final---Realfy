@@ -28,7 +28,8 @@ import { MessageStatus } from '@realfy/shared';
  * (*) Solo si no queda otra respuesta de esa consulta esperando en la cola.
  * (**) Solo si la consulta sigue sin primera respuesta y no está cerrada.
  * (***) Solo si esa era la única respuesta del equipo que salió: la consulta deja de figurar como respondida, el
- * plazo vuelve a correr (ya vencido, el vigilante la marca y avisa) y se avisa al responsable.
+ * plazo vuelve a correr (ya vencido, el vigilante la marca y avisa) y se avisa al responsable. Si otra respuesta del
+ * equipo sigue en la cola, la consulta queda retenida (`replyHeldAt` fijado) para que al salir esa quede respondida.
  * Un mensaje que sale cuando la retención ya no está vigente (la consulta se reabrió) no cumple el plazo nuevo.
  */
 export const REPLY_HOLD_TRANSITIONS = [
@@ -130,9 +131,19 @@ export async function reopenAfterFailedDelivery(db: ReplyHoldDb, outboxMessageId
     },
   });
   if (delivered > 0) return null;
+  // Si otra respuesta del equipo sigue en la cola o enviándose, la consulta sigue retenida para que, al salir esa,
+  // quede respondida; si no, el plazo vuelve a correr.
+  const waiting = await db.conversationMessage.count({
+    where: {
+      conversationId,
+      isAutoReply: false,
+      outboxMessageId: { not: outboxMessageId },
+      outboxMessage: { is: { status: { in: WAITING } } },
+    },
+  });
   const { count } = await db.conversation.updateMany({
     where: { id: conversationId, firstResponseAt: { not: null }, status: { notIn: CLOSED_CONVERSATION as any[] } },
-    data: { firstResponseAt: null, replyHeldAt: null },
+    data: { firstResponseAt: null, replyHeldAt: waiting > 0 ? new Date() : null },
   });
   if (count === 0) return null;
   const conv = await db.conversation.findUnique({

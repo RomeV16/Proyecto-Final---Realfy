@@ -208,6 +208,7 @@
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
    "FISCAL_ISSUER_DATA_MISSING": "The voucher issuer has no business name to print: complete it before generating the PDF.",
+   "FISCAL_ISSUER_DATA_MISSING": "The voucher issuer needs a business name and a valid CUIT to print (the address is optional): complete them before generating the PDF.",
    "SLUG_RESERVED": "That identifier is reserved by the platform: choose another one.",
    "SLUG_CHANGE_TOO_SOON": "The microsite identifier was changed less than 24 hours ago: try again later.",
    "SLUG_HISTORY_LIMIT": "This agency has reached the limit of 5 previous identifiers: choose one it already used.",
