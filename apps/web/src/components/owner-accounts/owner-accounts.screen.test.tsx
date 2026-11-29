@@ -359,7 +359,7 @@ describe('Locadores: cuenta corriente', () => {
 
   it('saldo inicial: valida, confirma con importe y motivo, y guarda (CP-473)', async () => {
     mockApi({ write: () => ({ id: 'e9', amount: '-1500.50' }) });
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     renderEs(<OwnerLedger personId={ANA} />);
     await screen.findByRole('heading', { name: 'Cuenta corriente de Ana Locadora' });
     await user.click(screen.getByRole('button', { name: 'Saldo inicial' }));
