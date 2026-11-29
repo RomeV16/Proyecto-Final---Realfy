@@ -84,7 +84,7 @@ function buildMocks() {
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
 
   const prisma = { client };
-  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined) };
+  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined), bust: jest.fn() };
   return { prisma, client, closureSummaries };
 }
 

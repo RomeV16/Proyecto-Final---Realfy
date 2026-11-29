@@ -5,6 +5,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import Decimal from 'decimal.js';
 import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -165,10 +166,14 @@ export class ContractsService {
       if (filters.startDateFrom) where.startDate.gte = new Date(filters.startDateFrom);
       if (filters.startDateTo) where.startDate.lte = new Date(filters.startDateTo);
     }
+    // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
+    // Es el que cuenta el panel de inicio para los contratos por vencer.
     if (filters.endDateFrom || filters.endDateTo) {
-      where.endDate = {};
-      if (filters.endDateFrom) where.endDate.gte = new Date(filters.endDateFrom);
-      if (filters.endDateTo) where.endDate.lte = new Date(filters.endDateTo);
+      const range: Record<string, Date> = {};
+      if (filters.endDateFrom) range.gte = new Date(filters.endDateFrom);
+      if (filters.endDateTo) range.lte = new Date(filters.endDateTo);
+      and.push({ OR: [{ actualEndDate: null, endDate: range }, { actualEndDate: range }] });
+      where.AND = and;
     }
 
     // Guarantee expiry filter: contracts with guarantees expiring within N days
@@ -564,17 +569,42 @@ export class ContractsService {
       });
     }
 
-    if (validated.endDate && new Date(validated.endDate).getTime() <= existing.startDate.getTime()) {
+    // Propiedad, tipo, inicio, alquiler y moneda solo se corrigen mientras el contrato es un
+    // borrador: después, cambiarlos movería liquidaciones ya emitidas. Para un contrato en
+    // curso están las vías formales (ajuste, convenio, prórroga, renovación).
+    const draftOnlyChanged = this.draftOnlyFieldsChanged(validated, existing);
+    if (draftOnlyChanged.length > 0 && existing.status !== ContractStatus.Borrador) {
+      throw new ConflictException({
+        error: 'CONTRACT_NOT_DRAFT',
+        message: `These fields can only be edited while the contract is a draft: ${draftOnlyChanged.join(', ')}`,
+        fields: draftOnlyChanged,
+      });
+    }
+
+    const newStart = validated.startDate ? new Date(validated.startDate) : existing.startDate;
+    const newEnd = validated.endDate ? new Date(validated.endDate) : existing.endDate;
+    if (newEnd.getTime() <= newStart.getTime()) {
       throw new BadRequestException({
         error: 'VALIDATION_ERROR',
         message: 'endDate must be after startDate',
       });
     }
 
+    if (validated.propertyId && validated.propertyId !== existing.propertyId) {
+      const property = await this.prisma.client.property.findFirst({ where: { id: validated.propertyId } });
+      if (!property) {
+        throw new BadRequestException({
+          error: 'PROPERTY_NOT_FOUND',
+          message: `Property ${validated.propertyId} not found`,
+        });
+      }
+      await assertPropertyActive(this.prisma.client, validated.propertyId);
+    }
+
     // Fin real o prórroga de palabra: no puede ser anterior al inicio.
     if (
       validated.actualEndDate &&
-      new Date(validated.actualEndDate).getTime() < existing.startDate.getTime()
+      new Date(validated.actualEndDate).getTime() < newStart.getTime()
     ) {
       throw new BadRequestException({
         error: 'VALIDATION_ERROR',
@@ -619,8 +649,11 @@ export class ContractsService {
         ? existing.actualEndDate !== null
         : existing.actualEndDate === null ||
           new Date(validated.actualEndDate).getTime() !== existing.actualEndDate.getTime());
+    const startChanged =
+      validated.startDate !== undefined && newStart.getTime() !== existing.startDate.getTime();
     const datesChanged =
       (validated.endDate && new Date(validated.endDate).getTime() !== existing.endDate.getTime()) ||
+      startChanged ||
       actualEndChanged ||
       (validated.adjustmentPeriod && validated.adjustmentPeriod !== existing.adjustmentPeriod);
 
@@ -674,6 +707,9 @@ export class ContractsService {
       }
 
       await this.syncRulesAfterUpdate(tx, existing, validated, touchesRules);
+      if (existing.status === ContractStatus.Borrador) {
+        await this.syncDraftAfterUpdate(tx, existing, validated, newStart);
+      }
       if (touchesConventions) {
         // Las convenciones de liquidación de un contrato sin convenios se corrigen en su versión inicial.
         await tx.contractTermsVersion.updateMany({
@@ -699,6 +735,79 @@ export class ContractsService {
     }
 
     return this.findOne(id);
+  }
+
+  /** Campos de solo borrador que el pedido cambia respecto de lo guardado. */
+  private draftOnlyFieldsChanged(validated: any, existing: any): string[] {
+    const changed: string[] = [];
+    if (validated.propertyId !== undefined && validated.propertyId !== existing.propertyId) {
+      changed.push('propertyId');
+    }
+    if (validated.contractType !== undefined && validated.contractType !== existing.contractType) {
+      changed.push('contractType');
+    }
+    if (
+      validated.startDate !== undefined &&
+      new Date(validated.startDate).getTime() !== existing.startDate.getTime()
+    ) {
+      changed.push('startDate');
+    }
+    if (validated.rentAmount !== undefined && !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString())) {
+      changed.push('rentAmount');
+    }
+    if (validated.rentCurrency !== undefined && validated.rentCurrency !== existing.rentCurrency) {
+      changed.push('rentCurrency');
+    }
+    return changed;
+  }
+
+  /**
+   * Lo que se creó junto con el borrador y depende de su inicio, su alquiler o su
+   * propiedad: el primer período, la vigencia de las reglas y de los locadores y
+   * la primera cuota del depósito. Se mantiene a la par para que no quede una
+   * fecha vieja repartida en filas que el usuario ya no ve.
+   */
+  private async syncDraftAfterUpdate(
+    tx: any,
+    existing: any,
+    validated: any,
+    newStart: Date,
+  ): Promise<void> {
+    const startChanged = newStart.getTime() !== existing.startDate.getTime();
+    if (startChanged) {
+      await tx.contractPeriod.updateMany({
+        where: { contractId: existing.id, seq: 1 },
+        data: { startDate: newStart },
+      });
+      await tx.contractTermsVersion.updateMany({
+        where: { contractId: existing.id, validFrom: existing.startDate },
+        data: { validFrom: newStart },
+      });
+      await tx.contractLessor.updateMany({
+        where: { contractId: existing.id, validFrom: existing.startDate },
+        data: { validFrom: newStart },
+      });
+      await tx.contractDepositInstallment.updateMany({
+        where: { deposit: { contractId: existing.id }, number: 1, paidAt: null },
+        data: { dueDate: newStart },
+      });
+    }
+    if (
+      validated.rentAmount !== undefined &&
+      !new Decimal(validated.rentAmount).equals(existing.rentAmount.toString())
+    ) {
+      await tx.contractPeriod.updateMany({
+        where: { contractId: existing.id, seq: 1 },
+        data: { initialRent: validated.rentAmount },
+      });
+    }
+    const propertyId = validated.propertyId ?? existing.propertyId;
+    if (startChanged || propertyId !== existing.propertyId) {
+      const lessors = await tx.contractLessor.findMany({ where: { contractId: existing.id } });
+      for (const row of lessors) {
+        await assertLessorRefs(tx, row, { contractId: existing.id, propertyId, at: row.validFrom });
+      }
+    }
   }
 
   /** El cambio pide modificar la modalidad de ajuste respecto de lo guardado. */
@@ -1199,6 +1308,9 @@ export class ContractsService {
    * contrato ofrece generarlo.
    */
   private summarizeClosure(tenantId: string, contractId: string): void {
+    // El estado ya cambió: lo que la ficha leyó antes ("contrato abierto") deja de valer
+    // ahora, no cuando termine de redactarse el resumen.
+    this.closureSummaries.bust(tenantId, contractId);
     this.closureSummaries.generateOnClosure(tenantId, contractId).catch((err: unknown) => {
       this.logger.warn('Closure summary generation failed', {
         contractId,

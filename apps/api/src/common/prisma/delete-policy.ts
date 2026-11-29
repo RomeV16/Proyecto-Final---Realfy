@@ -121,6 +121,8 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /fees/:id/staff-commissions/:commissionId': 'StaffCommission',
     'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
     'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
+    'DELETE /contracts/:id/persons/:contractPersonId': 'ContractPerson',
+    'DELETE /contracts/:id/guarantees/:guaranteeId': 'ContractGuarantee',
     'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
     'DELETE /contracts/:contractId/commission': 'ContractCommission',
   }),
