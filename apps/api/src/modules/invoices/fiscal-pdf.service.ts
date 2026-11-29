@@ -245,7 +245,7 @@ export class FiscalPdfService {
     // Fallback: pdfmake
     const tenantData: TenantPdfData = {
       name: tenant.name,
-      cuit: tenant.cuit,
+      cuit: tenant.cuit ?? '',
       address: (tenant as any).address ?? null,
       fiscalCondition: issuer?.fiscalCondition ?? 'ResponsableInscripto',
     };

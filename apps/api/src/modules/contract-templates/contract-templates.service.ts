@@ -23,6 +23,7 @@ import {
   TemplateSyntaxError,
   TEMPLATE_LIST_NAMES,
 } from '@realfy/shared';
+import { isPrintableCuit } from './tenant-cuit';
 import { DEFAULT_TEMPLATES } from './default-templates';
 import { parseOrThrow } from '../../common/validation/zod';
 
@@ -380,10 +381,10 @@ export class ContractTemplatesService {
       });
     }
 
-    if (!tenant.cuit?.trim() && extractVariablesSafe(template.body).includes('inmobiliaria.cuit')) {
+    if (!isPrintableCuit(tenant.cuit) && extractVariablesSafe(template.body).includes('inmobiliaria.cuit')) {
       throw new BadRequestException({
         error: 'TENANT_CUIT_REQUIRED',
-        message: 'The agency CUIT is missing: set it in Settings before generating this document',
+        message: 'The agency CUIT is missing or not valid: set it in Settings before generating this document',
       });
     }
 

@@ -1,3 +1,4 @@
+import { isPrintableCuit } from './tenant-cuit';
 import {
   amountInWords,
   dateInWords,
@@ -398,7 +399,7 @@ export function buildContractTemplateData(
   // ─── Tenant (inmobiliaria) fields ───────────────────
   vars['inmobiliaria.nombre'] = tenant.name;
   // Sin CUIT cargado la variable queda sin resolver: generar el documento avisa en vez de imprimir uno falso.
-  if (tenant.cuit?.trim()) vars['inmobiliaria.cuit'] = tenant.cuit.trim();
+  if (isPrintableCuit(tenant.cuit)) vars['inmobiliaria.cuit'] = tenant.cuit.trim();
   if (tenant.province) vars['inmobiliaria.provincia'] = tenant.province;
   if (tenant.licenseNumber?.trim()) vars['inmobiliaria.matricula'] = tenant.licenseNumber.trim();
   if (tenant.address?.trim()) vars['inmobiliaria.domicilio'] = tenant.address.trim();

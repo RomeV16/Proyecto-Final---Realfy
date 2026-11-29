@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ContractTemplatesService } from './contract-templates.service';
 
-const TENANT = { id: 't1', name: 'Inmobiliaria Demo', cuit: '30-11111111-1', province: 'Provincia Demo', licenseNumber: 'Mat. 1', address: 'Calle 1' };
+const TENANT = { id: 't1', name: 'Inmobiliaria Demo', cuit: '30-71234567-1', province: 'Provincia Demo', licenseNumber: 'Mat. 1', address: 'Calle 1' };
 const person = (firstName: string, lastName: string, dni: string) => ({ firstName, lastName, dni });
 const CONTRACT = {
   id: 'c1',
@@ -165,6 +165,15 @@ describe('ContractTemplatesService — generar el documento', () => {
     expect(pdf.generatePdf).not.toHaveBeenCalled();
   });
 
+  it('CP-2223 — un CUIT provisorio o con el dígito verificador mal tampoco se imprime: el documento avisa', async () => {
+    for (const cuit of ['00-12345678-0', '30-71234567-0', '30712345671', '30-1234-5']) {
+      const { service, pdf } = build({ body: 'CUIT {{inmobiliaria.cuit}}', tenant: { ...TENANT, cuit } });
+      const e = await rejection(service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' }));
+      expect(e.getResponse()).toMatchObject({ error: 'TENANT_CUIT_REQUIRED' });
+      expect(pdf.generatePdf).not.toHaveBeenCalled();
+    }
+  });
+
   it('sin CUIT, una plantilla que no lo usa se genera igual, y con CUIT cargado se imprime tal cual', async () => {
     const without = build({ body: '{{inmobiliaria.nombre}}', tenant: { ...TENANT, cuit: '' } });
     await without.service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' });
@@ -172,6 +181,6 @@ describe('ContractTemplatesService — generar el documento', () => {
 
     const withCuit = build({ body: 'CUIT {{inmobiliaria.cuit}}' });
     await withCuit.service.generateDocument('c1', { templateId: '0d9bdf7e-8f4c-4a52-9d8e-5b3b4a6b3c11', format: 'pdf' });
-    expect(withCuit.pdf.generatePdf.mock.calls[0][0]).toBe('CUIT 30-11111111-1');
+    expect(withCuit.pdf.generatePdf.mock.calls[0][0]).toBe('CUIT 30-71234567-1');
   });
 });
