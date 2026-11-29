@@ -76,19 +76,28 @@ export const AAD_LABEL = {
 
 const MIN_KEY_VERSION = 1;
 export const MAX_KEY_VERSION = 0xffff;
-/** Largo máximo, en bytes UTF-8, de cada campo de los datos asociados. */
+/** Largo máximo, en bytes, de cada campo de los datos asociados. */
 export const MAX_AAD_FIELD_BYTES = 255;
+/** Los campos de texto son ASCII imprimible: su codificación a bytes es única. */
+const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 
 /**
  * Datos asociados: la etiqueta de dominio y cada campo, en orden, precedidos por
  * su largo en dos bytes big-endian. A diferencia de unir con un separador, esta
  * codificación es inyectiva aunque un campo contenga el separador: dos listas de
  * campos distintas nunca producen los mismos bytes.
+ *
+ * Los campos de texto tienen que ser ASCII imprimible. Una cadena de JavaScript
+ * con un sustituto UTF-16 suelto se codifica en UTF-8 como U+FFFD, así que dos
+ * cadenas distintas darían los mismos bytes; con ASCII eso no puede pasar.
  */
 export function encodeAad(label: string, fields: ReadonlyArray<string | Buffer>): Buffer {
   const parts: Buffer[] = [];
   for (const field of [label, ...fields]) {
-    const bytes = typeof field === 'string' ? Buffer.from(field, 'utf8') : field;
+    if (typeof field === 'string' && field.length > 0 && !PRINTABLE_ASCII.test(field)) {
+      throw new FileCryptoUsageError('los campos de texto de los datos asociados tienen que ser ASCII imprimible');
+    }
+    const bytes = typeof field === 'string' ? Buffer.from(field, 'ascii') : field;
     if (bytes.length === 0 || bytes.length > MAX_AAD_FIELD_BYTES) {
       throw new FileCryptoUsageError(
         `cada campo de los datos asociados tiene que tener entre 1 y ${MAX_AAD_FIELD_BYTES} bytes`,
@@ -137,6 +146,18 @@ export interface ParsedVersioned extends ParsedSealed {
   version: number;
 }
 
+/**
+ * Los campos `Bytes` de Prisma llegan como `Uint8Array`, no como `Buffer`. Se
+ * aceptan los dos: el `Uint8Array` se envuelve en un `Buffer` sobre la misma
+ * memoria, sin copiar. Cualquier otro tipo es un error de uso, distinto de un
+ * error de integridad: el problema está en quien llama, no en los datos.
+ */
+export function asBytes(value: Uint8Array, what: string): Buffer {
+  if (Buffer.isBuffer(value)) return value;
+  if (value instanceof Uint8Array) return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+  throw new FileCryptoUsageError(`${what} tiene que ser un Buffer o un Uint8Array`);
+}
+
 function startsWith(buf: Buffer, magic: Buffer): boolean {
   return buf.length >= magic.length && buf.subarray(0, magic.length).equals(magic);
 }
@@ -146,8 +167,8 @@ function startsWith(buf: Buffer, magic: Buffer): boolean {
  * entre el mínimo (contenido vacío) y el tope. No hay bytes opcionales ni de
  * relleno, así que cualquier byte de más o de menos es un error.
  */
-export function parseObject(object: Buffer): ParsedSealed {
-  if (!Buffer.isBuffer(object)) throw new FileIntegrityError('malformed');
+export function parseObject(input: Uint8Array): ParsedSealed {
+  const object = asBytes(input, 'el objeto cifrado');
   if (object.length < OBJECT_OVERHEAD_BYTES) throw new FileIntegrityError('malformed');
   if (object.length > OBJECT_OVERHEAD_BYTES + MAX_PLAINTEXT_BYTES) throw new FileIntegrityError('malformed');
   if (!startsWith(object, OBJECT_MAGIC)) throw new FileIntegrityError('malformed');
@@ -163,7 +184,7 @@ export function parseObject(object: Buffer): ParsedSealed {
 }
 
 function parseFixedVersioned(buf: Buffer, magic: Buffer, totalBytes: number, bodyBytes: number): ParsedVersioned {
-  if (!Buffer.isBuffer(buf) || buf.length !== totalBytes) throw new FileIntegrityError('malformed');
+  if (buf.length !== totalBytes) throw new FileIntegrityError('malformed');
   if (!startsWith(buf, magic)) throw new FileIntegrityError('malformed');
   if (buf[magic.length] !== FORMAT_V1) throw new FileIntegrityError('malformed');
   const version = buf.readUInt16BE(magic.length + 1);
@@ -181,17 +202,22 @@ function parseFixedVersioned(buf: Buffer, magic: Buffer, totalBytes: number, bod
 }
 
 /** Parseo estricto del sobre: exactamente 67 bytes con marca, formato y versión válidos. */
-export function parseEnvelope(envelope: Buffer): ParsedVersioned {
-  return parseFixedVersioned(envelope, ENVELOPE_MAGIC, ENVELOPE_BYTES, KEY_BYTES);
+export function parseEnvelope(envelope: Uint8Array): ParsedVersioned {
+  return parseFixedVersioned(asBytes(envelope, 'el sobre'), ENVELOPE_MAGIC, ENVELOPE_BYTES, KEY_BYTES);
 }
 
 /** Parseo estricto del testigo: exactamente 67 bytes con marca, formato y versión válidos. */
-export function parseCanary(canary: Buffer): ParsedVersioned {
-  return parseFixedVersioned(canary, CANARY_MAGIC, CANARY_BYTES, CANARY_PLAINTEXT.length);
+export function parseCanary(canary: Uint8Array): ParsedVersioned {
+  return parseFixedVersioned(asBytes(canary, 'el testigo'), CANARY_MAGIC, CANARY_BYTES, CANARY_PLAINTEXT.length);
 }
 
-/** Versión de clave maestra con que se envolvió un sobre, sin abrirlo. */
-export function envelopeKeyVersion(envelope: Buffer): number {
+/**
+ * Versión de clave maestra con que se envolvió un sobre, leída de su cabecera
+ * (bytes 5 y 6) sin abrirlo. Es la única fuente de esa versión: guardarla además
+ * en una columna aparte permitiría que las dos se desalineen. En SQL, sobre una
+ * columna `bytea`: `get_byte(sobre, 5) * 256 + get_byte(sobre, 6)`.
+ */
+export function envelopeKeyVersion(envelope: Uint8Array): number {
   return parseEnvelope(envelope).version;
 }
 

@@ -1,6 +1,15 @@
 import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { Logger } from '@nestjs/common';
-import { type FileCryptoContext, type FileKeySource, openFile, rewrapEnvelope, sealFile } from './envelope';
+import {
+  type FileCryptoContext,
+  type FileKeySource,
+  FILE_OWNER_TYPES,
+  FILE_PURPOSES,
+  FILE_VARIANTS,
+  openFile,
+  rewrapEnvelope,
+  sealFile,
+} from './envelope';
 import { FileCryptoUsageError, FileIntegrityError, FileKeyUnavailableError, FileTooLargeError } from './errors';
 import { keyEnv, readyKeyring, testMasterKey } from './file-crypto.testing';
 import { ENVELOPE_BYTES, MAX_PLAINTEXT_BYTES, OBJECT_OVERHEAD_BYTES, envelopeKeyVersion } from './format';
@@ -76,8 +85,18 @@ describe('cifrado de sobre de archivos', () => {
       const sealed = sealFile(plaintext, ctxA, v1);
       expect(sealed.object.length).toBe(size + OBJECT_OVERHEAD_BYTES);
       expect(sealed.envelope.length).toBe(ENVELOPE_BYTES);
-      expect(sealed.keyVersion).toBe(1);
+      expect(envelopeKeyVersion(sealed.envelope)).toBe(1);
       expect(openFile(sealed.object, sealed.envelope, ctxA, v1)).toEqual(plaintext);
+    });
+
+    it('acepta Uint8Array (como llegan los Bytes de Prisma) en el contenido, el objeto y el sobre', () => {
+      const plaintext = new Uint8Array([1, 2, 3, 4]);
+      const sealed = sealFile(plaintext, ctxA, v1);
+      const asPrisma = (b: Buffer) => new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+      expect(openFile(asPrisma(sealed.object), asPrisma(sealed.envelope), ctxA, v1)).toEqual(Buffer.from(plaintext));
+      expect(rewrapEnvelope(asPrisma(sealed.envelope), ctxA, v1).changed).toBe(false);
+      expect(() => openFile('x' as unknown as Buffer, sealed.envelope, ctxA, v1)).toThrow(FileCryptoUsageError);
+      expect(() => openFile(sealed.object, 42 as unknown as Buffer, ctxA, v1)).toThrow(FileCryptoUsageError);
     });
 
     it('10 MB de contenido', () => {
@@ -173,7 +192,7 @@ describe('cifrado de sobre de archivos', () => {
       expectIntegrity(() => openFile(b.object, b.envelope, ctxA, v1));
     });
 
-    it.each([
+    it.each<[string, Partial<FileCryptoContext>]>([
       ['otra inmobiliaria', { tenantId: 'tenant-b' }],
       ['otro registro', { fileId: 'file-z' }],
       ['otro dueño', { ownerId: 'person-z' }],
@@ -186,9 +205,40 @@ describe('cifrado de sobre de archivos', () => {
     });
 
     it('el contexto se compara por bytes: un campo partido distinto no abre', () => {
-      const ctx = { ...ctxA, ownerType: 'Person', ownerId: 'x' };
+      const ctx: FileCryptoContext = { ...ctxA, tenantId: 'ab', fileId: 'c' };
       const a = sealFile(Buffer.from('x'), ctx, v1);
-      expectIntegrity(() => openFile(a.object, a.envelope, { ...ctx, ownerType: 'Perso', ownerId: 'nx' }, v1));
+      expectIntegrity(() => openFile(a.object, a.envelope, { ...ctx, tenantId: 'a', fileId: 'bc' }, v1));
+    });
+
+    it('propósito, variante y tipo de dueño son valores cerrados, también al ejecutar', () => {
+      for (const [field, value] of [['purpose', 'Otro'], ['variant', 'thumb'], ['ownerType', 'User']] as const) {
+        const broken = { ...ctxA, [field]: value } as unknown as FileCryptoContext;
+        expect(() => sealFile(Buffer.from('x'), broken, v1)).toThrow(`${field} no es un valor conocido`);
+      }
+      for (const purpose of FILE_PURPOSES) {
+        for (const variant of FILE_VARIANTS) {
+          for (const ownerType of FILE_OWNER_TYPES) {
+            expect(() => sealFile(Buffer.alloc(0), { ...ctxA, purpose, variant, ownerType }, v1)).not.toThrow();
+          }
+        }
+      }
+    });
+
+    it('identificadores con caracteres fuera de ASCII imprimible se rechazan como error de uso', () => {
+      expect(() => sealFile(Buffer.from('x'), { ...ctxA, fileId: 'archivo-\ud800' }, v1)).toThrow(FileCryptoUsageError);
+      expect(() => sealFile(Buffer.from('x'), { ...ctxA, ownerId: 'persona-ñ' }, v1)).toThrow(FileCryptoUsageError);
+    });
+
+    it('la reversión no está garantizada: un par objeto y sobre anterior del mismo archivo sigue abriendo', () => {
+      // Quien puede escribir en la base y en el almacenamiento, sin conocer la clave,
+      // puede volver a poner una versión anterior del mismo archivo. El cifrado no lo
+      // detecta (no hay frescura); lo documenta el ADR-0021.
+      const before = sealFile(Buffer.from('versión anterior'), ctxA, v1);
+      const after = sealFile(Buffer.from('versión actual'), ctxA, v1);
+      expect(openFile(after.object, after.envelope, ctxA, v1).toString()).toBe('versión actual');
+      expect(openFile(before.object, before.envelope, ctxA, v1).toString()).toBe('versión anterior');
+      // Lo que sí falla es mezclar el objeto de una versión con el sobre de la otra.
+      expectIntegrity(() => openFile(before.object, after.envelope, ctxA, v1));
     });
 
     it('rechaza un contexto incompleto sin cifrar ni descifrar nada', () => {
@@ -222,10 +272,8 @@ describe('cifrado de sobre de archivos', () => {
     });
 
     it('lo nuevo se envuelve con la versión activa', () => {
-      expect(sealFile(Buffer.from('x'), ctxA, v1v2Active1).keyVersion).toBe(1);
-      const sealed = sealFile(Buffer.from('x'), ctxA, v1v2Active2);
-      expect(sealed.keyVersion).toBe(2);
-      expect(envelopeKeyVersion(sealed.envelope)).toBe(2);
+      expect(envelopeKeyVersion(sealFile(Buffer.from('x'), ctxA, v1v2Active1).envelope)).toBe(1);
+      expect(envelopeKeyVersion(sealFile(Buffer.from('x'), ctxA, v1v2Active2).envelope)).toBe(2);
     });
   });
 
@@ -236,7 +284,8 @@ describe('cifrado de sobre de archivos', () => {
       const objectBefore = Buffer.from(original.object);
 
       const rotated = rewrapEnvelope(original.envelope, ctxA, v1v2Active2);
-      expect(rotated.keyVersion).toBe(2);
+      expect(rotated.changed).toBe(true);
+      expect(rotated.previous.equals(original.envelope)).toBe(true);
       expect(envelopeKeyVersion(rotated.envelope)).toBe(2);
       expect(original.object.equals(objectBefore)).toBe(true);
 
@@ -251,16 +300,26 @@ describe('cifrado de sobre de archivos', () => {
     it('el destino es siempre la versión activa: para volver a la 1 se activa la 1', () => {
       const original = sealFile(Buffer.from('x'), ctxA, v1v2Active2);
       const back = rewrapEnvelope(original.envelope, ctxA, v1v2Active1);
-      expect(back.keyVersion).toBe(1);
+      expect(envelopeKeyVersion(back.envelope)).toBe(1);
       expect(openFile(original.object, back.envelope, ctxA, v1)).toEqual(Buffer.from('x'));
       // Sin la versión del sobre configurada no hay nada que volver a envolver.
       expect(() => rewrapEnvelope(original.envelope, ctxA, v1)).toThrow(FileKeyUnavailableError);
     });
 
+    it('si ya está en la versión activa y el dueño no cambia, no hay nada que escribir', () => {
+      const original = sealFile(Buffer.from('x'), ctxA, v1v2Active2);
+      const same = rewrapEnvelope(original.envelope, ctxA, v1v2Active2);
+      expect(same).toEqual({ envelope: original.envelope, previous: original.envelope, changed: false });
+      // El mismo dueño pasado explícitamente tampoco cambia nada.
+      expect(rewrapEnvelope(original.envelope, ctxA, v1v2Active2, { owner: { ownerType: 'Person', ownerId: 'person-a' } }).changed).toBe(false);
+      // Aun sin cambios, un contexto equivocado falla.
+      expectIntegrity(() => rewrapEnvelope(original.envelope, ctxB, v1v2Active2));
+    });
+
     it('cada sobre nuevo tiene su propio nonce', () => {
-      const original = sealFile(Buffer.from('x'), ctxA, v1);
-      const a = rewrapEnvelope(original.envelope, ctxA, v1);
-      const b = rewrapEnvelope(original.envelope, ctxA, v1);
+      const original = sealFile(Buffer.from('x'), ctxA, v1v2Active1);
+      const a = rewrapEnvelope(original.envelope, ctxA, v1v2Active2);
+      const b = rewrapEnvelope(original.envelope, ctxA, v1v2Active2);
       expect(a.envelope.subarray(7, 19).equals(b.envelope.subarray(7, 19))).toBe(false);
       expect(a.envelope.equals(original.envelope)).toBe(false);
     });
@@ -276,15 +335,16 @@ describe('cifrado de sobre de archivos', () => {
     it('el sobre vuelve a envolverse para el dueño nuevo; el viejo deja de abrir', () => {
       const plaintext = Buffer.from('documento de la persona fusionada');
       const original = sealFile(plaintext, ctxA, v1);
-      const owner = { ownerType: 'Person', ownerId: 'person-merged' };
+      const owner = { ownerType: 'Person', ownerId: 'person-merged' } as const;
       const moved = rewrapEnvelope(original.envelope, ctxA, v1, { owner });
+      expect(moved.changed).toBe(true);
       expect(openFile(original.object, moved.envelope, { ...ctxA, ...owner }, v1)).toEqual(plaintext);
       expectIntegrity(() => openFile(original.object, moved.envelope, ctxA, v1));
     });
 
     it('no permite cambiar la inmobiliaria ni el registro, ni un dueño vacío', () => {
       const original = sealFile(Buffer.from('x'), ctxA, v1);
-      const sneaky = { ownerType: 'Person', ownerId: 'p', tenantId: 'tenant-b', fileId: 'file-z' };
+      const sneaky = { ownerType: 'Person', ownerId: 'p', tenantId: 'tenant-b', fileId: 'file-z' } as const;
       const moved = rewrapEnvelope(original.envelope, ctxA, v1, { owner: sneaky });
       // Lo que no es dueño se ignora: el sobre sigue atado a tenant-a y file-a.
       expect(openFile(original.object, moved.envelope, { ...ctxA, ownerId: 'p' }, v1)).toEqual(Buffer.from('x'));
@@ -295,7 +355,8 @@ describe('cifrado de sobre de archivos', () => {
   });
 
   describe('CP-1711 — vector fijo del formato 1', () => {
-    // Generado una vez con la clave de prueba `testMasterKey('vector-v7')`, versión 7.
+    // Generado una vez con la clave de prueba `testMasterKey('vector-v7')` (sha256 de
+    // "realfy/test-key/vector-v7"), versión 7.
     // Si esta prueba falla, cambió el formato: lo ya guardado dejaría de abrir.
     const VECTOR_KEY = testMasterKey('vector-v7');
     const VECTOR_CTX: FileCryptoContext = {
@@ -308,11 +369,11 @@ describe('cifrado de sobre de archivos', () => {
     };
     const VECTOR_PLAINTEXT = 'Realfy: vector de prueba del formato 1.';
     const VECTOR_OBJECT = Buffer.from(
-      '52465946012c5dcb139a0cc4507b4990be8ff0d3e94adb0538bdbcef0c4086747d61244bb0fcf38c57b0e32d45814e6c195a82deb5e973f733f0c39c7fada6d4fcbbf8c894e88915',
+      '5246594601d050f7e43f5e1d8edc613e1087144bae14891fd390ecb496cc4eb67a3789d58ec1bd9dbaa9dbb3dbcff469d8a7def6201ef6e3da3f284455202d472df65d5bd5f734cb',
       'hex',
     );
     const VECTOR_ENVELOPE = Buffer.from(
-      '5246594b01000759104bce43ddd5f8394ffbd030503151cc49c87f68fd10a2f51b9c7793934f54dd0b5bd88528e4b1ed8e6ab62178314a3579239b84bcfa4156715270',
+      '5246594b010007a9d12c8e82ea9a8859607a6e093f90028c907868c58cbb4c75bda97bc14620eca5864146bbf8bf8521df38c99d3281ab676bde3a399fb284cf16295e',
       'hex',
     );
 
@@ -323,7 +384,7 @@ describe('cifrado de sobre de archivos', () => {
 
     it('se abre siguiendo solo la especificación escrita, con node:crypto', () => {
       const field = (s: string | Buffer) => {
-        const bytes = typeof s === 'string' ? Buffer.from(s, 'utf8') : s;
+        const bytes = typeof s === 'string' ? Buffer.from(s, 'ascii') : s;
         const len = Buffer.alloc(2);
         len.writeUInt16BE(bytes.length);
         return Buffer.concat([len, bytes]);
@@ -335,7 +396,7 @@ describe('cifrado de sobre de archivos', () => {
         decipher.setAuthTag(data.subarray(data.length - 16));
         return Buffer.concat([decipher.update(data.subarray(headerLen + 12, data.length - 16)), decipher.final()]);
       };
-      const kek = Buffer.from(hkdfSync('sha256', VECTOR_KEY, Buffer.from('realfy/keyring/v1'), 'realfy/kek/files', 32));
+      const kek = Buffer.from(hkdfSync('sha256', VECTOR_KEY, Buffer.from('realfy/keyring/v1'), 'realfy/kek/files/v7', 32));
       const envHeader = VECTOR_ENVELOPE.subarray(0, 7);
       expect(envHeader.toString('hex')).toBe('5246594b010007');
       const dek = gcm(
@@ -370,8 +431,9 @@ describe('cifrado de sobre de archivos', () => {
       const sealed = sealFile(Buffer.from('x'), ctxA, spy);
       openFile(sealed.object, sealed.envelope, ctxA, spy);
       rewrapEnvelope(sealed.envelope, ctxA, spy);
-      // Sellar: envolver. Abrir: desenvolver. Volver a envolver: desenvolver, envolver y verificar.
-      expect(handed.length).toBe(5);
+      rewrapEnvelope(sealed.envelope, ctxA, spy, { owner: { ownerType: 'Person', ownerId: 'otra' } });
+      // Sellar: envolver. Abrir: desenvolver. Sin cambios: desenvolver. Otro dueño: desenvolver, envolver y verificar.
+      expect(handed.length).toBe(6);
       for (const key of handed) expect(key.equals(Buffer.alloc(32))).toBe(true);
     });
   });

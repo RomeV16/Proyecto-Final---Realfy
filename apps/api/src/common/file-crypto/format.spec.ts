@@ -1,4 +1,5 @@
 import {
+  asBytes,
   CANARY_BYTES,
   ENVELOPE_BYTES,
   MAX_AAD_FIELD_BYTES,
@@ -61,8 +62,8 @@ describe('formato del cifrado de sobre', () => {
     it('es inyectiva: mover un separador o partir un campo cambia los bytes', () => {
       const a = encodeAad('l', ['ab', 'c']);
       const b = encodeAad('l', ['a', 'bc']);
-      const c = encodeAad('l', ['a\u0000b', 'c']);
-      const d = encodeAad('l', ['a', 'b\u0000c']);
+      const c = encodeAad('l', ['a b', 'c']);
+      const d = encodeAad('l', ['a', 'b c']);
       expect(new Set([a, b, c, d].map((x) => x.toString('hex'))).size).toBe(4);
     });
 
@@ -71,8 +72,18 @@ describe('formato del cifrado de sobre', () => {
       expect(() => encodeAad('', ['x'])).toThrow(FileCryptoUsageError);
       expect(() => encodeAad('l', ['x'.repeat(MAX_AAD_FIELD_BYTES + 1)])).toThrow(FileCryptoUsageError);
       expect(encodeAad('l', ['x'.repeat(MAX_AAD_FIELD_BYTES)]).length).toBe(2 + 1 + 2 + MAX_AAD_FIELD_BYTES);
-      // El largo se mide en bytes UTF-8, no en caracteres.
-      expect(() => encodeAad('l', ['ñ'.repeat(128)])).toThrow(FileCryptoUsageError);
+    });
+
+    it('los campos de texto son ASCII imprimible: sustitutos sueltos, no ASCII y controles se rechazan', () => {
+      // En UTF-8 los dos sustitutos sueltos darían el mismo U+FFFD: la codificación dejaría de ser inyectiva.
+      expect(Buffer.from('\ud800', 'utf8').equals(Buffer.from('\udfff', 'utf8'))).toBe(true);
+      for (const bad of ['\ud800', '\udfff', 'ñ', 'a\u0000b', 'tab\t', 'é', '\u007f']) {
+        expect(() => encodeAad('l', [bad])).toThrow('ASCII imprimible');
+        expect(() => encodeAad(bad, ['x'])).toThrow(FileCryptoUsageError);
+      }
+      expect(() => encodeAad('l', [' ~ 0-9 A-Z a-z !'])).not.toThrow();
+      // Los campos binarios (las cabeceras) no tienen esa restricción.
+      expect(() => encodeAad('l', [Buffer.from([0x00, 0xff])])).not.toThrow();
     });
   });
 
@@ -99,7 +110,21 @@ describe('formato del cifrado de sobre', () => {
         expectMalformed(() => parseObject(otherFormat));
       }
       expectMalformed(() => parseObject(Buffer.alloc(OBJECT_OVERHEAD_BYTES + MAX_PLAINTEXT_BYTES + 1)));
-      expectMalformed(() => parseObject('RFYF' as unknown as Buffer));
+    });
+
+    it('acepta un Uint8Array (como llegan los Bytes de Prisma) sin copiarlo, y rechaza otro tipo como error de uso', () => {
+      const backing = new ArrayBuffer(minimal.length + 8);
+      const view = new Uint8Array(backing, 4, minimal.length);
+      view.set(minimal);
+      const parsed = parseObject(view);
+      expect(parsed.ciphertext.length).toBe(0);
+      expect(parsed.header.buffer).toBe(backing);
+      expect(asBytes(view, 'x').byteOffset).toBe(4);
+      expect(asBytes(minimal, 'x')).toBe(minimal);
+      for (const bad of ['RFYF', null, undefined, [0x52], new Uint16Array(4)]) {
+        expect(() => parseObject(bad as unknown as Buffer)).toThrow(FileCryptoUsageError);
+      }
+      expect(() => parseObject(null as unknown as Buffer)).toThrow('el objeto cifrado tiene que ser un Buffer o un Uint8Array');
     });
   });
 
@@ -124,7 +149,9 @@ describe('formato del cifrado de sobre', () => {
       const versionZero = Buffer.from(ok);
       versionZero.writeUInt16BE(0, 5);
       expectMalformed(() => parseEnvelope(versionZero));
-      expectMalformed(() => parseEnvelope(null as unknown as Buffer));
+      expect(() => parseEnvelope(null as unknown as Buffer)).toThrow(FileCryptoUsageError);
+      expect(() => parseCanary({} as unknown as Buffer)).toThrow(FileCryptoUsageError);
+      expect(envelopeKeyVersion(new Uint8Array(envelopeLike(9)))).toBe(9);
     });
 
     it('un sobre no pasa por testigo ni al revés', () => {

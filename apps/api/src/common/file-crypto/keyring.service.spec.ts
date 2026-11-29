@@ -1,8 +1,12 @@
-import { Logger } from '@nestjs/common';
+import { Global, Logger, Module } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { TenantContextService } from '../tenant/tenant-context.service';
 import { FileKeyUnavailableError } from './errors';
+import { FileCryptoModule } from './file-crypto.module';
 import { MemoryKeyCheckStore, keyEnv, readyKeyring, testMasterKey } from './file-crypto.testing';
-import { Keyring, sealCanary } from './keyring';
-import { BLOCKING_STATES, KeyringService } from './keyring.service';
+import { KEY_CHECK_STORE } from './key-check.store';
+import { Keyring, keyFingerprint, sealCanary } from './keyring';
+import { KEY_VERSIONS_IN_USE, KeyringService } from './keyring.service';
 
 const KEY_V1 = testMasterKey('service-v1');
 const KEY_V2 = testMasterKey('service-v2');
@@ -49,7 +53,13 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       expect(service.activeVersion()).toBe(1);
       expect(service.fileKey(1)).toHaveLength(32);
       await expect(service.assertReady()).resolves.toBeUndefined();
+      expect(logs()).toContain('Se guardó el testigo de la versión 1');
       expect(logs()).toContain('Clave maestra de datos lista: versiones 1, activa 1.');
+    });
+
+    it('registra la huella pública de cada versión configurada, nunca la clave', async () => {
+      await start(keyEnv({ 1: KEY_V1, 2: KEY_V2 }, 2));
+      expect(logs()).toContain(`huellas v1 ${keyFingerprint(KEY_V1)}, v2 ${keyFingerprint(KEY_V2)}`);
     });
 
     it('al reiniciar con la misma clave verifica el testigo existente sin reemplazarlo', async () => {
@@ -59,6 +69,7 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       const { service } = await start(keyEnv({ 1: KEY_V1 }, 1), store);
       expect(service.state).toBe('ready');
       expect(store.rows.get(1)!.equals(canary)).toBe(true);
+      expect(store.inserts).toBe(1);
     });
 
     it('al rotar crea el testigo de la versión nueva y sigue verificando el de la vieja', async () => {
@@ -91,11 +102,6 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       expect(service.state).toBe('ready');
       expect(logs()).toContain('Se usa la clave maestra de desarrollo');
     });
-
-    it('sin entorno propio lee process.env (con NODE_ENV=test en jest)', async () => {
-      const service = new KeyringService(new MemoryKeyCheckStore());
-      expect(await service.verify()).toBe('ready');
-    });
   });
 
   describe('CP-1718 — clave que no coincide con el testigo', () => {
@@ -105,26 +111,39 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       store.rows.set(1, original);
       const { service } = await start(keyEnv({ 1: WRONG_V1 }, 1), store);
       expect(service.state).toBe('key-mismatch');
-      expect(BLOCKING_STATES.has(service.state)).toBe(true);
       await expect(service.assertReady()).rejects.toMatchObject({ reason: 'key-mismatch' });
       expect(() => service.activeVersion()).toThrow(FileKeyUnavailableError);
       expect(() => service.fileKey(1)).toThrow(FileKeyUnavailableError);
-      // El testigo bueno no se pisa.
       expect(store.rows.get(1)!.equals(original)).toBe(true);
-      expect(store.rows.size).toBe(1);
+      expect(store.inserts).toBe(0);
       expect(logs()).toContain('versión 1 no abre su testigo');
     });
 
-    it('también si la que no coincide es una versión vieja, no la activa', async () => {
+    it('si la vieja no coincide, no se guarda el testigo de la activa nueva (no se fija un arranque fallido)', async () => {
       const store = new MemoryKeyCheckStore();
       store.rows.set(1, canaryFor(KEY_V1, 1));
       const { service } = await start(keyEnv({ 1: WRONG_V1, 2: KEY_V2 }, 2), store);
       expect(service.state).toBe('key-mismatch');
+      expect(store.rows.has(2)).toBe(false);
+      expect(store.inserts).toBe(0);
+      // Corregida la vieja, el mismo valor de la 2 arranca y recién ahí se guarda su testigo.
+      const { service: fixed } = await start(keyEnv({ 1: KEY_V1, 2: KEY_V2 }, 2), store);
+      expect(fixed.state).toBe('ready');
+      expect(store.rows.has(2)).toBe(true);
     });
 
     it('un testigo mal formado en la base cuenta como no coincidente', async () => {
       const store = new MemoryKeyCheckStore();
       store.rows.set(1, Buffer.from('basura'));
+      const { service } = await start(keyEnv({ 1: KEY_V1 }, 1), store);
+      expect(service.state).toBe('key-mismatch');
+    });
+
+    it('si otra réplica guardó antes un testigo con otra clave, se detecta al releer', async () => {
+      const store = new MemoryKeyCheckStore();
+      jest.spyOn(store, 'insertIfAbsent').mockImplementation(async () => {
+        store.rows.set(1, canaryFor(WRONG_V1, 1));
+      });
       const { service } = await start(keyEnv({ 1: KEY_V1 }, 1), store);
       expect(service.state).toBe('key-mismatch');
     });
@@ -162,9 +181,10 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       expect(() => service.fileKey(1)).toThrow(FileKeyUnavailableError);
     });
 
-    it('con sobres envueltos por una versión que no está configurada queda en key-missing', async () => {
-      const { service } = await start(keyEnv({ 2: KEY_V2 }, 2), undefined, [3, 1, 2, 1]);
+    it('con sobres envueltos por una versión que no está configurada queda en key-missing, sin guardar testigos', async () => {
+      const { service, store } = await start(keyEnv({ 2: KEY_V2 }, 2), undefined, [3, 1, 2, 1]);
       expect(service.state).toBe('key-missing');
+      expect(store.inserts).toBe(0);
       expect(logs()).toContain('versiones de clave maestra no configuradas (1, 3)');
     });
 
@@ -174,20 +194,65 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
     });
   });
 
+  describe('CP-1726 — punto de extensión para las versiones en uso', () => {
+    @Global()
+    @Module({ providers: [{ provide: TenantContextService, useValue: { getTenantId: () => 't-1' } }], exports: [TenantContextService] })
+    class FakeTenantModule {}
+
+    async function moduleWithVersionsInUse(versions: number[]) {
+      // Así lo va a proveer el almacén de archivos: un módulo global que exporta el token.
+      @Global()
+      @Module({ providers: [{ provide: KEY_VERSIONS_IN_USE, useValue: async () => versions }], exports: [KEY_VERSIONS_IN_USE] })
+      class FakeFileStoreModule {}
+
+      const moduleRef = await Test.createTestingModule({ imports: [FakeTenantModule, FakeFileStoreModule, FileCryptoModule] })
+        .overrideProvider(KEY_CHECK_STORE)
+        .useValue(new MemoryKeyCheckStore())
+        .compile();
+      await moduleRef.init();
+      return moduleRef;
+    }
+
+    it('un proveedor del token KEY_VERSIONS_IN_USE en otro módulo hace que se exijan esas versiones', async () => {
+      // En jest NODE_ENV=test: solo está la versión 1 (la de desarrollo).
+      const missing = await moduleWithVersionsInUse([1, 4]);
+      expect(missing.get(KeyringService).state).toBe('key-missing');
+      await missing.close();
+      const ok = await moduleWithVersionsInUse([1]);
+      expect(ok.get(KeyringService).state).toBe('ready');
+      await ok.close();
+    });
+  });
+
   describe('CP-1720 — base caída al verificar', () => {
-    it('queda unverified, falla cerrado y reintenta en la próxima consulta', async () => {
+    it('queda unverified, registra el código del error sin su mensaje, y al volver la base queda lista', async () => {
       const store = new MemoryKeyCheckStore();
       store.failing = true;
       const { service } = await start(keyEnv({ 1: KEY_V1 }, 1), store);
       expect(service.state).toBe('unverified');
-      expect(BLOCKING_STATES.has(service.state)).toBe(false);
       expect(() => service.fileKey(1)).toThrow(FileKeyUnavailableError);
-      // El mensaje del error de la base (con su dirección) no llega al registro.
+      expect(logs()).toContain('(Error P1001)');
       expect(logs()).not.toContain('postgresql://');
+      expect(store.inserts).toBe(0);
 
       store.failing = false;
       await expect(service.assertReady()).resolves.toBeUndefined();
       expect(service.state).toBe('ready');
+    });
+
+    it('un error sin código o que no es un Error se registra por su nombre o su tipo', async () => {
+      for (const [thrown, label] of [
+        [new TypeError('detalle privado'), '(TypeError)'],
+        [Object.assign(new Error('x'), { code: 'con espacios y datos privados' }), '(Error)'],
+        ['texto suelto', '(string)'],
+      ] as const) {
+        const store = new MemoryKeyCheckStore();
+        jest.spyOn(store, 'findAll').mockRejectedValueOnce(thrown);
+        await start(keyEnv({ 1: KEY_V1 }, 1), store);
+        expect(logs()).toContain(label);
+      }
+      expect(logs()).not.toContain('detalle privado');
+      expect(logs()).not.toContain('datos privados');
     });
 
     it('las consultas simultáneas comparten una sola verificación', async () => {
@@ -211,7 +276,31 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
       for (const key of [KEY_V1, WRONG_V1]) {
         expect(all).not.toContain(key.toString('base64'));
         expect(all).not.toContain(key.toString('hex'));
-        expect(all).not.toContain(key.toString('ascii'));
+      }
+    });
+
+    it('quita las claves de process.env después de leerlas, y deja la versión activa', async () => {
+      const saved = { ...process.env };
+      try {
+        Object.assign(process.env, keyEnv({ 1: KEY_V1 }, 1, { NODE_ENV: 'test' }));
+        process.env.DATA_MASTER_KEY_V2 = '';
+        const service = new KeyringService(new MemoryKeyCheckStore());
+        expect(await service.verify()).toBe('ready');
+        expect(service.fileKey(1)).toHaveLength(32);
+        expect(Object.keys(process.env).filter((k) => k.startsWith('DATA_MASTER_KEY_'))).toEqual(['DATA_MASTER_KEY_ACTIVE']);
+      } finally {
+        for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+        Object.assign(process.env, saved);
+      }
+    });
+
+    it('con un entorno propio no toca process.env', async () => {
+      process.env.DATA_MASTER_KEY_V9 = 'centinela';
+      try {
+        await start(keyEnv({ 1: KEY_V1 }, 1));
+        expect(process.env.DATA_MASTER_KEY_V9).toBe('centinela');
+      } finally {
+        delete process.env.DATA_MASTER_KEY_V9;
       }
     });
 
