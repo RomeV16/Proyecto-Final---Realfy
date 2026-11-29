@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LessorCapacity } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
+import { todayIso } from '@/lib/today';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -104,7 +105,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
     for (const id of personIds) {
       if (resources[id]) continue;
       setResources((prev) => ({ ...prev, [id]: { powers: [], accounts: [] } }));
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayIso();
       void Promise.all([
         apiClient<PowerOfAttorney[]>(`/persons/${id}/powers?activeOn=${today}`).catch(() => []),
         apiClient<BankAccount[]>(`/persons/${id}/bank-accounts`).catch(() => []),
