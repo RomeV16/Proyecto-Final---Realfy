@@ -61,6 +61,59 @@ de dominio:
 Las plantillas de PDF se sustituyen por dobles (`test/mocks/`) para que las
 pruebas no dependan de la carga de fuentes.
 
+### Pruebas de la política de borrado
+
+La eliminación lógica (ADR-0020) se sostiene con tres pruebas de `test/unit` que
+contrastan la política con el código, sin base de datos:
+
+- `soft-delete.extension.spec.ts` prueba la extensión con una lista de modelos de
+  prueba sobre el esquema real: la regla de cada operación; cuándo un `where` decide
+  sobre `deletedAt` (raíz o `AND`) y el error si solo lo nombra dentro de `OR` o
+  `NOT`; el centinela de `includeDeleted()` y que un `deletedAt: undefined` filtre;
+  el rechazo de `delete`, `deleteMany`, los borrados anidados y el `upsert` que no
+  decide sobre `deletedAt`; las escrituras anidadas (`update`, `updateMany` y
+  `connect` filtrados, `connectOrCreate`, `set` y `disconnect` rechazados); el filtro
+  de las relaciones a-muchos en `include`, `select`, `_count`, `some`, `every` y
+  `none` (y que las a-uno quedan igual); y el montaje sobre un cliente de Prisma real
+  en los dos órdenes respecto del filtro de inmobiliaria, con el bypass activo y en
+  `baseClient`. Los argumentos se capturan con una extensión agregada al final,
+  antes del motor.
+- `soft-delete-models.spec.ts` compara `SOFT_DELETE_MODELS` con el esquema: cada
+  modelo de la lista tiene `deletedAt` y `deletedById` opcionales, y ninguno fuera
+  de ella tiene `deletedAt` ni `deletedVia`.
+- `delete-policy.spec.ts` contrasta `src/common/prisma/delete-policy.ts` con las
+  fuentes: todo `@Delete(` de `src` (con el prefijo de su `@Controller`, en cualquier
+  archivo) figura en `DELETE_ENDPOINTS` y nada más; lo marcado `soft` está en la
+  lista y un modelo de la lista solo tiene endpoints `soft`; todo
+  `.delete(`/`.deleteMany(` sobre un modelo de Prisma, y todo borrado o enlace
+  anidado en `data`, tiene endpoint o excepción justificada, y una excepción sin
+  borrados en el código sobra; ninguna `onDelete: Cascade` cuelga de un modelo de la
+  lista ni llega a él desde un padre que se borra en duro, salvo los de
+  `CASCADE_PARENT_EXCEPTIONS`; y el SQL directo que nombra una de sus tablas filtra
+  el `deletedAt` de esa tabla (con su nombre o su alias, o sin calificar si es la
+  única del fragmento) o lleva `-- incluye eliminados: <motivo>`.
+
+Ante una forma que no sabe clasificar (un `@Delete` con una constante o un arreglo,
+un delegado guardado en una variable o desestructurado, `$queryRawUnsafe` con una
+variable, `Prisma.raw`), `delete-policy.spec.ts` falla en lugar de dejarla pasar;
+cada caso legítimo se justifica en su lista de excepciones.
+
+Con la lista vacía varias comprobaciones no encuentran nada que revisar, así que
+cada una tiene además un caso con entradas sintéticas que la hace fallar. Agregar
+un modelo a `SOFT_DELETE_MODELS` sin sus columnas, con un endpoint `pending`, con
+una cascada o con SQL directo sin `deletedAt` pone la suite en rojo.
+
+### Limpieza de datos en las pruebas de integración
+
+Las pruebas limpian con el cliente sin extensiones; el código de producción nunca.
+`cleanDatabase` y los borrados de preparación de los e2e usan `rawPrisma()`
+(`apps/api/test/helpers/raw-prisma.ts`), porque la eliminación lógica rechaza el
+borrado físico de sus modelos también en `PrismaService.baseClient`. El cliente se
+crea al primer uso, uno por archivo, y el entorno `test/setup/e2e-environment.js` lo
+cierra cuando el archivo termina (después de todos sus `afterAll`, para que ninguna
+limpieza tardía lo vuelva a abrir). Ese cliente vive en `test/` y no está al alcance
+de `src/`.
+
 ### Zona horaria fija
 
 Jest fija `TZ=UTC` en un `globalSetup` (`apps/api/test/setup/utc.js` y

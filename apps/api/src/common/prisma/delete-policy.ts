@@ -1,0 +1,209 @@
+import type { Prisma } from '@prisma/client';
+
+/**
+ * Política de borrado (ADR-0020). Ninguna eliminación es física salvo las
+ * partes internas auditadas y las filas derivadas que se regeneran.
+ *
+ * `test/unit/delete-policy.spec.ts` contrasta este archivo con el código:
+ * cada `@Delete(` de un controlador figura en `DELETE_ENDPOINTS`, cada
+ * `.delete(`/`.deleteMany(` sobre un modelo de Prisma corresponde a un
+ * endpoint de ese modelo o a una excepción de `HARD_DELETE_EXCEPTIONS`, lo
+ * marcado `soft` está en `SOFT_DELETE_MODELS`, y ninguna cascada llega a un
+ * modelo de la lista salvo desde un padre de `CASCADE_PARENT_EXCEPTIONS`.
+ *
+ * Lo que la política no puede interceptar: una clave foránea escalar
+ * (`personId: …`) que apunta a una fila eliminada. Esa comprobación es del
+ * servicio que escribe la clave.
+ *
+ * Mientras dure la migración, los endpoints `pending` son el tablero de avance:
+ * cada PR que migra un modelo cambia sus entradas a `soft` o a
+ * `internal-audited`, y la lista de excepciones solo se achica.
+ */
+
+/**
+ * - `soft`: el modelo está en `SOFT_DELETE_MODELS` y eliminar escribe `deletedAt`.
+ * - `internal-audited`: parte interna de otra entidad que se quita en duro,
+ *   dentro de una transacción que registra la fila completa en la auditoría.
+ * - `pending`: todavía borra en duro o marca `isActive=false`; `target` dice
+ *   adónde va y `pr`, el PR del plan que lo migra.
+ */
+export type DeleteTreatment = 'soft' | 'internal-audited' | 'pending';
+
+export type DeleteEndpointPolicy =
+  | { model: Prisma.ModelName; treatment: Extract<DeleteTreatment, 'soft'> }
+  | { model: Prisma.ModelName; treatment: Extract<DeleteTreatment, 'internal-audited'> }
+  | {
+      model: Prisma.ModelName;
+      treatment: Extract<DeleteTreatment, 'pending'>;
+      /** Tratamiento final, una vez migrado. */
+      target: Exclude<DeleteTreatment, 'pending'>;
+      /** Qué hace hoy el endpoint. */
+      today: 'borrado físico' | 'borrado físico y del archivo' | 'isActive=false';
+      pr: number;
+    };
+
+type PendingToday = Extract<DeleteEndpointPolicy, { treatment: 'pending' }>['today'];
+type Routes = Readonly<Record<string, Prisma.ModelName>>;
+
+/** Endpoints `pending` que hoy hacen lo mismo (`today`), los migra el mismo PR del plan y van al mismo tratamiento. */
+function pending(
+  today: PendingToday,
+  pr: number,
+  routes: Routes,
+  target: Exclude<DeleteTreatment, 'pending'> = 'soft',
+): Record<string, DeleteEndpointPolicy> {
+  return Object.fromEntries(
+    Object.entries(routes).map(([route, model]) => [route, { model, treatment: 'pending', target, today, pr }]),
+  );
+}
+
+/** Partes internas que se quitan en duro dentro de una transacción que las audita. */
+function audited(routes: Routes): Record<string, DeleteEndpointPolicy> {
+  return Object.fromEntries(
+    Object.entries(routes).map(([route, model]) => [route, { model, treatment: 'internal-audited' }]),
+  );
+}
+
+/** Cada `DELETE` del API (sin el prefijo `/api`), con la ruta como la declara Nest. */
+export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = {
+  // Personas, propiedades, interesados y proveedores
+  ...pending('isActive=false', 3, {
+    'DELETE /persons/:id': 'Person',
+    'DELETE /providers/:id': 'Person',
+    'DELETE /properties/:id': 'Property',
+    'DELETE /leads/:id': 'Lead',
+  }),
+
+  // Catálogos y configuración
+  ...pending('isActive=false', 5, {
+    'DELETE /services/:id': 'Service',
+    'DELETE /ticket-categories/:id': 'TicketCategory',
+    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
+  }),
+  ...pending('borrado físico', 5, {
+    'DELETE /pipelines/:id': 'Pipeline',
+    'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
+    'DELETE /contract-templates/:id': 'ContractTemplate',
+    'DELETE /email-templates/:id': 'EmailTemplate',
+    'DELETE /report-schedules/:id': 'ReportSchedule',
+    'DELETE /index-data/:id': 'IndexData',
+    'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
+    'DELETE /invoices/certificate': 'ArcaCertificate',
+  }),
+
+  // Adjuntos y datos de persona y propiedad
+  ...pending('borrado físico y del archivo', 6, {
+    'DELETE /properties/:id/media/:mediaId': 'PropertyMedia',
+    'DELETE /persons/:id/documents/:docId': 'PersonDocument',
+  }),
+  ...pending('borrado físico', 6, {
+    'DELETE /persons/:id/bank-accounts/:accountId': 'PersonBankAccount',
+    'DELETE /persons/:id/powers/:powerId': 'PowerOfAttorney',
+    'DELETE /persons/:id/roles/:roleId': 'PersonRoleAssignment',
+    'DELETE /properties/:id/ownerships/:ownershipId': 'PropertyOwnership',
+    'DELETE /properties/:propertyId/valuations/:valuationId': 'PropertyValuation',
+  }),
+
+  // Borradores de liquidación
+  ...pending('borrado físico', 7, {
+    'DELETE /liquidaciones/:id': 'Liquidacion',
+  }),
+
+  // Partes internas: se quitan en duro con auditoría
+  ...audited({
+    'DELETE /tickets/:id/quotes/:quoteId': 'TicketQuote',
+    'DELETE /fees/:id/shares/:shareId': 'FeeShare',
+    'DELETE /fees/:id/staff-commissions/:commissionId': 'StaffCommission',
+  }),
+  ...pending(
+    'borrado físico',
+    8,
+    {
+      'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
+      'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
+      'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
+      'DELETE /contracts/:contractId/commission': 'ContractCommission',
+    },
+    'internal-audited',
+  ),
+};
+
+/**
+ * - `derived`: filas que se recalculan a partir de otras y se regeneran.
+ * - `internal`: partes internas que se reemplazan como conjunto, sin endpoint propio.
+ * - `scheduled-removal`: borrado que contradice la regla, ya decidido quitar en un PR en curso.
+ */
+export interface HardDeleteException {
+  kind: 'derived' | 'internal' | 'scheduled-removal';
+  reason: string;
+}
+
+/**
+ * Modelos que se borran en duro sin un `DELETE` propio. Una excepción que ya no
+ * tiene borrados en el código hace fallar la prueba: la lista solo se achica.
+ */
+export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, HardDeleteException>>> = {
+  FollowUpTask: {
+    kind: 'derived',
+    reason: 'El checklist de un seguimiento se regenera al cambiar su tipo (follow-ups.service).',
+  },
+  ContractAdjustment: {
+    kind: 'derived',
+    reason: 'El importador quita ajustes cargados en el contrato equivocado y los vuelve a crear (contract.importer).',
+  },
+  AdjustmentSchedule: {
+    kind: 'derived',
+    reason: 'Los ajustes pendientes del cronograma se rehacen desde los términos del contrato (contracts.service, contract.importer).',
+  },
+  ServiceBillAllocation: {
+    kind: 'derived',
+    reason: 'El reparto no facturado de una boleta se quita al anularla y se recalcula al editarla (service-bills.service).',
+  },
+  ServicePayment: {
+    kind: 'derived',
+    reason: 'El pago ligado a una boleta sigue su estado: se quita si deja de estar pagada (service-bills.service).',
+  },
+  ContractDepositInstallment: {
+    kind: 'derived',
+    reason: 'Las cuotas de un depósito sin pagos se regeneran al cambiar su plan (deposits.service).',
+  },
+  OwnerLedgerEntry: {
+    kind: 'derived',
+    reason: 'Los asientos de un origen que no entraron en un estado emitido se quitan y se vuelven a postear (ledger-posting).',
+  },
+  ContractPerson: {
+    kind: 'internal',
+    reason: 'Las partes de un contrato se reemplazan como conjunto (contract.importer) y la unión de personas descarta duplicados.',
+  },
+  SalesParty: {
+    kind: 'internal',
+    reason: 'Las partes de una venta se reemplazan como conjunto (sales.service).',
+  },
+  ContractTermsVersion: {
+    kind: 'internal',
+    reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
+  },
+  ArcaCertificateAccessLog: {
+    kind: 'internal',
+    reason:
+      'El registro de accesos de un certificado sale con él, en la misma transacción, desde que la clave dejó de borrar en cascada (certificate.service). Cuando el certificado pase a eliminación lógica (PR 5), este borrado sobra.',
+  },
+  CashMovement: {
+    kind: 'scheduled-removal',
+    reason:
+      'Decidido: el saldo inicial que vuelve a cero conserva su fila. El borrado con auditoría que hoy hace cash.service lo quita otro PR; al integrarse, esta excepción sobra y la prueba lo exige.',
+  },
+};
+
+/**
+ * Padres que se borran en duro (o que nunca se borran) desde los que una
+ * relación `onDelete: Cascade` puede llegar a un modelo con eliminación lógica.
+ * Fuera de esta lista, una cascada así destruiría en silencio filas eliminadas.
+ * La prueba verifica que ningún padre de la lista tenga un `DELETE` ni un
+ * borrado en el código.
+ */
+export const CASCADE_PARENT_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, string>>> = {
+  Tenant:
+    'La baja de una inmobiliaria es borrar su base y su almacenamiento, fuera de la aplicación (docs/privacidad-datos.md, «Retención»).',
+  Contract: 'Un contrato nunca se elimina (ADR-0020): no tiene DELETE ni borrados en el código.',
+};

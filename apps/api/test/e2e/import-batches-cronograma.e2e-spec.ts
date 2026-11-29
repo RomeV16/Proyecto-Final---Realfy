@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
@@ -254,7 +255,7 @@ describe('Importación: cronograma de ajustes (e2e)', () => {
       await importar(body);
       // Estado que dejó el importador anterior: períodos 1 y 2 aplicados, aunque las fechas son los períodos 2 y 3.
       const contract = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-CRON' } });
-      await prisma.baseClient.contractAdjustment.deleteMany({ where: { contractId: contract.id } });
+      await rawPrisma().contractAdjustment.deleteMany({ where: { contractId: contract.id } });
       const legacy = history([first(-4), first(-1)], [1, 2]);
       for (const h of legacy) {
         await prisma.baseClient.contractAdjustment.create({

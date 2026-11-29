@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 /**
  * CP-53 / CP-54 — Flujo completo de RF-14: los índices obtenidos
  * automáticamente deben ser visibles para la inmobiliaria y alimentar el
@@ -42,13 +43,13 @@ describe('IndexData — obtención automática de punta a punta (e2e)', () => {
 
   afterAll(async () => {
     await cleanDatabase(prisma);
-    await prisma.baseClient.indexData.deleteMany({ where: { tenantId: '__system__' } });
+    await rawPrisma().indexData.deleteMany({ where: { tenantId: '__system__' } });
     if (app) await app.close();
   });
 
   beforeEach(async () => {
     await cleanDatabase(prisma);
-    await prisma.baseClient.indexData.deleteMany({ where: { tenantId: '__system__' } });
+    await rawPrisma().indexData.deleteMany({ where: { tenantId: '__system__' } });
     jest.restoreAllMocks();
     // Dobles solo para la red: lo que el BCRA y el INDEC devolverían ya parseado.
     jest.spyOn(scraper, 'fetchICL').mockResolvedValue([

@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import {
@@ -619,7 +620,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       const token = tokens[UserRole.Admin];
       await http().put('/api/tenants/me/operational-defaults').set(auth(token)).send({ prorationMode: 'SinProrrateo' }).expect(200);
       const contract = await createContract(token, { startDate: '2026-12-16T00:00:00.000Z' });
-      await prisma.baseClient.contractTermsVersion.deleteMany({ where: { contractId: contract.id, tenantId } });
+      await rawPrisma().contractTermsVersion.deleteMany({ where: { contractId: contract.id, tenantId } });
       await generate(token, 12, 2026);
       expect((await liquidaciones(token))[0].total).toBe('300000');
     });

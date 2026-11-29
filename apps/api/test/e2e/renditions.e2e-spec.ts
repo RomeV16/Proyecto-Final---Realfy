@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -256,7 +257,7 @@ describe('Renditions (e2e)', () => {
       const chain = await setupFullChain();
 
       // Delete existing commission so we can test creation via API
-      await prisma.baseClient.contractCommission.deleteMany({
+      await rawPrisma().contractCommission.deleteMany({
         where: { contractId: chain.contract.id },
       });
 

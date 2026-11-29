@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { randomUUID } from 'crypto';
@@ -307,7 +308,7 @@ describe('Invoices (e2e)', () => {
     const issuerId = await createIssuer(accessToken, '20-30111222-0', 'Emisor Uno');
     const res = await emit(accessToken, issuerId, payment.id).expect(201);
 
-    await prisma.baseClient.payment.delete({ where: { id: payment.id } });
+    await rawPrisma().payment.delete({ where: { id: payment.id } });
 
     const row = await prisma.baseClient.comprobante.findFirst({ where: { tenantId } });
     expect(row?.id).toBe(res.body.id);

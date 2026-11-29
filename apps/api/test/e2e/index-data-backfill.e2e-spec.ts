@@ -1,3 +1,4 @@
+import { rawPrisma } from '../helpers/raw-prisma';
 /**
  * CP-1237 a CP-1239 — Carga del histórico de ICL y UVA de la serie de sistema
  * por rango de fechas (DEF-121). El lector del BCRA es real y escribe en la
@@ -40,13 +41,13 @@ describe('Índices de sistema — carga del histórico por rango (e2e)', () => {
 
   afterAll(async () => {
     await cleanDatabase(prisma);
-    await prisma.baseClient.indexData.deleteMany({ where: { tenantId: SYSTEM } });
+    await rawPrisma().indexData.deleteMany({ where: { tenantId: SYSTEM } });
     if (app) await app.close();
   });
 
   beforeEach(async () => {
     await cleanDatabase(prisma);
-    await prisma.baseClient.indexData.deleteMany({ where: { tenantId: SYSTEM } });
+    await rawPrisma().indexData.deleteMany({ where: { tenantId: SYSTEM } });
     jest.restoreAllMocks();
     fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (url: any) => {
       const u = new URL(String(url));
