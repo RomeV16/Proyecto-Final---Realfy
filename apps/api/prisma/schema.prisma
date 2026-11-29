@@ -1502,6 +1502,8 @@ model Liquidacion {
   pdfUrl        String?
   sentAt        DateTime?
   paidAt        DateTime?
+  /// «Cerrar sin cobro»: una liquidación sin nada que cobrar quedó Pagada sin pago (no es puntual ni tardía).
+  closedWithoutPaymentAt DateTime?
   kind          LiquidacionKind   @default(Mensual)
   /// El alquiler usó un ajuste provisional (índice estimado); se corrige después.
   isProvisional Boolean           @default(false)
@@ -1587,6 +1589,8 @@ model Payment {
   settlement       Json?
   /// Clave de idempotencia del formulario: un reintento con la misma clave devuelve este cobro.
   clientRequestId  String?
+  /// Huella del pedido normalizado: la misma clave con otro contenido no es un reintento.
+  requestHash      String?
   /// Anulación: el cobro queda visible pero deja de contar (saldo, caja, cuenta del locador).
   voidedAt         DateTime?
   voidedById       String?
@@ -1594,8 +1598,6 @@ model Payment {
   /// Renglón Multa que agregó un cobro con punitorios y punitorios que saldó: la anulación los revierte.
   penaltyLineItemId String?
   settledPenaltyIds Json?
-  /// Emisión de un comprobante sobre este cobro en curso: mientras dura, el cobro no se anula.
-  invoicingStartedAt DateTime?
   createdAt        DateTime        @default(now())
 
   liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
@@ -1604,12 +1606,30 @@ model Payment {
   receipt        Receipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   comprobantes   Comprobante[]
   compensations  Compensation[]
+  invoicingClaims PaymentInvoicingClaim[]
 
   @@unique([tenantId, externalRef])
   @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([liquidacionId])
   @@map("payments")
+}
+
+/// Una emisión de comprobante sobre un cobro que está corriendo: una fila por emisión, así dos
+/// emisiones a la vez no se pisan. Mientras exista (y no haya vencido), el cobro no se anula. Si
+/// ARCA autorizó y el comprobante no se pudo guardar, la fila queda con `authorizedAt` y bloquea
+/// la anulación hasta que alguien lo resuelva.
+model PaymentInvoicingClaim {
+  id           String    @id @default(uuid())
+  tenantId     String
+  paymentId    String
+  startedAt    DateTime  @default(now())
+  authorizedAt DateTime?
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId])
+  @@map("payment_invoicing_claims")
 }
 
 /// Recibo de un cobro, numerado por serie con DocumentSequence.

@@ -158,6 +158,10 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
     kind: 'derived',
     reason: 'El reparto no facturado de una boleta se quita al anularla y se recalcula al editarla (service-bills.service).',
   },
+  PaymentInvoicingClaim: {
+    kind: 'internal',
+    reason: 'La marca de una emisión de comprobante en curso se quita al terminar la emisión (payment-invoice-guard).',
+  },
   ServicePayment: {
     kind: 'derived',
     reason: 'El pago ligado a una boleta sigue su estado: se quita si deja de estar pagada (service-bills.service).',

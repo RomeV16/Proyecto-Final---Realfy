@@ -294,58 +294,63 @@ export class InvoicesService {
     }
 
     // Ningún comprobante sobre un cobro anulado, y la anulación espera mientras se emite (DEF-274).
-    if (dto.paymentId) await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId);
-    let result: any;
+    const claimId = dto.paymentId ? await beginPaymentInvoicing(this.prisma.client, tenantId, dto.paymentId) : null;
+    let authorizedNotStored = false;
     try {
-      result = await this.arcaService.emit(tenantId, issuer.id, emitPayload);
-    } catch (err: any) {
-      if (dto.paymentId) await endPaymentInvoicing(this.prisma.client, dto.paymentId);
-      const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
-      throw new UnprocessableEntityException({
-        errorCode: afipCode,
-        message: err?.message ?? 'AFIP emission failed',
-        detail: err?.detail ?? null,
-      });
+      let result: any;
+      try {
+        result = await this.arcaService.emit(tenantId, issuer.id, emitPayload);
+      } catch (err: any) {
+        const afipCode = err?.code ?? err?.errorCode ?? 'AFIP_UNKNOWN';
+        throw new UnprocessableEntityException({
+          errorCode: afipCode,
+          message: err?.message ?? 'AFIP emission failed',
+          detail: err?.detail ?? null,
+        });
+      }
+
+      const comprobanteData: any = {
+        tenantId,
+        issuerId: issuer.id,
+        paymentId: dto.paymentId ?? null,
+        feeInstallmentId: dto.feeInstallmentId ?? null,
+        ownerStatementId: dto.ownerStatementId ?? null,
+        clientRequestId: dto.clientRequestId ?? null,
+        type: mapCbteTipoToEnum(dto.cbteTipo),
+        status: ComprobanteStatus.Emitido,
+        cbteTipo: dto.cbteTipo,
+        puntoDeVenta,
+        numero: result.numero,
+        concepto: dto.concepto,
+        docTipo: dto.receptor.docTipo,
+        docNro: dto.receptor.docNro,
+        receptorName: dto.receptor.businessName,
+        receptorFiscalCondition: dto.receptor.fiscalCondition,
+        condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
+        impTotal: dto.impTotal,
+        impNeto: dto.impNeto,
+        impIva: dto.impIVA,
+        impExento: '0.00',
+        impTotConc: dto.impTotConc ?? '0',
+        impOpEx: dto.impOpEx ?? '0',
+        impTrib: dto.impTrib ?? '0',
+        monId: dto.monId ?? 'PES',
+        monCotiz: parseFloat(dto.monCotiz ?? '1'),
+        currency,
+        cae: result.cae,
+        caeFchVto: new Date(result.caeFchVto),
+        emittedAt: new Date(),
+        ivaArray: emitPayload.ivaArray ?? null,
+        cbtesAsoc: dto.cbtesAsoc ?? null,
+      };
+      authorizedNotStored = true;
+      const comprobante = await this.persistAuthorized(comprobanteData, result);
+      authorizedNotStored = false;
+
+      return { comprobante, isIdempotentReplay: false };
+    } finally {
+      if (claimId) await endPaymentInvoicing(this.prisma.client, claimId, { authorizedNotStored });
     }
-
-    const comprobanteData: any = {
-      tenantId,
-      issuerId: issuer.id,
-      paymentId: dto.paymentId ?? null,
-      feeInstallmentId: dto.feeInstallmentId ?? null,
-      ownerStatementId: dto.ownerStatementId ?? null,
-      clientRequestId: dto.clientRequestId ?? null,
-      type: mapCbteTipoToEnum(dto.cbteTipo),
-      status: ComprobanteStatus.Emitido,
-      cbteTipo: dto.cbteTipo,
-      puntoDeVenta,
-      numero: result.numero,
-      concepto: dto.concepto,
-      docTipo: dto.receptor.docTipo,
-      docNro: dto.receptor.docNro,
-      receptorName: dto.receptor.businessName,
-      receptorFiscalCondition: dto.receptor.fiscalCondition,
-      condicionIVAReceptorId: dto.receptor.condicionIVAReceptorId,
-      impTotal: dto.impTotal,
-      impNeto: dto.impNeto,
-      impIva: dto.impIVA,
-      impExento: '0.00',
-      impTotConc: dto.impTotConc ?? '0',
-      impOpEx: dto.impOpEx ?? '0',
-      impTrib: dto.impTrib ?? '0',
-      monId: dto.monId ?? 'PES',
-      monCotiz: parseFloat(dto.monCotiz ?? '1'),
-      currency,
-      cae: result.cae,
-      caeFchVto: new Date(result.caeFchVto),
-      emittedAt: new Date(),
-      ivaArray: emitPayload.ivaArray ?? null,
-      cbtesAsoc: dto.cbtesAsoc ?? null,
-    };
-    const comprobante = await this.persistAuthorized(comprobanteData, result);
-    if (dto.paymentId) await endPaymentInvoicing(this.prisma.client, dto.paymentId);
-
-    return { comprobante, isIdempotentReplay: false };
   }
 
   // ─── emitNotaCreditoFromDto ───────────────────────────────────────────────

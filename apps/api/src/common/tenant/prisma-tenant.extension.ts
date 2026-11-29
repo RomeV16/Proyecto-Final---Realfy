@@ -46,6 +46,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'Liquidacion',
   'LiquidacionLineItem',
   'Payment',
+  'PaymentInvoicingClaim',
   'Receipt',
   'FinancialAccount',
   'CashMovement',
