@@ -38,8 +38,8 @@ configuración, pero sin nada en común en datos ni en secretos:
 | `piloto` | Uso real en la inmobiliaria piloto | Reales; base, almacenamiento, API y web aislados |
 
 El ambiente `piloto` tiene sus propios secretos: contraseña de la base,
-contraseña del almacenamiento, `JWT_SECRET` y `ARCA_MASTER_KEY`. Ninguno se
-comparte con `production`.
+contraseña del almacenamiento, `JWT_SECRET`, `ARCA_MASTER_KEY` y la clave maestra
+de datos (`DATA_MASTER_KEY_V<n>`). Ninguno se comparte con `production`.
 
 ### Dominio `realfy.app`
 
@@ -116,8 +116,13 @@ El servidor escucha en el puerto que indica `PORT`, y usa 3001 si no está
 definido. Todas las rutas cuelgan del prefijo `/api`, así que el punto de salud
 está en `/api/health` y no en `/health`; es lo que declara
 `healthcheckPath` en la configuración del servicio. Ese endpoint responde
-`{"status":"ok","db":"connected",...}` cuando la base está accesible, y
-`"degraded"` cuando no lo está, sin caerse.
+`{"status":"ok","db":"connected","files":"ready",...}` cuando la base está
+accesible y la clave maestra de datos está lista, y `"degraded"` cuando la base no
+lo está, sin caerse. Si la clave maestra de datos falta, es inválida o no es la
+que cifró lo guardado, responde **503** con `files` igual a `key-missing`,
+`key-invalid` o `key-mismatch`: la API sigue atendiendo todo lo demás, pero
+Railway no da por bueno un despliegue nuevo en ese estado (ver «Clave maestra de
+datos»).
 
 La API confía en el proxy de la plataforma (`trust proxy`) para leer la IP real
 del visitante; sin eso el límite de peticiones se aplicaría en conjunto a todo el
@@ -136,6 +141,8 @@ Las que hay que definir sí o sí en producción:
 | `CORS_ORIGINS` | Lista de orígenes permitidos, separados por comas. | Se permite solo `http://localhost:3000`, con lo cual el frontend desplegado queda bloqueado. |
 | `WEB_BASE_URL` | URL pública de la web, usada para armar los enlaces de invitación y de recupero de contraseña que ve el Admin. | Se usa el primer origen de `CORS_ORIGINS`; si tampoco está, `http://localhost:3000`. |
 | `NODE_ENV` | Debe ser `production`. | Se habilitan comportamientos de desarrollo. |
+| `DATA_MASTER_KEY_V1` | Clave maestra de datos, versión 1: 32 bytes en base64 (`openssl rand -base64 32`). Envuelve las claves con que se cifran los archivos (ADR-0021). Distinta en cada ambiente. | Los archivos quedan deshabilitados (503 `FILES_KEY_UNAVAILABLE`) y `/api/health` responde 503, así que el despliegue nuevo no reemplaza al anterior. El resto de la API funciona. |
+| `DATA_MASTER_KEY_ACTIVE` | Número de la versión con que se envuelve lo nuevo (`1` al empezar). | Igual que si faltara la clave. |
 
 Las opcionales, con su valor por defecto:
 
@@ -174,6 +181,94 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `AI_REASONING_EFFORT` | `none` | Esfuerzo de razonamiento pedido al proveedor. Con razonamiento activo, esos tokens salen del mismo presupuesto que la respuesta y la cortan. Vacío omite el campo. |
 | `AI_API_KEY` | vacío | Sin credencial la API levanta igual y las funciones que consultan al modelo resuelven por sus propias reglas. |
 | `AI_TIMEOUT_MS` | `20000` | Espera máxima por respuesta del modelo. |
+
+### Clave maestra de datos
+
+Los archivos de los clientes se cifran con una clave distinta por archivo, y esas
+claves se guardan en la base envueltas por la clave maestra de datos (ADR-0021).
+La clave maestra vive solo en las variables del servicio `api`: ni en la base, ni
+en el almacenamiento, ni en el repositorio. **Sin ella, los archivos cifrados son
+irrecuperables, también desde las copias de seguridad.**
+
+**Generar y cargar (una vez por ambiente, antes de desplegar este cambio):**
+
+1. Generar la clave en una máquina del equipo: `openssl rand -base64 32`. Son 44
+   caracteres que terminan en `=`. Una por ambiente: `production` y `piloto` nunca
+   comparten clave.
+2. Guardarla en custodia **antes** de cargarla (abajo).
+3. En Railway, servicio `api` del ambiente, cargar `DATA_MASTER_KEY_V1` con ese
+   valor (como variable sellada si el plan lo ofrece) y `DATA_MASTER_KEY_ACTIVE=1`.
+4. Desplegar y comprobar `curl https://<api>/api/health`: tiene que decir
+   `"files":"ready"`. El primer arranque guarda en la tabla
+   `encryption_key_checks` el testigo de la versión 1, un valor conocido cifrado
+   con esa clave; desde entonces, cada arranque comprueba que la clave
+   configurada lo abre.
+
+La API valida la configuración al arrancar y nunca imprime la clave. Rechaza un
+valor que no sea base64 de exactamente 32 bytes, dos versiones con la misma clave,
+una versión activa sin su clave y cualquier variable `DATA_MASTER_KEY_*` que no
+sea `V<n>` ni `ACTIVE` (por ejemplo `DATA_MASTER_KEY_V1_VIEJA`): un nombre mal
+escrito podría ser la versión que falta.
+
+**Qué informa `/api/health` en `files`:**
+
+| Valor | Qué pasa | Qué hacer |
+|---|---|---|
+| `ready` | Clave lista. | Nada. |
+| `key-missing` (503) | Falta la clave, falta `DATA_MASTER_KEY_ACTIVE` o falta una versión que todavía envuelve archivos. | Cargar la variable que falta. |
+| `key-invalid` (503) | La clave o un nombre de variable no tienen el formato esperado. | Revisar el registro de arranque: nombra la variable, no su valor. |
+| `key-mismatch` (503) | La clave configurada no abre su testigo: no es la que cifró lo guardado. | **No** borrar el testigo: recuperar la clave correcta de la custodia. Borrarlo solo hace que lo nuevo se cifre con una clave que no abre lo anterior. |
+| `unverified` (200, `degraded`) | La base no respondió al verificar. | Se reintenta solo en la próxima consulta. |
+
+**Custodia:**
+
+- Cada versión se guarda fuera de línea en los gestores de contraseñas de dos
+  personas del equipo, las mismas que custodian las claves de las copias de
+  seguridad, antes de que se cifre el primer archivo real del ambiente.
+- Una versión retirada se conserva en custodia mientras exista alguna copia de la
+  base con claves envueltas por ella: hasta 12 meses por la retención mensual de
+  las copias externas.
+- Cada ensayo de restauración comprueba que la clave en custodia abre el testigo
+  de la copia restaurada (arrancar la API de prueba con esa clave contra la copia
+  y ver `files: "ready"`).
+
+**Si la clave se pierde** y no hay copia en custodia, los archivos cifrados con
+ella no se pueden recuperar por ningún medio: ni el equipo ni el proveedor pueden
+abrirlos. Lo único posible es pedir a la inmobiliaria que vuelva a subirlos. Por
+eso la custodia va antes del primer archivo, no después.
+
+**Si la clave se filtra:** generar una versión nueva, rotar (abajo) y, si además
+pudo haberse filtrado una copia de la base de la misma época, recifrar los
+archivos con claves de datos nuevas: volver a envolver solo protege lo que viene.
+
+**Rotación** (sin tocar los archivos del almacenamiento):
+
+1. Generar la versión nueva y guardarla en custodia.
+2. Cargar `DATA_MASTER_KEY_V2` y cambiar `DATA_MASTER_KEY_ACTIVE=2`, dejando
+   `DATA_MASTER_KEY_V1`. Al arrancar se crea el testigo de la 2; lo nuevo se
+   envuelve con la 2 y la 1 sigue abriendo lo anterior.
+3. Volver a envolver las claves de datos guardadas con la versión 2. Cada sobre
+   se vuelve a envolver sin recifrar el archivo, y el sobre nuevo se comprueba
+   antes de guardarlo.
+4. Cuando ningún archivo use la versión 1, quitar `DATA_MASTER_KEY_V1` del
+   servicio. La API se niega a quedar lista si falta una versión que todavía
+   envuelve archivos, así que quitarla antes de tiempo se nota en el chequeo de
+   salud y no rompe nada. La versión 1 sigue en custodia mientras haya copias que
+   la usen.
+
+**Restaurar una copia en otro ambiente:** el testigo viaja con la base. Restaurar
+la base de `piloto` en una máquina de desarrollo o en `production` deja los
+archivos en `key-mismatch` hasta configurar la clave de `piloto`, que es lo que
+corresponde: los archivos de un ambiente no se abren con la clave de otro.
+
+**Desarrollo y pruebas:** con `NODE_ENV` igual a `test` o `development`, sin
+ninguna variable de clave y fuera de Railway, la API usa una clave de desarrollo
+pública y lo avisa en el registro. En cualquier otro caso, incluido `NODE_ENV`
+vacío o `staging`, sin clave los archivos quedan deshabilitados, y la clave de
+desarrollo se rechaza aunque alguien la copie a una variable. Si una base local
+quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
+(solo en desarrollo: en un ambiente real eso significa que la clave no es la
+correcta).
 
 ### Mensajería: modo de envío por ambiente
 
@@ -476,8 +571,10 @@ propia aplicación.
 
 Las contraseñas y las claves de los servicios externos no están en el
 repositorio. Se cargan como variables del servicio en la plataforma y se
-generan aleatoriamente; para `JWT_SECRET` y `ARCA_MASTER_KEY` alcanza con
-`openssl rand -hex 64` y `openssl rand -base64 32` respectivamente.
+generan aleatoriamente; para `JWT_SECRET` alcanza con `openssl rand -hex 64`, y
+para `ARCA_MASTER_KEY` y `DATA_MASTER_KEY_V1`, con `openssl rand -base64 32`
+(cada una con su propio valor). La clave maestra de datos, además, se guarda en
+custodia antes de cargarla (ver «Clave maestra de datos»).
 
 ## Operación cotidiana
 

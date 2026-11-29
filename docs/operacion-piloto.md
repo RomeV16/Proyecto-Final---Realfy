@@ -27,8 +27,8 @@ configuración privada del equipo.
    railway up --service api --environment production --detach
    railway up --service web --environment production --detach
    ```
-4. Verificar en `production`: `/api/health` responde `ok` con `db: connected`,
-   se puede iniciar sesión y abre al menos una pantalla.
+4. Verificar en `production`: `/api/health` responde `ok` con `db: connected`
+   y `files: ready`, se puede iniciar sesión y abre al menos una pantalla.
 5. Tomar la copia previa de `piloto` y, si el commit trae migraciones, ensayarlas
    sobre su restauración (ver la sección siguiente).
 6. Desplegar a `piloto` con los mismos comandos y `--environment piloto`.
