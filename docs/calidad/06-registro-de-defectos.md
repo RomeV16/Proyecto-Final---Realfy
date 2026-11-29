@@ -269,7 +269,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** la ficha de persona permitía asignar Proveedor sin crear el perfil; `removeRole` terminaba en la baja de la persona si era el único rol, y con el rol suelto respondía 404 y lo dejaba pegado.
 - **Corrección:** 409 `LAST_ROLE_USE_PERSON_REMOVAL` si es el único rol (con el texto que explica cómo); un rol sin perfil vivo se quita con auditoría; la ficha no ofrece Proveedor y enlaza al alta de proveedor.
 - **Prueba de regresión:** CP-2472 a CP-2474.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-464 — Las coordenadas no se pueden escribir en un teléfono
 
@@ -281,7 +281,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** el ejemplo del campo decía «-34,6037» (la coma se rechaza) y el teclado decimal del teléfono no trae el signo menos.
 - **Corrección:** los dos campos son texto común y el ejemplo usa punto.
 - **Prueba de regresión:** CP-2464.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-465 — Bloqueo mutuo en Postgres al crear contratos activos a la vez
 
@@ -293,7 +293,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** el alta tomaba `FOR SHARE` sobre la propiedad y después `FOR UPDATE` para ocuparla; dos pedidos a la vez se bloqueaban y Postgres abortaba uno con 40P01, que salía como 500. El control de superposición de la activación corría antes del bloqueo.
 - **Corrección:** `lockRentalProperty` (un solo lugar) toma el bloqueo exclusivo de la propiedad al empezar la transacción de crear activo, activar, reactivar, extender, prorrogar y renovar; un interbloqueo o espera de bloqueo es 409 `LOCK_CONFLICT`.
 - **Prueba de regresión:** CP-2465 a CP-2467.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-466 — Filas de calidad marcadas «verde» sin haber repetido la corrida
 
@@ -305,7 +305,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** unas 90 filas de `05-casos-de-prueba.md` decían «verde (29 nov)» sin que se hubiera repetido el vitest completo ni 12 de las 13 suites e2e después de los últimos arreglos.
 - **Corrección:** ninguna fila se marca verde sin una corrida completa posterior a la última edición; las filas nuevas figuran como «pendiente de corrida» hasta ese momento.
 - **Prueba de regresión:** todas las de la banda.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-467 — El importador acepta un precio 0 y los importes no tienen tope
 
@@ -317,7 +317,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** el formulario y la API piden un precio mayor que cero, pero el importador lo aceptaba (y una celda vacía se leía como 0); un precio de más de 13 cifras enteras pasaba la web y la API y fallaba en la columna `Decimal(15,2)`.
 - **Corrección:** el importador rechaza el precio 0 y trata la celda vacía como «sin precio»; tope de 13 enteros y 2 decimales en el precio, el precio de operación y la tasación, en los formularios y en la API.
 - **Prueba de regresión:** CP-2468, CP-2469.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-468 — El alta de proveedor desde la web no tiene CUIT y no avisa que reutilizó una persona
 
@@ -329,7 +329,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** volver a dar de alta a alguien desde la web duplicaba la persona; por la API la reutilización ignoraba en silencio los datos nuevos.
 - **Corrección:** campo CUIT con formato y dígito verificador; la respuesta trae `ignoredFields` y la pantalla informa que se reutilizó la persona y qué datos no se cambiaron.
 - **Prueba de regresión:** CP-2470.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ## DEF-469 — Asignar un ticket o un presupuesto no bloquea a la persona, la unión se rompe con un perfil de proveedor eliminado y la venta con la operación archivada no pausa avisos
 
@@ -341,7 +341,7 @@ el registro oficial; este archivo es la copia versionada.
 - **Resultado obtenido:** la lectura del proveedor y de quien aprueba no tomaba `FOR SHARE` (una baja simultánea podía pasar el control); la unión de personas no veía el perfil eliminado y reasignar el vivo chocaba con la restricción única; `markOperationSold` salía sin pausar avisos ni auditar si la operación estaba archivada.
 - **Corrección:** lecturas dentro de la transacción con `assertPersonsActive`; la unión reactiva el perfil eliminado con los datos del vivo; `markOperationSold` siempre pausa los avisos y audita con su resultado.
 - **Prueba de regresión:** CP-2471, CP-2475, CP-2476.
-- **Evidencia rojo/verde:** pendiente de corrida.
+- **Evidencia rojo/verde:** verde el 29 nov en la corrida completa posterior a la última edición; el rojo con el código anterior no se corrió por separado.
 
 ---
 
