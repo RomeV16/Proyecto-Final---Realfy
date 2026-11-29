@@ -31,8 +31,11 @@ const PASSWORD = 'Password123!';
 describe('Anulación de cobros (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  const previousArcaMock = process.env['ARCA_MOCK'];
 
   beforeAll(async () => {
+    // CP-1888 emite comprobantes: el cliente simulado de ARCA, como en las otras suites de facturación.
+    process.env['ARCA_MOCK'] = '1';
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
@@ -41,6 +44,8 @@ describe('Anulación de cobros (e2e)', () => {
   afterAll(async () => {
     await cleanDatabase(prisma);
     await teardownTestApp();
+    if (previousArcaMock === undefined) delete process.env['ARCA_MOCK'];
+    else process.env['ARCA_MOCK'] = previousArcaMock;
   });
 
   beforeEach(async () => {
@@ -174,7 +179,9 @@ describe('Anulación de cobros (e2e)', () => {
     await post(token, `/custody/${custody.id}/deliver`, { date: '2026-01-20', amount: '46500' }).expect(200);
     const blocked = await voidPayment(token, jan.id, p2.id).expect(409);
     expect(blocked.body.error).toBe('LESSOR_SHARE_ALREADY_DELIVERED');
-    expect(blocked.body.delivered).toEqual([{ personId: a, name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody' }]);
+    expect(blocked.body.delivered).toEqual([
+      { personId: a, name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody', balanceAfter: '-46500.00' },
+    ]);
 
     await voidPayment(token, jan.id, p2.id, { acknowledgeLessorDebt: true }).expect(200);
     const after = await snapshot(tenantId, jan.id);
@@ -479,10 +486,56 @@ describe('Anulación de cobros (e2e)', () => {
     const p2 = (await pay(token, otherJan.id, { amount: '100000', inCustody: true }).expect(200)).body.registeredPayment;
     await voidPayment(token, otherJan.id, p2.id).expect(200);
     expect(await snapshot(tenantId, otherJan.id)).toEqual(beforeSecond);
-    const custodyX = (await get(token, '/financial-accounts').expect(200)).body.items.find(
-      (y: any) => y.kind === 'Custodia' && y.ownerPersonId === x,
-    );
-    expect(custodyX.balance).toBe('0.00');
+    const custodyX = async () =>
+      (await get(token, '/financial-accounts').expect(200)).body.items.find((y: any) => y.kind === 'Custodia' && y.ownerPersonId === x);
+    expect((await custodyX()).balance).toBe('0.00');
+
+    // R1: se anula Q. Lo que la compensación sacó de la custodia de X salió de un lote ya anulado (la
+    // inmobiliaria lo cubrió): vuelve a la caja que lo cubrió, no a la custodia.
+    await voidPayment(token, jan.id, q.id, { acknowledgeLessorDebt: true }).expect(200);
+    const end = await snapshot(tenantId, jan.id);
+    expect(end.accounts).toEqual({});
+    expect(end.ledger).toEqual({});
+    expect((await custodyX()).balance).toBe('0.00');
+    const extra = await post(token, `/custody/${(await custodyX()).id}/deliver`, { date: '2026-01-25', amount: '1' }).expect(409);
+    expect(extra.body.error).toBe('CUSTODY_EMPTY');
+  });
+
+  it('CP-1895 (R1) — con un lote anterior vigente: la compensación vuelve a ese lote y lo retenido coincide con la custodia', async () => {
+    const { token, tenantId } = await agency('lote-previo');
+    const { contract, a } = await contractWithLessors(token);
+    const other = await contractWithLessors(token);
+    const x = other.a;
+    const otherJan = await sent(token, other.contract.id, 1);
+    const otherFeb = await sent(token, other.contract.id, 2);
+    await pay(token, otherJan.id, { amount: '100000', inCustody: true }).expect(200);
+    const p1 = (await pay(token, otherFeb.id, { amount: '100000', inCustody: true, paidAt: '2026-02-08' }).expect(200)).body.registeredPayment;
+    const jan = await sent(token, contract.id, 1);
+    const q = (await pay(token, jan.id, { amount: '100000', receivedBy: 'Locador', method: 'Transferencia' }).expect(200)).body.registeredPayment;
+    await post(token, '/compensations', { paymentId: q.id, fromLessorId: x, toLessorId: a, amount: '30000', fromCustody: true }).expect(201);
+    const custodyX = async () =>
+      (await get(token, '/financial-accounts').expect(200)).body.items.find((y: any) => y.kind === 'Custodia' && y.ownerPersonId === x);
+    // Por orden de llegada: la compensación toma 30000 de enero y la entrega de 46500 toma 16500 de enero y 30000 de febrero.
+    await post(token, `/custody/${(await custodyX()).id}/deliver`, { date: '2026-02-20', amount: '46500' }).expect(200);
+
+    const blocked = await voidPayment(token, otherFeb.id, p1.id).expect(409);
+    expect(blocked.body.delivered).toEqual([expect.objectContaining({ personId: x, amount: '30000.00', via: 'custody' })]);
+    await voidPayment(token, otherFeb.id, p1.id, { acknowledgeLessorDebt: true }).expect(200);
+    expect((await custodyX()).balance).toBe('0.00');
+
+    // Al anular Q, los 30000 que la compensación tomó de enero (vigente) vuelven a la custodia.
+    await voidPayment(token, jan.id, q.id, { acknowledgeLessorDebt: true }).expect(200);
+    expect((await custodyX()).balance).toBe('30000.00');
+    const caja = (await get(token, '/financial-accounts').expect(200)).body.items.find((y: any) => y.kind === 'Caja');
+    // Caja: comisión de enero (7000) menos lo que cubrió por febrero (30000); la de febrero y la compensación se revirtieron.
+    expect(caja.balance).toBe('-23000.00');
+    // Caja más custodias = lo recibido vigente (enero, 100000) menos lo entregado (46500).
+    const all = (await get(token, '/financial-accounts').expect(200)).body.items as any[];
+    const total = all.reduce((acc, y) => acc + Number(y.balance), 0);
+    expect(total.toFixed(2)).toBe('53500.00');
+    const ledger = (await snapshot(tenantId, jan.id)).ledger;
+    // X: 46500 de enero menos los 46500 entregados.
+    expect(ledger[`${x}|ARS`]).toBeUndefined();
   });
 
   it('CP-1880 (N2) — un reintento idéntico nunca da 409, aunque pida punitorios que no hay; otra cuenta, custodia o referencia sí', async () => {
@@ -553,7 +606,7 @@ describe('Anulación de cobros (e2e)', () => {
 
   it('CP-1884 (N9) — lo entregado de la custodia lo cubre la cuenta en la que entró el cobro, sin crear cuentas', async () => {
     const { token, tenantId } = await agency('cubre');
-    const { contract, a } = await contractWithLessors(token);
+    const { contract, a, b } = await contractWithLessors(token);
     const jan = await sent(token, contract.id, 1);
     const p = (await pay(token, jan.id, { amount: '100000', inCustody: true, method: 'Transferencia' }).expect(200)).body.registeredPayment;
     const custody = (await get(token, '/financial-accounts').expect(200)).body.items.find((x: any) => x.kind === 'Custodia' && x.ownerPersonId === a);
@@ -563,6 +616,33 @@ describe('Anulación de cobros (e2e)', () => {
     expect(await prisma.baseClient.financialAccount.count({ where: { tenantId } })).toBe(accountsBefore);
     const accounts = (await get(token, '/financial-accounts').expect(200)).body.items as any[];
     expect(accounts.find((x) => x.kind === 'Banco').balance).toBe('-10000.00');
+    expect(accounts.some((x) => x.kind === 'Caja')).toBe(false);
+    for (const c of accounts.filter((x) => x.kind === 'Custodia')) expect(c.balance).toBe('0.00');
+    const ledger = (await snapshot(tenantId, jan.id)).ledger;
+    expect(ledger).toEqual({ [`${a}|ARS`]: '-10000.00' });
+    expect(ledger[`${b}|ARS`]).toBeUndefined();
+  });
+
+  it('CP-1898 (R4) — sin ningún movimiento de la inmobiliaria en el cobro, cubre la cuenta del cobro (`accountId`), no la caja', async () => {
+    const { token, tenantId } = await agency('cuenta-del-cobro');
+    const { contract, a } = await contractWithLessors(token);
+    // Sin comisión: todo el cobro va a las custodias y la cuenta del cobro no recibe nada.
+    await prisma.baseClient.contractCommission.create({
+      data: { tenantId, contractId: contract.id, type: 'FixedPercent', percentage: '0', currency: 'ARS' } as any,
+    });
+    const banco = (await post(token, '/financial-accounts', { kind: 'Banco', name: 'Banco del cobro', currency: 'ARS' }).expect(201)).body;
+    const jan = await sent(token, contract.id, 1);
+    const p = (await pay(token, jan.id, { amount: '100000', method: 'Transferencia', accountId: banco.id, inCustody: true }).expect(200)).body
+      .registeredPayment;
+    expect(await prisma.baseClient.cashMovement.count({ where: { tenantId, accountId: banco.id } })).toBe(0);
+    const custody = (await get(token, '/financial-accounts').expect(200)).body.items.find((x: any) => x.kind === 'Custodia' && x.ownerPersonId === a);
+    await post(token, `/custody/${custody.id}/deliver`, { date: '2026-01-20', amount: '10000' }).expect(200);
+    const blocked = await voidPayment(token, jan.id, p.id).expect(409);
+    expect(blocked.body.coverAccounts).toEqual([{ currency: 'ARS', id: banco.id, name: 'Banco del cobro' }]);
+    expect(blocked.body.delivered).toEqual([expect.objectContaining({ personId: a, amount: '10000.00', via: 'custody', balanceAfter: '-10000.00' })]);
+    await voidPayment(token, jan.id, p.id, { acknowledgeLessorDebt: true }).expect(200);
+    const accounts = (await get(token, '/financial-accounts').expect(200)).body.items as any[];
+    expect(accounts.find((x) => x.id === banco.id).balance).toBe('-10000.00');
     expect(accounts.some((x) => x.kind === 'Caja')).toBe(false);
   });
 
@@ -600,6 +680,74 @@ describe('Anulación de cobros (e2e)', () => {
     const reversals = await prisma.baseClient.ownerLedgerEntry.findMany({ where: { tenantId, personId: a, sourceType: 'PaymentVoid' } });
     expect(reversals.length).toBe(original.length);
     for (const r of reversals) expect(r.period.toISOString().slice(0, 7)).toBe(original[0].period.toISOString().slice(0, 7));
+
+    // Con el estado de cuenta del mes ya emitido, el contraasiento va a un período posterior y sin estado.
+    const p2 = (await pay(token, jan.id, { amount: '100000', paidAt: '2026-01-09' }).expect(200)).body.registeredPayment;
+    await post(token, '/owner-statements/generate?period=2026-01').expect(200);
+    const st = (await get(token, `/owner-statements?personId=${a}`).expect(200)).body.items[0];
+    await post(token, `/owner-statements/${st.id}/issue`).expect(200);
+    await voidPayment(token, jan.id, p2.id).expect(200);
+    const issuedOriginals = await prisma.baseClient.ownerLedgerEntry.findMany({ where: { tenantId, personId: a, sourceType: 'Payment', sourceId: p2.id } });
+    expect(issuedOriginals.every((e) => e.statementId === st.id)).toBe(true);
+    const later = await prisma.baseClient.ownerLedgerEntry.findMany({
+      where: { tenantId, personId: a, sourceType: 'PaymentVoid', sourceId: { in: issuedOriginals.map((e) => e.id) } },
+    });
+    expect(later).toHaveLength(issuedOriginals.length);
+    for (const r of later) {
+      expect(r.statementId).toBeNull();
+      expect(r.period.toISOString().slice(0, 7) > '2026-01').toBe(true);
+    }
+  });
+
+  it('CP-1897 (R3) — una marca autorizada sin comprobante bloquea; con el comprobante cargado deja de bloquear; un Admin la libera con motivo', async () => {
+    const { token, tokens, tenantId } = await agency('marca');
+    const { contract } = await contractWithLessors(token);
+    const jan = await sent(token, contract.id, 1);
+    const p = (await pay(token, jan.id, { amount: '40000' }).expect(200)).body.registeredPayment;
+    const long = new Date(Date.now() - 2 * 60 * 60_000);
+    await prisma.baseClient.paymentInvoicingClaim.create({ data: { tenantId, paymentId: p.id, startedAt: long, authorizedAt: long } });
+    expect((await voidPayment(token, jan.id, p.id).expect(409)).body.error).toBe('PAYMENT_INVOICE_IN_PROGRESS');
+
+    // Se recupera el comprobante (y su nota de crédito): la marca ya no bloquea.
+    const issuer = await prisma.baseClient.arcaIssuer.create({
+      data: { tenantId, cuit: '20111111112', businessName: 'Emisor de prueba', fiscalCondition: 'ResponsableInscripto' } as any,
+    });
+    const base = {
+      tenantId,
+      issuerId: issuer.id,
+      status: 'Emitido',
+      puntoDeVenta: 1,
+      concepto: 2,
+      docTipo: 80,
+      docNro: '20222222223',
+      receptorName: 'Inquilina',
+      receptorFiscalCondition: 'ConsumidorFinal',
+      impTotal: '40000.00',
+      impNeto: '40000.00',
+      impIva: '0.00',
+      impExento: '0.00',
+      currency: 'ARS',
+      cae: '1',
+      caeFchVto: new Date('2026-02-01'),
+      emittedAt: new Date(),
+    } as any;
+    const invoice = await prisma.baseClient.comprobante.create({ data: { ...base, paymentId: p.id, type: 'FacturaC', cbteTipo: 11, numero: 1 } });
+    await prisma.baseClient.comprobante.create({ data: { ...base, type: 'NotaCreditoC', cbteTipo: 13, numero: 1, originalComprobanteId: invoice.id } });
+    await voidPayment(token, jan.id, p.id).expect(200);
+
+    // Otra marca autorizada sin comprobante: solo un Admin la libera, con motivo, y queda auditado.
+    const p2 = (await pay(token, jan.id, { amount: '40000' }).expect(200)).body.registeredPayment;
+    await prisma.baseClient.paymentInvoicingClaim.create({ data: { tenantId, paymentId: p2.id, startedAt: long, authorizedAt: long } });
+    const release = (t: string, body: object) => post(t, `/payments/${p2.id}/invoicing-claims/release`, body);
+    await release(tokens[UserRole.Liquidaciones], { reason: 'verificado en ARCA' }).expect(403);
+    expect((await release(token, {}).expect(400)).body.error).toBe('VALIDATION_ERROR');
+    expect((await release(token, { reason: 'verificado en ARCA: no existe el comprobante' }).expect(200)).body).toEqual({ released: 1 });
+    const audit = await prisma.baseClient.auditLog.findFirst({
+      where: { entity: 'Payment', entityId: p2.id, changes: { path: ['operation'], equals: 'payment.invoicing-claim.release' } },
+    });
+    expect((audit?.changes as any).reason).toBe('verificado en ARCA: no existe el comprobante');
+    await voidPayment(token, jan.id, p2.id).expect(200);
+    expect((await release(token, { reason: 'otra vez' }).expect(404)).body.error).toBe('NO_INVOICING_CLAIM');
   });
 
   it('CP-1888 (N4) — factura de la inmobiliaria por POST /invoices/emit: con el cobro anulado responde 409; emitida, bloquea la anulación; a la vez, nunca las dos', async () => {
@@ -652,5 +800,31 @@ describe('Anulación de cobros (e2e)', () => {
       expect(final?.comprobantes).toHaveLength(1);
     }
     expect(await prisma.baseClient.paymentInvoicingClaim.count({ where: { paymentId: r.id } })).toBe(0);
+  });
+
+  it('CP-1893 — reintentar con la clave de un cobro anulado responde 409 PAYMENT_VOIDED; con clave nueva se registra', async () => {
+    const { token } = await agency('clave-anulada');
+    const { contract } = await contractWithLessors(token);
+    const jan = await sent(token, contract.id, 1);
+    const key = '0c3f2a1b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+    const first = (await pay(token, jan.id, { amount: '1000', clientRequestId: key }).expect(200)).body.registeredPayment;
+    await voidPayment(token, jan.id, first.id).expect(200);
+    const retry = await pay(token, jan.id, { amount: '1000', clientRequestId: key }).expect(409);
+    expect(retry.body).toMatchObject({ error: 'PAYMENT_VOIDED', paymentId: first.id });
+    const again = (await pay(token, jan.id, { amount: '1000', clientRequestId: '5d6e7f80-91a2-4b3c-8d4e-5f6a7b8c9d0e' }).expect(200)).body;
+    expect(again.registeredPayment.id).not.toBe(first.id);
+    expect(again.idempotentReplay).toBeUndefined();
+  });
+
+  it('CP-1894 — aprobar en lote no aprueba una liquidación con descuentos mayores que el subtotal: se aprueba desde el detalle', async () => {
+    const { token } = await agency('lote-excedente');
+    const { contract } = await contractWithLessors(token);
+    await post(token, '/liquidaciones/generate', { month: 1, year: 2026 }).expect(201);
+    const jan = ((await get(token, `/liquidaciones?contractId=${contract.id}&limit=100`).expect(200)).body.items as any[])[0];
+    await post(token, `/liquidaciones/${jan.id}/line-items`, { type: 'Descuento', description: 'Bonificación', amount: '120000' }).expect(201);
+    const res = await post(token, '/liquidaciones/bulk-approve', { ids: [jan.id] });
+    expect(res.body).toMatchObject({ processed: 0, failed: 1, failures: [{ id: jan.id, error: 'BULK_DISCOUNT_EXCESS' }] });
+    expect((await get(token, `/liquidaciones/${jan.id}`).expect(200)).body.status).toBe('Borrador');
+    for (const status of ['Revision', 'Aprobada']) await post(token, `/liquidaciones/${jan.id}/transition`, { status }).expect(200);
   });
 });
