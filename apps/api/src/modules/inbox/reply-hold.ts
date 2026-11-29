@@ -23,9 +23,12 @@ import { MessageStatus } from '@realfy/shared';
  * | Quedar «enviándose» y cortarse (`failStale`)            | se libera (*)           | sin cambio             |
  * | Reintentar a mano (Failed/Blocked/Cancelled/Expired)    | se fija otra vez (**)   | sin cambio             |
  * | La consulta resuelta se reabre por un mensaje nuevo     | se limpia               | se pone en nulo        |
+ * | Salió y después el proveedor informa que falló (rebote) | sin cambio (ya nula)    | se pone en nulo (***)  |
  *
  * (*) Solo si no queda otra respuesta de esa consulta esperando en la cola.
  * (**) Solo si la consulta sigue sin primera respuesta y no está cerrada.
+ * (***) Solo si esa era la única respuesta del equipo que salió: la consulta deja de figurar como respondida, el
+ * plazo vuelve a correr (ya vencido, el vigilante la marca y avisa) y se avisa al responsable.
  * Un mensaje que sale cuando la retención ya no está vigente (la consulta se reabrió) no cumple el plazo nuevo.
  */
 export const REPLY_HOLD_TRANSITIONS = [
@@ -40,6 +43,7 @@ export const REPLY_HOLD_TRANSITIONS = [
   'stale',
   'manual-retry',
   'reopen',
+  'failed-after-sent',
 ] as const;
 
 /** Estados de la cola en los que un mensaje todavía puede salir. */
@@ -50,7 +54,7 @@ const CLOSED_CONVERSATION = ['Resuelta', 'Archivada'];
 /** Lo mínimo del cliente de Prisma que usa la retención (el de la inmobiliaria, ya acotado por tenant). */
 export interface ReplyHoldDb {
   conversationMessage: { findFirst(args: any): PromiseLike<any>; count(args: any): PromiseLike<any> };
-  conversation: { updateMany(args: any): PromiseLike<any> };
+  conversation: { updateMany(args: any): PromiseLike<any>; findUnique(args: any): PromiseLike<any> };
 }
 
 async function conversationOf(db: ReplyHoldDb, outboxMessageId: string): Promise<string | null> {
@@ -98,4 +102,44 @@ export async function holdReplyAgain(db: ReplyHoldDb, outboxMessageId: string, n
     where: { id: conversationId, firstResponseAt: null, status: { notIn: CLOSED_CONVERSATION as any[] } },
     data: { replyHeldAt: now },
   });
+}
+
+/** La consulta que dejó de figurar como respondida porque su respuesta falló después de salir. */
+export interface ReopenedConversation {
+  id: string;
+  tenantId: string;
+  assigneeUserId: string | null;
+  label: string;
+}
+
+/**
+ * El proveedor informa que una respuesta que ya había salido falló (rebote, WhatsApp rechazado): si era la única
+ * respuesta del equipo que salió, la consulta deja de figurar como respondida y su plazo vuelve a correr. Devuelve la
+ * consulta para avisar al responsable, o `null` si no corresponde (no era una respuesta de la bandeja, había otra
+ * respuesta entregada o la consulta ya está cerrada).
+ */
+export async function reopenAfterFailedDelivery(db: ReplyHoldDb, outboxMessageId: string): Promise<ReopenedConversation | null> {
+  const conversationId = await conversationOf(db, outboxMessageId);
+  if (!conversationId) return null;
+  const delivered = await db.conversationMessage.count({
+    where: {
+      conversationId,
+      isAutoReply: false,
+      outboxMessageId: { not: outboxMessageId },
+      outboxMessage: { is: { status: { in: [MessageStatus.Sent, MessageStatus.Delivered, MessageStatus.Read] } } },
+    },
+  });
+  if (delivered > 0) return null;
+  const { count } = await db.conversation.updateMany({
+    where: { id: conversationId, firstResponseAt: { not: null }, status: { notIn: CLOSED_CONVERSATION as any[] } },
+    data: { firstResponseAt: null, replyHeldAt: null },
+  });
+  if (count === 0) return null;
+  const conv = await db.conversation.findUnique({
+    where: { id: conversationId },
+    select: { id: true, tenantId: true, assigneeUserId: true, counterpartName: true, address: true },
+  });
+  return conv
+    ? { id: conv.id, tenantId: conv.tenantId, assigneeUserId: conv.assigneeUserId, label: conv.counterpartName ?? conv.address }
+    : null;
 }

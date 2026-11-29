@@ -516,6 +516,42 @@ describe('Bandeja de consultas (e2e)', () => {
     expect((await detail(token, id)).slaState).toBe('breached');
   });
 
+  it('CP-2259 — una respuesta que salió y después el proveedor informa fallida: la consulta deja de figurar como respondida, el plazo corre y se avisa al responsable', async () => {
+    const { token, tenantId, id, outboxId, conv, overdue } = await repliedConversation('inb-r5', 'live');
+    await runDispatch(token);
+    const sent = await prisma.baseClient.messageOutbox.findUnique({ where: { id: outboxId } });
+    expect(sent?.status).toBe('Sent');
+    expect((await conv())?.firstResponseAt).not.toBeNull();
+
+    const payload = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: PHONE_ID },
+                statuses: [{ id: sent?.providerMsgId, status: 'failed', timestamp: String(Math.floor(Date.now() / 1000)), errors: [{ code: 131026, message: 'Message undeliverable' }] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await waSend(payload).expect(200);
+
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: outboxId } }))?.status).toBe('Failed');
+    expect(await conv()).toMatchObject({ firstResponseAt: null, replyHeldAt: null });
+    await overdue();
+    expect((await detail(token, id)).slaState).toBe('breached');
+    expect(await prisma.baseClient.notification.count({ where: { tenantId, type: 'MessageFailed', entityType: 'Conversation', entityId: id } })).toBeGreaterThan(0);
+    // El vigilante la marca como vencida y avisa.
+    await app.get(InboxSlaScheduler).flagAllTenants();
+    expect((await conv())?.slaBreachedAt).not.toBeNull();
+  });
+
   it('CP-2225 — el correo entrante a un identificador anterior de la inmobiliaria sigue llegando a su dueña', async () => {
     const { token, tenantId, slug } = await agency('inb-16');
     await prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { slugChangedAt: new Date(Date.now() - 25 * 3_600_000) } });

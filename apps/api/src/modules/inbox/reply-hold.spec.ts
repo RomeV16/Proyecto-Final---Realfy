@@ -1,4 +1,4 @@
-import { completeReply, holdReplyAgain, releaseReplyHold, REPLY_HOLD_TRANSITIONS } from './reply-hold';
+import { completeReply, holdReplyAgain, releaseReplyHold, reopenAfterFailedDelivery, REPLY_HOLD_TRANSITIONS } from './reply-hold';
 
 interface Conv {
   id: string;
@@ -22,12 +22,17 @@ function fakeDb(conv: Conv, replies: { outboxMessageId: string; status: string }
     conversation: {
       updateMany: async ({ where, data }: any) => {
         if (where.id !== conv.id) return { count: 0 };
-        if ('firstResponseAt' in where && conv.firstResponseAt !== where.firstResponseAt) return { count: 0 };
+        if ('firstResponseAt' in where) {
+          const wanted = where.firstResponseAt;
+          const matches = wanted && typeof wanted === 'object' && 'not' in wanted ? conv.firstResponseAt !== wanted.not : conv.firstResponseAt === wanted;
+          if (!matches) return { count: 0 };
+        }
         if (where.replyHeldAt?.not === null && conv.replyHeldAt === null) return { count: 0 };
         if (where.status?.notIn?.includes(conv.status)) return { count: 0 };
         Object.assign(conv, data);
         return { count: 1 };
       },
+      findUnique: async () => ({ id: conv.id, tenantId: 't-1', assigneeUserId: 'u-1', counterpartName: 'Iris', address: '5493510000000' }),
     },
   };
 }
@@ -37,9 +42,9 @@ const HELD = new Date('2026-11-29T10:00:00Z');
 const conv = (over: Partial<Conv> = {}): Conv => ({ id: 'c1', status: 'EnCurso', firstResponseAt: null, replyHeldAt: HELD, ...over });
 
 describe('retención de la respuesta de una consulta (tabla de transiciones)', () => {
-  it('CP-2239 — la tabla documentada cubre las once transiciones', () => {
+  it('CP-2239 — la tabla documentada cubre las doce transiciones', () => {
     expect([...REPLY_HOLD_TRANSITIONS]).toEqual([
-      'enqueue', 'hold', 'auto-retry', 'sent', 'failed', 'blocked', 'cancelled', 'expired', 'stale', 'manual-retry', 'reopen',
+      'enqueue', 'hold', 'auto-retry', 'sent', 'failed', 'blocked', 'cancelled', 'expired', 'stale', 'manual-retry', 'reopen', 'failed-after-sent',
     ]);
   });
 
@@ -94,5 +99,35 @@ describe('retención de la respuesta de una consulta (tabla de transiciones)', (
     await releaseReplyHold(db, 'otro');
     await holdReplyAgain(db, 'otro', NOW);
     expect(c).toMatchObject({ firstResponseAt: null, replyHeldAt: HELD });
+  });
+
+  describe('una respuesta que salió y después el proveedor informa fallida', () => {
+    it('CP-2257 — si era la única que salió, la consulta deja de figurar como respondida y se devuelve para avisar al responsable', async () => {
+      const c = conv({ replyHeldAt: null, firstResponseAt: HELD });
+      const reopened = await reopenAfterFailedDelivery(fakeDb(c, [{ outboxMessageId: 'm1', status: 'Failed' }]), 'm1');
+      expect(c).toMatchObject({ firstResponseAt: null, replyHeldAt: null });
+      expect(reopened).toEqual({ id: 'c1', tenantId: 't-1', assigneeUserId: 'u-1', label: 'Iris' });
+    });
+
+    it('CP-2257 — con otra respuesta del equipo entregada, la consulta sigue respondida y no se avisa', async () => {
+      const c = conv({ replyHeldAt: null, firstResponseAt: HELD });
+      const reopened = await reopenAfterFailedDelivery(
+        fakeDb(c, [
+          { outboxMessageId: 'm1', status: 'Failed' },
+          { outboxMessageId: 'm2', status: 'Delivered' },
+        ]),
+        'm1',
+      );
+      expect(reopened).toBeNull();
+      expect(c.firstResponseAt).toEqual(HELD);
+    });
+
+    it('CP-2257 — una consulta cerrada, o que ya no figuraba respondida, no se toca; tampoco un mensaje ajeno a la bandeja', async () => {
+      const closed = conv({ replyHeldAt: null, firstResponseAt: HELD, status: 'Resuelta' });
+      expect(await reopenAfterFailedDelivery(fakeDb(closed, [{ outboxMessageId: 'm1', status: 'Failed' }]), 'm1')).toBeNull();
+      const open = conv({ replyHeldAt: null, firstResponseAt: null });
+      expect(await reopenAfterFailedDelivery(fakeDb(open, [{ outboxMessageId: 'm1', status: 'Failed' }]), 'm1')).toBeNull();
+      expect(await reopenAfterFailedDelivery(fakeDb(conv(), []), 'otro')).toBeNull();
+    });
   });
 });

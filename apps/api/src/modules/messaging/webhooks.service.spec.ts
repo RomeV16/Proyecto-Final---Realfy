@@ -26,6 +26,8 @@ function build(opts: { outbox?: any[]; persons?: any[]; staff?: any[]; tenants?:
         return { count };
       }),
     },
+    conversationMessage: { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) },
+    conversation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findUnique: jest.fn().mockResolvedValue(null) },
     contactConsent: { createMany: jest.fn(async ({ data }: any) => consents.push(...data)) },
     user: { findMany: jest.fn().mockResolvedValue(opts.staff ?? [{ id: 'u-admin' }]) },
     tenant: {
