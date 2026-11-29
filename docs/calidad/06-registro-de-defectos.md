@@ -482,7 +482,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-520 | La sugerencia de un mes a revisar no descuenta lo cobrado por el mecanismo anterior y la pantalla la pone ya cargada | Media | — | CP-2800, CP-2803, CP-2810, CP-2815, CP-2816 | — | Corregido (29 nov) |
 | DEF-521 | La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices | Baja | — | CP-2809, CP-2811 | — | Corregido (29 nov) |
 | DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814, CP-2821 | — | Corregido (29 nov) |
-| DEF-523 | El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados | Media | — | CP-2817, CP-2818, CP-2819, CP-2820 | — | Corregido (29 nov) |
+| DEF-530 | El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados | Media | — | CP-2817, CP-2818, CP-2819, CP-2820 | — | Corregido (29 nov) |
 
 ---
 
@@ -5591,7 +5591,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-2812, CP-2813, CP-2814 y, para la corrección automática (novena revisión), CP-2821: su resultado trae `legacyToReview` y avisa a Admin y Gerente.
 - **Evidencia rojo/verde:** los e2e y las pruebas de pantalla fallaron contra la versión anterior y pasan con la corrección (29 nov).
 
-## DEF-523 — El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados
+## DEF-530 — El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados
 
 - **Requisito afectado:** liquidación mensual; la entrega deja como estaba una liquidación ya emitida y la corrección de un provisorio mide solo el índice.
 - **Origen:** novena revisión del cambio de DEF-426.

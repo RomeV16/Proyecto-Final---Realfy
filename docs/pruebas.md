@@ -238,8 +238,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 90 archivos `*.e2e-spec.ts`: cuatro en la raíz de
-`apps/api/test` y 86 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 91 archivos `*.e2e-spec.ts`: cuatro en la raíz de
+`apps/api/test` y 87 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
@@ -328,6 +328,7 @@ piloto.
 | `e2e/contratos-revision.e2e-spec.ts` | Segunda revisión de la corrección de contratos: el PATCH solo archiva, la prórroga solo por su acción, el bloqueo del contrato como primer paso de cada escritura (con el cruce forzado) y las piezas derivadas del borrador. |
 | `e2e/contratos-entrega.e2e-spec.ts` | La entrega de la propiedad y deshacerla (con el borrador del mes recalculado), deshacer una prórroga, `CONTRACT_BUSY`, el importador sin atajos y los cruces con barrera sobre el bloqueo del contrato. |
 | `e2e/panel-y-reportes-con-cobros-anulados.e2e-spec.ts` | Ningún número del panel ni de los reportes cuenta un cobro anulado ni una liquidación cerrada sin cobro como cobrada. |
+| `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts` | El PDF de la liquidación se titula «LIQUIDACIÓN» (nunca recibo) con su estado, los cobros registrados y el saldo, y la baja de una persona se lleva su perfil de proveedor y su credencial del portal. |
 | `e2e/facturacion-de-punta-a-punta.e2e-spec.ts` | Facturación electrónica con ARCA simulado desde el cuerpo exacto del asistente de Nueva factura (facturas A, B y C, notas de crédito y débito asociadas): reintentos, tope de la nota de crédito, emisores, certificado (ambiente y reemplazo) y Libro IVA. |
 | `e2e/facturacion-con-reserva.e2e-spec.ts` | Emisión con reserva del número y conciliación sobre una base real y el simulador de ARCA: rechazo y tiempos de espera antes y después de autorizar. |
 | `e2e/facturacion-por-cuenta-del-locador.e2e-spec.ts` | Emisión con emisor delegado y ARCA simulado, idempotencia, cola y notas de crédito. |
