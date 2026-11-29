@@ -110,7 +110,17 @@ export function buildCreditNotePayload(original: OriginalVoucher, input: CreditN
     creditable(original, text(original.impTotal)),
     (original.creditNotes ?? []).map((note) => creditable(note, text(note.impTotal))),
   );
-  const split = splitCreditNote(remaining, toAmountString(money(input.amount)));
+  // Lo ya acreditado por alícuota (el original menos lo que queda): el reparto se formula sobre el acumulado.
+  const originalIva = creditable(original, text(original.impTotal)).iva;
+  const prior = originalIva.map((l) => {
+    const left = remaining.iva.find((r) => r.id === l.id);
+    return {
+      id: l.id,
+      baseImp: toAmountString(money(l.baseImp).minus(money(left?.baseImp))),
+      importe: toAmountString(money(l.importe).minus(money(left?.importe))),
+    };
+  });
+  const split = splitCreditNote(remaining, toAmountString(money(input.amount)), prior);
   const iva = split.iva.length > 0 ? split.iva : undefined;
   const tributos = split.tributos.length > 0 ? split.tributos : undefined;
 

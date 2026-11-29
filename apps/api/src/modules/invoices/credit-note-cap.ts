@@ -1,5 +1,6 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, UnprocessableEntityException } from '@nestjs/common';
 import Decimal from 'decimal.js';
+import { IVA_RATES } from '@realfy/shared';
 
 /** Una alícuota de un comprobante: base e IVA, como se informan a ARCA. */
 export interface IvaLine {
@@ -54,6 +55,7 @@ export function assertWithinOriginal(
   note: CreditedAmount,
 ): void {
   const remaining = remainingToCredit(original, credited);
+  const originalByRate = byAlicuota(original.iva);
   if (new Decimal(note.total).greaterThan(remaining.total)) {
     throw new ConflictException({
       error: 'CREDIT_NOTE_EXCEEDS_ORIGINAL',
@@ -78,6 +80,22 @@ export function assertWithinOriginal(
         message: `The credit note exceeds what is left to credit for IVA rate ${id}`,
         remaining: remaining.total.toFixed(2),
       });
+    }
+    // La coherencia IVA ≈ base × tasa se mira sobre el ACUMULADO (lo ya acreditado más esta nota), a un centavo: la nota que
+    // cierra toma el resto exacto y el acumulado pasa a ser el del original, que ya era coherente.
+    const rate = IVA_RATES[id];
+    const originalLine = originalByRate.get(id);
+    if (rate !== undefined && originalLine) {
+      const cumBase = originalLine.base.minus(left.base).plus(amounts.base);
+      const cumIva = originalLine.iva.minus(left.iva).plus(amounts.iva);
+      const closes = cumBase.equals(originalLine.base) && cumIva.equals(originalLine.iva);
+      if (!closes && cumIva.minus(cumBase.times(rate).div(100)).abs().greaterThan('0.01')) {
+        throw new UnprocessableEntityException({
+          error: 'CREDIT_NOTE_IVA_INCOHERENT',
+          message: `The IVA credited so far for rate ${id}% does not match its base once this note is added`,
+          remaining: remaining.total.toFixed(2),
+        });
+      }
     }
   }
 }

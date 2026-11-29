@@ -53,6 +53,17 @@ const asCreditable = (split: ReturnType<typeof splitCreditNote>): CreditableOrig
   tributos: split.tributos,
 });
 
+/** Lo ya acreditado por alícuota: el reparto de la nota se formula sobre el acumulado. */
+const priorOf = (original: CreditableOriginal, remaining: CreditableOriginal) =>
+  original.iva.map((l) => {
+    const left = remaining.iva.find((r) => r.id === l.id);
+    return {
+      id: l.id,
+      baseImp: ((Math.round(Number(l.baseImp) * 100) - Math.round(Number(left?.baseImp ?? 0) * 100)) / 100).toFixed(2),
+      importe: ((Math.round(Number(l.importe) * 100) - Math.round(Number(left?.importe ?? 0) * 100)) / 100).toFixed(2),
+    };
+  });
+
 const serverShape = (c: CreditableOriginal) => ({
   total: c.impTotal,
   iva: c.iva.map((l) => ({ Id: l.id, BaseImp: l.baseImp, Importe: l.importe })),
@@ -77,7 +88,7 @@ describe('CP-2521 y CP-2567 (M9): notas de crédito parciales sucesivas hasta co
         const last = k === notesCount - 1;
         const fraction = 0.02 + rand() * 0.9;
         const partCents = last ? remainingCents : Math.max(1, Math.min(remainingCents - 1, Math.round(remainingCents * fraction)));
-        const split = splitCreditNote(remaining, (partCents / 100).toFixed(2));
+        const split = splitCreditNote(remaining, (partCents / 100).toFixed(2), priorOf(original, remaining));
         const body = {
           issuerId: ISSUER,
           ptoVta: 1,
@@ -125,10 +136,9 @@ describe('CP-2521 y CP-2567 (M9): notas de crédito parciales sucesivas hasta co
     expect(rejected).toBe(0);
   });
 
-  it('con montos mínimos (notas de un par de centavos) el tope acumulado sigue siendo exacto y el cierre falla la coherencia del IVA en menos del 0,5 % de las secuencias', () => {
+  it('con montos mínimos (notas de un par de centavos) el tope acumulado sigue siendo exacto y el cierre siempre es coherente sobre el acumulado', () => {
     const rand = rng(424242);
     let capViolations = 0;
-    let closingInconsistent = 0;
     const runs = 10_000;
     for (let n = 0; n < runs; n++) {
       const original = makeOriginal(rand);
@@ -139,7 +149,7 @@ describe('CP-2521 y CP-2567 (M9): notas de crédito parciales sucesivas hasta co
         if (remainingCents <= 0) break;
         const last = k === 9;
         const partCents = last ? remainingCents : Math.max(1, Math.min(remainingCents - 1, rand() < 0.5 ? 1 + Math.floor(rand() * 40) : Math.round(remainingCents * 0.97)));
-        const split = splitCreditNote(remaining, (partCents / 100).toFixed(2));
+        const split = splitCreditNote(remaining, (partCents / 100).toFixed(2), priorOf(original, remaining));
         try {
           assertWithinOriginal(serverShape(original), done.map(serverShape), serverShape(asCreditable(split)));
         } catch {
@@ -147,11 +157,9 @@ describe('CP-2521 y CP-2567 (M9): notas de crédito parciales sucesivas hasta co
           break;
         }
         done.push(asCreditable(split));
-        if (last && split.iva.some((l) => Math.abs(Number(l.importe) * 100 - Number(l.baseImp) * (RATE[l.id] ?? 0)) > 1)) closingInconsistent++;
       }
     }
     expect(capViolations).toBe(0);
-    expect(closingInconsistent / runs).toBeLessThan(0.005);
   });
 
   it('el caso adversario del revisor se rechaza: base de 21 % acreditada de más, compensada con otra alícuota', () => {

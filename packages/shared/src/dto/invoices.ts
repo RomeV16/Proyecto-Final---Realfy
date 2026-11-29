@@ -258,9 +258,11 @@ function checkEmissionUnsafe(d: EmitCommon, ctx: z.RefinementCtx, kinds: readonl
       }
       if (seen.has(i.id)) issue(['iva', idx, 'id'], `IVA rate ${i.id} is repeated`);
       seen.add(i.id);
-      // El importe de cada alícuota es base x tasa, con la tolerancia de un centavo del redondeo (la misma que usa
-      // la nota de crédito parcial de la web: `ivaAmountMatches`).
-      if (!ivaAmountMatches(i.baseImp, i.id, i.importe)) {
+      // El importe de cada alícuota es base x tasa, con la tolerancia de un centavo del redondeo. Una nota de crédito sobre un
+      // comprobante se valida sobre el ACUMULADO (lo ya acreditado más la nota), que solo conoce el servidor con el original: acá
+      // no se mira nota por nota, porque la que cierra toma el resto exacto del original.
+      const isCreditNoteOfVoucher = info?.kind === 'credito' && (d.cbtesAsoc?.length ?? 0) > 0;
+      if (!isCreditNoteOfVoucher && !ivaAmountMatches(i.baseImp, i.id, i.importe)) {
         issue(['iva', idx, 'importe'], `IVA amount of rate ${rate}% does not match its base`);
       }
     });

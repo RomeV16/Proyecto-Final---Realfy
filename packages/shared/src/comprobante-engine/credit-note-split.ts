@@ -82,23 +82,37 @@ export function creditRemaining(original: CreditableOriginal, notes: CreditableO
   };
 }
 
+/** Lo ya acreditado de una alícuota por las notas anteriores (acumulado, en el texto decimal del comprobante). */
+export interface CreditedLine {
+  id: number;
+  baseImp: string;
+  importe: string;
+}
+
 /**
- * Reparte el bruto de una alícuota (en centavos) entre base e IVA de una nota INTERMEDIA. El IVA sale de la base con la tasa
- * (a menos de un centavo), nunca pasa de lo que le queda a la alícuota (ni en base ni en IVA: el tope es exacto) y lo que
- * queda después sigue siendo coherente (IVA ≈ base × tasa a un centavo), de modo que la nota que CIERRA, que toma el resto
- * exacto, también cumple la validación del esquema.
+ * Reparte el bruto de una alícuota (en centavos) entre base e IVA de una nota INTERMEDIA. La coherencia se formula sobre el
+ * ACUMULADO (lo ya acreditado más esta nota): el IVA acumulado queda a menos de un centavo de la base acumulada por la
+ * tasa, es decir, el IVA de la nota k es el redondeo de (base acumulada hasta k × tasa) menos el de la acumulada hasta k−1.
+ * Nunca pasa de lo que le queda a la alícuota (ni en base ni en IVA: el tope es exacto). La nota que CIERRA toma el resto
+ * exacto y el acumulado pasa a ser el del original, que ya era coherente: toda factura se puede acreditar por completo.
  */
-function splitLine(gross: Money, remainingBase: Money, remainingIva: Money, rate: Money): { base: Money; importe: Money; ok: boolean } {
-  const deviation = (iva: Money, base: Money) => iva.minus(base.times(rate).div(100)).abs();
+function splitLine(
+  gross: Money,
+  remainingBase: Money,
+  remainingIva: Money,
+  rate: Money,
+  priorBase: Money,
+  priorIva: Money,
+): { base: Money; importe: Money; ok: boolean } {
+  const deviation = (iva: Money, base: Money) => priorIva.plus(iva).minus(priorBase.plus(base).times(rate).div(100)).abs();
   const center = gross.times(rate).div(new Money(100).plus(rate)).toDecimalPlaces(0, Money.ROUND_HALF_UP);
   let best: { base: Money; importe: Money; left: Money } | null = null;
   for (const d of [0, -1, 1, -2, 2, -3, 3]) {
     const importe = center.plus(d);
     const base = gross.minus(importe);
     if (importe.isNegative() || base.isNegative() || importe.greaterThan(remainingIva) || base.greaterThan(remainingBase)) continue;
-    if (deviation(importe, base).greaterThan(1)) continue; // el IVA de la propia nota sale de su base a menos de un centavo
-    // Lo que queda después tiene que seguir siendo lo más coherente posible: así la nota que CIERRA pasa la validación.
-    const left = deviation(remainingIva.minus(importe), remainingBase.minus(base));
+    // El acumulado (lo ya acreditado más esta nota) tiene que seguir siendo el IVA de la base acumulada a menos de un centavo.
+    const left = deviation(importe, base);
     if (!best || left.lessThan(best.left)) best = { base, importe, left };
   }
   if (best && best.left.lessThanOrEqualTo(1)) return { base: best.base, importe: best.importe, ok: true };
@@ -115,7 +129,11 @@ function splitLine(gross: Money, remainingBase: Money, remainingIva: Money, rate
  * `importe` queda a menos de un centavo de `base × tasa` y todo suma exactamente el total pedido. Acreditar todo lo que queda
  * devuelve lo que queda tal cual: la última nota siempre entra. Toda la aritmética es decimal exacta, en centavos.
  */
-export function splitCreditNote(original: CreditableOriginal, amount: string): CreditNoteSplit {
+/**
+ * `prior` es lo ya acreditado por alícuota (el original menos lo que queda): con él el reparto se formula sobre el acumulado.
+ * Sin él, se toma como si no se hubiera acreditado nada.
+ */
+export function splitCreditNote(original: CreditableOriginal, amount: string, prior: CreditedLine[] = []): CreditNoteSplit {
   const total = cents(amount);
   const originalTotal = cents(original.impTotal);
   // Pedir todo lo que queda (o más) acredita exactamente lo que queda, componente por componente y alícuota por alícuota:
@@ -175,7 +193,12 @@ export function splitCreditNote(original: CreditableOriginal, amount: string): C
     // Sin lugar en ninguna (no debería pasar si lo pedido es menos de lo que queda): lo que falta va a la última.
     if (!diff.isZero()) gross[gross.length - 1] = gross[gross.length - 1].plus(diff);
     const evaluate = (grosses: Money[]) =>
-      original.iva.map((line, i) => splitLine(grosses[i], cents(line.baseImp), cents(line.importe), new Money(IVA_RATES[line.id] ?? 0)));
+      original.iva.map((line, i) => {
+        const before = prior.filter((p) => p.id === line.id);
+        const priorBase = before.reduce((acc, p) => acc.plus(cents(p.baseImp)), new Money(0));
+        const priorIva = before.reduce((acc, p) => acc.plus(cents(p.importe)), new Money(0));
+        return splitLine(grosses[i], cents(line.baseImp), cents(line.importe), new Money(IVA_RATES[line.id] ?? 0), priorBase, priorIva);
+      });
     let lines = evaluate(gross);
     if (!lines.every((l) => l.ok)) {
       // A veces ningún reparto entero deja coherente lo que queda: se corre un centavo (o dos) entre una alícuota y otro
