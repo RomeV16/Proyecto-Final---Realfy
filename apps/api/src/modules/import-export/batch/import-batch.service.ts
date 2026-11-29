@@ -308,7 +308,8 @@ export class ImportBatchService {
     const results: RowResult[] = [];
     try {
       await this.prisma.client.$transaction(async (tx: Db) => {
-        await this.lockBatchTargets(tx, ctx.tenantId, items);
+        // Un ensayo no retiene nada (se deshace al final) ni puede esperar un bloqueo: solo el lote real toma los contratos.
+        if (!dryRun) await this.lockBatchTargets(tx, ctx.tenantId, items);
         const seen = new Set<string>();
         for (const item of items) {
           await tx.$executeRawUnsafe('SAVEPOINT import_row');

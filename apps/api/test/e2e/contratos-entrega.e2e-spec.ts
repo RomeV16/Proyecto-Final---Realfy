@@ -405,40 +405,94 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect((await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } })).status).toBe('Vencido');
     });
 
-    it('CP-2694 — un lote todo o nada que da de alta un contrato y corrige otro de la misma propiedad toma primero todos los contratos y después la propiedad: una prórroga a la vez no lo interbloquea', async () => {
+    /** Cuántas conexiones esperan un bloqueo mientras ejecutan algo sobre `contracts`. */
+    const waitingOnContracts = async () => {
+      const rows = await prisma.baseClient.$queryRaw<{ n: bigint }[]>`
+        SELECT count(*)::bigint AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
+          AND wait_event_type = 'Lock' AND query ILIKE '%contracts%'`;
+      return Number(rows[0]?.n ?? 0);
+    };
+    const untilWaiting = async () => {
+      for (let i = 0; i < 100; i++) {
+        if ((await waitingOnContracts()) > 0) return;
+        await sleep(100);
+      }
+      throw new Error('el lote no llegó a esperar un bloqueo sobre contracts');
+    };
+
+    const importPayload = (atomic: boolean, dryRun: boolean, contracts: Record<string, unknown>[]) => ({
+      dryRun,
+      atomic,
+      persons: [
+        { externalRef: 'P-LOC', firstName: 'Luz', lastName: 'Locadora', dni: '10000001', roles: ['Propietario'] },
+        { externalRef: 'P-INQ', firstName: 'Ines', lastName: 'Inquilina', dni: '20000001', roles: ['Inquilino'] },
+      ],
+      properties: [{ externalRef: 'U-1', type: 'Departamento', street: 'Calle Falsa', number: '123', city: 'Cordoba', owners: [{ personExternalRef: 'P-LOC', sharePct: 100 }] }],
+      contracts,
+    });
+
+    it('CP-2694 — un lote todo o nada que da de alta un contrato y corrige otro de la misma propiedad toma primero todos los contratos y después la propiedad: quien retiene el contrato pide la propiedad y la obtiene, sin interbloqueo', async () => {
       const ctx = await context('imp-orden');
       const later = row({ externalRef: 'C-2', startDate: '2029-01-01', endDate: '2030-12-31', rentAmount: 120000, initialRent: 120000, adjustmentsHistory: undefined });
-      const payload = (atomic: boolean, contracts: Record<string, unknown>[]) => ({
-        dryRun: false,
-        atomic,
-        persons: [
-          { externalRef: 'P-LOC', firstName: 'Luz', lastName: 'Locadora', dni: '10000001', roles: ['Propietario'] },
-          { externalRef: 'P-INQ', firstName: 'Ines', lastName: 'Inquilina', dni: '20000001', roles: ['Inquilino'] },
-        ],
-        properties: [{ externalRef: 'U-1', type: 'Departamento', street: 'Calle Falsa', number: '123', city: 'Cordoba', owners: [{ personExternalRef: 'P-LOC', sharePct: 100 }] }],
-        contracts,
-      });
-      const send = (atomic: boolean, contracts: Record<string, unknown>[]) => http().post('/api/import/batches').set(ctx.auth).send(payload(atomic, contracts));
+      const send = (atomic: boolean, contracts: Record<string, unknown>[]) =>
+        http().post('/api/import/batches').set(ctx.auth).send(importPayload(atomic, false, contracts));
       await send(false, [later]).expect(201);
       const target = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-2' } });
+      const property = await prisma.baseClient.property.findFirstOrThrow({ where: { externalRef: 'U-1' } });
 
-      // El contrato C-2 está retenido. La prórroga de C-2 llega primero y el lote después: el lote da de alta C-1 (ocupa la
-      // propiedad) y recién entonces necesita C-2. Sin tomar todos los contratos al principio, al soltarlo se cruzan.
-      const [extension, imported] = await holding(
-        target.id,
-        async () => undefined,
-        async (release) => {
-          const ext = post(ctx, `contracts/${target.id}/oral-extension`, { until: '2031-06-30', note: 'De palabra' });
-          await sleep(300);
-          const imp = send(true, [row(), later]);
-          await sleep(700);
-          release();
-          return Promise.all([ext, imp].map((r) => Promise.resolve(r)));
-        },
-      );
-      for (const res of [extension, imported]) expect(res.status).not.toBe(500);
-      expect(extension.status).toBe(201);
+      // (a) una transacción retiene el contrato C-2; (b) se lanza el lote [C-1 nuevo en la propiedad, C-2 existente];
+      // (c) se espera a ver al lote esperando un bloqueo sobre `contracts`; (d) la retenedora pide la propiedad.
+      // Sin tomar todos los contratos al principio, el lote ya tiene la propiedad en ese momento y se cruzan (40P01 o timeout).
+      let batch!: PromiseLike<request.Response>;
+      let outcome: { ok: boolean; error?: string } = { ok: false };
+      const retainer = prisma.baseClient
+        .$transaction(
+          async (tx: any) => {
+            await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${target.id} FOR UPDATE`;
+            batch = Promise.resolve(send(true, [row(), later]));
+            await untilWaiting();
+            await tx.$queryRaw`SELECT set_config('lock_timeout', '3000ms', true)`;
+            try {
+              await tx.$queryRaw`SELECT id FROM properties WHERE id = ${property.id} FOR UPDATE`;
+              outcome = { ok: true };
+            } catch (err) {
+              outcome = { ok: false, error: String((err as Error).message).slice(0, 160) };
+              throw err;
+            }
+          },
+          { timeout: 60_000, maxWait: 30_000 },
+        )
+        .catch(() => undefined);
+      await retainer;
+      const imported = await batch;
+      expect(outcome).toEqual({ ok: true });
       expect(imported.status).toBe(201);
+      expect(imported.body.status).toBe('Completado');
+    });
+
+    it('CP-2699 — el ensayo (dryRun) de un lote no toma ningún bloqueo: con el contrato retenido por otra transacción responde igual y no falla con CONTRACT_BUSY', async () => {
+      const ctx = await context('imp-ensayo');
+      const later = row({ externalRef: 'C-2', startDate: '2029-01-01', endDate: '2030-12-31', rentAmount: 120000, initialRent: 120000, adjustmentsHistory: undefined });
+      await http().post('/api/import/batches').set(ctx.auth).send(importPayload(false, false, [later])).expect(201);
+      const target = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-2' } });
+      const previous = process.env.CONTRACT_LOCK_TIMEOUT_MS;
+      process.env.CONTRACT_LOCK_TIMEOUT_MS = '1200';
+      try {
+        const res = await holding(
+          target.id,
+          async () => undefined,
+          async () => http().post('/api/import/batches').set(ctx.auth).send(importPayload(true, true, [row(), later])),
+        );
+        expect(res.status).toBe(201);
+        expect(res.body.status).toBe('Validado');
+        expect(JSON.stringify(res.body)).not.toContain('CONTRACT_BUSY');
+      } finally {
+        if (previous === undefined) delete process.env.CONTRACT_LOCK_TIMEOUT_MS;
+        else process.env.CONTRACT_LOCK_TIMEOUT_MS = previous;
+      }
+      // Y no dejó nada: ni C-1 ni cambios en C-2.
+      expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-1' } })).toBe(0);
     });
   });
 

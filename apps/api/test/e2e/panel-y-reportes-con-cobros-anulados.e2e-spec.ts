@@ -209,4 +209,40 @@ describe('Panel y reportes con cobros anulados (e2e)', () => {
     const stats = (await ctx.get('/dashboard/stats').expect(200)).body;
     expect(stats.collections?.pagada ?? 0).toBe(0);
   });
+
+  it('CP-2698 — la comisión de un cobro de un período ya emitido anulado en el siguiente: el resumen de comisiones muestra cada mes lo suyo y la suma de los dos meses por separado es la del rango conjunto', async () => {
+    const ctx = await setup();
+    await ctx.post(`/contracts/${ctx.contract.id}/commission`, { type: 'FixedPercent', percentage: '7' }).expect(201);
+    const previous = await sentMonth(ctx, -1, shift(-5), 'Vencida');
+    const paidOn = ymd(new Date(monthStart(-1).getTime() + 10 * 24 * 60 * 60 * 1000));
+    const paid = (await ctx.post(`/liquidaciones/${previous}/payments`, { method: 'Efectivo', paidAt: paidOn, amount: '100000' }).expect(200)).body.registeredPayment;
+    const originalMonth = ymd(monthStart(-1)).slice(0, 7);
+    await ctx.post(`/owner-statements/generate?period=${originalMonth}`).expect(200);
+    const statement = (await ctx.get(`/owner-statements?personId=${ctx.owner}`).expect(200)).body.items[0];
+    await ctx.post(`/owner-statements/${statement.id}/issue`).expect(200);
+    await ctx.post(`/liquidaciones/${previous}/payments/${paid.id}/void`, { reason: 'cheque rechazado' }).expect(200);
+
+    const commission = await prisma.baseClient.ownerLedgerEntry.findFirstOrThrow({ where: { tenantId: ctx.tenantId, personId: ctx.owner, type: 'Comision', sourceType: { not: 'PaymentVoid' } } });
+    const reversal = await prisma.baseClient.ownerLedgerEntry.findFirstOrThrow({ where: { tenantId: ctx.tenantId, type: 'Comision', sourceType: 'PaymentVoid', sourceId: commission.id } });
+    const originalPeriod = ymd(commission.period).slice(0, 7);
+    const reversalPeriod = ymd(reversal.period).slice(0, 7);
+    expect(originalPeriod).toBe(originalMonth);
+    expect(reversalPeriod).not.toBe(originalPeriod);
+
+    const rows = async (from: string, to: string) =>
+      ((await ctx.get(`/reports/commissionSummary?from=${from}&to=${to}`).expect(200)).body.rows as any[]).map((r) => ({ periodo: r.periodo, total: Number(r.total) }));
+    const sum = (list: { total: number }[]) => list.reduce((acc, r) => acc + r.total, 0);
+    const inOriginal = await rows(`${originalPeriod}-01`, ymd(monthEnd(-1)));
+    const inReversal = await rows(`${reversalPeriod}-01`, ymd(monthEnd(0)));
+    const both = await rows(FROM, TO);
+    // Cada mes muestra lo suyo: la comisión cobrada en su mes y su reversión en el de la anulación.
+    expect(inOriginal).toHaveLength(1);
+    expect(inOriginal[0].total).toBe(7000);
+    expect(inReversal).toHaveLength(1);
+    expect(inReversal[0].total).toBe(-7000);
+    // El rango conjunto es la suma de los dos meses (aquí, cero: el cobro anulado no deja comisión).
+    expect(both).toHaveLength(2);
+    expect(sum(both)).toBe(sum(inOriginal) + sum(inReversal));
+    expect(sum(both)).toBe(0);
+  });
 });
