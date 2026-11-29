@@ -45,7 +45,7 @@ describe('la diferencia de alquiler de cada mes', () => {
  * el egreso, ajustes tardíos y segundos provisorios, y convenios de porcentaje o de alquiler; la cuenta
  * llama a `rentDifferences` real con los meses que arma el servicio.
  */
-describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la sexta revisión', () => {
+describe('la cuenta de diferencias en secuencias al azar, contra la verdad de la séptima revisión', () => {
   const r2 = (x: number) => Math.round(x * 100) / 100;
   const UNBILLED = new Set(['Borrador', 'Revision', 'Anulada']);
   const EDITABLE = new Set(['Borrador', 'Revision']);
