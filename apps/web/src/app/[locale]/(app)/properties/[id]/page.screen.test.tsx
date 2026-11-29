@@ -409,7 +409,7 @@ describe('PropertyDetailPage eliminada (CP-1759, CP-1773)', () => {
     expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
   });
 
-  it('una baja bloqueada por reclamos abiertos muestra el texto del código y el enlace a cada reclamo', async () => {
+  it('una baja bloqueada por tickets abiertos muestra el texto del código y el enlace a cada ticket', async () => {
     mockApi(
       () => property(),
       () => {
@@ -421,7 +421,7 @@ describe('PropertyDetailPage eliminada (CP-1759, CP-1773)', () => {
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
     await user.click(screen.getByRole('button', { name: 'Confirmar' }));
-    expect(await screen.findByText(/la propiedad tiene reclamos abiertos/)).toBeInTheDocument();
+    expect(await screen.findByText(/la propiedad tiene tickets abiertos/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Gotera' }).getAttribute('href')).toBe('/es/tickets/t-1');
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(screen.queryByRole('link', { name: 'Gotera' })).not.toBeInTheDocument();

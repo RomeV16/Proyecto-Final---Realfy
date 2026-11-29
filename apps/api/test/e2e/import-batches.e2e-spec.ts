@@ -252,6 +252,17 @@ describe('Importación por lotes (e2e)', () => {
     const rejected = await post({ dryRun: false, contracts: [nuevo, conGarante] }).expect(201);
     expect(rowFor(rejected, 'C-NUEVO').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'propertyExternalRef' });
     expect(rowFor(rejected, 'C-OLD').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'guarantors[0]' });
+
+    // La fila del locador eliminado ya cerrada no se revive como vigente; y la inquilina eliminada
+    // no pasa a garante del mismo contrato (se compara el papel, no solo la persona).
+    const c1 = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
+    const leo = await rawPrisma().person.findFirstOrThrow({ where: { externalRef: 'P-LOC-2' } });
+    await prisma.baseClient.contractLessor.updateMany({ where: { contractId: c1.id, personId: leo.id }, data: { validTo: new Date('2025-06-30') } });
+    const revive = await post({ dryRun: false, contracts: [contracts[0]] }).expect(201);
+    expect(rowFor(revive, 'C-1').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'lessors[1].personExternalRef' });
+    await prisma.baseClient.contractLessor.updateMany({ where: { contractId: c1.id, personId: leo.id }, data: { validTo: null } });
+    const otroPapel = await post({ dryRun: false, contracts: [{ ...contracts[0], guarantors: ['P-INQ-1'] }] }).expect(201);
+    expect(rowFor(otroPapel, 'C-1').errors[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'guarantors[0]' });
   });
 
   it('volver a correr el mismo lote deja todo SinCambios', async () => {

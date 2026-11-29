@@ -4,6 +4,8 @@
  */
 export function removalMocks(over: { contracts?: unknown[]; sales?: number } = {}) {
   return {
+    // El bloqueo de la fila al empezar la baja.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     contract: { findMany: jest.fn().mockResolvedValue(over.contracts ?? []) },
     salesOperation: {
       findMany: jest.fn().mockResolvedValue(Array.from({ length: over.sales ?? 0 }, (_, i) => ({ id: `s-${i + 1}`, property: { title: 'Casa' } }))),

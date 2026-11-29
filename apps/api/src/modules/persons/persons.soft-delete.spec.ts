@@ -42,6 +42,9 @@ describe('PersonsService.softDelete', () => {
     const leads = client.lead.updateMany.mock.calls[0][0];
     expect(leads.where).toEqual({ personId: 'p-1', status: { notIn: ['Convertido', 'Perdido'] } });
     expect(leads.data).toEqual({ deletedAt: data.deletedAt, deletedById: 'u-1', deletedVia: 'p-1', isActive: false });
+    // CP-1778: la baja empieza bloqueando la fila de la persona, con su inmobiliaria.
+    expect(client.$queryRaw.mock.calls[0][0].sql).toMatch(/FROM persons WHERE id = \? AND "tenantId" = \? FOR UPDATE/);
+    expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.contract.findMany.mock.invocationCallOrder[0]);
     expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
       where: { personId: 'p-1', isRevoked: false },
       data: { isRevoked: true },

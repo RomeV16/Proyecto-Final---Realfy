@@ -23,7 +23,7 @@ import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete'
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
-import { assertPropertyRemovable } from '../../common/errors/assert-person-removable';
+import { assertPropertyRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 
 /** Campo único → 409 cuando el valor es de una propiedad eliminada (ADR-0020). */
 const DELETED_OWNER_CODES = { externalRef: 'PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
@@ -327,6 +327,7 @@ export class PropertiesService {
     // `isActive = false` por la escritura doble de la transición (ADR-0020). La comprobación y la
     // baja van en la misma transacción.
     return this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'properties', existing.tenantId, id);
       await assertPropertyRemovable(tx, id);
       return tx.property.update({
         where: { id },

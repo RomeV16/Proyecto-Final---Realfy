@@ -803,7 +803,7 @@ SELECT q.id FROM ticket_quotes q JOIN persons p ON p.id=q."providerId" WHERE NOT
 SELECT k.id, k.holder FROM key_sets k JOIN persons p ON p.id=k."holderPersonId" WHERE NOT p."isActive" AND k.holder<>'Oficina';
 SELECT f.id, f.currency FROM financial_accounts f JOIN persons p ON p.id=f."ownerPersonId" WHERE f.kind='Custodia' AND f."isActive" AND NOT p."isActive";
 SELECT d.id, d.status FROM contract_deposits d JOIN persons p ON p.id=d."heldByPersonId" WHERE NOT p."isActive" AND d.status<>'Devuelto';
--- R4. Garantes de períodos que son personas unidas (la unión no los reapunta).
+-- R4. Garantes de períodos que son personas unidas (las uniones anteriores a este cambio no los reapuntaban).
 SELECT pe."contractId", pe.seq, g FROM contract_periods pe CROSS JOIN LATERAL unnest(pe."guarantorPersonIds") g JOIN audit_logs a ON a."entityId"=g AND a.changes->>'operation'='persons.merge';
 -- R5. Lote de reenvío: referencias del lote que apuntan a algo con isActive=false (cargar los externalRef del JSON en una tabla temporal).
 ```

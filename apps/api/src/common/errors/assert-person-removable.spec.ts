@@ -16,7 +16,7 @@ describe('assertPersonRemovable (CP-1773)', () => {
       status: { in: ['Enviada', 'Vencida'] },
       contract: { persons: { some: { personId: 'p-1', role: 'Inquilino' } } },
     });
-    expect(db.contractDeposit.findMany.mock.calls[0][0].where).toEqual({ heldByPersonId: 'p-1', status: { not: 'Devuelto' } });
+    expect(db.contractDeposit.findMany.mock.calls[0][0].where).toEqual({ heldByPersonId: 'p-1', status: { in: ['Parcial', 'Cobrado'] } });
     expect(db.keySet.findMany.mock.calls[0][0].where).toMatchObject({ holderPersonId: 'p-1', holder: { not: 'Oficina' } });
     expect(db.ticketQuote.findMany.mock.calls[0][0].where).toEqual({ providerId: 'p-1', status: 'Pendiente' });
     expect(db.powerOfAttorney.findMany.mock.calls[0][0].where.agentId).toBe('p-1');

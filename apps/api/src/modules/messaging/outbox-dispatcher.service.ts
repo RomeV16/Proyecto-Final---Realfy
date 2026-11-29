@@ -15,6 +15,7 @@ import {
 import { CronBaseService } from '../../common/scheduler/cron.service';
 import { TenantCron } from '../../common/scheduler/tenant-cron';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { onlyDeleted } from '../../common/prisma/soft-delete';
 import { MessagingConfigService } from '../../common/messaging/messaging-config.service';
 import { consentBlock, latestConsent } from '../../common/messaging/consent-policy';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -116,7 +117,17 @@ export class OutboxDispatcherService extends CronBaseService {
 
     const window: SendingWindow = (await this.defaults.get(tenantId)).messaging;
     const missingProvider = new Set<MessageChannel>();
+    const deletedPeople = await this.deletedRecipients(due);
     for (const message of due) {
+      // A una persona eliminada no se le escribe (ADR-0020): lo que se encoló antes de la baja se cancela.
+      if (message.personId && deletedPeople.has(message.personId)) {
+        await this.prisma.client.messageOutbox.update({
+          where: { id: message.id },
+          data: { status: MessageStatus.Cancelled, statusReason: 'PERSON_DELETED', nextAttemptAt: null },
+        });
+        summary.blocked++;
+        continue;
+      }
       const outcome = await this.dispatchOne(message, window, now);
       summary[outcome]++;
       const channel = message.channel as MessageChannel;
@@ -126,6 +137,17 @@ export class OutboxDispatcherService extends CronBaseService {
       await this.alertMissingProvider(tenantId, channel);
     }
     return summary;
+  }
+
+  /** Destinatarios eliminados entre los mensajes de la tanda, en una sola consulta. */
+  private async deletedRecipients(due: { personId: string | null }[]): Promise<Set<string>> {
+    const ids = [...new Set(due.map((m) => m.personId).filter((id): id is string => !!id))];
+    if (ids.length === 0) return new Set();
+    const rows: { id: string }[] = await this.prisma.client.person.findMany({
+      where: { id: { in: ids }, ...onlyDeleted() },
+      select: { id: true },
+    });
+    return new Set(rows.map((p) => p.id));
   }
 
   private provider(channel: MessageChannel): MessageProvider | undefined {

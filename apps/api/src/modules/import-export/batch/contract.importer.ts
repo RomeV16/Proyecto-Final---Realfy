@@ -56,9 +56,9 @@ async function resolveLessors(db: Db, ctx: ImportContext, row: ImportContractRow
   const out: ResolvedLessor[] = [];
   for (const [i, l] of (row.lessors ?? []).entries()) {
     const field = `lessors[${i}]`;
-    const personId = await resolveRef(db, 'person', ctx, l.personExternalRef, `${field}.personExternalRef`, deleted);
+    const personId = await resolveRef(db, 'person', ctx, l.personExternalRef, `${field}.personExternalRef`, { refs: deleted, role: 'Locador' });
     const payeePersonId = l.payeeExternalRef
-      ? await resolveRef(db, 'person', ctx, l.payeeExternalRef, `${field}.payeeExternalRef`, deleted)
+      ? await resolveRef(db, 'person', ctx, l.payeeExternalRef, `${field}.payeeExternalRef`, { refs: deleted, role: 'Cobrador' })
       : null;
     let bankAccountId: string | null = null;
     if (l.bankAccountCbu) {
@@ -90,7 +90,7 @@ async function resolveParties(db: Db, ctx: ImportContext, row: ImportContractRow
     [PersonRole.Garante, row.guarantors, 'guarantors'],
   ] as const) {
     for (const [i, ref] of (refs ?? []).entries()) {
-      parties.push({ role, personId: await resolveRef(db, 'person', ctx, ref, `${name}[${i}]`, deleted) });
+      parties.push({ role, personId: await resolveRef(db, 'person', ctx, ref, `${name}[${i}]`, { refs: deleted, role }) });
     }
   }
   return parties;
@@ -323,7 +323,7 @@ async function syncSchedule(db: Db, ctx: ImportContext, contractId: string, row:
 async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow): Promise<RowOutcome> {
   const history = assertContractRow(row);
   const deleted: DeletedRefs = new Map();
-  const propertyId = await resolveRef(db, 'property', ctx, row.propertyExternalRef, 'propertyExternalRef', deleted);
+  const propertyId = await resolveRef(db, 'property', ctx, row.propertyExternalRef, 'propertyExternalRef', { refs: deleted, role: 'Propiedad' });
   const parties = await resolveParties(db, ctx, row, deleted);
   const lessors = await resolveLessors(db, ctx, row, deleted);
 
@@ -333,16 +333,20 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   });
   // Reenviar un contrato ya cargado opera sobre lo existente: puede seguir nombrando a la
   // propiedad, las partes o los locadores eliminados que ya tenía; un vínculo nuevo, no.
-  assertDeletedRefsKept(
-    deleted,
-    existing
-      ? [
-          existing.propertyId,
-          ...existing.persons.map((p: { personId: string }) => p.personId),
-          ...existing.lessors.flatMap((l: { personId: string; payeePersonId: string | null }) => [l.personId, l.payeePersonId]),
-        ]
-      : [],
+  // De los locadores cuentan solo las filas vigentes: el reenvío no revive como vigente a un
+  // locador eliminado cuya fila ya estaba cerrada.
+  const now = Date.now();
+  const current = (existing?.lessors ?? []).filter(
+    (l: { validTo: Date | null }) => !l.validTo || l.validTo.getTime() > now,
   );
+  assertDeletedRefsKept(deleted, [
+    [existing?.propertyId, 'Propiedad'],
+    ...(existing?.persons ?? []).map((p: { personId: string; role: string }) => [p.personId, p.role] as const),
+    ...current.flatMap((l: { personId: string; payeePersonId: string | null }) => [
+      [l.personId, 'Locador'] as const,
+      [l.payeePersonId, 'Cobrador'] as const,
+    ]),
+  ]);
   await assertNoOverlap(db, ctx, row, propertyId, existing?.id ?? null);
 
   const fields = {

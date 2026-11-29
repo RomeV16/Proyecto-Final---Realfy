@@ -53,4 +53,18 @@ describe('assert-active', () => {
     expect(err.getResponse()).toMatchObject({ error: 'PERSON_INACTIVE', personIds: ['c'] });
     expect(c.person.findMany.mock.calls[0][0].where.id).toEqual({ in: ['c'] });
   });
+
+  it('CP-1778 — dentro de una transacción bloquea las filas con FOR SHARE antes de mirarlas; fuera de una, no', async () => {
+    const tx: any = { ...client([]), $queryRaw: jest.fn().mockResolvedValue([]) };
+    await assertPersonsActive(tx, ['a', 'b']);
+    await assertPropertyActive(tx, 'pr-1');
+    const [persons, properties] = tx.$queryRaw.mock.calls.map((c: any[]) => c[0]);
+    expect(persons.sql).toMatch(/FROM persons WHERE id IN \(\?,\s*\?\) FOR SHARE/);
+    expect(persons.values).toEqual(['a', 'b']);
+    expect(properties.sql).toMatch(/FROM properties WHERE id IN \(\?\) FOR SHARE/);
+    // El cliente raíz (con `$transaction`) no bloquea.
+    const root: any = { ...client([]), $queryRaw: jest.fn(), $transaction: jest.fn() };
+    await assertPersonsActive(root, ['a']);
+    expect(root.$queryRaw).not.toHaveBeenCalled();
+  });
 });

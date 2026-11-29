@@ -335,13 +335,6 @@ export class ContractsService {
       }
     }
 
-    // Ni la propiedad ni las personas del contrato pueden estar dadas de baja.
-    await assertPropertyActive(this.prisma.client, validated.propertyId);
-    await assertPersonsActive(this.prisma.client, [
-      ...otherEntries.map((cp: { personId: string }) => cp.personId),
-      ...lessorRows.flatMap((row) => [row.personId, row.payeePersonId]),
-    ]);
-
     // Valores por defecto de la inmobiliaria: de ahí parten las reglas del contrato.
     const defaults = await this.operationalDefaults.get(tenantId);
 
@@ -354,6 +347,13 @@ export class ContractsService {
 
     // Create contract + nested persons + guarantees + schedules in a transaction
     const contract = await this.prisma.client.$transaction(async (tx: any) => {
+      // Ni la propiedad ni las personas del contrato pueden estar eliminadas. Dentro de la
+      // transacción, con las filas bloqueadas: una baja simultánea espera o falla.
+      await assertPropertyActive(tx, validated.propertyId);
+      await assertPersonsActive(tx, [
+        ...otherEntries.map((cp: { personId: string }) => cp.personId),
+        ...lessorRows.flatMap((row) => [row.personId, row.payeePersonId]),
+      ]);
       const created = await tx.contract.create({
         data: {
           tenantId,

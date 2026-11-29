@@ -35,7 +35,7 @@ import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../c
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from './person-removal';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
-import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
+import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { ensureRole } from './person-roles.service';
 import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
@@ -265,6 +265,7 @@ export class PersonsService {
     // La comprobación y la baja van en la misma transacción.
     const userId = this.tenantContext.getUserId();
     const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', existing.tenantId, id);
       await assertPersonRemovable(tx, id);
       return softDeletePerson(tx, id, userId);
     });

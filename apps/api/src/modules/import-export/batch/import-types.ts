@@ -62,13 +62,19 @@ export function dayIso(value: Date | string | null | undefined): string | null {
   return new Date(value).toISOString();
 }
 
-/** Referencias de una fila que resolvieron a una persona o propiedad eliminada: id → campo. */
-export type DeletedRefs = Map<string, string>;
+/** Un vínculo: el id de la persona o propiedad y el papel que cumple en el registro (inquilino, locador, padre...). */
+export type RefRole = readonly [id: string | null | undefined, role: string];
+
+/** Referencias de una fila que resolvieron a algo eliminado: `rol|id` → { id, rol, campo }. */
+export type DeletedRefs = Map<string, { id: string; role: string; field: string }>;
+
+const roleKey = (id: string, role: string) => `${role}|${id}`;
 
 /**
  * Resuelve una referencia externa dentro de la inmobiliaria; si no existe es un error de la fila.
- * Si es de algo eliminado, sin `deletedRefs` es `REFERENCE_INACTIVE`; con `deletedRefs`, se anota
- * ahí y quien llama decide con {@link assertDeletedRefsKept} si es un vínculo que ya existía.
+ * Si es de algo eliminado, sin `deleted` es `REFERENCE_INACTIVE`; con `deleted`, se anota ahí con
+ * el papel que cumple y quien llama decide con {@link assertDeletedRefsKept} si es un vínculo que
+ * ya existía.
  */
 export async function resolveRef(
   db: Db,
@@ -76,7 +82,7 @@ export async function resolveRef(
   ctx: ImportContext,
   externalRef: string,
   field: string,
-  deletedRefs?: DeletedRefs,
+  deleted?: { refs: DeletedRefs; role: string },
 ): Promise<string> {
   // Personas y propiedades se buscan también entre lo eliminado, para que el error sea
   // REFERENCE_INACTIVE y no REFERENCE_NOT_FOUND (ADR-0020).
@@ -93,8 +99,9 @@ export async function resolveRef(
     );
   }
   if (soft && found.deletedAt) {
-    if (deletedRefs) {
-      if (!deletedRefs.has(found.id)) deletedRefs.set(found.id, field);
+    if (deleted) {
+      const key = roleKey(found.id, deleted.role);
+      if (!deleted.refs.has(key)) deleted.refs.set(key, { id: found.id, role: deleted.role, field });
       return found.id;
     }
     throw new ImportRowError(
@@ -108,13 +115,14 @@ export async function resolveRef(
 
 /**
  * Regla de lo existente (ADR-0020): el reenvío de un registro que ya estaba cargado puede seguir
- * apuntando a la persona o propiedad eliminada que ya tenía guardada (`saved`); solo un vínculo
- * nuevo con algo eliminado es `REFERENCE_INACTIVE`.
+ * apuntando a la persona o propiedad eliminada que ya tenía guardada en el mismo papel (`saved`,
+ * pares de id y papel); solo un vínculo nuevo con algo eliminado, o el mismo en otro papel, es
+ * `REFERENCE_INACTIVE`.
  */
-export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<string | null | undefined>): void {
-  const had = new Set([...saved].filter((id): id is string => !!id));
-  for (const [id, field] of deletedRefs) {
-    if (!had.has(id)) {
+export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<RefRole>): void {
+  const had = new Set([...saved].filter(([id]) => !!id).map(([id, role]) => roleKey(id as string, role)));
+  for (const [key, { field }] of deletedRefs) {
+    if (!had.has(key)) {
       throw new ImportRowError('REFERENCE_INACTIVE', `The reference in ${field} is deleted and cannot be linked anew`, field);
     }
   }

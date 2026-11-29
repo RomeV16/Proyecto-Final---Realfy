@@ -35,12 +35,14 @@ describe('resolveRef', () => {
     expect(err.details[0].code).toBe('REFERENCE_NOT_FOUND');
   });
 
-  it('CP-1770 — con deletedRefs anota lo eliminado y lo devuelve; assertDeletedRefsKept deja lo que ya estaba guardado y rechaza un vínculo nuevo', async () => {
+  it('CP-1770 — anota lo eliminado con su papel y lo devuelve; assertDeletedRefsKept deja lo guardado en el mismo papel y rechaza un vínculo nuevo o en otro papel', async () => {
     const deleted: DeletedRefs = new Map();
     const d = db({ id: 'x-1', deletedAt: new Date('2026-11-01') });
-    await expect(resolveRef(d, 'person', ctx, 'EXT-9', 'tenants[0]', deleted)).resolves.toBe('x-1');
-    expect([...deleted]).toEqual([['x-1', 'tenants[0]']]);
-    expect(() => assertDeletedRefsKept(deleted, ['x-1', null])).not.toThrow();
+    await expect(resolveRef(d, 'person', ctx, 'EXT-9', 'tenants[0]', { refs: deleted, role: 'Inquilino' })).resolves.toBe('x-1');
+    expect([...deleted.values()]).toEqual([{ id: 'x-1', role: 'Inquilino', field: 'tenants[0]' }]);
+    expect(() => assertDeletedRefsKept(deleted, [['x-1', 'Inquilino'], [null, 'Garante']])).not.toThrow();
+    // Guardada como garante, no como inquilina: es un vínculo nuevo.
+    expect(() => assertDeletedRefsKept(deleted, [['x-1', 'Garante']])).toThrow(ImportRowError);
     const err = (() => {
       try {
         assertDeletedRefsKept(deleted, []);

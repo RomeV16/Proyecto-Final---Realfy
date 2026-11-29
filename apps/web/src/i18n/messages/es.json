@@ -208,10 +208,10 @@
    "PERSON_HAS_BALANCE": "No se puede eliminar: la persona tiene saldo en su cuenta corriente o en una custodia. Pagalo o ajustalo primero.",
    "PERSON_HOLDS_DEPOSIT": "No se puede eliminar: la persona tiene en su poder un depósito sin devolver. Registrá la devolución o cambiá quién lo tiene primero.",
    "PERSON_HOLDS_KEYS": "No se puede eliminar: la persona tiene un juego de llaves. Registrá la devolución a la oficina primero.",
-   "PROVIDER_HAS_OPEN_WORK": "No se puede eliminar: el proveedor tiene reclamos abiertos o presupuestos pendientes. Cerralos o reasignalos primero.",
+   "PROVIDER_HAS_OPEN_WORK": "No se puede eliminar: el proveedor tiene tickets abiertos o presupuestos pendientes. Cerralos o reasignalos primero.",
    "PERSON_HAS_AUTO_INVOICING": "No se puede eliminar: la persona es un emisor fiscal con la facturación automática encendida. Apagala primero.",
    "PERSON_HAS_ACTIVE_POWERS": "No se puede eliminar: la persona es apoderada en un poder vigente. Cerrá su vigencia primero.",
-   "PROPERTY_HAS_OPEN_TICKETS": "No se puede eliminar: la propiedad tiene reclamos abiertos. Cerralos primero.",
+   "PROPERTY_HAS_OPEN_TICKETS": "No se puede eliminar: la propiedad tiene tickets abiertos. Cerralos primero.",
    "PROPERTY_KEYS_OUT": "No se puede eliminar: hay llaves de la propiedad fuera de la oficina. Registrá su devolución primero.",
    "LESSOR_DELETED_INVOICING_OFF_ONLY": "El locador está eliminado: su facturación automática solo se puede apagar o achicar, no encender ni ampliar.",
    "FILE_TYPE_NOT_ALLOWED": "El archivo no es de un tipo permitido. Subí una imagen (JPG, PNG, WebP, GIF, AVIF o TIFF) o, donde se admite, un PDF.",
@@ -7995,7 +7995,8 @@
    "QUIET_HOURS": "Fuera del horario de envío: sale cuando abra.",
    "NOT_IN_ALLOWLIST": "Modo de prueba: la dirección no está en la lista permitida.",
    "OPTED_OUT": "La persona pidió la baja de este canal.",
-   "NO_OPT_IN": "WhatsApp necesita el alta explícita de la persona y no está registrada."
+   "NO_OPT_IN": "WhatsApp necesita el alta explícita de la persona y no está registrada.",
+   "PERSON_DELETED": "La persona está eliminada: no se le escribe y el mensaje se canceló."
   },
   "providerError": "El proveedor respondió: {error}",
   "filters": {

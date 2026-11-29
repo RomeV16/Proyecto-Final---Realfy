@@ -204,13 +204,13 @@
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
-   "PERSON_HAS_UNPAID_LIQUIDACIONES": "It cannot be deleted: the person has unpaid statements as a tenant (sent or overdue), even if the contract is closed. Collect or void them first.",
+   "PERSON_HAS_UNPAID_LIQUIDACIONES": "It cannot be deleted: the person has unpaid settlements as a tenant (sent or overdue), even if the contract is closed. Collect or void them first.",
    "PERSON_HAS_BALANCE": "It cannot be deleted: the person has a balance in their current account or in a custody account. Pay it or adjust it first.",
    "PERSON_HOLDS_DEPOSIT": "It cannot be deleted: the person holds a deposit that has not been returned. Record the refund or change who holds it first.",
    "PERSON_HOLDS_KEYS": "It cannot be deleted: the person has a set of keys. Record their return to the office first.",
    "PROVIDER_HAS_OPEN_WORK": "It cannot be deleted: the provider has open tickets or pending quotes. Close or reassign them first.",
    "PERSON_HAS_AUTO_INVOICING": "It cannot be deleted: the person is a tax issuer with automatic invoicing turned on. Turn it off first.",
-   "PERSON_HAS_ACTIVE_POWERS": "It cannot be deleted: the person is the agent in a current power of attorney. End it first.",
+   "PERSON_HAS_ACTIVE_POWERS": "It cannot be deleted: the person is the attorney-in-fact in a current power of attorney. End it first.",
    "PROPERTY_HAS_OPEN_TICKETS": "It cannot be deleted: the property has open tickets. Close them first.",
    "PROPERTY_KEYS_OUT": "It cannot be deleted: some keys of the property are out of the office. Record their return first.",
    "LESSOR_DELETED_INVOICING_OFF_ONLY": "The lessor has been deleted: automatic invoicing can only be turned off or narrowed, not turned on or widened.",
@@ -7995,7 +7995,8 @@
    "QUIET_HOURS": "Outside sending hours: it goes out when they open.",
    "NOT_IN_ALLOWLIST": "Test mode: the address is not on the allowed list.",
    "OPTED_OUT": "The person opted out of this channel.",
-   "NO_OPT_IN": "WhatsApp needs the explicit opt-in of the person and none is recorded."
+   "NO_OPT_IN": "WhatsApp needs the explicit opt-in of the person and none is recorded.",
+   "PERSON_DELETED": "The person has been deleted: nothing is sent to them and the message was cancelled."
   },
   "providerError": "The provider answered: {error}",
   "filters": {

@@ -3,7 +3,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
+import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { assertNotDeleted } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -294,6 +294,7 @@ export class ProvidersService {
     // comprobación y la baja van en la misma transacción.
     const userId = this.tenantContext.getUserId();
     await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', existing.tenantId, id);
       await assertPersonRemovable(tx, id);
       return softDeletePerson(tx, id, userId);
     });

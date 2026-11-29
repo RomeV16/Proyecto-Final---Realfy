@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { onlyDeleted } from '../prisma/soft-delete';
 
 type Row = { id: string };
@@ -9,6 +10,24 @@ interface PersonClient {
 }
 interface PropertyClient {
   property: { findMany(args: any): Promise<Row[]> };
+}
+
+/**
+ * Dentro de una transacción (el cliente de una transacción interactiva no tiene `$transaction`)
+ * bloquea las filas con FOR SHARE antes de mirarlas: una baja simultánea, que empieza con FOR
+ * UPDATE sobre la misma fila, espera a que este vínculo nuevo se confirme y lo ve, o este espera
+ * a la baja y ve la fila eliminada. Fuera de una transacción no bloquea nada.
+ */
+async function lockForShare(client: unknown, table: 'persons' | 'properties', ids: string[]): Promise<void> {
+  const c = client as { $queryRaw?: (q: Prisma.Sql) => Promise<unknown>; $transaction?: unknown };
+  if (!ids.length || typeof c.$queryRaw !== 'function' || typeof c.$transaction === 'function') return;
+  await c.$queryRaw(
+    table === 'persons'
+      ? Prisma.sql`-- incluye eliminados: solo bloquea las filas por id; si están eliminadas lo decide la consulta siguiente.
+          SELECT id FROM persons WHERE id IN (${Prisma.join(ids)}) FOR SHARE`
+      : Prisma.sql`-- incluye eliminados: solo bloquea las filas por id; si están eliminadas lo decide la consulta siguiente.
+          SELECT id FROM properties WHERE id IN (${Prisma.join(ids)}) FOR SHARE`,
+  );
 }
 
 /**
@@ -23,6 +42,7 @@ export async function assertPersonsActive(
 ): Promise<void> {
   const ids = [...new Set(personIds.filter((id): id is string => !!id))];
   if (!ids.length) return;
+  await lockForShare(client, 'persons', ids);
   const deleted = await client.person.findMany({
     where: { id: { in: ids }, ...onlyDeleted() },
     select: { id: true },
@@ -89,6 +109,7 @@ export async function assertPropertyActive(
   propertyId: string | null | undefined,
 ): Promise<void> {
   if (!propertyId) return;
+  await lockForShare(client, 'properties', [propertyId]);
   const deleted = await client.property.findMany({
     where: { id: propertyId, ...onlyDeleted() },
     select: { id: true },

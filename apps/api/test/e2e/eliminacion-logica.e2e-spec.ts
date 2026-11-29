@@ -601,6 +601,13 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
       data: { tenantId, contractId: otro.id, amount: '1000', currency: 'ARS', heldBy: 'Locador', refundRule: 'MismaMoneda', heldByPersonId: tenedora.id, status: 'Cobrado' },
     });
     await expectBlocked(tenedora.id, 'PERSON_HOLDS_DEPOSIT', new RegExp(`/contracts/${otro.id}$`));
+    // Un depósito Pendiente (nunca se cobró) no está en manos de nadie: no bloquea.
+    const sinCobrar = await persona(token, 'Sin cobrar');
+    const pendiente = await contratoCerrado(token, (await propiedad(token, 'Casa C2')).id, owner.id, tenant.id);
+    await db.contractDeposit.create({
+      data: { tenantId, contractId: pendiente.id, amount: '1000', currency: 'ARS', heldBy: 'Locador', refundRule: 'MismaMoneda', heldByPersonId: sinCobrar.id, status: 'Pendiente' },
+    });
+    await eliminar(sinCobrar.id).expect(200);
 
     // Con un juego de llaves en la mano.
     const conLlaves = await persona(token, 'Con llaves');
@@ -648,6 +655,75 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     expect(res.body).toMatchObject({ error: 'PROPERTY_KEYS_OUT', items: [{ label: 'Juego del portero' }] });
     await db.keySet.update({ where: { id: juego.id }, data: { holder: 'Oficina', holderName: null } });
     await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(200);
+  });
+
+  it('CP-1778 — una baja de persona y un alta de contrato con ella a la vez: nunca quedan las dos', async () => {
+    const user = await admin('cp1778');
+    const token = user.accessToken;
+    const tenantId = user.user.tenantId as string;
+    const raw = rawPrisma();
+    const owner = await persona(token, 'Dueña');
+    const casa = await propiedad(token, 'Casa carrera');
+    const alta = (tenantPersonId: string) =>
+      http()
+        .post('/api/contracts')
+        .set(auth(token))
+        .send({
+          propertyId: casa.id,
+          contractType: ContractType.Alquiler,
+          startDate: '2026-01-01T00:00:00.000Z',
+          endDate: '2028-01-01T00:00:00.000Z',
+          rentAmount: '100000.00',
+          adjustmentType: AdjustmentType.IPC,
+          adjustmentPeriod: AdjustmentPeriod.Trimestral,
+          persons: [
+            { personId: owner.id, role: PersonRole.Propietario },
+            { personId: tenantPersonId, role: PersonRole.Inquilino },
+          ],
+        });
+    // La barrera: el pedido de la API quedó esperando un bloqueo de fila.
+    const waitsForLock = async () => {
+      for (let i = 0; i < 200; i++) {
+        const rows = await raw.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+        if (rows[0].n > 0) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('El pedido no llegó a esperar el bloqueo');
+    };
+
+    // 1. La baja llega primero (tiene la fila con FOR UPDATE): el alta espera y ve a la persona eliminada.
+    const a = await persona(token, 'Primera', {}, PersonRole.Inquilino);
+    let pending!: Promise<request.Response>;
+    await raw.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM persons WHERE id = ${a.id} FOR UPDATE`;
+        pending = alta(a.id).then((r) => r);
+        await waitsForLock();
+        await tx.person.update({ where: { id: a.id }, data: { isActive: false, deletedAt: new Date() } });
+      },
+      { timeout: 20_000 },
+    );
+    const res = await pending;
+    expect([res.status, res.body.error]).toEqual([409, 'PERSON_INACTIVE']);
+    expect(await raw.contractPerson.count({ where: { personId: a.id } })).toBe(0);
+
+    // 2. El vínculo llega primero (tiene la fila con FOR SHARE): la baja espera, ve el contrato y no elimina.
+    const b = await persona(token, 'Segunda', {}, PersonRole.Inquilino);
+    const otra = await persona(token, 'Otra', {}, PersonRole.Inquilino);
+    const borrador = (await alta(otra.id).expect(201)).body;
+    let baja!: Promise<request.Response>;
+    await raw.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM persons WHERE id = ${b.id} FOR SHARE`;
+        await tx.contractPerson.create({ data: { tenantId, contractId: borrador.id, personId: b.id, role: 'Inquilino' } });
+        baja = http().delete(`/api/persons/${b.id}`).set(auth(token)).then((r) => r);
+        await waitsForLock();
+      },
+      { timeout: 20_000 },
+    );
+    const del = await baja;
+    expect([del.status, del.body.error]).toEqual([409, 'PERSON_HAS_OPEN_CONTRACTS']);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: b.id } })).deletedAt).toBeNull();
   });
 
   it('CP-1762 — al arrancar, la API repara lo que una versión anterior eliminó solo con isActive, y no toca nada más', async () => {

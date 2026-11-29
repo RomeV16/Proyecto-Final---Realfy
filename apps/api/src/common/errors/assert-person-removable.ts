@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ContractStatus, OPEN_SALES_STATUSES, resolveInvoicingSettings, resolveOperationalDefaults } from '@realfy/shared';
 
 /** Lo que impide una baja, con el enlace a la pantalla donde se resuelve (la web lo muestra tal cual). */
@@ -10,11 +11,26 @@ export interface RemovalBlocker {
 }
 
 const OPEN_CONTRACT_STATUSES = [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido];
-/** Estados en que un reclamo ya no necesita a nadie. */
+/** Estados en que un ticket ya no necesita a nadie. */
 export const CLOSED_TICKET_STATUSES = ['Resuelto', 'Cerrado', 'Cancelado'];
 const UNPAID_LIQUIDACION_STATUSES = ['Enviada', 'Vencida'];
 const AUTO_INVOICING = ['AlPagar', 'AlEmitirEstado'];
 const day = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * La baja empieza bloqueando su fila (FOR UPDATE, con la inmobiliaria): un vínculo nuevo
+ * simultáneo, que lee la misma fila con FOR SHARE, espera o la ve eliminada, y la comprobación de
+ * la baja ve lo que ese vínculo confirmó. Va dentro de la transacción de la baja.
+ */
+export async function lockForRemoval(tx: any, table: 'persons' | 'properties', tenantId: string, id: string): Promise<void> {
+  await tx.$queryRaw(
+    table === 'persons'
+      ? Prisma.sql`-- incluye eliminados: bloqueo por id de la fila que se elimina; si ya estaba eliminada lo decide quien llama.
+          SELECT id FROM persons WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`
+      : Prisma.sql`-- incluye eliminados: bloqueo por id de la fila que se elimina; si ya estaba eliminada lo decide quien llama.
+          SELECT id FROM properties WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`,
+  );
+}
 
 function blocked(error: string, message: string, items: RemovalBlocker[], extra: Record<string, unknown> = {}): never {
   throw new ConflictException({ error, message, items, ...extra });
@@ -31,7 +47,7 @@ function blocked(error: string, message: string, items: RemovalBlocker[], extra:
  * - Inquilino con liquidaciones impagas (Enviada o Vencida), aunque el contrato esté cerrado.
  * - Locador con saldo distinto de cero en su cuenta corriente o en una custodia.
  * - Tenedor de un depósito sin devolver, o quien tiene un juego de llaves.
- * - Proveedor con reclamos abiertos o presupuestos pendientes.
+ * - Proveedor con tickets abiertos o presupuestos pendientes.
  * - Emisor fiscal activo con la facturación automática encendida.
  * - Apoderado con un poder vigente.
  */
@@ -148,7 +164,8 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
   }
 
   const deposits = await client.contractDeposit.findMany({
-    where: { heldByPersonId: personId, status: { not: 'Devuelto' } },
+    // Solo con dinero recibido: un depósito Pendiente nunca llegó a manos de nadie.
+    where: { heldByPersonId: personId, status: { in: ['Parcial', 'Cobrado'] } },
     select: { id: true, contractId: true, currency: true, amount: true },
     take: 5,
   });
@@ -188,7 +205,7 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
   if (tickets.length > 0 || quotes.length > 0) {
     blocked(
       'PROVIDER_HAS_OPEN_WORK',
-      'No se puede eliminar: el proveedor tiene reclamos abiertos o presupuestos pendientes. Cerralos o reasignalos primero.',
+      'No se puede eliminar: el proveedor tiene tickets abiertos o presupuestos pendientes. Cerralos o reasignalos primero.',
       [
         ...tickets.map((t: any) => ({ entity: 'Ticket', id: t.id, label: t.title ?? t.id, href: `/tickets/${t.id}` })),
         ...quotes.map((q: any) => ({ entity: 'TicketQuote', id: q.id, label: q.ticketId, href: `/tickets/${q.ticketId}` })),
@@ -229,7 +246,7 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
 
 /**
  * Una propiedad no se puede eliminar con contratos Activo, Vencido o en Borrador, una venta
- * abierta, reclamos abiertos o llaves fuera de la oficina. Corre dentro de la transacción de
+ * abierta, tickets abiertos o llaves fuera de la oficina. Corre dentro de la transacción de
  * la baja y rige para las bajas nuevas, como {@link assertPersonRemovable}.
  */
 export async function assertPropertyRemovable(client: any, propertyId: string): Promise<void> {
@@ -273,7 +290,7 @@ export async function assertPropertyRemovable(client: any, propertyId: string): 
   if (tickets.length > 0) {
     blocked(
       'PROPERTY_HAS_OPEN_TICKETS',
-      'No se puede eliminar: la propiedad tiene reclamos abiertos. Cerralos primero.',
+      'No se puede eliminar: la propiedad tiene tickets abiertos. Cerralos primero.',
       tickets.map((t: any) => ({ entity: 'Ticket', id: t.id, label: t.title ?? t.id, href: `/tickets/${t.id}` })),
     );
   }
