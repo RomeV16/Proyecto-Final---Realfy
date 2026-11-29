@@ -2032,7 +2032,7 @@ Banda CP-1900 a CP-1969 (usados CP-1900 a CP-1969). Origen: DEF-280 a DEF-299. L
 | CP-2783 | Ninguna transacción de facturación o de anulación usa el cliente global | prueba estática: falla si aparece `this.prisma` o `this.attempts` dentro de un callback de `$transaction` en los archivos de facturación y de anulación de cobros (excepciones: ninguna) | `test/unit/transacciones-sin-cliente-global.spec.ts::CP-2783` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 ## Corrección de contratos, reportes, panel y avisos (revisión funcional)
 
-Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-329. El resultado esperado se fijó antes de ejecutar la prueba.
+Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068 y CP-2350 a CP-2376). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-329 y DEF-410 a DEF-419 (segunda revisión). El resultado esperado se fijó antes de ejecutar la prueba.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2071,7 +2071,7 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068). Origen: la revisión funcion
 | CP-2002 | Partes en la edición | se suman y quitan con confirmación y la lista se vuelve a leer | `components/contracts/contract-edit.test.tsx::CP-2002` | verde (29 nov) |
 | CP-2003 | Garantías en la edición | se guardan, se quitan con confirmación y la nueva sin tipo no se guarda | `components/contracts/contract-edit.test.tsx::CP-2003` | verde (29 nov) |
 | CP-2004 | Lectura fallida en la edición | se avisa con reintento y no como «no existe» | `components/contracts/contract-edit.test.tsx::CP-2004` | verde (29 nov) |
-| CP-2005 | Edición de un contrato en curso | propiedad, inicio, alquiler, moneda, tipo e inquilino bloqueados; las notas se guardan | `components/contracts/contract-edit.test.tsx::CP-2005` | verde (29 nov) |
+| CP-2005 | Edición de un contrato en curso | propiedad, inicio, alquiler, moneda, tipo e inquilino bloqueados; las notas se guardan | `components/contracts/contract-edit.test.tsx::CP-2068` | verde (29 nov) |
 | CP-2006 | Garantía de un contrato en curso | se cancela con confirmación, no se borra | `components/contracts/contract-edit.test.tsx::CP-2006` | verde (29 nov) |
 | CP-2007 | Contrato cerrado o rol sin permiso | no ven el formulario | `components/contracts/contract-edit.test.tsx::CP-2007` | verde (29 nov) |
 | CP-2008 | Ficha con error de carga | se avisa con reintento; solo el 404 dice que no existe | `components/contracts/contract-detail.test.tsx::CP-2008` | verde (29 nov) |
@@ -2105,8 +2105,8 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068). Origen: la revisión funcion
 | CP-2036 | Borrador con depósito en cuotas | cambiar el inicio mueve las fechas de las cuotas derivadas y cambiar la moneda lleva la del depósito, su regla de devolución y la del contrato | e2e/contratos-correccion.e2e-spec.ts::CP-2036 | verde (29 nov) |
 | CP-2037 | Propiedad con reglas de cargos | cambiar la propiedad de un borrador con reglas de cargos da 409 `CONTRACT_HAS_CHARGE_RULES` y no cambia nada | e2e/contratos-correccion.e2e-spec.ts::CP-2037 | verde (29 nov) |
 | CP-2038 | Inicio contra otra versión de reglas | mover el inicio a la fecha de otra versión de reglas da 409 `TERMS_VERSION_EXISTS` | e2e/contratos-correccion.e2e-spec.ts::CP-2038 | verde (29 nov) |
-| CP-2039 | Dos PATCH concurrentes | contrato, período y reglas terminan con el mismo inicio (la edición corre bajo bloqueo de la fila) | e2e/contratos-correccion.e2e-spec.ts::CP-2039 | verde (29 nov) |
-| CP-2040 | PATCH en paralelo con la activación | el contrato queda activo y solo la propiedad en la que quedó está alquilada; el PATCH perdedor da 409 | e2e/contratos-correccion.e2e-spec.ts::CP-2040 | verde (29 nov) |
+| CP-2039 | Dos PATCH concurrentes | sustituido por CP-2357: el cruce se fuerza reteniendo el bloqueo | e2e/contratos-revision.e2e-spec.ts::CP-2357 | verde (29 nov) |
+| CP-2040 | PATCH en paralelo con la activación | sustituido por CP-2358: el cruce se fuerza reteniendo el bloqueo | e2e/contratos-revision.e2e-spec.ts::CP-2358 | verde (29 nov) |
 | CP-2041 | Contrato Rescindido o Archivado | solo acepta notas: lo demás da 409 `CONTRACT_CLOSED` y no se arma cronograma | e2e/contratos-correccion.e2e-spec.ts::CP-2041 | verde (29 nov) |
 | CP-2042 | Fin pactado adelantado | no baja de hoy, del último período liquidado ni del último ajuste: 409 `END_DATE_TOO_EARLY` con el mínimo | e2e/contratos-correccion.e2e-spec.ts::CP-2042 | verde (29 nov) |
 | CP-2043 | Seguimiento de renovación | al cambiar el fin, el seguimiento abierto se mueve a la fecha nueva y no se abre otro | e2e/contratos-correccion.e2e-spec.ts::CP-2043 | verde (29 nov) |
@@ -2135,3 +2135,32 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068). Origen: la revisión funcion
 | CP-2066 | Estado en el selector de contratos | se muestra en el idioma de la pantalla | `components/contracts/contract-picker.test.tsx::CP-2066` | verde (29 nov) |
 | CP-2067 | Enlaces de ARCA y Libro IVA | los avisos de certificado, emisor y Libro IVA llevan a su pantalla | `lib/notification-links.test.ts::CP-2067` | verde (29 nov) |
 | CP-2068 | Edición de un contrato en curso | no ofrece los campos de ajuste: enlaza a cargar un convenio | `components/contracts/contract-edit.test.tsx::CP-2005` | verde (29 nov) |
+| CP-2350 | Escritura del PATCH | un valor igual al guardado no cuenta como cambio y solo se escribe lo que cambió | `modules/contracts/contract-editable-fields.spec.ts::CP-2350` | verde (29 nov) |
+| CP-2351 | El PATCH solo archiva | rescindir va por `terminate` (409 `USE_TERMINATE`), Renovado y Vencido no se fijan a mano (409 `STATUS_CHANGE_NOT_ALLOWED`) y un borrador se archiva quedando inactivo y con fecha de cierre | e2e/contratos-revision.e2e-spec.ts::CP-2351 | verde (29 nov) |
+| CP-2352 | Rescindir | es solo de gerencia (Ventas 403) y deja el contrato inactivo, sin cronograma pendiente y con la propiedad liberada | e2e/contratos-revision.e2e-spec.ts::CP-2352 | verde (29 nov) |
+| CP-2353 | Prórroga de palabra | `actualEndDate` por PATCH da 400 `USE_DEDICATED_ENDPOINT` (Ventas y gerencia) y la prórroga es solo de gerencia | e2e/contratos-revision.e2e-spec.ts::CP-2353 | verde (29 nov) |
+| CP-2354 | Prórroga de un vencido | controla la superposición con otro alquiler activo de la propiedad (400 `CONTRACT_NOT_ACTIVATABLE`) y el vencido no se reactiva | e2e/contratos-revision.e2e-spec.ts::CP-2354 | verde (29 nov) |
+| CP-2355 | Referencia externa | un contrato activo no la cambia por PATCH (409 `CONTRACT_NOT_DRAFT`) y un borrador sí | e2e/contratos-revision.e2e-spec.ts::CP-2355 | verde (29 nov) |
+| CP-2356 | PATCH que espera el bloqueo | con otra transacción reteniendo el `FOR UPDATE`, el PATCH no termina hasta que se libera y recién entonces escribe | e2e/contratos-revision.e2e-spec.ts::CP-2356 | verde (29 nov) |
+| CP-2357 | Dos PATCH que se cruzan | con el bloqueo retenido y ambos esperando, contrato, período y reglas terminan con el mismo inicio | e2e/contratos-revision.e2e-spec.ts::CP-2357 | verde (29 nov) |
+| CP-2358 | PATCH de propiedad contra activación | con ambos esperando el bloqueo, el contrato queda activo, una sola propiedad queda alquilada y, si el PATCH perdió, responde 409 `CONTRACT_NOT_DRAFT` | e2e/contratos-revision.e2e-spec.ts::CP-2358 | verde (29 nov) |
+| CP-2359 | PATCH de reglas contra convenio | con ambos esperando el bloqueo, la versión que crea el convenio conserva su modalidad | e2e/contratos-revision.e2e-spec.ts::CP-2359 | verde (29 nov) |
+| CP-2360 | Rescindir contra prórroga | con ambos esperando el bloqueo, el contrato queda Rescindido, inactivo y sin cronograma pendiente; la prórroga perdedora responde 409 | e2e/contratos-revision.e2e-spec.ts::CP-2360 | verde (29 nov) |
+| CP-2361 | Depósito contra PATCH de inicio y moneda | con ambos esperando el bloqueo terminan sin interbloqueo y las cuotas del depósito coinciden con su cantidad | e2e/contratos-revision.e2e-spec.ts::CP-2361 | verde (29 nov) |
+| CP-2362 | Acortar el fin contra aplicar un ajuste | con ambos esperando el bloqueo nunca responden 500 (200, 201 o 409) | e2e/contratos-revision.e2e-spec.ts::CP-2362 | verde (29 nov) |
+| CP-2363 | Contrato cerrado | locadores, convenios y depósito responden 409 `CONTRACT_CLOSED` | e2e/contratos-revision.e2e-spec.ts::CP-2363 | verde (29 nov) |
+| CP-2364 | Liquidaciones en borrador | acortar el fin con liquidaciones en borrador posteriores responde 409 `CONTRACT_HAS_DRAFT_SETTLEMENTS` con la lista y no cambia el fin | e2e/contratos-revision.e2e-spec.ts::CP-2364 | verde (29 nov) |
+| CP-2365 | Piso del fin pactado | no baja de hoy, del último período liquidado (fin de ese mes) ni del último ajuste; con un fin posterior se acepta | e2e/contratos-revision.e2e-spec.ts::CP-2365 | verde (29 nov) |
+| CP-2366 | Seguimientos al mover el fin | el seguimiento abierto de devolución sigue al fin efectivo nuevo y no se abre otro | e2e/contratos-revision.e2e-spec.ts::CP-2366 | verde (29 nov) |
+| CP-2367 | Moneda del depósito | la moneda nueva acompaña al depósito (y su regla de devolución) solo si estaba en la moneda anterior del alquiler | e2e/contratos-revision.e2e-spec.ts::CP-2367 | verde (29 nov) |
+| CP-2368 | Honorarios del contrato | con honorarios cargados no se cambian alquiler, inicio ni fin del borrador (409 `CONTRACT_HAS_MOVEMENTS`) | e2e/contratos-revision.e2e-spec.ts::CP-2368 | verde (29 nov) |
+| CP-2369 | Reglas de cargos y el inicio | las reglas que arrancaban con el contrato siguen al inicio nuevo | e2e/contratos-revision.e2e-spec.ts::CP-2369 | verde (29 nov) |
+| CP-2370 | Importador sobre un contrato en curso | no cambia la modalidad, no reescribe las entradas previas del historial, solo acepta una entrada nueva posterior al último ajuste y no reabre un contrato rescindido | e2e/contratos-revision.e2e-spec.ts::CP-2370 | verde (29 nov) |
+| CP-2371 | Flujo de caja del panel | un renglón por período y moneda, nunca suma monedas | `modules/dashboard/dashboard-cash-flow.spec.ts::CP-2371` | verde (29 nov) |
+| CP-2372 | Rentabilidad del panel | un renglón por propiedad y moneda en la API y un gráfico por moneda en la pantalla | `modules/dashboard/dashboard-profitability.spec.ts::CP-2372`, `components/dashboard/portfolio-analytics.test.tsx::CP-2372` | verde (29 nov) |
+| CP-2373 | Avisos al cambiar de filtro | una respuesta tardía del filtro anterior no pisa la del filtro actual | `app/[locale]/(app)/notifications/page.screen.test.tsx::CP-2373` | verde (29 nov) |
+| CP-2374 | Aviso de vencimiento con un fin nuevo | el mismo umbral vuelve a avisar cuando el fin cambia (prórroga o renovación) | `modules/notifications/notification-scheduler.service.spec.ts::CP-2374` | verde (29 nov) |
+| CP-2376 | Valor de la cartera del panel | el precio de una operación en dólares no se suma al de una en pesos: el valor de la raíz es en pesos y cada otra moneda va a su bloque `byCurrency` | `modules/dashboard/dashboard-stats.spec.ts::CP-2376` | verde (29 nov) |
+| CP-2375 | Envío programado sin correo configurado | queda retenido: no se genera el archivo y el cronograma avanza | `modules/reports/report-scheduler.service.spec.ts::CP-2375` | verde (29 nov) |
+
+Sobre CP-2356 a CP-2362: cada prueba retiene el `FOR UPDATE` del contrato desde otra conexión, lanza los pedidos, comprueba que ninguno termina mientras el bloqueo sigue retenido y recién entonces lo libera. Quitando el `FOR UPDATE` de `lockContract` (corrida de comprobación del 29 nov), CP-2357, CP-2358, CP-2360 y CP-2361 fallan; CP-2356, CP-2359 y CP-2362 siguen pasando porque la primera escritura de cada pedido ya espera la fila: prueban la espera y la ausencia de errores 500, no el bloqueo por sí solo.

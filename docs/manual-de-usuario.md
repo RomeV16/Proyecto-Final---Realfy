@@ -499,10 +499,13 @@ ni si ya tiene honorarios, cuotas de depósito cobradas o cargos. Con el contrat
 fin pactado, los garantes y las garantías (una garantía de un contrato en curso se
 cancela, no se borra). El fin pactado no se puede adelantar antes de hoy, del último
 período liquidado ni del último ajuste: para terminar antes se rescinde el contrato.
-El alquiler, el inicio, la moneda, el tipo, la propiedad, el inquilino y la modalidad
+El alquiler, el inicio, la moneda, el tipo, la propiedad, el inquilino, la referencia externa y la modalidad
 de ajuste se cambian por las vías formales: el ajuste, un convenio (la pantalla de
-edición enlaza a cargarlo), la prórroga o la renovación. Un contrato cerrado solo
-admite notas. Si dos personas editan el mismo contrato a la vez, o se edita mientras
+edición enlaza a cargarlo), la prórroga (también tiene su enlace) o la renovación. La prórroga de palabra la
+registra solo gerencia desde el vencimiento del contrato. Rescindir es la acción *Rescindir* (solo
+gerencia); desde la edición solo se puede archivar. Un contrato cerrado solo admite notas. Con honorarios cargados sobre el contrato
+no se cambian el alquiler ni las fechas de un borrador (primero se corrigen los honorarios); si hay liquidaciones en
+borrador posteriores al fin nuevo, hay que borrarlas antes de acortarlo. Si dos personas editan el mismo contrato a la vez, o se edita mientras
 se lo activa, el sistema atiende primero a una y después a la otra. El depósito se
 corrige en su propia sección.
 
