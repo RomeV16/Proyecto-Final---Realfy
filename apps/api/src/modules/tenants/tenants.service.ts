@@ -4,19 +4,15 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import {
-  CreateTenantSchema,
-  UpdateTenantSchema,
-  TenantTier,
-} from '@realfy/shared';
-import type { CreateTenantInput, UpdateTenantInput } from '@realfy/shared';
+import { UpdateTenantSchema } from '@realfy/shared';
+import type { UpdateTenantInput } from '@realfy/shared';
 import { DEFAULT_PENALTY_CONFIG, PenaltyConfig } from './penalty-config.types';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import {
-  normalizeTimeZone,
   ReadPolicySchema,
   READ_RESOURCES,
   canReadResource,
@@ -24,10 +20,14 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from './operational-defaults.service';
-import { claimSlugOrConflict, isSlugUniqueViolation, registrationSlug, slugTaken } from './tenant-slug';
-
-/** Intentos de generar un identificador libre al crear una inmobiliaria. */
-const SLUG_ATTEMPTS = 5;
+import {
+  MAX_SLUG_HISTORY,
+  SLUG_CHANGE_INTERVAL_MS,
+  claimSlugOrConflict,
+  isReservedSlug,
+  isSlugUniqueViolation,
+  slugTaken,
+} from './tenant-slug';
 
 @Injectable()
 export class TenantsService {
@@ -39,53 +39,6 @@ export class TenantsService {
     private readonly readPolicies: ReadPolicyService,
     private readonly operationalDefaults: OperationalDefaultsService,
   ) {}
-
-  /**
-   * Create a new tenant (inmobiliaria).
-   * Called during onboarding after the user has registered.
-   * Tier defaults to Professional (trial).
-   */
-  async create(data: unknown) {
-    const validated: CreateTenantInput = parseOrThrow(CreateTenantSchema, data, 'Invalid tenant data');
-
-    // Bypass tenant filter — we're creating a new tenant
-    this.tenantContext.setBypassTenantFilter(true);
-    try {
-      // Con un identificador pedido se reclama tal cual (409 si es de otra); sin él se genera uno con sufijo
-      // aleatorio y, ante una colisión, se vuelve a intentar con otro.
-      for (let attempt = 0; attempt < SLUG_ATTEMPTS; attempt++) {
-        const slug = validated.slug ?? registrationSlug(validated.name);
-        try {
-          const tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
-            const created = await tx.tenant.create({
-              data: {
-                name: validated.name,
-                slug,
-                cuit: validated.cuit,
-                province: validated.province,
-                timezone: normalizeTimeZone(validated.timezone),
-                currency: validated.currency ?? 'ARS',
-                tier: validated.tier ?? TenantTier.Professional,
-                brandPrimary: validated.brandPrimary,
-                brandSecondary: validated.brandSecondary,
-                logoUrl: validated.logoUrl,
-              },
-            });
-            await claimSlugOrConflict(tx, created.id, slug);
-            return created;
-          });
-          this.logger.log(`Tenant created: id=${tenant.id} name=${tenant.name} slug=${tenant.slug}`);
-          return tenant;
-        } catch (err) {
-          if (!isSlugUniqueViolation(err) && !(err instanceof ConflictException && !validated.slug)) throw err;
-          if (validated.slug) throw slugTaken(slug);
-        }
-      }
-      throw new ConflictException({ error: 'SLUG_ALREADY_TAKEN', message: 'Could not generate a free slug' });
-    } finally {
-      this.tenantContext.setBypassTenantFilter(false);
-    }
-  }
 
   /**
    * Update the current user's tenant (branding, settings).
@@ -104,16 +57,51 @@ export class TenantsService {
 
     let tenant;
     if (validated.slug) {
-      // El identificador se reclama en el historial y se escribe en la misma transacción: la unicidad de la
-      // base decide una carrera, y uno que alguna vez fue de otra inmobiliaria no se asigna (409 `SLUG_ALREADY_TAKEN`).
-      try {
-        tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
-          await claimSlugOrConflict(tx, id, validated.slug as string);
-          return tx.tenant.update({ where: { id }, data: validated });
-        });
-      } catch (err) {
-        if (isSlugUniqueViolation(err)) throw slugTaken(validated.slug);
-        throw err;
+      const current = await this.prisma.baseClient.tenant.findUnique({
+        where: { id },
+        select: { slug: true, slugChangedAt: true },
+      });
+      // Repetir el identificador actual no es un cambio.
+      if (current?.slug === validated.slug) {
+        const { slug: _same, ...rest } = validated;
+        tenant = Object.keys(rest).length
+          ? await this.prisma.client.tenant.update({ where: { id }, data: rest })
+          : await this.prisma.client.tenant.findUniqueOrThrow({ where: { id } });
+      } else {
+        if (isReservedSlug(validated.slug)) {
+          throw new BadRequestException({
+            error: 'SLUG_RESERVED',
+            message: `Slug "${validated.slug}" is reserved and cannot be used`,
+          });
+        }
+        if (current?.slugChangedAt && Date.now() - current.slugChangedAt.getTime() < SLUG_CHANGE_INTERVAL_MS) {
+          throw new ConflictException({
+            error: 'SLUG_CHANGE_TOO_SOON',
+            message: 'The slug was changed less than 24 hours ago; try again later',
+          });
+        }
+        // El identificador se reclama en el historial y se escribe en la misma transacción: la unicidad de la
+        // base decide una carrera, y uno que alguna vez fue de otra inmobiliaria no se asigna (409 `SLUG_ALREADY_TAKEN`).
+        try {
+          tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            const owned = await tx.tenantSlug.findUnique({ where: { slug: validated.slug as string }, select: { tenantId: true } });
+            if (owned?.tenantId !== id) {
+              // Un identificador nuevo suma una fila al historial: con 5 anteriores más el vigente no entran más.
+              const rows = await tx.tenantSlug.count({ where: { tenantId: id } });
+              if (rows > MAX_SLUG_HISTORY) {
+                throw new ConflictException({
+                  error: 'SLUG_HISTORY_LIMIT',
+                  message: `A tenant can keep at most ${MAX_SLUG_HISTORY} previous slugs`,
+                });
+              }
+            }
+            await claimSlugOrConflict(tx, id, validated.slug as string);
+            return tx.tenant.update({ where: { id }, data: { ...validated, slugChangedAt: new Date() } });
+          });
+        } catch (err) {
+          if (isSlugUniqueViolation(err)) throw slugTaken(validated.slug);
+          throw err;
+        }
       }
     } else {
       tenant = await this.prisma.client.tenant.update({

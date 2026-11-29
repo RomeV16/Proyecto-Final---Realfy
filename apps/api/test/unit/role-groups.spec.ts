@@ -73,7 +73,7 @@ describe('grupos de roles', () => {
     expect(s(ALL_STAFF)).toEqual(s(Object.values(UserRole)));
   });
 
-  it('los roles efectivos de cada ruta no cambian respecto de la referencia', () => {
+  it('CP-2235 — los roles efectivos de cada ruta no cambian respecto de la referencia', () => {
     const actual = effectiveRoles();
     if (process.env.UPDATE_ROUTE_ROLES === '1') {
       writeFileSync(GOLDEN, JSON.stringify(actual, null, 2) + '\n');

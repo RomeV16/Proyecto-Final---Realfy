@@ -95,3 +95,24 @@ export async function findTenantBySlug<S extends Record<string, boolean>>(
   if (!old) return null;
   return db.tenant.findFirst({ where: { id: old.tenantId }, select });
 }
+
+/** Identificadores anteriores que una inmobiliaria puede acumular (sin contar el vigente). */
+export const MAX_SLUG_HISTORY = 5;
+/** Un cambio de identificador cada 24 horas. */
+export const SLUG_CHANGE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Nombres que ninguna inmobiliaria puede pedir: son de la plataforma (la aplicación, la API, los sitios, el correo)
+ * o se prestan a confundirse con ellos. No incluye variantes parecidas como `rn`/`m`.
+ */
+export const RESERVED_SLUGS: ReadonlySet<string> = new Set([
+  'www', 'app', 'api', 'demo', 'admin', 'administrador', 'sitios', 'sitio', 'soporte', 'support', 'realfy',
+  'piloto', 'staging', 'test', 'prueba', 'mail', 'correo', 'email', 'boletas', 'consultas', 'notificaciones',
+  'noreply', 'no-reply', 'status', 'estado', 'docs', 'ayuda', 'help', 'blog', 'portal', 'auth', 'login',
+  'registro', 'register', 'static', 'assets', 'cdn', 'ftp', 'smtp', 'root', 'ventas', 'contacto', 'nosotros',
+  'producto', 'casos',
+]);
+
+export function isReservedSlug(slug: string): boolean {
+  return RESERVED_SLUGS.has(slug.trim().toLowerCase());
+}

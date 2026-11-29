@@ -62,6 +62,10 @@ describe('Comercial y configuración (e2e)', () => {
     return { tenantId, tokens, userIds, token: tokens[UserRole.Admin] };
   }
 
+  /** Pasan más de 24 horas desde el último cambio de identificador. */
+  const ageSlugChange = (tenantId: string) =>
+    prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { slugChangedAt: new Date(Date.now() - 25 * 3_600_000) } });
+
   async function newLead(token: string, over: Record<string, unknown> = {}) {
     const pipelines = (await get(token, '/pipelines').expect(200)).body as { id: string; type: string; stages: { id: string }[] }[];
     const pipeline = pipelines.find((p) => p.type === 'Alquiler') ?? pipelines[0];
@@ -132,7 +136,8 @@ describe('Comercial y configuración (e2e)', () => {
       expect(viaOld.slug).toBe('nuevo-de-a');
       await http().get(`/api/public/${original}/properties`).expect(200);
 
-      // A sí puede volver a uno suyo.
+      // A sí puede volver a uno suyo (pasadas las 24 horas del cambio anterior).
+      await ageSlugChange(a.tenantId);
       await patch(a.token, `/tenants/${a.tenantId}`, { slug: original }).expect(200);
       expect((await get(a.token, '/tenants/me').expect(200)).body.slug).toBe(original);
       expect((await http().get('/api/public/nuevo-de-a').expect(200)).body.slug).toBe(original);
@@ -148,6 +153,44 @@ describe('Comercial y configuración (e2e)', () => {
       expect([ra.status, rb.status].sort()).toEqual([200, 409]);
       const loser = ra.status === 409 ? ra : rb;
       expect(loser.body.error).toBe('SLUG_ALREADY_TAKEN');
+    });
+
+    it('CP-2246 — un identificador reservado de la plataforma no se puede pedir', async () => {
+      const a = await agency('slug-r');
+      for (const reserved of ['www', 'app', 'api', 'demo', 'admin', 'sitios', 'soporte', 'realfy']) {
+        const res = await patch(a.token, `/tenants/${a.tenantId}`, { slug: reserved }).expect(400);
+        expect(res.body.error).toBe('SLUG_RESERVED');
+      }
+      expect(await prisma.baseClient.tenantSlug.count({ where: { tenantId: a.tenantId, slug: { in: ['www', 'app', 'api'] } } })).toBe(0);
+    });
+
+    it('CP-2247 — un cambio de identificador cada 24 horas: el segundo seguido da 409 con un mensaje claro', async () => {
+      const a = await agency('slug-t');
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'primer-cambio' }).expect(200);
+      const soon = await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'segundo-cambio' }).expect(409);
+      expect(soon.body.error).toBe('SLUG_CHANGE_TOO_SOON');
+      expect(soon.body.message).toMatch(/24 hours/);
+      // Repetir el vigente no es un cambio y no cuenta.
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'primer-cambio', name: 'Otro nombre' }).expect(200);
+      await ageSlugChange(a.tenantId);
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'segundo-cambio' }).expect(200);
+    });
+
+    it('CP-2248 — como máximo 5 identificadores anteriores por inmobiliaria', async () => {
+      const a = await agency('slug-m');
+      for (let i = 1; i <= 5; i++) {
+        await patch(a.token, `/tenants/${a.tenantId}`, { slug: `historial-${i}` }).expect(200);
+        await ageSlugChange(a.tenantId);
+      }
+      // Con 5 anteriores (el de registro y 4 más) y el vigente, uno nuevo no entra.
+      const limit = await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'historial-6' }).expect(409);
+      expect(limit.body.error).toBe('SLUG_HISTORY_LIMIT');
+      // Volver a uno anterior propio no suma una fila y sigue permitido.
+      await patch(a.token, `/tenants/${a.tenantId}`, { slug: 'historial-2' }).expect(200);
+    });
+
+    it('CP-2243 — POST /tenants ya no existe: las inmobiliarias se crean solo al registrarse', async () => {
+      await http().post('/api/tenants').send({ name: 'Intrusa', slug: 'intrusa', cuit: '30-71234567-4', province: 'CABA' }).expect(404);
     });
 
     it('CP-2173 — una inmobiliaria registrada no tiene un CUIT inventado', async () => {
@@ -316,16 +359,19 @@ describe('Comercial y configuración (e2e)', () => {
       expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
     });
 
-    it('CP-2228 — reasignar valida al destino: de otra inmobiliaria, inactivo o sin rol comercial es 400 USER_NOT_ASSIGNABLE', async () => {
+    it('CP-2228 — reasignar valida al destino: de otra inmobiliaria 404, inactivo o sin rol comercial 400, con el código de cada caso', async () => {
       const a = await agency('asg-a');
       const b = await agency('asg-b');
       const { lead } = await newLead(a.token);
-      for (const target of [b.userIds[UserRole.Ventas], a.userIds[UserRole.Soporte], a.userIds[UserRole.Lectura]]) {
+      const other = await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: b.userIds[UserRole.Ventas] }).expect(404);
+      expect(other.body.error).toBe('USER_NOT_FOUND');
+      for (const target of [a.userIds[UserRole.Soporte], a.userIds[UserRole.Lectura]]) {
         const res = await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: target }).expect(400);
-        expect(res.body.error).toBe('USER_NOT_ASSIGNABLE');
+        expect(res.body.error).toBe('USER_CANNOT_MANAGE_LEADS');
       }
       await prisma.baseClient.user.update({ where: { id: a.userIds[UserRole.Gerente] }, data: { isActive: false } });
-      await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: a.userIds[UserRole.Gerente] }).expect(400);
+      const inactive = await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: a.userIds[UserRole.Gerente] }).expect(400);
+      expect(inactive.body.error).toBe('USER_INACTIVE');
       await patch(a.token, `/leads/${lead.id}/assign`, { assignedToUserId: a.userIds[UserRole.Ventas] }).expect(200);
       // También al crearlo con un responsable de otra inmobiliaria.
       const pipelines = (await get(a.token, '/pipelines').expect(200)).body;
@@ -336,7 +382,7 @@ describe('Comercial y configuración (e2e)', () => {
         pipelineId: pipelines[0].id,
         source: LeadSource.WebInquiry,
         assignedToUserId: b.userIds[UserRole.Ventas],
-      }).expect(400);
+      }).expect(404);
     });
 
     it('CP-2229 — el presupuesto tiene tope (13 enteros y 2 decimales): un valor mayor da 400 y no un 500', async () => {

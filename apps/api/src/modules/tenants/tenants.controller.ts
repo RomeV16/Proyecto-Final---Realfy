@@ -1,6 +1,5 @@
 import {
   Controller,
-  Post,
   Patch,
   Put,
   Get,
@@ -8,24 +7,12 @@ import {
   Body,
 } from '@nestjs/common';
 import { TenantsService } from './tenants.service';
-import { Public } from '../../common/auth/public.decorator';
 import { Roles } from '../../common/auth/roles.decorator';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
 @Controller('tenants')
 export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}
-
-  /**
-   * POST /tenants — Create a new tenant (inmobiliaria).
-   * @Public because it's called during onboarding after registration,
-   * when the user needs to set up their real tenant data.
-   */
-  @Public()
-  @Post()
-  async create(@Body() body: Record<string, any>) {
-    return this.tenantsService.create(body);
-  }
 
   /**
    * PATCH /tenants/:id — Update tenant (branding, settings).

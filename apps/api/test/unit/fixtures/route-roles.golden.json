@@ -1505,7 +1505,6 @@
     "Gerente",
     "Ventas"
   ],
-  "src/modules/tenants/tenants.controller.ts#TenantsController.create": null,
   "src/modules/tenants/tenants.controller.ts#TenantsController.update": [
     "Admin",
     "Gerente"
