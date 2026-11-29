@@ -412,7 +412,7 @@ Las convenciones de ventas (`operationalDefaults.sales`) son los días de vigenc
 | DELETE | `/liquidaciones/:id/line-items/:lineItemId` | Quita una línea. | Admin, Gerente, Liquidaciones |
 | GET | `/liquidaciones/:id/payments` | Pagos imputados, con cuenta, compensaciones y recibo (`receipt.label`: el número como se imprime, igual que en `/receipts`). | Autenticado |
 | POST | `/liquidaciones/:id/payments` | Registra un pago e imputa el saldo. Rechaza con `PAYMENT_EXCEEDS_BALANCE` un importe mayor al saldo. Con `settlePenalties: true` agrega a la liquidación un renglón Multa con los punitorios devengados a `paidAt` (sin lo condonado ni lo ya cobrado), marca esas filas como cobradas y, con `RentaPrimero`, exige que el pago cubra el total (400 `PAYOFF_REQUIRES_FULL_AMOUNT`, con `expectedAmount`); con `PunitorioPrimero` el pago puede ser parcial y cubre primero la Multa; la respuesta suma `penaltySettled`. Un pago tardío que salda la liquidación fija el devengo hasta su fecha. Caja y cobros (ADR-0012), opcionales: `receivedBy` (`Inmobiliaria` o `Locador`; sin valor, según el flujo de pago del contrato), `accountId` (cuenta de la inmobiliaria; sin ella, la caja o el banco de la moneda según el medio, creados al primer uso), `inCustody` (la parte de los locadores va a su custodia), `receivedByUserId` (por defecto quien registra) y `externalRef` (única por inmobiliaria, 409 `PAYMENT_EXTERNAL_REF_EXISTS`). En la misma transacción reparte el cobro (`settlement`), escribe los movimientos y, si cobró la inmobiliaria, emite el recibo numerado. La respuesta suma `registeredPayment` con `receivedBy`, `account`, `receipt` (`series`, `number` y `label`, el número como se imprime), `inCustody` y `settlement`. Con reparto, el cobro deja en la misma transacción los asientos de la cuenta corriente de cada locador (ADR-0009). | Admin, Gerente, Liquidaciones |
-| DELETE | `/liquidaciones/:id` | Borra la liquidación. | Admin, Gerente |
+| DELETE | `/liquidaciones/:id` | Borra la liquidación en Borrador o En Revisión (libera sus orígenes); con pagos registrados o punitorios generados responde 409 `LIQUIDACION_HAS_PAYMENTS` o `LIQUIDACION_HAS_PENALTIES` y no borra nada. En los demás estados la anula. | Admin, Gerente |
 
 ## Pagos
 
@@ -714,14 +714,14 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
 | GET | `/pipelines` | Embudos configurados. | Autenticado |
-| GET | `/pipelines/:id` | Detalle con sus etapas. | Autenticado |
+| GET | `/pipelines/:id` | Detalle con sus etapas, cada una con `_count.leads` (los interesados que tiene). | Autenticado |
 | POST | `/pipelines` | Crea un embudo. | Admin, Gerente |
 | PATCH | `/pipelines/:id` | Edita un embudo. | Admin, Gerente |
-| DELETE | `/pipelines/:id` | Borra un embudo. | Admin, Gerente |
+| DELETE | `/pipelines/:id` | Borra un embudo con sus etapas. Si tiene algún interesado, activo o eliminado, responde 409 `PIPELINE_HAS_LEADS` con `count`: los interesados no se pasan de un embudo a otro (cada tipo tiene sus etapas), así que no se pierden. Un embudo que ya no se usa se desactiva con `PATCH` (`isActive: false`). | Admin, Gerente |
 | POST | `/pipelines/:id/stages` | Agrega una etapa. | Admin, Gerente |
 | PATCH | `/pipelines/:pipelineId/stages/reorder` | Reordena las etapas. | Admin, Gerente |
 | PATCH | `/pipelines/:pipelineId/stages/:stageId` | Edita una etapa. | Admin, Gerente |
-| DELETE | `/pipelines/:pipelineId/stages/:stageId` | Quita una etapa. | Admin, Gerente |
+| DELETE | `/pipelines/:pipelineId/stages/:stageId` | Quita una etapa y renumera las demás. Si tiene interesados hay que indicar `moveLeadsTo` (id de otra etapa del mismo embudo, en la consulta o en el cuerpo): sin él responde 409 `STAGE_HAS_LEADS` con `count`. Con destino mueve a todos los interesados, con sus interacciones y visitas, y deja la operación en la bitácora, en una sola transacción. Destino igual a la etapa o mal formado: 400; de otro embudo, de otra inmobiliaria o inexistente: 404 `TARGET_STAGE_NOT_FOUND`. Responde `{ deleted, movedLeads }`. | Admin, Gerente |
 
 ## Tickets
 

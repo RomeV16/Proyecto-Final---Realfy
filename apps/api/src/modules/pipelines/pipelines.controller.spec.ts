@@ -164,7 +164,18 @@ describe('PipelinesController', () => {
     it('removes a stage', async () => {
       const result = await controller.removeStage(PIPELINE_ID, STAGE_ID);
       expect(result).toEqual({ deleted: true });
-      expect(mocks.pipelinesService.removeStage).toHaveBeenCalledWith(PIPELINE_ID, STAGE_ID);
+      expect(mocks.pipelinesService.removeStage).toHaveBeenCalledWith(PIPELINE_ID, STAGE_ID, {});
+    });
+
+    it('passes the target stage from the query or the body', async () => {
+      await controller.removeStage(PIPELINE_ID, STAGE_ID, 'dest-1');
+      expect(mocks.pipelinesService.removeStage).toHaveBeenCalledWith(PIPELINE_ID, STAGE_ID, {
+        moveLeadsTo: 'dest-1',
+      });
+      await controller.removeStage(PIPELINE_ID, STAGE_ID, undefined, { moveLeadsTo: 'dest-2' });
+      expect(mocks.pipelinesService.removeStage).toHaveBeenLastCalledWith(PIPELINE_ID, STAGE_ID, {
+        moveLeadsTo: 'dest-2',
+      });
     });
   });
 });

@@ -584,7 +584,7 @@ model PropertyOperation {
   createdAt     DateTime              @default(now())
   updatedAt     DateTime              @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
   @@unique([propertyId, operationType])
   @@index([tenantId])
@@ -610,7 +610,7 @@ model PropertyListing {
   createdAt       DateTime              @default(now())
   updatedAt       DateTime              @updatedAt
 
-  property  Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property  Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   updatedBy User?    @relation("ListingUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
 
   @@unique([propertyId, operationType, portal])
@@ -634,7 +634,7 @@ model PropertyMedia {
   tenantId     String
   createdAt    DateTime @default(now())
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([propertyId, sortOrder])
@@ -650,7 +650,7 @@ model PriceHistory {
   changedByUserId String?
   tenantId        String
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([propertyId, changedAt])
@@ -757,7 +757,7 @@ model PersonBankAccount {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  person  Person           @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person  Person           @relation(fields: [personId], references: [id], onDelete: Restrict)
   lessors ContractLessor[]
 
   @@index([tenantId])
@@ -776,7 +776,7 @@ model ProviderProfile {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([tenantId, isActive])
@@ -794,7 +794,7 @@ model PersonRoleAssignment {
   // for Garante: which Propietario person they guarantee
   guarantorForPersonId String?
 
-  person   Person    @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person   Person    @relation(fields: [personId], references: [id], onDelete: Restrict)
   property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
 
   @@unique([personId, role])
@@ -812,7 +812,7 @@ model PersonDocument {
   sizeBytes  Int?
   uploadedAt DateTime @default(now())
 
-  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([personId])
@@ -849,7 +849,7 @@ model PipelineStage {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
-  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
+  pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
   leads    Lead[]
 
   @@unique([pipelineId, sortOrder])
@@ -881,9 +881,9 @@ model Lead {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  person         Person            @relation(fields: [personId], references: [id], onDelete: Cascade)
-  pipeline       Pipeline          @relation(fields: [pipelineId], references: [id], onDelete: Cascade)
-  currentStage   PipelineStage     @relation(fields: [currentStageId], references: [id], onDelete: Cascade)
+  person         Person            @relation(fields: [personId], references: [id], onDelete: Restrict)
+  pipeline       Pipeline          @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
+  currentStage   PipelineStage     @relation(fields: [currentStageId], references: [id], onDelete: Restrict)
   property       Property?         @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   assignedToUser User?             @relation(fields: [assignedToUserId], references: [id], onDelete: SetNull)
   interactions   LeadInteraction[]
@@ -912,7 +912,7 @@ model LeadInteraction {
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
 
-  lead Lead  @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead Lead  @relation(fields: [leadId], references: [id], onDelete: Restrict)
   user User? @relation("InteractionUser", fields: [contactedBy], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
@@ -934,7 +934,7 @@ model LeadVisit {
   createdAt   DateTime      @default(now())
   updatedAt   DateTime      @updatedAt
 
-  lead     Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  lead     Lead      @relation(fields: [leadId], references: [id], onDelete: Restrict)
   property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
   user     User?     @relation("VisitUser", fields: [conductedBy], references: [id], onDelete: SetNull)
 
@@ -974,7 +974,7 @@ model Contract {
   previousContract Contract?  @relation("ContractRenewal", fields: [previousContractId], references: [id], onDelete: SetNull)
   renewals         Contract[] @relation("ContractRenewal")
 
-  property        Property                @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property        Property                @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   persons         ContractPerson[]
   lessors         ContractLessor[]
   powers          PowerOfAttorney[]
@@ -1019,7 +1019,7 @@ model ContractPerson {
   role       PersonRole
 
   contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  person   Person   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person   Person   @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@unique([contractId, personId, role])
   @@index([tenantId])
@@ -1047,7 +1047,7 @@ model ContractLessor {
   updatedAt     DateTime       @updatedAt
 
   contract    Contract           @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  person      Person             @relation("LessorPerson", fields: [personId], references: [id], onDelete: Cascade)
+  person      Person             @relation("LessorPerson", fields: [personId], references: [id], onDelete: Restrict)
   payee       Person?            @relation("LessorPayee", fields: [payeePersonId], references: [id], onDelete: SetNull)
   bankAccount PersonBankAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
 
@@ -1075,10 +1075,10 @@ model PowerOfAttorney {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
 
-  principal Person    @relation("PowerPrincipal", fields: [principalId], references: [id], onDelete: Cascade)
-  agent     Person    @relation("PowerAgent", fields: [agentId], references: [id], onDelete: Cascade)
+  principal Person    @relation("PowerPrincipal", fields: [principalId], references: [id], onDelete: Restrict)
+  agent     Person    @relation("PowerAgent", fields: [agentId], references: [id], onDelete: Restrict)
   contract  Contract? @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  property  Property? @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property  Property? @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, principalId])
   @@index([tenantId, agentId])
@@ -1099,8 +1099,8 @@ model PropertyOwnership {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  person   Person   @relation(fields: [personId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  person   Person   @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, propertyId])
   @@index([tenantId, personId])
@@ -1521,7 +1521,7 @@ model LiquidacionLineItem {
   sourceId       String?
   createdAt      DateTime        @default(now())
 
-  liquidacion Liquidacion @relation(fields: [liquidacionId], references: [id], onDelete: Cascade)
+  liquidacion Liquidacion @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([liquidacionId])
@@ -1564,7 +1564,7 @@ model Payment {
   settlement       Json?
   createdAt        DateTime        @default(now())
 
-  liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Cascade)
+  liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
   account        FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
   receivedByUser User?             @relation("PaymentReceivedBy", fields: [receivedByUserId], references: [id], onDelete: SetNull)
   receipt        Receipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
@@ -2126,7 +2126,7 @@ model Service {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  property  Property             @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property  Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   payments  ServicePayment[]
   bills     ServiceBill[]
   rules     ContractChargeRule[]
@@ -2152,7 +2152,7 @@ model ServicePayment {
   billId      String?
   createdAt   DateTime @default(now())
 
-  service Service      @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  service Service      @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   bill    ServiceBill? @relation(fields: [billId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
@@ -2190,7 +2190,7 @@ model ContractChargeRule {
   updatedAt                  DateTime                   @updatedAt
 
   contract    Contract                @relation(fields: [contractId], references: [id], onDelete: Cascade)
-  service     Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  service     Service                 @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   agreement   ContractAgreement?      @relation(fields: [agreementId], references: [id], onDelete: SetNull)
   allocations ServiceBillAllocation[]
 
@@ -2229,7 +2229,7 @@ model ServiceBill {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  service     Service                 @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  service     Service                 @relation(fields: [serviceId], references: [id], onDelete: Restrict)
   document    BillDocument?           @relation(fields: [documentId], references: [id], onDelete: SetNull)
   allocations ServiceBillAllocation[]
   payments    ServicePayment[]
@@ -2413,7 +2413,7 @@ model PendingCharge {
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
 
-  property    Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property    Property     @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   contract    Contract?    @relation(fields: [contractId], references: [id], onDelete: SetNull)
   lessor      Person?      @relation(fields: [lessorPersonId], references: [id], onDelete: SetNull)
   liquidacion Liquidacion? @relation(fields: [imputedLiquidacionId], references: [id], onDelete: SetNull)
@@ -2445,7 +2445,7 @@ model Penalty {
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
 
-  liquidacion        Liquidacion  @relation("PenaltyLiquidacion", fields: [liquidacionId], references: [id], onDelete: Cascade)
+  liquidacion        Liquidacion  @relation("PenaltyLiquidacion", fields: [liquidacionId], references: [id], onDelete: Restrict)
   settledLiquidacion Liquidacion? @relation("PenaltySettledLiquidacion", fields: [settledLiquidacionId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
@@ -2709,10 +2709,10 @@ model Ticket {
   updatedAt               DateTime         @updatedAt
 
   tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  property        Property        @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property        Property        @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   contract        Contract?       @relation(fields: [contractId], references: [id], onDelete: SetNull)
   category        TicketCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
-  createdBy       User?           @relation("TicketCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  createdBy       User?           @relation("TicketCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
   createdByPerson Person?         @relation("TicketPortalCreator", fields: [createdByPersonId], references: [id], onDelete: SetNull)
   assignedTo      User?           @relation("TicketAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
   provider        Person?         @relation("TicketProvider", fields: [providerId], references: [id], onDelete: SetNull)
@@ -2774,7 +2774,7 @@ model TicketComment {
   updatedAt DateTime @updatedAt
 
   ticket      Ticket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  user        User?              @relation("TicketCommentUser", fields: [userId], references: [id], onDelete: Cascade)
+  user        User?              @relation("TicketCommentUser", fields: [userId], references: [id], onDelete: Restrict)
   person      Person?            @relation("TicketCommentPerson", fields: [personId], references: [id], onDelete: SetNull)
   attachments TicketAttachment[]
 
@@ -2815,7 +2815,7 @@ model InquilinoCredential {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([tenantId])
   @@index([tenantId, isActive])
@@ -2831,7 +2831,7 @@ model PortalRefreshToken {
   isRevoked Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
   @@index([personId])
   @@index([tenantId])
@@ -2848,7 +2848,7 @@ model PortalInvitation {
   acceptedAt      DateTime?
   createdAt       DateTime  @default(now())
 
-  person    Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+  person    Person @relation(fields: [personId], references: [id], onDelete: Restrict)
   invitedBy User   @relation("PortalInvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
@@ -2915,7 +2915,7 @@ model ArcaCertificateAccessLog {
   reason        String
   createdAt     DateTime @default(now())
 
-  certificate ArcaCertificate @relation(fields: [certificateId], references: [id], onDelete: Cascade)
+  certificate ArcaCertificate @relation(fields: [certificateId], references: [id], onDelete: Restrict)
 
   @@index([tenantId, certificateId])
   @@index([tenantId, createdAt])
@@ -2968,7 +2968,7 @@ model ArcaPuntoDeVenta {
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
-  issuer ArcaIssuer @relation(fields: [issuerId], references: [id], onDelete: Cascade)
+  issuer ArcaIssuer @relation(fields: [issuerId], references: [id], onDelete: Restrict)
 
   @@unique([issuerId, number])
   @@index([tenantId, issuerId])
@@ -3123,8 +3123,8 @@ model TenantScore {
   updatedAt           DateTime @updatedAt
 
   tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  person   Person @relation(fields: [personId], references: [id], onDelete: Cascade)
-  scoredBy User   @relation("ScoredByUser", fields: [scoredByUserId], references: [id], onDelete: Cascade)
+  person   Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  scoredBy User   @relation("ScoredByUser", fields: [scoredByUserId], references: [id], onDelete: Restrict)
 
   @@unique([tenantId, personId])
   @@index([tenantId])
@@ -3155,7 +3155,7 @@ model PropertyValuation {
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
-  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Restrict)
 
   fees Fee[]
 

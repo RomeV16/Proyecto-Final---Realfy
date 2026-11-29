@@ -1013,4 +1013,33 @@ describe('Liquidaciones (e2e)', () => {
       expect(r3.body.payments).toHaveLength(3);
     });
   });
+
+  describe('Borrar un borrador', () => {
+    it('CP-1609: se borra con sus renglones; con un pago registrado responde 409 y no borra nada', async () => {
+      const { user, liquidacion } = await setupFullLiquidacion('borrar-borrador');
+      const auth = { Authorization: `Bearer ${user.accessToken}` };
+      const items = await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } });
+      expect(items).toBeGreaterThan(0);
+
+      await prisma.baseClient.payment.create({
+        data: {
+          tenantId: user.user.tenantId,
+          liquidacionId: liquidacion.id,
+          amount: '1000.00',
+          method: 'Efectivo',
+          paidAt: new Date('2026-03-13T12:00:00.000Z'),
+        },
+      });
+      const blocked = await request(app.getHttpServer()).delete(`/api/liquidaciones/${liquidacion.id}`).set(auth).expect(409);
+      expect(blocked.body.error).toBe('LIQUIDACION_HAS_PAYMENTS');
+      expect(await prisma.baseClient.liquidacion.count({ where: { id: liquidacion.id } })).toBe(1);
+      expect(await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } })).toBe(items);
+      expect(await prisma.baseClient.payment.count({ where: { liquidacionId: liquidacion.id } })).toBe(1);
+
+      await prisma.baseClient.payment.deleteMany({ where: { liquidacionId: liquidacion.id } });
+      await request(app.getHttpServer()).delete(`/api/liquidaciones/${liquidacion.id}`).set(auth).expect(200);
+      expect(await prisma.baseClient.liquidacion.count({ where: { id: liquidacion.id } })).toBe(0);
+      expect(await prisma.baseClient.liquidacionLineItem.count({ where: { liquidacionId: liquidacion.id } })).toBe(0);
+    });
+  });
 });

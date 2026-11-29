@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/icon';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { useState, useEffect, useCallback } from 'react';
 import { useCan } from '@/lib/permissions';
+import { DeleteStageDialog } from '@/components/pipelines/delete-stage-dialog';
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -17,6 +18,8 @@ interface PipelineStage {
   sortOrder: number;
   staleDays: number | null;
   isDefault: boolean;
+  /** Interesados que tiene hoy la etapa. */
+  _count?: { leads: number };
 }
 
 interface Pipeline {
@@ -77,51 +80,6 @@ function StageSkeleton() {
       {Array.from({ length: 6 }).map((_, i) => (
         <Skeleton key={i} className="h-14 w-full rounded-[var(--radius-xl)]" />
       ))}
-    </div>
-  );
-}
-
-// ─── Confirm Dialog ─────────────────────────────────────
-
-function ConfirmDialog({
-  open,
-  title,
-  description,
-  onConfirm,
-  onCancel,
-  confirmLabel,
-  cancelLabel,
-}: {
-  open: boolean;
-  title: string;
-  description: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-  confirmLabel: string;
-  cancelLabel: string;
-}) {
-  if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div className="fixed inset-0 bg-black/40 backdrop-blur-sm" onClick={onCancel} />
-      <div className="relative bg-[var(--color-surface)] rounded-2xl shadow-xl w-full max-w-sm p-6 space-y-4 animate-zoom-in">
-        <h3 className="text-lg font-semibold text-[var(--color-text)]">{title}</h3>
-        <p className="text-sm text-[var(--color-muted)]">{description}</p>
-        <div className="flex justify-end gap-3">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2.5 rounded-lg border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium hover:bg-[var(--color-bg)] transition-colors"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            onClick={onConfirm}
-            className="px-4 py-2.5 rounded-lg bg-[var(--color-danger)] text-white text-sm font-medium hover:brightness-95 transition-colors"
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -545,12 +503,14 @@ function StageCard({
 export default function PipelineSettingsPage() {
   const t = useTranslations('pipeline');
   const tCommon = useTranslations('common');
-  
+  const tErrors = useTranslations('errors');
+
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<string>('Alquiler');
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PipelineStage | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   // RBAC: solo Admin y Gerente pueden administrar pipelines
@@ -655,20 +615,27 @@ export default function PipelineSettingsPage() {
   );
 
   const handleDeleteStage = useCallback(
-    async (stage: PipelineStage) => {
+    async (stage: PipelineStage, moveLeadsTo?: string) => {
       if (!activePipeline) return;
+      setDeleting(true);
       try {
-        await apiClient(`/pipelines/${activePipeline.id}/stages/${stage.id}`, {
+        const query = moveLeadsTo ? `?moveLeadsTo=${encodeURIComponent(moveLeadsTo)}` : '';
+        await apiClient(`/pipelines/${activePipeline.id}/stages/${stage.id}${query}`, {
           method: 'DELETE',
         });
         showToast(t('toast.stageRemoved'));
+        setDeleteTarget(null);
         await loadPipelines();
-      } catch {
-        showToast(t('toast.error'), 'error');
+      } catch (err) {
+        const code = err instanceof ApiRequestError ? err.errorCode : '';
+        showToast(code && tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : t('toast.error'), 'error');
+        // Si la etapa cambió desde que se abrió el diálogo (otro usuario le sumó interesados), se actualiza el conteo.
+        if (code === 'STAGE_HAS_LEADS') await loadPipelines();
+      } finally {
+        setDeleting(false);
       }
-      setDeleteTarget(null);
     },
-    [activePipeline, loadPipelines, showToast, t],
+    [activePipeline, loadPipelines, showToast, t, tErrors],
   );
 
   // ─── RBAC ──────────────────────────────────────────────
@@ -811,15 +778,21 @@ export default function PipelineSettingsPage() {
         tCommon={tCommon}
       />
 
-      {/* Confirmación de borrado */}
-      <ConfirmDialog
-        open={!!deleteTarget}
-        title={t('removeStage')}
-        description={deleteTarget ? t('confirmDeleteDesc') : ''}
-        onConfirm={() => deleteTarget && handleDeleteStage(deleteTarget)}
+      {/* Confirmación de borrado: si la etapa tiene interesados hay que elegir adónde van */}
+      <DeleteStageDialog
+        stage={
+          deleteTarget
+            ? {
+                id: deleteTarget.id,
+                name: deleteTarget.name,
+                leadCount: sortedStages.find((st) => st.id === deleteTarget.id)?._count?.leads ?? 0,
+              }
+            : null
+        }
+        otherStages={sortedStages.filter((st) => st.id !== deleteTarget?.id)}
+        busy={deleting}
         onCancel={() => setDeleteTarget(null)}
-        confirmLabel={tCommon('delete')}
-        cancelLabel={tCommon('cancel')}
+        onConfirm={(moveLeadsTo) => deleteTarget && void handleDeleteStage(deleteTarget, moveLeadsTo)}
       />
     </div>
   );

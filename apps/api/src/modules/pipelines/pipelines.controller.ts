@@ -6,6 +6,7 @@ import {
   Delete,
   Param,
   Body,
+  Query,
 } from '@nestjs/common';
 import { PipelinesService } from './pipelines.service';
 import { Roles } from '../../common/auth/roles.decorator';
@@ -55,6 +56,7 @@ export class PipelinesController {
 
   /**
    * DELETE /pipelines/:id — Remove a pipeline.
+   * 409 PIPELINE_HAS_LEADS si todavía tiene interesados.
    * Admin/Gerente only.
    */
   @Roles(...MANAGEMENT_ROLES)
@@ -104,6 +106,8 @@ export class PipelinesController {
 
   /**
    * DELETE /pipelines/:pipelineId/stages/:stageId — Remove a stage.
+   * Si tiene interesados hace falta `moveLeadsTo` (en el cuerpo o en la
+   * consulta): la etapa a la que pasan. Sin eso responde 409 STAGE_HAS_LEADS.
    * Admin/Gerente only.
    */
   @Roles(...MANAGEMENT_ROLES)
@@ -111,7 +115,12 @@ export class PipelinesController {
   async removeStage(
     @Param('pipelineId') pipelineId: string,
     @Param('stageId') stageId: string,
+    @Query('moveLeadsTo') moveLeadsTo?: string,
+    @Body() body?: Record<string, any>,
   ) {
-    return this.pipelinesService.removeStage(pipelineId, stageId);
+    return this.pipelinesService.removeStage(pipelineId, stageId, {
+      ...body,
+      ...(moveLeadsTo ? { moveLeadsTo } : {}),
+    });
   }
 }

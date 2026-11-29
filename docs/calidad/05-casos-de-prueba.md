@@ -1295,3 +1295,30 @@ Banda CP-1520 a CP-1549 (usados CP-1520 a CP-1549). Origen: revisión del backof
 
 | CP-1548 | Ticket reabierto con datos de la vuelta anterior | con presupuesto aprobado, proveedor y costo previos, `Presupuestado` y `PresupuestoAprobado` por el cambio genérico dan 409 `TICKET_USE_OWN_FLOW`; el presupuesto nuevo sí lleva a `Presupuestado` | `e2e/tickets-backoffice.e2e-spec.ts::CP-1548` | verde (28 nov) |
 | CP-1549 | Comentario con imagen y fotos del alta | una imagen que falla al subir no deja comentario; comentario y adjunto se guardan juntos; un tipo no procesable (HEIC) da 400 `UNSUPPORTED_IMAGE_TYPE`; enviado como visible queda visible y avisa una vez, como interno no avisa; las fotos del alta heredan la visibilidad del ticket y no avisan | `tickets/tickets.backoffice.spec.ts::CP-1549` y `e2e/tickets-backoffice.e2e-spec.ts::CP-1549` | verde (28 nov) |
+
+## Etapas y embudos sin pérdida de interesados (revisión de la tesis, DEF-215)
+
+Banda CP-1590 a CP-1609 (usados CP-1590 a CP-1609). Origen: revisión del profesor del 28 de noviembre: nada debe perderse por una eliminación. Datos sintéticos; el resultado esperado se fijó antes de corregir.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1590 | Eliminar una etapa con interesados, sin indicar destino | 409 `STAGE_HAS_LEADS` con el conteo; la etapa, el interesado, su interacción y su visita siguen | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1590` | verde (28 nov) |
+| CP-1591 | Eliminar con `moveLeadsTo` | el interesado pasa a la etapa de destino con su interacción y su visita, la etapa desaparece, las demás se renumeran y `GET /pipelines/:id` informa los interesados por etapa | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1591` | verde (28 nov) |
+| CP-1592 | Destino en el cuerpo y bitácora | se acepta en el cuerpo igual que en la consulta; queda un registro de auditoría con la etapa de origen, la de destino, cuántos interesados se movieron y sus ids (`leadIds`) | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1592` | verde (28 nov) |
+| CP-1593 | Etapa sin interesados | se elimina sin destino, como antes; dos borrados simultáneos en el mismo embudo terminan bien y dejan el orden contiguo (`::CP-1593b`) | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1593` | verde (28 nov) |
+| CP-1594 | Destino inválido | la misma etapa y un id mal formado dan 400; una etapa de otro embudo, de otra inmobiliaria o inexistente da 404; no cambia nada | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1594` | verde (28 nov) |
+| CP-1595 | Etapa de otra inmobiliaria | editar, borrar, reordenar, agregar una etapa al embudo ajeno y usar su etapa como destino dan 404 y no cambian nada | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1595` | verde (28 nov) |
+| CP-1596 | Rol Ventas | sigue sin poder eliminar etapas (403) | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1596` | verde (28 nov) |
+| CP-1597 | Eliminar un embudo con interesados | 409 `PIPELINE_HAS_LEADS` con el conteo, también si el interesado está eliminado (`::CP-1597b`); el mensaje ofrece desactivarlo; el embudo, sus etapas y el interesado siguen | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1597` | verde (28 nov) |
+| CP-1598 | Eliminar un embudo sin interesados | se elimina con sus etapas, sin tocar el otro embudo | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1598` | verde (28 nov) |
+| CP-1599 | Borrado físico directo en la base | la clave foránea frena (P2003) el borrado de una etapa o un embudo con interesados | `e2e/pipelines-sin-perdida.e2e-spec.ts::CP-1599` | verde (28 nov) |
+| CP-1600 | Diálogo de eliminar etapa | sin interesados confirma directo; con interesados muestra cuántos son, exige elegir la etapa de destino antes de confirmar y la envía; sin otra etapa avisa y no deja confirmar | `components/pipelines/delete-stage-dialog.test.tsx::CP-1600` | verde (28 nov) |
+| CP-1601 | Pantalla de configuración del embudo | el pedido lleva `moveLeadsTo` solo cuando hay interesados; un 409 `STAGE_HAS_LEADS` se explica con el mensaje del código | `app/[locale]/(app)/configuracion/pipeline/page.test.tsx::CP-1601` | verde (28 nov) |
+| CP-1602 | Servicio de embudos | 409 con conteo, transacción de mover y eliminar con auditoría, destino inválido, un interesado que entra a último momento lo frena la clave foránea, y un destino que se borra en paralelo da 404 `TARGET_STAGE_NOT_FOUND` | `pipelines/pipelines.service.spec.ts::CP-1602` | verde (28 nov) |
+| CP-1603 | Borrar un borrador de liquidación | quita antes sus renglones, en la misma transacción (ya no hay cascada) | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1603` | verde (28 nov) |
+| CP-1604 | Eliminar el certificado de ARCA | quita antes su registro de accesos, en la misma transacción | `invoices/certificate.service.spec.ts::CP-1604` | verde (28 nov) |
+| CP-1605 | Ensayo de migraciones | ninguna clave foránea hacia las tablas protegidas queda con borrado en cascada | `apps/api/test/migration-data/checks/30_cascadas_restrict.sql` | verde (28 nov) |
+| CP-1606 | Borrador con pagos | 409 `LIQUIDACION_HAS_PAYMENTS`; no se borra nada ni se liberan orígenes | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1606` | verde (28 nov) |
+| CP-1607 | Borrador con punitorios generados | 409 `LIQUIDACION_HAS_PENALTIES`; no se borra nada | `liquidaciones/liquidaciones-cargos.spec.ts::CP-1607` | verde (28 nov) |
+| CP-1608 | Embudo de otra inmobiliaria en el servicio | borrar, editar, reordenar y agregar etapas dan 404 `PIPELINE_NOT_FOUND` antes de tocar la etapa | `pipelines/pipelines.service.spec.ts::CP-1608` | verde (28 nov) |
+| CP-1609 | Borrar un borrador de punta a punta | con un pago responde 409 y conserva todo; sin pagos se borra con sus renglones | `e2e/liquidaciones.e2e-spec.ts::CP-1609` | verde (28 nov) |

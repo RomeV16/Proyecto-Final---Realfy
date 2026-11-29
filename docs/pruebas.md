@@ -167,8 +167,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 67 archivos: cuatro en la raíz de
-`apps/api/test` y 63 en `apps/api/test/e2e`. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 68 archivos: cuatro en la raíz de
+`apps/api/test` y 64 en `apps/api/test/e2e`. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
@@ -207,6 +207,7 @@ piloto.
 | `e2e/providers.e2e-spec.ts` | Proveedores, filtros por rubro y zona, y orden de los candidatos para un reclamo. |
 | `e2e/leads.e2e-spec.ts` | Leads, conversión y descarte. |
 | `e2e/pipelines.e2e-spec.ts` | Embudos, etapas y reordenamiento. |
+| `e2e/pipelines-sin-perdida.e2e-spec.ts` | Eliminar una etapa o un embudo con interesados: destino obligatorio, conteo, bitácora y base en `Restrict`. |
 | `e2e/interactions.e2e-spec.ts` | Interacciones y visitas sobre un lead. |
 | `e2e/scoring.e2e-spec.ts` | Configuración de pesos y cálculo del puntaje en el servidor. |
 | `e2e/valuations.e2e-spec.ts` | Tasaciones y comparables de la cartera. |

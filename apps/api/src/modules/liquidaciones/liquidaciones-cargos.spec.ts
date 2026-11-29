@@ -15,6 +15,8 @@ function build(status = 'Borrador') {
       delete: jest.fn().mockResolvedValue({}),
       deleteMany: jest.fn().mockResolvedValue({}),
     },
+    penalty: { count: jest.fn().mockResolvedValue(0) },
+    payment: { count: jest.fn().mockResolvedValue(0) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   client.liquidacionLineItem.findMany.mockResolvedValue([
@@ -49,6 +51,33 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     await service.remove('liq-1');
     expect(charges.releaseFromLiquidation).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
     expect(client.liquidacion.delete).toHaveBeenCalledWith({ where: { id: 'liq-1' } });
+  });
+
+  it('CP-1603: al borrar un borrador quita antes sus renglones, porque la base ya no lo hace en cascada', async () => {
+    const { service, client } = build('Borrador');
+    await service.remove('liq-1');
+    expect(client.liquidacionLineItem.deleteMany).toHaveBeenCalledWith({ where: { liquidacionId: 'liq-1' } });
+    expect(client.liquidacionLineItem.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      client.liquidacion.delete.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('CP-1606: un borrador con pagos no se borra: 409 LIQUIDACION_HAS_PAYMENTS y no se toca nada', async () => {
+    const { service, client, charges } = build('Revision');
+    client.payment.count.mockResolvedValue(1);
+    const err: any = await service.remove('liq-1').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'LIQUIDACION_HAS_PAYMENTS' });
+    expect(client.liquidacion.delete).not.toHaveBeenCalled();
+    expect(client.liquidacionLineItem.deleteMany).not.toHaveBeenCalled();
+    expect(charges.releaseFromLiquidation).not.toHaveBeenCalled();
+  });
+
+  it('CP-1607: un borrador con punitorios generados no se borra: 409 LIQUIDACION_HAS_PENALTIES', async () => {
+    const { service, client } = build('Borrador');
+    client.penalty.count.mockResolvedValue(2);
+    const err: any = await service.remove('liq-1').catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'LIQUIDACION_HAS_PENALTIES' });
+    expect(client.liquidacion.delete).not.toHaveBeenCalled();
   });
 
   it('al borrar un borrador libera también las partes de boletas y las correcciones, y audita', async () => {

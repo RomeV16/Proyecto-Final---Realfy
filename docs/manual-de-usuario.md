@@ -1751,6 +1751,17 @@ pantallas de configuración específicas:
 | Permisos de lectura | `/configuracion/permisos` |
 | Importaciones desde el sistema anterior | `/configuracion/importaciones` |
 
+### Etapas del embudo
+
+`/configuracion/pipeline` (Admin y Gerente) permite agregar, renombrar, reordenar y
+eliminar las etapas del embudo de alquiler y del de venta. Eliminar una etapa nunca
+elimina interesados. Si la etapa tiene interesados, el diálogo dice cuántos son y pide
+elegir a qué otra etapa pasan: no se puede confirmar sin elegir una. Los interesados
+se mueven con sus interacciones y visitas, la operación queda en la bitácora y las
+etapas que quedan se renumeran. Si no tiene interesados se elimina directamente. Un
+embudo que todavía tiene interesados no se puede eliminar: la API responde que primero
+hay que moverlos o eliminarlos.
+
 ### Valores por defecto
 
 `/configuracion/valores-por-defecto` (Admin y Gerente) reúne los valores con los que

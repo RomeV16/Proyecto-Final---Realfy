@@ -33,7 +33,7 @@ function generateTestCertPem(): { certPem: string; keyPem: string } {
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 function buildPrismaMock(certRow: any = null) {
-  return {
+  const mock: any = {
     client: {
       arcaCertificate: {
         findFirst: jest.fn().mockResolvedValue(certRow),
@@ -48,8 +48,11 @@ function buildPrismaMock(certRow: any = null) {
       arcaIssuer: {
         count: jest.fn().mockResolvedValue(0),
       },
+      arcaCertificateAccessLog: { deleteMany: jest.fn().mockResolvedValue({ count: 0 }) },
     },
   };
+  mock.client.$transaction = jest.fn((fn: any) => fn(mock.client));
+  return mock;
 }
 
 function buildCryptoMock() {
@@ -175,13 +178,17 @@ describe('CertificateService', () => {
   });
 
   describe('deleteCertificate', () => {
-    it('deletes when no active issuers', async () => {
+    it('CP-1604: deletes when no active issuers (and its access log first)', async () => {
       const prisma = buildPrismaMock({ id: 'cert-001', tenantId: TENANT_ID });
       const crypto = buildCryptoMock();
       const svc = await buildService(prisma, crypto);
 
       await svc.deleteCertificate(false);
       expect(prisma.client.arcaCertificate.delete).toHaveBeenCalled();
+      // El registro de accesos sale antes que el certificado: la clave foránea ya no borra en cascada.
+      expect(prisma.client.arcaCertificateAccessLog.deleteMany).toHaveBeenCalledWith({
+        where: { certificateId: 'cert-001' },
+      });
     });
 
     it('throws BadRequest when active issuers exist (no force)', async () => {
