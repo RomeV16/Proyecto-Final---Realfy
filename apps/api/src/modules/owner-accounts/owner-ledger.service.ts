@@ -147,7 +147,7 @@ export class OwnerLedgerService {
     });
     const [lessors, owners]: any[][] = await Promise.all([
       this.prisma.client.contractLessor.findMany({ select: { personId: true }, distinct: ['personId'] }),
-      this.prisma.client.personRoleAssignment.findMany({ where: { role: PersonRole.Propietario, person: { isActive: true } }, select: { personId: true }, distinct: ['personId'] }),
+      this.prisma.client.personRoleAssignment.findMany({ where: { role: PersonRole.Propietario, person: { deletedAt: null } }, select: { personId: true }, distinct: ['personId'] }),
     ]);
     const zeroCurrency = filters.currency ?? 'ARS';
     const known = new Set(sums.filter((s) => s.currency === zeroCurrency).map((s) => s.personId));

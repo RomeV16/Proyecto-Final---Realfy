@@ -30,7 +30,7 @@ const DRAFT = {
   ],
 };
 
-const PROPERTY = { id: PROPERTY_ID, isActive: true };
+const PROPERTY = { id: PROPERTY_ID, isActive: true, deletedAt: null };
 
 // Un locador que cobra el 100 % desde el inicio del contrato.
 const FULL_LESSOR = {
@@ -312,7 +312,7 @@ describe('ContractsService — activación del contrato', () => {
     });
 
     it('no activa sobre una propiedad dada de baja', async () => {
-      mocks.client.property.findFirst.mockResolvedValue({ ...PROPERTY, isActive: false });
+      mocks.client.property.findFirst.mockResolvedValue({ ...PROPERTY, isActive: false, deletedAt: new Date('2026-11-01') });
 
       const body = await rejection(service.activate(CONTRACT_ID));
 

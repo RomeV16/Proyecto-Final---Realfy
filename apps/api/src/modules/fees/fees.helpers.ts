@@ -19,13 +19,14 @@ export function monthRange(period: string): { gte: Date; lt: Date } {
   return { gte: new Date(Date.UTC(y, m - 1, 1)), lt: new Date(Date.UTC(y, m, 1)) };
 }
 
-export const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true } } as const;
+/** `deletedAt` marca en la ficha histórica a una persona o propiedad eliminada (ADR-0020). */
+export const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true, deletedAt: true } } as const;
 
 export const FEE_INCLUDE = {
   payer: PERSON_SELECT,
-  contract: { select: { id: true, propertyId: true, status: true, property: { select: { id: true, title: true } } } },
+  contract: { select: { id: true, propertyId: true, status: true, property: { select: { id: true, title: true, deletedAt: true } } } },
   contractPeriod: { select: { id: true, seq: true, kind: true, startDate: true, endDate: true } },
-  property: { select: { id: true, title: true } },
+  property: { select: { id: true, title: true, deletedAt: true } },
   installmentRows: {
     orderBy: { n: 'asc' as const },
     include: { receipt: { select: { id: true, series: true, number: true } } },

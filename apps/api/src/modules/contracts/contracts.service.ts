@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 import { resolveAdjustmentWindow } from '../index-data/adjustment-window';
@@ -93,7 +94,8 @@ function requiresInquilino(contractType: string): boolean {
 /** Campos de la propiedad por los que busca el listado de contratos. */
 const PROPERTY_SEARCH_FIELDS = ['title', 'street', 'number', 'city'] as const;
 /** De cada locador, solo lo que muestra la fila del listado. */
-const LESSOR_PERSON = { id: true, firstName: true, lastName: true } as const;
+/** `deletedAt` marca en la ficha histórica a un locador eliminado (ADR-0020). */
+const LESSOR_PERSON = { id: true, firstName: true, lastName: true, deletedAt: true } as const;
 
 @Injectable()
 export class ContractsService {
@@ -236,9 +238,10 @@ export class ContractsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Validate property exists
+    // Validate property exists (también entre lo eliminado: el error claro, PROPERTY_INACTIVE,
+    // lo da assertPropertyActive más abajo).
     const property = await this.prisma.client.property.findFirst({
-      where: { id: validated.propertyId },
+      where: { id: validated.propertyId, ...includeDeleted() },
     });
     if (!property) {
       throw new BadRequestException({
@@ -301,7 +304,7 @@ export class ContractsService {
     // Validate persons exist and have correct roles
     for (const cp of otherEntries) {
       const person = await this.prisma.client.person.findFirst({
-        where: { id: cp.personId },
+        where: { id: cp.personId, ...includeDeleted() },
         include: { roles: true },
       });
 
@@ -966,11 +969,11 @@ export class ContractsService {
     const problems: ActivationProblem[] = [];
 
     const property = await tx.property.findFirst({
-      where: { id: candidate.propertyId },
+      where: { id: candidate.propertyId, ...includeDeleted() },
     });
     if (!property) {
       problems.push({ code: 'PROPERTY_NOT_FOUND' });
-    } else if (property.isActive === false) {
+    } else if (property.deletedAt) {
       problems.push({ code: 'PROPERTY_INACTIVE' });
     }
 

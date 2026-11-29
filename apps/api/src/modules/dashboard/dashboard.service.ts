@@ -94,7 +94,6 @@ export class DashboardService {
       totalServices,
     ] = await Promise.all([
       this.prisma.client.property.findMany({
-        where: { isActive: true },
         select: {
           id: true,
           title: true,
@@ -129,7 +128,7 @@ export class DashboardService {
       this.prisma.client.ticket.findMany({
         where: {
           status: { notIn: ['Resuelto', 'Cerrado', 'Cancelado'] },
-          property: { isActive: true },
+          property: { deletedAt: null },
         },
         select: {
           id: true,
@@ -141,7 +140,7 @@ export class DashboardService {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      this.prisma.client.service.count({ where: { isActive: true, property: { isActive: true } } }),
+      this.prisma.client.service.count({ where: { isActive: true, property: { deletedAt: null } } }),
     ]);
 
     // ── Occupancy ──────────────────────────────────────────

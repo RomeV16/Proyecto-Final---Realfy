@@ -116,7 +116,7 @@ export class ServiceBillsService {
       // Se omiten los servicios pausados y los de una propiedad dada de baja, salvo en los meses en que
       // ya tienen boleta: el historial no desaparece.
       where: {
-        OR: [{ isActive: true, property: { isActive: true } }, { bills: { some: { period: month } } }],
+        OR: [{ isActive: true, property: { deletedAt: null } }, { bills: { some: { period: month } } }],
         ...(propertyId && { propertyId }),
       },
       include: {

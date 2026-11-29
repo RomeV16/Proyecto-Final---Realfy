@@ -11,10 +11,11 @@ import { conflict, notFound } from '../cash/cash.errors';
 
 export type Db = any;
 
-export const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true } } as const;
+/** `deletedAt` marca en la ficha histórica a una parte eliminada (ADR-0020). */
+export const PERSON_SELECT = { select: { id: true, firstName: true, lastName: true, deletedAt: true } } as const;
 
 export const OPERATION_INCLUDE: any = {
-  property: { select: { id: true, title: true, type: true, street: true, number: true, city: true } },
+  property: { select: { id: true, title: true, type: true, street: true, number: true, city: true, deletedAt: true } },
   agent: { select: { id: true, firstName: true, lastName: true } },
   parties: { include: { person: PERSON_SELECT }, orderBy: [{ role: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] },
   deposits: {

@@ -604,7 +604,7 @@ export class LiquidacionesService implements OnModuleInit {
               property: true,
               persons: {
                 where: { role: 'Inquilino' },
-                select: { role: true, person: { select: { id: true, firstName: true, lastName: true } } },
+                select: { role: true, person: { select: { id: true, firstName: true, lastName: true, deletedAt: true } } },
               },
             },
           },

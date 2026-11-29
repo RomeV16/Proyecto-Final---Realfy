@@ -243,7 +243,7 @@ export class BillIntakeService {
       ),
     ];
     const services = await this.prisma.client.service.findMany({
-      where: { isActive: true, property: { isActive: true }, accountNumber: { in: wanted }, ...(providerKey ? { providerKey } : {}) },
+      where: { isActive: true, property: { deletedAt: null }, accountNumber: { in: wanted }, ...(providerKey ? { providerKey } : {}) },
       select: { id: true },
       take: 2,
     });

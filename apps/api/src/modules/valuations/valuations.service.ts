@@ -185,7 +185,6 @@ export class ValuationsService {
     const where: any = {
       id: { not: propertyId },
       type: property.type,
-      isActive: true,
     };
 
     if (property.city) {

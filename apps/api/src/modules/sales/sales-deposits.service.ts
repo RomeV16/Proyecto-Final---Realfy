@@ -72,7 +72,7 @@ export class SalesDepositsService {
         include: {
           payerPerson: PERSON_SELECT,
           holderPerson: PERSON_SELECT,
-          salesOperation: { select: { id: true, status: true, property: { select: { id: true, title: true } } } },
+          salesOperation: { select: { id: true, status: true, property: { select: { id: true, title: true, deletedAt: true } } } },
         },
         orderBy: [{ expiresAt: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         skip: (filters.page - 1) * filters.limit,

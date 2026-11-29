@@ -146,7 +146,6 @@ describe('ValuationsService', () => {
           where: expect.objectContaining({
             id: { not: PROPERTY_ID },
             type: MOCK_PROPERTY.type,
-            isActive: true,
             city: { equals: MOCK_PROPERTY.city, mode: 'insensitive' },
             rooms: { gte: 2, lte: 4 },
           }),

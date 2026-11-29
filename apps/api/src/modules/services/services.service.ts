@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertPropertyActive } from '../../common/errors/assert-active';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -88,9 +89,9 @@ export class ServicesService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    // Verify property exists in tenant
+    // Verify property exists in tenant (también entre lo eliminado: así el error es PROPERTY_INACTIVE)
     const property = await this.prisma.client.property.findFirst({
-      where: { id: validated.propertyId },
+      where: { id: validated.propertyId, ...includeDeleted() },
     });
 
     if (!property) {

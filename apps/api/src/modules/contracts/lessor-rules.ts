@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import {
   findInvalidShareDates,
   LessorShareRow,
@@ -26,7 +27,9 @@ export async function assertLessorRefs(
   refs: LessorRefs,
   ctx: { contractId?: string; propertyId: string; at: Date },
 ): Promise<void> {
-  const person = await db.person.findFirst({ where: { id: refs.personId } });
+  // Existencia también entre lo eliminado: si está eliminada, el error es PERSON_INACTIVE
+  // (assertPersonsActive) y no un 404.
+  const person = await db.person.findFirst({ where: { id: refs.personId, ...includeDeleted() } });
   if (!person) {
     throw new BadRequestException({
       error: 'PERSON_NOT_FOUND',
@@ -47,7 +50,7 @@ export async function assertLessorRefs(
   }
 
   if (refs.payeePersonId) {
-    const payee = await db.person.findFirst({ where: { id: refs.payeePersonId } });
+    const payee = await db.person.findFirst({ where: { id: refs.payeePersonId, ...includeDeleted() } });
     if (!payee) {
       throw new BadRequestException({
         error: 'PERSON_NOT_FOUND',

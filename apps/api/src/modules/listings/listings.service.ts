@@ -302,12 +302,12 @@ export class ListingsService {
         status: true,
         expiresAt: true,
         externalUrl: true,
-        property: { select: { title: true, isActive: true } },
+        property: { select: { title: true, deletedAt: true } },
       },
       take: 2000,
     });
     const available = await this.prisma.client.propertyOperation.findMany({
-      where: { state: PropertyState.Disponible, property: { isActive: true } },
+      where: { state: PropertyState.Disponible, property: { deletedAt: null } },
       select: {
         propertyId: true,
         operationType: true,
@@ -393,9 +393,9 @@ export class ListingsService {
     };
   }
 
-  /** Un aviso publicado de una operación que ya no está disponible (alquilada, vendida, archivada...) o de una propiedad dada de baja. */
-  private mustBePaused(r: { operationState: string | null; property: { isActive: boolean } }): boolean {
-    return !r.property.isActive || r.operationState === null || !PUBLISHABLE_STATES.includes(r.operationState);
+  /** Un aviso publicado de una operación que ya no está disponible (alquilada, vendida, archivada...) o de una propiedad eliminada. */
+  private mustBePaused(r: { operationState: string | null; property: { deletedAt: Date | null } }): boolean {
+    return r.property.deletedAt != null || r.operationState === null || !PUBLISHABLE_STATES.includes(r.operationState);
   }
 
   /** Pasa a Pausado los avisos publicados que ya no corresponden. */
