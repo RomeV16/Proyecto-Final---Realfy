@@ -1,8 +1,8 @@
 import {
   Injectable,
+  Logger,
   ConflictException,
   BadRequestException,
-  ConflictException,
   NotFoundException,
   GatewayTimeoutException,
   HttpException,
@@ -28,6 +28,7 @@ import type { ArcaEnvironmentName } from './arca/arca-environment';
 import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { EmissionService, hashRequest, isDbTimeout } from './emission.service';
+import { clearRequiresCreditNote, invoicingTimings, notifyManagers } from './payment-invoice-guard';
 import type { AttemptPayload, AttemptRow, SeriesRef } from './emission.service';
 import { remainingToCredit } from './credit-note-cap';
 import type { IvaLine } from './credit-note-cap';
@@ -65,11 +66,7 @@ export interface PreviewEmitResult {
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
-/** Plazo total de la llamada a ARCA dentro de la emisión (WSAA + WSFEv1 + margen): mucho menor que el plazo por intento. */
-export function arcaCallDeadlineMs(): number {
-  const raw = Number(process.env['ARCA_CALL_DEADLINE_MS']);
-  return Number.isFinite(raw) && raw > 0 ? raw : 150_000;
-}
+/** Margen sobre el plazo total de la llamada con el que la cola en memoria de la serie libera el turno. */
 function seriesTurnMarginMs(): number {
   const raw = Number(process.env['ARCA_TURN_MARGIN_MS']);
   return Number.isFinite(raw) && raw >= 0 && process.env['ARCA_TURN_MARGIN_MS'] !== undefined ? raw : 60_000;
@@ -90,6 +87,8 @@ export function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
@@ -429,7 +428,7 @@ export class InvoicesService {
     const previous = this.seriesQueues.get(key) ?? Promise.resolve();
     // El turno de la serie se libera aunque el trabajo no termine: nada deja la serie trabada para siempre.
     const run = previous.then(() =>
-      withDeadline(work(), arcaCallDeadlineMs() + seriesTurnMarginMs()).catch((err: any) => {
+      withDeadline(work(), invoicingTimings.totalMs + seriesTurnMarginMs()).catch((err: any) => {
         if (err?.arcaUnknown && /deadline/.test(err.message ?? '')) {
           throw new GatewayTimeoutException({
             error: 'ARCA_OUTCOME_UNKNOWN',
@@ -514,6 +513,10 @@ export class InvoicesService {
     );
     if (replay) return { comprobante: replay, isIdempotentReplay: true };
 
+    // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar
+    // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada.
+    if (dto.paymentId) await this.emission.assertPaymentAvailable(tenantId, dto.paymentId, key);
+
     return this.inQueue(`${series.tenantId}:${series.issuerId}:${series.puntoDeVenta}:${series.cbteTipo}:${series.environment}`, () =>
       this.runEmission({ series, key, hash, payload, emitPayload, impTotal: dto.impTotal }),
     );
@@ -568,16 +571,63 @@ export class InvoicesService {
       });
     }
 
-    // Desde acá el intento tiene su propio plazo: si el proceso muere con la llamada en vuelo se concilia pasado ese plazo.
-    await this.emission.markSent(attempt.id);
+    // La llamada solo empieza dentro de su ventana desde la reserva: un intento que esperó demasiado se libera, no se manda.
+    if (Date.now() - attempt.createdAt.getTime() > invoicingTimings.startWindowMs) {
+      await this.emission.release(attempt.id, 'start window exceeded before calling ARCA');
+      throw new UnprocessableEntityException({
+        error: 'INVOICING_CLAIM_EXPIRING',
+        errorCode: 'INVOICING_CLAIM_EXPIRING',
+        message: 'Pasó demasiado tiempo desde que empezó la emisión para pedir el CAE: volvé a intentar.',
+      });
+    }
+
+    let expired = false;
     let result: Awaited<ReturnType<ArcaService['emit']>>;
-    try {
-      const operation = voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito' ? 'emitNotaCredito' : 'emit';
-      result = await withDeadline(
-        this.arcaService[operation](series.tenantId, series.issuerId, args.emitPayload, attempt.numero as number, series.environment),
-        arcaCallDeadlineMs(),
-      );
-    } catch (err: any) {
+    const operation = voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito' ? 'emitNotaCredito' : 'emit';
+    const running = this.arcaService[operation](
+      series.tenantId,
+      series.issuerId,
+      args.emitPayload,
+      attempt.numero as number,
+      series.environment,
+      {
+        // Justo antes de pedir el CAE queda escrito en el intento que se pidió (con su propio plazo para darlo por abandonado):
+        // si no se puede escribir, o el plazo total ya venció, el CAE no se pide. Una emisión que muere después siempre deja rastro.
+        beforeCae: async () => {
+          if (expired) throw new UnprocessableEntityException({ error: 'ARCA_DEADLINE_PASSED', errorCode: 'ARCA_DEADLINE_PASSED', message: 'El plazo total venció antes de pedir el CAE: no se pidió.' });
+          let recorded = false;
+          try {
+            recorded = await this.emission.markSent(attempt.id);
+          } catch (error) {
+            this.logger.error(`The CAE request of attempt ${attempt.id} could not be recorded: ${(error as Error).message}`);
+          }
+          if (!recorded) {
+            throw new UnprocessableEntityException({ error: 'CAE_REQUEST_NOT_RECORDED', errorCode: 'CAE_REQUEST_NOT_RECORDED', message: 'No se pudo registrar el pedido del CAE: no se pidió. Volvé a intentar.' });
+          }
+        },
+      },
+    );
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'deadline'>((resolve) => {
+      timer = setTimeout(() => resolve('deadline'), invoicingTimings.totalMs);
+    });
+    const first = await Promise.race([running.then((value) => ({ value }), (error) => ({ error })), deadline]);
+    if (timer) clearTimeout(timer);
+    if (first === 'deadline') {
+      // El plazo total venció: el usuario recibe «resultado desconocido», la llamada sigue y su resultado se resuelve solo
+      // (si llega un CAE tarde se guarda con el guardado protegido; si ARCA rechaza, el intento se libera).
+      expired = true;
+      await this.emission.markIndeterminate(attempt.id, `ARCA did not answer within ${invoicingTimings.totalMs} ms`);
+      void this.settleLate(attempt, running);
+      throw new UnprocessableEntityException({
+        error: 'ARCA_RESULT_PENDING',
+        errorCode: 'ARCA_RESULT_PENDING',
+        message:
+          'ARCA no respondió a tiempo: todavía no se sabe si autorizó el comprobante. El sistema lo resuelve solo: si lo autoriza, lo guarda; no lo vuelvas a emitir.',
+      });
+    }
+    if ('error' in first) {
+      const err: any = first.error;
       if (err?.numberTaken) {
         // ARCA dice que el número ya está usado: puede ser nuestro propio pedido anterior. Se consulta, no se libera.
         const outcome = await this.emission.resolveAttempt(attempt, { force: true });
@@ -593,8 +643,50 @@ export class InvoicesService {
       }
       throw await this.explainArcaFailure(attempt, err);
     }
+    result = first.value;
     const comprobante = await this.emission.closeAuthorized(attempt, { cae: result.cae, caeFchVto: result.caeFchVto });
+    if (comprobante.requiresCreditNote) {
+      throw new ConflictException({
+        error: 'PAYMENT_VOIDED_DURING_INVOICING',
+        message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
+        comprobanteId: comprobante.id,
+      });
+    }
+    // Una nota que anula por completo un comprobante marcado «requiere nota de crédito» apaga esa marca.
+    if (args.payload.originalId && voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito') {
+      const original = await this.prisma.client.comprobante.findFirst({ where: { id: args.payload.originalId, tenantId: series.tenantId } });
+      if (original) await clearRequiresCreditNote(this.prisma.client, original, comprobante, { userId: this.tenantContext.getUserId?.() ?? null });
+    }
     return { comprobante, isIdempotentReplay: false };
+  }
+
+  /**
+   * La respuesta tardía de una emisión cuyo plazo venció: nunca se descarta. Con CAE se guarda (y se avisa a la gerencia); si ARCA
+   * rechaza, el intento se libera; con cualquier otro error queda en curso y lo concilia el proceso periódico.
+   */
+  private async settleLate(attempt: AttemptRow, running: Promise<Awaited<ReturnType<ArcaService['emit']>>>): Promise<void> {
+    let late: Awaited<ReturnType<ArcaService['emit']>>;
+    try {
+      late = await running;
+    } catch (err: any) {
+      if (err?.afipRejected || err?.preSend) {
+        await this.emission.release(attempt.id, err?.message ?? 'rejected after the deadline').catch(() => undefined);
+      }
+      return;
+    }
+    try {
+      await this.emission.closeAuthorized(attempt, { cae: late.cae, caeFchVto: late.caeFchVto });
+      this.logger.warn(`ARCA authorized late the voucher of attempt ${attempt.id} (CAE ${late.cae}): it was stored`);
+    } catch (err) {
+      this.logger.error(`ARCA authorized late the voucher of attempt ${attempt.id} (CAE ${late.cae}) but it could not be stored: ${(err as Error).message}`);
+      return;
+    }
+    await notifyManagers(this.prisma.client, attempt.tenantId, {
+      title: 'Comprobante autorizado tarde',
+      message: `ARCA autorizó tarde el comprobante (CAE ${late.cae}) de una emisión que había superado el plazo: quedó guardado. Si es sobre un cobro, revisá que esté vigente.`,
+      entityType: 'EmissionAttempt',
+      entityId: attempt.id,
+    }).catch((e: Error) => this.logger.error(`Could not notify the late authorization: ${e.message}`));
   }
 
   /** Dos intentos: una clave repetida en dos series a la vez cae en la unicidad de la clave y se vuelve a evaluar. */

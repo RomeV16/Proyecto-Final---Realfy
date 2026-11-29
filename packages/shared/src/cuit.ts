@@ -1,5 +1,5 @@
 /** Solo los dígitos de un CUIT, CUIL o CDI ("20-30000000-1" -> "20300000001"). */
-export function cuitDigits(raw: string): string {
+function onlyDigits(raw: string): string {
   return raw.replace(/\D/g, '');
 }
 
@@ -10,7 +10,7 @@ export function cuitDigits(raw: string): string {
  */
 export function isValidCuit(raw: string): boolean {
   if (!/^\d{2}-?\d{8}-?\d$/.test(raw)) return false;
-  const digits = cuitDigits(raw);
+  const digits = onlyDigits(raw);
   const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
   const sum = weights.reduce((acc, w, i) => acc + w * Number(digits[i]), 0);
   const remainder = sum % 11;

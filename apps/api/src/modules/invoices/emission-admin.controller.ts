@@ -36,16 +36,28 @@ export class EmissionAdminController {
   @Roles(...ADMIN_ONLY)
   @AuditOperation('emission-attempt-retry')
   @Post('emission-attempts/:id/retry')
-  async retry(@Param('id') id: string) {
+  async retry(@Param('id') id: string, @Body() body: Record<string, unknown> = {}) {
     const tenantId = this.tenantContext.getTenantId()!;
     const outcome = await this.emission.retry(tenantId, id);
+    const reason = typeof body?.['reason'] === 'string' ? body['reason'].trim().slice(0, 300) : undefined;
     await this.audit.record(this.prisma.client, {
       action: 'UPDATE',
       entity: 'EmissionAttempt',
       entityId: id,
-      metadata: { operation: 'emission-attempt-retry', outcome: outcome.kind },
+      metadata: { operation: 'emission-attempt-retry', outcome: outcome.kind, ...(reason ? { reason } : {}) },
     });
     return { id, outcome: outcome.kind, ...('reason' in outcome ? { reason: outcome.reason } : {}) };
+  }
+
+  /**
+   * POST /invoices/emission-attempts/:id/release — da por resuelto un intento que ya no puede estar vivo, con motivo y auditoría,
+   * después de verificar en ARCA. Un intento que puede seguir vivo responde 409 `PAYMENT_INVOICE_IN_PROGRESS`.
+   */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('emission-attempt-release')
+  @Post('emission-attempts/:id/release')
+  async release(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.emission.releaseUnresolved(this.tenantContext.getTenantId()!, id, this.reasonOf(body), this.tenantContext.getUserId() ?? null);
   }
 
   /** POST /invoices/emission-attempts/:id/close — cierra un intento SIMULADO sin resolver, con motivo y auditoría. */

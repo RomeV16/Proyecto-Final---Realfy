@@ -6,6 +6,7 @@
 import { FiscalCondition, todayInAR } from '@realfy/shared';
 import { ISSUER, ISSUER_ID, TENANT, buildInvoicesHarness } from './invoices.testing';
 import { reconcileMarginMs } from './emission.service';
+import { invoicingTimings } from './payment-invoice-guard';
 
 const TODAY = todayInAR().toISOString().slice(0, 10);
 const YESTERDAY = new Date(todayInAR().getTime() - 86_400_000).toISOString().slice(0, 10);
@@ -130,11 +131,12 @@ describe('tercera revisión de la emisión', () => {
       fake.tables['payment'].push({ id: PAYMENT_ID, tenantId: TENANT });
       armArca('timeout-after');
       await expect(service.emitFromDto(facturaA({ paymentId: PAYMENT_ID, clientRequestId: KEY }))).rejects.toBeDefined();
-      jest.spyOn(emission as any, 'paymentVoidedAt').mockResolvedValue(new Date());
+      fake.tables['payment'][0].voidedAt = new Date(); // el cobro se anula mientras el comprobante está sin guardar
       await emission.retry(TENANT, attempts()[0].id);
       expect(comprobantes()).toHaveLength(1);
-      expect(comprobantes()[0].requiresCreditNote).toBe(true);
-      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ metadata: expect.objectContaining({ operation: 'voucher-saved-with-voided-payment' }) }));
+      expect(comprobantes()[0]).toMatchObject({ requiresCreditNote: true, requiresCreditNoteReason: expect.stringContaining('nota de crédito') });
+      expect(audit.record).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ metadata: expect.objectContaining({ operation: 'comprobante.requires-credit-note' }) }));
+      expect(fake.tables['notification'].length).toBeGreaterThan(0);
     });
   });
 
@@ -274,8 +276,9 @@ describe('tercera revisión de la emisión', () => {
   });
 
   describe('CP-2640 y CP-2641: plazos y fecha con intentos sin guardar', () => {
+    const savedTimings = { ...invoicingTimings };
     afterEach(() => {
-      delete process.env['ARCA_CALL_DEADLINE_MS'];
+      Object.assign(invoicingTimings, savedTimings);
       delete process.env['ARCA_TURN_MARGIN_MS'];
     });
     const within = <T,>(promise: Promise<T>, ms: number) =>
@@ -294,15 +297,15 @@ describe('tercera revisión de la emisión', () => {
     });
 
     it('CP-2641: una llamada a ARCA que nunca responde no deja la serie trabada: el pedido y el siguiente reciben respuesta en tiempo acotado', async () => {
-      process.env['ARCA_CALL_DEADLINE_MS'] = '80';
+      invoicingTimings.totalMs = 80;
       const { service, arca, attempts } = await buildInvoicesHarness();
       arca.emit.mockImplementationOnce(() => new Promise(() => undefined));
       await expect(within(service.emitFromDto(facturaA({ clientRequestId: KEY })), 3000)).rejects.toMatchObject({
-        status: 504,
-        response: { error: 'ARCA_OUTCOME_UNKNOWN' },
+        status: 422,
+        response: { error: 'ARCA_RESULT_PENDING' },
       });
       expect(attempts()[0]).toMatchObject({ status: 'EnCurso', numero: 1 });
-      expect(attempts()[0].lastError).toMatch(/deadline/);
+      expect(attempts()[0].lastError).toMatch(/did not answer/);
       // El siguiente pedido de la serie no se cuelga: responde enseguida (la serie espera que se resuelva el anterior).
       await expect(within(service.emitFromDto(facturaA({ clientRequestId: KEY2 })), 3000)).rejects.toMatchObject({
         status: 409,
@@ -311,7 +314,7 @@ describe('tercera revisión de la emisión', () => {
     });
 
     it('CP-2641: si lo que no responde es la consulta previa, el turno de la serie igual se libera', async () => {
-      process.env['ARCA_CALL_DEADLINE_MS'] = '60';
+      invoicingTimings.totalMs = 60;
       process.env['ARCA_TURN_MARGIN_MS'] = '60';
       const { service, arca } = await buildInvoicesHarness();
       arca.getLastVoucher.mockImplementationOnce(() => new Promise(() => undefined));

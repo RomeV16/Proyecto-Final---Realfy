@@ -13,6 +13,7 @@ import { ComprobanteStatus, ComprobanteType, voucherTypeInfo } from '@realfy/sha
 import type { EmitInvoiceDto, EmitNotaCreditoDto } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { INVOICING_CLAIM_TTL_MS, emissionMayBeAlive, lockPayment, notifyManagers } from './payment-invoice-guard';
 import { ArcaService } from './arca/arca.service';
 import type { ArcaEnvironmentName } from './arca/arca-environment';
 import type { WsfevAuthorizedVoucher } from './arca/wsfev1-client';
@@ -296,9 +297,9 @@ export class EmissionService {
   }
 
   /** Se va a llamar a ARCA: desde acá el intento tiene un plazo propio para darse por abandonado. */
-  async markSent(attemptId: string): Promise<void> {
+  async markSent(attemptId: string): Promise<boolean> {
     const now = new Date();
-    await this.transition(attemptId, ['EnCurso'], {
+    return this.transition(attemptId, ['EnCurso'], {
       sentAt: now,
       inFlightUntil: new Date(now.getTime() + ATTEMPT_INFLIGHT_MS),
       lastError: null,
@@ -392,6 +393,11 @@ export class EmissionService {
     try {
       const fresh = (await this.attempts.findFirst({ where: { id: attempt.id } })) as unknown as AttemptRow | null;
       if (!fresh) return { kind: 'failed', reason: 'the attempt does not exist' };
+      // Un intento que viene de una marca de emisión vieja no tiene los datos del comprobante: no hay nada que consultar ni
+      // guardar; un Admin lo resuelve a mano después de verificar en ARCA.
+      if (!fresh.payload?.dto) {
+        return { kind: 'failed', reason: 'legacy attempt without voucher data: verify in ARCA and release it from the fiscal settings' };
+      }
       if (fresh.status === 'Autorizado') {
         return { kind: 'authorized', comprobante: await this.loadComprobante(fresh.tenantId, fresh.environment, fresh.clientRequestId) };
       }
@@ -629,7 +635,7 @@ export class EmissionService {
 
       // Todo lo que puede hacer fallar el alta del comprobante se comprueba ACÁ, con la fila bloqueada, y no después
       // de que ARCA autorizó.
-      await this.assertReferences(tx, series.tenantId, args.payload);
+      await this.assertReferences(tx, series.tenantId, args.payload, byKey?.id ?? null);
 
       if (args.payload.originalId && voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito') {
         await this.assertCreditWithinOriginal(tx, series.tenantId, series.environment, args.payload, args.key, args.impTotal);
@@ -696,12 +702,15 @@ export class EmissionService {
    * resolver con su `paymentId`) y una anulación del cobro se serializan. Al integrar la anulación de cobros se agrega
    * acá la comprobación de que el cobro no esté anulado.
    */
-  private async assertReferences(tx: any, tenantId: string, payload: AttemptPayload): Promise<void> {
+  private async assertReferences(tx: any, tenantId: string, payload: AttemptPayload, ownAttemptId: string | null): Promise<void> {
     const paymentId = payload.dto.paymentId;
     if (paymentId) {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "payments" WHERE "id" = ${paymentId} AND "tenantId" = ${tenantId} FOR UPDATE`);
-      const payment = await tx.payment.findFirst({ where: { id: paymentId, tenantId }, select: { id: true } });
+      // Se bloquea la fila del cobro (la misma que bloquea la anulación) y se vuelve a leer: ningún comprobante sobre un cobro
+      // anulado, y una sola emisión viva por cobro.
+      const payment = await lockPayment(tx, tenantId, paymentId);
       if (!payment) throw new NotFoundException({ error: 'PAYMENT_NOT_FOUND', message: 'Payment not found' });
+      if (payment.voidedAt) throw new ConflictException({ error: 'PAYMENT_VOIDED', message: 'The payment was voided' });
+      await this.assertNoOtherLiveEmission(tx, paymentId, ownAttemptId);
     }
     if (payload.ownerStatementId) {
       const statement = await tx.ownerStatement.findFirst({ where: { id: payload.ownerStatementId, tenantId }, select: { id: true } });
@@ -711,6 +720,37 @@ export class EmissionService {
       const installment = await tx.feeInstallment.findFirst({ where: { id: payload.feeInstallmentId, tenantId }, select: { id: true } });
       if (!installment) throw new NotFoundException({ error: 'FEE_INSTALLMENT_NOT_FOUND', message: 'Fee installment not found' });
     }
+  }
+
+  /** Otra emisión viva sobre el mismo cobro (un intento sin resolver que todavía cuenta): 409. */
+  private async assertNoOtherLiveEmission(db: any, paymentId: string, ownAttemptId: string | null): Promise<void> {
+    const others = (await db.emissionAttempt.findMany({
+      where: { paymentId, status: { in: [...UNRESOLVED] }, ...(ownAttemptId ? { NOT: { id: ownAttemptId } } : {}) },
+      select: { id: true, status: true, createdAt: true, sentAt: true },
+    })) as Array<{ id: string; status: string; createdAt: Date; sentAt: Date | null }>;
+    const now = Date.now();
+    const live = others.some(
+      (a) => a.status === 'SinGuardar' || a.sentAt != null || a.createdAt.getTime() > now - INVOICING_CLAIM_TTL_MS,
+    );
+    if (live) {
+      throw new ConflictException({
+        error: 'PAYMENT_INVOICE_IN_PROGRESS',
+        message: 'Ya hay una emisión de comprobante sobre este cobro que no terminó: esperá a que termine.',
+      });
+    }
+  }
+
+  /**
+   * Antes de ponerse en la cola de la serie: el cobro existe, no está anulado y no hay otra emisión viva. Es una lectura sin
+   * bloqueo (responde enseguida aunque haya otra emisión esperando a ARCA); la reserva lo vuelve a comprobar con el cobro
+   * bloqueado.
+   */
+  async assertPaymentAvailable(tenantId: string, paymentId: string, ownKey: string): Promise<void> {
+    const payment = await this.prisma.client.payment.findFirst({ where: { id: paymentId, tenantId }, select: { voidedAt: true } });
+    if (!payment) throw new NotFoundException({ error: 'PAYMENT_NOT_FOUND', message: 'Payment not found' });
+    if (payment.voidedAt) throw new ConflictException({ error: 'PAYMENT_VOIDED', message: 'The payment was voided' });
+    const own = (await this.attempts.findFirst({ where: { tenantId, clientRequestId: ownKey, paymentId }, select: { id: true } })) as { id: string } | null;
+    await this.assertNoOtherLiveEmission(this.prisma.client, paymentId, own?.id ?? null);
   }
 
   /** ¿Hay una emisión sin resolver sobre este cobro? Sirve para impedir su anulación mientras tanto. */
@@ -888,6 +928,12 @@ export class EmissionService {
     const attempt = (await this.attempts.findFirst({ where: { id: attemptId } })) as unknown as AttemptRow | null;
     if (!attempt) throw new NotFoundException({ error: 'ATTEMPT_NOT_FOUND', message: 'Attempt not found' });
     if (!attempt.cae || !attempt.caeFchVto) throw new Error('the attempt has no authorization stored');
+    if (!attempt.payload?.dto) {
+      throw new ConflictException({
+        error: 'LEGACY_ATTEMPT',
+        message: 'This attempt comes from an old payment invoicing mark and has no voucher data: verify in ARCA and release it',
+      });
+    }
     const data = this.buildComprobanteData(attempt, { cae: attempt.cae, caeFchVto: attempt.caeFchVto });
     const series: SeriesRef = {
       tenantId: attempt.tenantId,
@@ -904,19 +950,37 @@ export class EmissionService {
       if (existing && existing.clientRequestId !== attempt.clientRequestId) {
         throw new ConflictException({ error: 'NUMBER_TAKEN', message: 'The number already belongs to another voucher' });
       }
-      // Si el cobro se anuló mientras el comprobante estaba sin guardar, el comprobante existe (ARCA ya lo autorizó) pero
-      // queda marcado: hay que emitir una nota de crédito.
-      const voidedAt = attempt.paymentId ? await this.paymentVoidedAt(tx, attempt.paymentId) : null;
-      const comprobante = existing ?? (await tx.comprobante.create({ data: { ...data, ...(voidedAt ? { requiresCreditNote: true } : {}) }, include }));
+      // El guardado de un comprobante de un cobro bloquea la fila del cobro y relee `voidedAt`: si se anuló mientras tanto, el
+      // comprobante existe igual (ARCA ya lo autorizó y el CAE no puede perderse) pero queda marcado «requiere nota de crédito»,
+      // con auditoría y aviso a la gerencia; quien emitió recibe el 409 de la anulación durante la emisión.
+      const voidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      const reason = 'ARCA lo autorizó sobre un cobro que se anuló mientras se emitía: hay que emitir su nota de crédito.';
+      const comprobante =
+        existing ??
+        (await tx.comprobante.create({ data: { ...data, ...(voidedAt ? { requiresCreditNote: true, requiresCreditNoteReason: reason } : {}) }, include }));
       if (voidedAt && !existing) {
         await this.audit.record(tx, {
-          action: 'UPDATE',
+          action: 'CREATE',
           entity: 'Comprobante',
           entityId: comprobante.id,
           tenantId: attempt.tenantId,
-          metadata: { operation: 'voucher-saved-with-voided-payment', paymentId: attempt.paymentId, requiresCreditNote: true },
+          metadata: {
+            operation: 'comprobante.requires-credit-note',
+            paymentId: attempt.paymentId,
+            cae: attempt.cae,
+            cbteTipo: attempt.cbteTipo,
+            puntoDeVenta: attempt.puntoDeVenta,
+            numero: attempt.numero,
+            reason,
+          },
         });
-        this.logger.warn(`Voucher ${comprobante.id} was saved after its payment ${attempt.paymentId} had been voided: it needs a credit note`);
+        await notifyManagers(tx, attempt.tenantId, {
+          title: 'Comprobante sobre un cobro anulado',
+          message: `ARCA autorizó el comprobante ${attempt.puntoDeVenta}-${attempt.numero} (CAE ${attempt.cae}) sobre un cobro que se anuló mientras se emitía. Quedó guardado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
+          entityType: 'Comprobante',
+          entityId: comprobante.id,
+        });
+        this.logger.error(`Voucher ${comprobante.id} was saved after its payment ${attempt.paymentId} had been voided: it needs a credit note`);
       }
       const closed = await tx.emissionAttempt.updateMany({
         where: { id: attempt.id, status: { in: ['EnCurso', 'SinGuardar'] } },
@@ -925,15 +989,6 @@ export class EmissionService {
       if (closed.count !== 1 && !existing) throw new Error('the attempt changed state while the voucher was being saved');
       return comprobante;
     }, TX_OPTIONS);
-  }
-
-  /**
-   * ¿Se anuló el cobro? Se lee con el cobro bloqueado (`FOR UPDATE`) al guardar el comprobante. El cobro de esta rama no
-   * se anula todavía: la rama de cobros trae `voidedAt` y reemplaza esta lectura.
-   */
-  protected async paymentVoidedAt(_tx: any, _paymentId: string): Promise<Date | null> {
-    void [_tx, _paymentId];
-    return null;
   }
 
   // ─── Proceso periódico y acciones de un administrador ───────────────────────
@@ -1014,6 +1069,48 @@ export class EmissionService {
     const attempt = (await this.attempts.findFirst({ where: { id: attemptId, tenantId } })) as unknown as AttemptRow | null;
     if (!attempt) throw new NotFoundException({ error: 'ATTEMPT_NOT_FOUND', message: 'Attempt not found' });
     return this.resolveAttempt(attempt, { force: true });
+  }
+
+  /**
+   * Un Admin da por resuelto un intento que ya no puede estar vivo (con motivo y auditoría), después de verificar en ARCA que el
+   * comprobante no existe o que ya tiene su nota de crédito. Un intento que pidió el CAE hace menos que la vida máxima de una
+   * emisión NO se libera (puede estar guardando su comprobante): se espera. Lo que ARCA haya autorizado y quede sin registro se
+   * recupera después con la sincronización de la numeración.
+   */
+  async releaseUnresolved(tenantId: string, attemptId: string, reason: string, userId: string | null) {
+    const attempt = (await this.attempts.findFirst({ where: { id: attemptId, tenantId } })) as unknown as AttemptRow | null;
+    if (!attempt) throw new NotFoundException({ error: 'ATTEMPT_NOT_FOUND', message: 'Attempt not found' });
+    if (!(UNRESOLVED as readonly string[]).includes(attempt.status)) {
+      throw new ConflictException({ error: 'ATTEMPT_ALREADY_RESOLVED', message: 'The attempt was already resolved' });
+    }
+    if (emissionMayBeAlive(attempt)) {
+      throw new ConflictException({
+        error: 'PAYMENT_INVOICE_IN_PROGRESS',
+        message: 'La emisión de comprobante sobre este cobro todavía no terminó: esperá a que termine.',
+      });
+    }
+    const released = await this.transition(attempt.id, [...UNRESOLVED], {
+      status: 'Liberado',
+      numero: null,
+      lastError: `released by an administrator: ${reason}`.slice(0, 400),
+      claimedUntil: null,
+    });
+    if (!released) throw new ConflictException({ error: 'ATTEMPT_ALREADY_RESOLVED', message: 'The attempt was already resolved' });
+    await this.audit.record(this.prisma.client, {
+      action: 'UPDATE',
+      entity: attempt.paymentId ? 'Payment' : 'EmissionAttempt',
+      entityId: attempt.paymentId ?? attempt.id,
+      tenantId,
+      userId,
+      metadata: {
+        operation: 'emission-attempt-release',
+        reason,
+        attemptId: attempt.id,
+        // El CAE y el número de la emisión liberada: si el comprobante aparece después, se ubica.
+        emission: { cae: attempt.cae, cbteTipo: attempt.cbteTipo, puntoDeVenta: attempt.puntoDeVenta, numero: attempt.numero },
+      },
+    });
+    return { released: 1, attemptId: attempt.id };
   }
 
   /**

@@ -62,7 +62,9 @@ export async function buildInvoicesHarness(
 
   /** Transacciones abiertas en el momento de cada llamada a ARCA: tienen que ser cero. */
   const transactionsDuringArca: number[] = [];
-  const emit = jest.fn(async (_tenant: string, issuerId: string, payload: any, numero: number) => {
+  const emit = jest.fn(async (_tenant: string, issuerId: string, payload: any, numero: number, _environment?: string, options?: { beforeCae?: () => Promise<void> }) => {
+    // Como el servicio real: justo antes de pedir el CAE se anota en el intento que se pidió (si no se puede, el CAE no se pide).
+    await options?.beforeCae?.();
     transactionsDuringArca.push(fake.openTransactions());
     const failure = failures.shift();
     if (failure === 'reject') {

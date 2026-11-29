@@ -15,7 +15,6 @@ DROP INDEX "emission_attempts_tenantId_clientRequestId_key";
 
 -- AlterTable
 ALTER TABLE "comprobantes" ADD COLUMN     "origin" "ComprobanteOrigin" NOT NULL DEFAULT 'plataforma',
-ADD COLUMN     "requiresCreditNote" BOOLEAN NOT NULL DEFAULT false,
 ALTER COLUMN "receptorName" DROP NOT NULL,
 ALTER COLUMN "receptorFiscalCondition" DROP NOT NULL;
 

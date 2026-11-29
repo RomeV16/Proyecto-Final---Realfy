@@ -1,4 +1,4 @@
--- migracion: 20261129093933_recuperacion_de_emisiones_ticket_y_libros_anteriores
+-- migracion: 20261129155200_recuperacion_de_emisiones_ticket_y_libros_anteriores
 -- Los libros IVA que ya existían quedan marcados como anteriores al cambio, los comprobantes existentes son de la
 -- plataforma, y las tablas nuevas nacen vacías. Devuelve filas SOLO si algo salió mal.
 

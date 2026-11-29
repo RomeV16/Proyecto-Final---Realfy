@@ -1,4 +1,4 @@
--- migracion: 20261129075121_emision_con_reserva_ambiente_y_libro_iva_por_emisor
+-- migracion: 20261129155100_emision_con_reserva_ambiente_y_libro_iva_por_emisor
 -- Ambiente, fecha y datos del emisor de los comprobantes que ya existen, intentos de emisión vacíos y libros IVA
 -- viejos sin emisor. Devuelve filas SOLO si algo salió mal.
 --

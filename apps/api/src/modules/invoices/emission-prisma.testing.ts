@@ -69,6 +69,9 @@ export function makeFakePrisma(options: FakePrismaOptions = {}) {
     payment: [],
     ownerStatement: [],
     arcaRequestLog: [],
+    user: [{ id: 'user-admin', tenantId: 'tenant-1', isActive: true, role: 'Admin' }],
+    notification: [],
+    auditLog: [],
   };
   /** Fallas armadas: `create`/`update` de una tabla que tiran el error la próxima vez. */
   const failures: Record<string, Error[]> = {};
@@ -150,7 +153,18 @@ export function makeFakePrisma(options: FakePrismaOptions = {}) {
     payment: model('payment'),
     ownerStatement: model('ownerStatement'),
     arcaRequestLog: model('arcaRequestLog'),
-    $queryRaw: jest.fn().mockResolvedValue([{ locked: '' }]),
+    user: model('user'),
+    auditLog: model('auditLog'),
+    notification: { ...model('notification'), createMany: jest.fn(async ({ data }: Row) => { for (const row of data as Row[]) tables['notification'].push({ id: `notification-${++counter}`, ...row }); return { count: (data as Row[]).length }; }) },
+    // El bloqueo del cobro (`FOR UPDATE`) devuelve su fila; lo demás (candado de la serie, plazos) no devuelve nada que importe.
+    $queryRaw: jest.fn(async (query: { sql?: string; values?: unknown[] }) => {
+      if (/FROM payments/.test(query?.sql ?? '')) {
+        const [id, tenantId] = (query.values ?? []) as string[];
+        const row = tables['payment'].find((p) => p.id === id && p.tenantId === tenantId);
+        return row ? [{ voidedAt: row.voidedAt ?? null }] : [];
+      }
+      return [{ locked: '' }];
+    }),
     // Las transacciones se serializan, como el candado de la serie y el `FOR UPDATE` del original en la base real.
     $transaction: jest.fn(async (fn: (tx: Row) => Promise<unknown>) => {
       const previous = lock;

@@ -320,6 +320,11 @@ export class ArcaService {
     payload: ArcaEmitPayload,
     numero: number,
     expectedEnvironment?: ArcaEnvironmentName,
+    /**
+     * Se espera justo antes de mandar el pedido del CAE: si lanza, el CAE no se pide. Sirve para dejar escrito en el intento de
+     * emisión que se pidió (una emisión que muere después siempre deja rastro para resolverla) y para no pedirlo vencido el plazo.
+     */
+    options: { beforeCae?: () => Promise<void> } = {},
   ): Promise<ArcaEmitResult> {
     // Todo lo que falla antes de mandar el pedido queda marcado: nada llegó a ARCA, el número no está en duda.
     let issuer: Awaited<ReturnType<ArcaService['resolveIssuer']>>;
@@ -334,6 +339,12 @@ export class ArcaService {
       throw err;
     }
     const voucherData = this.buildVoucherData(issuer.cuit, payload.puntoDeVenta, payload, numero);
+    try {
+      await options.beforeCae?.();
+    } catch (err: any) {
+      if (err && typeof err === 'object') err.preSend = true;
+      throw err;
+    }
 
     const result = await this.requestLog.wrap(
       {

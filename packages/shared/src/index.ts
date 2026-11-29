@@ -1145,7 +1145,7 @@ export {
   receptorConditionMatchesFiscalCondition,
 } from './comprobante-engine/voucher-types';
 export type { VoucherKind, VoucherTypeInfo } from './comprobante-engine/voucher-types';
-export { isValidCuit, cuitDigits } from './cuit';
+export { isValidCuit } from './cuit';
 export { splitCreditNote, creditRemaining, ivaAmountMatches, IVA_TOLERANCE } from './comprobante-engine/credit-note-split';
 export type { CreditableOriginal, CreditNoteSplit } from './comprobante-engine/credit-note-split';
 export { computeInvoiceAmounts, parseDecimal } from './comprobante-engine/invoice-amounts';

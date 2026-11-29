@@ -1612,47 +1612,12 @@ model Payment {
   receipt        Receipt?          @relation(fields: [receiptId], references: [id], onDelete: SetNull)
   comprobantes   Comprobante[]
   compensations  Compensation[]
-  invoicingClaims PaymentInvoicingClaim[]
 
   @@unique([tenantId, externalRef])
   @@unique([tenantId, clientRequestId])
   @@index([tenantId])
   @@index([liquidacionId])
   @@map("payments")
-}
-
-/// Una emisión de comprobante sobre un cobro que está corriendo: una fila por emisión, así dos
-/// emisiones a la vez no se pisan. Mientras exista (y no haya vencido), el cobro no se anula. Si
-/// ARCA autorizó y el comprobante no se pudo guardar, la fila queda con `authorizedAt` y bloquea
-/// la anulación hasta que alguien lo resuelva.
-model PaymentInvoicingClaim {
-  id           String    @id @default(uuid())
-  tenantId     String
-  paymentId    String
-  startedAt    DateTime  @default(now())
-  authorizedAt DateTime?
-  /// Lo que respondió ARCA al autorizar: el comprobante de ESTA emisión (CAE, tipo, punto de venta y número).
-  cae          String?
-  cbteTipo     Int?
-  puntoDeVenta Int?
-  numero       Int?
-  /// El CAE ya se pidió a ARCA (se escribe antes de pedirlo). Una marca así y sin fin nunca se da
-  /// por abandonada: puede haber un comprobante en ARCA sin registrar (DEF-460).
-  caeRequestedAt DateTime?
-  /// Emisor y datos del comprobante (sin CAE ni número) para guardarlo si la emisión se resuelve sola.
-  issuerId     String?
-  draft        Json?
-  /// Fin de la emisión (bien o mal). Sin esto, la emisión puede seguir viva: no se libera a mano.
-  finishedAt   DateTime?
-  /// Cómo quedó si no se resolvió sola: `Desconocido` (ARCA no respondió a tiempo), `AutorizadoSinGuardar`
-  /// o `CobroAnulado` (el comprobante se guardó marcado «requiere nota de crédito»).
-  outcome      String?
-
-  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
-
-  @@index([tenantId])
-  @@index([paymentId])
-  @@map("payment_invoicing_claims")
 }
 
 /// Recibo de un cobro, numerado por serie con DocumentSequence.
@@ -3128,8 +3093,6 @@ model Comprobante {
   environment             ArcaEnvironment
   /// `externo`: se emitió fuera del sistema y se registró con lo que devolvió ARCA; no entra en cobros ni cuenta corriente.
   origin                  ComprobanteOrigin @default(plataforma)
-  /// Se guardó con su cobro ya anulado: hay que emitir una nota de crédito.
-  requiresCreditNote      Boolean           @default(false)
   /// Fecha del comprobante que se informó a ARCA (día calendario de Argentina).
   cbteFch                 DateTime          @db.Date
   concepto                Int               @default(2)
