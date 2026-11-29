@@ -132,6 +132,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-241 | Dar de alta una persona o propiedad con el CUIT o la referencia de una eliminada da un error genérico de clave única | Media | — | CP-1740, CP-1743 | — | Corregido (29 nov) |
 | DEF-242 | Eliminar un proveedor también lo pausa, y después no se distingue un proveedor pausado de uno eliminado | Media | — | CP-1735, CP-1745 | — | Corregido (29 nov); los datos anteriores quedan pausados |
 | DEF-243 | El importador actualiza en silencio a una persona o propiedad eliminada con la misma referencia | Media | — | CP-1738, CP-1743 | — | Corregido (29 nov) |
+| DEF-244 | Con la eliminación lógica, las operaciones sobre registros que ya existen dan 404 o 500 cuando su persona o propiedad se eliminó después | Alta | — | CP-1753 a CP-1764 | — | Corregido (29 nov) |
 
 ---
 
@@ -1788,3 +1789,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la búsqueda por referencia ya no encuentra lo eliminado, y antes de dar de alta se comprueba si la referencia es de una eliminada: la fila responde `EXTERNAL_REF_DELETED`.
 - **Prueba de regresión:** CP-1738 y CP-1743.
 - **Evidencia rojo/verde:** CP-1738 y CP-1743 son casos nuevos; contra el código anterior la fila salía «Actualizado»; verde el 29 nov.
+
+## DEF-244 — Con la eliminación lógica, las operaciones sobre registros que ya existen dan 404 o 500 cuando su persona o propiedad se eliminó después
+
+- **Requisito afectado:** lo eliminado sigue existiendo para su historia: se cobra, se paga, se rinde, se corrige y se muestra.
+- **Origen:** revisión independiente del cambio que suma persona, propiedad e interesado a la eliminación lógica.
+- **Caso que lo detecta:** CP-1753 a CP-1764.
+- **Severidad:** alta. La migración convierte en eliminadas, el día del despliegue, a todas las filas históricas con `isActive = false`, así que las fallas aparecían enseguida y tocaban dinero.
+- **Resultado esperado:** las lecturas y las operaciones sobre lo que ya existe incluyen lo eliminado, marcado; solo los vínculos nuevos lo rechazan, con 409 claro.
+- **Resultado obtenido:** reenviar los locadores de un contrato con un locador eliminado daba 500; la cuenta corriente, el saldo inicial y el pago del locador eliminado daban 404 y su fila de saldos salía sin nombre; la compensación, el cargo al locador, la imputación de una reparación, el honorario, el depósito y la seña daban 404; la adenda omitía al garante eliminado; las fichas de un interesado o una persona eliminados no cargaban; una etapa con solo interesados eliminados no se podía borrar desde la pantalla; la unión dejaba los interesados eliminados en la persona unida.
+- **Corrección:** las búsquedas de existencia por id de esos caminos usan `includeDeleted()` y las respuestas traen `deletedAt`; `assertPersonsActive`, `assertPropertyActive` y `assertNotDeleted` quedan para los vínculos nuevos y las escrituras sobre la propia fila eliminada; las etapas informan `deletedLeadCount`; la unión mueve también lo eliminado; la API repara al arrancar lo que una versión anterior eliminó solo con `isActive`.
+- **Prueba de regresión:** CP-1753 a CP-1764 y CP-1508 (que ahora comprueba el nombre del locador).
+- **Evidencia rojo/verde:** los casos son nuevos; contra el código anterior de la rama fallan con los códigos descritos (500, 404 o el conteo sin los eliminados); verde el 29 nov.
