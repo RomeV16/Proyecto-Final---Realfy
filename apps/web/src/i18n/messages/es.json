@@ -2097,6 +2097,7 @@
    "pendingCredit": "Se acreditan {amount} en la próxima liquidación.",
    "settledBy": "Saldada por {name} el {date}: «{reason}».",
    "settledByCancelledCharge": "Saldada: se canceló el cargo de su diferencia.",
+   "historyItem": "{name} deshizo el {date} el saldo de {settledBy} («{settledReason}»): «{reason}».",
    "someone": "alguien del equipo",
    "noNextLiquidacion": "El contrato ya no tiene una próxima liquidación: convertí cada diferencia en un cargo al inquilino o dala por saldada.",
    "resolveInContract": "Se resuelve desde la ficha del contrato, pestaña Ajustes: convertir en un cargo al inquilino o dar por saldada, con un motivo.",
@@ -7312,6 +7313,12 @@
     "cancel": {
      "title": "¿Anular el cargo?",
      "body": "«{description}» no se va a imputar a nadie. Queda en el historial."
+    },
+    "cancelDifference": {
+     "title": "Anular el cargo de una diferencia de alquiler",
+     "body": "«{description}» es la diferencia de alquiler de un mes: anularlo deja ese mes saldado, con quién, cuándo y por qué, y se puede deshacer desde la pestaña Ajustes del contrato.",
+     "reason": "Motivo",
+     "cancel": "Volver"
     },
     "markPaidUpfront": {
      "title": "¿Cobrado por adelantado?",

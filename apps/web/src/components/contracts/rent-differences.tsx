@@ -34,6 +34,14 @@ export interface RentDifferenceMonth {
     settledBy: { id: string; name: string | null } | null;
     cancelledChargeId?: string;
   } | null;
+  /** Saldos deshechos del mes: quién lo saldó y quién lo deshizo, cuándo y por qué. */
+  history?: {
+    reason: string;
+    settledBy: { id: string; name: string | null } | null;
+    revokedAt: string;
+    revokedBy: { id: string; name: string | null } | null;
+    revokeReason: string | null;
+  }[];
 }
 
 /** La corrección de un ajuste provisorio (`GET /contracts/:id/adjustments?pendingTrueUp=true`). */
@@ -190,6 +198,17 @@ export function RentDifferences({
                 <div>
                   <span className="font-medium text-[var(--color-text)]">{monthLabel(m.period)}</span>
                   <span className="ml-2 text-[var(--color-muted)]">{describe(m)}</span>
+                  {(m.history ?? []).map((h) => (
+                    <p key={h.revokedAt} className="text-xs text-[var(--color-muted)]">
+                      {t('historyItem', {
+                        name: h.revokedBy?.name ?? t('someone'),
+                        date: formatLocalDate(h.revokedAt, 'long'),
+                        reason: h.revokeReason ?? '',
+                        settledBy: h.settledBy?.name ?? t('someone'),
+                        settledReason: h.reason,
+                      })}
+                    </p>
+                  ))}
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {canSettle && m.status === 'pending' && report.nextBillable === false && (

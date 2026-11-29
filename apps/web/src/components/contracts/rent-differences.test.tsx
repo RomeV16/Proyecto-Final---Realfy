@@ -175,4 +175,19 @@ describe('RentDifferences', () => {
     await vi.waitFor(() => expect(apiClient).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
+
+  it('CP-2752 — un mes con un saldo deshecho muestra quién lo deshizo, cuándo y por qué', async () => {
+    serve([
+      report([
+        {
+          ...PENDING,
+          history: [
+            { reason: 'Acordado', settledBy: { id: 'u2', name: 'Gina Gerente' }, revokedAt: '2026-11-29T18:00:00.000Z', revokedBy: { id: 'u1', name: 'Ada Admin' }, revokeReason: 'Se cargó por error' },
+          ],
+        },
+      ]),
+    ]);
+    renderEs(<RentDifferences contractId="c-1" currency="ARS" />);
+    expect(await screen.findByText(/Ada Admin deshizo el .* el saldo de Gina Gerente \(«Acordado»\): «Se cargó por error»\./)).toBeInTheDocument();
+  });
 });

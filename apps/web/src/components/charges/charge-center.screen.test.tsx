@@ -384,6 +384,30 @@ describe('Centro de carga: alta rápida', () => {
     expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('umbral de anticipo'));
   });
 
+  it('CP-2746 — el cargo de una diferencia de alquiler lo anula Admin o Gerente con motivo; Liquidaciones no ve la acción', async () => {
+    const diff = charge('d1', { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: '2026-12-01T00:00:00.000Z', description: 'Diferencia de diciembre' });
+    for (const role of ['Liquidaciones', 'Gerente']) {
+      auth.role = role;
+      apiClient.mockReset();
+      const view = setup({ list: [diff] });
+      const user = userEvent.setup();
+      await screen.findAllByText('Diferencia de diciembre');
+      const cancel = screen.queryAllByRole('button', { name: 'Anular' });
+      if (role === 'Liquidaciones') expect(cancel).toHaveLength(0);
+      else {
+        await user.click(cancel[0]);
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText(/anularlo deja ese mes saldado/)).toBeInTheDocument();
+        await user.type(within(dialog).getByLabelText('Motivo'), 'Acordado con el inquilino');
+        await user.click(within(dialog).getByRole('button', { name: 'Anular' }));
+        await waitFor(() => expect(writes()).toHaveLength(1));
+        expect(writes()[0][0]).toBe('/charges/d1/cancel');
+        expect(JSON.parse(writes()[0][1].body)).toEqual({ reason: 'Acordado con el inquilino' });
+      }
+      view.unmount();
+    }
+  });
+
   it('CP-2736 — un crédito al inquilino fuera de una devolución: Liquidaciones ve el aviso; Admin carga el motivo', async () => {
     for (const role of ['Liquidaciones', 'Admin']) {
       auth.role = role;

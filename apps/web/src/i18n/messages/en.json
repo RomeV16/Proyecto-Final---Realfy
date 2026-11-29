@@ -2097,6 +2097,7 @@
    "pendingCredit": "{amount} is credited in the next settlement.",
    "settledBy": "Marked as settled by {name} on {date}: “{reason}”.",
    "settledByCancelledCharge": "Settled: the charge for its difference was cancelled.",
+   "historyItem": "{name} undid on {date} the settlement by {settledBy} (“{settledReason}”): “{reason}”.",
    "someone": "a team member",
    "noNextLiquidacion": "The contract no longer has a next settlement: turn each difference into a charge to the tenant or mark it as settled.",
    "resolveInContract": "It is resolved from the contract page, Adjustments tab: turn it into a charge to the tenant or mark it as settled, with a reason.",
@@ -7312,6 +7313,12 @@
     "cancel": {
      "title": "Void the charge?",
      "body": "“{description}” will not be charged to anyone. It stays in the history."
+    },
+    "cancelDifference": {
+     "title": "Cancel a rent difference charge",
+     "body": "“{description}” is a month’s rent difference: cancelling it marks that month as settled, with who, when and why, and it can be undone from the contract’s Adjustments tab.",
+     "reason": "Reason",
+     "cancel": "Back"
     },
     "markPaidUpfront": {
      "title": "Paid in advance?",

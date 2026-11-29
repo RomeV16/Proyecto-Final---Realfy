@@ -38,6 +38,7 @@ const EXPECTED: Record<Action, string[]> = {
   'liquidaciones.settleRentDifference': ['Admin', 'Gerente'],
   'liquidaciones.unsettleRentDifference': ['Admin'],
   'charges.creditNote': ['Admin', 'Gerente'],
+  'charges.cancelDifference': ['Admin', 'Gerente'],
   'liquidaciones.readOnlyNotice': ['Lectura'],
   'invoices.view': ['Admin', 'Gerente', 'Liquidaciones', 'Lectura', 'Ventas', 'Soporte'],
   'invoices.emit': ['Admin', 'Gerente', 'Liquidaciones'],

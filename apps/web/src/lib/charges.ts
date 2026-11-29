@@ -29,6 +29,10 @@ export interface PendingChargeRow {
   installmentNo: number;
   installmentOf: number;
   imputedLiquidacionId: string | null;
+  /** Origen que puso el sistema (por ejemplo, `ContractAdjustment` en la diferencia de un ajuste). */
+  sourceType?: string | null;
+  /** Mes cuya diferencia de alquiler cobra el cargo, si es una. */
+  forPeriod?: string | null;
   property?: { id: string; title: string } | null;
   lessor?: { id: string; firstName: string; lastName: string } | null;
 }
@@ -140,8 +144,16 @@ export const chargeFormSchema: FormSchema<Record<string, unknown>> = {
 
 export type ChargeAction = 'forceImpute' | 'markPaidUpfront' | 'agencyExpense' | 'cancel' | 'release';
 
-/** Lo que se puede hacer con un cargo según su estado. */
-export function chargeActions(row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'>): ChargeAction[] {
+/** Un cargo de diferencia de alquiler (con su mes): anularlo deja el mes saldado; lo hace Admin o Gerente con motivo. */
+export function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
+  return row.kind === 'AjusteRetroactivo' && row.sourceType === 'ContractAdjustment' && !!row.forPeriod;
+}
+
+/** Lo que se puede hacer con un cargo según su estado (`canCancelDifference`: Admin o Gerente). */
+export function chargeActions(
+  row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'> & Partial<Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>>,
+  canCancelDifference = true,
+): ChargeAction[] {
   if (row.status === PendingChargeStatus.Imputado) return ['release'];
   if (row.status !== PendingChargeStatus.Pendiente) return [];
   const actions: ChargeAction[] = [];
@@ -151,7 +163,7 @@ export function chargeActions(row: Pick<PendingChargeRow, 'status' | 'chargedTo'
   }
   // Un gasto de la inmobiliaria se cierra como egreso de una de sus cuentas.
   if (row.chargedTo === ChargeTarget.Inmobiliaria) actions.push('agencyExpense');
-  actions.push('cancel');
+  if (canCancelDifference || !isDifferenceCharge({ kind: row.kind ?? '', sourceType: row.sourceType, forPeriod: row.forPeriod })) actions.push('cancel');
   return actions;
 }
 

@@ -4,7 +4,10 @@ import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { PendingChargeStatus } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { chargeActions, chargeMonth, type ChargeAction, type PendingChargeRow } from '@/lib/charges';
+import { chargeActions, chargeMonth, isDifferenceCharge, type ChargeAction, type PendingChargeRow } from '@/lib/charges';
+import { useCan } from '@/lib/permissions';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { cn } from '@/lib/cn';
 import { toast } from '@/lib/toast';
 import { Badge } from '@/components/ui/badge';
@@ -68,10 +71,34 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
   const confirm = useConfirm();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expense, setExpense] = useState<PendingChargeRow | null>(null);
+  // Anular un cargo de diferencia de alquiler pide motivo: deja el mes saldado (Admin o Gerente).
+  const canCancelDifference = useCan('charges.cancelDifference');
+  const [cancelling, setCancelling] = useState<PendingChargeRow | null>(null);
+  const [reason, setReason] = useState('');
+
+  async function cancelDifference() {
+    if (!cancelling) return;
+    setBusyId(cancelling.id);
+    try {
+      await apiClient(`/charges/${cancelling.id}/cancel`, { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+      toast.success(t('done.cancel'));
+      setCancelling(null);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   async function run(row: PendingChargeRow, action: ChargeAction) {
     if (action === 'agencyExpense') {
       setExpense(row);
+      return;
+    }
+    if (action === 'cancel' && isDifferenceCharge(row)) {
+      setReason('');
+      setCancelling(row);
       return;
     }
     if (action === 'cancel' || action === 'markPaidUpfront') {
@@ -214,7 +241,7 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
                   {canManage && (
                     <td className={TD}>
                       <div className="flex gap-1">
-                        {chargeActions(row).map((action) => (
+                        {chargeActions(row, canCancelDifference).map((action) => (
                           <button
                             key={action}
                             type="button"
@@ -257,6 +284,41 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
       </div>
       {pagination && <PaginationBar {...pagination} />}
       {expense && <AgencyExpenseDialog charge={expense} onClose={() => setExpense(null)} onDone={onChanged} />}
+      <Dialog open={cancelling !== null} onClose={() => setCancelling(null)} size="sm" busy={busyId === cancelling?.id}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void cancelDifference();
+          }}
+        >
+          <DialogHeader>
+            <h3 className="text-base font-semibold text-[var(--color-text)]">{t('confirm.cancelDifference.title')}</h3>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            <p className="text-sm text-[var(--color-text)]">{t('confirm.cancelDifference.body', { description: cancelling?.description ?? '' })}</p>
+            <label className="block text-xs font-medium text-[var(--color-muted)]">
+              {t('confirm.cancelDifference.reason')}
+              <textarea
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                required
+                minLength={3}
+                maxLength={500}
+                rows={3}
+                className="mt-1 block w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
+              />
+            </label>
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setCancelling(null)}>
+              {t('confirm.cancelDifference.cancel')}
+            </Button>
+            <Button type="submit" size="sm" disabled={reason.trim().length < 3 || busyId === cancelling?.id}>
+              {t('actions.cancel')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </Dialog>
     </>
   );
 }
