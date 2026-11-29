@@ -307,5 +307,12 @@ describe('Listados y filtros (e2e)', () => {
     const res = (await get(token, '/owners/balances').expect(200)).body;
     expect(res.items.map((i: any) => i.personId).sort()).toEqual([activo, conSaldo].sort());
     expect(res.items.find((i: any) => i.personId === baja)).toBeUndefined();
+    // La fila del eliminado con saldo lleva su nombre y la marca (y la búsqueda por nombre la encuentra).
+    const saldo = res.items.find((i: any) => i.personId === conSaldo);
+    expect(saldo.name).toBe('Saldo Propietaria');
+    expect(saldo.deletedAt).toEqual(expect.any(String));
+    expect(res.items.find((i: any) => i.personId === activo)).toMatchObject({ name: 'Activa Propietaria', deletedAt: null });
+    const buscado = (await get(token, '/owners/balances?search=Saldo').expect(200)).body;
+    expect(buscado.items.map((i: any) => i.personId)).toEqual([conSaldo]);
   });
 });

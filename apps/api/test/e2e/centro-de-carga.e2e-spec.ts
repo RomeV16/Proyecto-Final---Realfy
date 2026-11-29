@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -526,5 +527,35 @@ describe('Centro de carga (e2e)', () => {
       effectiveFrom: '2027-01-01T00:00:00.000Z',
       termsPatch: { upfrontThresholdFees: 99 },
     }).expect(400);
+  });
+
+  it('CP-1755 — un cargo al locador de un contrato sigue andando con el locador y la propiedad eliminados después; sin contrato es un vínculo nuevo', async () => {
+    const { tokens } = await agency('cargo-eliminado');
+    const token = tokens[UserRole.Admin];
+    const contract = await createContract(token);
+    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    const conContrato = (
+      await post(token, '/charges', {
+        contractId: contract.id,
+        chargedTo: 'Locador',
+        lessorPersonId: contract.ownerId,
+        kind: 'ExpensaExtra',
+        description: 'Expensa extraordinaria',
+        amount: '1000',
+        incurredAt: '2026-10-05',
+      }).expect(201)
+    ).body.items[0];
+    expect(conContrato).toMatchObject({ contractId: contract.id, lessorPersonId: contract.ownerId });
+    const sinContrato = await post(token, '/charges', {
+      propertyId: contract.propertyId,
+      chargedTo: 'Locador',
+      lessorPersonId: contract.ownerId,
+      kind: 'ExpensaExtra',
+      description: 'Otra',
+      amount: '1000',
+      incurredAt: '2026-10-05',
+    });
+    expect([sinContrato.status, sinContrato.body.error]).toEqual([409, 'PROPERTY_INACTIVE']);
   });
 });

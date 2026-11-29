@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -318,5 +319,54 @@ describe('Cuenta corriente del locador (e2e)', () => {
     expect((await get(two.token, '/owner-statements').expect(200)).body.total).toBe(0);
     expect((await get(two.token, '/owners/balances').expect(200)).body.items).toEqual([]);
     expect((await post(two.token, '/owner-statements/generate?period=2026-01').expect(200)).body.created).toBe(0);
+  });
+
+  it('CP-1754 — con el locador, el inquilino y la propiedad eliminados después, el contrato se sigue liquidando, cobrando, compensando, rindiendo y pagando', async () => {
+    const { token } = await agency('cc-eliminados');
+    const { contract, a, b, propertyId } = await contractWithLessors(token);
+    const x = (await contractWithLessors(token, 'Otra unidad')).a;
+    const tenantPerson = contract.persons.find((p: any) => p.role === PersonRole.Inquilino).personId;
+    const eliminar = async (model: 'person' | 'property', id: string) =>
+      (rawPrisma() as any)[model].update({ where: { id }, data: { isActive: false, deletedAt: new Date('2026-01-02T00:00:00Z') } });
+    for (const id of [b, x, tenantPerson]) await eliminar('person', id);
+    await eliminar('property', propertyId);
+
+    // Saldo inicial de un locador eliminado: se ajusta.
+    await post(token, `/owners/${b}/opening-balance`, { currency: 'ARS', amount: '1000', date: '2026-01-01', reason: 'arrastre' }).expect(200);
+    // Liquidar, emitir y cobrar sobre el contrato con el inquilino y la propiedad eliminados.
+    await prisma.baseClient.contractTermsVersion.updateMany({ where: { contractId: contract.id }, data: { paymentFlow: 'TodoLocador' } });
+    const jan = await sent(token, contract.id, 1);
+    const payment = (await pay(token, jan.id, { amount: '100000', method: 'Transferencia' }).expect(200)).body.registeredPayment;
+    // Compensación con un locador eliminado.
+    await post(token, '/compensations', { paymentId: payment.id, fromLessorId: x, toLessorId: a }).expect(201);
+    expect(rows(await ledgerOf(token, x))).toEqual([['Compensacion', '-50000.00']]);
+
+    // Cuenta corriente del eliminado: se ve, con su marca, y figura con nombre en los saldos.
+    const ledgerB = await ledgerOf(token, b);
+    expect(ledgerB.person).toMatchObject({ id: b, name: 'Beto Locador' });
+    expect(ledgerB.person.deletedAt).toEqual(expect.any(String));
+    const balances = (await get(token, '/owners/balances').expect(200)).body.items;
+    const rowB = balances.find((r: any) => r.personId === b);
+    expect(rowB).toMatchObject({ name: 'Beto Locador' });
+    expect(rowB.deletedAt).toEqual(expect.any(String));
+    expect(balances.find((r: any) => r.personId === a).deletedAt).toBeNull();
+    // La otra unidad tiene su propio «Beto Locador», vivo: la búsqueda por nombre encuentra a los dos.
+    const byName = (await get(token, '/owners/balances?search=Beto').expect(200)).body.items;
+    expect(byName.map((r: any) => r.personId)).toContain(b);
+
+    // Estado de cuenta (rendición) y pago al locador eliminado.
+    await post(token, '/owner-statements/generate?period=2026-01').expect(200);
+    const st = (await get(token, `/owner-statements?personId=${b}`).expect(200)).body.items[0];
+    await post(token, `/owner-statements/${st.id}/issue`).expect(200);
+    const caja = (await get(token, '/financial-accounts?kind=Caja').expect(200)).body.items[0]
+      ?? (await post(token, '/financial-accounts', { kind: 'Caja', name: 'Caja', currency: 'ARS' }).expect(201)).body;
+    const paid = (
+      await post(token, `/owners/${b}/payouts`, { accountId: caja.id, method: 'Transferencia', amount: '1000', date: '2026-01-20' }).expect(201)
+    ).body;
+    expect(paid.movement).toMatchObject({ direction: 'Out', category: 'PagoLocador', counterpartyId: b });
+
+    // El mes siguiente también se genera y se cobra.
+    const feb = await sent(token, contract.id, 2);
+    await pay(token, feb.id, { amount: '100000', method: 'Transferencia', paidAt: '2026-02-08T12:00:00.000Z' }).expect(200);
   });
 });

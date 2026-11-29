@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { AdjustmentPeriod, AdjustmentType, ContractType, PersonRole, UserRole, todayInAR } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   cleanDatabase,
   createUserDirect,
@@ -156,6 +157,19 @@ describe('Depósitos y liquidación de egreso (e2e)', () => {
       const usd = await contract(token, 'd570u', { depositAmount: '1500.00', depositCurrency: 'USD' });
       const u = await http().get(`/api/contracts/${usd.id}/deposit`).set(auth(token)).expect(200);
       expect(u.body.deposit).toMatchObject({ currency: 'USD', refundRule: 'MismaMoneda' });
+    });
+
+    it('CP-1757: el depósito cuyo tenedor se eliminó después se edita y se cobra; un tenedor nuevo eliminado da 409', async () => {
+      const { token } = await agency('d-eliminado');
+      const c = await contract(token, 'd-eliminado');
+      await putDeposit(token, c.id, deposit({ heldByPersonId: c.owner }));
+      await rawPrisma().person.update({ where: { id: c.owner }, data: { isActive: false, deletedAt: new Date() } });
+      await putDeposit(token, c.id, deposit({ heldByPersonId: c.owner, notes: 'corrección' }));
+      await http().post(`/api/contracts/${c.id}/deposit/installments/1/collect`).set(auth(token)).send({}).expect(200);
+      const otro = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Otro', lastName: 'Tenedor' }).expect(201);
+      await rawPrisma().person.update({ where: { id: otro.body.id }, data: { isActive: false, deletedAt: new Date() } });
+      const res = await putDeposit(token, c.id, deposit({ heldByPersonId: otro.body.id }), 409);
+      expect(res.body.error).toBe('PERSON_INACTIVE');
     });
 
     it('CP-561: valida la regla, el titular y los permisos', async () => {

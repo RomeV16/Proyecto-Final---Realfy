@@ -10,6 +10,7 @@ import {
 } from '../helpers/test-utils';
 import { AuditService } from '../../src/common/audit/audit.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -385,6 +386,44 @@ describe('Locadores, apoderados y titularidad (e2e)', () => {
         .set(auth(other.accessToken))
         .send({ personId: a, payoutPct: '10' })
         .expect(404);
+    });
+
+    it('CP-1753 — reenviar los locadores de un contrato que conserva a un locador eliminado da 200; uno nuevo eliminado, 409', async () => {
+      const user = await admin('admin@lessors-eliminado.test');
+      const token = user.accessToken;
+      const [a, b] = [await createPerson(token, 'Ana'), await createPerson(token, 'Beto')];
+      const tenant = await createPerson(token, 'Ines');
+      await giveRole(token, tenant, PersonRole.Inquilino);
+      const propertyId = await createProperty(token);
+      const created = (
+        await createContract(token, propertyId, {
+          persons: [{ personId: tenant, role: PersonRole.Inquilino }],
+          lessors: [
+            { personId: a, payoutPct: '50' },
+            { personId: b, payoutPct: '50' },
+          ],
+        }).expect(201)
+      ).body;
+      // A se elimina después (por ejemplo, una baja anterior que la migración convirtió).
+      await rawPrisma().person.update({ where: { id: a }, data: { isActive: false, deletedAt: new Date() } });
+      const rows = await lessorsOf(token, created.id);
+      const aRow = rows.find((l) => l.personId === a)!;
+      const bRow = rows.find((l) => l.personId === b)!;
+      await http()
+        .put(`/api/contracts/${created.id}/lessors`)
+        .set(auth(token))
+        .send({ lessors: [{ id: aRow.id, personId: a, payoutPct: '50' }, { id: bRow.id, personId: b, payoutPct: '50' }] })
+        .expect(200);
+      const lessors = await lessorsOf(token, created.id);
+      expect(lessors.find((l) => l.personId === a).person.deletedAt).toEqual(expect.any(String));
+
+      const c = await createPerson(token, 'Carla');
+      await rawPrisma().person.update({ where: { id: c }, data: { isActive: false, deletedAt: new Date() } });
+      const nueva = await http()
+        .put(`/api/contracts/${created.id}/lessors`)
+        .set(auth(token))
+        .send({ lessors: [{ id: aRow.id, personId: a, payoutPct: '50' }, { personId: c, payoutPct: '50' }] });
+      expect([nueva.status, nueva.body.error]).toEqual([409, 'PERSON_INACTIVE']);
     });
   });
 

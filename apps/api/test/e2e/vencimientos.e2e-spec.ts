@@ -9,6 +9,8 @@ import {
   todayInAR,
 } from '@realfy/shared';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
 import {
   cleanDatabase,
@@ -475,6 +477,28 @@ describe('Vencimientos (e2e)', () => {
       await renew(token, contractId, { ...ok, start: ok.start, end: iso(inDays(11 + 800)) }).expect(400);
       await http().post(`/api/contracts/${contractId}/terminate`).set(auth(token)).expect(201);
       await renew(token, contractId, { start: iso(inDays(400)), end: iso(inDays(900)), rent: '1' }).expect(409);
+    });
+
+    it('CP-1758: la adenda de una renovación nombra al garante aunque se haya eliminado, y el garante de una renovación vigente no se elimina', async () => {
+      const { token } = await agency('pdf-garante');
+      const guarantor = await person(token, PersonRole.Garante, 'pdfg-g@venc.test');
+      const contractId = await activeContract(token, 'pdfg', 10, [{ personId: guarantor, role: PersonRole.Garante }]);
+      await renew(token, contractId, {
+        start: iso(inDays(11)),
+        end: iso(inDays(11 + 365)),
+        rent: '120000',
+        guarantorPersonIds: [guarantor],
+      }).expect(201);
+      // Aunque deje de ser parte del contrato, el garante de la renovación vigente sigue bloqueando su baja.
+      await rawPrisma().contractPerson.deleteMany({ where: { contractId, personId: guarantor } });
+      const blocked = await http().delete(`/api/persons/${guarantor}`).set(auth(token)).expect(409);
+      expect(blocked.body.error).toBe('PERSON_HAS_OPEN_CONTRACTS');
+
+      await rawPrisma().person.update({ where: { id: guarantor }, data: { isActive: false, deletedAt: new Date() } });
+      const render = jest.spyOn(app.get(PdfRendererService), 'render');
+      await http().get(`/api/contracts/${contractId}/periods/2/addendum`).set(auth(token)).expect(200);
+      expect(JSON.stringify(render.mock.calls[0][0])).toContain('Garante Sintético');
+      render.mockRestore();
     });
 
     it('CP-484: genera la adenda corta en PDF solo de un período de renovación', async () => {

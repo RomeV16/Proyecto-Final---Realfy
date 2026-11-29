@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   PersonRole,
@@ -605,5 +606,21 @@ describe('Incidencias y reparaciones (e2e)', () => {
       ]);
     }
     expect((await get(token, `/charges/${res.charge.id}`).expect(200)).body.status).toBe('Imputado');
+  });
+
+  it('CP-1755 — imputar una reparación al locador sigue andando si el locador y la propiedad se eliminaron después', async () => {
+    const { tokens } = await agency('inc-eliminado');
+    const token = tokens[UserRole.Admin];
+    const contract = await createContract(token);
+    const caja = await createCaja(token);
+    const { ticket } = await worked(token, contract, '80000');
+    await pay(token, ticket.id, caja, '80000').expect(201);
+    await rawPrisma().person.update({ where: { id: contract.ownerId }, data: { isActive: false, deletedAt: new Date() } });
+    await rawPrisma().property.update({ where: { id: contract.propertyId }, data: { isActive: false, deletedAt: new Date() } });
+    const res = (await post(token, `/tickets/${ticket.id}/impute`, { chargedTo: 'Locador' }).expect(200)).body;
+    expect(res.charge).toMatchObject({ kind: 'Reparacion', chargedTo: 'Locador', lessorPersonId: contract.ownerId });
+    // El reclamo sigue mostrando la propiedad, marcada.
+    const detail = (await get(token, `/tickets/${ticket.id}`).expect(200)).body;
+    expect(detail.property.deletedAt).toEqual(expect.any(String));
   });
 });

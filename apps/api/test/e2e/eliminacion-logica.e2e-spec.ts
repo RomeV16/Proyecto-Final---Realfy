@@ -24,6 +24,7 @@ import {
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { includeDeleted, PhysicalDeleteForbiddenError } from '../../src/common/prisma/soft-delete';
+import { SoftDeleteCoherenceService } from '../../src/common/prisma/soft-delete-coherence';
 
 /**
  * Eliminación lógica de personas, propiedades, interesados y proveedores (ADR-0020),
@@ -152,7 +153,8 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     const ficha = await http().get(`/api/persons/${inquilino.id}`).set(auth(token)).expect(200);
     expect(ficha.body).toMatchObject({ isActive: false, deletedById: user.user.id, deletedBy: { name: 'Ada Admin' } });
     expect(ficha.body.deletedAt).toEqual(expect.any(String));
-    await http().patch(`/api/persons/${inquilino.id}`).set(auth(token)).send({ notes: 'x' }).expect(404);
+    const edicion = await http().patch(`/api/persons/${inquilino.id}`).set(auth(token)).send({ notes: 'x' }).expect(409);
+    expect(edicion.body.error).toBe('PERSON_INACTIVE');
     const fichaPropiedad = await http().get(`/api/properties/${property.id}`).set(auth(token)).expect(200);
     expect(fichaPropiedad.body.deletedAt).toEqual(expect.any(String));
     expect((await http().get(`/api/leads/${lead.id}`).set(auth(token)).expect(200)).body.deletedAt).toEqual(expect.any(String));
@@ -399,5 +401,169 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     // Las filas siguen en la base.
     expect(await rawPrisma().person.count({ where: { id: p.id } })).toBe(1);
     expect((await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } })).notes).toBeNull();
+  });
+
+  // ─── Revisión: lo eliminado sigue existiendo para su historia ───
+
+  const eliminar = (model: 'person' | 'property' | 'lead', id: string) =>
+    (rawPrisma() as any)[model].update({ where: { id }, data: { isActive: false, deletedAt: new Date() } });
+
+  it('CP-1759 — la ficha de un interesado, una persona y una propiedad eliminados se lee entera y no se modifica (409 claro)', async () => {
+    const user = await admin('cp1759');
+    const token = user.accessToken;
+    const p = await persona(token, 'Ficha', { email: 'ficha@cp1759.test' });
+    const casa = await propiedad(token, 'Casa ficha');
+    const lead = await interesado(token, p.id);
+    await http().post(`/api/leads/${lead.id}/interactions`).set(auth(token)).send({ type: 'Llamada', notes: 'antes' }).expect(201);
+    await http().post(`/api/persons/${p.id}/bank-accounts`).set(auth(token)).send({ currency: 'ARS', alias: 'alias.ficha' }).expect(201);
+    await http().delete(`/api/leads/${lead.id}`).set(auth(token)).expect(200);
+    await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
+    await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(200);
+
+    // Interesado: interacciones y visitas se leen; sumarle algo o editarlo da 409.
+    const interactions = await http().get(`/api/leads/${lead.id}/interactions`).set(auth(token)).expect(200);
+    expect(interactions.body.items).toHaveLength(1);
+    await http().get(`/api/leads/${lead.id}/visits`).set(auth(token)).expect(200);
+    const nueva = await http().post(`/api/leads/${lead.id}/interactions`).set(auth(token)).send({ type: 'Llamada' }).expect(409);
+    expect(nueva.body.error).toBe('LEAD_INACTIVE');
+    await http().post(`/api/leads/${lead.id}/visits`).set(auth(token)).send({ scheduledAt: '2026-12-01T10:00:00.000Z' }).expect(409);
+    expect((await http().patch(`/api/leads/${lead.id}`).set(auth(token)).send({ notes: 'x' }).expect(409)).body.error).toBe('LEAD_INACTIVE');
+
+    // Persona: cuentas, poderes y consentimiento se leen; cambiarlos, puntuarla, agregarle un rol o invitarla da 409.
+    const cuentas = await http().get(`/api/persons/${p.id}/bank-accounts`).set(auth(token)).expect(200);
+    expect(cuentas.body).toHaveLength(1);
+    await http().get(`/api/persons/${p.id}/powers`).set(auth(token)).expect(200);
+    await http().get(`/api/persons/${p.id}/consents`).set(auth(token)).expect(200);
+    for (const res of [
+      await http().post(`/api/persons/${p.id}/bank-accounts`).set(auth(token)).send({ currency: 'USD', alias: 'otra' }),
+      await http().post(`/api/persons/${p.id}/roles`).set(auth(token)).send({ role: PersonRole.Inquilino }),
+      await http().patch(`/api/persons/${p.id}`).set(auth(token)).send({ notes: 'x' }),
+      await http().post(`/api/persons/${p.id}/portal-invite`).set(auth(token)),
+      await http()
+        .put(`/api/scoring/persons/${p.id}`)
+        .set(auth(token))
+        .send({ guaranteeScore: 1, jobStabilityScore: 1, referencesScore: 1, paymentHistoryScore: 1, manualRating: 1 }),
+    ]) {
+      expect([res.status, res.body.error]).toEqual([409, 'PERSON_INACTIVE']);
+    }
+
+    // Propiedad: titulares y tasaciones se leen; editarla o sumarle una operación da 409.
+    await http().get(`/api/properties/${casa.id}/ownerships`).set(auth(token)).expect(200);
+    await http().get(`/api/properties/${casa.id}/valuations`).set(auth(token)).expect(200);
+    expect((await http().patch(`/api/properties/${casa.id}`).set(auth(token)).send({ title: 'x' }).expect(409)).body.error).toBe('PROPERTY_INACTIVE');
+    await http()
+      .post(`/api/properties/${casa.id}/operations`)
+      .set(auth(token))
+      .send({ operationType: PropertyOperationType.Venta, price: 1, currency: 'ARS' })
+      .expect(409);
+  });
+
+  it('CP-1760 — una etapa con solo interesados eliminados informa los dos conteos y se elimina moviéndolos', async () => {
+    const user = await admin('cp1760');
+    const token = user.accessToken;
+    const p = await persona(token, 'Etapa');
+    const lead = await interesado(token, p.id);
+    await http().delete(`/api/leads/${lead.id}`).set(auth(token)).expect(200);
+    const pipelines = (await http().get('/api/pipelines').set(auth(token)).expect(200)).body;
+    const pipeline = pipelines.find((x: any) => x.id === lead.pipelineId);
+    const stage = pipeline.stages.find((x: any) => x.id === lead.currentStageId);
+    expect(stage._count.leads).toBe(0);
+    expect(stage.deletedLeadCount).toBe(1);
+    const target = pipeline.stages.find((x: any) => x.id !== stage.id);
+    const one = (await http().get(`/api/pipelines/${pipeline.id}`).set(auth(token)).expect(200)).body;
+    expect(one.stages.find((x: any) => x.id === stage.id).deletedLeadCount).toBe(1);
+
+    const sinDestino = await http().delete(`/api/pipelines/${pipeline.id}/stages/${stage.id}`).set(auth(token)).expect(409);
+    expect(sinDestino.body).toMatchObject({ error: 'STAGE_HAS_LEADS', count: 1 });
+    await http().delete(`/api/pipelines/${pipeline.id}/stages/${stage.id}?moveLeadsTo=${target.id}`).set(auth(token)).expect(200);
+    const moved = await rawPrisma().lead.findUniqueOrThrow({ where: { id: lead.id } });
+    expect(moved.currentStageId).toBe(target.id);
+    expect(moved.deletedAt).not.toBeNull();
+  });
+
+  it('CP-1761 — la unión pasa a la conservada también los interesados eliminados de la unida', async () => {
+    const user = await admin('cp1761');
+    const token = user.accessToken;
+    const keep = await persona(token, 'Conserva');
+    const dup = await persona(token, 'Duplicada');
+    const vivo = await interesado(token, dup.id);
+    const baja = await interesado(token, dup.id);
+    await http().delete(`/api/leads/${baja.id}`).set(auth(token)).expect(200);
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
+    for (const id of [vivo.id, baja.id]) {
+      expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id } })).personId).toBe(keep.id);
+    }
+    expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: baja.id } })).deletedAt).not.toBeNull();
+  });
+
+  it('CP-1762 — al arrancar, la API repara lo que una versión anterior eliminó solo con isActive, y no toca nada más', async () => {
+    const user = await admin('cp1762');
+    const token = user.accessToken;
+    const p = await persona(token, 'Revertida');
+    const viva = await persona(token, 'Viva');
+    const abierto = await interesado(token, p.id);
+    const convertido = await interesado(token, p.id);
+    await rawPrisma().lead.update({ where: { id: convertido.id }, data: { status: 'Convertido' } });
+    const casa = await propiedad(token, 'Casa revertida');
+    // Lo que deja el código anterior: solo isActive.
+    await rawPrisma().person.update({ where: { id: p.id }, data: { isActive: false } });
+    await rawPrisma().property.update({ where: { id: casa.id }, data: { isActive: false } });
+
+    await app.get(SoftDeleteCoherenceService).onApplicationBootstrap();
+    const reparada = await rawPrisma().person.findUniqueOrThrow({ where: { id: p.id } });
+    expect(reparada.deletedAt).toEqual(reparada.updatedAt);
+    expect((await rawPrisma().property.findUniqueOrThrow({ where: { id: casa.id } })).deletedAt).not.toBeNull();
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: abierto.id } })).toMatchObject({ deletedVia: p.id, isActive: false });
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: convertido.id } })).toMatchObject({ deletedAt: null, isActive: true });
+    expect((await rawPrisma().person.findUniqueOrThrow({ where: { id: viva.id } })).deletedAt).toBeNull();
+    // Idempotente: una segunda pasada no cambia nada.
+    const before = await rawPrisma().lead.findMany({ orderBy: { id: 'asc' } });
+    await app.get(SoftDeleteCoherenceService).onApplicationBootstrap();
+    expect(await rawPrisma().lead.findMany({ orderBy: { id: 'asc' } })).toEqual(before);
+  });
+
+  it('CP-1763 — eliminar una persona deja vivos sus interesados cerrados; el interesado de una propiedad eliminada sigue, con la propiedad marcada', async () => {
+    const user = await admin('cp1763');
+    const token = user.accessToken;
+    const p = await persona(token, 'Cerrados');
+    const abierto = await interesado(token, p.id);
+    const perdido = await interesado(token, p.id);
+    await http().post(`/api/leads/${perdido.id}/lose`).set(auth(token)).send({ lostReason: 'precio' }).expect(200);
+    await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
+    expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: abierto.id } })).deletedVia).toBe(p.id);
+    expect(await rawPrisma().lead.findUniqueOrThrow({ where: { id: perdido.id } })).toMatchObject({ deletedAt: null, isActive: true });
+
+    const otra = await persona(token, 'Interesada');
+    const casa = await propiedad(token, 'Casa de interés');
+    const pipelines = await http().get('/api/pipelines').set(auth(token)).expect(200);
+    const conCasa = (
+      await http()
+        .post('/api/leads')
+        .set(auth(token))
+        .send({ personId: otra.id, propertyId: casa.id, pipelineId: pipelines.body[0].id, source: 'WebInquiry' })
+        .expect(201)
+    ).body;
+    await http().delete(`/api/properties/${casa.id}`).set(auth(token)).expect(200);
+    const listed = (await http().get('/api/leads').set(auth(token)).expect(200)).body.items.find((l: any) => l.id === conCasa.id);
+    expect(listed.property).toMatchObject({ id: casa.id, title: 'Casa de interés' });
+    expect(listed.property.deletedAt).toEqual(expect.any(String));
+  });
+
+  it('CP-1764 — dinero y vínculos con personas eliminadas: el movimiento de caja se acepta, abrirle una custodia no', async () => {
+    const user = await admin('cp1764');
+    const token = user.accessToken;
+    const p = await persona(token, 'Contraparte', { email: 'contraparte@cp1764.test' });
+    await eliminar('person', p.id);
+    const caja = (await http().post('/api/financial-accounts').set(auth(token)).send({ kind: 'Caja', name: 'Caja', currency: 'ARS' }).expect(201)).body;
+    await http()
+      .post('/api/cash-movements')
+      .set(auth(token))
+      .send({ accountId: caja.id, date: '2026-11-01', direction: 'In', amount: '100', category: 'Sena', counterpartyId: p.id })
+      .expect(201);
+    const custodia = await http()
+      .post('/api/financial-accounts')
+      .set(auth(token))
+      .send({ kind: 'Custodia', name: 'Custodia', currency: 'ARS', ownerPersonId: p.id });
+    expect([custodia.status, custodia.body.error]).toEqual([409, 'PERSON_INACTIVE']);
   });
 });
