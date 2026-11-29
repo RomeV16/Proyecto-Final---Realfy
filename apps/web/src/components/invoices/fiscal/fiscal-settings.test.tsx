@@ -37,7 +37,7 @@ const CERT = {
 };
 const ISSUER = {
   id: 'iss-1',
-  cuit: '20123456786',
+  cuit: '20000000001',
   businessName: 'Inmobiliaria Demo',
   fiscalCondition: 'ResponsableInscripto',
   delegationStatus: 'Active',
@@ -130,7 +130,7 @@ describe('CP-1933: FiscalSettings: cada rol ve solo lo que la API le deja usar',
     renderEs(<FiscalSettings />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole('row', { name: /Inmobiliaria Demo/ }));
-    expect(await screen.findByText(/Inmobiliaria Demo — 20123456786/)).toBeInTheDocument();
+    expect(await screen.findByText(/Inmobiliaria Demo — 20000000001/)).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Libro IVA' }));
     await waitFor(() => expect(paths()).toContain('/invoices/libro-iva'));
   });

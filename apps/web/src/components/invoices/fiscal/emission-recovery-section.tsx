@@ -208,6 +208,7 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
                       >
                         {retrying === item.id ? t('retrying') : t('retry')}
                       </button>
+                      {item.status !== 'SinGuardar' && (
                       <button
                         type="button"
                         onClick={() => void handleAdminAction(item, 'release')}
@@ -216,6 +217,7 @@ export function EmissionRecoverySection({ issuers }: { issuers: ArcaIssuerDTO[] 
                       >
                         {t('release')}
                       </button>
+                      )}
                       {item.environment === 'simulado' && (
                         <button
                           type="button"

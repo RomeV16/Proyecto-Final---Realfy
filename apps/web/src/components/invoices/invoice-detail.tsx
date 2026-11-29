@@ -197,7 +197,7 @@ export function InvoiceDetail({ invoiceId }: InvoiceDetailProps) {
         aria-label={`${tTypes(data.type)} ${voucherNumber(data)}`}
         className="overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm"
       >
-        {billing.simulated && (
+        {(billing.simulated || data.environment === 'simulado') && (
           <p
             role="note"
             className="border-b border-dashed border-[color-mix(in_oklab,var(--color-warning)_55%,var(--color-border))] bg-[color-mix(in_oklab,var(--color-warning)_12%,var(--color-surface))] px-5 py-2 text-center font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[color-mix(in_oklab,var(--color-warning)_70%,var(--color-text))]"

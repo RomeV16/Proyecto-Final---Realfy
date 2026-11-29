@@ -194,7 +194,11 @@ las emisiones de cobros y las demás).
 3. Solo si en ARCA no existe, o ya tiene su nota de crédito, un Admin libera el intento con
    `POST /api/invoices/emission-attempts/:id/release` y `{ "reason": "..." }` (motivo obligatorio, queda en la auditoría
    como `emission-attempt-release`, con el CAE y el número; la anulación posterior del cobro lo menciona en su auditoría).
-   Con una emisión todavía en curso responde 409; con uno ya resuelto, 409 `ATTEMPT_ALREADY_RESOLVED`.
+   Con una emisión todavía en curso responde 409; con uno ya resuelto, 409 `ATTEMPT_ALREADY_RESOLVED`. Un intento
+   «autorizado sin guardar» tiene un CAE real y **no se libera** (409 `ATTEMPT_AUTHORIZED_NOT_SAVED`): se reintenta (paso 2) o se
+   guarda sin la referencia perdida. Reintentar uno ya recuperado responde 409 `ALREADY_RECOVERED`.
+   Los intentos que vienen de una marca de emisión retirada (motivo «marca de emisión heredada») los resuelve solo la
+   conciliación consultando a ARCA; bloquean su cobro, no la serie.
 
 Si el comprobante se guardó marcado **«requiere nota de crédito»** (el cobro se anuló mientras se emitía), llega un aviso a la
 gerencia y el comprobante lo dice en el listado y en el detalle: emitir su nota de crédito. Un intento con resultado

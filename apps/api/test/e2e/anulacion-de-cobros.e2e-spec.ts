@@ -302,6 +302,26 @@ describe('Anulación de cobros (e2e)', () => {
     expect(after.balance).toBe(before.balance);
   });
 
+  it('CP-2775 (M4) — un comprobante de OTRO ambiente no cuenta como factura vigente: no frena la anulación (un simulado, en un servidor real)', async () => {
+    const { token, tenantId } = await agency('otro-ambiente');
+    const { contract } = await contractWithLessors(token);
+    const jan = await sent(token, contract.id, 1);
+    const p = (await pay(token, jan.id, { amount: '100000' }).expect(200)).body.registeredPayment;
+    const issuer = await prisma.baseClient.arcaIssuer.create({
+      data: { tenantId, cuit: '20111111112', businessName: 'Emisor de prueba', fiscalCondition: 'ResponsableInscripto' } as any,
+    });
+    // El servidor de la prueba es simulado (ARCA_MOCK=1): un comprobante de producción no es de este ambiente.
+    await prisma.baseClient.comprobante.create({
+      data: {
+        tenantId, issuerId: issuer.id, status: 'Emitido', puntoDeVenta: 1, concepto: 2, docTipo: 80, docNro: '20222222223',
+        receptorName: 'Inquilina', receptorFiscalCondition: 'ConsumidorFinal', impTotal: '100000.00', impNeto: '100000.00', impIva: '0.00',
+        impExento: '0.00', currency: 'ARS', cae: '1', caeFchVto: new Date('2026-02-01'), environment: 'produccion',
+        cbteFch: new Date('2026-01-08'), emittedAt: new Date(), paymentId: p.id, type: 'FacturaC', cbteTipo: 11, numero: 1,
+      } as any,
+    });
+    await voidPayment(token, jan.id, p.id).expect(200);
+  });
+
   it('CP-1862 — con una factura vigente no se anula; con su nota de crédito, sí', async () => {
     const { token, tenantId } = await agency('factura');
     const { contract } = await contractWithLessors(token);
@@ -712,7 +732,7 @@ describe('Anulación de cobros (e2e)', () => {
     const issuer = await prisma.baseClient.arcaIssuer.create({
       data: { tenantId, cuit: '20111111112', businessName: 'Emisor de prueba', fiscalCondition: 'ResponsableInscripto' } as any,
     });
-    const unsaved = (paymentId: string, cae: string, numero: number, key: string) =>
+    const unsaved = (paymentId: string, cae: string | null, numero: number, key: string, status: 'SinGuardar' | 'EnCurso' = 'SinGuardar') =>
       prisma.baseClient.emissionAttempt.create({
         data: {
           tenantId,
@@ -723,7 +743,7 @@ describe('Anulación de cobros (e2e)', () => {
           environment: 'simulado',
           numero,
           requestHash: key,
-          status: 'SinGuardar',
+          status,
           payload: {},
           impTotal: '40000.00',
           cae,
@@ -774,9 +794,14 @@ describe('Anulación de cobros (e2e)', () => {
 
     // Otra marca autorizada sin comprobante: solo un Admin la libera, con motivo, y queda auditado.
     const p2 = (await pay(token, jan.id, { amount: '40000' }).expect(200)).body.registeredPayment;
-    const f3 = await unsaved(p2.id, 'CAE-F3', 3, 'f3');
+    // Con el CAE pedido hace horas y sin respuesta (la emisión ya no puede estar viva): ese sí se libera.
+    const f3 = await unsaved(p2.id, null, 3, 'f3', 'EnCurso');
     const release = (t: string, body: object) => post(t, `/invoices/emission-attempts/${f3.id}/release`, body);
     await release(tokens[UserRole.Liquidaciones], { reason: 'verificado en ARCA' }).expect(403);
+    // B1: un intento autorizado y sin guardar tiene un CAE real: no se libera, se reintenta o se guarda.
+    const authorizedNotSaved = await unsaved(p2.id, 'CAE-F4', 4, 'f4');
+    expect((await post(token, `/invoices/emission-attempts/${authorizedNotSaved.id}/release`, { reason: 'verificado en ARCA' }).expect(409)).body.error).toBe('ATTEMPT_AUTHORIZED_NOT_SAVED');
+    await prisma.baseClient.emissionAttempt.delete({ where: { id: authorizedNotSaved.id } });
     expect((await release(token, {}).expect(400)).body.error).toBe('REASON_REQUIRED');
     expect((await release(token, { reason: 'verificado en ARCA: no existe el comprobante' }).expect(201)).body).toMatchObject({ released: 1 });
     const audit = await prisma.baseClient.auditLog.findFirst({
@@ -784,14 +809,14 @@ describe('Anulación de cobros (e2e)', () => {
     });
     expect((audit?.changes as any).reason).toBe('verificado en ARCA: no existe el comprobante');
     // La liberación guarda el CAE y el número de la emisión.
-    expect((audit?.changes as any).emission).toEqual({ cae: 'CAE-F3', cbteTipo: 11, puntoDeVenta: 1, numero: 3 });
+    expect((audit?.changes as any).emission).toEqual({ cae: null, cbteTipo: 11, puntoDeVenta: 1, numero: 3 });
     await voidPayment(token, jan.id, p2.id).expect(200);
     // La anulación deja constancia de que ese cobro tuvo una marca liberada.
     const voidAudit = await prisma.baseClient.auditLog.findFirst({
       where: { entity: 'Payment', entityId: p2.id, changes: { path: ['operation'], equals: 'payment.void' } },
     });
     expect((voidAudit?.changes as any).releasedInvoicingClaims).toEqual([
-      expect.objectContaining({ reason: 'verificado en ARCA: no existe el comprobante', emissions: [{ cae: 'CAE-F3', cbteTipo: 11, puntoDeVenta: 1, numero: 3 }] }),
+      expect.objectContaining({ reason: 'verificado en ARCA: no existe el comprobante', emissions: [{ cae: null, cbteTipo: 11, puntoDeVenta: 1, numero: 3 }] }),
     ]);
     expect((await release(token, { reason: 'otra vez' }).expect(409)).body.error).toBe('ATTEMPT_ALREADY_RESOLVED');
   });

@@ -1,3 +1,4 @@
+import { environmentFilter } from '../invoices/arca/arca-environment';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -129,8 +130,11 @@ export class PaymentVoidService {
       // Los comprobantes se leen DESPUÉS de mirar las marcas, con la fila del cobro bloqueada: una
       // emisión que terminó entre la lectura del cobro y la de las marcas ya dejó su comprobante
       // guardado antes de quitar la marca, así que esta lectura lo ve (CP-1885).
+      // Solo cuentan los comprobantes del ambiente actual: un comprobante simulado no bloquea la anulación en un servidor real
+      // (no se le puede emitir su nota de crédito desde ahí), ni uno de homologación en producción.
+      const environment = await environmentFilter(this.prisma, tenantId);
       const comprobantes = await tx.comprobante.findMany({
-        where: { paymentId: payment.id },
+        where: { paymentId: payment.id, ...environment },
         select: { id: true, status: true, originalComprobanteId: true, creditNotes: { select: { status: true } } },
       });
       if (comprobantes.some(isActiveInvoice)) {
@@ -414,7 +418,7 @@ export class PaymentVoidService {
       // Una emisión cuyo resultado no se sabe (ARCA no respondió a tiempo): su propio código.
       throw conflictWith('PAYMENT_INVOICE_RESULT_UNKNOWN', {
         message: block.stuck
-          ? 'No se sabe si ARCA autorizó el comprobante de este cobro y ya no se va a resolver solo: verificá en ARCA y pedí a un Admin que libere la marca (manual de operación).'
+          ? 'No se sabe si ARCA autorizó el comprobante de este cobro y ya no se va a resolver solo: verificá en ARCA y pedí a un Admin que lo resuelva en Configuración fiscal, Emisiones sin resolver (manual de operación).'
           : 'ARCA todavía no respondió una emisión de comprobante sobre este cobro: el sistema lo resuelve solo; volvé a intentar en unos minutos.',
         claimId: block.claimId,
         stuck: block.stuck,

@@ -511,7 +511,7 @@ export class InvoicesService {
       hash,
       { issuerId: issuer.id, puntoDeVenta, cbteTipo: dto.cbteTipo, docNro: dto.receptor.docNro, impTotal: dto.impTotal },
     );
-    if (replay) return { comprobante: replay, isIdempotentReplay: true };
+    if (replay) return { comprobante: this.replayOf(replay), isIdempotentReplay: true };
 
     // Sobre un cobro: existe, no está anulado y no hay otra emisión viva. Se lee sin bloqueo y antes de la cola, para contestar
     // enseguida; la reserva lo vuelve a comprobar con la fila del cobro bloqueada.
@@ -541,7 +541,7 @@ export class InvoicesService {
       // 3. Reserva corta.
       const reserved = await this.reserveOnce({ ...args, expectedNumero });
       if (reserved.kind === 'replay') {
-        return { comprobante: await this.emission.getComprobante(series.tenantId, reserved.comprobanteId), isIdempotentReplay: true };
+        return { comprobante: this.replayOf(await this.emission.getComprobante(series.tenantId, reserved.comprobanteId)), isIdempotentReplay: true };
       }
       if (reserved.kind === 'busy') {
         throw new ConflictException({
@@ -630,7 +630,7 @@ export class InvoicesService {
       if (err?.numberTaken) {
         // ARCA dice que el número ya está usado: puede ser nuestro propio pedido anterior. Se consulta, no se libera.
         const outcome = await this.emission.resolveAttempt(attempt, { force: true });
-        if (outcome.kind === 'authorized') return { comprobante: outcome.comprobante, isIdempotentReplay: true };
+        if (outcome.kind === 'authorized') return { comprobante: this.replayOf(outcome.comprobante), isIdempotentReplay: true };
         await this.emission.markIndeterminate(attempt.id, err.message ?? 'number already used');
         throw new ConflictException({
           error: 'ARCA_NUMBER_TAKEN',
@@ -644,13 +644,7 @@ export class InvoicesService {
     }
     const result = first.value;
     const comprobante = await this.emission.closeAuthorized(attempt, { cae: result.cae, caeFchVto: result.caeFchVto });
-    if (comprobante.requiresCreditNote) {
-      throw new ConflictException({
-        error: 'PAYMENT_VOIDED_DURING_INVOICING',
-        message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
-        comprobanteId: comprobante.id,
-      });
-    }
+    this.replayOf(comprobante);
     // Una nota que anula por completo un comprobante marcado «requiere nota de crédito» apaga esa marca.
     if (args.payload.originalId && voucherTypeInfo(args.payload.dto.cbteTipo)?.kind === 'credito') {
       const original = await this.prisma.client.comprobante.findFirst({ where: { id: args.payload.originalId, tenantId: series.tenantId } });
@@ -686,6 +680,21 @@ export class InvoicesService {
       entityType: 'EmissionAttempt',
       entityId: attempt.id,
     }).catch((e: Error) => this.logger.error(`Could not notify the late authorization: ${e.message}`));
+  }
+
+  /**
+   * Un comprobante guardado con «requiere nota de crédito» (el cobro se anuló mientras se emitía) responde siempre el 409 de la
+   * anulación durante la emisión, con el comprobante: también al reintentar con la misma clave, no un 201 como si nada.
+   */
+  private replayOf<T extends { id: string; requiresCreditNote?: boolean | null }>(comprobante: T): T {
+    if (comprobante.requiresCreditNote) {
+      throw new ConflictException({
+        error: 'PAYMENT_VOIDED_DURING_INVOICING',
+        message: 'ARCA autorizó el comprobante, pero el cobro se anuló mientras tanto: quedó guardado y marcado «requiere nota de crédito».',
+        comprobanteId: comprobante.id,
+      });
+    }
+    return comprobante;
   }
 
   /** Dos intentos: una clave repetida en dos series a la vez cae en la unicidad de la clave y se vuelve a evaluar. */

@@ -332,9 +332,27 @@ quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 testigo»).
 ### Facturación electrónica: migraciones, reversión y bitácora
 
-**Migraciones.** Dos migraciones llevan este cambio: `20261129075121_emision_con_reserva_ambiente_y_libro_iva_por_emisor` y
-`20261129093933_recuperacion_de_emisiones_ticket_y_libros_anteriores`. Ordenan después de todo lo que había en `main` y se
-ensayan con las verificaciones 33 y 34 de `scripts/migration-rehearsal.sh`.
+**Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main`:
+`20261129155100_emision_con_reserva_ambiente_y_libro_iva_por_emisor`, `20261129155200_recuperacion_de_emisiones_ticket_y_libros_anteriores`,
+`20261129155250_reserva_del_intento_de_emision` (columna `reservedAt`) y `20261129155300_retiro_de_las_marcas_de_emision_de_cobros`.
+Se ensayan con las verificaciones 41, 42 y 43 de `scripts/migration-rehearsal.sh` (la 43 siembra una marca de cada resultado en
+`seed-marcas-de-emision.sql` y comprueba cada conversión).
+
+**Orden del despliegue de la migración que retira las marcas de emisión.** La tabla `payment_invoicing_claims` se elimina:
+1. **Frenar la instancia anterior de la API antes de migrar** (o desplegar sin que dos versiones corran a la vez). Una instancia
+   vieja que siga viva escribiría en una tabla que ya no existe y sus emisiones sobre cobros fallarían a medio camino.
+2. Aplicar la migración (`prisma migrate deploy`) y arrancar la instancia nueva.
+3. Al arrancar y cada 5 minutos, la conciliación resuelve los intentos heredados: consulta a ARCA por su serie y número, los
+   registra por el camino protegido si el comprobante existe y los cierra si ARCA confirma dos veces que no existe.
+
+**Qué mirar después de migrar la tabla de marcas.**
+- *Pantalla «Emisiones sin resolver» (Configuración fiscal):* los intentos heredados (se reconocen por su motivo «marca de emisión
+  heredada») tienen que ir desapareciendo solos; los que sigan ahí, verificarlos en ARCA y reintentarlos o liberarlos.
+- *Auditoría de los cobros:* cada marca sin resolver dejó una fila `payment.invoicing-claim.migrated` (con todo lo que sabía) o
+  `payment.invoicing-claim.discarded` (nunca pidió el CAE). Una marca cuyo número chocaba con otro de la serie se creó igual, sin
+  número (`payload.legacy` lo conserva) y lo dice en su fila. `SELECT * FROM audit_logs WHERE changes->>'operation' LIKE 'payment.invoicing-claim.%'`.
+- *Los intentos heredados bloquean su cobro, no la serie.* Mientras estén sin resolver el cobro no se puede anular
+  (409 `PAYMENT_INVOICE_RESULT_UNKNOWN`).
 
 **Criterio del relleno y sus límites.**
 

@@ -132,6 +132,108 @@ describe('emisión sobre un cobro', () => {
     expect(fake.tables['notification'].some((n) => n.entityType === 'Comprobante')).toBe(true);
   });
 
+  it('CP-2778 (B5) — repetir la misma clave sobre un comprobante guardado con «requiere nota de crédito» responde el mismo 409 con el comprobante, no un 201', async () => {
+    const { service, arca, fake } = await setup();
+    const original = arca.emit.getMockImplementation()!;
+    arca.emit.mockImplementationOnce(async (...args: any[]) => {
+      const answer = await (original as any)(...args);
+      fake.tables['payment'][0].voidedAt = new Date();
+      return answer;
+    });
+    const first = await service.emitFromDto(facturaA({ clientRequestId: KEY })).catch((e) => e);
+    expect(first).toMatchObject({ status: 409, response: { error: 'PAYMENT_VOIDED_DURING_INVOICING', comprobanteId: expect.any(String) } });
+    const again = await service.emitFromDto(facturaA({ clientRequestId: KEY })).catch((e) => e);
+    expect(again).toMatchObject({ status: 409, response: { error: 'PAYMENT_VOIDED_DURING_INVOICING', comprobanteId: first.response.comprobanteId } });
+  });
+
+  it('CP-2779 (B2) — escribir la autorización en el intento reintenta: si la base falla dos veces, la emisión igual se guarda', async () => {
+    const { service, fake, comprobantes } = await setup();
+    const real = fake.client['emissionAttempt'].updateMany;
+    let failed = 0;
+    fake.client['emissionAttempt'].updateMany = jest.fn(async (args: any) => {
+      if (args?.data?.cae && args?.where?.status === 'EnCurso' && failed < 2) {
+        failed++;
+        throw new Error('la base no responde');
+      }
+      return real(args);
+    });
+    await expect(service.emitFromDto(facturaA({ clientRequestId: KEY }))).resolves.toBeDefined();
+    expect(failed).toBe(2);
+    expect(comprobantes()).toHaveLength(1);
+  });
+
+  it('CP-2780 (B1) — un intento autorizado y sin guardar no se libera: se reintenta o se guarda', async () => {
+    const { emission, attempts, fake } = await setup();
+    fake.tables['emissionAttempt'].push({
+      id: 'unsaved-1', tenantId: TENANT, issuerId: ISSUER_ID, clientRequestId: 'k', puntoDeVenta: 1, cbteTipo: 1, environment: 'produccion',
+      numero: 1, requestHash: 'h', status: 'SinGuardar', payload: {}, impTotal: '1210.00', cae: '70000000000001', paymentId: PAYMENT_ID,
+      sentAt: new Date(Date.now() - 3_600_000), reservedAt: new Date(Date.now() - 3_600_000), createdAt: new Date(Date.now() - 3_600_000),
+    });
+    await expect(emission.releaseUnresolved(TENANT, 'unsaved-1', 'verificado en ARCA', 'user-1')).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'ATTEMPT_AUTHORIZED_NOT_SAVED' },
+    });
+    expect(attempts()[0].status).toBe('SinGuardar');
+  });
+
+  it('CP-2632 — la resolución automática guarda el comprobante si ARCA lo tiene, libera si confirma dos veces que no existe y lo deja trabado si no puede saber', async () => {
+    const { service, arca, attempts, comprobantes, emission, authorized } = await setup();
+    // Una emisión que pidió el CAE y murió: ARCA autorizó, el sistema no guardó nada.
+    const original = arca.emit.getMockImplementation()!;
+    arca.emit.mockImplementationOnce(async (...args: any[]) => {
+      await (args[5] as any)?.beforeCae?.();
+      await (original as any)(...args);
+      throw new Error('WSFEv1 request timed out');
+    });
+    await expect(service.emitFromDto(facturaA({ clientRequestId: KEY }))).rejects.toMatchObject({ status: 504 });
+    attempts()[0].sentAt = new Date(Date.now() - emissionMaxLifetimeMs() - 5000);
+    attempts()[0].reservedAt = new Date(Date.now() - emissionMaxLifetimeMs() - 6000);
+    attempts()[0].inFlightUntil = new Date(Date.now() - 1000);
+    // ARCA no puede consultarse: trabado, sigue sin resolver y frena el cobro.
+    arca.getVoucher.mockRejectedValueOnce(new Error('ARCA no responde'));
+    const stuck = await emission.reconcileStale(TENANT);
+    expect(stuck.authorized).toBe(0);
+    expect(attempts()[0].status).toBe('EnCurso');
+    expect(attempts()[0].lastError).toContain('ARCA no responde');
+    // ARCA lo tiene: se guarda con el guardado protegido.
+    const resolved = await emission.reconcileStale(TENANT);
+    expect(resolved.authorized).toBe(1);
+    expect(comprobantes()).toHaveLength(1);
+    expect(attempts()[0].status).toBe('Autorizado');
+
+    // ARCA confirma dos veces (separadas por el margen) que no existe: se libera.
+    const other = await setup();
+    other.attempts().push({
+      id: 'dead-1', tenantId: TENANT, issuerId: ISSUER_ID, clientRequestId: 'k2', puntoDeVenta: 1, cbteTipo: 1, environment: 'produccion', numero: 1,
+      requestHash: 'h', status: 'EnCurso', payload: { dto: facturaA(), ivaArray: [], issuer: {} }, impTotal: '1210.00', cae: null, paymentId: PAYMENT_ID,
+      sentAt: new Date(Date.now() - 3_600_000), reservedAt: new Date(Date.now() - 3_600_000), createdAt: new Date(Date.now() - 3_600_000), inFlightUntil: new Date(Date.now() - 1000),
+    });
+    expect(other.authorized.size).toBe(0);
+    await other.emission.reconcileStale(TENANT);
+    expect(other.attempts()[0].status).toBe('EnCurso');
+    await other.emission.reconcileStale(TENANT);
+    expect(other.attempts()[0].status).toBe('Liberado');
+    void authorized;
+  });
+
+  it('CP-2634 — si el aviso del CAE tardío falla, el resultado del intento no cambia', async () => {
+    invoicingTimings.totalMs = 40;
+    const { service, arca, attempts, comprobantes, fake } = await setup();
+    fake.client['notification'].createMany = jest.fn(async () => {
+      throw new Error('no se pudo avisar');
+    });
+    const original = arca.emit.getMockImplementation()!;
+    arca.emit.mockImplementationOnce(async (...args: any[]) => {
+      const answer = await (original as any)(...args);
+      await sleep(150);
+      return answer;
+    });
+    await expect(service.emitFromDto(facturaA({ clientRequestId: KEY }))).rejects.toMatchObject({ response: { error: 'ARCA_RESULT_PENDING' } });
+    await sleep(400);
+    expect(attempts()[0].status).toBe('Autorizado');
+    expect(comprobantes()).toHaveLength(1);
+  });
+
   it('CP-2630 — antes de pedir el CAE queda anotado en el intento que se pidió; si no se puede anotar, el CAE no se pide', async () => {
     const { service, arca, attempts, emission, authorized } = await setup();
     let atCall: unknown;

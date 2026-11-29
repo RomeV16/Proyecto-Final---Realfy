@@ -18,7 +18,7 @@ import { PdvSection } from './pdv-section';
 
 const ISSUER: ArcaIssuerDTO = {
   id: 'iss-1',
-  cuit: '20123456786',
+  cuit: '20000000001',
   businessName: 'Inmobiliaria Demo',
   fiscalCondition: 'ResponsableInscripto',
   delegationStatus: 'Active',
@@ -43,7 +43,7 @@ describe('CP-1920: IssuersSection: acciones sobre un emisor', () => {
     apiClient.mockResolvedValue({});
     const { onRefresh, user } = setup();
     await user.click(rowButton('Dar de baja'));
-    expect(await screen.findByRole('dialog', { name: 'Dar de baja el emisor' })).toHaveTextContent('Inmobiliaria Demo (CUIT 20123456786)');
+    expect(await screen.findByRole('dialog', { name: 'Dar de baja el emisor' })).toHaveTextContent('Inmobiliaria Demo (CUIT 20000000001)');
     expect(apiClient).not.toHaveBeenCalled();
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Dar de baja' }));
     await waitFor(() => expect(onRefresh).toHaveBeenCalled());

@@ -106,6 +106,27 @@ describe('FiscalScheduler', () => {
 
   afterEach(() => jest.clearAllMocks());
 
+  describe('onApplicationBootstrap', () => {
+    const saved = process.env['NODE_ENV'];
+    afterEach(() => {
+      process.env['NODE_ENV'] = saved;
+    });
+
+    it('CP-2776 (M5): no espera la conciliación (vuelve enseguida) y en pruebas no corre', () => {
+      const reconcile = jest.spyOn(scheduler, 'reconcileEmissions').mockImplementation(() => new Promise(() => undefined));
+      expect(scheduler.onApplicationBootstrap()).toBeUndefined();
+      expect(reconcile).not.toHaveBeenCalled(); // NODE_ENV=test
+    });
+
+    it('CP-2776 (M5): fuera de pruebas la lanza sin esperarla y un error no tira el arranque', async () => {
+      process.env['NODE_ENV'] = 'production';
+      const reconcile = jest.spyOn(scheduler, 'reconcileEmissions').mockRejectedValue(new Error('ARCA lento'));
+      expect(scheduler.onApplicationBootstrap()).toBeUndefined();
+      await new Promise((r) => setImmediate(r));
+      expect(reconcile).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // ── A. checkCertificateExpiry ─────────────────────────────────────────────
 
   describe('checkCertificateExpiry', () => {

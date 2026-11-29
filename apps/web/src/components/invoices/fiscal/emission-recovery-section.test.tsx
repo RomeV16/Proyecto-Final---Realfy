@@ -96,10 +96,12 @@ describe('CP-2360: EmissionRecoverySection', () => {
   });
 
   it('liberar un intento verificado en ARCA pide motivo y confirmación y manda el motivo al endpoint de liberación', async () => {
-    apiClient.mockResolvedValueOnce([attempt({ id: 'stuck' })]);
+    apiClient.mockResolvedValueOnce([attempt({ id: 'stuck', status: 'EnCurso', cae: null }), attempt({ id: 'saved' })]);
     renderEs(<EmissionRecoverySection issuers={ISSUERS} />);
     const user = userEvent.setup();
-    const release = await screen.findByRole('button', { name: 'Liberar (verificado en ARCA)' });
+    // Uno autorizado y sin guardar tiene un CAE real: no se ofrece liberarlo (solo reintentar o guardar sin la referencia).
+    expect(await screen.findAllByRole('button', { name: 'Liberar (verificado en ARCA)' })).toHaveLength(1);
+    const release = screen.getByRole('button', { name: 'Liberar (verificado en ARCA)' });
     expect(release).toBeDisabled();
     await user.type(screen.getByLabelText('Motivo (queda registrado)'), 'no existe en ARCA');
     apiClient.mockResolvedValueOnce({ released: 1 }).mockResolvedValueOnce([]);

@@ -56,11 +56,15 @@ export class FiscalScheduler extends CronBaseService implements OnApplicationBoo
     super();
   }
 
-  /** Al arrancar se resuelven las emisiones que pidieron el CAE y quedaron a medias porque el proceso murió (un despliegue). */
-  async onApplicationBootstrap(): Promise<void> {
-    await this.reconcileEmissions().catch((error: Error) =>
-      this.logger.error(`No se pudieron resolver al arrancar las emisiones sin resultado: ${error.message}`),
-    );
+  /**
+   * Al arrancar se resuelven las emisiones que pidieron el CAE y quedaron a medias porque el proceso murió (un despliegue). Se
+   * lanza SIN esperar: con ARCA lento cada consulta puede tardar minutos y no debe demorar el arranque ni el healthcheck. Va
+   * protegida (`runGuarded`: no corre en pruebas y un error no tira el proceso).
+   */
+  onApplicationBootstrap(): void {
+    void this.runGuarded(async () => {
+      await this.reconcileEmissions();
+    }, 'fiscal-emission-bootstrap');
   }
 
   // ─── 0. Conciliación de emisiones — cada 5 minutos ──────────────────────────

@@ -163,6 +163,12 @@ describe('InvoiceDetail', () => {
     expect(screen.queryByRole('button', { name: 'Descargar PDF' })).not.toBeInTheDocument();
   });
 
+  it('CP-2775: un comprobante simulado se muestra como de prueba aunque el servidor ya sea real', async () => {
+    mockInvoice(factura({ environment: 'simulado' }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    expect(await screen.findByText(/Modo simulado · comprobante de prueba/)).toBeInTheDocument();
+  });
+
   it('CP-2565: un comprobante guardado con su cobro anulado avisa que requiere una nota de crédito', async () => {
     mockInvoice(factura({ requiresCreditNote: true }));
     renderEs(<InvoiceDetail invoiceId="f-1" />);

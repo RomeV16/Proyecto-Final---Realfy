@@ -323,8 +323,24 @@ export class EmissionService {
   /** El CAE y su vencimiento quedan en el intento apenas ARCA responde: de ahí en más no hace falta consultar. */
   private async storeAuthorization(attempt: AttemptRow, auth: Authorization): Promise<void> {
     const data = { status: 'SinGuardar' as const, cae: auth.cae, caeFchVto: auth.caeFchVto, lastError: null, claimedUntil: null };
-    const stored = await this.attempts.updateMany({ where: { id: attempt.id, status: 'EnCurso', numero: attempt.numero }, data });
-    if (stored.count === 1) return;
+    // Escribir el CAE reintenta (como el guardado del comprobante): si la base falla un instante, el CAE no se pierde. Si sigue
+    // fallando queda en el registro con todo lo que hace falta para ubicarlo, y el intento sigue «en curso» para la conciliación.
+    let stored: { count: number } | null = null;
+    for (let tryNumber = 1; tryNumber <= PERSIST_ATTEMPTS && !stored; tryNumber++) {
+      try {
+        stored = await this.attempts.updateMany({ where: { id: attempt.id, status: 'EnCurso', numero: attempt.numero }, data });
+      } catch (err) {
+        this.logger.warn(`The authorization of attempt ${attempt.id} could not be written (try ${tryNumber}/${PERSIST_ATTEMPTS}): ${describe(err)}`);
+        if (tryNumber === PERSIST_ATTEMPTS) {
+          this.logger.error(
+            `ARCA authorised attempt ${attempt.id} (series ${attempt.puntoDeVenta}-${attempt.numero}, CAE ${auth.cae}, due ${auth.caeFchVto}) but the CAE could not be written: the reconciliation will recover it`,
+          );
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, PERSIST_RETRY_DELAY_MS * tryNumber));
+      }
+    }
+    if (stored && stored.count === 1) return;
     // Alguien lo liberó mientras ARCA autorizaba (no debería pasar con el plazo por intento): se lo vuelve a levantar.
     // Si otro intento tomó ese número mientras tanto, la unicidad lo impide: queda dicho y a la vista, con el CAE en el registro.
     try {
@@ -1206,6 +1222,14 @@ export class EmissionService {
   async retry(tenantId: string, attemptId: string): Promise<ResolveOutcome> {
     const attempt = (await this.attempts.findFirst({ where: { id: attemptId, tenantId } })) as unknown as AttemptRow | null;
     if (!attempt) throw new NotFoundException({ error: 'ATTEMPT_NOT_FOUND', message: 'Attempt not found' });
+    // Reintentar lo ya recuperado no guarda otro comprobante ni da un error de clave repetida: dice con claridad que ya está.
+    if (attempt.status === 'Autorizado') {
+      throw new ConflictException({
+        error: 'ALREADY_RECOVERED',
+        message: 'The voucher of this attempt was already recovered',
+        comprobanteId: attempt.comprobanteId,
+      });
+    }
     return this.resolveAttempt(attempt, { force: true });
   }
 
@@ -1220,6 +1244,13 @@ export class EmissionService {
     if (!attempt) throw new NotFoundException({ error: 'ATTEMPT_NOT_FOUND', message: 'Attempt not found' });
     if (!(UNRESOLVED as readonly string[]).includes(attempt.status)) {
       throw new ConflictException({ error: 'ATTEMPT_ALREADY_RESOLVED', message: 'The attempt was already resolved' });
+    }
+    // Un intento autorizado y sin guardar tiene un CAE real: no se libera (se perdería), se reintenta o se guarda sin la referencia.
+    if (attempt.status === 'SinGuardar') {
+      throw new ConflictException({
+        error: 'ATTEMPT_AUTHORIZED_NOT_SAVED',
+        message: 'ARCA already authorized this voucher: it cannot be released. Retry it, or save it without the lost reference',
+      });
     }
     if (emissionMayBeAlive(attempt)) {
       throw new ConflictException({

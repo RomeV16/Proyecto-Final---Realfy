@@ -3,6 +3,7 @@ import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { FiscalScheduler } from '../../src/modules/invoices/fiscal.scheduler';
 import { EmissionService } from '../../src/modules/invoices/emission.service';
 import { ArcaService } from '../../src/modules/invoices/arca/arca.service';
 import { PaymentVoidService } from '../../src/modules/liquidaciones/payment-void.service';
@@ -43,10 +44,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 type Point = 'enArca' | 'antesDeGuardar' | 'despuesDeGuardar';
 const gates: Partial<Record<Point | 'anulacion' | 'respuestaArca', Gate>> = {};
 /**
- * `failStore`: cuántos de los próximos guardados del comprobante autorizado fallan (la emisión reintenta tres veces antes de
- * dejar el intento «autorizado sin guardar»).
+ * `failStore`: cuántos de los próximos guardados del comprobante autorizado fallan ANTES de entrar (la emisión reintenta tres
+ * veces antes de dejar el intento «autorizado sin guardar»). `failInsert`: cuántos fallan DENTRO del guardado protegido, con el
+ * candado de la serie y el cobro ya bloqueados: la base rechaza el alta del comprobante y la transacción se deshace.
  */
-const faults = { failStore: 0 };
+const faults = { failStore: 0, failInsert: 0 };
 /** Espera en la barrera del punto si está puesta (una sola vez por barrera). */
 async function at(point: Point | 'anulacion' | 'respuestaArca') {
   const g = gates[point];
@@ -87,6 +89,17 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
         const saved = await (persist as any).apply(this, args);
         await at('despuesDeGuardar');
         return saved;
+      }),
+    );
+    const build = EmissionService.prototype.buildComprobanteData;
+    spies.push(
+      jest.spyOn(EmissionService.prototype, 'buildComprobanteData').mockImplementation(function (this: EmissionService, ...args: any[]) {
+        const data = (build as any).apply(this, args);
+        if (faults.failInsert > 0) {
+          faults.failInsert--;
+          return { ...data, impTotal: 'no-es-un-importe' }; // la base (Prisma) rechaza el alta dentro de la transacción
+        }
+        return data;
       }),
     );
     const check = (PaymentVoidService.prototype as any).assertNoInvoicingInProgress;
@@ -496,7 +509,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
 
   it('CP-2518 — el comprobante autorizado que no se pudo guardar se recupera por el camino que revisa el cobro, no por SQL', async () => {
     const { payment, emit, voidIt, token, tenantId } = await setupPayment('recuperar');
-    faults.failStore = 3;
+    faults.failInsert = 3; // la base rechaza el alta DENTRO del guardado protegido, las tres veces
     expect((await emit()).status).toBe(500);
     const mark = await attemptOf(payment.id);
     expect(mark.status).toBe('SinGuardar');
@@ -514,8 +527,8 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       where: { entity: 'EmissionAttempt', entityId: mark.id, changes: { path: ['operation'], equals: 'emission-attempt-retry' } },
     });
     expect((audit?.changes as any).reason).toBe('el CAE existe en ARCA');
-    // Una segunda recuperación sobre lo ya recuperado no guarda un segundo comprobante (DEF-461).
-    await post(token, `/invoices/emission-attempts/${mark.id}/retry`, { reason: 'otra vez' });
+    // Una segunda recuperación sobre lo ya recuperado responde 409 claro, no un error de clave repetida (DEF-461), y no guarda otro.
+    expect((await post(token, `/invoices/emission-attempts/${mark.id}/retry`, { reason: 'otra vez' }).expect(409)).body.error).toBe('ALREADY_RECOVERED');
     expect(await prisma.baseClient.comprobante.count({ where: { paymentId: payment.id } })).toBe(1);
   });
 
@@ -548,6 +561,8 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
       const restarted = moduleFixture.createNestApplication({ rawBody: true });
       restarted.setGlobalPrefix('api');
       await restarted.init();
+      // El arranque la lanza sin esperar y no corre en pruebas: se invoca la misma conciliación que lanza.
+      await restarted.get(FiscalScheduler).reconcileEmissions();
       await restarted.close();
 
       const stored = await prisma.baseClient.comprobante.findFirstOrThrow({ where: { paymentId: payment.id } });

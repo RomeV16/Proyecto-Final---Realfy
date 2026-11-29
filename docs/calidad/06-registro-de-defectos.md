@@ -3033,8 +3033,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `enqueueAuto` filtra los anulados; el reclamo de un trabajo bloquea el cobro, lo relee y lo deja `EnCurso` (o `Omitido` si se anuló); `POST /invoices/emit` con `paymentId` bloquea el cobro, rechaza uno anulado (409 `PAYMENT_VOIDED`) y marca la emisión en curso; la anulación responde 409 `PAYMENT_INVOICE_IN_PROGRESS` mientras dura.
 - **Segunda revisión:** la marca de emisión en curso era un solo sello en el cobro: dos emisiones a la vez se lo pisaban y, si guardar el comprobante fallaba, no se quitaba. Ahora es una fila por emisión (`payment_invoicing_claims`), se quita en un `finally` y, si ARCA autorizó y el comprobante no se pudo guardar, queda y bloquea la anulación sin vencer. Una marca abandonada vence a los 15 minutos; una emisión real tarda a lo sumo unos 150 s. El filtro de la cola en la pantalla ofrece «En curso» y el esquema acepta «Omitido».
 - **Carrera encontrada en el CI (CP-1888):** la anulación respondió 200 y la emisión 201 sobre el mismo cobro. Causa: `hasInvoicingInProgress` daba por resuelta una marca autorizada si existía un comprobante con su CAE en CUALQUIER cobro; el simulador de ARCA devuelve siempre el mismo CAE y otro cobro de la inmobiliaria ya estaba facturado, así que, entre la respuesta de ARCA y el guardado del comprobante, la anulación pasaba y el comprobante se guardaba después sobre el cobro anulado. Ahora el comprobante que resuelve la marca es siempre el de ese cobro; además la anulación lee los comprobantes después de mirar las marcas, con la fila del cobro bloqueada, y la emisión quita su marca con la misma fila bloqueada. CP-1885 fuerza con barreras cada entrelazado (la emisión detenida en ARCA, con la respuesta antes de guardar y con el comprobante guardado antes de quitar la marca; la anulación libre o detenida después de leer el cobro; con y sin otro cobro facturado con el mismo CAE): con el código anterior fallaron tres entrelazados (cobro anulado con una factura vigente); con la corrección pasan los doce.
-- **Tercera revisión:** no había salida del estado «ARCA autorizó y el comprobante no se pudo guardar». Ahora la marca pasa a autorizada antes de guardar el comprobante, con el CAE, el tipo, el punto de venta y el número de esa emisión; deja de bloquear solo cuando existe el comprobante de ESA emisión (con cualquier comprobante del cobro, una factura anterior anulada con su nota de crédito dejaba pasar la anulación con otra factura viva en ARCA); un Admin la libera con motivo y auditoría, que guarda el CAE y el número, y la anulación del cobro deja constancia de esa liberación (`POST /payments/:id/invoicing-claims/release`, documentado en el manual de operación); los errores al escribir o quitar la marca se registran. La suite de CP-1888 activa el simulador de ARCA en su `beforeAll`, como las demás de facturación: el job de e2e del CI no define `ARCA_MOCK`.
-- **Prueba de regresión:** CP-1862, CP-1863, CP-1888, CP-1897, CP-1899 y CP-1885 (e2e, con `POST /invoices/emit`, una carrera real de emisión contra anulación y la liberación de la marca), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872, CP-1882 y CP-1899 en `payment-invoice-guard.spec.ts`, CP-1897 en `payment-invoicing-claims.service.spec.ts`.
+- **Tercera revisión:** no había salida del estado «ARCA autorizó y el comprobante no se pudo guardar». Ahora la marca pasa a autorizada antes de guardar el comprobante, con el CAE, el tipo, el punto de venta y el número de esa emisión; deja de bloquear solo cuando existe el comprobante de ESA emisión (con cualquier comprobante del cobro, una factura anterior anulada con su nota de crédito dejaba pasar la anulación con otra factura viva en ARCA); un Admin la libera con motivo y auditoría, que guarda el CAE y el número, y la anulación del cobro deja constancia de esa liberación (desde la integración, `POST /invoices/emission-attempts/:id/release`, documentado en el manual de operación); los errores al escribir o quitar la marca se registran. La suite de CP-1888 activa el simulador de ARCA en su `beforeAll`, como las demás de facturación: el job de e2e del CI no define `ARCA_MOCK`.
+- **Prueba de regresión:** CP-1862, CP-1863, CP-1888, CP-1897, CP-1899 y CP-1885 (e2e, con `POST /invoices/emit`, una carrera real de emisión contra anulación y la liberación de la marca), CP-1870 y CP-1871 en `lessor-invoicing.service.spec.ts`, CP-1872, CP-1882 y CP-1899 en `payment-invoice-guard.spec.ts`, CP-1897 en `anulacion-de-cobros.e2e-spec.ts` (sobre intentos de emisión desde la integración).
 - **Evidencia:** causa confirmada leyendo el código; la prueba nueva pasa con la corrección (29 nov). No se corrió contra el código anterior.
 
 ## DEF-275 — Anular un cobro con punitorios deja el renglón y los punitorios cobrados
@@ -3148,7 +3148,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado esperado:** la liberación responde 409 mientras la emisión pueda seguir viva; el fallo al marcar se reintenta y se registra con el CAE.
 - **Resultado obtenido:** la liberación se aceptaba; el fallo al marcar se registraba una sola vez.
 - **Corrección:** la marca registra su fin (`finishedAt`) y su resultado (`outcome`); sin fin y con menos antigüedad que el plazo total, la liberación responde 409; `markPaymentInvoicingAuthorized` reintenta tres veces y, si no puede, lo registra con el CAE (el guardado protegido cubre el resto).
-- **Prueba de regresión:** CP-2502 y CP-2505 en `payment-invoice-guard.spec.ts` y `payment-invoicing-claims.service.spec.ts`; CP-2507 y CP-2509 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
+- **Prueba de regresión:** CP-2502 y CP-2505 en `payment-invoice-guard.spec.ts` y `emission.cobros.spec.ts` (sobre intentos de emisión desde la integración); CP-2507 y CP-2509 en `anulacion-y-emision-en-carrera.e2e-spec.ts`.
 - **Evidencia:** CP-2509 se corrió con los servicios de 1aee8114 y falló (la liberación respondió 200); con la corrección pasa. CP-2507 falló solo porque el código anterior no registraba el resultado de la marca.
 
 ## DEF-438 — Dos emisiones a la vez; clave de emisión con otro cobro
@@ -4089,4 +4089,49 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Casos que lo detectan:** CP-2540 a CP-2544.
 - **Severidad:** baja.
 - **Corrección:** ver ADR-0022 (puntos 11, 15 y 16).
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-495 — Reintentar con la misma clave más de 60 s después de un rechazo siempre fallaba
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2770 y CP-2771.
+- **Severidad:** alta.
+- **Corrección:** la ventana de inicio y la vida de una emisión se medían desde `createdAt`, que no se renueva al reutilizar una fila liberada; ahora desde `reservedAt` (y desde `sentAt` cuando existe); ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-496 — Algunas facturas no se podían acreditar por completo, ni con «Anular»
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2772.
+- **Severidad:** media.
+- **Corrección:** el reparto de las notas parciales y su verificación se formulan sobre el acumulado por alícuota; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-497 — La sincronización se caía con intentos heredados y un heredado con CAE no tenía cómo registrarse
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2773.
+- **Severidad:** media.
+- **Corrección:** los candidatos sin pedido se saltean y un heredado se registra por el camino protegido con lo que devuelve ARCA; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-498 — La migración que retira las marcas frenaba la serie, descartaba en silencio y no se ensayaba
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2774.
+- **Severidad:** media.
+- **Corrección:** el heredado bloquea solo su cobro, ninguna marca se pierde (auditoría y número conservado) y el ensayo 43 siembra una marca de cada resultado; ver ADR-0022.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-499 — Un comprobante simulado frenaba la anulación en un servidor real; el arranque esperaba la conciliación
+
+- **Requisito afectado:** facturación electrónica (integración con liquidaciones y cobros).
+- **Origen:** la revisión del resultado integrado.
+- **Casos que lo detectan:** CP-2775 y CP-2776.
+- **Severidad:** media.
+- **Corrección:** solo cuentan los comprobantes del ambiente actual; la conciliación al arrancar se lanza sin esperar y protegida; ver ADR-0022.
 - **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.

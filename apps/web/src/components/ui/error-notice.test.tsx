@@ -27,6 +27,16 @@ describe('ErrorNotice', () => {
     expect(alert).toHaveTextContent('Referencia: corr-abc-123');
   });
 
+  it('CP-2777 (B4) — una emisión sin resolver enlaza a la pantalla de emisiones sin resolver; otro error no', () => {
+    const unresolved = new ApiRequestError(409, 'PAYMENT_INVOICE_RESULT_UNKNOWN', 'x', { message: 'x', correlationId: 'c-1' });
+    const { unmount } = renderEs(<ErrorNotice error={unresolved} />);
+    expect(screen.getByRole('link', { name: 'Ver las emisiones sin resolver' })).toHaveAttribute('href', expect.stringContaining('/configuracion/fiscal'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Configuración fiscal');
+    unmount();
+    renderEs(<ErrorNotice error={apiError} />);
+    expect(screen.queryByRole('link', { name: 'Ver las emisiones sin resolver' })).not.toBeInTheDocument();
+  });
+
   it('CP-1740 — el alta con el CUIT o la referencia de un eliminado muestra el texto localizado', () => {
     const cuit = new ApiRequestError(409, 'PERSON_CUIT_BELONGS_TO_DELETED', 'A deleted record already uses that cuit', {
       message: 'A deleted record already uses that cuit',

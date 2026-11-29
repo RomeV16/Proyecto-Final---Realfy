@@ -22,6 +22,8 @@ export interface Voucher {
   cae?: string | null;
   /** ARCA lo autorizó sobre un cobro que se anuló mientras tanto: hay que emitir su nota de crédito. */
   requiresCreditNote?: boolean | null;
+  /** El ambiente en que se emitió: un comprobante simulado en un servidor real se muestra como de prueba. */
+  environment?: 'simulado' | 'homologacion' | 'produccion' | null;
   caeFchVto?: string | null;
   emittedAt?: string | null;
   createdAt: string;
