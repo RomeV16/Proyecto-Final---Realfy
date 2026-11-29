@@ -69,6 +69,7 @@ const EXPECTED: Record<Action, string[]> = {
   'dashboard.analytics': ['Admin', 'Gerente'],
   'tickets.manage': ['Admin', 'Gerente', 'Soporte'],
   'tickets.pay': ['Admin', 'Gerente', 'Liquidaciones'],
+  'tickets.categories': ['Admin', 'Gerente'],
   'settings.manage': ['Admin', 'Gerente'],
   'users.view': ['Admin', 'Gerente'],
   'users.manage': ['Admin'],

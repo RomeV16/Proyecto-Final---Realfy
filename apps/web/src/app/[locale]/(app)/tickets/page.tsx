@@ -3,6 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '@/lib/auth-context';
+import { useCan } from '@/lib/permissions';
 import { apiClient } from '@/lib/api-client';
 import { TicketStatus, TicketPriority } from '@realfy/shared';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -15,6 +17,21 @@ import { Avatar } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
+
+type GroupKey = 'overdue' | 'open' | 'closed';
+
+interface UserOption {
+  id: string;
+  firstName: string;
+  lastName: string;
+}
+
+interface NamedOption {
+  id: string;
+  name?: string;
+  title?: string;
+}
 
 interface TicketItem {
   id: string;
@@ -22,6 +39,7 @@ interface TicketItem {
   status: string;
   priority: string;
   slaDeadline?: string;
+  group?: GroupKey;
   assignedTo?: { id: string; firstName: string; lastName: string };
   category?: { id: string; name: string };
   property?: { id: string; title: string };
@@ -31,22 +49,14 @@ interface TicketItem {
 
 interface ListResponse {
   data: TicketItem[];
-  meta: { total: number; page: number; limit: number; totalPages: number };
+  meta: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+    groupTotals?: Record<GroupKey, number>;
+  };
 }
-
-/** Estados en los que el plazo de respuesta ya no corre. */
-const CLOSED_STATUSES = [
-  TicketStatus.Resuelto,
-  TicketStatus.Cerrado,
-  TicketStatus.Cancelado,
-] as string[];
-
-const PRIORITY_ORDER: Record<string, number> = {
-  [TicketPriority.Urgente]: 0,
-  [TicketPriority.Alta]: 1,
-  [TicketPriority.Media]: 2,
-  [TicketPriority.Baja]: 3,
-};
 
 const PRIORITY_BAR: Record<string, string> = {
   [TicketPriority.Urgente]: 'var(--color-danger)',
@@ -55,26 +65,10 @@ const PRIORITY_BAR: Record<string, string> = {
   [TicketPriority.Baja]: 'var(--color-border)',
 };
 
-type GroupKey = 'overdue' | 'open' | 'closed';
-const GROUPS: GroupKey[] = ['overdue', 'open', 'closed'];
-
-function groupOf(ticket: TicketItem, now: Date): GroupKey {
-  if (CLOSED_STATUSES.includes(ticket.status)) return 'closed';
-  return ticket.slaDeadline && new Date(ticket.slaDeadline) < now ? 'overdue' : 'open';
-}
-
-/** Dentro de cada grupo: primero lo más urgente y, a igual prioridad, lo que vence antes. */
-function byPriorityAndDeadline(a: TicketItem, b: TicketItem): number {
-  const priority = (PRIORITY_ORDER[a.priority] ?? 9) - (PRIORITY_ORDER[b.priority] ?? 9);
-  if (priority !== 0) return priority;
-  const da = a.slaDeadline ? new Date(a.slaDeadline).getTime() : Number.POSITIVE_INFINITY;
-  const db = b.slaDeadline ? new Date(b.slaDeadline).getTime() : Number.POSITIVE_INFINITY;
-  return da - db;
-}
-
 /* ──────────── Row ──────────── */
 
-function TicketRow({ ticket, group, now }: { ticket: TicketItem; group: GroupKey; now: Date }) {
+function TicketRow({ ticket, now }: { ticket: TicketItem; now: Date }) {
+  const group: GroupKey = ticket.group ?? 'open';
   const t = useTranslations('tickets');
   const elapsed = useElapsedText();
   const href = `/tickets/${ticket.id}`;
@@ -170,18 +164,57 @@ function ListSkeleton() {
 
 /* ──────────── Page ──────────── */
 
+const filterClass =
+  'rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-brand-500 focus:outline-none';
+
 export default function TicketListPage() {
   const t = useTranslations('tickets');
   const tCommon = useTranslations('common');
+  const { user } = useAuth();
+  const canCreate = useCan('tickets.manage');
 
   const [items, setItems] = useState<TicketItem[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [propertyFilter, setPropertyFilter] = useState<PickerProperty | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [search, setSearch] = useState('');
+  const [users, setUsers] = useState<UserOption[]>([]);
+  const [groupTotals, setGroupTotals] = useState<Partial<Record<GroupKey, number>>>({});
+  const [categories, setCategories] = useState<NamedOption[]>([]);
   const limit = 20;
+
+  // Opciones de los filtros: si alguna no carga, el filtro queda sin opciones y el listado sigue.
+  useEffect(() => {
+    // Solo quien gestiona tickets puede pedir los usuarios asignables (a los demás les daría 403).
+    if (canCreate) {
+      void apiClient<UserOption[]>('/tickets/assignable-users')
+        .then((list) => setUsers(Array.isArray(list) ? list : []))
+        .catch(() => setUsers([]));
+    }
+    void apiClient<NamedOption[]>('/ticket-categories')
+      .then((list) => setCategories(Array.isArray(list) ? list : []))
+      .catch(() => setCategories([]));
+  }, [canCreate]);
+
+  // La búsqueda por texto espera a que se deje de escribir.
+  useEffect(() => {
+    const id = setTimeout(() => {
+      const next = searchInput.trim();
+      setSearch((prev) => {
+        if (next !== prev) setPage(1);
+        return next;
+      });
+    }, 300);
+    return () => clearTimeout(id);
+  }, [searchInput]);
 
   const loadTickets = useCallback(async () => {
     setLoading(true);
@@ -191,17 +224,24 @@ export default function TicketListPage() {
       params.set('limit', String(limit));
       if (statusFilter) params.set('status', statusFilter);
       if (priorityFilter) params.set('priority', priorityFilter);
+      if (assigneeFilter) params.set('assignedToUserId', assigneeFilter);
+      if (propertyFilter) params.set('propertyId', propertyFilter.id);
+      if (categoryFilter) params.set('categoryId', categoryFilter);
+      if (search) params.set('q', search);
 
       const res = await apiClient<ListResponse>(`/tickets?${params.toString()}`);
       setItems(res.data || []);
       setTotal(res.meta?.total || 0);
+      setGroupTotals(res.meta?.groupTotals ?? {});
+      setLoadFailed(false);
     } catch {
       setItems([]);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
       setLoaded(true);
     }
-  }, [page, statusFilter, priorityFilter]);
+  }, [page, statusFilter, priorityFilter, assigneeFilter, propertyFilter, categoryFilter, search]);
 
   useEffect(() => {
     void loadTickets();
@@ -210,14 +250,60 @@ export default function TicketListPage() {
   const totalPages = Math.ceil(total / limit);
   const from = (page - 1) * limit + 1;
   const to = Math.min(page * limit, total);
-  const hasFilters = Boolean(statusFilter || priorityFilter);
+  const hasFilters = Boolean(
+    statusFilter || priorityFilter || assigneeFilter || propertyFilter || categoryFilter || search,
+  );
   const now = new Date();
+
+  // El servidor ya entrega el orden global: se parte en secciones donde cambia el grupo.
+  const sections: { group: GroupKey; rows: TicketItem[] }[] = [];
+  for (const ticket of items) {
+    const group = ticket.group ?? 'open';
+    const last = sections[sections.length - 1];
+    if (last && last.group === group) last.rows.push(ticket);
+    else sections.push({ group, rows: [ticket] });
+  }
 
   function clearFilters() {
     setStatusFilter('');
     setPriorityFilter('');
+    setAssigneeFilter('');
+    setPropertyFilter(null);
+    setCategoryFilter('');
+    setSearchInput('');
+    setSearch('');
     setPage(1);
   }
+
+  function filterSelect(
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    children: React.ReactNode,
+  ) {
+    return (
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setPage(1);
+        }}
+        className={filterClass}
+      >
+        {children}
+      </select>
+    );
+  }
+
+  const newTicketLink = (
+    <Link href={'/tickets/new'} className="shrink-0">
+      <Button variant="primary">
+        <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
+        {t('newTicket')}
+      </Button>
+    </Link>
+  );
 
   return (
     <div className="space-y-6">
@@ -226,45 +312,84 @@ export default function TicketListPage() {
           <h1 className="h1">{t('title')}</h1>
           <p className="mt-2 text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
         </div>
-        <Link href={'/tickets/new'} className="shrink-0">
-          <Button variant="primary">
-            <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
-            {t('newTicket')}
-          </Button>
-        </Link>
+        {canCreate && newTicketLink}
       </div>
 
       <div className="flex flex-wrap gap-3">
-        <select
-          value={statusFilter}
-          onChange={(e) => {
-            setStatusFilter(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-brand-500 focus:outline-none"
-        >
-          <option value="">{t('filters.statusPlaceholder')}</option>
-          {Object.values(TicketStatus).map((s) => (
-            <option key={s} value={s}>
-              {t(`statuses.${s}`)}
-            </option>
-          ))}
-        </select>
-        <select
-          value={priorityFilter}
-          onChange={(e) => {
-            setPriorityFilter(e.target.value);
-            setPage(1);
-          }}
-          className="rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)] focus:border-brand-500 focus:outline-none"
-        >
-          <option value="">{t('filters.priorityPlaceholder')}</option>
-          {Object.values(TicketPriority).map((p) => (
-            <option key={p} value={p}>
-              {t(`priorities.${p}`)}
-            </option>
-          ))}
-        </select>
+        <input
+          type="search"
+          aria-label={t('filters.search')}
+          placeholder={t('filters.searchPlaceholder')}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.target.value)}
+          maxLength={200}
+          className={`${filterClass} w-64`}
+        />
+        {filterSelect(
+          t('filters.status'),
+          statusFilter,
+          setStatusFilter,
+          <>
+            <option value="">{t('filters.statusPlaceholder')}</option>
+            {Object.values(TicketStatus).map((s) => (
+              <option key={s} value={s}>
+                {t(`statuses.${s}`)}
+              </option>
+            ))}
+          </>,
+        )}
+        {filterSelect(
+          t('filters.priority'),
+          priorityFilter,
+          setPriorityFilter,
+          <>
+            <option value="">{t('filters.priorityPlaceholder')}</option>
+            {Object.values(TicketPriority).map((p) => (
+              <option key={p} value={p}>
+                {t(`priorities.${p}`)}
+              </option>
+            ))}
+          </>,
+        )}
+        {filterSelect(
+          t('filters.assignee'),
+          assigneeFilter,
+          setAssigneeFilter,
+          <>
+            <option value="">{t('filters.assigneePlaceholder')}</option>
+            {user?.id && <option value={user.id}>{t('filters.mine')}</option>}
+            {users
+              .filter((u) => u.id !== user?.id)
+              .map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.firstName} {u.lastName}
+                </option>
+              ))}
+          </>,
+        )}
+        <div className="w-72">
+          <PropertyPicker
+            label={t('filters.property')}
+            value={propertyFilter}
+            onChange={(p) => {
+              setPropertyFilter(p);
+              setPage(1);
+            }}
+          />
+        </div>
+        {filterSelect(
+          t('filters.category'),
+          categoryFilter,
+          setCategoryFilter,
+          <>
+            <option value="">{t('filters.categoryPlaceholder')}</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </>,
+        )}
         {hasFilters && (
           <Button variant="secondary" size="sm" onClick={clearFilters}>
             {t('filters.clear')}
@@ -274,6 +399,13 @@ export default function TicketListPage() {
 
       {loading && !loaded ? (
         <ListSkeleton />
+      ) : loadFailed ? (
+        <div role="alert" className="flex flex-col items-center gap-4 py-12 text-center">
+          <p className="max-w-sm text-sm text-[var(--color-muted)]">{t('list.loadError')}</p>
+          <Button variant="primary" onClick={() => void loadTickets()}>
+            {t('list.retry')}
+          </Button>
+        </div>
       ) : items.length === 0 ? (
         hasFilters ? (
           <EmptyState
@@ -292,38 +424,27 @@ export default function TicketListPage() {
             iconName="tickets"
             title={t('empty.title')}
             subtitle={t('empty.subtitle')}
-            steps={[t('empty.step1'), t('empty.step2'), t('empty.step3')]}
-            action={
-              <Link href={'/tickets/new'}>
-                <Button variant="primary">
-                  <Icon name="plus" className="h-4 w-4" strokeWidth={2.25} />
-                  {t('newTicket')}
-                </Button>
-              </Link>
-            }
+            steps={canCreate ? [t('empty.step1'), t('empty.step2'), t('empty.step3')] : undefined}
+            action={canCreate ? newTicketLink : undefined}
           />
         )
       ) : (
         <div className={loading ? 'space-y-6 opacity-60 transition-opacity' : 'space-y-6 transition-opacity'}>
-          {GROUPS.map((group) => {
-            const rows = items.filter((ticket) => groupOf(ticket, now) === group).sort(byPriorityAndDeadline);
-            if (rows.length === 0) return null;
-            return (
-              <section key={group} aria-label={t(`list.groups.${group}`)}>
-                <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-[var(--color-text)]">
-                  <span className={group === 'overdue' ? 'text-[var(--color-danger)]' : undefined}>
-                    {t(`list.groups.${group}`)}
-                  </span>
-                  <span className="text-xs font-normal tabular-nums text-[var(--color-muted)]">{rows.length}</span>
-                </h2>
-                <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-                  {rows.map((ticket) => (
-                    <TicketRow key={ticket.id} ticket={ticket} group={group} now={now} />
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
+          {sections.map(({ group, rows }, index) => (
+            <section key={`${group}-${index}`} aria-label={t(`list.groups.${group}`)}>
+              <h2 className="mb-2 flex items-baseline gap-2 text-sm font-semibold text-[var(--color-text)]">
+                <span className={group === 'overdue' ? 'text-[var(--color-danger)]' : undefined}>
+                  {t(`list.groups.${group}`)}
+                </span>
+                <span className="text-xs font-normal tabular-nums text-[var(--color-muted)]">{groupTotals[group] ?? rows.length}</span>
+              </h2>
+              <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+                {rows.map((ticket) => (
+                  <TicketRow key={ticket.id} ticket={ticket} now={now} />
+                ))}
+              </ul>
+            </section>
+          ))}
         </div>
       )}
 

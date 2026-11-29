@@ -5,6 +5,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import { assertPropertyActive } from '../../common/errors/assert-active';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
@@ -18,15 +19,33 @@ import {
   CreateTicketCommentSchema,
   AssignProviderSchema,
   UpdateTicketCostSchema,
+  TICKET_IMAGE_TYPES,
   ticketMachine,
+  ticketTransitionBlock,
   getValidTicketTransitions,
   TICKET_SLA_HOURS,
   TicketStatus,
   TicketPriority,
   normalizeTimeZone,
 } from '@realfy/shared';
+import { SUPPORT_ROLES } from '../../common/auth/role-groups';
 import { assertTransition } from '../../common/errors/assert-transition';
 import { parseOrThrow } from '../../common/validation/zod';
+
+/** Estados en los que el plazo de respuesta ya no corre. */
+const CLOSED_STATUSES: TicketStatus[] = [
+  TicketStatus.Resuelto,
+  TicketStatus.Cerrado,
+  TicketStatus.Cancelado,
+];
+
+type TicketGroup = 'overdue' | 'open' | 'closed';
+const GROUP_ORDER: TicketGroup[] = ['overdue', 'open', 'closed'];
+
+/** Texto de los comentarios que llevan las fotos del alta. */
+const CREATION_PHOTO_TEXT = 'Foto adjunta';
+
+const conflict = (error: string, message: string) => new ConflictException({ error, message });
 
 @Injectable()
 export class TicketsService {
@@ -117,18 +136,8 @@ export class TicketsService {
       }
     }
 
-    // Verify assignee exists and belongs to tenant if provided
     if (validated.assignedToUserId) {
-      const assignee = await this.prisma.client.user.findUnique({
-        where: { id: validated.assignedToUserId },
-        select: { id: true },
-      });
-      if (!assignee) {
-        throw new NotFoundException({
-          error: 'USER_NOT_FOUND',
-          message: `User ${validated.assignedToUserId} not found`,
-        });
-      }
+      await this.assertAssignable(validated.assignedToUserId, tenantId);
     }
 
     const contractId = await this.resolveContract(validated.propertyId, validated.contractId);
@@ -173,6 +182,9 @@ export class TicketsService {
     this.logger.log(
       `Ticket created: id=${ticket.id}, status=${ticket.status}, priority=${ticket.priority}`,
     );
+    if (ticket.assignedToUserId) {
+      this.notifyAssignee({ id: ticket.id, tenantId, title: ticket.title }, ticket.assignedToUserId, userId);
+    }
     return ticket;
   }
 
@@ -203,13 +215,74 @@ export class TicketsService {
     return active.length === 1 ? active[0].id : null;
   }
 
+  /** Usuarios a los que se puede asignar un ticket: personal activo que gestiona tickets. */
+  async listAssignableUsers() {
+    const tenantId = this.tenantContext.getTenantId()!;
+    return this.prisma.client.user.findMany({
+      where: { tenantId, isActive: true, role: { in: [...SUPPORT_ROLES] } },
+      select: { id: true, firstName: true, lastName: true, role: true },
+      orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona tickets. */
+  private async assertAssignable(userId: string, tenantId: string) {
+    const assignee = await this.prisma.client.user.findFirst({
+      where: { id: userId, tenantId },
+      select: { id: true, isActive: true, role: true },
+    });
+    if (!assignee) {
+      throw new NotFoundException({
+        error: 'USER_NOT_FOUND',
+        message: `User ${userId} not found`,
+      });
+    }
+    if (!assignee.isActive) {
+      throw new BadRequestException({
+        error: 'USER_INACTIVE',
+        message: 'The user is not active and can not be assigned',
+      });
+    }
+    if (!SUPPORT_ROLES.includes(assignee.role as any)) {
+      throw new BadRequestException({
+        error: 'USER_CANNOT_MANAGE_TICKETS',
+        message: 'The user can not manage tickets',
+      });
+    }
+  }
+
+  /** Aviso al inquilino que abrió el ticket cuando cambia de estado por fuera de `transition`. */
+  private notifyTenantOfStatus(
+    before: { id: string; tenantId: string; propertyId: string; createdByPersonId: string | null; visibleToTenant: boolean; status: string },
+    title: string,
+    to: string,
+  ) {
+    const ref = { id: before.id, tenantId: before.tenantId, title, propertyId: before.propertyId, createdByPersonId: before.createdByPersonId, visibleToTenant: before.visibleToTenant };
+    this.ticketNotifications
+      .notifyInquilinoOnStatusChange(ref, before.status, to)
+      .catch((err) => this.logger.error('Status notification failed', { ticketId: before.id, error: (err as Error).message }));
+  }
+
+  /** Aviso interno al responsable; no hace fallar la operación. */
+  private notifyAssignee(
+    ticket: { id: string; tenantId: string; title: string },
+    assigneeId: string,
+    actorId: string | null,
+  ) {
+    if (assigneeId === actorId) return;
+    this.ticketNotifications
+      .notifyAssignee(ticket, assigneeId)
+      .catch((err) =>
+        this.logger.error('Assignment notification failed', { ticketId: ticket.id, error: (err as Error).message }),
+      );
+  }
+
   // ─── List ─────────────────────────────────────────────
 
   async findAll(query: unknown) {
     const filters: any = parseOrThrow(TicketFilterSchema, query, 'Invalid filter parameters');
 
-    const { page, limit, ...where } = filters;
-    const skip = (page - 1) * limit;
+    const { page, limit, q, ...where } = filters;
 
     // Build Prisma where clause
     const prismaWhere: any = {};
@@ -219,26 +292,64 @@ export class TicketsService {
       prismaWhere.assignedToUserId = where.assignedToUserId;
     if (where.propertyId) prismaWhere.propertyId = where.propertyId;
     if (where.categoryId) prismaWhere.categoryId = where.categoryId;
+    if (q) {
+      prismaWhere.OR = [
+        { title: { contains: q, mode: 'insensitive' } },
+        { description: { contains: q, mode: 'insensitive' } },
+      ];
+    }
 
-    const [data, total] = await Promise.all([
-      this.prisma.client.ticket.findMany({
-        where: prismaWhere,
-        skip,
-        take: limit,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          property: { select: { id: true, title: true, street: true, number: true, city: true } },
-          category: { select: { id: true, name: true, color: true, icon: true } },
-          createdBy: {
-            select: { id: true, firstName: true, lastName: true },
-          },
-          assignedTo: {
-            select: { id: true, firstName: true, lastName: true },
-          },
-        },
-      }),
-      this.prisma.client.ticket.count({ where: prismaWhere }),
-    ]);
+    // El orden es global: vencidos, abiertos y cerrados, y dentro de cada grupo lo más
+    // urgente primero. Se pagina sobre ese orden, no dentro de cada página.
+    const now = new Date();
+    const groupWhere: Record<TicketGroup, any> = {
+      overdue: { AND: [prismaWhere, { status: { notIn: CLOSED_STATUSES }, slaDeadline: { lt: now } }] },
+      open: {
+        AND: [
+          prismaWhere,
+          { status: { notIn: CLOSED_STATUSES }, OR: [{ slaDeadline: null }, { slaDeadline: { gte: now } }] },
+        ],
+      },
+      closed: { AND: [prismaWhere, { status: { in: CLOSED_STATUSES } }] },
+    };
+    const groupOrder: Record<TicketGroup, any[]> = {
+      overdue: [{ priority: 'asc' }, { slaDeadline: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+      open: [{ priority: 'asc' }, { slaDeadline: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }],
+      closed: [{ updatedAt: 'desc' }, { id: 'asc' }],
+    };
+    const include = {
+      property: { select: { id: true, title: true, street: true, number: true, city: true } },
+      category: { select: { id: true, name: true, color: true, icon: true } },
+      createdBy: { select: { id: true, firstName: true, lastName: true } },
+      assignedTo: { select: { id: true, firstName: true, lastName: true } },
+    };
+
+    const counts = await Promise.all(
+      GROUP_ORDER.map((g) => this.prisma.client.ticket.count({ where: groupWhere[g] })),
+    );
+    const total = counts.reduce((sum, n) => sum + n, 0);
+
+    const start = (page - 1) * limit;
+    const end = start + limit;
+    const data: any[] = [];
+    let offset = 0;
+    for (let i = 0; i < GROUP_ORDER.length; i++) {
+      const group = GROUP_ORDER[i];
+      const groupStart = offset;
+      const groupEnd = offset + counts[i];
+      offset = groupEnd;
+      const from = Math.max(start, groupStart);
+      const to = Math.min(end, groupEnd);
+      if (from >= to) continue;
+      const rows = await this.prisma.client.ticket.findMany({
+        where: groupWhere[group],
+        orderBy: groupOrder[group],
+        skip: from - groupStart,
+        take: to - from,
+        include,
+      });
+      for (const row of rows) data.push({ ...row, group });
+    }
 
     return {
       data,
@@ -247,6 +358,7 @@ export class TicketsService {
         page,
         limit,
         totalPages: Math.ceil(total / limit),
+        groupTotals: { overdue: counts[0], open: counts[1], closed: counts[2] },
       },
     };
   }
@@ -320,13 +432,18 @@ export class TicketsService {
     // Check ticket exists
     const existing = await this.prisma.client.ticket.findUnique({
       where: { id },
-      select: { id: true, tenantId: true, priority: true },
+      select: { id: true, tenantId: true, priority: true, status: true, assignedToUserId: true, propertyId: true, createdByPersonId: true, visibleToTenant: true },
     });
     if (!existing) {
       throw new NotFoundException({
         error: 'TICKET_NOT_FOUND',
         message: `Ticket ${id} not found`,
       });
+    }
+
+    const newAssigneeId: string | null = validated.assignedToUserId ?? null;
+    if (newAssigneeId) {
+      await this.assertAssignable(newAssigneeId, existing.tenantId);
     }
 
     // If priority changed, recalculate SLA deadline
@@ -345,6 +462,10 @@ export class TicketsService {
     if (slaDeadline !== undefined) {
       updateData.slaDeadline = slaDeadline;
     }
+    // Como en el alta: un ticket abierto al que se le da responsable pasa a Asignado.
+    if (newAssigneeId && existing.status === TicketStatus.Abierto) {
+      updateData.status = TicketStatus.Asignado;
+    }
 
     const ticket = await this.prisma.client.ticket.update({
       where: { id },
@@ -362,6 +483,16 @@ export class TicketsService {
     });
 
     this.logger.log(`Ticket updated: id=${ticket.id}`);
+    if (updateData.status === TicketStatus.Asignado) {
+      this.notifyTenantOfStatus(existing, ticket.title, TicketStatus.Asignado);
+    }
+    if (newAssigneeId && newAssigneeId !== existing.assignedToUserId) {
+      this.notifyAssignee(
+        { id: ticket.id, tenantId: existing.tenantId, title: ticket.title },
+        newAssigneeId,
+        this.tenantContext.getUserId() ?? null,
+      );
+    }
     return ticket;
   }
 
@@ -372,7 +503,17 @@ export class TicketsService {
 
     const ticket = await this.prisma.client.ticket.findUnique({
       where: { id },
-      select: { id: true, status: true, tenantId: true, title: true, propertyId: true, createdByPersonId: true, visibleToTenant: true },
+      select: {
+        id: true,
+        status: true,
+        tenantId: true,
+        title: true,
+        propertyId: true,
+        createdByPersonId: true,
+        providerId: true,
+        estimatedAmount: true,
+        visibleToTenant: true,
+      },
     });
     if (!ticket) {
       throw new NotFoundException({
@@ -385,6 +526,7 @@ export class TicketsService {
     const targetStatus = validated.status as TicketStatus;
 
     assertTransition(ticketMachine, currentStatus, targetStatus);
+    this.assertTransitionPreconditions(ticket, targetStatus);
 
     // Un caso con pagos al proveedor no se cancela: el dinero ya salió de la caja.
     if (targetStatus === TicketStatus.Cancelado) {
@@ -447,12 +589,47 @@ export class TicketsService {
     return { ...updated, validTransitions };
   }
 
+  /**
+   * El cambio de estado genérico no lleva a los estados de presupuesto (se llega cargando
+   * y aprobando el presupuesto) y exige proveedor o estimado donde corresponde.
+   */
+  private assertTransitionPreconditions(
+    ticket: { providerId?: string | null; estimatedAmount?: unknown },
+    target: TicketStatus,
+  ) {
+    const block = ticketTransitionBlock(target, ticket);
+    if (!block) return;
+    const messages = {
+      TICKET_USE_OWN_FLOW: 'This status is reached by loading and approving a quote, not by a generic status change',
+      TICKET_NEEDS_PROVIDER: 'Assign a provider before moving the ticket to this status',
+      TICKET_NEEDS_ESTIMATE: 'Record the estimated cost before asking for the authorization',
+    };
+    throw conflict(block, messages[block]);
+  }
+
   // ─── Comments ─────────────────────────────────────────
 
-  async addComment(
+  async addComment(ticketId: string, body: unknown, file?: Express.Multer.File) {
+    return this.saveComment(ticketId, body, file, { notify: true, inheritVisibility: false });
+  }
+
+  /**
+   * Foto adjunta al abrir el ticket: queda como comentario con la visibilidad del ticket
+   * (interno → nota interna; visible → visible) y no avisa al inquilino, para que abrir un
+   * ticket con varias fotos no le mande un mensaje por cada una.
+   */
+  async addCreationPhoto(ticketId: string, file: Express.Multer.File) {
+    return this.saveComment(ticketId, { content: CREATION_PHOTO_TEXT }, file, {
+      notify: false,
+      inheritVisibility: true,
+    });
+  }
+
+  private async saveComment(
     ticketId: string,
     body: unknown,
-    file?: Express.Multer.File,
+    file: Express.Multer.File | undefined,
+    opts: { notify: boolean; inheritVisibility: boolean },
   ) {
     const validated: any = parseOrThrow(CreateTicketCommentSchema, body, 'Invalid comment data');
 
@@ -472,42 +649,54 @@ export class TicketsService {
     }
 
     // En un ticket interno todo comentario es una nota interna: no hay a quién mostrárselo.
-    const internalNote = validated.internalNote || !ticket.visibleToTenant;
+    const internalNote = opts.inheritVisibility ? !ticket.visibleToTenant : validated.internalNote || !ticket.visibleToTenant;
 
-    // Create comment
-    const comment = await this.prisma.client.ticketComment.create({
-      data: {
-        tenantId,
-        ticketId,
-        userId,
-        content: validated.content,
-        internalNote,
-      },
-      include: {
-        user: {
-          select: { id: true, firstName: true, lastName: true },
-        },
-      },
-    });
-
-    // Process photo attachment if provided
-    let attachment: any = null;
+    // La imagen se procesa y se sube antes de crear nada: si falla no queda un comentario
+    // vacío, y el reintento del cliente no duplica el texto.
+    const commentId = randomUUID();
+    let processed: Awaited<ReturnType<MediaService['processAndUpload']>> | null = null;
     if (file) {
-      const keyPrefix = `tenants/${tenantId}/tickets/${ticketId}/comments/${comment.id}`;
-      const processed = await this.media.processAndUpload(file, keyPrefix);
+      if (!TICKET_IMAGE_TYPES.includes(file.mimetype)) {
+        throw new BadRequestException({
+          error: 'UNSUPPORTED_IMAGE_TYPE',
+          message: 'Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted',
+        });
+      }
+      const keyPrefix = `tenants/${tenantId}/tickets/${ticketId}/comments/${commentId}`;
+      processed = await this.media.processAndUpload(file, keyPrefix);
+    }
 
-      attachment = await this.prisma.client.ticketAttachment.create({
-        data: {
-          tenantId,
-          commentId: comment.id,
-          url: processed.url,
-          thumbnailUrl: processed.thumbnailUrl,
-          mimeType: 'image/jpeg',
-          sizeBytes: processed.sizeBytes,
-          width: processed.width,
-          height: processed.height,
-        },
-      });
+    let comment: any;
+    let attachment: any = null;
+    try {
+      ({ comment, attachment } = await this.prisma.client.$transaction(async (tx: any) => {
+        const created = await tx.ticketComment.create({
+          data: { id: commentId, tenantId, ticketId, userId, content: validated.content, internalNote },
+          include: { user: { select: { id: true, firstName: true, lastName: true } } },
+        });
+        const att = processed
+          ? await tx.ticketAttachment.create({
+              data: {
+                tenantId,
+                commentId: created.id,
+                url: processed.url,
+                thumbnailUrl: processed.thumbnailUrl,
+                mimeType: 'image/jpeg',
+                sizeBytes: processed.sizeBytes,
+                width: processed.width,
+                height: processed.height,
+              },
+            })
+          : null;
+        return { comment: created, attachment: att };
+      }));
+    } catch (err) {
+      if (processed) {
+        await this.media
+          .deleteMedia(`tenants/${tenantId}/tickets/${ticketId}/comments/${commentId}`)
+          .catch((e) => this.logger.warn(`Orphan image not removed: ${(e as Error).message}`));
+      }
+      throw err;
     }
 
     this.logger.log(
@@ -515,7 +704,7 @@ export class TicketsService {
     );
 
     // Solo se avisa al inquilino de lo que el personal le abrió; una nota interna no sale (non-blocking)
-    if ((ticket.createdByPersonId || ticket.contractId) && !comment.internalNote) {
+    if (opts.notify && (ticket.createdByPersonId || ticket.contractId) && !comment.internalNote) {
       void this.ticketNotifications
         .notifyOnComment(
           { id: ticket.id, tenantId: ticket.tenantId, title: ticket.title, assignedToUserId: ticket.assignedToUserId, createdByPersonId: ticket.createdByPersonId, contractId: ticket.contractId, visibleToTenant: ticket.visibleToTenant },

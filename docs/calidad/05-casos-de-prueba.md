@@ -1257,3 +1257,41 @@ Banda CP-1490 a CP-1519 (usados CP-1490 a CP-1510). Origen: revisión de listado
 | CP-1508 | Locadores: propietarios dados de baja | sin saldo no aparecen; con movimientos sí | `e2e/listados-y-filtros.e2e-spec.ts::CP-1508` | verde (28 nov) |
 | CP-1509 | Filtro múltiple: foco al limpiar | el foco pasa a la primera opción y no se pierde | `components/ui/multi-select-filter.test.tsx::CP-1509` | verde (28 nov) |
 | CP-1510 | Listas: `hasFilters` e `isDirty` | con un filtro inicial no vacío, `hasFilters` es verdadero e `isDirty`, falso | `hooks/use-paginated-list.test.tsx::CP-1510` | verde (28 nov) |
+
+## Tickets del backoffice (revisión del profesor)
+
+Banda CP-1520 a CP-1549 (usados CP-1520 a CP-1549). Origen: revisión del backoffice de tickets; DEF-200 a DEF-209. Datos sintéticos.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1520 | Proveedor asignado sin proveedor | 409 `TICKET_NEEDS_PROVIDER`; con proveedor, `assign-provider` lo admite | `e2e/tickets-backoffice.e2e-spec.ts::CP-1520` | verde (28 nov) |
+| CP-1521 | Estimado faltante y estados de presupuesto | `PendienteAutorizacion` sin estimado da 409 `TICKET_NEEDS_ESTIMATE`; `Presupuestado` y `PresupuestoAprobado` dan siempre 409 `TICKET_USE_OWN_FLOW` | `e2e/tickets-backoffice.e2e-spec.ts::CP-1521` | verde (28 nov) |
+| CP-1522 | Pedir la autorización con estimado | con estimado pasa a pendiente de autorización; desde ahí `Presupuestado` por el cambio genérico da 409 `TICKET_USE_OWN_FLOW` | `e2e/tickets-backoffice.e2e-spec.ts::CP-1522` | verde (28 nov) |
+| CP-1523 | Soporte obtiene los usuarios asignables | solo activos que gestionan tickets, con id, nombre y rol; Soporte reasigna | `e2e/tickets-backoffice.e2e-spec.ts::CP-1523` | verde (28 nov) |
+| CP-1524 | Lectura no lista usuarios asignables | 403 | `e2e/tickets-backoffice.e2e-spec.ts::CP-1524` | verde (28 nov) |
+| CP-1525 | Asignar cambia el estado y avisa | Abierto pasa a Asignado y el asignado recibe una notificación | `e2e/tickets-backoffice.e2e-spec.ts::CP-1525` | verde (28 nov) |
+| CP-1526 | Asignarse a uno mismo | no genera aviso | `e2e/tickets-backoffice.e2e-spec.ts::CP-1526` | verde (28 nov) |
+| CP-1527 | Responsable inválido | 404 `USER_NOT_FOUND`, 400 `USER_INACTIVE` y 400 `USER_CANNOT_MANAGE_TICKETS`, también de otra inmobiliaria y en el alta | `e2e/tickets-backoffice.e2e-spec.ts::CP-1527` | verde (28 nov) |
+| CP-1528 | Orden global del listado | vencidos, abiertos y cerrados; la paginación respeta ese orden y `meta.groupTotals` trae el total de cada grupo | `e2e/tickets-backoffice.e2e-spec.ts::CP-1528` | verde (28 nov) |
+| CP-1529 | Filtros del listado | por responsable, propiedad, categoría y texto (título y descripción) | `e2e/tickets-backoffice.e2e-spec.ts::CP-1529` | verde (28 nov) |
+| CP-1530 | Recrear una categoría dada de baja | la reactiva conservando el orden, el icono y el color que no se envían (`null` los borra); una activa sigue dando `DUPLICATE_CATEGORY` | `e2e/tickets-backoffice.e2e-spec.ts::CP-1530` | verde (28 nov) |
+| CP-1531 | Estados ofrecidos en el detalle | los de presupuesto nunca; proveedor asignado solo con proveedor, pendiente de autorización solo con estimado; tras aprobar un presupuesto y con el proveedor en camino se ofrecen los pasos del dominio | `tickets/[id]/page.screen.test.tsx::CP-1531` y `lib/ticket-transitions.test.ts::CP-1531` | verde (28 nov) |
+| CP-1532 | Transición rechazada en la pantalla | muestra el mensaje del código de la API | `tickets/[id]/page.screen.test.tsx::CP-1532` | verde (28 nov) |
+| CP-1533 | Reasignar con usuarios asignables | usa `/tickets/assignable-users` y excluye al actual | `tickets/[id]/page.screen.test.tsx::CP-1533` | verde (28 nov) |
+| CP-1534 | Adjuntar imagen al comentar | vista previa, validación de tipo (sin HEIC) y tamaño, envío como formulario y comentario solo con foto | `tickets/[id]/page.screen.test.tsx::CP-1534` | verde (28 nov) |
+| CP-1535 | Título de la tarjeta de proveedor | "Proveedor asignado" si hay uno | `tickets/[id]/page.screen.test.tsx::CP-1535` | verde (28 nov) |
+| CP-1536 | Botones en curso con texto accesible | reasignar, cambiar de estado y asignar proveedor | `tickets/[id]/page.screen.test.tsx::CP-1536` | verde (28 nov) |
+| CP-1537 | Error de carga del listado | aviso con reintento, no "no hay tickets" | `tickets/page.screen.test.tsx::CP-1537` | verde (28 nov) |
+| CP-1538 | Orden del servidor en el listado | respeta el orden y encabeza cada cambio de grupo | `tickets/page.screen.test.tsx::CP-1538` | verde (28 nov) |
+| CP-1539 | Filtros del listado en pantalla | responsable ("Mis tickets"), propiedad y categoría viajan en el pedido | `tickets/page.screen.test.tsx::CP-1539` | verde (28 nov) |
+| CP-1540 | Búsqueda por texto en pantalla | envía `q` y vuelve a la primera página | `tickets/page.screen.test.tsx::CP-1540` | verde (28 nov) |
+| CP-1541 | Alta: validaciones | pide título y propiedad | `tickets/new/page.screen.test.tsx::CP-1541` | verde (28 nov) |
+| CP-1542 | Alta con responsable, contrato y categoría | envía los campos y va al detalle | `tickets/new/page.screen.test.tsx::CP-1542` | verde (28 nov) |
+| CP-1543 | Alta con fotos | cada foto se sube como comentario del ticket creado; si una falla se reintenta solo esa, sin duplicar el ticket | `tickets/new/page.screen.test.tsx::CP-1543` | verde (28 nov) |
+| CP-1544 | Selector de propiedades con búsqueda | busca en el servidor, fija la elegida y permite cambiarla | `components/properties/property-picker.test.tsx::CP-1544` | verde (28 nov) |
+| CP-1545 | Administración de categorías | alta, edición, baja y reactivación desde Configuración | `components/settings/ticket-categories-manager.test.tsx::CP-1545` | verde (28 nov) |
+| CP-1546 | Precondiciones de transición (unidad) | `ProveedorAsignado` exige proveedor, `PendienteAutorizacion` exige estimado y los estados de presupuesto se rechazan aunque haya datos previos | `tickets/tickets.backoffice.spec.ts::CP-1546` | verde (28 nov) |
+| CP-1547 | Responsable (unidad) | valida, pasa a Asignado, avisa al responsable y al inquilino | `tickets/tickets.backoffice.spec.ts::CP-1547` | verde (28 nov) |
+
+| CP-1548 | Ticket reabierto con datos de la vuelta anterior | con presupuesto aprobado, proveedor y costo previos, `Presupuestado` y `PresupuestoAprobado` por el cambio genérico dan 409 `TICKET_USE_OWN_FLOW`; el presupuesto nuevo sí lleva a `Presupuestado` | `e2e/tickets-backoffice.e2e-spec.ts::CP-1548` | verde (28 nov) |
+| CP-1549 | Comentario con imagen y fotos del alta | una imagen que falla al subir no deja comentario; comentario y adjunto se guardan juntos; un tipo no procesable (HEIC) da 400 `UNSUPPORTED_IMAGE_TYPE`; enviado como visible queda visible y avisa una vez, como interno no avisa; las fotos del alta heredan la visibilidad del ticket y no avisan | `tickets/tickets.backoffice.spec.ts::CP-1549` y `e2e/tickets-backoffice.e2e-spec.ts::CP-1549` | verde (28 nov) |

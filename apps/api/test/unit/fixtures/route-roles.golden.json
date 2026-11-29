@@ -1532,6 +1532,16 @@
     "Soporte"
   ],
   "src/modules/tickets/tickets.controller.ts#TicketsController.findAll": null,
+  "src/modules/tickets/tickets.controller.ts#TicketsController.addPhoto": [
+    "Admin",
+    "Gerente",
+    "Soporte"
+  ],
+  "src/modules/tickets/tickets.controller.ts#TicketsController.assignableUsers": [
+    "Admin",
+    "Gerente",
+    "Soporte"
+  ],
   "src/modules/tickets/tickets.controller.ts#TicketsController.findOne": null,
   "src/modules/tickets/tickets.controller.ts#TicketsController.update": [
     "Admin",

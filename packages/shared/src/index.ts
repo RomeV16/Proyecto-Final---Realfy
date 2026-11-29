@@ -574,6 +574,8 @@ export {
   DEFAULT_VENTA_STAGES,
   DEFAULT_PIPELINE_STAGES,
   TICKET_SLA_HOURS,
+  TICKET_IMAGE_TYPES,
+  TICKET_IMAGE_MAX_BYTES,
 } from './constants';
 
 export type { DefaultStageDefinition } from './constants';
@@ -1032,6 +1034,8 @@ export {
   ticketMachine,
   validateTicketTransition,
   getValidTicketTransitions,
+  TICKET_OWN_FLOW_STATUSES,
+  ticketTransitionBlock,
 } from './state-machine/ticket-state-machine';
 
 // ── Web form schema ─────────────────────────────────────

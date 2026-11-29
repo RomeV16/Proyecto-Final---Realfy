@@ -99,9 +99,8 @@ function ticket(overrides: Record<string, unknown> = {}) {
 }
 
 const users = [
-  { id: 'u2', firstName: 'Pedro', lastName: 'Simulado', role: 'Soporte', isActive: true },
-  { id: 'u3', firstName: 'Rita', lastName: 'Imaginada', role: 'Gerente', isActive: true },
-  { id: 'u4', firstName: 'Baja', lastName: 'Inactiva', role: 'Ventas', isActive: false },
+  { id: 'u2', firstName: 'Pedro', lastName: 'Simulado', role: 'Soporte' },
+  { id: 'u3', firstName: 'Rita', lastName: 'Imaginada', role: 'Gerente' },
 ];
 
 const providers = [
@@ -122,7 +121,7 @@ function mockApi(opts: Opts = {}) {
       return Promise.resolve().then(() => (opts.mutate ? opts.mutate(path, init) : {}));
     }
     if (path === '/tickets/t-1') return Promise.resolve().then(opts.ticket ?? (() => ticket()));
-    if (path === '/users') return Promise.resolve().then(opts.users ?? (() => users));
+    if (path === '/tickets/assignable-users') return Promise.resolve().then(opts.users ?? (() => users));
     if (path === '/providers/for-ticket/t-1') {
       return Promise.resolve().then(opts.providers ?? (() => providers));
     }
@@ -183,16 +182,15 @@ describe('TicketDetailPage', () => {
     expect(screen.queryByRole('button', { name: 'En progreso' })).not.toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Escribí un comentario…')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Buscar proveedores compatibles' })).not.toBeInTheDocument();
-    expect(apiClient).not.toHaveBeenCalledWith('/users');
+    expect(apiClient).not.toHaveBeenCalledWith('/tickets/assignable-users');
   });
 
-  it('reasigna al elegir otro usuario activo (sin el actual ni inactivos)', async () => {
+  it('CP-1533 reasigna al elegir otro usuario asignable (sin el actual)', async () => {
     mockApi();
     const user = await renderPage();
     const option = await screen.findByRole('option', { name: /Rita Imaginada · Gerente/ });
     const select = option.closest('select')!;
     expect(screen.queryByRole('option', { name: /Pedro Simulado/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /Baja Inactiva/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reasignar' })).toBeDisabled();
     await user.selectOptions(select, 'u3');
     await user.click(screen.getByRole('button', { name: 'Reasignar' }));
@@ -228,7 +226,203 @@ describe('TicketDetailPage', () => {
       },
     });
     await renderPage();
+    expect(await screen.findByText('No se pudo cargar la lista de responsables.')).toBeInTheDocument();
+  });
+
+  it('sin usuarios asignables (lista vacía) lo informa', async () => {
+    mockApi({ users: () => [] });
+    await renderPage();
     expect(await screen.findByText('No hay usuarios para asignar')).toBeInTheDocument();
+  });
+
+  it('CP-1531 no ofrece como botón los estados que tienen su propio flujo', async () => {
+    mockApi({
+      ticket: () =>
+        ticket({
+          validTransitions: ['Asignado', 'ProveedorAsignado', 'PendienteAutorizacion', 'Presupuestado', 'Cancelado'],
+        }),
+    });
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Asignado' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancelado' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Proveedor asignado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pendiente de autorización' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Presupuestado' })).not.toBeInTheDocument();
+    expect(screen.getByText(/se cambian desde las secciones Reparación y Proveedor/)).toBeInTheDocument();
+  });
+
+  it('tras aprobar un presupuesto, con proveedor, ofrece pasar a Proveedor asignado y a En progreso', async () => {
+    mockApi({
+      ticket: () =>
+        ticket({
+          status: 'PresupuestoAprobado',
+          providerId: 'prov-1',
+          provider: { id: 'prov-1', firstName: 'Carlos', lastName: 'Plomero' },
+          validTransitions: ['ProveedorAsignado', 'EnProgreso', 'Cancelado'],
+        }),
+    });
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Proveedor asignado' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'En progreso' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancelado' })).toBeInTheDocument();
+  });
+
+  it('con el proveedor en camino ofrece Trabajo realizado y volver a Proveedor asignado', async () => {
+    mockApi({
+      ticket: () =>
+        ticket({
+          status: 'ProveedorEnCamino',
+          providerId: 'prov-1',
+          provider: { id: 'prov-1', firstName: 'Carlos', lastName: 'Plomero' },
+          validTransitions: ['TrabajoRealizado', 'ProveedorAsignado'],
+        }),
+    });
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Trabajo realizado' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Proveedor asignado' })).toBeInTheDocument();
+  });
+
+  it('un ticket sin proveedor ni estimado no ofrece Proveedor asignado ni Pendiente de autorización', async () => {
+    mockApi({ ticket: () => ticket({ validTransitions: ['Asignado', 'ProveedorAsignado', 'PendienteAutorizacion'] }) });
+    await renderPage();
+    expect(screen.queryByRole('button', { name: 'Proveedor asignado' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pendiente de autorización' })).not.toBeInTheDocument();
+  });
+
+  it('con un estimado cargado ofrece Pendiente de autorización', async () => {
+    mockApi({ ticket: () => ticket({ estimatedAmount: '150000.00', validTransitions: ['Asignado', 'PendienteAutorizacion'] }) });
+    await renderPage();
+    expect(screen.getByRole('button', { name: 'Pendiente de autorización' })).toBeInTheDocument();
+  });
+
+  it('reasignar a un usuario dado de baja muestra el mensaje traducido del código', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(400, 'USER_INACTIVE', 'The user is not active and can not be assigned');
+      },
+    });
+    const user = await renderPage();
+    const option = await screen.findByRole('option', { name: /Rita Imaginada/ });
+    await user.selectOptions(option.closest('select')!, 'u3');
+    await user.click(screen.getByRole('button', { name: 'Reasignar' }));
+    expect(await screen.findByText('El usuario elegido está dado de baja.')).toBeInTheDocument();
+  });
+
+  it('un comentario solo con foto se envía con el texto por defecto', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:vista-previa');
+    URL.revokeObjectURL = vi.fn();
+    mockApi();
+    const user = await renderPage();
+    await user.upload(screen.getByTestId('comment-photo-input'), new File(['x'], 'ok.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Enviar' }));
+    await waitFor(() => {
+      const call = apiClient.mock.calls.find((c) => String(c[0]).endsWith('/comments'));
+      expect((call![1].body as FormData).get('content')).toBe('Foto adjunta');
+    });
+  });
+
+  it('si solo quedan estados guiados lo explica en vez de dejar la sección vacía', async () => {
+    mockApi({ ticket: () => ticket({ validTransitions: ['ProveedorAsignado', 'Presupuestado'] }) });
+    await renderPage();
+    expect(screen.getByText(/se cambian desde las secciones Reparación y Proveedor/)).toBeInTheDocument();
+    expect(screen.queryByText('Este ticket ya no admite cambios de estado.')).not.toBeInTheDocument();
+  });
+
+  it('CP-1532 una transición rechazada por precondición muestra el mensaje del código', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(409, 'TICKET_NEEDS_PROVIDER', 'mensaje crudo de la API');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'En progreso' }));
+    expect(await screen.findByText('Primero hay que asignar un proveedor.')).toBeInTheDocument();
+  });
+
+  it('un 409 con código sin traducción muestra el mensaje de la API', async () => {
+    mockApi({
+      mutate: () => {
+        throw new ApiRequestError(409, 'OTRO_CODIGO', 'mensaje crudo de la API');
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'En progreso' }));
+    expect(await screen.findByText('mensaje crudo de la API')).toBeInTheDocument();
+  });
+
+  it('la tarjeta de proveedor se titula según haya o no proveedor', async () => {
+    mockApi();
+    await renderPage();
+    expect(screen.getByRole('heading', { name: 'Asignar proveedor' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Buscar proveedores compatibles' })).toBeInTheDocument();
+  });
+
+  it('CP-1535 con proveedor la tarjeta se titula "Proveedor asignado"', async () => {
+    mockApi({ ticket: () => ticket({ provider: { id: 'pv-1', firstName: 'Tomás', lastName: 'Plomero' } }) });
+    await renderPage();
+    expect(screen.getByRole('heading', { name: 'Proveedor asignado' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Asignar proveedor' })).not.toBeInTheDocument();
+  });
+
+  it('CP-1536 mientras reasigna el botón conserva un texto accesible', async () => {
+    let release: (v: unknown) => void = () => {};
+    mockApi({ mutate: () => new Promise((resolve) => (release = resolve)) });
+    const user = await renderPage();
+    const rita = await screen.findByRole('option', { name: /Rita Imaginada/ });
+    await user.selectOptions(rita.closest('select')!, 'u3');
+    await user.click(screen.getByRole('button', { name: 'Reasignar' }));
+    expect(await screen.findByRole('button', { name: 'Reasignando el ticket…' })).toHaveAttribute('aria-busy', 'true');
+    release({});
+  });
+
+  it('mientras cambia de estado el botón conserva un texto accesible', async () => {
+    let release: (v: unknown) => void = () => {};
+    mockApi({ mutate: () => new Promise((resolve) => (release = resolve)) });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'En progreso' }));
+    expect(await screen.findByRole('button', { name: 'Cambiando el estado a En progreso…' })).toBeInTheDocument();
+    release({});
+  });
+
+  it('CP-1534 adjunta una foto al comentario, con vista previa, y la envía como formulario', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:vista-previa');
+    URL.revokeObjectURL = vi.fn();
+    mockApi();
+    const user = await renderPage();
+    const file = new File(['x'], 'goteras.png', { type: 'image/png' });
+    await user.upload(screen.getByTestId('comment-photo-input'), file);
+    expect(await screen.findByAltText('Vista previa de la foto a adjuntar')).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Escribí un comentario…'), 'Mirá la foto');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => {
+      const call = apiClient.mock.calls.find(
+        (c) => c[0] === '/tickets/t-1/comments' && c[1]?.body instanceof FormData,
+      );
+      expect(call).toBeTruthy();
+      const form = call![1].body as FormData;
+      expect(form.get('content')).toBe('Mirá la foto');
+      expect((form.get('file') as File).name).toBe('goteras.png');
+    });
+    await waitFor(() => expect(screen.queryByAltText('Vista previa de la foto a adjuntar')).not.toBeInTheDocument());
+  });
+
+  it('rechaza un archivo que no es imagen o pesa más de 10 MB y permite quitar la foto', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:vista-previa');
+    URL.revokeObjectURL = vi.fn();
+    mockApi();
+    await renderPage();
+    const user = userEvent.setup({ applyAccept: false });
+    const input = screen.getByTestId('comment-photo-input');
+    await user.upload(input, new File(['x'], 'foto.heic', { type: 'image/heic' }));
+    expect(await screen.findByText('Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF (una foto HEIC hay que convertirla antes).')).toBeInTheDocument();
+    const big = new File(['x'], 'grande.png', { type: 'image/png' });
+    Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+    await user.upload(input, big);
+    expect(await screen.findByText('La imagen supera los 10 MB.')).toBeInTheDocument();
+    expect(screen.queryByAltText('Vista previa de la foto a adjuntar')).not.toBeInTheDocument();
+    await user.upload(input, new File(['x'], 'ok.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Quitar la foto' }));
+    expect(screen.queryByAltText('Vista previa de la foto a adjuntar')).not.toBeInTheDocument();
   });
 
   it('aplica una transición de estado', async () => {
@@ -363,6 +557,29 @@ describe('TicketDetailPage', () => {
     );
   });
 
+  it('CP-1534 el comentario con imagen viaja como formulario con la visibilidad elegida (visible e interna)', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:vista-previa');
+    URL.revokeObjectURL = vi.fn();
+    mockApi();
+    const user = await renderPage();
+    const send = async (visible: boolean, text: string) => {
+      if (visible) await user.click(screen.getByRole('radio', { name: /Visible para el inquilino/ }));
+      await user.upload(screen.getByTestId('comment-photo-input'), new File(['x'], 'foto.png', { type: 'image/png' }));
+      await user.type(screen.getByPlaceholderText('Escribí un comentario…'), text);
+      await user.click(screen.getByRole('button', { name: 'Enviar' }));
+      await waitFor(() =>
+        expect(
+          apiClient.mock.calls.some((c) => c[1]?.body instanceof FormData && (c[1].body as FormData).get('content') === text),
+        ).toBe(true),
+      );
+      return apiClient.mock.calls.find(
+        (c) => c[1]?.body instanceof FormData && (c[1].body as FormData).get('content') === text,
+      )![1].body as FormData;
+    };
+    expect((await send(true, 'Con foto visible')).get('internalNote')).toBe('false');
+    expect((await send(false, 'Con foto interna')).get('internalNote')).toBe('true');
+  });
+
   it('CP-1469: elegir visible para el inquilino manda internalNote falso', async () => {
     mockApi();
     const user = await renderPage();
@@ -465,7 +682,7 @@ describe('TicketDetailPage', () => {
 
   it('un ticket inexistente muestra el estado vacío con enlace', async () => {
     apiClient.mockImplementation((path: string) =>
-      path === '/users' ? Promise.resolve([]) : Promise.reject(new ApiRequestError(404, 'NF', 'no')),
+      path === '/tickets/assignable-users' ? Promise.resolve([]) : Promise.reject(new ApiRequestError(404, 'NF', 'no')),
     );
     renderEs(<TicketDetailPage />);
     expect(await screen.findByText('Ticket no encontrado')).toBeInTheDocument();
@@ -474,7 +691,7 @@ describe('TicketDetailPage', () => {
   it('si falla la carga ofrece reintentar en vez de decir que no existe', async () => {
     let fail = true;
     apiClient.mockImplementation((path: string) => {
-      if (path === '/users') return Promise.resolve([]);
+      if (path === '/tickets/assignable-users') return Promise.resolve([]);
       if (path === '/tickets/t-1' && fail) return Promise.reject(new Error('red'));
       if (path === '/tickets/t-1') return Promise.resolve(ticket());
       return Promise.resolve({});

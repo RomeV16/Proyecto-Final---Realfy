@@ -73,6 +73,22 @@ export class TicketNotificationService {
     }
   }
 
+  /** Se le dio un ticket a un usuario: aviso en su bandeja de notificaciones. */
+  async notifyAssignee(
+    ticket: { id: string; tenantId: string; title: string },
+    userId: string,
+  ): Promise<void> {
+    await this.notifications.createNotification({
+      tenantId: ticket.tenantId,
+      userId,
+      type: 'TicketStatusChanged',
+      title: 'Te asignaron un ticket',
+      message: ticket.title,
+      entityType: 'Ticket',
+      entityId: ticket.id,
+    });
+  }
+
   /** Cambio de estado: se le avisa al inquilino que lo abrió. */
   async notifyInquilinoOnStatusChange(
     ticket: TicketRef & { propertyId: string },

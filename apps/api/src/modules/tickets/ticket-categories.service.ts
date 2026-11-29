@@ -32,6 +32,21 @@ export class TicketCategoriesService {
     const existing = await this.prisma.client.ticketCategory.findFirst({
       where: { tenantId, name: validated.name },
     });
+    if (existing && !existing.isActive) {
+      // Recrear una categoría dada de baja la reactiva con los datos nuevos.
+      const reactivated = await this.prisma.client.ticketCategory.update({
+        where: { id: existing.id },
+        data: {
+          isActive: true,
+          // Lo que el cliente no manda se conserva; null borra el icono o el color.
+          icon: wasSent(body, 'icon') ? validated.icon ?? null : existing.icon,
+          color: wasSent(body, 'color') ? validated.color ?? null : existing.color,
+          sortOrder: wasSent(body, 'sortOrder') ? validated.sortOrder : existing.sortOrder,
+        },
+      });
+      this.logger.log(`Category reactivated: id=${reactivated.id}, name=${reactivated.name}`);
+      return reactivated;
+    }
     if (existing) {
       throw new BadRequestException({
         error: 'DUPLICATE_CATEGORY',
@@ -112,4 +127,9 @@ export class TicketCategoriesService {
     this.logger.log(`Category soft-deleted: id=${category.id}`);
     return category;
   }
+}
+
+/** El cliente mandó el campo (aunque sea null): el esquema rellena los que faltan con valores por defecto. */
+function wasSent(body: unknown, key: string): boolean {
+  return typeof body === 'object' && body !== null && key in body && (body as Record<string, unknown>)[key] !== undefined;
 }

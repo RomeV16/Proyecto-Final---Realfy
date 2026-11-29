@@ -79,6 +79,7 @@ export default function ConfiguracionPage() {
   const tMessaging = useTranslations('messaging.settings');
   const tInbox = useTranslations('inbox.settings');
   const tTemplates = useTranslations('contractTemplates');
+  const tCategories = useTranslations('ticketCategories');
   const { user } = useAuth();
 
   const [tenant, setTenant] = useState<TenantData | null>(null);
@@ -122,6 +123,7 @@ export default function ConfiguracionPage() {
 
   const canEdit = useCan('settings.manage');
   const canViewUsers = useCan('users.view');
+  const canManageCategories = useCan('tickets.categories');
   const canManagePermissions = useCan('permissions.manage');
   const canManageDefaults = useCan('operationalDefaults.manage');
   const canViewImports = useCan('imports.manage');
@@ -272,6 +274,20 @@ export default function ConfiguracionPage() {
           subtitle: tInbox('cardSubtitle'),
           action: t('manageInbox'),
           visible: canConfigureInbox,
+        },
+      ],
+    },
+    {
+      key: 'support',
+      title: t('groups.support'),
+      entries: [
+        {
+          href: '/configuracion/tickets',
+          icon: 'tickets',
+          title: tCategories('title'),
+          subtitle: tCategories('cardSubtitle'),
+          action: t('manageTicketCategories'),
+          visible: canManageCategories,
         },
       ],
     },

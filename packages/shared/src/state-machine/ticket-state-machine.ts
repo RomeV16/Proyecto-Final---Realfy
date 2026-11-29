@@ -85,3 +85,25 @@ export function getValidTicketTransitions(
 ): TicketStatus[] {
   return ticketMachine.allowedFrom(from);
 }
+
+/**
+ * Estados que solo se alcanzan por su propio flujo (cargar un presupuesto, aprobarlo):
+ * el cambio de estado genérico nunca los admite.
+ */
+export const TICKET_OWN_FLOW_STATUSES: readonly TicketStatus[] = [Presupuestado, PresupuestoAprobado];
+
+export type TicketTransitionBlock = 'TICKET_USE_OWN_FLOW' | 'TICKET_NEEDS_PROVIDER' | 'TICKET_NEEDS_ESTIMATE';
+
+/**
+ * Por qué el cambio de estado genérico no puede llevar un ticket a `target`, o null si
+ * puede. La API lo aplica y la pantalla lo usa para ofrecer solo los botones posibles.
+ */
+export function ticketTransitionBlock(
+  target: TicketStatus,
+  ticket: { providerId?: string | null; estimatedAmount?: unknown },
+): TicketTransitionBlock | null {
+  if (TICKET_OWN_FLOW_STATUSES.includes(target)) return 'TICKET_USE_OWN_FLOW';
+  if (target === ProveedorAsignado && !ticket.providerId) return 'TICKET_NEEDS_PROVIDER';
+  if (target === PendienteAutorizacion && ticket.estimatedAmount == null) return 'TICKET_NEEDS_ESTIMATE';
+  return null;
+}

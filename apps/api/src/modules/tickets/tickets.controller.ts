@@ -13,12 +13,28 @@ import {
   Delete,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { TICKET_IMAGE_MAX_BYTES, TICKET_IMAGE_TYPES } from '@realfy/shared';
 import { TicketsService } from './tickets.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { BILLING_ROLES, SUPPORT_ROLES } from '../../common/auth/role-groups';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { TicketQuotesService } from './ticket-quotes.service';
 import { TicketRepairsService } from './ticket-repairs.service';
+
+/** Solo las imágenes que el servidor procesa. */
+function imageFileFilter(_req: unknown, file: { mimetype: string }, cb: (err: Error | null, ok: boolean) => void) {
+  if (!TICKET_IMAGE_TYPES.includes(file.mimetype)) {
+    cb(
+      new BadRequestException({
+        error: 'UNSUPPORTED_IMAGE_TYPE',
+        message: 'Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted',
+      }),
+      false,
+    );
+  } else {
+    cb(null, true);
+  }
+}
 
 @Controller('tickets')
 export class TicketsController {
@@ -49,6 +65,16 @@ export class TicketsController {
     if (coerced.page !== undefined) coerced.page = Number(coerced.page);
     if (coerced.limit !== undefined) coerced.limit = Number(coerced.limit);
     return this.ticketsService.findAll(coerced);
+  }
+
+  /**
+   * GET /tickets/assignable-users — Activos a quienes se puede asignar un ticket
+   * (id, nombre y rol). Los roles que gestionan tickets.
+   */
+  @Roles(...SUPPORT_ROLES)
+  @Get('assignable-users')
+  async assignableUsers() {
+    return this.ticketsService.listAssignableUsers();
   }
 
   /**
@@ -121,14 +147,8 @@ export class TicketsController {
   @Post(':id/comments')
   @UseInterceptors(
     FileInterceptor('file', {
-      limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
-      fileFilter: (_req: any, file: any, cb: any) => {
-        if (!file.mimetype.startsWith('image/')) {
-          cb(new BadRequestException('Only image files are allowed'), false);
-        } else {
-          cb(null, true);
-        }
-      },
+      limits: { fileSize: TICKET_IMAGE_MAX_BYTES },
+      fileFilter: imageFileFilter,
     }),
   )
   async addComment(
@@ -137,6 +157,25 @@ export class TicketsController {
     @UploadedFile() file?: Express.Multer.File,
   ) {
     return this.ticketsService.addComment(id, body, file);
+  }
+
+  /**
+   * POST /tickets/:id/photos — Foto del alta: queda como comentario con la visibilidad del
+   * ticket y no avisa al inquilino. Admin, Gerente, Soporte.
+   */
+  @Roles(...SUPPORT_ROLES)
+  @Post(':id/photos')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      limits: { fileSize: TICKET_IMAGE_MAX_BYTES },
+      fileFilter: imageFileFilter,
+    }),
+  )
+  async addPhoto(@Param('id') id: string, @UploadedFile() file?: Express.Multer.File) {
+    if (!file) {
+      throw new BadRequestException({ error: 'FILE_REQUIRED', message: 'An image is required' });
+    }
+    return this.ticketsService.addCreationPhoto(id, file);
   }
 
   /**
