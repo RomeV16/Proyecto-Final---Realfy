@@ -156,7 +156,7 @@ function isRentDependentLine(line: { type: string; sourceType: string | null }):
   return line.type === LineItemType.Alquiler && (line.sourceType == null || line.sourceType === 'DeferredFirstMonth');
 }
 
-/** Serie de numeración de los recibos de liquidación (una por inmobiliaria). */
+/** Serie de numeración de las liquidaciones (una por inmobiliaria); el nombre `RECIBO_...` es histórico, no numera recibos. */
 const RECEIPT_SERIES = 'RECIBO_LIQUIDACION';
 
 export interface GenerationResult {

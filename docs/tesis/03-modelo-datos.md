@@ -392,7 +392,7 @@ Línea de la liquidación.
 
 ### DocumentSequence
 
-Contador por inmobiliaria y serie: los recibos de liquidación (`RECIBO_LIQUIDACION`) y los recibos de cobro (`RECIBO_COBRO`, o una serie por moneda o por cuenta según la inmobiliaria).
+Contador por inmobiliaria y serie: la numeración de las liquidaciones (`RECIBO_LIQUIDACION`, nombre técnico histórico) y los recibos de cobro (`RECIBO_COBRO`, o una serie por moneda o por cuenta según la inmobiliaria).
 
 - `id`, `tenantId`, `series`, `next`, con `@@unique([tenantId, series])`.
 - Un solo `INSERT ... ON CONFLICT DO UPDATE` incrementa `next` (`nextDocumentNumber`), de modo que dos aprobaciones o dos cobros simultáneos no repiten número; dentro de la transacción del documento, un rollback no gasta número.
@@ -886,7 +886,7 @@ Credenciales del inquilino para el portal de autogestión.
 
 - `id`, `tenantId`, `personId`, `passwordHash`, `isActive`, `lastLoginAt`.
 - No guarda un correo propio: el inquilino ingresa con el correo de su `Person`, de modo que no hay dos direcciones que puedan divergir.
-- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción y sus sesiones (`PortalRefreshToken`) se revocan. Restaurar a la persona no la reactiva: hay que volver a invitarla.
+- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción, sus sesiones (`PortalRefreshToken`) se revocan y sus invitaciones pendientes (`PortalInvitation`) vencen. Restaurar a la persona no reactiva nada: hay que volver a invitarla. Aceptar una invitación bloquea y mira a la persona dentro de su transacción, así que una baja simultánea no deja una credencial activa.
 
 ### PortalRefreshToken
 
