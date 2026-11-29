@@ -1,7 +1,8 @@
 import { ImportEntity, ImportPersonSchema, PersonRole, PersonType, personName } from '@realfy/shared';
 import type { ImportPersonRow } from '@realfy/shared';
 import { ensureRole } from '../../persons/person-roles.service';
-import { changedKeys, Db, EntityImporter, ImportContext, RowOutcome } from './import-types';
+import { assertCuitAvailable, isCuitConflict, cuitDigitsChanged } from '../../persons/person-write';
+import { changedKeys, Db, EntityImporter, ImportContext, ImportRowError, RowOutcome } from './import-types';
 
 /** Campos de la persona que informa la fila; los ausentes no se tocan al actualizar. */
 export function personFields(row: ImportPersonRow) {
@@ -93,6 +94,16 @@ async function unsetOtherDefaults(db: Db, personId: string, kept: { id: string; 
   });
 }
 
+/** El CUIT de la fila no puede ser de otra persona de la inmobiliaria (se compara por dígitos). */
+async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefined, exceptPersonId?: string, current?: string | null) {
+  try {
+    await assertCuitAvailable(db, ctx.tenantId, cuit, exceptPersonId, current);
+  } catch (err) {
+    if (isCuitConflict(err)) throw new ImportRowError('DUPLICATE_KEY', 'Another person already has that CUIT/CUIL', 'cuit');
+    throw err;
+  }
+}
+
 async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): Promise<RowOutcome> {
   const fields = personFields(row);
   const existing = await db.person.findFirst({
@@ -101,6 +112,7 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   });
 
   if (!existing) {
+    await assertCuitFree(db, ctx, fields.cuit);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     const created = await db.person.create({
       data: { lastName: '', ...data, tenantId: ctx.tenantId, externalRef: row.externalRef },
@@ -111,6 +123,12 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   }
 
   let changed = false;
+  if (fields.cuit !== undefined && cuitDigitsChanged(existing.cuit, fields.cuit)) {
+    await assertCuitFree(db, ctx, fields.cuit, existing.id, existing.cuit);
+  } else {
+    // Mismos dígitos: no se reescribe el CUIT guardado, aunque esté en otra forma.
+    fields.cuit = undefined;
+  }
   const diff = changedKeys(existing, fields);
   if (diff.length > 0) {
     await db.person.update({

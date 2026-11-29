@@ -8,7 +8,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
-import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict } from '../persons/person-write';
+import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from '../persons/person-write';
 import { PersonBankAccountsService } from '../persons/person-bank-accounts.service';
 import {
   CreateProviderSchema,
@@ -210,14 +210,15 @@ export class ProvidersService {
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
     const { rubros, coverageZones, notes, isActive, ...personData } = validated;
     const { rest: personBody, bank } = splitBankShortcut(personData as Record<string, any>);
-    const personFields = pickPersonFields(personBody);
+    const wanted = pickPersonFields(personBody);
     const profileData: Record<string, unknown> = {};
     if (rubros !== undefined) profileData.rubros = rubros;
     if (coverageZones !== undefined) profileData.coverageZones = coverageZones;
     if (notes !== undefined) profileData.notes = notes;
     if (isActive !== undefined) profileData.isActive = isActive;
 
-    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, personFields.cuit, id);
+    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    const personFields = withoutUnchangedCuit(wanted, existing.cuit);
 
     // Update person fields and profile in transaction
     let result;

@@ -47,6 +47,16 @@ describe('CUIT en su forma única (CP-1650)', () => {
     expect(PersonImportRowSchema.safeParse({ ...base, cuit: '20123456787' }).success).toBe(false);
   });
 
+  it('CP-1650: valida los mismos dígitos que guarda: con puntos, espacios o guiones', () => {
+    for (const w of ['20.12345678.6', ' 20 12345678 6 ', '20-12345678-6', '20123456786']) {
+      expect(validateCuit(w)).toBe(true);
+      expect(CreatePersonSchema.parse({ ...base, cuit: w }).cuit).toBe(CUIT);
+    }
+    expect(validateCuit('20.12345678.7')).toBe(false);
+    expect(validateCuit('2012345678')).toBe(false);
+    expect(CreatePersonSchema.safeParse({ ...base, cuit: 'x'.repeat(21) }).success).toBe(false);
+  });
+
   it('la importación lo guarda en la forma única', () => {
     expect(PersonImportRowSchema.parse({ ...base, cuit: '20123456786' }).cuit).toBe(CUIT);
   });

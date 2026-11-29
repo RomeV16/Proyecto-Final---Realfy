@@ -16,8 +16,8 @@ import { multiEnum } from './multi-value';
  * 4. Check digit = 11 - remainder (with special cases: 11→0, 10→invalid for most prefixes)
  */
 export function validateCuit(cuit: string): boolean {
-  // Accept with or without dashes
-  const clean = cuit.replace(/-/g, '');
+  // Con o sin guiones, puntos o espacios: se validan los dígitos, los mismos que `canonicalCuit` guarda
+  const clean = cuitDigits(cuit);
   if (!/^\d{11}$/.test(clean)) return false;
 
   const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
@@ -54,10 +54,13 @@ export function canonicalCuit(cuit: string): string {
   return `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`;
 }
 
+/** Largo máximo del texto de un CUIT tal como se escribe (11 dígitos más separadores). */
+export const CUIT_INPUT_MAX = 20;
+
 /** CUIT del cuerpo de un pedido: validado y en su forma única; vacío es "sin CUIT". */
 export const cuitField = z
   .string()
-  .max(13)
+  .max(CUIT_INPUT_MAX)
   .optional()
   .nullable()
   .refine((val) => !val || validateCuit(val), { message: 'Invalid CUIT/CUIL check digit' })

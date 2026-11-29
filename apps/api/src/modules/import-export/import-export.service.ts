@@ -16,7 +16,7 @@ import type {
 } from '@realfy/shared';
 import { CsvParserService, ParsedCsv } from './csv-parser.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
-import { pickPersonFields } from '../persons/person-write';
+import { assertCuitAvailable, isCuitConflict, pickPersonFields } from '../persons/person-write';
 
 /** In-memory store for uploaded CSV data (keyed by fileId), bound to the uploading tenant. */
 const uploadStore = new Map<
@@ -192,6 +192,7 @@ export class ImportExportService {
           }
           const { rest: body, bank } = splitBankShortcut(result.data as Record<string, any>);
           const rest = pickPersonFields(body);
+          await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
           await this.prisma.client.person.create({
             data: {
               ...rest,
@@ -207,6 +208,15 @@ export class ImportExportService {
         importedCount++;
       } catch (err: any) {
         skippedCount++;
+        if (isCuitConflict(err)) {
+          errors.push({
+            row: i + 1,
+            field: 'cuit',
+            message: 'Ya hay otra persona con ese CUIT/CUIL',
+            value: mapped['cuit'],
+          });
+          continue;
+        }
         errors.push({
           row: i + 1,
           field: '_db',

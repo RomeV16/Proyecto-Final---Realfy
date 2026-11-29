@@ -50,6 +50,11 @@ const cuitTaken = (existingPersonId: string | null) =>
     ...(existingPersonId ? { personId: existingPersonId } : {}),
   });
 
+/** True si el CUIT del pedido tiene otros dígitos que el guardado (con o sin guiones es el mismo). */
+export function cuitDigitsChanged(current: string | null | undefined, next: string | null | undefined): boolean {
+  return (current ? cuitDigits(current) : '') !== (next ? cuitDigits(next) : '');
+}
+
 /**
  * Rechaza el CUIT que otra persona de la inmobiliaria ya tiene. Compara los 11
  * dígitos, así que alcanza al mismo número escrito con o sin guiones aunque lo
@@ -61,8 +66,11 @@ export async function assertCuitAvailable(
   tenantId: string,
   cuit: string | null | undefined,
   exceptPersonId?: string,
+  currentCuit?: string | null,
 ): Promise<void> {
   if (!cuit) return;
+  // Una ficha con un CUIT repetido de antes se puede seguir editando: solo se controla si los dígitos cambian.
+  if (exceptPersonId && !cuitDigitsChanged(currentCuit, cuit)) return;
   const digits = cuitDigits(cuit);
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT id FROM persons
@@ -72,6 +80,25 @@ export async function assertCuitAvailable(
       ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
     LIMIT 1`);
   if (rows.length > 0) throw cuitTaken(rows[0].id);
+}
+
+/**
+ * Datos de la edición: si el CUIT que manda el formulario tiene los mismos dígitos que el guardado no se
+ * reescribe (escribirlo en la forma única podría chocar con otra ficha histórica del mismo número).
+ */
+export function withoutUnchangedCuit<T extends { cuit?: string | null }>(data: T, currentCuit: string | null | undefined): T {
+  if (data.cuit === undefined || cuitDigitsChanged(currentCuit, data.cuit)) return data;
+  const { cuit: _unchanged, ...rest } = data;
+  return rest as T;
+}
+
+/** True si el error es el de un CUIT que otra persona ya tiene (el control previo o el índice único). */
+export function isCuitConflict(err: unknown): boolean {
+  const e = err as { code?: string; meta?: { target?: unknown }; response?: { error?: string } };
+  if (e?.response?.error === 'PERSON_CUIT_EXISTS') return true;
+  const target = e?.meta?.target;
+  const targets = Array.isArray(target) ? target.map(String) : [String(target ?? '')];
+  return e?.code === 'P2002' && targets.some((t) => t.includes('cuit'));
 }
 
 /** Traduce las violaciones de los índices únicos de la persona (CUIT, referencia externa) al 409 que corresponde. */

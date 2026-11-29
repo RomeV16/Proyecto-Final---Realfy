@@ -25,7 +25,7 @@ import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields
 import { assertPersonRemovable } from '../../common/errors/assert-person-removable';
 import { PersonBankAccountsService } from './person-bank-accounts.service';
 import { ensureRole } from './person-roles.service';
-import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict } from './person-write';
+import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
 
 const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelationInput[] } = {
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
@@ -178,9 +178,10 @@ export class PersonsService {
     }
 
     const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
-    const rest = pickPersonFields(body);
+    const wanted = pickPersonFields(body);
 
-    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, rest.cuit, id);
+    await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    const rest = withoutUnchangedCuit(wanted, existing.cuit);
 
     let updated;
     try {
