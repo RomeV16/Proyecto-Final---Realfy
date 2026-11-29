@@ -176,6 +176,28 @@ describe('Panel de calidad de datos (e2e)', () => {
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(201);
   });
 
+  it('CP-2901 — dos personas con acceso al portal: 409 MERGE_PORTAL_CREDENTIALS; se desactiva el de la unida (sus sesiones se revocan) y se unen', async () => {
+    const { token, tenantId } = await setup('admin@dq-portal.test');
+    const ventas = await login(tenantId, UserRole.Ventas, 'ventas@dq-portal.test');
+    const a = await person(tenantId, 'Ines', 'Portal');
+    const b = await person(tenantId, 'Ines', 'Portal');
+    for (const p of [a, b]) await db().inquilinoCredential.create({ data: { tenantId, personId: p.id, passwordHash: 'x' } });
+    await db().portalRefreshToken.create({ data: { tenantId, personId: b.id, token: `rt-${b.id}`, expiresAt: new Date(Date.now() + 86_400_000) } });
+
+    const blocked = await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(409);
+    expect(blocked.body.error).toBe('MERGE_PORTAL_CREDENTIALS');
+
+    await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(ventas)).expect(403);
+    const off = await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(token)).expect(201);
+    expect(off.body).toEqual({ personId: b.id, isActive: false, revokedSessions: 1 });
+    expect((await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(token)).expect(201)).body.revokedSessions).toBe(0);
+    expect(await db().auditLog.count({ where: { tenantId, entity: 'InquilinoCredential', action: 'UPDATE' } })).toBe(1);
+
+    await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(201);
+    const credentials = await db().inquilinoCredential.findMany({ where: { tenantId }, orderBy: { personId: 'asc' } });
+    expect(credentials.map((c) => [c.personId, c.isActive]).sort()).toEqual([[a.id, true], [b.id, false]].sort());
+  });
+
   it('CP-433 — unir personas mueve titularidades, cuentas y contratos, da de baja a la unida y deja auditoría', async () => {
     const { token, tenantId } = await setup('admin@dq-5.test');
     const keep = await person(tenantId, 'Ana', 'Pérez', { cuit: null });

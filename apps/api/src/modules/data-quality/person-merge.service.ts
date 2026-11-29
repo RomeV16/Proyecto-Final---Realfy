@@ -181,6 +181,15 @@ export class PersonMergeService {
     const selfPowers = await client.powerOfAttorney.count({ where: { principalId: both, agentId: both } });
     if (selfPowers > 0) conflicts.push({ entity: 'powerOfAttorney', field: 'principalId', count: selfPowers });
 
+    // Las dos personas tienen acceso al portal de inquilinos: su propio código y qué hacer (una persona tiene un solo acceso).
+    if (conflicts.length && conflicts.every((c) => c.entity === 'inquilinoCredential')) {
+      throw new ConflictException({
+        error: 'MERGE_PORTAL_CREDENTIALS',
+        message:
+          'Las dos personas tienen acceso activo al portal de inquilinos y una persona tiene uno solo: desactivá el acceso al portal de la que no se conserva y volvé a unir.',
+        conflicts,
+      });
+    }
     if (conflicts.length) {
       throw new ConflictException({
         error: 'MERGE_CONFLICT',
@@ -214,6 +223,7 @@ export class PersonMergeService {
 
   private async planRule(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     if (rule.delegate === 'providerProfile') return this.planProviderProfile(client, rule, keepId, mergeIds);
+    if (rule.delegate === 'inquilinoCredential') return this.planPortalCredential(client, rule, keepId, mergeIds);
     const delegate = client[rule.delegate];
     if (rule.kind === 'repoint') {
       const rows = await delegate.findMany({ where: { [rule.field]: { in: mergeIds }, ...withDeleted(rule) }, select: { id: true } });
@@ -248,6 +258,30 @@ export class PersonMergeService {
    * perfil, y si tiene uno eliminado lo reactiva con los datos del vivo (la restricción única no deja tener dos). Solo
    * dos perfiles vivos son un choque.
    */
+  /**
+   * El acceso al portal es uno por persona. Uno desactivado de una persona unida no choca: queda con ella (que queda eliminada),
+   * nada se borra. Si la conservada no tiene acceso, pasa el activo de la unida (o, sin activos, el primero). Solo dos accesos
+   * activos (o uno activo en la unida y cualquiera en la conservada) son un choque: se desactiva uno antes de unir.
+   */
+  private async planPortalCredential(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
+    const rows: { id: string; personId: string; isActive: boolean }[] = await client.inquilinoCredential.findMany({
+      where: { personId: { in: [keepId, ...mergeIds] } },
+      select: { id: true, personId: true, isActive: true },
+      orderBy: { id: 'asc' },
+    });
+    const outcome: RuleOutcome = { rule, moveIds: [], discardIds: [], conflicts: 0 };
+    const others = rows.filter((r) => r.personId !== keepId);
+    const active = others.filter((r) => r.isActive);
+    if (rows.some((r) => r.personId === keepId)) {
+      outcome.conflicts = active.length;
+      return outcome;
+    }
+    const [first, ...rest] = active.length > 0 ? active : others.slice(0, 1);
+    outcome.conflicts = active.length > 0 ? rest.length : 0;
+    if (first) outcome.moveIds.push(first.id);
+    return outcome;
+  }
+
   private async planProviderProfile(client: any, rule: MergeRule, keepId: string, mergeIds: string[]): Promise<RuleOutcome> {
     const rows: { id: string; personId: string; deletedAt: Date | null }[] = await client.providerProfile.findMany({
       where: { personId: { in: [keepId, ...mergeIds] }, ...includeDeleted() },

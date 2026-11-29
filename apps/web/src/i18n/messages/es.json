@@ -5519,7 +5519,8 @@
     "confirmLabel": "Unir personas",
     "done": "Personas unidas.",
     "error": "No se pudo unir a las personas.",
-    "conflict": "No se pueden unir: hay datos que no se pueden combinar ({entities}). Resolvelos antes."
+    "conflict": "No se pueden unir: hay datos que no se pueden combinar ({entities}). Resolvelos antes.",
+    "portalCredentials": "Las dos personas tienen acceso al portal de inquilinos y una persona tiene uno solo: desactivá el acceso al portal de la que no se conserva y volvé a unir."
   },
   "plan": {
     "personBankAccount": "Cuentas bancarias",

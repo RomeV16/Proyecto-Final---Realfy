@@ -270,6 +270,48 @@ describe('PersonMergeService', () => {
     expect(db.tables.providerProfile.find((r: Row) => r.id === 'pp2')!.personId).toBe(A);
   });
 
+  it('CP-2900 — dos accesos activos al portal: 409 MERGE_PORTAL_CREDENTIALS con qué hacer; desactivado el de la unida, se une y su acceso queda con ella', async () => {
+    const both = setup({
+      inquilinoCredential: [
+        { id: 'ic1', personId: KEEP, isActive: true },
+        { id: 'ic2', personId: A, isActive: true },
+      ],
+      propertyOwnership: [{ id: 'o1', personId: A }],
+    });
+    const err = await both.service.merge({ keepId: KEEP, mergeIds: [A] }).catch((e) => e);
+    expect(err).toBeInstanceOf(ConflictException);
+    expect(err.getResponse()).toMatchObject({
+      error: 'MERGE_PORTAL_CREDENTIALS',
+      message: expect.stringContaining('desactivá el acceso al portal'),
+      conflicts: [{ entity: 'inquilinoCredential', field: 'personId', count: 1 }],
+    });
+    expect(both.db.tables.propertyOwnership[0].personId).toBe(A);
+
+    both.db.tables.inquilinoCredential[1].isActive = false;
+    await both.service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(both.db.tables.inquilinoCredential.map((r: Row) => [r.id, r.personId, r.isActive])).toEqual([
+      ['ic1', KEEP, true],
+      ['ic2', A, false],
+    ]);
+    expect(both.db.tables.propertyOwnership[0].personId).toBe(KEEP);
+  });
+
+  it('CP-2900 — sin acceso en la conservada pasa el activo de la unida; con otros choques el código sigue siendo MERGE_CONFLICT', async () => {
+    const move = setup({ inquilinoCredential: [{ id: 'ic2', personId: A, isActive: true }] });
+    await move.service.merge({ keepId: KEEP, mergeIds: [A] });
+    expect(move.db.tables.inquilinoCredential[0].personId).toBe(KEEP);
+
+    const mixed = setup({
+      inquilinoCredential: [
+        { id: 'ic1', personId: KEEP, isActive: true },
+        { id: 'ic2', personId: A, isActive: true },
+      ],
+      providerProfile: [{ id: 'pp1', personId: KEEP }, { id: 'pp2', personId: A }],
+    });
+    const err = await mixed.service.merge({ keepId: KEEP, mergeIds: [A] }).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'MERGE_CONFLICT' });
+  });
+
   it('409 si las dos tienen una rendición del mismo contrato y período', async () => {
     const { service } = setup({
       ownerRendicion: [

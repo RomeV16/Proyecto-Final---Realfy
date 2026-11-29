@@ -5519,7 +5519,8 @@
     "confirmLabel": "Merge people",
     "done": "People merged.",
     "error": "Could not merge the people.",
-    "conflict": "They cannot be merged: some records cannot be combined ({entities}). Resolve them first."
+    "conflict": "They cannot be merged: some records cannot be combined ({entities}). Resolve them first.",
+    "portalCredentials": "Both persons have access to the tenant portal and a person can have only one: deactivate the portal access of the one that is not kept and merge again."
   },
   "plan": {
     "personBankAccount": "Bank accounts",

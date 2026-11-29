@@ -218,6 +218,16 @@ export class PersonsController {
     return this.personsService.createPortalInvitation(id);
   }
 
+  /**
+   * POST /persons/:id/portal-access/deactivate — Desactiva el acceso de la persona al portal de inquilinos y revoca sus sesiones
+   * (nada se borra). Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/portal-access/deactivate')
+  async deactivatePortalAccess(@Param('id') id: string) {
+    return this.personsService.deactivatePortalAccess(id);
+  }
+
   // ─── Poderes ────────────────────────────────────────
 
   /**
