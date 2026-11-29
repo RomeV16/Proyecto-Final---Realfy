@@ -730,6 +730,7 @@ describe('Anulación de cobros (e2e)', () => {
           paymentId,
           sentAt: long,
           createdAt: long,
+          reservedAt: long,
         } as any,
       });
     // ARCA autorizó F2 (CAE-F2, número 2) y no se pudo guardar.

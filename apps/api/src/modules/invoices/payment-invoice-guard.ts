@@ -37,7 +37,7 @@ export const emissionMaxLifetimeMs = () => invoicingTimings.startWindowMs + invo
 export interface AttemptLike {
   id: string;
   status: string;
-  createdAt: Date;
+  reservedAt: Date;
   sentAt?: Date | null;
   lastError?: string | null;
   cae?: string | null;
@@ -45,8 +45,8 @@ export interface AttemptLike {
 }
 
 /** El intento puede seguir vivo: pidió el CAE (o lo reservó) hace menos que la vida máxima de una emisión. */
-export function emissionMayBeAlive(attempt: { sentAt?: Date | null; createdAt: Date }, now = new Date()): boolean {
-  const since = (attempt.sentAt ?? attempt.createdAt).getTime();
+export function emissionMayBeAlive(attempt: { sentAt?: Date | null; reservedAt: Date }, now = new Date()): boolean {
+  const since = (attempt.sentAt ?? attempt.reservedAt).getTime();
   return since > now.getTime() - emissionMaxLifetimeMs();
 }
 
@@ -92,7 +92,7 @@ export type InvoicingBlock = { code: 'IN_PROGRESS' } | { code: 'RESULT_UNKNOWN';
 export async function invoicingBlock(db: Db, paymentId: string, now = new Date()): Promise<InvoicingBlock | null> {
   const attempts: AttemptLike[] = await db.emissionAttempt.findMany({
     where: { paymentId, status: { in: [...UNRESOLVED_ATTEMPT_STATUSES] } },
-    select: { id: true, status: true, createdAt: true, sentAt: true, lastError: true, cae: true },
+    select: { id: true, status: true, reservedAt: true, sentAt: true, lastError: true, cae: true },
   });
   let block: InvoicingBlock | null = null;
   for (const attempt of attempts) {
@@ -108,7 +108,7 @@ export async function invoicingBlock(db: Db, paymentId: string, now = new Date()
       block = { code: 'IN_PROGRESS' };
       continue;
     }
-    if (attempt.createdAt.getTime() > now.getTime() - INVOICING_CLAIM_TTL_MS) block = { code: 'IN_PROGRESS' };
+    if (attempt.reservedAt.getTime() > now.getTime() - INVOICING_CLAIM_TTL_MS) block = { code: 'IN_PROGRESS' };
   }
   return block;
 }

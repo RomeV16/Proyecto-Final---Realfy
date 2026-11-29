@@ -242,6 +242,25 @@ describe('Emisión con reserva y conciliación (e2e)', () => {
       expect(ok.body.numero).toBe(1);
     });
 
+    it('CP-2770 (A1): tras un rechazo, repetir la MISMA clave pasada la ventana de inicio emite: la reserva reutilizada cuenta desde que se reutiliza', async () => {
+      const { token } = await tenantWithAdmin();
+      const issuerId = await createIssuer(token, MONO_CUIT, FiscalCondition.Monotributista);
+      const body = facturaC(issuerId, { clientRequestId: randomUUID() });
+      MockAfip.armFailure('reject');
+      expect((await http().post('/api/invoices/emit').set(auth(token)).send(body)).status).toBe(422);
+      const released = (await rawPrisma().emissionAttempt.findMany())[0];
+      expect(released.status).toBe('Liberado');
+      // Pasa más que la ventana de inicio (60 s) desde la primera reserva: el reloj se adelanta moviendo la reserva original.
+      const old = new Date(Date.now() - 5 * 60_000);
+      await rawPrisma().$executeRawUnsafe('UPDATE emission_attempts SET "createdAt" = $1, "updatedAt" = $1 WHERE id = $2', old, released.id);
+      await rawPrisma().$executeRawUnsafe('UPDATE emission_attempts SET "reservedAt" = $1 WHERE id = $2', old, released.id);
+      const retry = await http().post('/api/invoices/emit').set(auth(token)).send(body);
+      expect(retry.status).toBe(201);
+      expect(retry.body.numero).toBe(1);
+      expect(await rawPrisma().emissionAttempt.count()).toBe(1);
+      expect((await rawPrisma().emissionAttempt.findMany())[0]).toMatchObject({ status: 'Autorizado' });
+    });
+
     it('CP-1958: el proceso periódico concilia un intento viejo que quedó autorizado sin guardarse', async () => {
       const { token } = await tenantWithAdmin();
       const issuerId = await createIssuer(token, MONO_CUIT, FiscalCondition.Monotributista);

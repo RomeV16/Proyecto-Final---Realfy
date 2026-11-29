@@ -27,17 +27,17 @@ function db(attempts: any[]) {
     notification: { createMany: jest.fn(async () => ({ count: 2 })), count: jest.fn(async () => 0) },
   } as any;
 }
-const attempt = (over: Record<string, unknown> = {}) => ({ id: 'a-1', status: 'EnCurso', createdAt: now, sentAt: null, lastError: null, cae: null, ...over });
+const attempt = (over: Record<string, unknown> = {}) => ({ id: 'a-1', status: 'EnCurso', reservedAt: now, sentAt: null, lastError: null, cae: null, ...over });
 
 describe('lo que frena la anulación de un cobro: los intentos de emisión', () => {
   it('CP-2504 — un intento reservado que todavía no pidió el CAE frena mientras no pasó su vigencia; vencido, se da por abandonado', async () => {
     expect(await invoicingBlock(db([attempt()]), 'pay-1', now)).toEqual({ code: 'IN_PROGRESS' });
-    expect(await invoicingBlock(db([attempt({ createdAt: minutes(16) })]), 'pay-1', now)).toBeNull();
+    expect(await invoicingBlock(db([attempt({ reservedAt: minutes(16) })]), 'pay-1', now)).toBeNull();
     expect(await invoicingBlock(db([]), 'pay-1', now)).toBeNull();
   });
 
   it('CP-2503 — uno «autorizado sin guardar» (el CAE existe y el comprobante no) frena sin vencer', async () => {
-    expect(await invoicingBlock(db([attempt({ status: 'SinGuardar', cae: '70000000000001', createdAt: minutes(600), sentAt: minutes(600) })]), 'pay-1', now)).toEqual({
+    expect(await invoicingBlock(db([attempt({ status: 'SinGuardar', cae: '70000000000001', reservedAt: minutes(600), sentAt: minutes(600) })]), 'pay-1', now)).toEqual({
       code: 'IN_PROGRESS',
     });
     expect(await hasInvoicingInProgress(db([attempt({ status: 'SinGuardar' })]), 'pay-1', now)).toBe(true);
@@ -46,14 +46,14 @@ describe('lo que frena la anulación de un cobro: los intentos de emisión', () 
   it('CP-2631 — uno que ya pidió el CAE y no terminó nunca se da por abandonado: en curso mientras puede estar vivo, resultado desconocido y trabado después', async () => {
     const alive = attempt({ sentAt: minutes(1) });
     expect(await invoicingBlock(db([alive]), 'pay-1', now)).toEqual({ code: 'IN_PROGRESS' });
-    const old = attempt({ sentAt: minutes(60), createdAt: minutes(61) });
+    const old = attempt({ sentAt: minutes(60), reservedAt: minutes(61) });
     expect(await invoicingBlock(db([old]), 'pay-1', now)).toEqual({ code: 'RESULT_UNKNOWN', claimId: 'a-1', stuck: true });
   });
 
   it('CP-2516 — un intento con el plazo vencido (resultado desconocido) tiene su propio código: se resuelve solo si la llamada sigue viva; trabado si no', async () => {
     const unknown = attempt({ sentAt: minutes(2), lastError: 'ARCA did not answer within 150000 ms' });
     expect(await invoicingBlock(db([unknown]), 'pay-1', now)).toEqual({ code: 'RESULT_UNKNOWN', claimId: 'a-1', stuck: false });
-    const stuck = attempt({ sentAt: minutes(60), createdAt: minutes(61), lastError: 'ARCA did not answer within 150000 ms' });
+    const stuck = attempt({ sentAt: minutes(60), reservedAt: minutes(61), lastError: 'ARCA did not answer within 150000 ms' });
     expect(await invoicingBlock(db([stuck]), 'pay-1', now)).toEqual({ code: 'RESULT_UNKNOWN', claimId: 'a-1', stuck: true });
   });
 
@@ -71,11 +71,11 @@ describe('lo que frena la anulación de un cobro: los intentos de emisión', () 
     expect(invoicingTimings.totalMs).toBeLessThan(emissionMaxLifetimeMs());
     expect(emissionMaxLifetimeMs()).toBeLessThan(ATTEMPT_INFLIGHT_MS);
     expect(emissionMaxLifetimeMs()).toBeLessThan(INVOICING_CLAIM_TTL_MS);
-    const young = { createdAt: new Date(now.getTime() - emissionMaxLifetimeMs() + 1000) };
-    const old = { createdAt: new Date(now.getTime() - emissionMaxLifetimeMs() - 1000) };
+    const young = { reservedAt: new Date(now.getTime() - emissionMaxLifetimeMs() + 1000) };
+    const old = { reservedAt: new Date(now.getTime() - emissionMaxLifetimeMs() - 1000) };
     expect(emissionMayBeAlive(young, now)).toBe(true);
     expect(emissionMayBeAlive(old, now)).toBe(false);
-    expect(emissionMayBeAlive({ createdAt: old.createdAt, sentAt: young.createdAt }, now)).toBe(true);
+    expect(emissionMayBeAlive({ reservedAt: old.reservedAt, sentAt: young.reservedAt }, now)).toBe(true);
   });
 
   it('CP-2633 — «requiere nota de crédito» se apaga cuando las notas de crédito suman el total, con auditoría y usuario', async () => {

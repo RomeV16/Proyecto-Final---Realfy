@@ -572,7 +572,7 @@ export class InvoicesService {
     }
 
     // La llamada solo empieza dentro de su ventana desde la reserva: un intento que esperó demasiado se libera, no se manda.
-    if (Date.now() - attempt.createdAt.getTime() > invoicingTimings.startWindowMs) {
+    if (Date.now() - attempt.reservedAt.getTime() > invoicingTimings.startWindowMs) {
       await this.emission.release(attempt.id, 'start window exceeded before calling ARCA');
       throw new UnprocessableEntityException({
         error: 'INVOICING_CLAIM_EXPIRING',

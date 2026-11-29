@@ -129,6 +129,7 @@ export interface AttemptRow {
   inFlightUntil: Date | null;
   firstNotFoundAt: Date | null;
   claimedUntil: Date | null;
+  reservedAt: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -340,7 +341,7 @@ export class EmissionService {
   /** ¿Se puede conciliar ya? Con el CAE guardado sí; si no, pasado el margen desde el último envío y vencido su plazo. */
   private due(attempt: AttemptRow, now = Date.now()): boolean {
     if (attempt.status === 'SinGuardar' || this.resolvesLocally(attempt)) return true;
-    const sent = (attempt.sentAt ?? attempt.createdAt).getTime();
+    const sent = (attempt.sentAt ?? attempt.reservedAt).getTime();
     const waited = now >= sent + reconcileMarginMs();
     const abandoned = attempt.lastError != null || (attempt.inFlightUntil != null && attempt.inFlightUntil.getTime() <= now);
     return waited && abandoned;
@@ -660,6 +661,8 @@ export class EmissionService {
         inFlightUntil: new Date(Date.now() + ATTEMPT_INFLIGHT_MS),
         firstNotFoundAt: null,
         claimedUntil: null,
+        // Una fila liberada que se reutiliza empieza su ventana de nuevo.
+        reservedAt: new Date(),
       };
       const attempt = byKey
         ? await tx.emissionAttempt.update({ where: { id: byKey.id }, data })
@@ -726,11 +729,11 @@ export class EmissionService {
   private async assertNoOtherLiveEmission(db: any, paymentId: string, ownAttemptId: string | null): Promise<void> {
     const others = (await db.emissionAttempt.findMany({
       where: { paymentId, status: { in: [...UNRESOLVED] }, ...(ownAttemptId ? { NOT: { id: ownAttemptId } } : {}) },
-      select: { id: true, status: true, createdAt: true, sentAt: true },
-    })) as Array<{ id: string; status: string; createdAt: Date; sentAt: Date | null }>;
+      select: { id: true, status: true, reservedAt: true, sentAt: true },
+    })) as Array<{ id: string; status: string; reservedAt: Date; sentAt: Date | null }>;
     const now = Date.now();
     const live = others.some(
-      (a) => a.status === 'SinGuardar' || a.sentAt != null || a.createdAt.getTime() > now - INVOICING_CLAIM_TTL_MS,
+      (a) => a.status === 'SinGuardar' || a.sentAt != null || a.reservedAt.getTime() > now - INVOICING_CLAIM_TTL_MS,
     );
     if (live) {
       throw new ConflictException({
@@ -1055,6 +1058,7 @@ export class EmissionService {
       paymentId: a.paymentId,
       lastError: a.lastError,
       sentAt: a.sentAt,
+      reservedAt: a.reservedAt,
       createdAt: a.createdAt,
     }));
   }

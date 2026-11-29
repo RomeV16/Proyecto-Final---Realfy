@@ -192,7 +192,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
   /** Hace que el intento del cobro tenga más vida que la máxima de una emisión (reloj adelantado). */
   const age = (paymentId: string, minutes: number) => {
     const at = new Date(Date.now() - minutes * 60_000);
-    return prisma.baseClient.emissionAttempt.updateMany({ where: { paymentId }, data: { createdAt: at, inFlightUntil: at } });
+    return prisma.baseClient.emissionAttempt.updateMany({ where: { paymentId }, data: { createdAt: at, reservedAt: at, inFlightUntil: at } });
   };
   const attemptOf = (paymentId: string) => prisma.baseClient.emissionAttempt.findFirstOrThrow({ where: { paymentId }, orderBy: { createdAt: 'desc' } });
 
@@ -456,6 +456,7 @@ describe('Anulación y emisión de un comprobante en carrera (e2e)', () => {
         paymentId: payment.id,
         sentAt: long,
         createdAt: long,
+        reservedAt: long,
         lastError: 'ARCA did not answer within 150000 ms',
       } as any,
     });

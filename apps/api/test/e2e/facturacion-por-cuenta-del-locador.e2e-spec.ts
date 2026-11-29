@@ -10,7 +10,7 @@ import {
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { rawPrisma } from '../helpers/raw-prisma';
-import { resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
+import { MockAfip, resetAfipMock } from '../../src/modules/invoices/arca/__mocks__/afip-mock';
 import {
   UserRole,
   PersonRole,
@@ -212,6 +212,27 @@ describe('Facturación por cuenta del locador (e2e)', () => {
     expect(run).toMatchObject({ processed: 1, emitted: 1, failed: 0 });
     expect((await get(token, '/invoices/pending').expect(200)).body.total).toBe(0);
     expect(await prisma.baseClient.comprobante.count({ where: { paymentId } })).toBe(1);
+  });
+
+  it('CP-2771 (A1) — un trabajo rechazado por ARCA vuelve a intentarse con su clave determinista pasada la ventana de inicio y emite', async () => {
+    const { token } = await agency('fac-a1');
+    const { contract, a } = await contractWithLessors(token);
+    const issuer = await delegatedIssuer(token, a, true);
+    const paymentId = await paidJanuary(token, contract.id);
+    void issuer;
+
+    MockAfip.armFailure('reject');
+    await post(token, `/payments/${paymentId}/invoices`).expect(422);
+    const attempt = await prisma.baseClient.emissionAttempt.findFirstOrThrow({ where: { paymentId } });
+    expect(attempt.status).toBe('Liberado');
+    // Otro día: la reserva original queda lejos de la ventana de inicio.
+    const old = new Date(Date.now() - 24 * 60 * 60_000);
+    await prisma.baseClient.emissionAttempt.update({ where: { id: attempt.id }, data: { createdAt: old, reservedAt: old } });
+
+    const run = (await post(token, '/invoices/pending/run').expect(200)).body;
+    expect(run).toMatchObject({ emitted: 1, failed: 0 });
+    expect(await prisma.baseClient.comprobante.count({ where: { paymentId } })).toBe(1);
+    expect(await prisma.baseClient.emissionAttempt.count({ where: { paymentId } })).toBe(1);
   });
 
   it('CP-603 — por estado de cuenta: se factura al emitirlo y la anulación emite la nota de crédito', async () => {

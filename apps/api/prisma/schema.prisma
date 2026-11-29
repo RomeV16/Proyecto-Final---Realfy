@@ -3248,6 +3248,8 @@ model EmissionAttempt {
   claimedUntil          DateTime?
   /// Cuándo se avisó por última vez a los administradores de que no se pudo guardar (un aviso por intento y, como mucho, un resumen diario).
   alertedAt             DateTime?
+  /// Cuándo se reservó el número por última vez: al crear el intento y al REUTILIZAR una fila liberada. La ventana de inicio, «emisión viva» y la vida máxima se miden desde acá (y desde `sentAt` cuando existe), nunca desde `createdAt`.
+  reservedAt            DateTime              @default(now())
   createdAt             DateTime              @default(now())
   updatedAt             DateTime              @updatedAt
 

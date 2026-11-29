@@ -119,7 +119,7 @@ export function makeFakePrisma(options: FakePrismaOptions = {}) {
     create: jest.fn(async ({ data }: Row) => {
       calls.push(`${name}.create`);
       failIfArmed(`${name}.create`);
-      const row: Row = { id: `${name}-${++counter}`, createdAt: new Date(), updatedAt: new Date(), ...data };
+      const row: Row = { id: `${name}-${++counter}`, createdAt: new Date(), reservedAt: new Date(), updatedAt: new Date(), ...data };
       for (const fields of UNIQUE[name] ?? []) {
         if (fields.some((f) => row[f] == null)) continue;
         if (tables[name].some((r) => fields.every((f) => r[f] === row[f]))) {

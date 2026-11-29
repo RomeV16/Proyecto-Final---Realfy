@@ -109,7 +109,7 @@ describe('emisión sobre un cobro', () => {
     // Una reserva que nunca pidió el CAE y ya pasó su vigencia no frena a las demás.
     attempts()[0].status = 'EnCurso';
     attempts()[0].sentAt = null;
-    attempts()[0].createdAt = new Date(Date.now() - 20 * 60_000);
+    attempts()[0].reservedAt = new Date(Date.now() - 20 * 60_000);
     attempts()[0].comprobanteId = null;
     await expect(service.emitFromDto(facturaA({ clientRequestId: KEY2 }))).rejects.not.toMatchObject({ response: { error: 'PAYMENT_INVOICE_IN_PROGRESS' } });
   });
@@ -225,7 +225,7 @@ describe('emisión sobre un cobro', () => {
       response: { error: 'PAYMENT_INVOICE_IN_PROGRESS' },
     });
     attempts()[0].sentAt = new Date(Date.now() - emissionMaxLifetimeMs() - 1000);
-    attempts()[0].createdAt = new Date(Date.now() - emissionMaxLifetimeMs() - 2000);
+    attempts()[0].reservedAt = new Date(Date.now() - emissionMaxLifetimeMs() - 2000);
     await expect(emission.releaseUnresolved(TENANT, id, 'verificado en ARCA: no existe', 'user-1')).resolves.toMatchObject({ released: 1 });
     expect(attempts()[0].status).toBe('Liberado');
     expect(audit.record).toHaveBeenCalledWith(
