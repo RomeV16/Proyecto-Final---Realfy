@@ -432,3 +432,24 @@ describe('Entrega: informe, deshacer y motivos reales (CP-2666, CP-2674)', () =>
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Hay liquidaciones posteriores al fin anterior')));
   });
 });
+
+describe('Entrega anterior al último período emitido (CP-2697)', () => {
+  it('CP-2697 — el rechazo nombra la liquidación que fija el mínimo y ofrece abrirla', async () => {
+    const user = userEvent.setup();
+    setup(
+      {},
+      {
+        write: () => {
+          throw new ApiRequestError(409, 'HANDOVER_TOO_EARLY', 'The handover cannot be before', { minimum: '2026-11-01', settlement: { id: 'l9', period: '2026-11-01', status: 'Enviada' } });
+        },
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Registrar entrega' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Fecha de entrega/), '2026-10-31');
+    await user.click(dialog.getByRole('button', { name: 'Registrar entrega' }));
+    const link = await dialog.findByRole('link', { name: 'Ver la liquidación que fija el mínimo' });
+    expect(link).toHaveAttribute('href', '/liquidaciones/l9');
+  });
+});
+
