@@ -119,9 +119,9 @@ describe('CollectionLetterService', () => {
   it('con campos vacíos arma el documento igual', async () => {
     const { f, renderer, letters } = setup();
     f.actions[0].data = { ...LETTER, recipientName: '', recipientAddress: '', propertyAddress: '', periods: '', amount: '', extraText: '' };
-    f.prisma.baseClient.tenant.findFirst.mockResolvedValueOnce({ name: 'Inmobiliaria Demo', cuit: '30-00000000-0' });
+    f.prisma.baseClient.tenant.findFirst.mockResolvedValueOnce({ name: 'Inmobiliaria Demo', cuit: '30-71234567-1' });
     await letters.pdf('case-1', 'let-1');
-    expect(JSON.stringify((renderer.render as jest.Mock).mock.calls[0][0].content)).toContain('CUIT: 30-00000000-0');
+    expect(JSON.stringify((renderer.render as jest.Mock).mock.calls[0][0].content)).toContain('CUIT: 30-71234567-1');
   });
 });
 

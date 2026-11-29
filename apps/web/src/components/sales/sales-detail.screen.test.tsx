@@ -253,6 +253,16 @@ describe('Ventas: reservas y señas', () => {
     await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/deposits/dep-1/forfeit`, body: { note: 'cláusula de pérdida' } }));
   });
 
+  it('CP-2185 — un importe parcial con coma decimal viaja como texto con punto', async () => {
+    const received = deposit({ status: 'Recibida', receivedAt: '2026-11-01T00:00:00.000Z', unresolvedMoney: true });
+    setup(operation({ status: 'Reservada', deposits: [received] }));
+    await userEvent.click(await first('Devolver'));
+    await screen.findByRole('dialog');
+    await userEvent.type(dialog().getByLabelText(/^Importe/), '1500,50');
+    await userEvent.click(dialog().getByRole('button', { name: 'Confirmar' }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/deposits/dep-1/refund`, body: { amount: '1500.50' } }));
+  });
+
   it('Ventas carga y recibe, pero no devuelve ni retiene; Lectura no ve acciones', async () => {
     const received = deposit({ status: 'Recibida', receivedAt: '2026-11-01T00:00:00.000Z', unresolvedMoney: true });
     setup(operation({ status: 'Reservada', deposits: [received, deposit({ id: 'dep-2' })] }), 'Ventas');
@@ -285,6 +295,17 @@ describe('Ventas: honorario', () => {
         body: { pct: '3', baseAmount: '115000', installments: 1, firstDueDate: '2026-11-10' },
       }),
     );
+  });
+
+  it('CP-2186 — el porcentaje escrito con coma viaja con punto', async () => {
+    setup(operation({ status: 'SenaRecibida', docs: [doc('informe_dominio')], validTransitions: ['Boleto'] }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pactar honorario' }));
+    await screen.findByText(/Por defecto: 3 % \(inmueble construido\)/);
+    const pct = dialog().getByLabelText(/^Porcentaje/);
+    await userEvent.clear(pct);
+    await userEvent.type(pct, '2,5');
+    await userEvent.click(dialog().getByRole('button', { name: 'Crear honorario' }));
+    await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/fee`, body: { pct: '2.5' } }));
   });
 
   it('con el honorario pactado lista a quien paga y no ofrece pactar otro', async () => {

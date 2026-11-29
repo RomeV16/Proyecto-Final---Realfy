@@ -13,7 +13,7 @@ exports[`Caracterización de PDF comprobante fiscal 1`] = `
             },
             {
               "fontSize": 9,
-              "text": "CUIT: 30-11111111-1",
+              "text": "CUIT: 30-11111111-8",
             },
             {
               "fontSize": 9,
@@ -256,7 +256,7 @@ exports[`Caracterización de PDF comprobante fiscal 1`] = `
             150,
             150,
           ],
-          "image": "[imagen 6398 caracteres]",
+          "image": "[imagen 6374 caracteres]",
           "width": 160,
         },
       ],
@@ -281,7 +281,7 @@ exports[`Caracterización de PDF comprobante fiscal 1`] = `
           0,
           0,
         ],
-        "text": "CUIT: 30-11111111-1",
+        "text": "CUIT: 30-11111111-8",
       },
       {
         "alignment": "right",
@@ -640,7 +640,7 @@ exports[`Caracterización de PDF liquidación 1`] = `
         0,
         10,
       ],
-      "text": "CUIT: 30-11111111-1",
+      "text": "CUIT: 30-11111111-8",
     },
     {
       "alignment": "center",
@@ -892,7 +892,7 @@ exports[`Caracterización de PDF liquidación 1`] = `
           0,
           0,
         ],
-        "text": "CUIT: 30-11111111-1",
+        "text": "CUIT: 30-11111111-8",
       },
       {
         "alignment": "right",
@@ -933,6 +933,7 @@ exports[`Caracterización de PDF liquidación sin CUIT ni pagos 1`] = `
       "text": "Inmobiliaria Demo",
     },
     {
+      "alignment": "center",
       "margin": [
         0,
         0,
@@ -1131,7 +1132,7 @@ exports[`Caracterización de PDF rendición 1`] = `
         0,
         10,
       ],
-      "text": "CUIT: 30-11111111-1",
+      "text": "CUIT: 30-11111111-8",
     },
     {
       "alignment": "center",
@@ -1404,6 +1405,7 @@ exports[`Caracterización de PDF rendición sin propietario, contrato ni notas 1
       "text": "Inmobiliaria Demo",
     },
     {
+      "alignment": "center",
       "margin": [
         0,
         0,

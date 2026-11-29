@@ -1,3 +1,4 @@
+import { findTenantBySlug } from '../tenants/tenant-slug';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ConsentSource,
@@ -13,6 +14,7 @@ import { MessagingConfigService } from '../../common/messaging/messaging-config.
 import { InboxIngestService } from '../inbox/inbox-ingest.service';
 import { notifyManagement } from './notify-management';
 import { ConsentsService } from './consents.service';
+import { reopenAfterFailedDelivery } from '../inbox/reply-hold';
 
 /** Palabras con que una persona pide la baja respondiendo un WhatsApp. */
 const OPT_OUT_WORDS = new Set(['BAJA', 'STOP']);
@@ -133,6 +135,23 @@ export class WebhooksService {
     if (u.status === MessageStatus.Failed) {
       if (row.status !== MessageStatus.Sent && row.status !== MessageStatus.Sending) return;
       await db.messageOutbox.update({ where: { id: row.id }, data: { status: MessageStatus.Failed, error: u.error ?? 'FAILED' } });
+      // Una respuesta de la bandeja que ya había salido y el proveedor informa fallida: la consulta deja de figurar
+      // como respondida, su plazo vuelve a correr y se avisa al responsable (o a la gerencia si no tiene).
+      const reopened = await reopenAfterFailedDelivery(db, row.id);
+      if (reopened) {
+        const notice = {
+          type: 'MessageFailed',
+          title: 'Una respuesta no llegó',
+          message: `La respuesta a ${reopened.label} no llegó (${u.error ?? 'FAILED'}): la consulta vuelve a estar sin responder.`,
+          entityType: 'Conversation',
+          entityId: reopened.id,
+        };
+        if (reopened.assigneeUserId) {
+          await this.notifications.createNotification({ tenantId: reopened.tenantId, userId: reopened.assigneeUserId, ...notice });
+        } else {
+          await notifyManagement(this.prisma, this.notifications, reopened.tenantId, notice);
+        }
+      }
       return;
     }
     if ((RANK[row.status] ?? 99) >= RANK[u.status]) return;
@@ -220,8 +239,11 @@ export class WebhooksService {
     });
     if (last) return last;
     const slug = this.config.inbox.whatsappTenantSlug;
+    // El identificador configurado puede ser uno anterior de la inmobiliaria: se resuelve por el historial.
+    const owner = slug ? await findTenantBySlug(db as any, slug, { id: true }) : null;
+    if (slug && !owner) return null;
     const tenants = await db.tenant.findMany({
-      where: { isActive: true, ...(slug ? { slug } : {}) },
+      where: { isActive: true, ...(owner ? { id: owner.id as string } : {}) },
       select: { id: true },
       orderBy: { id: 'asc' },
       take: 2,

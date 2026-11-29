@@ -188,7 +188,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
           request={(v) =>
             apiClient(`${base}/${action.deposit.id}/${action.kind}`, {
               method: 'POST',
-              body: JSON.stringify({ at: v.at, amount: v.amount || undefined, method: v.method || undefined, note: v.note || undefined }),
+              body: JSON.stringify({ at: v.at, amount: v.amount ? (parsePositiveAmount(v.amount) ?? undefined) : undefined, method: v.method || undefined, note: v.note || undefined }),
             })
           }
           onClose={() => setAction(null)}

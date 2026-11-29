@@ -5,6 +5,7 @@ import { parseAllowlist, parseMessagingMode, type MessagingMode } from '@realfy/
 /** Remitente por defecto si el ambiente no define RESEND_FROM. */
 const DEFAULT_FROM = 'noreply@realfy.com.ar';
 const DEFAULT_GRAPH_VERSION = 'v21.0';
+const DEFAULT_MAX_PENDING_HOURS = 24;
 
 /**
  * Configuración de la mensajería de un ambiente (ADR-0013). Se lee en cada
@@ -25,6 +26,15 @@ export class MessagingConfigService {
 
   get mode(): MessagingMode {
     return parseMessagingMode(this.read('MESSAGING_MODE'));
+  }
+
+  /**
+   * Antigüedad máxima (en horas, 24 por defecto) de un mensaje retenido por el envío apagado: al encender el envío,
+   * uno más viejo no sale nunca solo (pasa a «Expired»). `MESSAGING_MAX_PENDING_HOURS`; un valor inválido vale 24.
+   */
+  get maxPendingAgeMs(): number {
+    const hours = Number(this.read('MESSAGING_MAX_PENDING_HOURS'));
+    return (Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_MAX_PENDING_HOURS) * 60 * 60 * 1000;
   }
 
   get allowlist(): Set<string> {

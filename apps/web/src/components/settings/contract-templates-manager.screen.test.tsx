@@ -7,7 +7,7 @@ import { renderEs } from '../index-data/test-utils';
 const { apiClient, auth, toast } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   auth: { role: 'Admin' },
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -51,6 +51,7 @@ beforeEach(() => {
   apiClient.mockReset();
   toast.success.mockReset();
   toast.error.mockReset();
+  toast.info.mockReset();
   auth.role = 'Admin';
 });
 
@@ -72,10 +73,56 @@ describe('Configuración → Plantillas de contrato', () => {
     expect(await screen.findByText('Todavía no hay plantillas')).toBeInTheDocument();
   });
 
-  it('un error al cargar se avisa', async () => {
-    apiClient.mockRejectedValue(new Error('red'));
+  it('un error al cargar se avisa y se puede reintentar', async () => {
+    apiClient.mockRejectedValueOnce(new Error('red'));
+    mockApi();
     renderEs(<ContractTemplatesPage />);
     expect(await screen.findByRole('alert')).toHaveTextContent('No se pudieron cargar las plantillas');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Plantilla de prueba 1')).toBeInTheDocument();
+  });
+
+  describe('plantillas predeterminadas', () => {
+    it('CP-2194 — una inmobiliaria sin plantillas las carga con un botón y la lista se actualiza', async () => {
+      let seeded = false;
+      apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+        if (path === '/contract-templates/seed-defaults' && init?.method === 'POST') {
+          seeded = true;
+          return [template(1), template(2), template(3)];
+        }
+        return list(seeded ? [template(1, { isDefault: true })] : []);
+      });
+      const user = userEvent.setup();
+      renderEs(<ContractTemplatesPage />);
+      await screen.findByText('Todavía no hay plantillas');
+      const [inEmpty] = screen.getAllByRole('button', { name: 'Cargar plantillas predeterminadas' }).slice(-1);
+      await user.click(inEmpty);
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Se cargaron 3 plantillas predeterminadas.'));
+      expect(await screen.findByText('Plantilla de prueba 1')).toBeInTheDocument();
+    });
+
+    it('si ya estaban cargadas lo dice y no repite nada', async () => {
+      apiClient.mockImplementation(async (path: string, init?: { method?: string }) =>
+        path === '/contract-templates/seed-defaults' && init?.method === 'POST' ? [] : list([template(1, { isDefault: true })]),
+      );
+      const user = userEvent.setup();
+      renderEs(<ContractTemplatesPage />);
+      await screen.findByText('Plantilla de prueba 1');
+      await user.click(screen.getByRole('button', { name: 'Cargar plantillas predeterminadas' }));
+      await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Las plantillas predeterminadas ya estaban cargadas.'));
+    });
+
+    it('un fallo se avisa', async () => {
+      apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+        if (init?.method === 'POST') throw new Error('x');
+        return list([template(1)]);
+      });
+      const user = userEvent.setup();
+      renderEs(<ContractTemplatesPage />);
+      await screen.findByText('Plantilla de prueba 1');
+      await user.click(screen.getByRole('button', { name: 'Cargar plantillas predeterminadas' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No se pudieron cargar las plantillas predeterminadas.'));
+    });
   });
 
   it('pagina la lista', async () => {
@@ -209,7 +256,7 @@ describe('Configuración → Plantillas de contrato', () => {
     renderEs(<ContractTemplatesPage />);
     await user.click(await screen.findByRole('button', { name: 'Editar: Plantilla de prueba 1' }));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    expect(await screen.findByText('Ya existe una plantilla con ese nombre')).toBeInTheDocument();
+    expect(await screen.findByText('Ya existe una plantilla con ese nombre.')).toBeInTheDocument();
     expect(screen.queryByText(/La plantilla no se guardó/)).not.toBeInTheDocument();
   });
 

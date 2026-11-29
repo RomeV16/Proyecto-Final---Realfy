@@ -17,6 +17,13 @@ import { JwtPayload } from '../../common/auth/jwt.strategy';
 import { PipelinesService } from '../pipelines/pipelines.service';
 import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
 import { TIMING_EQUALIZER_HASH } from '../../common/auth/timing-hash';
+import { claimSlugOrConflict, isSlugUniqueViolation, registrationSlug } from '../tenants/tenant-slug';
+import { seedDefaultContractTemplates } from '../contract-templates/seed-default-templates';
+
+/** Nombre con que nace la inmobiliaria registrada. */
+const DEFAULT_TENANT_NAME = 'Mi inmobiliaria';
+/** Intentos de generar un identificador libre al registrar. */
+const SLUG_ATTEMPTS = 5;
 
 export interface AuthTokens {
   accessToken: string;
@@ -72,32 +79,54 @@ export class AuthService {
 
       const passwordHash = await bcrypt.hash(password, this.bcryptRounds);
 
-      // Create tenant + admin user + default pipelines in a transaction
-      const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
-        const tenant = await tx.tenant.create({
-          data: {
-            name: `${firstName}'s Organization`,
-            cuit: `00-${String(Date.now()).slice(-8)}-0`, // Unique placeholder — updated during onboarding
-            province: 'CABA',
-          },
-        });
+      // El nombre arranca neutro: lo edita la inmobiliaria en Configuración y no expone a quien se registró.
+      const tenantName = DEFAULT_TENANT_NAME;
 
-        const user = await tx.user.create({
-          data: {
-            email: normalizeLoginEmail(email),
-            passwordHash,
-            firstName,
-            lastName,
-            role: UserRole.Admin,
-            tenantId: tenant.id,
-          },
-        });
+      // Create tenant + admin user + default pipelines in a transaction. El identificador del micrositio lleva un
+      // sufijo aleatorio (no se puede adivinar) y, si choca con uno usado, se vuelve a intentar con otro.
+      let result: { tenant: any; user: any } | null = null;
+      for (let attempt = 0; attempt < SLUG_ATTEMPTS && !result; attempt++) {
+        try {
+          result = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            const slug = registrationSlug(tenantName);
+            const tenant = await tx.tenant.create({
+              data: {
+                name: tenantName,
+                slug,
+                // Sin CUIT hasta que la inmobiliaria lo carga en Configuración: no se inventa uno.
+                province: 'CABA',
+              },
+            });
+            await claimSlugOrConflict(tx, tenant.id, slug);
 
-        // Seed default pipelines (Alquiler + Venta) for the new tenant
-        await this.pipelinesService.seedDefaults(tenant.id, tx);
+            const user = await tx.user.create({
+              data: {
+                email: normalizeLoginEmail(email),
+                passwordHash,
+                firstName,
+                lastName,
+                role: UserRole.Admin,
+                tenantId: tenant.id,
+              },
+            });
 
-        return { tenant, user };
-      });
+            // Seed default pipelines (Alquiler + Venta) for the new tenant
+            await this.pipelinesService.seedDefaults(tenant.id, tx);
+            // Y las plantillas de contrato predeterminadas, para generar contratos desde el primer día.
+            await seedDefaultContractTemplates(tx, tenant.id);
+
+            return { tenant, user };
+          });
+        } catch (err) {
+          const slugCollision =
+            isSlugUniqueViolation(err) ||
+            (err instanceof ConflictException && (err.getResponse() as { error?: string }).error === 'SLUG_ALREADY_TAKEN');
+          if (!slugCollision) throw err;
+        }
+      }
+      if (!result) {
+        throw new ConflictException({ error: 'SLUG_ALREADY_TAKEN', message: 'Could not generate a free slug' });
+      }
 
       const tokens = await this.generateTokens(
         result.user.id,

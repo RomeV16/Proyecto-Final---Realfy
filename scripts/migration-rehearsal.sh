@@ -7,7 +7,8 @@
 #    está escrita la semilla: la carpeta que declara la línea
 #    `-- esquema: <carpeta>` de seed.sql (el "ancla"). Sin ancla, aplica las
 #    migraciones que ya existen en <base-ref>.
-# 2. Carga apps/api/test/migration-data/seed.sql, escrito contra ese esquema.
+# 2. Carga apps/api/test/migration-data/seed.sql, escrito contra ese esquema (y, después de aplicar las
+#    migraciones hasta su propia ancla, cada seed-*.sql: datos de tablas que nacen después).
 # 3. Aplica TODAS las migraciones del árbol actual (prisma migrate deploy).
 # 4. Corre cada archivo de apps/api/test/migration-data/checks/*.sql. Cada uno
 #    devuelve filas SOLO si algo salió mal; cualquier fila hace fallar el ensayo.
@@ -78,6 +79,27 @@ fi
 
 echo "== 2/4 Datos sintéticos"
 "${PSQL[@]}" -f "$DATA/seed.sql"
+
+# Semillas posteriores (seed-*.sql): datos de tablas que nacen después del esquema de seed.sql. Cada una declara
+# su propia ancla; se aplican las migraciones hasta ella y se cargan los datos antes de seguir.
+for extra in "$DATA"/seed-*.sql; do
+  [ -e "$extra" ] || continue
+  EXTRA_ANCHOR=$(sed -n 's/^-- esquema: *//p' "$extra" | head -n 1)
+  if [ -z "$EXTRA_ANCHOR" ] || [ ! -d "$API/prisma/migrations/$EXTRA_ANCHOR" ]; then
+    echo "$(basename "$extra") no declara un esquema válido (-- esquema: <carpeta>)" >&2
+    exit 2
+  fi
+  echo "== 2b/4 Datos de $(basename "$extra") (migraciones hasta $EXTRA_ANCHOR)"
+  rm -rf "$TMP/ancla-extra"
+  mkdir -p "$TMP/ancla-extra"
+  cp -r "$API/prisma/." "$TMP/ancla-extra/"
+  for dir in "$TMP/ancla-extra/migrations"/*/; do
+    name=$(basename "$dir")
+    if [[ "$name" > "$EXTRA_ANCHOR" ]]; then rm -rf "$dir"; fi
+  done
+  "$PRISMA" migrate deploy --schema "$TMP/ancla-extra/schema.prisma" >"$TMP/deploy-extra.log" 2>&1 || { cat "$TMP/deploy-extra.log"; exit 1; }
+  "${PSQL[@]}" -f "$extra"
+done
 
 echo "== 3/4 Migraciones posteriores sobre esos datos"
 "$PRISMA" migrate deploy --schema "$API/prisma/schema.prisma" >"$TMP/deploy-head.log" 2>&1 || { cat "$TMP/deploy-head.log"; exit 1; }

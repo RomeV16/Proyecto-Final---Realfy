@@ -1,7 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { routing } from './i18n/routing';
-import { micrositeRewritePath, slugForHost } from './lib/microsite-host';
+import { REQUEST_PATH_HEADER, micrositeRewritePath, slugForHost } from './lib/microsite-host';
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -46,6 +46,19 @@ function isPortalPath(pathname: string): boolean {
   return stripLocale(pathname).startsWith('/portal');
 }
 
+/** Devuelve la respuesta de idioma con la ruta pedida agregada a los encabezados que ve la aplicación. */
+function withRequestPath(response: NextResponse, request: NextRequest): NextResponse {
+  if (response.headers.get('location') || response.headers.get('x-middleware-rewrite')) return response;
+  const headers = new Headers(request.headers);
+  headers.set(REQUEST_PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  const next = NextResponse.next({ request: { headers } });
+  response.headers.forEach((value, key) => {
+    if (!key.startsWith('x-middleware-')) next.headers.append(key, value);
+  });
+  response.cookies.getAll().forEach((cookie) => next.cookies.set(cookie));
+  return next;
+}
+
 export default function middleware(request: NextRequest) {
   // Dominio propio de un micrositio: todo el sitio es el portal público de esa inmobiliaria,
   // sin idioma ni `/p/<slug>` en la dirección, y sin acceso al panel ni a la autenticación.
@@ -69,7 +82,7 @@ export default function middleware(request: NextRequest) {
 
   // Skip auth check for public paths
   if (isPublicPath(pathname)) {
-    return response;
+    return stripLocale(pathname).startsWith('/p/') ? withRequestPath(response, request) : response;
   }
 
   // Determine the locale from the URL (only match configured locales) or default
@@ -78,10 +91,10 @@ export default function middleware(request: NextRequest) {
   );
   const locale = pathname.match(LOCALE_CAPTURE_RE)?.[1] || routing.defaultLocale;
 
-  // Portal route: check portalAccessToken
+  // Portal route: check the portalSession mark (an indicator without a value, never the token)
   if (isPortalPath(pathname)) {
     const portalToken =
-      request.cookies.get('portalAccessToken')?.value ||
+      request.cookies.get('portalSession')?.value ||
       request.headers.get('authorization')?.replace('Bearer ', '');
 
     if (!portalToken) {
@@ -99,7 +112,12 @@ export default function middleware(request: NextRequest) {
     request.cookies.get('accessToken')?.value ||
     request.headers.get('authorization')?.replace('Bearer ', '');
 
-  if (!token) {
+  // La cookie de acceso vive 15 minutos y la de renovación 7 días: con la de renovación vigente se deja pasar,
+  // y el cliente renueva la sesión en su primer pedido (un 401 dispara `/auth/refresh`). Solo se redirige al
+  // ingreso cuando no queda ninguna de las dos.
+  const hasRefresh = Boolean(request.cookies.get('refresh_token')?.value);
+
+  if (!token && !hasRefresh) {
     const loginUrl = new URL(`/${locale}/auth/login`, request.url);
     loginUrl.searchParams.set('redirect', pathname);
     return NextResponse.redirect(loginUrl);

@@ -20,6 +20,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { getParty } from '../contracts/contract-parties';
 import { dayStart, notFound } from './cash.errors';
 import { installmentLabel } from '../fees/fee-labels';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 const PERSON = { select: { id: true, firstName: true, lastName: true } } as const;
 
@@ -144,7 +145,7 @@ export class ReceiptsService {
     const buffer = await this.renderer.render({
       content: [
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
-        tenant?.cuit ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center' } : { text: '' },
+        { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         { text: `RECIBO DE COBRO Nº ${s.number}`, style: 'title', alignment: 'center', margin: [0, 15, 0, 15] },
         {
           table: {
@@ -173,7 +174,7 @@ export class ReceiptsService {
           ? [{ text: 'La parte de los locadores queda en custodia de la inmobiliaria hasta su entrega.', italics: true }]
           : []),
       ],
-      footer: pageFooter(tenant?.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     });
     return { buffer, filename: `recibo-${s.number}.pdf` };
   }

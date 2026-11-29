@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiBlob, apiClient, getStoredUser, setStoredUser } from './api-client';
 import {
+  clearPortalTokens,
   getPortalAccessToken,
   portalApiBlob,
   portalApiClient,
@@ -53,6 +54,31 @@ describe('cliente del personal', () => {
 });
 
 describe('cliente del portal', () => {
+  it('CP-2204 — la marca de sesión que mira el middleware dura lo que la renovación, no los 15 minutos del token', () => {
+    const writes: string[] = [];
+    vi.spyOn(document, 'cookie', 'set').mockImplementation((value: string) => {
+      writes.push(value);
+    });
+    setPortalTokens('acc', 'ref');
+    const mark = writes.find((w) => w.startsWith('portalSession='))!;
+    expect(mark).toContain('portalSession=1;');
+    expect(mark).toContain(`max-age=${7 * 24 * 60 * 60}`);
+    // La marca no lleva el token: ninguna cookie lo contiene y la anterior se borra.
+    expect(writes.some((w) => w.includes('acc'))).toBe(false);
+    expect(writes).toContain('portalAccessToken=; path=/; max-age=0');
+    // Ninguna escritura posterior borra la marca recién puesta.
+    expect(writes.slice(writes.indexOf(mark) + 1).some((w) => w.startsWith('portalSession=;'))).toBe(false);
+  });
+
+  it('CP-2204 — cerrar la sesión del portal borra la marca', () => {
+    const writes: string[] = [];
+    vi.spyOn(document, 'cookie', 'set').mockImplementation((value: string) => {
+      writes.push(value);
+    });
+    clearPortalTokens();
+    expect(writes).toContain('portalSession=; path=/; max-age=0');
+  });
+
   it('envía el token Bearer guardado', async () => {
     setPortalTokens('acc', 'ref');
     fetchMock.mockResolvedValueOnce(ok({ a: 1 }));

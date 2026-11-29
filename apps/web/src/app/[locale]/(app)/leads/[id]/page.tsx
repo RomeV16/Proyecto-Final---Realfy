@@ -26,6 +26,8 @@ import { formatMoney, formatLocalDate, formatDateTime } from '@/lib/format';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { useCan } from '@/lib/permissions';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { ReassignModal, ConvertModal, LoseModal, EditLeadModal, type UserOption } from '@/components/leads/lead-modals';
 
 /* ──────────── Types ──────────── */
 
@@ -114,6 +116,12 @@ interface EmailTemplate {
 
 /* ──────────── Helpers ──────────── */
 
+/** Tamaño de página de las interacciones y las visitas de la ficha. */
+const PAGE_SIZE = 50;
+
+/** Variables que la API completa al enviar y que la vista previa no puede calcular. */
+const RESOLVED_ON_SEND = ['direccion', 'precio'];
+
 /**
  * Saludo del enlace de WhatsApp. Es un mensaje para el interesado, no un texto
  * de la interfaz: lo que sale a terceros va siempre en español, sea cual sea el
@@ -179,7 +187,13 @@ export default function LeadDetailPage() {
   const [visits, setVisits] = useState<Visit[]>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ error: unknown; fallback: string } | null>(null);
+  const [loadFailure, setLoadFailure] = useState<unknown>(null);
+  const [interactionsTotal, setInteractionsTotal] = useState(0);
+  const [visitsTotal, setVisitsTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState<'interactions' | 'visits' | null>(null);
+  // Páginas ya traídas de cada lista (la primera llega con la ficha).
+  const [pages, setPages] = useState({ interactions: 1, visits: 1 });
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   // ── Modal state ──
@@ -194,6 +208,16 @@ export default function LeadDetailPage() {
   const [emailTemplates, setEmailTemplates] = useState<EmailTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templatesError, setTemplatesError] = useState<unknown>(null);
+  const [sendError, setSendError] = useState<unknown>(null);
+
+  // ── Ficha: edición, reasignación y cierre ──
+  const [showEdit, setShowEdit] = useState(false);
+  const [showReassign, setShowReassign] = useState(false);
+  const [showConvert, setShowConvert] = useState(false);
+  const [showLose, setShowLose] = useState(false);
+  const [assignable, setAssignable] = useState<UserOption[]>([]);
 
   // ── Interaction form ──
   const [interactionType, setInteractionType] = useState<string>(InteractionType.Llamada);
@@ -209,6 +233,7 @@ export default function LeadDetailPage() {
 
   // Un interesado eliminado se ve para consulta: sin acciones de edición.
   const canEdit = useCan('leads.manage') && !lead?.deletedAt;
+  const canManageTemplates = useCan('emailTemplates.manage');
 
   // ── Flash message auto-dismiss ──
   useEffect(() => {
@@ -223,23 +248,27 @@ export default function LeadDetailPage() {
     try {
       const [leadData, interactionsData, visitsData] = await Promise.all([
         apiClient<LeadDetail>(`/leads/${leadId}`),
-        apiClient<PaginatedResponse<Interaction>>(`/leads/${leadId}/interactions?limit=50`),
-        apiClient<PaginatedResponse<Visit>>(`/leads/${leadId}/visits?limit=50`),
+        apiClient<PaginatedResponse<Interaction>>(`/leads/${leadId}/interactions?limit=${PAGE_SIZE}`),
+        apiClient<PaginatedResponse<Visit>>(`/leads/${leadId}/visits?limit=${PAGE_SIZE}`),
       ]);
       setLead(leadData);
       setInteractions(interactionsData.items);
+      setInteractionsTotal(interactionsData.total);
       setVisits(visitsData.items);
-      setError(null);
+      setVisitsTotal(visitsData.total);
+      setPages({ interactions: 1, visits: 1 });
+      setFailure(null);
+      setLoadFailure(null);
     } catch (err) {
       if (err instanceof ApiRequestError && err.statusCode === 404) {
         setNotFound(true);
       } else {
-        setError(t('leadDetail.loadError'));
+        setLoadFailure(err);
       }
     } finally {
       setLoading(false);
     }
-  }, [leadId, t]);
+  }, [leadId]);
 
   useEffect(() => {
     void loadData();
@@ -262,7 +291,7 @@ export default function LeadDetailPage() {
       setSuccessMsg(t('success.interactionCreated'));
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('errors.createFailed'));
+      setFailure({ error: err, fallback: t('errors.createFailed') });
     } finally {
       setSubmitting(false);
     }
@@ -285,7 +314,7 @@ export default function LeadDetailPage() {
       setSuccessMsg(t('success.visitCreated'));
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('errors.visitCreateFailed'));
+      setFailure({ error: err, fallback: t('errors.visitCreateFailed') });
     } finally {
       setSubmitting(false);
     }
@@ -308,9 +337,42 @@ export default function LeadDetailPage() {
       setSuccessMsg(t('success.visitUpdated'));
       await loadData();
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('errors.visitUpdateFailed'));
+      setFailure({ error: err, fallback: t('errors.visitUpdateFailed') });
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  /** Trae la página siguiente de interacciones o visitas y la agrega a lo que ya se ve. */
+  async function loadMore(kind: 'interactions' | 'visits') {
+    setLoadingMore(kind);
+    try {
+      if (kind === 'interactions') {
+        const next = pages.interactions + 1;
+        const more = await apiClient<PaginatedResponse<Interaction>>(`/leads/${leadId}/interactions?limit=${PAGE_SIZE}&page=${next}`);
+        setInteractions((prev) => [...prev, ...more.items]);
+        setPages((prev) => ({ ...prev, interactions: next }));
+      } else {
+        const next = pages.visits + 1;
+        const more = await apiClient<PaginatedResponse<Visit>>(`/leads/${leadId}/visits?limit=${PAGE_SIZE}&page=${next}`);
+        setVisits((prev) => [...prev, ...more.items]);
+        setPages((prev) => ({ ...prev, visits: next }));
+      }
+    } catch (err) {
+      setFailure({ error: err, fallback: t('loadMoreError') });
+    } finally {
+      setLoadingMore(null);
+    }
+  }
+
+  async function openReassign() {
+    setShowReassign(true);
+    try {
+      const list = await apiClient<UserOption[] | { items?: UserOption[] }>('/leads/assignable-users');
+      setAssignable(Array.isArray(list) ? list : (list.items ?? []));
+    } catch (err) {
+      setShowReassign(false);
+      setFailure({ error: err, fallback: t('assignableError') });
     }
   }
 
@@ -321,15 +383,25 @@ export default function LeadDetailPage() {
     setShowUpdateVisitModal(true);
   }
 
-  async function openSendEmailModal() {
-    setShowSendEmailModal(true);
-    setSelectedTemplateId('');
+  async function loadEmailTemplates() {
+    setTemplatesLoading(true);
+    setTemplatesError(null);
     try {
       const data = await apiClient<PaginatedResponse<EmailTemplate>>('/email-templates?limit=100&isActive=true');
       setEmailTemplates(data.items);
-    } catch {
+    } catch (err) {
       setEmailTemplates([]);
+      setTemplatesError(err);
+    } finally {
+      setTemplatesLoading(false);
     }
+  }
+
+  async function openSendEmailModal() {
+    setShowSendEmailModal(true);
+    setSelectedTemplateId('');
+    setSendError(null);
+    await loadEmailTemplates();
   }
 
   // Arma el mapa de variables a partir del lead actual, para la vista previa
@@ -343,6 +415,7 @@ export default function LeadDetailPage() {
     }
     if (lead.person.email) vars.email = lead.person.email;
     if (lead.person.phone) vars.telefono = lead.person.phone;
+    if (lead.property?.title) vars.propiedad = lead.property.title;
     if (lead.pipeline) vars.pipeline = lead.pipeline.name;
     if (lead.currentStage) vars.etapa = lead.currentStage.name;
     if (lead.assignedToUser) {
@@ -359,6 +432,7 @@ export default function LeadDetailPage() {
   async function handleSendEmail() {
     if (!selectedTemplateId || !lead?.person.email) return;
     setSendingEmail(true);
+    setSendError(null);
     try {
       await apiClient(`/leads/${leadId}/send-email`, {
         method: 'POST',
@@ -372,12 +446,8 @@ export default function LeadDetailPage() {
       setSuccessMsg(t('sent'));
       await loadData();
     } catch (err) {
-      if (err instanceof ApiRequestError && err.errorCode === 'EMAIL_NOT_CONFIGURED') {
-        setError(t('emailNotConfigured'));
-      } else {
-        setError(t('sendEmailError'));
-      }
-      setShowSendEmailModal(false);
+      // El diálogo queda abierto con el motivo (envío apagado, sin configurar, rechazado) para no perder lo elegido.
+      setSendError(err);
     } finally {
       setSendingEmail(false);
     }
@@ -404,6 +474,25 @@ export default function LeadDetailPage() {
     );
   }
 
+  // ── Falló la carga: se avisa y se ofrece reintentar, no se confunde con "no existe" ──
+  if (!lead && !notFound && loadFailure != null) {
+    return (
+      <div className="max-w-3xl space-y-4">
+        <ErrorNotice
+          error={loadFailure}
+          fallback={t('leadDetail.loadError')}
+          onRetry={() => {
+            setLoading(true);
+            void loadData();
+          }}
+        />
+        <Link href={'/leads'}>
+          <Button variant="secondary">{t('leadDetail.back')}</Button>
+        </Link>
+      </div>
+    );
+  }
+
   // ── Not found ──
   if (notFound || !lead) {
     return (
@@ -420,6 +509,9 @@ export default function LeadDetailPage() {
   }
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
+  const isClosed = lead.status === 'Convertido' || lead.status === 'Perdido';
+  // `canEdit` ya excluye al interesado eliminado (se ve con el aviso de eliminación, sin acciones).
+  const canAct = canEdit;
   const phone = lead.person.phone;
 
   return (
@@ -430,13 +522,13 @@ export default function LeadDetailPage() {
           {successMsg}
         </div>
       )}
-      {error && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
-          {error}
+      {failure && (
+        <div className="flex items-start gap-2">
+          <ErrorNotice error={failure.error} fallback={failure.fallback} className="flex-1" />
           <button
-            onClick={() => setError(null)}
+            onClick={() => setFailure(null)}
             aria-label={tCommon('close')}
-            className="ml-2 inline-flex align-middle text-red-500 hover:text-red-700"
+            className="mt-2 inline-flex text-slate-500 hover:text-slate-700"
           >
             <Icon name="close" className="h-4 w-4" strokeWidth={2} />
           </button>
@@ -487,6 +579,16 @@ export default function LeadDetailPage() {
               value={formatMoney(Number(lead.budget), lead.budgetCurrency)}
             />
           )}
+          {lead.property && (
+            <DetailRow
+              label={t('leadDetail.property')}
+              value={
+                <Link href={`/properties/${lead.property.id}`} className="text-[var(--color-brand-600)] hover:underline">
+                  {lead.property.title}
+                </Link>
+              }
+            />
+          )}
           <DetailRow label={t('leadDetail.pipeline')} value={lead.pipeline.name} />
           <DetailRow label={t('leadDetail.stage')} value={lead.currentStage.name} />
           {lead.assignedToUser && (
@@ -501,10 +603,22 @@ export default function LeadDetailPage() {
           {lead.person.email && <DetailRow label={tLeads('form.email')} value={lead.person.email} />}
           {phone && <DetailRow label={tLeads('form.phone')} value={phone} />}
         </div>
+        {lead.notes && (
+          <div>
+            <p className="micro text-[var(--color-muted)]">{tLeads('form.notes')}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-sm text-[var(--color-text)]">{lead.notes}</p>
+          </div>
+        )}
+        {lead.status === 'Perdido' && lead.lostReason && (
+          <div>
+            <p className="micro text-[var(--color-muted)]">{tLeads('actions.lostReason')}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-sm text-[var(--color-text)]">{lead.lostReason}</p>
+          </div>
+        )}
       </div>
 
       {/* ── Action bar ── */}
-      {canEdit && (
+      {canAct && (
         <div className="flex flex-wrap gap-3">
           <Button variant="primary" size="sm" onClick={() => setShowInteractionModal(true)}>
             <Icon name="plus" className="h-4 w-4" strokeWidth={2} />
@@ -521,10 +635,30 @@ export default function LeadDetailPage() {
             </Button>
           )}
           {lead.person.email && (
-            <Button variant="secondary" size="sm" onClick={openSendEmailModal}>
+            <Button variant="secondary" size="sm" onClick={() => void openSendEmailModal()}>
               <Icon name="mail" className="h-4 w-4" strokeWidth={1.75} />
               {t('sendEmail')}
             </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => setShowEdit(true)}>
+            <Icon name="edit" className="h-4 w-4" strokeWidth={1.75} />
+            {tLeads('edit.button')}
+          </Button>
+          {!isClosed && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => void openReassign()}>
+                <Icon name="refresh" className="h-4 w-4" strokeWidth={1.75} />
+                {tLeads('actions.reassign')}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setShowConvert(true)}>
+                <Icon name="check" className="h-4 w-4" strokeWidth={1.75} />
+                {tLeads('actions.convert')}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setShowLose(true)}>
+                <Icon name="close" className="h-4 w-4" strokeWidth={1.75} />
+                {tLeads('actions.markLost')}
+              </Button>
+            </>
           )}
         </div>
       )}
@@ -609,6 +743,15 @@ export default function LeadDetailPage() {
             })}
           </AnimatedList>
         </ListTransition>
+        {(interactions.length < interactionsTotal || visits.length < visitsTotal) && (
+          <div className="flex flex-wrap gap-2">
+            {interactions.length < interactionsTotal && (
+              <Button variant="secondary" size="sm" disabled={loadingMore !== null} onClick={() => void loadMore('interactions')}>
+                {t('loadMoreInteractions', { shown: interactions.length, total: interactionsTotal })}
+              </Button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ── Visitas ── */}
@@ -647,7 +790,7 @@ export default function LeadDetailPage() {
                 subtitle={v.notes || undefined}
                 meta={addr && <EntityRow.Meta items={[{ icon: 'mapPin', label: addr }]} />}
                 actions={
-                  canEdit && (
+                  canAct && (
                     <EntityRow.Action onClick={() => openUpdateVisit(v)} variant="ghost">
                       {t('visits.updateVisit')}
                     </EntityRow.Action>
@@ -658,6 +801,11 @@ export default function LeadDetailPage() {
           }}
           empty={<EmptyState iconName="calendarClock" title={t('emptyVisits')} />}
         />
+        {visits.length < visitsTotal && (
+          <Button variant="secondary" size="sm" disabled={loadingMore !== null} onClick={() => void loadMore('visits')}>
+            {t('loadMoreVisits', { shown: visits.length, total: visitsTotal })}
+          </Button>
+        )}
       </div>
 
       {/* ──────── Log Interaction Modal ──────── */}
@@ -705,7 +853,7 @@ export default function LeadDetailPage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
           >
             {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {submitting ? 'Guardando...' : tCommon('save')}
+            {submitting ? tCommon('saving') : tCommon('save')}
           </button>
         </DialogFooter>
       </Dialog>
@@ -750,7 +898,7 @@ export default function LeadDetailPage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
           >
             {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {submitting ? 'Guardando...' : tCommon('save')}
+            {submitting ? tCommon('saving') : tCommon('save')}
           </button>
         </DialogFooter>
       </Dialog>
@@ -807,7 +955,7 @@ export default function LeadDetailPage() {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
           >
             {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {submitting ? 'Guardando...' : tCommon('save')}
+            {submitting ? tCommon('saving') : tCommon('save')}
           </button>
         </DialogFooter>
       </Dialog>
@@ -818,6 +966,20 @@ export default function LeadDetailPage() {
           <h3 className="text-lg font-semibold text-slate-900">{t('sendEmail')}</h3>
         </DialogHeader>
         <DialogBody className="space-y-4">
+          {sendError != null && <ErrorNotice error={sendError} fallback={t('sendEmailError')} />}
+          {templatesError != null && (
+            <ErrorNotice error={templatesError} fallback={t('templatesLoadError')} onRetry={() => void loadEmailTemplates()} />
+          )}
+          {!templatesLoading && templatesError == null && emailTemplates.length === 0 && (
+            <p className="rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm text-slate-600">
+              {t('noTemplates')}{' '}
+              {canManageTemplates && (
+                <Link href="/configuracion/plantillas-de-correo" className="font-medium text-[var(--color-brand-600)] underline">
+                  {t('manageTemplates')}
+                </Link>
+              )}
+            </p>
+          )}
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">{t('selectTemplate')}</label>
             <select
@@ -854,9 +1016,12 @@ export default function LeadDetailPage() {
               </div>
               <div>
                 <p className="text-xs text-slate-500 mb-1">{t('emailBody')}</p>
-                <div
-                  className="text-sm text-slate-900 bg-white rounded-md border border-slate-200 px-3 py-2 max-h-48 overflow-y-auto"
-                  dangerouslySetInnerHTML={{ __html: previewBodyEmail }}
+                {/* La plantilla es HTML escrito por una persona: se muestra en un marco aislado, sin scripts. */}
+                <iframe
+                  title={t('emailBody')}
+                  sandbox=""
+                  srcDoc={previewBodyEmail}
+                  className="h-48 w-full rounded-md border border-slate-200 bg-white"
                 />
               </div>
 
@@ -873,7 +1038,7 @@ export default function LeadDetailPage() {
                             : 'bg-amber-50 text-amber-700 border border-amber-200'
                         }`}
                       >
-                        {v}: {variableMap[v] || `{{${v}}}`}
+                        {v}: {variableMap[v] || (RESOLVED_ON_SEND.includes(v) ? t('resolvedOnSend') : `{{${v}}}`)}
                       </span>
                     ))}
                   </div>
@@ -891,13 +1056,19 @@ export default function LeadDetailPage() {
           </button>
           <button
             onClick={handleSendEmail}
-            disabled={sendingEmail || !selectedTemplateId}
+            disabled={sendingEmail || !selectedTemplateId || templatesLoading}
             className="px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50"
           >
             {sendingEmail ? t('sending') : t('sendEmail')}
           </button>
         </DialogFooter>
       </Dialog>
+
+      {/* ──────── Edición, reasignación y cierre ──────── */}
+      <EditLeadModal open={showEdit} lead={lead} onClose={() => setShowEdit(false)} onDone={() => void loadData()} />
+      <ReassignModal open={showReassign} lead={lead} users={assignable} onClose={() => setShowReassign(false)} onDone={() => void loadData()} />
+      <ConvertModal open={showConvert} lead={lead} onClose={() => setShowConvert(false)} onDone={() => void loadData()} />
+      <LoseModal open={showLose} lead={lead} onClose={() => setShowLose(false)} onDone={() => void loadData()} />
     </div>
   );
 }

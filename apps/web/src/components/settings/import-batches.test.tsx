@@ -203,7 +203,7 @@ describe('ImportBatchDetail', () => {
       return rowsFor();
     });
     renderEsWithQuery(<ImportBatchDetail id="b1" />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Import batch not found');
+    expect(await screen.findByRole('alert')).toHaveTextContent('No encontramos el lote de importación.');
   });
 
   it('quien no es Admin ve el aviso', () => {

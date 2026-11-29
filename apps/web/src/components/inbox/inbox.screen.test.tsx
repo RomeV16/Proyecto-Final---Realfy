@@ -4,10 +4,11 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient, auth, toastSuccess } = vi.hoisted(() => ({
+const { apiClient, auth, toastSuccess, toastInfo } = vi.hoisted(() => ({
   apiClient: vi.fn(),
   auth: { role: 'Admin', id: 'u-me' },
   toastSuccess: vi.fn(),
+  toastInfo: vi.fn(),
 }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -18,7 +19,7 @@ vi.mock('@/lib/auth-context', () => ({
   useAuth: () => ({ user: { id: auth.id, firstName: 'Usuario', lastName: 'Demo', role: auth.role } }),
   useOptionalAuth: () => ({ user: { id: auth.id, firstName: 'Usuario', lastName: 'Demo', role: auth.role } }),
 }));
-vi.mock('@/lib/toast', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn(), info: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: (...a: unknown[]) => toastSuccess(...a), error: vi.fn(), info: (...a: unknown[]) => toastInfo(...a) } }));
 vi.mock('@/i18n/navigation', () => ({
   Link: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...rest}>
@@ -103,22 +104,25 @@ const SETTINGS = {
 
 interface Routes {
   list?: unknown[];
+  totalPages?: number;
+  reply?: unknown;
   detail?: unknown;
   summary?: unknown;
   fail?: Record<string, unknown>;
 }
 
-function route({ list = [item()], detail: d = detail(), summary = { unread: 2, breached: 1, unassigned: 1 }, fail = {} }: Routes = {}) {
+function route({ list = [item()], totalPages = 1, reply = { ok: true }, detail: d = detail(), summary = { unread: 2, breached: 1, unassigned: 1 }, fail = {} }: Routes = {}) {
   apiClient.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     const key = `${init?.method ?? 'GET'} ${path.split('?')[0]}`;
     if (fail[key]) throw fail[key];
-    if (key === 'GET /conversations') return { items: list, total: list.length, page: 1, limit: 50, totalPages: 1 };
+    if (key === 'GET /conversations') return { items: list, total: list.length * totalPages, page: Number(new URLSearchParams(String(path).split('?')[1]).get('page') ?? 1), limit: 50, totalPages };
     if (key === 'GET /conversations/summary') return summary;
     if (key === 'GET /conversations/settings') return SETTINGS;
     if (key === 'GET /users') return [{ id: '11111111-1111-4111-8111-111111111111', firstName: 'Vera', lastName: 'Ventas', role: 'Ventas', status: 'active' }];
     if (key.startsWith('GET /conversations/')) return d;
     if (key === 'POST /conversations/calls') return detail({ id: 'c9', channel: 'Telefono', counterpartName: 'Mario' });
     if (key === 'PUT /conversations/settings') return JSON.parse(init!.body!);
+    if (key === 'POST /conversations/c1/reply') return reply;
     return { ok: true };
   });
 }
@@ -182,6 +186,35 @@ describe('Bandeja de consultas: lista', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
   });
 
+  it('CP-2200 — con más de una página de consultas ofrece paginar y pide la página elegida', async () => {
+    route({ totalPages: 3 });
+    const user = userEvent.setup();
+    renderEs(<InboxPage />);
+    await screen.findByRole('list', { name: 'Consultas' });
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await waitFor(() => expect(apiClient.mock.calls.some(([p]) => String(p).startsWith('/conversations?') && String(p).includes('page=2'))).toBe(true));
+    await user.selectOptions(screen.getAllByRole('combobox')[1], 'WhatsApp');
+    await waitFor(() => expect(String(apiClient.mock.calls.filter(([p]) => String(p).startsWith('/conversations?')).at(-1)?.[0])).toContain('page=1'));
+  });
+
+  it('CP-2232 — una consulta con la respuesta retenida por el envío apagado lo dice y no figura vencida', async () => {
+    route({ list: [item({ slaDueAt: PAST, slaState: 'held', replyHeldAt: PAST, status: 'Esperando' })], detail: detail({ slaDueAt: PAST, slaState: 'held', replyHeldAt: PAST, status: 'Esperando' }) });
+    const user = userEvent.setup();
+    renderEs(<InboxPage />);
+    await screen.findByRole('list', { name: 'Consultas' });
+    expect(screen.getByText('Respuesta retenida: el envío está apagado')).toBeInTheDocument();
+    expect(screen.queryByText(/sin responder/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Iris Demo/ }));
+    await screen.findByRole('region', { name: 'Consulta' });
+    expect(screen.getAllByText('Respuesta retenida: el envío está apagado').length).toBeGreaterThan(1);
+  });
+
+  it('si falla la carga de la lista ofrece reintentar', async () => {
+    route({ fail: { 'GET /conversations': new ApiRequestError(500, 'ERR_500', 'Falló') } });
+    renderEs(<InboxPage />);
+    expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument();
+  });
+
   it('un rol sin acceso no ve la bandeja ni consulta nada', () => {
     auth.role = 'Lectura';
     renderEs(<InboxPage />);
@@ -219,6 +252,16 @@ describe('Bandeja de consultas: hilo', () => {
     await waitFor(() => expect(calls('POST /conversations/c1/reply')).toHaveLength(1));
     expect(JSON.parse(calls('POST /conversations/c1/reply')[0][1].body)).toEqual({ body: 'Sí, está disponible' });
     expect(toastSuccess).toHaveBeenCalledWith('Respuesta enviada a la bandeja de salida.');
+    expect(screen.getByLabelText('Respuesta')).toHaveValue('');
+  });
+
+  it('CP-2198 — con el envío apagado en el servidor avisa que el mensaje no salió en vez de decir que se envió', async () => {
+    route({ reply: { outboxId: 'ob-1', status: 'Pending', statusReason: 'MESSAGING_OFF', channel: 'WhatsApp', queued: true } });
+    const user = await open();
+    await user.type(screen.getByLabelText('Respuesta'), 'Sí, está disponible');
+    await user.click(screen.getByRole('button', { name: 'Enviar' }));
+    await waitFor(() => expect(toastInfo).toHaveBeenCalledWith('El envío está apagado en este servidor: el mensaje quedó en la bandeja de salida y todavía no salió.'));
+    expect(toastSuccess).not.toHaveBeenCalled();
     expect(screen.getByLabelText('Respuesta')).toHaveValue('');
   });
 
@@ -267,7 +310,7 @@ describe('Bandeja de consultas: hilo', () => {
     expect(calls('GET /users')).toHaveLength(0);
   });
 
-  it('si ya es suya no ofrece tomarla; muestra los vínculos', async () => {
+  it('CP-2199 — si ya es suya no ofrece tomarla; muestra los vínculos y el interesado abre su ficha', async () => {
     auth.role = 'Ventas';
     auth.id = 'u-1';
     route({
@@ -282,7 +325,7 @@ describe('Bandeja de consultas: hilo', () => {
     expect(screen.queryByRole('button', { name: 'Tomar' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Persona: Iris Demo' })).toHaveAttribute('href', '/persons/p1');
     expect(screen.getByRole('link', { name: 'Ver propiedad' })).toHaveAttribute('href', '/properties/pr1');
-    expect(screen.getByRole('link', { name: 'Ver interesado' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver interesado' })).toHaveAttribute('href', '/leads/l1');
   });
 
   it('un contrato vinculado lleva a su ficha; sin vínculos lo dice; y se vuelve a la lista', async () => {

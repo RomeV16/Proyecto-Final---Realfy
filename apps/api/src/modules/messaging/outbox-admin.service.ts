@@ -16,10 +16,11 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { MessagingConfigService } from '../../common/messaging/messaging-config.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
+import { holdReplyAgain, releaseReplyHold } from '../inbox/reply-hold';
 import { MESSAGE_PROVIDERS, type MessageProvider } from './providers/message-provider';
 
 /** Estados desde los que una persona puede volver a encolar un mensaje. */
-const RETRYABLE: string[] = [MessageStatus.Failed, MessageStatus.Blocked, MessageStatus.Cancelled];
+const RETRYABLE: string[] = [MessageStatus.Failed, MessageStatus.Blocked, MessageStatus.Cancelled, MessageStatus.Expired];
 /** Estados que todavía se pueden cancelar (no salieron). */
 const CANCELLABLE: string[] = [MessageStatus.Pending, MessageStatus.Blocked];
 
@@ -62,7 +63,7 @@ export class OutboxAdminService {
   }
 
   /**
-   * Vuelve a encolar un mensaje fallido, bloqueado o cancelado: se revisan otra
+   * Vuelve a encolar un mensaje fallido, bloqueado, cancelado o vencido sin enviar: se revisan otra
    * vez el modo, el consentimiento y el horario. Un mensaje con secretos ya
    * borrados (una invitación) no se puede reintentar: se reenvía la invitación.
    */
@@ -88,6 +89,7 @@ export class OutboxAdminService {
       data: {
         status: MessageStatus.Pending,
         statusReason: this.config.mode === 'off' ? 'MESSAGING_OFF' : null,
+        firstHeldAt: this.config.mode === 'off' ? new Date() : null,
         error: null,
         attempts: 0,
         nextAttemptAt: null,
@@ -95,6 +97,8 @@ export class OutboxAdminService {
       },
       include: { person: { select: { firstName: true, lastName: true } } },
     });
+    // Una respuesta de la bandeja que vuelve a la cola vuelve a retener su consulta, en cualquier modo.
+    await holdReplyAgain(this.prisma.client, id, new Date());
     return toItem(updated);
   }
 
@@ -115,6 +119,8 @@ export class OutboxAdminService {
     if (count === 0) {
       throw new BadRequestException({ error: 'MESSAGE_NOT_CANCELLABLE', message: 'The message is being sent' });
     }
+    // Cancelada, la respuesta no va a salir: su consulta deja de estar retenida y el plazo vuelve a correr.
+    await releaseReplyHold(this.prisma.client, id);
     return toItem(await this.require(id));
   }
 

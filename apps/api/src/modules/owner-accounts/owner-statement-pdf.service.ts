@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { OwnerLedgerEntryType, formatDateAR, formatMoneyAR, formatPeriodAR } from '@realfy/shared';
 import Decimal from 'decimal.js';
 import { PdfRendererService, dateCell, headerCell, moneyCell, pageFooter } from '../../common/pdf/pdf-renderer.service';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 /** Lo que el PDF necesita del detalle del estado (`OwnerStatementsService.findOne`). */
 export interface StatementPdfInput {
@@ -92,7 +93,7 @@ export class OwnerStatementPdfService {
       ...(draft ? { watermark: { text: 'BORRADOR', opacity: 0.08, bold: true } } : {}),
       content: [
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
-        tenant?.cuit ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center' } : { text: '' },
+        { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         {
           text: `ESTADO DE CUENTA — ${formatPeriodAR(s.period).toUpperCase()}`,
           style: 'title',
@@ -115,7 +116,7 @@ export class OwnerStatementPdfService {
           : []),
         ...(s.groups.length ? groups : [{ text: 'Sin movimientos en el período.', italics: true, margin: [0, 12, 0, 0] }]),
       ],
-      footer: pageFooter(tenant?.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     });
   }
 }

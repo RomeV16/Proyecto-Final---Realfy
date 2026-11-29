@@ -14,6 +14,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { getParties } from '../contracts/contract-parties';
 import { MoveOutService } from './move-out.service';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 const KIND_LABEL: Record<string, string> = {
   AlquilerPendiente: 'Alquiler pendiente',
@@ -70,7 +71,7 @@ export class MoveOutPdfService {
     const buffer = await this.renderer.render({
       content: [
         { text: tenant?.name ?? 'Inmobiliaria', style: 'header', alignment: 'center' },
-        tenant?.cuit ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center' } : { text: '' },
+        { text: cuitLine(tenant?.cuit) ?? '', alignment: 'center' },
         { text: 'LIQUIDACIÓN DE EGRESO', style: 'title', alignment: 'center', margin: [0, 15, 0, 5] },
         { text: confirmed ? 'Confirmada' : 'Borrador', alignment: 'center', margin: [0, 0, 0, 10] },
         {
@@ -107,7 +108,7 @@ export class MoveOutPdfService {
           margin: [0, 30, 0, 0],
         },
       ],
-      footer: pageFooter(tenant?.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     });
     return { buffer, filename: `liquidacion-egreso-${String(settlement.id).slice(0, 8)}.pdf` };
   }

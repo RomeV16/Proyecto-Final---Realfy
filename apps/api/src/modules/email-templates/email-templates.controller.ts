@@ -19,10 +19,10 @@ export class EmailTemplatesController {
   ) {}
 
   /**
-   * GET /email-templates — List all email templates for the tenant.
-   * Admin/Gerente/Marketing (campaign comms).
+   * GET /email-templates — List the email templates for the tenant.
+   * Admin/Gerente/Marketing see all; Ventas only the active ones (to send).
    */
-  @Roles(...MARKETING_ROLES)
+  @Roles(...SALES_MARKETING_ROLES)
   @Get('email-templates')
   async findAll(@Query() query: Record<string, any>) {
     return this.emailTemplatesService.findAll(query);

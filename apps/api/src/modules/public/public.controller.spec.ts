@@ -97,7 +97,6 @@ describe('PublicController', () => {
       const result = await controller.getProfile(req);
 
       expect(result).toEqual({
-        id: TENANT_A.id,
         name: TENANT_A.name,
         slug: TENANT_A.slug,
         province: TENANT_A.province,
@@ -105,6 +104,7 @@ describe('PublicController', () => {
         brandPrimary: TENANT_A.brandPrimary,
         brandSecondary: TENANT_A.brandSecondary,
       });
+      expect(result).not.toHaveProperty('id');
       expect(result).not.toHaveProperty('isActive');
       expect(result).not.toHaveProperty('cuit');
     });

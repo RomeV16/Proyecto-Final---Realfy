@@ -38,11 +38,19 @@ describe('InboxSlaScheduler', () => {
       where: {
         slaBreachedAt: null,
         firstResponseAt: null,
+        replyHeldAt: null,
         slaDueAt: { lte: NOW },
         status: { notIn: ['Resuelta', 'Archivada'] },
       },
       orderBy: [{ slaDueAt: 'asc' }, { id: 'asc' }],
     });
+  });
+
+  it('CP-2220 — una consulta con la respuesta retenida por el envío apagado no se busca como vencida: no se marca ni se avisa', async () => {
+    const { scheduler, client, notifications } = build();
+    await scheduler.flagTenant('t-1', NOW);
+    expect(client.conversation.findMany.mock.calls[0][0].where).toHaveProperty('replyHeldAt', null);
+    expect(notifications.createNotification).not.toHaveBeenCalled();
   });
 
   it('sin consultas vencidas no consulta a la gerencia ni avisa', async () => {
@@ -55,7 +63,7 @@ describe('InboxSlaScheduler', () => {
   it('marca la consulta una sola vez y avisa al responsable y a la gerencia, sin repetir destinatarios', async () => {
     const { scheduler, client, notifications } = build({ due: [overdue('c-1', 'u-admin')] });
     await expect(scheduler.flagTenant('t-1', NOW)).resolves.toBe(1);
-    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'c-1', slaBreachedAt: null }, data: { slaBreachedAt: NOW } });
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'c-1', slaBreachedAt: null, replyHeldAt: null }, data: { slaBreachedAt: NOW } });
     const users = notifications.createNotification.mock.calls.map((c) => c[0].userId);
     expect(users).toEqual(['u-admin', 'u-gerente']);
     expect(notifications.createNotification.mock.calls[0][0]).toMatchObject({

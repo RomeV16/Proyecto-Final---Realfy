@@ -54,6 +54,9 @@ export const ACTION_ROLES = {
   /** Dar de alta el emisor delegado de un locador y definir qué y cuándo se factura. */
   'lessorInvoicing.configure': [Admin, Gerente],
 
+  /** Pagos: el extracto de cobros y la deuda (la API los deja a facturación, gestión y solo lectura). */
+  'payments.view': [Admin, Gerente, Liquidaciones, Lectura],
+
   // Reportes, morosidad y tablero
   'reports.view': [Admin, Gerente, Liquidaciones],
   'reports.schedule': [Admin, Gerente],
@@ -117,6 +120,10 @@ export const ACTION_ROLES = {
   /** Ver el equipo (solo lectura) y gestionarlo: invitar, cambiar roles, dar de baja. */
   'users.view': [Admin, Gerente],
   'users.manage': [Admin],
+  /** Registro de auditoría: quién cambió qué y cuándo (solo lectura). */
+  'audit.view': [Admin, Gerente],
+  /** Administrar las plantillas de correo (alta, edición y baja); enviar con una plantilla es de `leads.manage`. */
+  'emailTemplates.manage': [Admin, Gerente, UserRole.Marketing],
   /** Configurar qué roles leen los datos sensibles (política de lectura). */
   'permissions.manage': [Admin],
   /** Cambiar los valores por defecto de la operación (vencimiento, rezago, honorarios...). */

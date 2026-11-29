@@ -3,6 +3,8 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useRouter } from '@/i18n/navigation';
+import { safeRedirectTarget } from '@/lib/api-client';
+import { assignLocation } from '@/lib/hard-navigation';
 import { PortalLoginRequestSchema } from '@realfy/shared';
 import { usePortalAuth } from '@/lib/portal-auth-context';
 import { PortalApiRequestError } from '@/lib/portal-api-client';
@@ -35,6 +37,12 @@ export default function PortalLoginPage() {
     setLoading(true);
     try {
       await login(email, password);
+      // Si llegó desde una pantalla del portal, vuelve a ella.
+      const back = safeRedirectTarget(window.location.search);
+      if (back) {
+        assignLocation(back);
+        return;
+      }
       router.push('/portal');
     } catch (err) {
       if (err instanceof PortalApiRequestError) {

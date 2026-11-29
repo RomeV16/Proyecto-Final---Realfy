@@ -51,7 +51,8 @@ export function safeRedirectTarget(search: string): string | null {
   } catch {
     return null;
   }
-  if (/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?auth(?:\/|$)/.test(target)) return null;
+  // Ni al ingreso del panel ni al del portal: volver ahí dejaría a la persona en la pantalla de ingreso.
+  if (/^\/(?:[a-z]{2}(?:-[A-Z]{2})?\/)?(?:portal\/)?auth(?:\/|$)/.test(target)) return null;
   return target;
 }
 

@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
+import { ErrorNotice } from '@/components/ui/error-notice';
 import { apiClient } from '@/lib/api-client';
 import type { ImportEntityType, ColumnMappingInput } from '@realfy/shared';
 import type { UploadResult, ValidationResult, ExecuteResult } from './import-wizard';
@@ -26,7 +27,7 @@ export function StepConfirm({
   const t = useTranslations('import');
 
   const [executing, setExecuting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<ExecuteResult | null>(null);
 
   const handleExecute = useCallback(async () => {
@@ -43,11 +44,11 @@ export function StepConfirm({
       });
       setResult(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('confirm.error'));
+      setError(err);
     } finally {
       setExecuting(false);
     }
-  }, [uploadResult.fileId, entityType, columnMappings, t]);
+  }, [uploadResult.fileId, entityType, columnMappings]);
 
   // Completed state
   if (result) {
@@ -112,6 +113,9 @@ export function StepConfirm({
                 </tbody>
               </table>
             </div>
+            {result.errors.length > 50 && (
+              <p className="text-xs text-red-600">{t('validation.moreErrors', { shown: 50, total: result.errors.length })}</p>
+            )}
           </div>
         )}
 
@@ -174,11 +178,7 @@ export function StepConfirm({
       </div>
 
       {/* Error message */}
-      {error && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
+      {error != null && <ErrorNotice error={error} fallback={t('confirm.error')} />}
 
       {/* Executing spinner */}
       {executing && (

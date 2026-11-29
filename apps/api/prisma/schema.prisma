@@ -330,7 +330,10 @@ model Tenant {
   id                  String     @id @default(uuid())
   name                String
   slug                String?    @unique
-  cuit                String
+  /// Cuándo cambió el identificador por última vez (un cambio cada 24 horas).
+  slugChangedAt       DateTime?
+  /// Opcional hasta que la inmobiliaria lo carga en Configuración (no se inventa uno).
+  cuit                String?
   province            String
   timezone            String     @default("America/Buenos_Aires")
   currency            Currency   @default(ARS)
@@ -358,6 +361,7 @@ model Tenant {
   properties          Property[]
   persons             Person[]
   pipelines           Pipeline[]
+  slugHistory         TenantSlug[]
 
   ticketCategories TicketCategory[]
   tickets          Ticket[]
@@ -3108,6 +3112,21 @@ model LibroIvaExport {
 
 // ─── Scoring Models ─────────────────────────────────────
 
+/// Identificadores de micrositio que una inmobiliaria usó alguna vez. Uno usado no se asigna a otra:
+/// los enlaces, el correo entrante (`boletas+<slug>@`, `consultas+<slug>@`) y los dominios propios lo siguen
+/// resolviendo a su dueña.
+model TenantSlug {
+  id        String   @id @default(uuid())
+  tenantId  String
+  slug      String   @unique
+  createdAt DateTime @default(now())
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@map("tenant_slugs")
+}
+
 model TenantScoreConfig {
   id                   String   @id @default(uuid())
   tenantId             String   @unique
@@ -3449,6 +3468,8 @@ enum MessageStatus {
   Failed
   Blocked
   Cancelled
+  /// Era más viejo que el máximo cuando se encendió el envío: no salió y queda a la vista para reenviarlo a mano.
+  Expired
 }
 
 enum ConsentStatus {
@@ -3475,6 +3496,8 @@ model MessageOutbox {
   status          MessageStatus  @default(Pending)
   /// Por qué sigue pendiente o quedó bloqueado (MESSAGING_OFF, PROVIDER_NOT_CONFIGURED, QUIET_HOURS, NOT_IN_ALLOWLIST, OPTED_OUT, NO_OPT_IN).
   statusReason    String?
+  /// Cuándo quedó retenido por primera vez (envío apagado, proveedor sin configurar, horario, reintento). No se pisa: el máximo de antigüedad se cuenta desde acá, sea cual sea el motivo actual.
+  firstHeldAt     DateTime?
   providerMsgId   String?        @unique
   error           String?
   attempts        Int            @default(0)
@@ -3870,6 +3893,8 @@ model Conversation {
   relatedId       String?
   assigneeUserId  String?
   firstResponseAt DateTime?
+  /// El equipo respondió pero el mensaje quedó retenido (envío apagado): no cuenta como respuesta ni vence el plazo.
+  replyHeldAt     DateTime?
   slaDueAt        DateTime?
   slaBreachedAt   DateTime?
   autoRepliedAt   DateTime?

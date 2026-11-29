@@ -74,9 +74,14 @@ export function ConversationThread({
     setSending(true);
     setError(null);
     try {
-      await apiClient(`/conversations/${c.id}/reply`, { method: 'POST', body: JSON.stringify({ body }) });
+      const result = await apiClient<{ statusReason?: string | null } | null>(`/conversations/${c.id}/reply`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      });
       setText('');
-      toast.success(t('thread.sent'));
+      // Con el envío apagado en el servidor el mensaje queda en la bandeja de salida y no sale: se dice así.
+      if (result?.statusReason === 'MESSAGING_OFF') toast.info(t('thread.heldOff'));
+      else toast.success(t('thread.sent'));
       onChanged();
     } catch (err) {
       setError(err);
@@ -156,7 +161,7 @@ export function ConversationThread({
             </Link>
           )}
           {c.lead && (
-            <Link href="/leads" className="text-[var(--color-brand-600)] hover:underline">
+            <Link href={`/leads/${c.lead.id}`} className="text-[var(--color-brand-600)] hover:underline">
               {t('thread.lead')}
             </Link>
           )}

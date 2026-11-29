@@ -76,6 +76,7 @@ export function ContractTemplatesManager() {
   const [data, setData] = useState<TemplatePage | null>(null);
   const [page, setPage] = useState(1);
   const [loadError, setLoadError] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<unknown>(null);
@@ -180,6 +181,23 @@ export function ContractTemplatesManager() {
     }
   }
 
+  /** Carga las plantillas predeterminadas (alquiler, temporario y compraventa); si ya están, no repite nada. */
+  async function seedDefaults() {
+    setSeeding(true);
+    try {
+      const created = await apiClient<unknown[]>('/contract-templates/seed-defaults', { method: 'POST' });
+      const count = Array.isArray(created) ? created.length : 0;
+      if (count > 0) toast.success(t('seed.done', { count }));
+      else toast.info(t('seed.already'));
+      setPage(1);
+      await load();
+    } catch {
+      toast.error(t('seed.error'));
+    } finally {
+      setSeeding(false);
+    }
+  }
+
   const position = apiSyntaxPosition(saveError);
 
   if (draft) {
@@ -278,12 +296,27 @@ export function ContractTemplatesManager() {
           <h1 className="h1">{t('title')}</h1>
           <p className="mt-1 text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
         </div>
-        <Button onClick={() => open(EMPTY_DRAFT)}>{t('newTemplate')}</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" onClick={() => void seedDefaults()} disabled={seeding}>
+            {seeding ? t('seed.loading') : t('seed.button')}
+          </Button>
+          <Button onClick={() => open(EMPTY_DRAFT)}>{t('newTemplate')}</Button>
+        </div>
       </div>
 
-      {loadError && <ErrorNotice error={null} fallback={t('loadError')} />}
+      {loadError && <ErrorNotice error={null} fallback={t('loadError')} onRetry={() => void load()} />}
 
-      {data && data.items.length === 0 && <EmptyState title={t('empty.title')} subtitle={t('empty.subtitle')} />}
+      {data && data.items.length === 0 && (
+        <EmptyState
+          title={t('empty.title')}
+          subtitle={t('empty.subtitle')}
+          action={
+            <Button onClick={() => void seedDefaults()} disabled={seeding}>
+              {seeding ? t('seed.loading') : t('seed.button')}
+            </Button>
+          }
+        />
+      )}
 
       {data && data.items.length > 0 && (
         <ul className="space-y-3">

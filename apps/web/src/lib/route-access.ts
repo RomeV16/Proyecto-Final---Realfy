@@ -1,0 +1,42 @@
+import { navItems } from '@/components/layout/nav-items';
+import { can, type Action } from '@/lib/permissions';
+
+/**
+ * Pantallas que no están en el menú pero tienen su propia restricción: las subpáginas de Configuración.
+ * Los permisos son los de `ACTION_ROLES`, que siguen los `@Roles` de la API.
+ */
+const EXTRA_ROUTES: readonly { href: string; action: Action }[] = [
+  { href: '/configuracion/valores-por-defecto', action: 'operationalDefaults.manage' },
+  { href: '/configuracion/indices', action: 'settings.manage' },
+  { href: '/configuracion/plantillas', action: 'settings.manage' },
+  { href: '/configuracion/pipeline', action: 'settings.manage' },
+  { href: '/configuracion/scoring', action: 'scoring.configure' },
+  { href: '/configuracion/mensajeria', action: 'messaging.manage' },
+  { href: '/configuracion/bandeja', action: 'inbox.configure' },
+  { href: '/configuracion/tickets', action: 'tickets.categories' },
+  { href: '/configuracion/importaciones', action: 'imports.manage' },
+  { href: '/configuracion/fiscal', action: 'fiscal.configure' },
+];
+
+/** Cada ruta protegida con la acción que la habilita: el menú más las subpáginas de Configuración. */
+export const ROUTE_ACTIONS: readonly { href: string; action: Action }[] = [
+  ...navItems.flatMap((item) => (item.action ? [{ href: item.href, action: item.action }] : [])),
+  ...EXTRA_ROUTES,
+];
+
+/** La acción que exige la ruta (la entrada más específica que la contiene), o null si es libre para el personal. */
+export function requiredAction(pathname: string): Action | null {
+  let best: { href: string; action: Action } | null = null;
+  for (const route of ROUTE_ACTIONS) {
+    const matches = pathname === route.href || pathname.startsWith(`${route.href}/`);
+    if (matches && (!best || route.href.length > best.href.length)) best = route;
+  }
+  return best ? best.action : null;
+}
+
+/** `false` si la ruta exige una acción que el rol no tiene. Sin rol (sesión sin cargar) no se bloquea. */
+export function canOpenRoute(role: string | null | undefined, pathname: string): boolean {
+  if (!role) return true;
+  const action = requiredAction(pathname);
+  return action === null || can(role, action);
+}

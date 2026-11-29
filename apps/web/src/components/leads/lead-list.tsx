@@ -2,7 +2,10 @@
 
 import { useTranslations } from 'next-intl';
 import { Spinner } from '@/components/ui/spinner';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { apiClient } from '@/lib/api-client';
+import { parsePositiveAmount } from '@/lib/cash';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
 import { LeadSource } from '@realfy/shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -14,6 +17,7 @@ import { Link } from '@/i18n/navigation';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { useCan, can } from '@/lib/permissions';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ReassignModal, ConvertModal, LoseModal, type UserOption } from './lead-modals';
 
 /* ──────────── Types ──────────── */
 
@@ -28,6 +32,7 @@ interface LeadPerson {
 interface LeadPipeline {
   id: string;
   name: string;
+  type?: string;
 }
 
 interface LeadStage {
@@ -69,18 +74,6 @@ interface PipelineOption {
   id: string;
   name: string;
   stages: { id: string; name: string; sortOrder: number }[];
-}
-
-interface UserOption {
-  id: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-}
-
-interface PropertyOption {
-  id: string;
-  title: string;
 }
 
 /* ──────────── Filters ──────────── */
@@ -299,13 +292,12 @@ function ListSkeleton() {
 
 /* ──────────── Modals ──────────── */
 
-function CreateLeadModal({ open, onClose, onCreated, pipelines, users, properties }: {
+function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
   pipelines: PipelineOption[];
   users: UserOption[];
-  properties: PropertyOption[];
 }) {
   const t = useTranslations('leads.form');
   const tSources = useTranslations('leads.sources');
@@ -314,18 +306,20 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
   const [form, setForm] = useState({
     firstName: '', lastName: '', email: '', phone: '',
     pipelineId: '', currentStageId: '', source: '' as string,
-    propertyId: '', assignedToUserId: '', notes: '',
+    assignedToUserId: '', notes: '', budget: '', budgetCurrency: 'ARS',
   });
+  const [property, setProperty] = useState<PropertyRef | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
 
   const selectedPipeline = pipelines.find(p => p.id === form.pipelineId);
   const stages = useMemo(() => selectedPipeline?.stages || [], [selectedPipeline]);
 
   useEffect(() => {
     if (open) {
-      setForm({ firstName: '', lastName: '', email: '', phone: '', pipelineId: '', currentStageId: '', source: '', propertyId: '', assignedToUserId: '', notes: '' });
-      setError('');
+      setForm({ firstName: '', lastName: '', email: '', phone: '', pipelineId: '', currentStageId: '', source: '', assignedToUserId: '', notes: '', budget: '', budgetCurrency: 'ARS' });
+      setProperty(null);
+      setError(null);
     }
   }, [open]);
 
@@ -343,10 +337,15 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    setError('');
+    setError(null);
 
     if (!form.email && !form.phone) {
       setError(t('contactRequired'));
+      return;
+    }
+    const budget = form.budget.trim() ? parsePositiveAmount(form.budget) : null;
+    if (form.budget.trim() && !budget) {
+      setError(t('budgetInvalid'));
       return;
     }
 
@@ -361,7 +360,11 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
       if (form.phone) body.phone = form.phone;
       if (form.pipelineId) body.pipelineId = form.pipelineId;
       if (form.currentStageId) body.currentStageId = form.currentStageId;
-      if (form.propertyId) body.propertyId = form.propertyId;
+      if (property) body.propertyId = property.id;
+      if (budget) {
+        body.budget = budget;
+        body.budgetCurrency = form.budgetCurrency;
+      }
       if (form.assignedToUserId) body.assignedToUserId = form.assignedToUserId;
       if (form.notes) body.notes = form.notes;
 
@@ -373,11 +376,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
       onCreated();
       onClose();
     } catch (err) {
-      if (err instanceof ApiRequestError) {
-        setError(err.message);
-      } else {
-        setError(t('error'));
-      }
+      setError(err);
     } finally {
       setSubmitting(false);
     }
@@ -392,9 +391,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
           <h2 className="text-lg font-semibold text-slate-900">{t('title')}</h2>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          {error && (
-            <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-sm text-red-700">{error}</div>
-          )}
+          {error != null && <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : t('error')} />}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -456,20 +453,40 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">{t('property')}</label>
-              <select value={form.propertyId} onChange={e => setForm(f => ({ ...f, propertyId: e.target.value }))}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
-                <option value="">{t('propertyPlaceholder')}</option>
-                {properties.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
-              </select>
-            </div>
+            <PropertySearch
+              value={property}
+              onChange={setProperty}
+              labels={{
+                field: t('property'),
+                hint: t('propertyHint'),
+                change: t('changeProperty'),
+                none: t('noProperties'),
+                results: t('propertyResults'),
+              }}
+            />
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">{t('assignedTo')}</label>
               <select value={form.assignedToUserId} onChange={e => setForm(f => ({ ...f, assignedToUserId: e.target.value }))}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
                 <option value="">{t('assignedToPlaceholder')}</option>
                 {ventasUsers.map(u => <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="lead-budget" className="block text-xs font-medium text-slate-500 mb-1">{t('budget')}</label>
+              <input id="lead-budget" type="text" inputMode="decimal" value={form.budget} onChange={e => setForm(f => ({ ...f, budget: e.target.value }))}
+                placeholder={t('budgetPlaceholder')}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
+            </div>
+            <div>
+              <label htmlFor="lead-budget-currency" className="block text-xs font-medium text-slate-500 mb-1">{t('budgetCurrency')}</label>
+              <select id="lead-budget-currency" value={form.budgetCurrency} onChange={e => setForm(f => ({ ...f, budgetCurrency: e.target.value }))}
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
+                <option value="ARS">ARS</option>
+                <option value="USD">USD</option>
               </select>
             </div>
           </div>
@@ -497,181 +514,6 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users, propertie
   );
 }
 
-function ReassignModal({ open, lead, users, onClose, onDone }: {
-  open: boolean;
-  lead: LeadItem | null;
-  users: UserOption[];
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const t = useTranslations('leads.actions');
-  const tCommon = useTranslations('common');
-  const [userId, setUserId] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => { if (open) { setUserId(''); setError(''); } }, [open]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lead || !userId) return;
-    setSubmitting(true);
-    try {
-      await apiClient(`/leads/${lead.id}/assign`, {
-        method: 'PATCH',
-        body: JSON.stringify({ assignedToUserId: userId }),
-      });
-      onDone();
-      onClose();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('error'));
-    } finally { setSubmitting(false); }
-  }
-
-  return (
-    <Dialog open={open && !!lead} onClose={onClose} busy={submitting} size="sm">
-      <form onSubmit={handleSubmit}>
-        <DialogHeader>
-          <h2 className="text-lg font-semibold text-slate-900">{t('reassignTitle')}</h2>
-        </DialogHeader>
-        <DialogBody className="space-y-4">
-          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-          <select required value={userId} onChange={e => setUserId(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500">
-            <option value="">{t('reassignPlaceholder')}</option>
-            {users.filter(u => can(u.role, 'leads.assignable')).map(u => (
-              <option key={u.id} value={u.id}>{u.firstName} {u.lastName}</option>
-            ))}
-          </select>
-        </DialogBody>
-        <DialogFooter>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors">{tCommon('cancel')}</button>
-          <button type="submit" disabled={submitting || !userId} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50">
-            {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {tCommon('confirm')}</button>
-        </DialogFooter>
-      </form>
-    </Dialog>
-  );
-}
-
-function ConvertModal({ open, lead, onClose, onDone }: {
-  open: boolean;
-  lead: LeadItem | null;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const t = useTranslations('leads.actions');
-  const tRoles = useTranslations('leads.roles');
-  const tCommon = useTranslations('common');
-  const [role, setRole] = useState('Inquilino');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => { if (open) setError(''); }, [open]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lead) return;
-    setSubmitting(true);
-    try {
-      await apiClient(`/leads/${lead.id}/convert`, {
-        method: 'POST',
-        body: JSON.stringify({ targetRole: role }),
-      });
-      onDone();
-      onClose();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('error'));
-    } finally { setSubmitting(false); }
-  }
-
-  return (
-    <Dialog open={open && !!lead} onClose={onClose} busy={submitting} size="sm">
-      <form onSubmit={handleSubmit}>
-        <DialogHeader>
-          <h2 className="text-lg font-semibold text-slate-900">{t('convertTitle')}</h2>
-        </DialogHeader>
-        <DialogBody className="space-y-4">
-          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-          <label className="block text-xs font-medium text-slate-500 mb-1">{t('convertAs')}</label>
-          <div className="flex gap-3">
-            {(['Inquilino', 'Comprador'] as const).map(r => (
-              <label key={r} className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 rounded-lg border cursor-pointer transition-colors ${role === r ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-slate-200 hover:bg-slate-50'}`}>
-                <input type="radio" name="role" value={r} checked={role === r} onChange={() => setRole(r)} className="sr-only" />
-                <span className="text-sm font-medium">{tRoles(r)}</span>
-              </label>
-            ))}
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors">{tCommon('cancel')}</button>
-          <button type="submit" disabled={submitting} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 transition-colors disabled:opacity-50">
-            {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {t('convert')}</button>
-        </DialogFooter>
-      </form>
-    </Dialog>
-  );
-}
-
-function LoseModal({ open, lead, onClose, onDone }: {
-  open: boolean;
-  lead: LeadItem | null;
-  onClose: () => void;
-  onDone: () => void;
-}) {
-  const t = useTranslations('leads.actions');
-  const tCommon = useTranslations('common');
-  const [reason, setReason] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => { if (open) { setReason(''); setError(''); } }, [open]);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!lead) return;
-    if (!reason.trim()) { setError(t('lostReasonRequired')); return; }
-    setSubmitting(true);
-    try {
-      await apiClient(`/leads/${lead.id}/lose`, {
-        method: 'POST',
-        body: JSON.stringify({ lostReason: reason }),
-      });
-      onDone();
-      onClose();
-    } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : t('error'));
-    } finally { setSubmitting(false); }
-  }
-
-  return (
-    <Dialog open={open && !!lead} onClose={onClose} busy={submitting} size="sm">
-      <form onSubmit={handleSubmit}>
-        <DialogHeader>
-          <h2 className="text-lg font-semibold text-slate-900">{t('markLostTitle')}</h2>
-        </DialogHeader>
-        <DialogBody className="space-y-4">
-          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-          <div>
-            <label className="block text-xs font-medium text-slate-500 mb-1">{t('lostReason')}</label>
-            <textarea required rows={3} value={reason} onChange={e => setReason(e.target.value)}
-              placeholder={t('lostReasonPlaceholder')}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 resize-none" />
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors">{tCommon('cancel')}</button>
-          <button type="submit" disabled={submitting || !reason.trim()} className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-700 transition-colors disabled:opacity-50">
-            {submitting && <Spinner className="w-4 h-4 text-white" />}
-            {t('markLost')}</button>
-        </DialogFooter>
-      </form>
-    </Dialog>
-  );
-}
-
 /* ──────────── Main Component ──────────── */
 
 export function LeadList() {
@@ -687,7 +529,7 @@ export function LeadList() {
   // Datos de referencia
   const [pipelines, setPipelines] = useState<PipelineOption[]>([]);
   const [users, setUsers] = useState<UserOption[]>([]);
-  const [properties, setProperties] = useState<PropertyOption[]>([]);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   // Modales
   const [showCreate, setShowCreate] = useState(false);
@@ -698,7 +540,7 @@ export function LeadList() {
   const canCreate = useCan('leads.manage');
 
   useEffect(() => {
-    // Cada lista se carga por separado: `/users` es solo para Admin y Gerente y su 403 no debe vaciar las otras dos.
+    // Cada lista se carga por separado: si una falla, las otras siguen funcionando.
     async function loadRef<T>(path: string, apply: (res: T) => void) {
       try {
         apply(await apiClient<T>(path));
@@ -709,8 +551,8 @@ export function LeadList() {
     async function loadRefs() {
       await Promise.all([
         loadRef<PipelineOption[] | { items: PipelineOption[] }>('/pipelines', (res) => setPipelines(listOf(res))),
-        loadRef<UserOption[] | { items: UserOption[] }>('/users', (res) => setUsers(listOf(res))),
-        loadRef<{ items: PropertyOption[] }>('/properties?limit=100', (res) => setProperties(res.items || [])),
+        // Quienes pueden quedar a cargo de un interesado: lo ven todos los roles que los gestionan, no solo la administración.
+        loadRef<UserOption[] | { items: UserOption[] }>('/leads/assignable-users', (res) => setUsers(listOf(res))),
       ]);
     }
     void loadRefs();
@@ -720,6 +562,7 @@ export function LeadList() {
 
   const fetchLeads = useCallback(async (f: Filters) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const params = new URLSearchParams();
       const activeTab = f.statusTab === 'active';
@@ -757,10 +600,8 @@ export function LeadList() {
         totalPages,
       });
     } catch (err) {
-      if (err instanceof ApiRequestError) {
-        console.error(`[LeadList] fetch error: ${err.statusCode} ${err.errorCode}`);
-      }
-      setData({ items: [], total: 0, page: 1, limit: LIMIT, totalPages: 0 });
+      // Un error de carga no es una lista vacía: se avisa y se ofrece reintentar.
+      setLoadError(err);
     } finally {
       setLoading(false);
     }
@@ -906,7 +747,9 @@ export function LeadList() {
         </div>
       </div>
 
-      {loading && !data ? (
+      {loadError != null ? (
+        <ErrorNotice error={loadError} fallback={t('loadError')} onRetry={refresh} />
+      ) : loading && !data ? (
         <ListSkeleton />
       ) : items.length === 0 ? (
         hasFilters ? (
@@ -997,7 +840,6 @@ export function LeadList() {
         onCreated={refresh}
         pipelines={pipelines}
         users={users}
-        properties={properties}
       />
       <ReassignModal
         open={!!reassignLead}

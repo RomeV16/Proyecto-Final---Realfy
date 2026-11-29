@@ -55,9 +55,64 @@ Alquileres (Ajustes del mes, Boletas del mes, Boletas recibidas, Centro de carga
 Liquidaciones), Cobros y caja (Pagos, Caja, Morosidad, Cobranza, Honorarios,
 Facturación), Locadores (Locadores, Estados de cuenta, Rendiciones), Atención
 (Tickets, Proveedores, Mensajería) y Administración (Reportes, Importar, Calidad de
-datos, Usuarios, Permisos). Cada sección se pliega y se despliega desde su título,
+datos, Usuarios, Permisos, Plantillas de correo, Auditoría). Cada sección se pliega y se despliega desde su título,
 salvo Inicio, que queda siempre abierta; una sección sin ninguna pantalla permitida
 para el rol no aparece. La barra entera se puede contraer a una columna de íconos.
+
+**Qué pantalla abre cada rol.** El menú, la protección de cada dirección y los permisos
+de la API siguen la misma tabla: lo que un rol no puede usar no se le muestra, y si
+entra por la dirección ve el aviso «No tenés permiso para ver esta pantalla». Una
+prueba automática compara esta tabla con los permisos de cada ruta de la API. En
+Facturación el menú lo ve cualquier rol cuya política de lectura lo permita (ver
+«Permisos de lectura»); las condiciones propias de la facturación se detallan en esa
+sección.
+
+| Pantalla | Ruta | Admin | Gerente | Ventas | Liquidaciones | Soporte | Marketing | Lectura |
+|---|---|---|---|---|---|---|---|---|
+| Panel | `/dashboard` | sí | sí | sí | sí | sí | sí | sí |
+| Vencimientos | `/vencimientos` | sí | sí | sí | sí | sí | sí | sí |
+| Notificaciones | `/notifications` | sí | sí | sí | sí | sí | sí | sí |
+| Propiedades | `/properties` | sí | sí | sí | sí | sí | sí | sí |
+| Personas | `/persons` | sí | sí | sí | sí | sí | sí | sí |
+| Contratos | `/contracts` | sí | sí | sí | sí | sí | sí | sí |
+| Llaves fuera | `/llaves` | sí | sí | sí | — | sí | — | sí |
+| Bandeja de consultas | `/bandeja` | sí | sí | sí | — | sí | sí | — |
+| Publicaciones | `/publicaciones` | sí | sí | sí | sí | sí | sí | sí |
+| Interesados | `/leads` | sí | sí | sí | sí | sí | sí | sí |
+| Embudo | `/pipeline` | sí | sí | sí | — | — | — | — |
+| Ventas | `/ventas` | sí | sí | sí | — | — | — | sí |
+| Ajustes del mes | `/ajustes` | sí | sí | — | sí | — | — | — |
+| Boletas del mes | `/boletas` | sí | sí | — | sí | — | — | — |
+| Boletas recibidas | `/boletas/recibidas` | sí | sí | — | sí | — | — | sí |
+| Centro de carga | `/cargos` | sí | sí | — | sí | — | — | — |
+| Liquidaciones | `/liquidaciones` | sí | sí | sí | sí | sí | sí | sí |
+| Pagos | `/pagos` | sí | sí | — | sí | — | — | sí |
+| Caja | `/caja` | sí | sí | — | sí | — | — | sí |
+| Morosidad | `/delinquency` | sí | sí | — | — | — | — | — |
+| Cobranza | `/cobranza` | sí | sí | — | sí | — | — | sí |
+| Honorarios | `/honorarios` | sí | sí | sí | sí | sí | — | sí |
+| Facturación | `/invoices` | sí | sí | sí | sí | sí | sí | sí |
+| Locadores | `/locadores` | sí | sí | — | sí | — | — | sí |
+| Rendiciones | `/renditions` | sí | sí | sí | sí | sí | sí | sí |
+| Tickets | `/tickets` | sí | sí | sí | sí | sí | sí | sí |
+| Proveedores | `/providers` | sí | sí | sí | sí | sí | sí | sí |
+| Mensajería | `/mensajeria` | sí | sí | sí | sí | sí | — | sí |
+| Reportes | `/reports` | sí | sí | — | sí | — | — | — |
+| Importar | `/import` | sí | sí | — | — | — | — | — |
+| Calidad de datos | `/calidad-de-datos` | sí | sí | — | — | — | — | — |
+| Usuarios | `/configuracion/usuarios` | sí | sí | — | — | — | — | — |
+| Permisos | `/configuracion/permisos` | sí | — | — | — | — | — | — |
+| Plantillas de correo | `/configuracion/plantillas-de-correo` | sí | sí | — | — | — | sí | — |
+| Auditoría | `/configuracion/auditoria` | sí | sí | — | — | — | — | — |
+| (configuración) valores-por-defecto | `/configuracion/valores-por-defecto` | sí | sí | — | — | — | — | — |
+| (configuración) indices | `/configuracion/indices` | sí | sí | — | — | — | — | — |
+| (configuración) plantillas | `/configuracion/plantillas` | sí | sí | — | — | — | — | — |
+| (configuración) pipeline | `/configuracion/pipeline` | sí | sí | — | — | — | — | — |
+| (configuración) scoring | `/configuracion/scoring` | sí | sí | — | — | — | — | — |
+| (configuración) mensajeria | `/configuracion/mensajeria` | sí | sí | — | — | — | — | — |
+| (configuración) bandeja | `/configuracion/bandeja` | sí | sí | — | — | — | — | — |
+| (configuración) tickets | `/configuracion/tickets` | sí | sí | — | — | — | — | — |
+| (configuración) importaciones | `/configuracion/importaciones` | sí | — | — | — | — | — | — |
 
 La segunda es que el permiso se aplica sobre las operaciones que modifican datos.
 Las consultas de la mayoría de los módulos (listar propiedades, ver un contrato,
@@ -100,8 +155,21 @@ Es uno de los tres roles que entran al tablero del embudo (`/pipeline`), junto
 con Admin y Gerente. **Interesados** (`/leads`) lista a los interesados con su etapa, la
 próxima acción («Hacer el primer contacto», «Retomar el contacto», «Asignar un
 responsable») y a quién están asignados, con pestañas *Todos*, *Activos*,
-*Convertidos* y *Perdidos* y filtros por embudo, etapa, origen y usuario. Sobre interesados carga, edita, mueve de etapa, asigna, registra
-interacciones y visitas, convierte y descarta. Sobre facturación tiene acceso de
+*Convertidos* y *Perdidos* y filtros por embudo, etapa, origen y responsable. Si la
+lista no carga, la pantalla lo dice y ofrece *Reintentar*: no la confunde con «No hay
+interesados». Para elegir o cambiar el responsable el rol Ventas ve la lista de quienes
+gestionan interesados (Admin, Gerente y Ventas activos); no necesita acceso a Usuarios.
+Sobre interesados carga (con presupuesto y propiedad buscada por nombre o dirección),
+edita, mueve de etapa, asigna, registra interacciones y visitas, convierte y descarta.
+La ficha del interesado (`/leads/[id]`) trae todo eso: *Editar datos* (notas,
+presupuesto, moneda, propiedad de interés y origen), *Reasignar*, *Convertir* (propone
+*Comprador* en un embudo de venta e *Inquilino* en uno de alquiler) y *Marcar como
+perdido*, y muestra la propiedad y las notas. Las interacciones y las visitas se cargan de
+a 50, con *Ver más*. **Enviar correo** elige una de las plantillas de correo activas y
+muestra la vista previa; si no hay ninguna, lo dice y lleva a *Configuración → Plantillas
+de correo* a quien puede administrarlas. Si el envío está apagado en el servidor, el
+mensaje aparece como «no se envió» y no se registra ninguna interacción: nunca dice
+«enviado» en falso. Sobre facturación tiene acceso de
 lectura y puede exportar propiedades y personas a CSV y a Excel.
 
 ### Liquidaciones
@@ -124,8 +192,9 @@ pantallas de liquidaciones aparece en modo consulta.
 
 ### Marketing
 
-Administra las plantillas de correo: las crea, las edita, las borra, las
-previsualiza y envía un correo a un interesado a partir de una plantilla. Fuera de eso
+Administra las plantillas de correo en *Configuración → Plantillas de correo*: las crea,
+las edita, las borra y las previsualiza con valores de ejemplo, y envía un correo a un
+interesado a partir de una plantilla. Fuera de eso
 tiene el acceso de lectura general.
 
 ### Lectura
@@ -363,6 +432,9 @@ contrato activo se marca como vencido o renovado.
 
 Desde *Configuración*, *Plantillas de contrato* (Admin y Gerente) se crean, editan
 y borran las plantillas con las que se genera el documento de un contrato. Una
+inmobiliaria nueva ya trae las plantillas predeterminadas (alquiler, alquiler temporario y
+compraventa); a una que se registró antes, el botón *Cargar plantillas predeterminadas*
+se las agrega (no repite las que ya están). Una
 plantilla es un texto con variables entre llaves dobles, como
 `{{contrato.monto}}`. Al lado del cuerpo está el catálogo de variables, con qué es
 cada una; un clic en una variable la inserta donde está el cursor. Una variable sin
@@ -1422,6 +1494,8 @@ vencido.
 - **Vincular** une la consulta con una persona, una propiedad o un contrato (los
   contratos son los de la persona vinculada). Una consulta del micrositio ya llega con
   su interesado y la propiedad consultada.
+- **La lista** pasa de página (50 consultas por vez) y, si falla la carga, ofrece
+  *Reintentar*. El enlace *Ver interesado* del hilo abre la ficha de ese interesado.
 - **Registrar llamada** anota quién llamó y qué se habló. Si ya se atendió, queda en
   curso; si quedó para devolver, se asigna a quien la anota y corre el plazo.
 
@@ -1430,6 +1504,26 @@ vencido.
 de envío del ambiente y, por WhatsApp, solo sale dentro de las 24 horas del mensaje del
 cliente. No detiene el plazo: ese es para una persona. Si la mensajería está apagada
 en el ambiente, queda pendiente con el motivo en el hilo.
+
+**El plazo de primera respuesta cuenta cuando el mensaje sale.** Una respuesta solo cuenta
+como la primera cuando el mensaje se despacha de verdad. Mientras espera en la cola
+(porque el envío está apagado en el servidor, como en producción y en el piloto; porque
+porque falta configurar el proveedor, o simplemente porque todavía no pasó la vuelta del despacho) la consulta queda **retenida**: muestra «Respuesta
+retenida» y no figura como vencida ni genera avisos. Cuando el mensaje sale, pasa a
+respondida. Si no sale (falla, queda bloqueado, lo cancelás en Mensajería o vence sin
+enviarse) la retención se libera y el plazo vuelve a correr; si lo reintentás a mano,
+la consulta se retiene otra vez. Si una consulta resuelta vuelve a escribir y se reabre, la
+respuesta vieja que siguiera en la cola no cuenta para el plazo nuevo.
+
+**Mensajes viejos al encender el envío.** Un mensaje pendiente que lleva más de 24 horas (configurable) desde que
+debió salir **no se manda nunca solo**, sea cual sea el motivo que lo frene (envío apagado, proveedor sin configurar,
+horario o ninguno): pasa a «Vencido sin enviar», se avisa a la gerencia y queda en Mensajería para reenviarlo a mano,
+de a uno, con *Reintentar* si todavía corresponde. La invitación al equipo es la única excepción.
+
+**Si una respuesta salió y después falla.** Si el proveedor informa que una respuesta que ya había salido no llegó
+(rebote, WhatsApp rechazado) y era la única respuesta del equipo, la consulta deja de figurar como respondida, su
+plazo vuelve a correr y se avisa al responsable (si otra respuesta del equipo sigue en la cola, la consulta queda
+retenida hasta que salga).
 
 **WhatsApp y las 24 horas.** Meta solo permite texto libre dentro de las 24 horas del
 último mensaje del cliente. Pasado ese tiempo, la respuesta sale por correo si la persona
@@ -1698,8 +1792,9 @@ reclamos.
 
 ## El sitio público de la inmobiliaria
 
-Cada inmobiliaria tiene un micrositio público, sin necesidad de ninguna sesión.
-Se entra por `/es/p/[slug]`, en el ambiente piloto también por el subdominio
+Cada inmobiliaria tiene un micrositio público, sin necesidad de ninguna sesión. El
+identificador (`slug`) lo asigna el registro y se cambia en *Configuración* (ver
+«Configuración»). Se entra por `/es/p/[slug]`, en el ambiente piloto también por el subdominio
 `<slug>.sitios.realfy.app` y, si la inmobiliaria tiene un dominio propio (por
 ejemplo `www.inmobiliariademo.com.ar`), directamente por ese dominio (ver
 [despliegue.md](./despliegue.md)). Muestra el nombre y la provincia de la
@@ -1733,9 +1828,39 @@ buscadores.
 
 `/configuracion` reúne los datos de la inmobiliaria: nombre, CUIT, provincia,
 matrícula y domicilio (que salen en los contratos generados desde una plantilla),
-colores de marca y logo, que son los que usa el micrositio público. Editar es de
-Admin y Gerente; los demás la ven en modo lectura. Desde ahí se llega a las
-pantallas de configuración específicas:
+el identificador del micrositio, los colores de marca y el logo, que son los que usa el
+micrositio público. Editar es de Admin y Gerente; los demás la ven en modo lectura. Si
+la carga falla, la pantalla lo dice y ofrece *Reintentar*.
+
+- **CUIT.** Una inmobiliaria que se registra desde la aplicación empieza **sin CUIT**: el
+  sistema no inventa uno. Se carga en esta pantalla, con o sin guiones; se valida el
+  dígito verificador y se guarda como `XX-XXXXXXXX-X`. Los CUIT provisorios que dejaba el
+  registro anterior (`00-NNNNNNNN-0`) se borraron; un CUIT ya cargado que no pasa la
+  validación se marca para corregirlo y no impide guardar el resto de los datos. Mientras
+  falte o no sea válido, generar un contrato (o cualquier documento cuya plantilla imprime
+  el CUIT de la inmobiliaria) avisa «Falta el CUIT de la inmobiliaria, o no es válido:
+  cargalo en Configuración» en lugar de imprimir uno falso. Los demás documentos que
+  lo muestran como dato opcional (recibos, cartas de cobranza, devolución de depósito,
+  adenda de renovación, liquidaciones, rendiciones y estado de cuenta del locador) usan
+  el mismo criterio: con un CUIT válido lo imprimen y, si falta o no es válido, **omiten
+  la línea**. El comprobante fiscal de respaldo usa el CUIT del emisor del comprobante
+  (el de la inmobiliaria si no tiene otro) y, si no hay uno válido, no se genera: avisa
+  que hay que cargarlo. Configuración marca el CUIT cargado si no es válido.
+- **Micrositio.** El registro asigna un identificador con un sufijo al azar (por ejemplo
+  `mi-inmobiliaria-k7x2m`), para que no se pueda adivinar. Acá se ve y se cambia
+  (minúsculas, números y guiones) y se muestra la dirección pública resultante, con un
+  enlace para abrirla. Un identificador que otra inmobiliaria usa, o que alguna vez usó,
+  no se puede tomar (el sistema lo avisa); la inmobiliaria sí puede volver a uno suyo.
+  Los nombres de la plataforma (`www`, `app`, `api`, `demo`, `admin`, `sitios`, `soporte`,
+  `realfy` y similares) están reservados; se puede cambiar una vez cada 24 horas y cada
+  inmobiliaria conserva hasta 5 identificadores anteriores.
+  Cambiar el identificador cambia la dirección pública, así que el sistema pide
+  confirmar; los enlaces con el identificador anterior siguen llegando a esta
+  inmobiliaria y redirigen de forma permanente al vigente, conservando la ruta y los parámetros, y el correo a `consultas+<anterior>@` y
+  `boletas+<anterior>@` sigue entrando. El micrositio usa el nombre, los colores y el logo de la sección de
+  marca; el logo se quita dejando el campo vacío.
+
+Desde ahí se llega a las pantallas de configuración específicas:
 
 | Pantalla | Ruta |
 |---|---|
@@ -1745,11 +1870,39 @@ pantallas de configuración específicas:
 | Índices de ajuste | `/configuracion/indices` |
 | Valores por defecto | `/configuracion/valores-por-defecto` |
 | Plantillas de contrato | `/configuracion/plantillas` |
+| Plantillas de correo | `/configuracion/plantillas-de-correo` |
+| Auditoría | `/configuracion/auditoria` |
 | Bandeja de consultas | `/configuracion/bandeja` |
 | Mensajería | `/configuracion/mensajeria` |
 | Usuarios | `/configuracion/usuarios` |
 | Permisos de lectura | `/configuracion/permisos` |
 | Importaciones desde el sistema anterior | `/configuracion/importaciones` |
+
+### Plantillas de correo
+
+`/configuracion/plantillas-de-correo` (Admin, Gerente y Marketing) administra las
+plantillas con las que se escribe a un interesado desde su ficha (*Enviar correo*). Cada
+plantilla tiene nombre, asunto y cuerpo en HTML, con variables entre llaves dobles
+(`{{nombre}}`, `{{nombreCompleto}}`, `{{propiedad}}`, `{{direccion}}`, `{{precio}}`,
+`{{etapa}}`, `{{agente}}`…) que se completan con los datos del interesado al enviar. El
+formulario detecta las variables, deja probar la vista previa con valores de ejemplo (el
+cuerpo se muestra en un marco aislado, sin scripts) y avisa de una variable que no es
+conocida. Se pueden dejar inactivas: el rol Ventas ve y usa solo las activas, y no puede
+crear ni cambiar plantillas. Eliminar pide confirmación.
+
+Con el envío apagado en el servidor (`MESSAGING_MODE=off`, como en producción y en el piloto),
+*Enviar correo* responde que el mensaje **no se envió** y no deja registrada una
+interacción.
+
+### Auditoría
+
+`/configuracion/auditoria` (Admin y Gerente, si la política de lectura de la inmobiliaria
+deja leer la auditoría a su rol) muestra el registro de cambios, de solo lectura: quién,
+cuándo, qué acción (creación, actualización o eliminación) y sobre qué entidad. La lista
+se pagina en el servidor y se filtra por entidad, acción, persona y rango de fechas (la
+fecha sola abarca el día completo). *Ver detalles* muestra qué campos cambiaron, con el
+valor de antes y el de después; los datos sensibles (documento, cuentas bancarias, comisión
+del contrato) salen vacíos para los roles a los que la política de lectura no los deja ver.
 
 ### Etapas del embudo
 

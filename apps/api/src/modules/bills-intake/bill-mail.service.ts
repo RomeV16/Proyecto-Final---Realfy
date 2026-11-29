@@ -5,6 +5,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { BillIntakeService, type IntakeResult } from './bill-intake.service';
+import { findTenantBySlug } from '../tenants/tenant-slug';
 import { isPdf } from './pdf-text.service';
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
@@ -34,9 +35,9 @@ export class BillMailService {
   async ingest(body: unknown): Promise<{ received: true; ignored?: 'invalid-sender'; documents: IntakeResult['document'][] }> {
     const input = parseOrThrow(BillMailIngestSchema, body, 'Invalid inbound bill email');
     const slug = input.tenantSlug ?? tenantSlugFromAddress(input.to);
-    const tenant = slug
-      ? await this.prisma.baseClient.tenant.findFirst({ where: { slug, isActive: true }, select: { id: true } })
-      : null;
+    // El identificador actual o uno anterior: las direcciones ya publicadas siguen llegando a su dueña.
+    const found = slug ? await findTenantBySlug(this.prisma.baseClient as any, slug, { id: true, isActive: true }) : null;
+    const tenant = found?.isActive ? { id: found.id as string } : null;
     if (!tenant) throw new NotFoundException({ error: 'TENANT_NOT_FOUND', message: 'Unknown tenant' });
 
     const from = normalizeEmail(input.from);

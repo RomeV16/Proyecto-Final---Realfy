@@ -113,9 +113,9 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| POST | `/tenants` | Crea una inmobiliaria. | Público |
+| POST | `/auth/register` | Además del usuario Admin, crea la inmobiliaria con un identificador de micrositio único sacado de su nombre (`slug`, con sufijo aleatorio), con el nombre «Mi inmobiliaria», sin CUIT, con los embudos de alquiler y venta y con las plantillas de contrato predeterminadas. El identificador es la raíz «mi-inmobiliaria» más cinco caracteres aleatorios; una colisión se reintenta con otro. | Público |
 | GET | `/tenants/me` | Datos de la inmobiliaria de la sesión. | Autenticado |
-| PATCH | `/tenants/:id` | Edita nombre, provincia, colores de marca, logo, matrícula (`licenseNumber`) y domicilio (`address`) de la inmobiliaria; estos dos salen en las plantillas de contrato y, vacíos o `null`, se borran. | Admin, Gerente |
+| PATCH | `/tenants/:id` | Edita nombre, provincia, colores de marca, logo, matrícula (`licenseNumber`), domicilio (`address`), CUIT (`cuit`) e identificador del micrositio (`slug`) de la inmobiliaria. La matrícula, el domicilio, el CUIT y el logo, vacíos o `null`, se borran. El CUIT es opcional: el registro no inventa uno y, mientras falta, un documento cuya plantilla lo imprime responde 400 `TENANT_CUIT_REQUIRED` en lugar de salir con uno falso (la comprobación exige formato y dígito verificador válidos, no solo que no esté vacío); si se carga, se valida el formato `XX-XXXXXXXX-X` y el dígito verificador (400 `VALIDATION_ERROR`). El `slug` admite minúsculas, números y guiones simples (3 a 60 caracteres) y es único: uno tomado responde 409 `SLUG_ALREADY_TAKEN`; uno reservado de la plataforma (`www`, `app`, `api`, `demo`, `admin`, `sitios`, `soporte`, `realfy` y similares) responde 400 `SLUG_RESERVED`; se puede cambiar una vez cada 24 horas (409 `SLUG_CHANGE_TOO_SOON`) y una inmobiliaria conserva como máximo 5 identificadores anteriores (409 `SLUG_HISTORY_LIMIT`); repetir el vigente no cuenta como cambio; al cambiarlo, el anterior queda en el historial: ninguna otra inmobiliaria lo puede tomar (409 `SLUG_ALREADY_TAKEN`, también ante una carrera), la dueña original sí puede volver a él, y la dirección pública, el micrositio, el correo entrante (`consultas+<slug>@`, `boletas+<slug>@`) y el WhatsApp configurado por identificador siguen resolviéndolo. | Admin, Gerente |
 | GET | `/tenants/me/read-policy` | Política de lectura por rol: un objeto con un arreglo de roles por recurso (`persons.bankAccounts`, `persons.document`, `contracts.commission`, `renditions`, `reports.financial`, `invoices`, `audit`). Sin configurar devuelve la de por defecto: todos los roles leen todo. | Admin |
 | PUT | `/tenants/me/read-policy` | Reemplaza la política completa. Debe traer los siete recursos, solo roles válidos y al Admin en cada uno; si no, 400 `VALIDATION_ERROR`. Rige desde el pedido siguiente. | Admin |
 | GET | `/tenants/me/operational-defaults` | Valores por defecto de la operación: `dueDay`, `leadDays`, `ipcLagMonths`, `allowProvisional` (pago a cuenta con índice estimado, activo de fábrica), `skippedAdjustmentsMode` (`NoRecuperar` de fábrica o `Recuperar`: qué hacer con la inflación de los períodos de ajuste salteados al importar un contrato; el contrato la pacta en `liquidationRules.skippedAdjustmentsMode` al crearlo o en un convenio), `commissionPct`, `fees` (`alta`, `renovacion`, `ventaConstruido`, `ventaLote`, y para los honorarios: `installments` 1, `adjustInstallments` activo, `payer` `Inquilino`/`Locador`/`Ambos`, `lessorSharePct` 50, `contractTotalMode` `ConAjustesConocidos`/`AlquilerInicial`, `vatMode` `NoAplica`, `vatPct` 21, `staffCommissionPct` 0 y `staffCommissionBase` `Neto`/`Bruto`), `valuationUsd`, `upfrontThresholdFees`, `collectionCadence` (`firstReminderDays`, `everyDays`), `collections` (`enabled` apagado de fábrica, `maxLevel` 3, `repeatLastLevel` activo y `letterTermDays` 10, de la cobranza escalonada), `expiryLight` (`redDays`, `yellowDays`) `upfrontBasis` (`ComisionPactada`, `PorcentajePorDefecto`: con qué comisión mensual se mide `upfrontThresholdFees`) y las cuatro convenciones de liquidación: `prorationMode` (`DiasReales`, `Mes30`, `SinProrrateo`), `midMonthAdjustmentMode` (`DesdePeriodoSiguiente`, `Prorrateado`, `DesdeEsePeriodo`), `firstDueMode` (`DiaDeInicio`, `VencimientoMesSiguiente`, `AlFirmar`) y `fixedDiscountProration` (`Proporcional`, `Completo`), y `lateAdjustmentBilling` (`Retroactivo`, `SinRetroactivo`: si un ajuste que se aplica después de emitida la liquidación del mes deja la diferencia como cargo para la próxima; pactable por contrato), y `cash` con las convenciones de caja y cobros (ADR-0012): `lessorDirectOwes` (`TodoLoAjeno`, `SoloInmobiliaria`), `partialAllocation` (`Proporcional`, `InmobiliariaPrimero`), `custodyInAgencyBalance` (`false`), `receiptSeries` (`Unica`, `PorMoneda`, `PorCuenta`), `receiptWhenLessorReceives` (`false`) y `compensationScope` (`CualquierLocador`, `MismoContrato`) (`lessorDirectOwes` se puede pactar por contrato), y `ownerAccounts` con las del estado de cuenta del locador (ADR-0009): `statementCloseDay` (`null` = fin de mes, o 1 a 28) y `lessorChargeTiming` (`AlGenerarEstado`, `AlEmitirEstado`). y `repairs` con `preauthLimit` (importe en pesos hasta el que la inmobiliaria actúa sin consultar al locador; de fábrica 0: siempre se consulta) y `managementFeePct` (porcentaje del honorario por gestión de una reparación que se propone al imputar; de fábrica 0). Sin configurar devuelve los del código (10, 10, 2, activo, 7, 5/5/3/5, 100, 2, 5/5, 30/60). | Autenticado |
@@ -130,7 +130,8 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 | POST | `/users/:id/reactivate` | Vuelve a habilitar al usuario. | Admin |
 | POST | `/users/:id/invitation/resend` | Reenvía una invitación pendiente (`:id` es el de la invitación): rota el token, el anterior deja de servir y el plazo se renueva. | Admin |
 | POST | `/users/:id/password-reset-link` | Genera un enlace de un solo uso para que ese usuario elija una contraseña nueva. 400 `USER_INACTIVE` si está dado de baja. | Admin |
-| GET | `/audit-logs` | Traza de las operaciones sensibles, con filtros (`entity`, `from`, `to`, `page`, `limit`). `entity` es el nombre del modelo (`Property`, `TicketCategory`); también devuelve los registros anteriores que quedaron con el nombre que derivaba la URL (`Propertie`, `Ticket-categorie`). | Admin, Gerente |
+| GET | `/audit-logs` | Traza de las operaciones sensibles, paginada en el servidor, con filtros (`entity`, `action` (`CREATE`, `UPDATE` o `DELETE`), `userId`, `from`, `to`, `page`, `limit`). `entity` es el nombre del modelo (`Property`, `TicketCategory`); también devuelve los registros anteriores que quedaron con el nombre que derivaba la URL (`Propertie`, `Ticket-categorie`). `from` y `to` aceptan un instante o una fecha sola (`2026-11-29`), que abarca el día argentino completo. Un valor inválido responde 400 `VALIDATION_ERROR`. Es lo que lee la pantalla de auditoría de Configuración. | Admin, Gerente |
+| GET | `/audit-logs/entities` | Nombres de entidad que tienen registros en la auditoría de la inmobiliaria (para el filtro de la pantalla). | Admin, Gerente |
 
 **Enlaces de invitación y de recupero.** `invite`, `invitation/resend` y `password-reset-link` devuelven `{ id, email, role?, expiresAt, token, link, emailQueued }`. El `token` tiene 256 bits aleatorios, en base de datos solo queda su hash SHA-256, y el valor en claro se ve una única vez, en esa respuesta. La invitación vence a los 7 días y el enlace de recupero a la hora; ambos se consumen al usarse. `link` apunta a `WEB_BASE_URL` (o, si falta, al primer origen de `CORS_ORIGINS`) y se comparte a mano. `emailQueued` es `true` si el servicio de correo está configurado y la invitación quedó en la bandeja de salida (plantilla `user_invitation`); sale según `MESSAGING_MODE` y su estado se ve en `GET /outbox?relatedType=UserInvitation`. Un reenvío cancela el mensaje anterior, que lleva un enlace que ya no sirve. Un problema de correo nunca corta la operación. Un token inexistente, ajeno o de otra inmobiliaria responde como inexistente. Una llamada sobre un usuario (o una invitación) de otra inmobiliaria responde 404 `USER_NOT_FOUND` (`INVITATION_NOT_FOUND`).
 
@@ -706,10 +707,11 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | GET | `/leads` | Listado paginado y filtrable. | Autenticado |
 | GET | `/leads/:id` | Detalle. | Autenticado |
 | POST | `/leads` | Alta. | Admin, Gerente, Ventas |
-| PATCH | `/leads/:id` | Edición. | Admin, Gerente, Ventas |
-| PATCH | `/leads/:id/stage` | Mueve el lead a otra etapa. | Admin, Gerente, Ventas |
+| PATCH | `/leads/:id` | Edición de notas, presupuesto (`budget`, número o texto decimal mayor a cero con hasta 13 enteros y dos decimales, más es 400; `null` lo quita), moneda, propiedad de interés y origen. | Admin, Gerente, Ventas |
+| GET | `/leads/assignable-users` | Usuarios activos a quienes se puede asignar un interesado: `id`, `firstName`, `lastName` y `role` (sin correo), de los roles que gestionan interesados (Admin, Gerente y Ventas). Es lo que usan el alta, la reasignación y el filtro de responsable, ya que `GET /users` es solo de Admin y Gerente. | Admin, Gerente, Ventas |
+| PATCH | `/leads/:id/stage` | Mueve el lead a otra etapa del mismo embudo. Un interesado convertido o perdido no se mueve: 409 `LEAD_NOT_OPEN`. | Admin, Gerente, Ventas |
 | PATCH | `/leads/:id/assign` | Asigna un responsable. Igual que `assignedToUserId` en el alta (`POST /leads`), el usuario tiene que existir en la inmobiliaria (404 `USER_NOT_FOUND`, también si es de otra), estar activo (400 `USER_INACTIVE`) y tener un rol que gestiona interesados: Admin, Gerente o Ventas (400 `USER_CANNOT_MANAGE_LEADS`). La edición (`PATCH /leads/:id`) no cambia el responsable. | Admin, Gerente, Ventas |
-| POST | `/leads/:id/convert` | Convierte el lead en persona. | Admin, Gerente, Ventas |
+| POST | `/leads/:id/convert` | Convierte el lead en persona; la escritura es condicional al estado en curso (409 `LEAD_ALREADY_CONVERTED`/`LEAD_ALREADY_LOST` si otro pedido ya lo cerró) y el rol se crea en la misma transacción. | Admin, Gerente, Ventas |
 | POST | `/leads/:id/lose` | Descarta el lead con motivo. | Admin, Gerente, Ventas |
 | DELETE | `/leads/:id` | Borra el lead. | Admin, Gerente, Ventas |
 | GET | `/leads/:leadId/interactions` | Historial de interacciones. | Autenticado |
@@ -717,7 +719,7 @@ El listado `GET /invoices` admite `personId` (locador por cuyo emisor se emitió
 | GET | `/leads/:leadId/visits` | Visitas agendadas. | Autenticado |
 | POST | `/leads/:leadId/visits` | Agenda una visita. | Admin, Gerente, Ventas |
 | PATCH | `/leads/:leadId/visits/:visitId` | Actualiza una visita. | Admin, Gerente, Ventas |
-| POST | `/leads/:leadId/send-email` | Envía un correo al lead a partir de una plantilla. | Admin, Gerente, Ventas, Marketing |
+| POST | `/leads/:leadId/send-email` | Envía un correo al lead a partir de una plantilla. El destinatario (`to`) tiene que ser el correo del interesado (400 `RECIPIENT_NOT_LEAD_EMAIL`). Si la plantilla está inactiva, 400 `TEMPLATE_INACTIVE`; Ventas no puede reemplazar el asunto ni el cuerpo (403 `TEMPLATE_OVERRIDE_FORBIDDEN`), solo elegir la plantilla y completar variables. Con el envío apagado en el servidor (`MESSAGING_MODE=off`) responde 409 `MESSAGING_OFF` y con una dirección fuera de la lista permitida, 409 `MESSAGING_NOT_ALLOWED`: no se envía ni se registra la interacción. Sin clave del proveedor, 400 `EMAIL_NOT_CONFIGURED`; un rechazo del proveedor, 400 `EMAIL_SEND_FAILED`. | Admin, Gerente, Ventas, Marketing |
 
 ### Embudos
 
@@ -869,7 +871,7 @@ Unión de personas: `{ keepId, mergeIds[1..10] }` (UUID, sin repetir ni incluir 
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| GET | `/email-templates` | Listado. | Admin, Gerente, Marketing |
+| GET | `/email-templates` | Listado. Admin, Gerente y Marketing ven todas; Ventas solo las activas (es lo que necesita para enviar). | Admin, Gerente, Ventas, Marketing |
 | GET | `/email-templates/:id` | Detalle. | Admin, Gerente, Marketing |
 | POST | `/email-templates` | Alta. | Admin, Gerente, Marketing |
 | PATCH | `/email-templates/:id` | Edición. | Admin, Gerente, Marketing |
@@ -891,9 +893,11 @@ estado y comentarios del personal en un ticket del portal (al inquilino, por
 WhatsApp si dio el alta o si no por mail) y `POST /outbox/send`.
 
 Estados (`status`): `Pending`, `Sending`, `Sent`, `Delivered`, `Read`, `Failed`,
-`Blocked`, `Cancelled`. `statusReason` dice por qué uno sigue pendiente o quedó
-bloqueado: `MESSAGING_OFF`, `PROVIDER_NOT_CONFIGURED`, `QUIET_HOURS`,
+`Blocked`, `Cancelled`, `Expired` (vencido sin enviar). `statusReason` dice por qué uno sigue pendiente o quedó
+bloqueado o vencido: `EXPIRED_WHILE_OFF`, `MESSAGING_OFF`, `PROVIDER_NOT_CONFIGURED`, `QUIET_HOURS`,
 `NOT_IN_ALLOWLIST`, `OPTED_OUT`, `NO_OPT_IN`. `error` trae el rechazo del
+
+Un mensaje pendiente más viejo que `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto) desde que debió salir (`scheduledAt`: la creación, o la hora programada si era a futuro) no se despacha nunca solo, tenga o no `firstHeldAt` (dato informativo) y sea cual sea su motivo actual: el despachador lo pasa a `Expired` con `EXPIRED_WHILE_OFF` (lo frenaba el envío apagado) o `EXPIRED_HELD` justo antes de enviar, avisa a la gerencia y libera la consulta de la bandeja que esperaba esa respuesta. La única excepción es la invitación al equipo (enlace de un solo uso). Se ven con `GET /outbox?status=Expired` y se reenvían a mano, de a uno, con `retry` (reinicia `scheduledAt`).
 proveedor de un `Failed` (`ATTACHMENT_UNAVAILABLE: …` si el PDF ya no se puede
 generar; `INTERRUPTED: …` si el despacho se cortó mientras lo mandaba). Las
 variables con secretos (el enlace de una invitación) se devuelven como
@@ -903,8 +907,8 @@ variables con secretos (el enlace de una invitación) se devuelven como
 |---|---|---|---|
 | GET | `/outbox` | Bandeja de salida paginada, del más nuevo al más viejo, con filtros `status`, `channel`, `personId`, `relatedType` (`Receipt`, `OwnerStatement`, `Liquidacion`, `UserInvitation`, `Notification`, `Ticket`, `TicketComment`) y `relatedId`. Cada mensaje: canal, persona, dirección, plantilla, variables, estado, motivo, error, intentos, próximo intento y fechas. | Admin, Gerente, Liquidaciones, Lectura, Ventas, Soporte |
 | POST | `/outbox/send` | Manda un documento a su destinatario: `{ kind: 'Receipt' \| 'OwnerStatement', id, channel: 'Email' \| 'WhatsApp' }`. Un recibo va al inquilino del contrato o a quien pagó el honorario; un estado de cuenta, al locador, solo emitido (400 `OWNER_STATEMENT_NOT_ISSUED`). Pedirlo dos veces devuelve el mismo mensaje. 400 `NO_CONTACT_ADDRESS` (la persona no tiene mail o celular válido), `NO_RECIPIENT`; 404 `RECEIPT_NOT_FOUND`, `OWNER_STATEMENT_NOT_FOUND`. El estado de cuenta pasa a `Enviado` cuando el mensaje sale. | Admin, Gerente, Liquidaciones |
-| POST | `/outbox/:id/retry` | Vuelve a encolar un `Failed`, `Blocked` o `Cancelled` desde cero (se revisan otra vez el modo, el consentimiento y el horario). 400 `MESSAGE_NOT_RETRYABLE`; 400 `MESSAGE_EXPIRED` si llevaba un enlace de un solo uso ya borrado (se reenvía la invitación). | Admin, Gerente |
-| POST | `/outbox/:id/cancel` | Cancela un `Pending` o `Blocked`. 400 `MESSAGE_NOT_CANCELLABLE` si ya salió o el despacho lo está mandando. | Admin, Gerente |
+| POST | `/outbox/:id/retry` | Vuelve a encolar un `Failed`, `Blocked`, `Cancelled` o `Expired` desde cero (se revisan otra vez el modo, el consentimiento y el horario). 400 `MESSAGE_NOT_RETRYABLE`; 400 `MESSAGE_EXPIRED` si llevaba un enlace de un solo uso ya borrado (se reenvía la invitación). | Admin, Gerente |
+| POST | `/outbox/:id/cancel` | Cancela un `Pending` o `Blocked` (uno `Expired` ya no sale solo: se reenvía con `retry`). 400 `MESSAGE_NOT_CANCELLABLE` si ya salió o el despacho lo está mandando. | Admin, Gerente |
 | POST | `/outbox/_run-now` | Una vuelta del despacho para la inmobiliaria del pedido. Solo con `NODE_ENV=test` o `E2E_TEST_MODE=1`. | Admin |
 | GET | `/messaging/settings` | Modo del ambiente, cantidad de direcciones permitidas, proveedores (`configured`, remitente, webhook configurado), horario permitido y catálogo de plantillas (canales, destinatarios, plantilla de WhatsApp y su texto propuesto). Nunca devuelve credenciales. | Admin, Gerente |
 
@@ -1082,7 +1086,7 @@ redondeadas a unos 100 m). La web resuelve la inmobiliaria por dominio con
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| GET | `/public/:slug` | Perfil público de la inmobiliaria. | Público |
+| GET | `/public/:slug` | Perfil público de la inmobiliaria: `name`, `slug` vigente, `province`, `logoUrl` y colores de marca (sin el id interno). El `:slug` puede ser uno anterior de la inmobiliaria: resuelve igual y la respuesta trae el vigente para que la web redirija. | Público |
 | GET | `/public/:slug/properties` | Propiedades publicadas, filtrables por operación, tipo, zona (`city`) y rango de precio (`minPrice`, `maxPrice`, sobre el precio de la operación). | Público |
 | GET | `/public/:slug/properties/:id` | Ficha de una propiedad publicada. | Público |
 | GET | `/public/:slug/sitemap` | Ids y fecha de cambio de lo publicado, para el `sitemap.xml`. | Público |

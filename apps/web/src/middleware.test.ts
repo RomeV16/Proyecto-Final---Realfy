@@ -10,6 +10,50 @@ function request(path: string, host: string, headers: Record<string, string> = {
   return new NextRequest(`http://${host}${path}`, { headers: { host, ...headers } });
 }
 
+describe('middleware: sesión del panel y del portal', () => {
+  const withCookies = (path: string, cookie: string) => request(path, 'app.realfy.test', { cookie });
+
+  it('CP-2203 — con la cookie de acceso vencida pero la de renovación vigente deja pasar al panel (el cliente renueva)', () => {
+    const res = middleware(withCookies('/es/dashboard', 'refresh_token=abc'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+  });
+
+  it('con la cookie de acceso vigente deja pasar, y sin ninguna de las dos redirige al ingreso conservando el destino', () => {
+    expect(middleware(withCookies('/es/dashboard', 'access_token=abc')).status).toBe(200);
+    const res = middleware(request('/es/pagos', 'app.realfy.test'));
+    expect(res.status).toBe(307);
+    const location = new URL(res.headers.get('location')!);
+    expect(location.pathname).toBe('/es/auth/login');
+    expect(location.searchParams.get('redirect')).toBe('/es/pagos');
+  });
+
+  it('una cookie de renovación vacía no cuenta como sesión', () => {
+    expect(middleware(withCookies('/es/dashboard', 'refresh_token=')).status).toBe(307);
+  });
+
+  it('el portal sigue pidiendo su propia marca de sesión', () => {
+    expect(middleware(withCookies('/es/portal', 'portalSession=1')).status).toBe(200);
+    const res = middleware(withCookies('/es/portal/liquidaciones', 'refresh_token=abc'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toContain('/es/portal/auth/login');
+  });
+});
+
+describe('middleware: ruta pedida del portal público', () => {
+  it('CP-2236 — en /p/ pasa la ruta y los parámetros pedidos en un encabezado para la redirección del identificador anterior', () => {
+    const res = middleware(request('/es/p/anterior/propiedades/123?foto=2', 'app.realfy.test'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-override-headers')).toContain('x-realfy-path');
+    expect(res.headers.get('x-middleware-request-x-realfy-path')).toBe('/es/p/anterior/propiedades/123?foto=2');
+  });
+
+  it('fuera de /p/ no agrega nada', () => {
+    const res = middleware(request('/es/producto', 'app.realfy.test'));
+    expect(res.headers.get('x-middleware-request-x-realfy-path')).toBeNull();
+  });
+});
+
 describe('middleware: dominio propio del micrositio', () => {
   beforeEach(() => {
     vi.stubEnv('MICROSITE_HOST_MAP', JSON.stringify({ 'www.inmobiliariademo.com.ar': 'inmobiliaria-demo' }));

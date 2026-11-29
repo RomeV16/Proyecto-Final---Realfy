@@ -3,6 +3,12 @@ import { ApiRequestError, createApiClient, type BlobResult } from './create-api-
 
 let portalAccessTokenMem: string | null = null;
 
+/** Cookie indicadora de que hay una sesión del portal: el middleware solo mira que exista. */
+const PORTAL_SESSION_COOKIE = 'portalSession';
+
+/** Vida de la marca de sesión del portal: la de la renovación (7 días). */
+const PORTAL_SESSION_MARK_SECONDS = 7 * 24 * 60 * 60;
+
 // Token management — stored in memory + localStorage for persistence
 export function getPortalAccessToken(): string | null {
   // Lo guardado manda sobre la memoria: otra pestaña pudo renovar la sesión y el token de ésta quedó viejo.
@@ -24,7 +30,11 @@ export function setPortalTokens(access: string, refresh: string) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('portalAccessToken', access);
     localStorage.setItem('portalRefreshToken', refresh);
-    document.cookie = `portalAccessToken=${access}; path=/; max-age=${15 * 60}; SameSite=Lax`;
+    // Marca de sesión para el middleware: un indicador sin valor (nunca el token) que dura lo que la renovación
+    // (7 días), para que una pantalla inactiva no se redirija al ingreso mientras el cliente todavía puede renovar.
+    document.cookie = `${PORTAL_SESSION_COOKIE}=1; path=/; max-age=${PORTAL_SESSION_MARK_SECONDS}; SameSite=Lax`;
+    // La versión anterior guardaba una copia del token en esta cookie: se borra.
+    document.cookie = 'portalAccessToken=; path=/; max-age=0';
   }
 }
 
@@ -34,6 +44,7 @@ export function clearPortalTokens() {
     localStorage.removeItem('portalAccessToken');
     localStorage.removeItem('portalRefreshToken');
     localStorage.removeItem('portalPerson');
+    document.cookie = `${PORTAL_SESSION_COOKIE}=; path=/; max-age=0`;
     document.cookie = 'portalAccessToken=; path=/; max-age=0';
   }
 }

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { UserRole } from '@realfy/shared';
+import { InboxSlaScheduler } from '../../src/modules/inbox/inbox-sla.scheduler';
 
 const PASSWORD = 'Password123!';
 const WA_SECRET = 'secreto-app-bandeja';
@@ -12,6 +13,7 @@ const PHONE_ID = '1000000001';
 
 const ENV = [
   'MESSAGING_MODE',
+  'MESSAGING_ALLOWLIST',
   'WHATSAPP_APP_SECRET',
   'WHATSAPP_PHONE_NUMBER_ID',
   'WHATSAPP_TENANT_SLUG',
@@ -242,12 +244,16 @@ describe('Bandeja de consultas (e2e)', () => {
     expect([r1.body.queued, r2.body.queued].sort()).toEqual([false, true]);
     expect(r1.body).toMatchObject({ channel: 'WhatsApp' });
 
+    // Mientras el mensaje espera su vuelta del despacho la consulta está retenida: la respuesta cuenta al salir.
     const d = await detail(token, id);
-    expect(d).toMatchObject({ status: 'Esperando', slaState: 'met', unread: 0 });
-    expect(d.firstResponseAt).not.toBeNull();
+    expect(d).toMatchObject({ status: 'Esperando', slaState: 'held', unread: 0 });
+    expect(d.firstResponseAt).toBeNull();
     expect(d.assignee).not.toBeNull(); // quien contesta una consulta sin responsable se la queda
     expect(d.messages.filter((m: any) => m.direction === 'Out' && !m.isAutoReply)).toHaveLength(1);
     expect((await runDispatch(token)).body).toMatchObject({ sent: 1 });
+    const answered = await detail(token, id);
+    expect(answered).toMatchObject({ slaState: 'met' });
+    expect(answered.firstResponseAt).not.toBeNull();
 
     // El cliente contesta: vuelve a en curso.
     await waSend(waText('wamid.inb.5', '5493515550115', 'El jueves a la tarde')).expect(200);
@@ -396,5 +402,170 @@ describe('Bandeja de consultas (e2e)', () => {
     process.env.MESSAGING_MODE = 'live';
     await runDispatch(token);
     expect((await detail(token, id)).messages.filter((m: any) => m.direction === 'Out').every((m: any) => m.delivery.status === 'Sent')).toBe(true);
+  });
+
+  it('CP-2220 — con el envío apagado la respuesta queda retenida: la consulta no vence ni avisa, y al salir el mensaje cuenta como respondida', async () => {
+    const { token, tenantId } = await agency('inb-15');
+    await quietHoursOff(tenantId);
+    await waSend(waText('wamid.inb.15', '5493515550123', 'Hola')).expect(200);
+    const id = (await list(token)).items[0].id;
+    const reply = await post(token, `/conversations/${id}/reply`, { body: 'Hola Iris' }).expect(200);
+    expect(reply.body.statusReason).toBe('MESSAGING_OFF');
+
+    // El plazo ya pasó: sin la retención esta consulta figuraría vencida y el vigilante avisaría.
+    await prisma.baseClient.conversation.update({ where: { id }, data: { slaDueAt: new Date(Date.now() - 3_600_000) } });
+    const held = await prisma.baseClient.conversation.findUnique({ where: { id } });
+    expect(held?.firstResponseAt).toBeNull();
+    expect(held?.replyHeldAt).not.toBeNull();
+
+    const scheduler = app.get(InboxSlaScheduler);
+    await scheduler.flagAllTenants();
+    expect((await prisma.baseClient.conversation.findUnique({ where: { id } }))?.slaBreachedAt).toBeNull();
+    expect(await prisma.baseClient.notification.count({ where: { tenantId, type: 'InboxSlaBreached' } })).toBe(0);
+    expect((await get(token, '/conversations/summary').expect(200)).body.breached).toBe(0);
+    expect((await list(token, '?slaBreached=true')).total).toBe(0);
+    const row = (await list(token)).items.find((i: any) => i.id === id);
+    expect(row.slaState).toBe('held');
+    expect((await detail(token, id)).slaState).toBe('held');
+
+    process.env.MESSAGING_MODE = 'live';
+    await runDispatch(token);
+    const sent = await prisma.baseClient.conversation.findUnique({ where: { id } });
+    expect(sent?.firstResponseAt).not.toBeNull();
+    expect(sent?.replyHeldAt).toBeNull();
+    expect((await detail(token, id)).slaState).toBe('met');
+  });
+
+  /** Una consulta de WhatsApp con la respuesta del equipo ya en la cola (con el modo que se pida). */
+  async function repliedConversation(tag: string, mode: 'off' | 'live') {
+    const a = await agency(tag);
+    await quietHoursOff(a.tenantId);
+    if (mode === 'live') process.env.MESSAGING_MODE = 'live';
+    await waSend(waText(`wamid.${tag}`, '5493515550130', 'Hola')).expect(200);
+    const id = (await list(a.token)).items[0].id;
+    const reply = await post(a.token, `/conversations/${id}/reply`, { body: 'Hola Iris' }).expect(200);
+    const conv = () => prisma.baseClient.conversation.findUnique({ where: { id } });
+    const overdue = () => prisma.baseClient.conversation.update({ where: { id }, data: { slaDueAt: new Date(Date.now() - 3_600_000) } });
+    return { ...a, id, outboxId: reply.body.outboxId as string, conv, overdue };
+  }
+
+  it('CP-2240 — cancelar la respuesta retenida libera la consulta (el plazo vuelve a correr) y reintentarla la retiene otra vez', async () => {
+    const { token, id, outboxId, conv, overdue } = await repliedConversation('inb-r1', 'off');
+    await overdue();
+    expect((await conv())?.replyHeldAt).not.toBeNull();
+
+    await post(token, `/outbox/${outboxId}/cancel`).expect(200);
+    expect((await conv())?.replyHeldAt).toBeNull();
+    expect((await detail(token, id)).slaState).toBe('breached');
+
+    await post(token, `/outbox/${outboxId}/retry`).expect(200);
+    expect((await conv())?.replyHeldAt).not.toBeNull();
+    expect((await detail(token, id)).slaState).toBe('held');
+
+    process.env.MESSAGING_MODE = 'live';
+    await runDispatch(token);
+    expect((await conv())?.firstResponseAt).not.toBeNull();
+    expect((await detail(token, id)).slaState).toBe('met');
+  });
+
+  it('CP-2241 — una consulta resuelta que se reabre limpia la retención: la respuesta vieja que sale después no cumple el plazo nuevo', async () => {
+    const { token, id, conv } = await repliedConversation('inb-r2', 'off');
+    await put(token, `/conversations/${id}/status`, { status: 'Resuelta' }).expect(200);
+    await waSend(waText('wamid.inb-17b', '5493515550130', 'Una más')).expect(200);
+    const reopened = await conv();
+    expect(reopened).toMatchObject({ firstResponseAt: null, replyHeldAt: null });
+    expect(reopened?.status).not.toBe('Resuelta');
+
+    process.env.MESSAGING_MODE = 'live';
+    await runDispatch(token);
+    expect(await conv()).toMatchObject({ firstResponseAt: null, replyHeldAt: null });
+  });
+
+  it('CP-2242 — una respuesta que espera por un proveedor sin configurar no vence el plazo ni avisa; al salir cuenta como respondida', async () => {
+    const { token, tenantId, id, outboxId, conv, overdue } = await repliedConversation('inb-r3', 'live');
+    // Lo que deja el despacho cuando falta el proveedor: pendiente con el motivo y la próxima revisión más adelante.
+    await prisma.baseClient.messageOutbox.update({
+      where: { id: outboxId },
+      data: { statusReason: 'PROVIDER_NOT_CONFIGURED', nextAttemptAt: new Date(Date.now() + 5 * 60_000) },
+    });
+    await overdue();
+    expect((await runDispatch(token)).body).toMatchObject({ held: 0 });
+    expect((await conv())?.replyHeldAt).not.toBeNull();
+
+    await app.get(InboxSlaScheduler).flagAllTenants();
+    expect((await conv())?.slaBreachedAt).toBeNull();
+    expect(await prisma.baseClient.notification.count({ where: { tenantId, type: 'InboxSlaBreached' } })).toBe(0);
+    expect((await detail(token, id)).slaState).toBe('held');
+
+    await prisma.baseClient.messageOutbox.update({ where: { id: outboxId }, data: { statusReason: null, nextAttemptAt: null } });
+    await runDispatch(token);
+    expect((await conv())?.firstResponseAt).not.toBeNull();
+    expect((await detail(token, id)).slaState).toBe('met');
+  });
+
+  it('CP-2251 — con el envío encendido y la respuesta bloqueada, la retención se libera y el plazo vuelve a correr', async () => {
+    const { token, id, outboxId, conv, overdue } = await repliedConversation('inb-r4', 'live');
+    await prisma.baseClient.messageOutbox.update({ where: { id: outboxId }, data: { to: 'sin-permiso@example.com' } });
+    process.env.MESSAGING_MODE = 'allowlist';
+    process.env.MESSAGING_ALLOWLIST = 'otra@example.com';
+    await runDispatch(token);
+    delete process.env.MESSAGING_ALLOWLIST;
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: outboxId } }))?.status).toBe('Blocked');
+    await overdue();
+    expect((await conv())?.replyHeldAt).toBeNull();
+    expect((await detail(token, id)).slaState).toBe('breached');
+  });
+
+  it('CP-2259 — una respuesta que salió y después el proveedor informa fallida: la consulta deja de figurar como respondida, el plazo corre y se avisa al responsable', async () => {
+    const { token, tenantId, id, outboxId, conv, overdue } = await repliedConversation('inb-r5', 'live');
+    await runDispatch(token);
+    const sent = await prisma.baseClient.messageOutbox.findUnique({ where: { id: outboxId } });
+    expect(sent?.status).toBe('Sent');
+    expect((await conv())?.firstResponseAt).not.toBeNull();
+
+    const payload = JSON.stringify({
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          id: 'waba',
+          changes: [
+            {
+              field: 'messages',
+              value: {
+                metadata: { phone_number_id: PHONE_ID },
+                statuses: [{ id: sent?.providerMsgId, status: 'failed', timestamp: String(Math.floor(Date.now() / 1000)), errors: [{ code: 131026, message: 'Message undeliverable' }] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await waSend(payload).expect(200);
+
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: outboxId } }))?.status).toBe('Failed');
+    expect(await conv()).toMatchObject({ firstResponseAt: null, replyHeldAt: null });
+    await overdue();
+    expect((await detail(token, id)).slaState).toBe('breached');
+    expect(await prisma.baseClient.notification.count({ where: { tenantId, type: 'MessageFailed', entityType: 'Conversation', entityId: id } })).toBeGreaterThan(0);
+    // El vigilante la marca como vencida y avisa.
+    await app.get(InboxSlaScheduler).flagAllTenants();
+    expect((await conv())?.slaBreachedAt).not.toBeNull();
+  });
+
+  it('CP-2225 — el correo entrante a un identificador anterior de la inmobiliaria sigue llegando a su dueña', async () => {
+    const { token, tenantId, slug } = await agency('inb-16');
+    await prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { slugChangedAt: new Date(Date.now() - 25 * 3_600_000) } });
+    await http().patch(`/api/tenants/${tenantId}`).set(auth(token)).send({ slug: 'inmo-inb-16-nuevo' }).expect(200);
+    const body = {
+      tenantSlug: slug,
+      messageId: '<viejo@mail.demo>',
+      from: 'Iris.Demo@Correo.test',
+      fromName: 'Iris Demo',
+      subject: 'Consulta',
+      text: 'Hola',
+      receivedAt: new Date().toISOString(),
+    };
+    await emailIngest(body).expect(200);
+    expect((await list(token, '?channel=Email')).total).toBe(1);
   });
 });

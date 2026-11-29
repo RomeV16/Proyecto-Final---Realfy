@@ -42,19 +42,26 @@ export function computeSlaDueAt(from: Date, minutes: number, hours: BusinessHour
   return wall;
 }
 
-export type SlaState = 'none' | 'ok' | 'warning' | 'breached' | 'met';
+export type SlaState = 'none' | 'ok' | 'warning' | 'breached' | 'met' | 'held';
 
 /**
  * Estado del plazo de una consulta: `met` si ya se contestó; `none` si no hay plazo
- * (cerrada o sin vencimiento); `breached` si venció; `warning` en el último tercio.
+ * (cerrada o sin vencimiento); `held` si el equipo respondió pero el mensaje todavía espera en la cola (envío apagado,
+ * proveedor sin configurar): no vence ni se vigila; `breached` si venció; `warning` en el último tercio.
  */
 export function slaState(
-  c: { slaDueAt: Date | string | null; firstResponseAt: Date | string | null; status: string },
+  c: {
+    slaDueAt: Date | string | null;
+    firstResponseAt: Date | string | null;
+    replyHeldAt?: Date | string | null;
+    status: string;
+  },
   slaMinutes: number,
   now: Date,
 ): SlaState {
   if (c.firstResponseAt) return 'met';
   if (!c.slaDueAt || c.status === 'Resuelta' || c.status === 'Archivada') return 'none';
+  if (c.replyHeldAt) return 'held';
   const left = new Date(c.slaDueAt).getTime() - now.getTime();
   if (left <= 0) return 'breached';
   return left <= (slaMinutes * MINUTE_MS) / 3 ? 'warning' : 'ok';

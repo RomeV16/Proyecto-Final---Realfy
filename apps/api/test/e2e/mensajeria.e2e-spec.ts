@@ -10,6 +10,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { MESSAGE_PROVIDERS, type MessageProvider } from '../../src/modules/messaging/providers/message-provider';
 import {
   UserRole,
   PersonRole,
@@ -346,5 +347,118 @@ describe('Mensajería saliente (e2e)', () => {
     });
     expect(settings.templates).toHaveLength(11);
     await get(tokens[UserRole.Liquidaciones], '/messaging/settings').expect(403);
+  });
+  it('CP-2244 — al encender el envío sale el mensaje reciente y el de hace 3 días queda «Expired», visible y reenviable a mano', async () => {
+    const { token, tenantId, tokens } = await agency('msg-exp');
+    const day = 24 * 60 * 60 * 1000;
+    const row = (key: string, scheduledAt: Date, over: Record<string, unknown> = {}) =>
+      prisma.baseClient.messageOutbox.create({
+        data: {
+          tenantId,
+          channel: 'Email',
+          to: `${key}@correo.test`,
+          templateKey: 'receipt',
+          vars: { name: 'Iris', number: '00000001', amount: 'ARS 1,00', concept: 'alquiler', agency: 'Inmo' },
+          status: 'Pending',
+          statusReason: 'MESSAGING_OFF',
+          scheduledAt,
+          firstHeldAt: scheduledAt,
+          idempotencyKey: `exp-${key}`,
+          ...over,
+        } as any,
+      });
+    const recent = await row('reciente', new Date(Date.now() - 60 * 60 * 1000));
+    const old = await row('viejo', new Date(Date.now() - 3 * day));
+
+    // Apagado: nada sale ni vence.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findMany({ where: { tenantId } })).every((m) => m.status === 'Pending')).toBe(true);
+
+    process.env.MESSAGING_MODE = 'live';
+    expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 1 });
+    const after = await prisma.baseClient.messageOutbox.findMany({ where: { tenantId } });
+    expect(after.find((m) => m.id === recent.id)?.status).toBe('Sent');
+    expect(after.find((m) => m.id === old.id)).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_WHILE_OFF', sentAt: null });
+    // Otra vuelta no lo manda.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.status).toBe('Expired');
+
+    // Visible en la administración de la cola, con filtro, y se reenvía a mano.
+    const listed = (await get(token, '/outbox?status=Expired').expect(200)).body;
+    expect(listed.items.map((m: any) => m.id)).toEqual([old.id]);
+    await post(tokens[UserRole.Lectura], `/outbox/${old.id}/retry`).expect(403);
+    await post(token, `/outbox/${old.id}/cancel`).expect(400);
+    await post(token, `/outbox/${old.id}/retry`).expect(200);
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.status).toBe('Sent');
+  });
+
+  it('CP-2245 — una invitación pendiente y vieja no pasa por la retención: no vence', async () => {
+    const { token, tenantId } = await agency('msg-inv');
+    await prisma.baseClient.messageOutbox.create({
+      data: {
+        tenantId,
+        channel: 'Email',
+        to: 'nuevo@correo.test',
+        templateKey: 'user_invitation',
+        vars: { name: 'Ana', agency: 'Inmo', link: 'https://realfy.test/invitacion/abc' },
+        status: 'Pending',
+        statusReason: 'MESSAGING_OFF',
+        scheduledAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        idempotencyKey: 'exp-inv',
+      } as any,
+    });
+    process.env.MESSAGING_MODE = 'live';
+    expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 0 });
+  });
+
+  it('CP-2258 — retenido con el envío apagado y luego por falta de proveedor: días después, al configurarlo, no sale; el reciente sí', async () => {
+    const { token, tenantId } = await agency('msg-prov');
+    const day = 24 * 60 * 60 * 1000;
+    const row = (key: string, scheduledAt: Date) =>
+      prisma.baseClient.messageOutbox.create({
+        data: {
+          tenantId,
+          channel: 'Email',
+          to: `${key}@correo.test`,
+          templateKey: 'receipt',
+          vars: { name: 'Iris', number: '00000001', amount: 'ARS 1,00', concept: 'alquiler', agency: 'Inmo' },
+          status: 'Pending',
+          statusReason: 'MESSAGING_OFF',
+          scheduledAt,
+          idempotencyKey: `prov-${key}`,
+        } as any,
+      });
+    const old = await row('viejo', new Date(Date.now() - 60 * 60 * 1000));
+    // Apagado: la vuelta marca desde cuándo está retenido.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.firstHeldAt).not.toBeNull();
+
+    // Se enciende el envío SIN proveedor configurado: queda retenido por el otro motivo y la marca no se pisa.
+    const providers = app.get<MessageProvider[]>(MESSAGE_PROVIDERS) as any[];
+    const email = providers.find((p) => p.channel === 'Email');
+    email.configured = false;
+    process.env.MESSAGING_MODE = 'live';
+    try {
+      await runNow(token);
+      const held = await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } });
+      expect(held).toMatchObject({ status: 'Pending', statusReason: 'PROVIDER_NOT_CONFIGURED' });
+      const mark = held?.firstHeldAt;
+      expect(mark).not.toBeNull();
+
+      // Pasan 3 días (se corren las fechas hacia atrás) y se configura el proveedor.
+      const back = (d: Date | null) => (d ? new Date(d.getTime() - 3 * day) : d);
+      await prisma.baseClient.messageOutbox.update({
+        where: { id: old.id },
+        data: { scheduledAt: back(held!.scheduledAt)!, firstHeldAt: back(mark!)!, createdAt: back(held!.createdAt)!, nextAttemptAt: null },
+      });
+      email.configured = true;
+      const recent = await row('reciente', new Date());
+      expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 1 });
+      expect(await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } })).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_HELD', sentAt: null });
+      expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: recent.id } }))?.status).toBe('Sent');
+    } finally {
+      email.configured = true;
+    }
   });
 });

@@ -1,21 +1,25 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { Link } from '@/i18n/navigation';
-import { Province } from '@realfy/shared';
+import { Province, validateCuit } from '@realfy/shared';
 import { useAuth } from '@/lib/auth-context';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { formatCuit } from '@/lib/cuit';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Icon, type IconName } from '@/components/ui/icon';
-import { useCan } from '@/lib/permissions';
+import { useCan, useCanRead } from '@/lib/permissions';
 
 interface TenantData {
   id: string;
   name: string;
-  cuit: string;
+  cuit?: string | null;
+  slug?: string | null;
   province: string;
   brandPrimary?: string;
   brandSecondary?: string;
@@ -25,6 +29,10 @@ interface TenantData {
 }
 
 const PROVINCES = Object.values(Province);
+
+/** Formato del identificador del micrositio: minúsculas, números y guiones simples (3 a 60 caracteres). */
+const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 
 interface SettingsEntry {
   href: string;
@@ -80,6 +88,10 @@ export default function ConfiguracionPage() {
   const tInbox = useTranslations('inbox.settings');
   const tTemplates = useTranslations('contractTemplates');
   const tCategories = useTranslations('ticketCategories');
+  const tEmail = useTranslations('emailTemplates');
+  const tAudit = useTranslations('audit');
+  const locale = useLocale();
+  const confirm = useConfirm();
   const { user } = useAuth();
 
   const [tenant, setTenant] = useState<TenantData | null>(null);
@@ -91,6 +103,10 @@ export default function ConfiguracionPage() {
   const [logoUrl, setLogoUrl] = useState('');
   const [licenseNumber, setLicenseNumber] = useState('');
   const [address, setAddress] = useState('');
+  const [cuit, setCuit] = useState('');
+  const [slug, setSlug] = useState('');
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
@@ -98,10 +114,13 @@ export default function ConfiguracionPage() {
   useEffect(() => {
     let cancelled = false;
     async function load() {
+      setLoadError(null);
       try {
         const data = await apiClient<TenantData>('/tenants/me');
         if (cancelled) return;
         setTenant(data);
+        setCuit(data.cuit ?? '');
+        setSlug(data.slug ?? '');
         setName(data.name ?? '');
         setProvince(data.province ?? '');
         setBrandPrimary(data.brandPrimary ?? '#f97316');
@@ -109,8 +128,8 @@ export default function ConfiguracionPage() {
         setLogoUrl(data.logoUrl ?? '');
         setLicenseNumber(data.licenseNumber ?? '');
         setAddress(data.address ?? '');
-      } catch {
-        if (!cancelled) setError(t('loadError'));
+      } catch (err) {
+        if (!cancelled) setLoadError(err);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -119,7 +138,7 @@ export default function ConfiguracionPage() {
     return () => {
       cancelled = true;
     };
-  }, [user, t]);
+  }, [user, reloadKey]);
 
   const canEdit = useCan('settings.manage');
   const canViewUsers = useCan('users.view');
@@ -129,6 +148,10 @@ export default function ConfiguracionPage() {
   const canViewImports = useCan('imports.manage');
   const canManageMessaging = useCan('messaging.manage');
   const canConfigureInbox = useCan('inbox.configure');
+  const canManageEmailTemplates = useCan('emailTemplates.manage');
+  const canAuditRole = useCan('audit.view');
+  const canReadAudit = useCanRead('audit');
+  const canViewAudit = canAuditRole && canReadAudit;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -137,31 +160,68 @@ export default function ConfiguracionPage() {
       setError(t('nameRequired'));
       return;
     }
+    const cuitText = cuit.trim();
+    const cuitFormatted = cuitText ? formatCuit(cuitText) : null;
+    // Solo se valida y se envía si cambió: un CUIT provisorio ya cargado no impide guardar el resto de los datos.
+    const cuitChanged = cuitText !== (tenant.cuit ?? '').trim();
+    if (cuitChanged && cuitText && (!cuitFormatted || !validateCuit(cuitFormatted))) {
+      setError(t('cuitInvalid'));
+      return;
+    }
+    const slugText = slug.trim();
+    if (slugText && (slugText.length < 3 || slugText.length > 60 || !SLUG_RE.test(slugText))) {
+      setError(t('micrositeInvalid'));
+      return;
+    }
+    if (slugText && tenant.slug && slugText !== tenant.slug) {
+      const ok = await confirm({
+        title: t('micrositeChangeTitle'),
+        body: t('micrositeChangeBody', { old: tenant.slug, next: slugText }),
+        confirmLabel: t('micrositeChangeConfirm'),
+      });
+      if (!ok) return;
+    }
     setSaving(true);
     setError('');
     setSaved(false);
     try {
-      const body: Record<string, string> = {
+      const body: Record<string, string | null> = {
         name: name.trim(),
         province,
         brandPrimary,
         brandSecondary,
         licenseNumber: licenseNumber.trim(),
         address: address.trim(),
+        // Vacío quita el logo.
+        logoUrl: logoUrl.trim(),
       };
-      if (logoUrl.trim()) body.logoUrl = logoUrl.trim();
+      if (cuitChanged) body.cuit = cuitFormatted;
+      if (slugText) body.slug = slugText;
 
       const updated = await apiClient<TenantData>(`/tenants/${tenant.id}`, {
         method: 'PATCH',
         body: JSON.stringify(body),
       });
       setTenant(updated);
+      setCuit(updated.cuit ?? '');
+      setSlug(updated.slug ?? '');
+      setLogoUrl(updated.logoUrl ?? '');
       setSaved(true);
-    } catch {
-      setError(t('saveError'));
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.errorCode === 'SLUG_ALREADY_TAKEN') setError(t('micrositeTaken'));
+      else setError(t('saveError'));
     } finally {
       setSaving(false);
     }
+  }
+
+  if (loadError) {
+    return (
+      <div className="space-y-4">
+        <h1 className="h1">{t('title')}</h1>
+        <ErrorNotice error={loadError} fallback={t('loadError')} onRetry={() => { setLoading(true); setReloadKey((k) => k + 1); }} />
+      </div>
+    );
   }
 
   if (loading) {
@@ -275,6 +335,14 @@ export default function ConfiguracionPage() {
           action: t('manageInbox'),
           visible: canConfigureInbox,
         },
+        {
+          href: '/configuracion/plantillas-de-correo',
+          icon: 'mail',
+          title: tEmail('title'),
+          subtitle: tEmail('subtitle'),
+          action: t('manageEmailTemplates'),
+          visible: canManageEmailTemplates,
+        },
       ],
     },
     {
@@ -303,6 +371,14 @@ export default function ConfiguracionPage() {
           action: t('manageImports'),
           visible: canViewImports,
         },
+        {
+          href: '/configuracion/auditoria',
+          icon: 'scroll',
+          title: tAudit('title'),
+          subtitle: tAudit('subtitle'),
+          action: t('manageAudit'),
+          visible: canViewAudit,
+        },
       ],
     },
   ];
@@ -311,6 +387,8 @@ export default function ConfiguracionPage() {
     .filter((group) => group.entries.length > 0);
 
   const markDirty = () => setSaved(false);
+  // El que dejó el registro anterior es un valor provisorio que no pasa la validación: se avisa que hay que corregirlo.
+  const storedCuitInvalid = Boolean(tenant?.cuit) && cuit === tenant?.cuit && !validateCuit(tenant?.cuit ?? '');
 
   return (
     <div className="space-y-6">
@@ -336,7 +414,17 @@ export default function ConfiguracionPage() {
               }}
               disabled={!canEdit || saving}
             />
-            <Input label={t('cuit')} value={tenant?.cuit ?? ''} hint={t('cuitHint')} disabled readOnly />
+            <Input
+              label={t('cuit')}
+              value={cuit}
+              placeholder="30-12345678-9"
+              hint={!cuit.trim() ? t('cuitMissing') : storedCuitInvalid ? t('cuitStoredInvalid') : t('cuitHint')}
+              onChange={(e) => {
+                setCuit(e.target.value);
+                markDirty();
+              }}
+              disabled={!canEdit || saving}
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -382,6 +470,44 @@ export default function ConfiguracionPage() {
             }}
             disabled={!canEdit || saving}
           />
+
+          <div className="space-y-3 border-t border-[var(--color-border)] pt-5">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--color-text)]">{t('microsite.title')}</h3>
+              <p className="mt-0.5 text-xs text-[var(--color-muted)]">{t('microsite.subtitle')}</p>
+            </div>
+            <Input
+              label={t('microsite.slug')}
+              value={slug}
+              maxLength={60}
+              placeholder="mi-inmobiliaria"
+              hint={t('microsite.slugHint')}
+              onChange={(e) => {
+                setSlug(e.target.value.toLowerCase());
+                markDirty();
+              }}
+              disabled={!canEdit || saving}
+            />
+            {tenant?.slug && slug.trim() !== tenant.slug && (
+              <p className="text-xs text-[var(--color-warning)]">{t('microsite.changeWarning')}</p>
+            )}
+            {tenant?.slug ? (
+              <p className="text-sm text-[var(--color-text)]">
+                {t('microsite.address')}{' '}
+                <a
+                  href={`/${locale}/p/${tenant.slug}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-[var(--color-brand-600)] underline"
+                >
+                  {`${typeof window === 'undefined' ? '' : window.location.origin}/${locale}/p/${tenant.slug}`}
+                </a>
+              </p>
+            ) : (
+              <p className="text-xs text-[var(--color-muted)]">{t('microsite.noSlug')}</p>
+            )}
+            <p className="text-xs text-[var(--color-muted)]">{t('microsite.brandNote')}</p>
+          </div>
 
           <div className="space-y-4 border-t border-[var(--color-border)] pt-5">
             <div>

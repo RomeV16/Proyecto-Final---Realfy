@@ -1,9 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   FiscalCondition,
+  canonicalCuit,
   formatDateAR,
   formatMoneyAR,
   formatPeriodAR,
@@ -11,6 +12,7 @@ import {
   propertyLabel,
 } from '@realfy/shared';
 import { PdfRendererService, pageFooter } from '../../common/pdf/pdf-renderer.service';
+import { isPrintableCuit } from '../../common/documents/tenant-cuit';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const QRCode = require('qrcode');
@@ -242,11 +244,30 @@ export class FiscalPdfService {
       }
     }
 
-    // Fallback: pdfmake
+    // Fallback: pdfmake. El encabezado, el pie y el QR llevan el nombre, el domicilio y el CUIT del MISMO sujeto: el
+    // emisor del comprobante. Solo cuando el emisor es la inmobiliaria (no hay emisor propio, está marcado como la
+    // propia inmobiliaria o tiene su mismo CUIT) se completan con los de la inmobiliaria; un emisor que representa a
+    // otra persona imprime los suyos. Sin un CUIT válido no se imprime un comprobante con el CUIT vacío.
+    const emitterCuit = canonicalCuit(String(issuer?.cuit ?? tenant.cuit ?? ''));
+    if (!isPrintableCuit(emitterCuit)) {
+      throw new BadRequestException({
+        error: 'FISCAL_ISSUER_CUIT_INVALID',
+        message: 'The comprobante has no valid issuer CUIT to print: load the agency CUIT in Settings or fix the issuer',
+      });
+    }
+    const issuerIsAgency =
+      !issuer || issuer.isSelf === true || (tenant.cuit != null && canonicalCuit(String(tenant.cuit)) === emitterCuit);
+    const emitterName = issuer?.businessName?.trim() || (issuerIsAgency ? tenant.name : '');
+    if (!emitterName) {
+      throw new BadRequestException({
+        error: 'FISCAL_ISSUER_DATA_MISSING',
+        message: 'The issuer needs a business name (razón social) and a valid CUIT to print; the address is optional',
+      });
+    }
     const tenantData: TenantPdfData = {
-      name: tenant.name,
-      cuit: tenant.cuit,
-      address: (tenant as any).address ?? null,
+      name: emitterName,
+      cuit: emitterCuit,
+      address: issuer?.businessAddress?.trim() || (issuerIsAgency ? ((tenant as any).address ?? null) : null),
       fiscalCondition: issuer?.fiscalCondition ?? 'ResponsableInscripto',
     };
 

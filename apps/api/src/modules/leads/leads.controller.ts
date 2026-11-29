@@ -30,6 +30,16 @@ export class LeadsController {
   }
 
   /**
+   * GET /leads/assignable-users — Activos a quienes se puede asignar un interesado
+   * (id, nombre y rol). Los roles que gestionan interesados.
+   */
+  @Roles(...SALES_ROLES)
+  @Get('assignable-users')
+  async assignableUsers() {
+    return this.leadsService.listAssignableUsers();
+  }
+
+  /**
    * GET /leads/:id — Single lead detail with person/pipeline/stage.
    * Any authenticated user can read.
    */

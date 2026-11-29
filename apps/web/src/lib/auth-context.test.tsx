@@ -166,7 +166,7 @@ describe('safeRedirectTarget', () => {
     expect(safeRedirectTarget('?redirect=/contracts/1')).toBe('/contracts/1');
   });
 
-  it('descarta destinos externos, de autenticación o ausentes', () => {
+  it('CP-2233 — descarta destinos externos, de autenticación (del panel y del portal) o ausentes', () => {
     expect(safeRedirectTarget('')).toBeNull();
     expect(safeRedirectTarget('?redirect=https://otro.example')).toBeNull();
     expect(safeRedirectTarget('?redirect=//otro.example')).toBeNull();
@@ -176,5 +176,9 @@ describe('safeRedirectTarget', () => {
     expect(safeRedirectTarget('?redirect=/%20/otro.example')).toBeNull();
     expect(safeRedirectTarget('?redirect=/es/auth/login')).toBeNull();
     expect(safeRedirectTarget('?redirect=/auth/register')).toBeNull();
+    // Tampoco al ingreso del portal: volver ahí deja en la pantalla de ingreso.
+    expect(safeRedirectTarget('?redirect=/es/portal/auth/login')).toBeNull();
+    expect(safeRedirectTarget('?redirect=/portal/auth/set-password')).toBeNull();
+    expect(safeRedirectTarget('?redirect=/es/portal/liquidaciones')).toBe('/es/portal/liquidaciones');
   });
 });

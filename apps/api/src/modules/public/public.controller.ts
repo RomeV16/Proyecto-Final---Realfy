@@ -23,8 +23,9 @@ export class PublicController {
   @Get(':slug')
   async getProfile(@Req() req: Request) {
     const tenant = (req as any).publicTenant;
+    // Solo lo que la página pública necesita: sin el id interno de la inmobiliaria. `slug` es el vigente: si se
+    // pidió uno anterior, la web redirige a este.
     return {
-      id: tenant.id,
       name: tenant.name,
       slug: tenant.slug,
       province: tenant.province,

@@ -10,7 +10,6 @@ const API_TARGET = process.env.API_PROXY_TARGET || 'http://localhost:3001';
 const PUBLIC_API_BASE = `${API_TARGET}/api/public`;
 
 export interface RealtorProfile {
-  id: string;
   name: string;
   slug: string;
   province?: string | null;

@@ -75,7 +75,7 @@ export const navSections: NavSection[] = [
   {
     key: 'money',
     items: [
-      { key: 'pagos', href: '/pagos', icon: 'handCoins' },
+      { key: 'pagos', href: '/pagos', icon: 'handCoins', action: 'payments.view' },
       { key: 'cash', href: '/caja', icon: 'wallet', action: 'cash.view' },
       { key: 'delinquency', href: '/delinquency', icon: 'delinquency', action: 'delinquency.view' },
       { key: 'collections', href: '/cobranza', icon: 'phoneOutgoing', action: 'collections.view' },
@@ -113,6 +113,8 @@ export const navSections: NavSection[] = [
       { key: 'dataQuality', href: '/calidad-de-datos', icon: 'listChecks', action: 'dataQuality.view' },
       { key: 'users', href: '/configuracion/usuarios', icon: 'team', action: 'users.view' },
       { key: 'permissions', href: '/configuracion/permisos', icon: 'shield', action: 'permissions.manage' },
+      { key: 'emailTemplates', href: '/configuracion/plantillas-de-correo', icon: 'mail', action: 'emailTemplates.manage' },
+      { key: 'audit', href: '/configuracion/auditoria', icon: 'clock', action: 'audit.view', readResource: 'audit' },
     ],
   },
 ];

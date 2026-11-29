@@ -12,6 +12,7 @@ import {
   moneyCell,
   pageFooter,
 } from '../../common/pdf/pdf-renderer.service';
+import { cuitLine } from '../../common/documents/tenant-cuit';
 
 interface PdfLineItem {
   type: string;
@@ -89,9 +90,7 @@ export class PdfService {
           style: 'header',
           alignment: 'center',
         },
-        tenant.cuit
-          ? { text: `CUIT: ${tenant.cuit}`, alignment: 'center', margin: [0, 0, 0, 10] }
-          : { text: '', margin: [0, 0, 0, 10] },
+        { text: cuitLine(tenant.cuit) ?? '', alignment: 'center', margin: [0, 0, 0, 10] },
         {
           text: liquidacion.receiptNumber ? `RECIBO Nº ${liquidacion.receiptNumber}` : 'LIQUIDACIÓN',
           style: 'title',
@@ -234,7 +233,7 @@ export class PdfService {
       ],
 
       // Footer
-      footer: pageFooter(tenant.cuit ? `CUIT: ${tenant.cuit}` : null),
+      footer: pageFooter(cuitLine(tenant?.cuit)),
     };
 
     try {

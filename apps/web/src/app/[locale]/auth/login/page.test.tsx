@@ -80,6 +80,25 @@ describe('ingreso', () => {
     expect(screen.getByRole('button', { name: 'Ingresar' })).toBeEnabled();
   });
 
+  it('CP-2205 — un límite de intentos o una falla del servidor no se informan como credenciales inválidas', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 429 }));
+    renderEs(<LoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Hiciste demasiados intentos');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('Credenciales inválidas');
+
+    fetchMock.mockResolvedValue(new Response('{}', { status: 503 }));
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Ingresar' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('problema del servidor'));
+  });
+
+  it('un corte de red tampoco dice que las credenciales son inválidas', async () => {
+    fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
+    renderEs(<LoginPage />);
+    await signIn();
+    expect(await screen.findByRole('alert')).not.toHaveTextContent('Credenciales inválidas');
+  });
+
   it('valida el correo antes de llamar a la API', async () => {
     renderEs(<LoginPage />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Ingresar' }));

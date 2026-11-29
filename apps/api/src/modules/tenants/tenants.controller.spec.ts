@@ -15,7 +15,6 @@ const MOCK_TENANT = {
 
 function buildMocks() {
   const tenantsService = {
-    create: jest.fn().mockResolvedValue(MOCK_TENANT),
     update: jest.fn().mockResolvedValue({ ...MOCK_TENANT, name: 'Updated Inmobiliaria' }),
     findMine: jest.fn().mockResolvedValue(MOCK_TENANT),
     // Additional methods referenced in other modules
@@ -50,17 +49,9 @@ describe('TenantsController', () => {
   // ─── POST /tenants ────────────────────────────────────────────────────────
 
   describe('POST /tenants', () => {
-    const VALID_BODY = { name: 'Inmobiliaria Test', slug: 'inmo-test' };
-
-    it('creates tenant and returns it', async () => {
-      const result = await controller.create(VALID_BODY);
-      expect(result).toMatchObject({ id: TENANT_ID, name: 'Inmobiliaria Test' });
-      expect(mocks.tenantsService.create).toHaveBeenCalledWith(VALID_BODY);
-    });
-
-    it('propagates error when slug already taken', async () => {
-      mocks.tenantsService.create.mockRejectedValueOnce(new Error('Slug already exists'));
-      await expect(controller.create(VALID_BODY)).rejects.toThrow('Slug already exists');
+    it('CP-2243 — ya no existe: las inmobiliarias se crean solo al registrarse (POST /auth/register)', () => {
+      expect((controller as any).create).toBeUndefined();
+      expect(Reflect.getMetadata('path', TenantsController)).toBe('tenants');
     });
   });
 

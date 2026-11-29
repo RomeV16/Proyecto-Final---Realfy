@@ -15,6 +15,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/audit-logs/audit-logs.controller.ts#AuditLogsController.entities": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/auth/auth.controller.ts#AuthController.register": null,
   "src/modules/auth/auth.controller.ts#AuthController.login": null,
   "src/modules/auth/auth.controller.ts#AuthController.refresh": null,
@@ -412,7 +416,8 @@
   "src/modules/email-templates/email-templates.controller.ts#EmailTemplatesController.findAll": [
     "Admin",
     "Gerente",
-    "Marketing"
+    "Marketing",
+    "Ventas"
   ],
   "src/modules/email-templates/email-templates.controller.ts#EmailTemplatesController.findOne": [
     "Admin",
@@ -848,6 +853,11 @@
     "Ventas"
   ],
   "src/modules/leads/leads.controller.ts#LeadsController.findAll": null,
+  "src/modules/leads/leads.controller.ts#LeadsController.assignableUsers": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/leads/leads.controller.ts#LeadsController.findOne": null,
   "src/modules/leads/leads.controller.ts#LeadsController.create": [
     "Admin",
@@ -1495,7 +1505,6 @@
     "Gerente",
     "Ventas"
   ],
-  "src/modules/tenants/tenants.controller.ts#TenantsController.create": null,
   "src/modules/tenants/tenants.controller.ts#TenantsController.update": [
     "Admin",
     "Gerente"

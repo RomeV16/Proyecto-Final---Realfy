@@ -4,19 +4,15 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  BadRequestException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import {
-  CreateTenantSchema,
-  UpdateTenantSchema,
-  TenantTier,
-} from '@realfy/shared';
-import type { CreateTenantInput, UpdateTenantInput } from '@realfy/shared';
+import { UpdateTenantSchema } from '@realfy/shared';
+import type { UpdateTenantInput } from '@realfy/shared';
 import { DEFAULT_PENALTY_CONFIG, PenaltyConfig } from './penalty-config.types';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import {
-  normalizeTimeZone,
   ReadPolicySchema,
   READ_RESOURCES,
   canReadResource,
@@ -24,22 +20,14 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from './operational-defaults.service';
-
-/**
- * Turns a display name into a URL-safe slug root: lowercase, accents stripped,
- * runs of non-alphanumeric characters collapsed to a single hyphen.
- */
-function slugify(value: string): string {
-  const normalized = value
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
-  return normalized.length >= 3 ? normalized.slice(0, 60) : 'inmobiliaria';
-}
+import {
+  MAX_SLUG_HISTORY,
+  SLUG_CHANGE_INTERVAL_MS,
+  claimSlugOrConflict,
+  isReservedSlug,
+  isSlugUniqueViolation,
+  slugTaken,
+} from './tenant-slug';
 
 @Injectable()
 export class TenantsService {
@@ -51,64 +39,6 @@ export class TenantsService {
     private readonly readPolicies: ReadPolicyService,
     private readonly operationalDefaults: OperationalDefaultsService,
   ) {}
-
-  /**
-   * Create a new tenant (inmobiliaria).
-   * Called during onboarding after the user has registered.
-   * Tier defaults to Professional (trial).
-   */
-  async create(data: unknown) {
-    const validated: CreateTenantInput = parseOrThrow(CreateTenantSchema, data, 'Invalid tenant data');
-
-    // Bypass tenant filter — we're creating a new tenant
-    this.tenantContext.setBypassTenantFilter(true);
-    try {
-      const slug = await this._resolveUniqueSlug(validated.slug ?? validated.name);
-
-      const tenant = await this.prisma.baseClient.tenant.create({
-        data: {
-          name: validated.name,
-          slug,
-          cuit: validated.cuit,
-          province: validated.province,
-          timezone: normalizeTimeZone(validated.timezone),
-          currency: validated.currency ?? 'ARS',
-          tier: validated.tier ?? TenantTier.Professional,
-          brandPrimary: validated.brandPrimary,
-          brandSecondary: validated.brandSecondary,
-          logoUrl: validated.logoUrl,
-        },
-      });
-
-      this.logger.log(`Tenant created: id=${tenant.id} name=${tenant.name} slug=${tenant.slug}`);
-      return tenant;
-    } finally {
-      this.tenantContext.setBypassTenantFilter(false);
-    }
-  }
-
-  /**
-   * Resolves a unique tenant slug from a candidate base value (either the
-   * caller-supplied slug or the tenant name). Appends a numeric suffix on
-   * collision — "acme", "acme-2", "acme-3"...
-   */
-  private async _resolveUniqueSlug(base: string): Promise<string> {
-    const root = slugify(base);
-    let candidate = root;
-    let suffix = 1;
-
-    while (
-      await this.prisma.baseClient.tenant.findUnique({
-        where: { slug: candidate },
-        select: { id: true },
-      })
-    ) {
-      suffix += 1;
-      candidate = `${root}-${suffix}`;
-    }
-
-    return candidate;
-  }
 
   /**
    * Update the current user's tenant (branding, settings).
@@ -125,23 +55,72 @@ export class TenantsService {
       });
     }
 
+    let tenant;
     if (validated.slug) {
-      const taken = await this.prisma.baseClient.tenant.findFirst({
-        where: { slug: validated.slug, NOT: { id } },
-        select: { id: true },
+      const current = await this.prisma.baseClient.tenant.findUnique({
+        where: { id },
+        select: { slug: true },
       });
-      if (taken) {
-        throw new ConflictException({
-          error: 'SLUG_ALREADY_TAKEN',
-          message: `Slug "${validated.slug}" is already in use`,
-        });
+      // Repetir el identificador actual no es un cambio.
+      if (current?.slug === validated.slug) {
+        const { slug: _same, ...rest } = validated;
+        tenant = Object.keys(rest).length
+          ? await this.prisma.client.tenant.update({ where: { id }, data: rest })
+          : await this.prisma.client.tenant.findUniqueOrThrow({ where: { id } });
+      } else {
+        if (isReservedSlug(validated.slug)) {
+          throw new BadRequestException({
+            error: 'SLUG_RESERVED',
+            message: `Slug "${validated.slug}" is reserved and cannot be used`,
+          });
+        }
+        // El identificador se reclama en el historial y se escribe en la misma transacción: la unicidad de la
+        // base decide una carrera, y uno que alguna vez fue de otra inmobiliaria no se asigna (409 `SLUG_ALREADY_TAKEN`).
+        // Lo primero es una actualización condicional de la fila de la inmobiliaria: solo pasa si no cambió el
+        // identificador en las últimas 24 horas, y además toma el bloqueo de la fila, así que dos pedidos
+        // simultáneos se serializan (el segundo ve el cambio del primero y recibe 409) y el tope de anteriores se
+        // cuenta sin cruce.
+        try {
+          tenant = await this.prisma.baseClient.$transaction(async (tx: any) => {
+            const now = new Date();
+            const gate = await tx.tenant.updateMany({
+              where: {
+                id,
+                OR: [{ slugChangedAt: null }, { slugChangedAt: { lt: new Date(now.getTime() - SLUG_CHANGE_INTERVAL_MS) } }],
+              },
+              data: { slugChangedAt: now },
+            });
+            if (gate.count === 0) {
+              throw new ConflictException({
+                error: 'SLUG_CHANGE_TOO_SOON',
+                message: 'The slug was changed less than 24 hours ago; try again later',
+              });
+            }
+            const owned = await tx.tenantSlug.findUnique({ where: { slug: validated.slug as string }, select: { tenantId: true } });
+            if (owned?.tenantId !== id) {
+              // Un identificador nuevo suma una fila al historial: con 5 anteriores más el vigente no entran más.
+              const rows = await tx.tenantSlug.count({ where: { tenantId: id } });
+              if (rows > MAX_SLUG_HISTORY) {
+                throw new ConflictException({
+                  error: 'SLUG_HISTORY_LIMIT',
+                  message: `A tenant can keep at most ${MAX_SLUG_HISTORY} previous slugs`,
+                });
+              }
+            }
+            await claimSlugOrConflict(tx, id, validated.slug as string);
+            return tx.tenant.update({ where: { id }, data: validated });
+          });
+        } catch (err) {
+          if (isSlugUniqueViolation(err)) throw slugTaken(validated.slug);
+          throw err;
+        }
       }
+    } else {
+      tenant = await this.prisma.client.tenant.update({
+        where: { id },
+        data: validated,
+      });
     }
-
-    const tenant = await this.prisma.client.tenant.update({
-      where: { id },
-      data: validated,
-    });
 
     this.logger.log(`Tenant updated: id=${tenant.id}`);
     return tenant;

@@ -30,7 +30,7 @@ const conversation = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function build(opts: { conv?: Record<string, unknown> | null; route?: any; enqueueCreated?: boolean; found?: boolean; calls?: Record<string, unknown> } = {}) {
+function build(opts: { conv?: Record<string, unknown> | null; route?: any; enqueueCreated?: boolean; statusReason?: string | null; found?: boolean; calls?: Record<string, unknown> } = {}) {
   const tx = {
     conversationMessage: { create: jest.fn().mockResolvedValue({}) },
     conversation: { update: jest.fn().mockResolvedValue({}) },
@@ -65,7 +65,7 @@ function build(opts: { conv?: Record<string, unknown> | null; route?: any; enque
   const ingest = { receiveInContext: jest.fn().mockResolvedValue({ conversationId: CONV, created: true, reopened: false }) };
   const outbound = {
     resolveRoute: jest.fn().mockResolvedValue(opts.route ?? { ok: true, route: { channel: 'WhatsApp', to: '5493515550101' } }),
-    enqueue: jest.fn().mockResolvedValue({ id: 'ob-1', status: 'Pending', statusReason: 'MESSAGING_OFF', created: opts.enqueueCreated ?? true }),
+    enqueue: jest.fn().mockResolvedValue({ id: 'ob-1', status: 'Pending', statusReason: 'statusReason' in opts ? opts.statusReason : 'MESSAGING_OFF', created: opts.enqueueCreated ?? true }),
     replyKey: jest.fn().mockReturnValue('key-1'),
   };
   const notifications = { createNotification: jest.fn().mockResolvedValue({ id: 'n' }) };
@@ -224,9 +224,9 @@ describe('InboxService.get y markRead', () => {
 
 describe('InboxService.reply', () => {
   it('encola la respuesta, la registra en el hilo, toma la primera respuesta y deja la consulta esperando al cliente', async () => {
-    const { service, tx, outbound, run } = build();
+    const { service, tx, outbound, run } = build({ statusReason: null });
     const result = await run(() => service.reply(CONV, { body: '  Sí, está disponible  ' }));
-    expect(result).toEqual({ outboxId: 'ob-1', status: 'Pending', statusReason: 'MESSAGING_OFF', channel: 'WhatsApp', queued: true });
+    expect(result).toEqual({ outboxId: 'ob-1', status: 'Pending', statusReason: null, channel: 'WhatsApp', queued: true });
     expect(outbound.enqueue.mock.calls[0][1]).toMatchObject({
       route: { channel: 'WhatsApp', to: '5493515550101' },
       subject: 'Re: tu consulta',
@@ -241,19 +241,33 @@ describe('InboxService.reply', () => {
       authorUserId: USER,
       body: 'Sí, está disponible',
     });
-    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({
-      firstResponseAt: expect.any(Date),
+    const data = tx.conversation.update.mock.calls[0][0].data;
+    // La respuesta cuenta cuando sale (lo marca el despacho), no al encolarla, ni siquiera con el envío activo:
+    // mientras espera en la cola la consulta queda retenida, en cualquier modo.
+    expect(data).not.toHaveProperty('firstResponseAt');
+    expect(data.replyHeldAt).toBeInstanceOf(Date);
+    expect(data).toMatchObject({
       unread: 0,
       status: 'Esperando',
       assigneeUserId: USER, // quien contesta una consulta sin responsable se la queda
     });
   });
 
+  it('CP-2197 — con el envío apagado el mensaje no salió: la consulta queda con la respuesta retenida y sin primera respuesta', async () => {
+    const { service, tx, run } = build();
+    const result = await run(() => service.reply(CONV, { body: 'Sí, está disponible' }));
+    expect(result.statusReason).toBe('MESSAGING_OFF');
+    const data = tx.conversation.update.mock.calls[0][0].data;
+    expect(data).not.toHaveProperty('firstResponseAt');
+    expect(data).toMatchObject({ replyHeldAt: expect.any(Date), unread: 0, status: 'Esperando' });
+  });
+
   it('no pisa la primera respuesta ni el responsable que ya había, ni el estado de una consulta ya en espera', async () => {
     const first = new Date('2026-11-03T13:05:00Z');
     const { service, tx, run } = build({ conv: conversation({ status: 'Esperando', assigneeUserId: OTHER, firstResponseAt: first }) });
     await run(() => service.reply(CONV, { body: 'Hola', subject: 'Asunto propio' }));
-    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({ firstResponseAt: first, status: 'Esperando', assigneeUserId: OTHER });
+    expect(tx.conversation.update.mock.calls[0][0].data).toMatchObject({ status: 'Esperando', assigneeUserId: OTHER });
+    expect(tx.conversation.update.mock.calls[0][0].data).not.toHaveProperty('firstResponseAt');
   });
 
   it('el mismo envío repetido (doble clic) no agrega otro mensaje al hilo', async () => {
