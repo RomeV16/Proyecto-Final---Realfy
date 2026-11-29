@@ -8,6 +8,11 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CONVENTION_FIELDS } from '@/lib/liquidation-conventions';
 import { ContractPenaltyRule } from './contract-penalty-rule';
+import { AgreementDialog, type AgreementRow } from './contract-agreements';
+import { Button } from '@/components/ui/button';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useCan } from '@/lib/permissions';
+import { toast } from '@/lib/toast';
 import { ContractLessorDirectOwes } from './contract-lessor-direct-owes';
 
 /* ──────────── Types ──────────── */
@@ -47,14 +52,7 @@ interface TermsResponse {
   versions: TermsVersion[];
 }
 
-interface Agreement {
-  id: string;
-  kind: string;
-  effectiveFrom: string;
-  effectiveTo: string | null;
-  documentUrl: string | null;
-  notes: string | null;
-}
+type Agreement = AgreementRow;
 
 /** Solo se muestra un enlace al documento si es una dirección web. */
 function safeHttpUrl(url: string | null): string | null {
@@ -72,8 +70,8 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
 
 /**
  * Reglas vigentes hoy del contrato (modalidad de ajuste, base, rezago,
- * vencimiento, reparto y descuentos) y los acuerdos que las cambiaron. Es de
- * solo lectura: los acuerdos se cargan desde otra pantalla.
+ * vencimiento, reparto y descuentos) y los acuerdos que las cambiaron. Admin y
+ * Gerente cargan, corrigen y quitan convenios desde acá.
  */
 export function ContractRules({ contractId, currency }: { contractId: string; currency?: string }) {
   const t = useTranslations('contractRules');
@@ -83,6 +81,29 @@ export function ContractRules({ contractId, currency }: { contractId: string; cu
   const [agreements, setAgreements] = useState<Agreement[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [reloads, setReloads] = useState(0);
+  const canAdminister = useCan('contracts.administer');
+  const confirm = useConfirm();
+  // Convenio abierto en el diálogo: `null` cerrado, `'new'` uno nuevo, o el que se corrige.
+  const [dialog, setDialog] = useState<'new' | Agreement | null>(null);
+  const [actionError, setActionError] = useState<unknown>(null);
+
+  async function removeAgreement(agreement: Agreement) {
+    const ok = await confirm({
+      title: t('removeTitle'),
+      body: t('removeBody', { kind: t(`kinds.${agreement.kind}`) }),
+      confirmLabel: t('remove'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActionError(null);
+    try {
+      await apiClient(`/contracts/${contractId}/agreements/${agreement.id}`, { method: 'DELETE' });
+      toast.success(t('removed'));
+      setReloads((n) => n + 1);
+    } catch (err) {
+      setActionError(err);
+    }
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -172,9 +193,17 @@ export function ContractRules({ contractId, currency }: { contractId: string; cu
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-6" aria-labelledby="contract-agreements-title">
-        <h2 id="contract-agreements-title" className="mb-3 text-sm font-semibold text-slate-900">
-          {t('agreements')}
-        </h2>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h2 id="contract-agreements-title" className="text-sm font-semibold text-slate-900">
+            {t('agreements')}
+          </h2>
+          {canAdminister && (
+            <Button size="sm" variant="secondary" onClick={() => setDialog('new')}>
+              {t('addAgreement')}
+            </Button>
+          )}
+        </div>
+        {actionError != null && <ErrorNotice error={actionError} className="mb-3" />}
         {agreements !== null && agreements.length === 0 && (
           <p className="text-sm italic text-slate-400">{t('noAgreements')}</p>
         )}
@@ -206,12 +235,33 @@ export function ContractRules({ contractId, currency }: { contractId: string; cu
                     )}
                   </div>
                   {agreement.notes && <p className="text-slate-600">{agreement.notes}</p>}
+                  {canAdminister && (
+                    <div className="flex gap-3 text-xs">
+                      <button type="button" onClick={() => setDialog(agreement)} className="text-brand-600 hover:underline">
+                        {t('editAgreement')}
+                      </button>
+                      <button type="button" onClick={() => void removeAgreement(agreement)} className="text-red-600 hover:underline">
+                        {t('remove')}
+                      </button>
+                    </div>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
       </section>
+
+      {dialog !== null && (
+        <AgreementDialog
+          key={dialog === 'new' ? 'new' : dialog.id}
+          contractId={contractId}
+          open
+          agreement={dialog === 'new' ? null : dialog}
+          onClose={() => setDialog(null)}
+          onSaved={() => setReloads((n) => n + 1)}
+        />
+      )}
     </>
   );
 }
