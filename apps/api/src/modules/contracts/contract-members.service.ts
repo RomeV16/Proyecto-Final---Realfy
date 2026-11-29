@@ -12,7 +12,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson } from '../cash/cash.errors';
-import { lockContract } from './contract-editable-fields';
+import { lockContract, runLocked } from './contract-editable-fields';
 
 /** Estados en los que todavía se pueden corregir las partes y garantías. */
 const EDITABLE: readonly string[] = [ContractStatus.Borrador, ContractStatus.Activo];
@@ -103,7 +103,7 @@ export class ContractMembersService {
       });
     }
 
-    const created = await this.prisma.client.$transaction(async (tx: any) => {
+    const created = await runLocked(this.prisma, async (tx: any) => {
       const contract = await this.lock(tx, contractId);
       this.assertEditable(contract);
       this.assertTenantEditable(contract, validated.role);
@@ -134,7 +134,7 @@ export class ContractMembersService {
   }
 
   async removePerson(contractId: string, contractPersonId: string) {
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       const contract = await this.lock(tx, contractId);
       this.assertEditable(contract);
       const row = await tx.contractPerson.findFirst({ where: { id: contractPersonId, contractId } });
@@ -172,7 +172,7 @@ export class ContractMembersService {
   async createGuarantee(contractId: string, data: unknown) {
     const validated = parseOrThrow(CreateGuaranteeSchema, data, 'Invalid guarantee');
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.$transaction(async (tx: any) => {
+    return runLocked(this.prisma, async (tx: any) => {
       this.assertEditable(await this.lock(tx, contractId));
       const row = await tx.contractGuarantee.create({
         data: {
@@ -202,7 +202,7 @@ export class ContractMembersService {
 
   async updateGuarantee(contractId: string, guaranteeId: string, data: unknown) {
     const validated = parseOrThrow(UpdateGuaranteeSchema, data, 'Invalid guarantee');
-    return this.prisma.client.$transaction(async (tx: any) => {
+    return runLocked(this.prisma, async (tx: any) => {
       this.assertEditable(await this.lock(tx, contractId));
       const before = await tx.contractGuarantee.findFirst({ where: { id: guaranteeId, contractId } });
       if (!before) {
@@ -252,7 +252,7 @@ export class ContractMembersService {
    * pasa a Cancelada, para que quede constancia de la que hubo.
    */
   async removeGuarantee(contractId: string, guaranteeId: string) {
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       const contract = await this.lock(tx, contractId);
       this.assertEditable(contract);
       if (contract.status !== ContractStatus.Borrador) {

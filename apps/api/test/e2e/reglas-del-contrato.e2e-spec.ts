@@ -446,32 +446,25 @@ describe('Reglas versionadas, acuerdos y valores por defecto (e2e)', () => {
   // ─── Fin real y fin efectivo ────────────────────────
 
   describe('fin real', () => {
-    it('CP-126 — PATCH actualEndDate guarda la prórroga de palabra y valida contra el inicio', async () => {
+    it('CP-126 — la prórroga de palabra no se carga por PATCH: actualEndDate da 400 y se registra con su acción', async () => {
       const { tokens } = await agency('end-1');
       const token = tokens[UserRole.Admin];
-      const contract = await createContract(token);
+      const contract = await createContract(token, { status: 'Activo' });
 
-      const ok = await http()
+      const denied = await http()
         .patch(`/api/contracts/${contract.id}`)
         .set(auth(token))
         .send({ actualEndDate: '2028-04-01T00:00:00.000Z' })
-        .expect(200);
-      expect(ok.body.actualEndDate).toBe('2028-04-01T00:00:00.000Z');
-      expect(ok.body.endDate).toBe(END);
-
-      const bad = await http()
-        .patch(`/api/contracts/${contract.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2025-12-31T00:00:00.000Z' })
         .expect(400);
-      expect(bad.body.error).toBe('VALIDATION_ERROR');
+      expect(denied.body.error).toBe('USE_DEDICATED_ENDPOINT');
 
-      const cleared = await http()
-        .patch(`/api/contracts/${contract.id}`)
+      const ok = await http()
+        .post(`/api/contracts/${contract.id}/oral-extension`)
         .set(auth(token))
-        .send({ actualEndDate: null })
-        .expect(200);
-      expect(cleared.body.actualEndDate).toBeNull();
+        .send({ until: '2028-04-01', note: 'Acuerdo de palabra' })
+        .expect(201);
+      expect(ok.body.contract.actualEndDate).toBe('2028-04-01T00:00:00.000Z');
+      expect(ok.body.contract.endDate).toBe(END);
     });
 
     it('CP-127 — un contrato pasado de su fin pactado sin fin real sigue Activo (D-3)', async () => {

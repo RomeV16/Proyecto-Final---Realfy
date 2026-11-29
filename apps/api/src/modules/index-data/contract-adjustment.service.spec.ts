@@ -31,8 +31,10 @@ const mockTransaction = jest.fn();
 const mockFindTerms = jest.fn();
 
 const tx = {
+  // El contrato se bloquea primero (FOR UPDATE).
+  $queryRaw: jest.fn(async () => []),
   indexData: { findMany: jest.fn() },
-  contract: { update: mockTxContractUpdate, findUnique: mockTxContractFindUnique },
+  contract: { update: mockTxContractUpdate, findUnique: mockTxContractFindUnique, findFirst: jest.fn(async () => null) },
   adjustmentSchedule: { update: mockTxScheduleUpdate, findFirst: mockTxScheduleFindFirst },
   contractAdjustment: { create: mockTxAdjustmentCreate, findFirst: jest.fn(async () => null) },
   contractTermsVersion: { findFirst: mockFindTerms },

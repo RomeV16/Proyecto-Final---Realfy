@@ -169,8 +169,9 @@ describe('FollowUpsScheduler', () => {
 describe('OralExtensionService', () => {
   const build = (contract: any) => {
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
       contractAgreement: { create: jest.fn().mockResolvedValue({ id: 'a1' }) },
-      contract: { update: jest.fn() },
+      contract: { update: jest.fn(), findFirst: jest.fn().mockResolvedValue(contract) },
     };
     const prisma = {
       client: {
@@ -180,6 +181,7 @@ describe('OralExtensionService', () => {
     };
     const audit = { record: jest.fn() };
     const contracts = {
+      assertNoOverlap: jest.fn(),
       rebuildPendingSchedule: jest.fn(),
       findOne: jest.fn().mockResolvedValue({ id: 'c1' }),
       reactivateExpired: jest.fn(),
@@ -210,7 +212,7 @@ describe('OralExtensionService', () => {
     expect(tx.contract.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { actualEndDate: utc(2027, 3, 31) } });
     expect(followUps.closeOpenForContract).toHaveBeenCalledWith(tx, 'c1', 'Prorrogado');
     expect(audit.record.mock.calls[0][1]).toMatchObject({ entity: 'Contract', metadata: { operation: 'oral-extension' } });
-    expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1');
+    expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', tx);
   });
 
   it('parte del fin real si ya hubo una prórroga', async () => {
@@ -232,10 +234,20 @@ describe('OralExtensionService', () => {
     expect(entry.metadata.reactivated).toBe(true);
   });
 
-  it('un contrato activo no pasa por la reactivación', async () => {
+  it('un contrato activo no pasa por la reactivación y no puede pisar a otro alquiler', async () => {
     const { service, contracts } = build(active);
     await service.extend('c1', { until: '2027-03-31', note: 'x' });
     expect(contracts.reactivateExpired).not.toHaveBeenCalled();
+    expect(contracts.assertNoOverlap).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 'c1', endDate: utc(2027, 3, 31) }));
+  });
+
+  it('toma el bloqueo del contrato como primer paso y revalida el estado sobre esa lectura', async () => {
+    const { service, tx } = build({ ...active, status: 'Rescindido' });
+    await expect(service.extend('c1', { until: '2027-03-31', note: 'x' })).rejects.toMatchObject({
+      response: { error: 'CONTRACT_NOT_ACTIVE' },
+    });
+    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.contractAgreement.create).not.toHaveBeenCalled();
   });
 
   it('exige contrato activo o vencido', async () => {

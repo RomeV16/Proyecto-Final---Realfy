@@ -273,8 +273,10 @@ describe('AdjustmentTrueUpService', () => {
 
   function build(opts: { provisionals: any[]; corrected?: string[]; later?: unknown; rent?: string; loadError?: Error }) {
     const tx: any = {
+      $queryRaw: jest.fn(async () => []),
       contract: {
         findUnique: jest.fn(async () => contract({ rentAmount: opts.rent ?? '104550.00' })),
+        findFirst: jest.fn(async () => contract({ rentAmount: opts.rent ?? '104550.00' })),
         update: jest.fn(),
       },
       adjustmentSchedule: { findFirst: jest.fn(async () => null) },

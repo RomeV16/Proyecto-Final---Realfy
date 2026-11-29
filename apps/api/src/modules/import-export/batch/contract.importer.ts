@@ -4,6 +4,8 @@ import {
   ContractStatus,
   ContractType,
   ImportContractSchema,
+  contractMachine,
+  isClosedStatus,
   ImportEntity,
   CommissionType,
   PaymentFlow,
@@ -12,6 +14,7 @@ import {
 } from '@realfy/shared';
 import type { ImportContractRow } from '@realfy/shared';
 import { auditJson } from '../../cash/cash.errors';
+import { lockContract, editableFieldsOf } from '../../contracts/contract-editable-fields';
 import { ensureRole } from '../../persons/person-roles.service';
 import { occupiesRentalOperation, occupyRentalOperation, releaseRentalOperation } from '../../contracts/property-occupancy';
 import {
@@ -321,17 +324,131 @@ async function syncSchedule(db: Db, ctx: ImportContext, contractId: string, row:
   return plan.create.length + plan.update.length + plan.remove.length > 0;
 }
 
+const reject = (message: string, field?: string) => new ImportRowError('CONTRACT_NOT_DRAFT', message, field);
+
+/** Campo del lote → campo de la tabla de edición del contrato (`contract-editable-fields`). */
+const PATCH_FIELD_OF: Record<string, string> = {
+  propertyId: 'propertyId',
+  contractType: 'contractType',
+  startDate: 'startDate',
+  endDate: 'endDate',
+  actualEndDate: 'actualEndDate',
+  rentAmount: 'rentAmount',
+  rentCurrency: 'rentCurrency',
+  depositAmount: 'rentAmount',
+  notes: 'notes',
+  adjustmentType: 'adjustmentType',
+  adjustmentPeriod: 'adjustmentPeriod',
+  customAdjustmentPct: 'customAdjustmentPct',
+};
+
+/**
+ * Un contrato que ya no es borrador sigue las mismas reglas que la edición: la tabla de campos por estado, la máquina
+ * de estados (un cerrado no se reabre) y, para el alquiler, solo una entrada nueva del historial de ajustes. Lo que no
+ * cumple es una fila rechazada con su motivo; el resto del lote sigue.
+ */
+async function assertImportAllowed(
+  db: Db,
+  existing: any,
+  row: ImportContractRow,
+  fields: Record<string, unknown>,
+  parties: Array<{ role: PersonRole; personId: string }>,
+): Promise<void> {
+  if (existing.status === ContractStatus.Borrador) return;
+  const closed = isClosedStatus(existing.status);
+
+  // Estado: por la máquina, y un contrato cerrado (o en curso) no vuelve a Borrador, a Activo ni a Renovado.
+  if (row.status !== existing.status) {
+    const reopens = [ContractStatus.Borrador, ContractStatus.Activo, ContractStatus.Renovado].includes(row.status as ContractStatus);
+    if (reopens || !contractMachine.canTransition(existing.status as ContractStatus, row.status as ContractStatus)) {
+      throw reject(`A ${existing.status} contract cannot become ${row.status} by an import`, 'status');
+    }
+  }
+
+  const allowed = editableFieldsOf(existing.status);
+  const changedRaw = changedKeys(existing, fields, sameValue).filter((k) => k !== 'status');
+  const blocked: string[] = [];
+  for (const key of changedRaw) {
+    const field = PATCH_FIELD_OF[key];
+    if (key === 'rentAmount') continue; // se decide abajo con el historial
+    if (!field || !allowed.includes(field)) blocked.push(key);
+  }
+  // El fin pactado de un contrato activo solo se alarga: acortarlo pasa por el piso de la edición.
+  if (changedRaw.includes('endDate') && new Date(row.endDate).getTime() < existing.endDate.getTime()) blocked.push('endDate');
+  if (blocked.length > 0) {
+    throw reject(
+      `A contract that is ${existing.status} does not change ${blocked.join(', ')} by an import: use an adjustment, an agreement, an extension or a renewal`,
+      blocked[0],
+    );
+  }
+
+  // Inquilinos: no cambian con el contrato en curso, ni nada de las partes con el contrato cerrado.
+  const tenants = (list: Array<{ role: string; personId: string }>) =>
+    list
+      .filter((p) => p.role === PersonRole.Inquilino)
+      .map((p) => p.personId)
+      .sort()
+      .join(',');
+  if (row.tenants && tenants(existing.persons) !== tenants(parties)) throw reject('The tenants of a contract in force do not change by an import', 'tenants');
+
+  // Alquiler: las entradas previas del historial no cambian; una nueva solo si es posterior al último ajuste aplicado y
+  // al último período liquidado, y el alquiler nuevo es el que ella trae.
+  const history = row.adjustmentsHistory ?? [];
+  const stored: any[] = existing.adjustments ?? [];
+  for (const entry of stored.filter((e) => !e.isProvisional && e.appliedAt)) {
+    const sent = history.find((h) => h.periodNumber === entry.periodNumber);
+    if (
+      sent &&
+      (dayIso(new Date(sent.appliedAt)) !== dayIso(entry.adjustmentDate) ||
+        dec(sent.previousAmount, 2) !== dec(entry.previousAmount, 2) ||
+        dec(sent.newAmount, 2) !== dec(entry.newAmount, 2))
+    ) {
+      throw reject(`The applied adjustment of period ${entry.periodNumber} does not change by an import`, 'adjustmentsHistory');
+    }
+  }
+  const known = new Set(stored.map((e) => e.periodNumber));
+  const fresh = history.filter((h) => !known.has(h.periodNumber));
+  const rentChanged = new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0;
+  if (fresh.length > 0 || rentChanged) {
+    if (closed) throw reject('A closed contract does not take new adjustments by an import', 'adjustmentsHistory');
+    const last = fresh[fresh.length - 1];
+    if (rentChanged && (!last || new Decimal(last.newAmount).cmp(new Decimal(row.rentAmount)) !== 0)) {
+      throw reject('The rent of a contract in force changes only with a new entry of the adjustment history', 'rentAmount');
+    }
+    const [lastApplied, lastBilled] = await Promise.all([
+      db.contractAdjustment.findFirst({ where: { contractId: existing.id, appliedAt: { not: null } }, orderBy: { adjustmentDate: 'desc' } }),
+      db.liquidacion.findFirst({ where: { contractId: existing.id, status: { notIn: ['Borrador', 'Anulada'] } }, orderBy: { period: 'desc' } }),
+    ]);
+    const floor = Math.max(
+      lastApplied ? new Date(lastApplied.adjustmentDate).getTime() : 0,
+      lastBilled ? Date.UTC(new Date(lastBilled.period).getUTCFullYear(), new Date(lastBilled.period).getUTCMonth() + 1, 0) : 0,
+    );
+    for (const entry of fresh) {
+      if (new Date(entry.appliedAt).getTime() <= floor) {
+        throw reject('A new adjustment must be dated after the last applied adjustment and the last settled period', 'adjustmentsHistory');
+      }
+    }
+  }
+}
+
 async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow): Promise<RowOutcome> {
   const history = assertContractRow(row);
+
+  // El contrato se bloquea primero (antes de leer o bloquear personas y propiedades: un solo orden en toda la
+  // aplicación): una edición, una rescisión o una prórroga a la vez esperan.
+  const found = await db.contract.findFirst({
+    where: { tenantId: ctx.tenantId, externalRef: row.externalRef },
+    select: { id: true },
+  });
+  const existing = found
+    ? await lockContract(db, ctx.tenantId, found.id, { persons: true, lessors: true, commission: true, adjustments: true })
+    : null;
+
   const deleted: DeletedRefs = new Map();
   const propertyId = await resolveRef(db, 'property', ctx, row.propertyExternalRef, 'propertyExternalRef', { refs: deleted, role: 'Propiedad' });
   const parties = await resolveParties(db, ctx, row, deleted);
   const lessors = await resolveLessors(db, ctx, row, deleted);
 
-  const existing = await db.contract.findFirst({
-    where: { tenantId: ctx.tenantId, externalRef: row.externalRef },
-    include: { persons: true, lessors: true, commission: true, adjustments: true },
-  });
   // Reenviar un contrato ya cargado opera sobre lo existente: puede seguir nombrando a la
   // propiedad, las partes o los locadores eliminados que ya tenía; un vínculo nuevo, no.
   // De los locadores cuentan solo las filas vigentes: el reenvío no revive como vigente a un
@@ -350,37 +467,6 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   ]);
   await assertNoOverlap(db, ctx, row, propertyId, existing?.id ?? null);
 
-  // Un contrato que ya no es borrador no cambia de alquiler, moneda, propiedad ni inquilinos al recargarlo:
-  // moverían liquidaciones emitidas. Esos cambios van por ajuste, convenio, prórroga o renovación.
-  if (existing && existing.status !== ContractStatus.Borrador) {
-    const locked: string[] = [];
-    if (existing.propertyId !== propertyId) locked.push('propertyExternalRef');
-    if (row.currency !== undefined && existing.rentCurrency !== row.currency) locked.push('currency');
-    // Un alquiler nuevo solo entra si lo explica un ajuste nuevo del historial (el último trae ese importe).
-    const lastStep = row.adjustmentsHistory?.[row.adjustmentsHistory.length - 1];
-    const explainedByHistory =
-      !!lastStep &&
-      row.adjustmentsHistory!.length > (existing.adjustments?.length ?? 0) &&
-      new Decimal(lastStep.newAmount).cmp(new Decimal(row.rentAmount)) === 0;
-    if (!explainedByHistory && new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0) {
-      locked.push('rentAmount');
-    }
-    const tenants = (list: Array<{ role: string; personId: string }>) =>
-      list
-        .filter((p) => p.role === PersonRole.Inquilino)
-        .map((p) => p.personId)
-        .sort()
-        .join(',');
-    if (row.tenants && tenants(existing.persons) !== tenants(parties)) locked.push('tenants');
-    if (locked.length > 0) {
-      throw new ImportRowError(
-        'CONTRACT_NOT_DRAFT',
-        `A contract that is not a draft keeps its rent, currency, property and tenants (${locked.join(', ')}): use an adjustment, an agreement, an extension or a renewal`,
-        locked[0],
-      );
-    }
-  }
-
   const fields = {
     propertyId,
     contractType: row.contractType,
@@ -396,6 +482,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     adjustmentPeriod: row.terms.adjustmentPeriod,
     customAdjustmentPct: row.terms.customPct,
   };
+  if (existing) await assertImportAllowed(db, existing, row, fields, parties);
 
   let contractId: string;
   let created = false;
@@ -433,6 +520,10 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     await syncAdjustments(db, ctx, contractId, row, history, existing?.adjustments ?? []),
     row.status === ContractStatus.Activo ? await syncSchedule(db, ctx, contractId, row) : false,
   ];
+  // Un contrato cerrado no recibe cambios de piezas por un lote (la fila se deshace con su punto de guardado).
+  if (existing && isClosedStatus(existing.status) && steps.some(Boolean)) {
+    throw reject(`A ${existing.status} contract does not change by an import`);
+  }
   if (created || steps.some(Boolean)) changed = true;
 
   // El estado de la propiedad sólo se mueve cuando cambia el del contrato; no se envía ningún aviso.

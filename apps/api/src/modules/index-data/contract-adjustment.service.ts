@@ -1,3 +1,4 @@
+import { lockContract } from '../contracts/contract-editable-fields';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -645,6 +646,8 @@ export class ContractAdjustmentService {
     let outcome!: AdjustmentApplied;
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      // El contrato se bloquea primero (el mismo orden que la edición): una edición del fin o una rescisión a la vez esperan.
+      await lockContract(tx, context.tenantId, schedule.contract?.id ?? schedule.contractId);
       // Se relee el contrato: si el barrido se pone al día con dos ajustes del
       // mismo contrato, el segundo parte del alquiler que dejó el primero y no
       // del leído antes de empezar (DEF-08).

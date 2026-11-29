@@ -1,3 +1,4 @@
+import { lockContract } from '../contracts/contract-editable-fields';
 import { Injectable, Logger } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { calculateAdjustment, calculateTrueUp, periodKey, todayInAR } from '@realfy/shared';
@@ -96,6 +97,8 @@ export class AdjustmentTrueUpService {
     let outcome: TrueUpApplied | null = null;
 
     await this.prisma.client.$transaction(async (tx: any) => {
+      // El contrato se bloquea primero y recién después se lee.
+      await lockContract(tx, tenantId, provisional.contractId);
       const contract = await tx.contract.findUnique({ where: { id: provisional.contractId } });
       if (!contract) return;
 

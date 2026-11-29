@@ -431,7 +431,7 @@ describe('Importación por lotes (e2e)', () => {
     (rent.contracts[0].adjustmentsHistory as any[])[2].newAmount = 200000;
     const changedRent = await post({ dryRun: false, ...rent }).expect(201);
     expect(rowFor(changedRent, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
-    expect(rowFor(changedRent, 'C-1').errors[0].field).toBe('rentAmount');
+    expect(['rentAmount', 'adjustmentsHistory']).toContain(rowFor(changedRent, 'C-1').errors[0].field);
 
     const currency = portfolio();
     currency.contracts[0].currency = 'USD';

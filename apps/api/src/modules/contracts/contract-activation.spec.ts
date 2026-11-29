@@ -73,6 +73,7 @@ function buildMocks() {
       create: jest.fn().mockResolvedValue({}),
     },
     propertyOwnership: { findMany: jest.fn().mockResolvedValue([]) },
+    contractFollowUp: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
     contractGuarantee: { create: jest.fn().mockResolvedValue({}) },
     contractPeriod: { create: jest.fn().mockResolvedValue({}) },
@@ -758,13 +759,22 @@ describe('ContractsService — activación del contrato', () => {
       expect(body.error).toBe('INVALID_TRANSITION');
     });
 
-    it('un vencimiento cargado a mano también libera la propiedad', async () => {
-      await service.update(CONTRACT_ID, { status: 'Vencido' });
+    it('rescindir deja el contrato inactivo, sin cronograma pendiente y sin seguimientos abiertos', async () => {
+      await service.terminate(CONTRACT_ID);
 
+      expect(mocks.client.contract.update).toHaveBeenCalledWith({
+        where: { id: CONTRACT_ID },
+        data: { status: 'Rescindido', isActive: false, closedAt: expect.any(Date) },
+      });
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
         where: { id: OPERATION_ID, state: 'Alquilado' },
         data: { state: 'Disponible' },
       });
+      expect(mocks.client.adjustmentSchedule.updateMany).toHaveBeenCalledWith({
+        where: { contractId: CONTRACT_ID, status: 'Pending' },
+        data: { status: 'Skipped' },
+      });
+      expect(mocks.client.contractFollowUp.updateMany).toHaveBeenCalled();
     });
   });
 
@@ -776,11 +786,17 @@ describe('ContractsService — activación del contrato', () => {
       expect(mocks.client.contract.update).not.toHaveBeenCalled();
     });
 
-    it('rechaza transiciones inválidas por edición', async () => {
-      const body = await rejection(service.update(CONTRACT_ID, { status: 'Vencido' }));
+    it('rechaza cerrar a mano: Vencido no tiene cierre manual y Rescindido va por terminate', async () => {
+      const vencido: any = await service.update(CONTRACT_ID, { status: 'Vencido' }).catch((e) => e);
+      expect(vencido.getResponse().error).toBe('STATUS_CHANGE_NOT_ALLOWED');
+      const rescindido: any = await service.update(CONTRACT_ID, { status: 'Rescindido' }).catch((e) => e);
+      expect(rescindido.getResponse().error).toBe('USE_TERMINATE');
+    });
 
+    it('archivar un contrato activo no lo permite la máquina de estados', async () => {
+      mocks.client.contract.findFirst.mockResolvedValue({ ...DRAFT, status: 'Activo' });
+      const body = await rejection(service.update(CONTRACT_ID, { status: 'Archivado' }));
       expect(body.error).toBe('INVALID_TRANSITION');
-      expect(body.validTransitions).toEqual(['Activo', 'Rescindido', 'Archivado']);
     });
 
     it('extender un contrato activo no puede pisar a otro alquiler activo', async () => {

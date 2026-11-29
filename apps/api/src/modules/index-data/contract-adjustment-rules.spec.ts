@@ -74,7 +74,8 @@ function harness(opts: {
   const findTerms = jest.fn(async () => (opts.terms === undefined ? terms() : opts.terms));
   const findPeriod = jest.fn(async () => opts.period ?? null);
   const tx: any = {
-    contract: { findUnique: jest.fn(), update: jest.fn() },
+    $queryRaw: jest.fn(async () => []),
+    contract: { findUnique: jest.fn(), findFirst: jest.fn(async () => null), update: jest.fn() },
     adjustmentSchedule: { findFirst: jest.fn(async () => null), update: jest.fn() },
     contractAdjustment: {
       create: jest.fn(async ({ data }: any) => ({ id: 'adj-1', ...data })),

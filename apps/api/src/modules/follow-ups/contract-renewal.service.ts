@@ -82,14 +82,24 @@ export class ContractRenewalService {
         notes: input.notes ?? null,
         termsPatch,
       },
-      async (tx, agreementId) => {
-        // Un contrato vencido que vuelve a correr ocupa la propiedad: su bloqueo va antes que cualquier otra lectura.
-        if (wasExpired) await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+      async (tx, agreementId, locked) => {
+        // Estado revalidado sobre la lectura bloqueada: una rescisión a la vez ya no se pisa.
+        if (locked.status !== ContractStatus.Activo && locked.status !== ContractStatus.Vencido) {
+          throw conflict('CONTRACT_NOT_ACTIVE', 'Only an active or expired contract can be renewed');
+        }
+        const wasExpiredNow = locked.status === ContractStatus.Vencido;
+        // Orden de bloqueos: contrato (ya tomado) → propiedad → lecturas FOR SHARE de personas.
+        await this.contracts.lockRentalProperty(tx, locked.propertyId, locked.contractType);
+        // El período y las versiones se releen con el contrato bloqueado.
+        const lastNow = await tx.contractPeriod.findFirst({ where: { contractId }, orderBy: { seq: 'desc' } });
+        if (lastNow && start.getTime() <= lastNow.startDate.getTime()) {
+          throw badRequest('RENEWAL_BEFORE_PERIOD_START', 'The renewal must start after the current period starts');
+        }
         const period = await tx.contractPeriod.create({
           data: {
             tenantId,
             contractId,
-            seq: (last?.seq ?? 0) + 1,
+            seq: (lastNow?.seq ?? 0) + 1,
             kind: ContractPeriodKind.Renovacion,
             startDate: start,
             endDate: end,
@@ -110,13 +120,15 @@ export class ContractRenewalService {
               firstDueDate: start,
             })
           : [];
-        if (wasExpired) await this.contracts.reactivateExpired(tx, contract, end);
+        if (wasExpiredNow) await this.contracts.reactivateExpired(tx, locked, end);
         // El fin pactado pasa a ser el del período; la prórroga de palabra queda absorbida.
         await tx.contract.update({
           where: { id: contractId },
           data: { endDate: end, actualEndDate: null, ...(startsAlready && { rentAmount: input.rent }) },
         });
         const closed = await this.followUps.closeOpenForContract(tx, contractId, FollowUpOutcome.Renovado);
+        // El cronograma de ajustes llega hasta el nuevo fin.
+        await this.contracts.rebuildPendingSchedule(contractId, tx);
         await this.audit.record(tx, {
           action: 'UPDATE',
           entity: 'Contract',
@@ -128,7 +140,7 @@ export class ContractRenewalService {
             rentAmount: contract.rentAmount,
           }),
           after: auditJson({
-            status: wasExpired ? ContractStatus.Activo : contract.status,
+            status: ContractStatus.Activo,
             endDate: end,
             actualEndDate: null,
             rent: input.rent,
@@ -140,14 +152,12 @@ export class ContractRenewalService {
             followUpsClosed: closed,
             fee: input.fee ?? null,
             feeIds,
-            reactivated: wasExpired,
+            reactivated: wasExpiredNow,
           },
         });
       },
     );
 
-    // El cronograma de ajustes llega hasta el nuevo fin.
-    await this.contracts.rebuildPendingSchedule(contractId);
     this.logger.log('Renewal recorded', {
       contractId,
       tenantId,

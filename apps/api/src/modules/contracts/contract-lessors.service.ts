@@ -15,7 +15,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { ensureRole } from '../persons/person-roles.service';
 import { getLessorsAt } from './contract-parties';
 import { assertLessorRefs, assertLessorShares } from './lessor-rules';
-import { lockContract } from './contract-editable-fields';
+import { assertContractOpen, lockContract, runLocked } from './contract-editable-fields';
 
 const INCLUDE = { person: true, payee: true, bankAccount: true } as const;
 
@@ -46,6 +46,16 @@ export class ContractLessorsService {
     return contract;
   }
 
+  /** Bloquea el contrato como primer paso y revalida su estado sobre la lectura bloqueada. */
+  private async lockOpen(tx: any, contractId: string) {
+    const locked = await lockContract(tx, this.tenantContext.getTenantId()!, contractId);
+    if (!locked) {
+      throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
+    }
+    assertContractOpen(locked.status);
+    return locked;
+  }
+
   private async findLessor(contractId: string, lessorId: string, db: any = this.prisma.client) {
     const lessor = await db.contractLessor.findFirst({ where: { id: lessorId, contractId } });
     if (!lessor) {
@@ -70,11 +80,11 @@ export class ContractLessorsService {
     const validated: any = parseOrThrow(CreateContractLessorSchema, data, 'Invalid lessor data');
     const contract = await this.loadContract(contractId);
     const tenantId = this.tenantContext.getTenantId()!;
-    const validFrom = validated.validFrom ? new Date(validated.validFrom) : contract.startDate;
-
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       // Bajo el bloqueo del contrato: la activación a la vez ve o espera este cambio, no lo pisa.
-      Object.assign(contract, await lockContract(tx, this.tenantContext.getTenantId()!, contractId));
+      Object.assign(contract, await this.lockOpen(tx, contractId));
+      // El inicio se lee con el contrato ya bloqueado: un cambio de inicio a la vez no deja la fecha vieja.
+      const validFrom = validated.validFrom ? new Date(validated.validFrom) : contract.startDate;
       await assertLessorRefs(tx, validated, {
         contractId,
         propertyId: contract.propertyId,
@@ -106,9 +116,9 @@ export class ContractLessorsService {
     const validated: any = parseOrThrow(UpdateContractLessorSchema, data, 'Invalid lessor data');
     const contract = await this.loadContract(contractId);
 
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       // Bajo el bloqueo del contrato: la activación a la vez ve o espera este cambio, no lo pisa.
-      Object.assign(contract, await lockContract(tx, this.tenantContext.getTenantId()!, contractId));
+      Object.assign(contract, await this.lockOpen(tx, contractId));
       const current = await this.findLessor(contractId, lessorId, tx);
       const next = {
         personId: current.personId,
@@ -159,9 +169,9 @@ export class ContractLessorsService {
 
   async remove(contractId: string, lessorId: string) {
     const contract = await this.loadContract(contractId);
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       // Bajo el bloqueo del contrato: la activación a la vez ve o espera este cambio, no lo pisa.
-      Object.assign(contract, await lockContract(tx, this.tenantContext.getTenantId()!, contractId));
+      Object.assign(contract, await this.lockOpen(tx, contractId));
       const lessor = await this.findLessor(contractId, lessorId, tx);
       await tx.contractLessor.delete({ where: { id: lessorId } });
       await this.audit.record(tx, {
@@ -183,9 +193,9 @@ export class ContractLessorsService {
     const contract = await this.loadContract(contractId);
     const tenantId = this.tenantContext.getTenantId()!;
 
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
       // Bajo el bloqueo del contrato: la activación a la vez ve o espera este cambio, no lo pisa.
-      Object.assign(contract, await lockContract(tx, this.tenantContext.getTenantId()!, contractId));
+      Object.assign(contract, await this.lockOpen(tx, contractId));
       const before = await tx.contractLessor.findMany({
         where: { contractId },
         orderBy: [{ validFrom: 'asc' }, { id: 'asc' }],

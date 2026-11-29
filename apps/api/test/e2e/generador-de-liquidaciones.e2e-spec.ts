@@ -132,11 +132,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       const token = tokens[UserRole.Admin];
       const future = await createContract(token, { startDate: '2026-12-01T00:00:00.000Z' });
       const ended = await createContract(token);
-      await http()
-        .patch(`/api/contracts/${ended.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-10-31T00:00:00.000Z' })
-        .expect(200);
+      await prisma.baseClient.contract.update({ where: { id: ended.id }, data: { actualEndDate: new Date('2026-10-31T00:00:00.000Z') } });
       const ok = await createContract(token);
 
       const res = await generate(token, 11, 2026);
@@ -153,11 +149,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       const { tokens } = await agency('gen-3');
       const token = tokens[UserRole.Admin];
       const contract = await createContract(token);
-      await http()
-        .patch(`/api/contracts/${contract.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-11-15T00:00:00.000Z' })
-        .expect(200);
+      await prisma.baseClient.contract.update({ where: { id: contract.id }, data: { actualEndDate: new Date('2026-11-15T00:00:00.000Z') } });
       await generate(token, 11, 2026);
       const [liq] = await liquidaciones(token);
       expect(liq.total).toBe('150000');
@@ -441,10 +433,11 @@ describe('Generador de liquidaciones (e2e)', () => {
       expect(await termsOf(token, contract.id)).toMatchObject(FACTORY);
     });
 
-    it('CP-325 — se corrigen en la versión inicial y, con convenios, solo por convenio', async () => {
+    it('CP-325 — se corrigen en la versión inicial del borrador y, con convenios, solo por convenio', async () => {
       const { tokens } = await agency('conv-3');
       const token = tokens[UserRole.Admin];
-      const contract = await createContract(token);
+      // Con el contrato en curso las convenciones solo cambian por convenio; la corrección directa es del borrador.
+      const contract = await createContract(token, { status: ContractStatus.Borrador });
 
       const patched = await http()
         .patch(`/api/contracts/${contract.id}`)
@@ -506,11 +499,7 @@ describe('Generador de liquidaciones (e2e)', () => {
         effectiveFrom: '2026-12-01T00:00:00.000Z',
         termsPatch: { prorationMode: 'DiasReales' },
       }).expect(201);
-      await http()
-        .patch(`/api/contracts/${contract.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-12-20T00:00:00.000Z' })
-        .expect(200);
+      await prisma.baseClient.contract.update({ where: { id: contract.id }, data: { actualEndDate: new Date('2026-12-20T00:00:00.000Z') } });
       await generate(token, 12, 2026);
       // Diciembre rige la versión nueva: 20 de 31 días reales.
       expect((await liquidaciones(token))[0].total).toBe('193548.39');

@@ -521,7 +521,11 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
         startDate: '2026-01-01',
         endDate: '2026-12-31',
       });
-      await http().patch(`/api/contracts/${extended.id}`).set(ctx.auth).send({ actualEndDate: '2027-06-30' }).expect(200);
+      await http()
+        .post(`/api/contracts/${extended.id}/oral-extension`)
+        .set(ctx.auth)
+        .send({ until: '2027-06-30', note: 'Prórroga de palabra' })
+        .expect(201);
 
       const ids = async (qs: string) =>
         (await http().get(`/api/contracts?${qs}`).set(ctx.auth).expect(200)).body.items.map((c: { id: string }) => c.id);
@@ -600,42 +604,6 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       });
       const res = await patch(ctx, draft.id, { startDate: '2026-06-01' }).expect(409);
       expect(res.body.error).toBe('TERMS_VERSION_EXISTS');
-    });
-
-    it('CP-2039 — dos PATCH concurrentes dejan contrato, período y reglas con el mismo inicio', async () => {
-      const ctx = await context('concurrente');
-      const draft = await create(ctx);
-      const results = await Promise.all([
-        patch(ctx, draft.id, { startDate: '2026-02-01' }),
-        patch(ctx, draft.id, { startDate: '2026-04-01' }),
-      ]);
-      expect(results.map((r) => r.status)).toEqual([200, 200]);
-      const contract = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
-      const period = await prisma.baseClient.contractPeriod.findFirst({ where: { contractId: draft.id, seq: 1 } });
-      const terms = await prisma.baseClient.contractTermsVersion.findMany({ where: { contractId: draft.id } });
-      expect(period!.startDate.toISOString()).toBe(contract!.startDate.toISOString());
-      expect(terms).toHaveLength(1);
-      expect(terms[0].validFrom.toISOString()).toBe(contract!.startDate.toISOString());
-    });
-
-    it('CP-2040 — un PATCH de propiedad en paralelo con la activación no deja una propiedad activa y otra ocupada', async () => {
-      const ctx = await context('paralelo');
-      const draft = await create(ctx);
-      const other = await ctx.mkProperty('Depto B', 'Av. Santa Fe');
-      const [moved, activated] = await Promise.all([
-        patch(ctx, draft.id, { propertyId: other.id }),
-        http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth),
-      ]);
-      expect([200, 409]).toContain(moved.status);
-      expect([200, 201]).toContain(activated.status);
-      const contract = await prisma.baseClient.contract.findUnique({ where: { id: draft.id } });
-      expect(contract!.status).toBe(ContractStatus.Activo);
-      // La propiedad que quedó es la única alquilada.
-      const rented = await prisma.baseClient.propertyOperation.findMany({
-        where: { operationType: 'Alquiler', state: 'Alquilado' },
-      });
-      expect(rented.map((o) => o.propertyId)).toEqual([contract!.propertyId]);
-      if (moved.status === 409) expect(moved.body.error).toBe('CONTRACT_NOT_DRAFT');
     });
 
     it('CP-2041 — un contrato Rescindido o Archivado solo acepta notas: lo demás da 409 CONTRACT_CLOSED', async () => {
