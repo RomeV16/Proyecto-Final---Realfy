@@ -4,12 +4,15 @@ import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { SearchPicker } from '@/components/ui/search-picker';
 
+const PAGE_SIZE = 8;
+
 export interface PickerProperty {
   id: string;
   title: string;
   street?: string | null;
   number?: string | null;
   city?: string | null;
+  isActive?: boolean;
 }
 
 /** Nombre para mostrar de una propiedad: título y, si hay, calle y ciudad. */
@@ -27,24 +30,39 @@ interface PropertyPickerProps {
   required?: boolean;
   /** Propiedades que no se ofrecen. */
   excludeIds?: string[];
+  /** También ofrece las dadas de baja (para sacar históricos). */
+  includeInactive?: boolean;
 }
 
 /** Selector de propiedad con búsqueda en el servidor: escribe, elige un resultado y queda fijada hasta que se cambia. */
-export function PropertyPicker({ label, value, onChange, error, disabled, required, excludeIds = [] }: PropertyPickerProps) {
+export function PropertyPicker({
+  label,
+  value,
+  onChange,
+  error,
+  disabled,
+  required,
+  excludeIds,
+  includeInactive,
+}: PropertyPickerProps) {
   const t = useTranslations('properties.picker');
+
+  async function search(text: string) {
+    const res = await apiClient<{ items: PickerProperty[] }>(
+      `/properties?search=${encodeURIComponent(text)}&limit=${PAGE_SIZE}${includeInactive ? '&isActive=all' : ''}`,
+    );
+    return res.items ?? [];
+  }
+
   return (
     <SearchPicker<PickerProperty>
       label={label}
       value={value}
       onChange={onChange}
-      error={error}
-      disabled={disabled}
-      required={required}
-      excludeIds={excludeIds}
+      search={search}
+      pageSize={PAGE_SIZE}
       labelOf={propertyLabel}
-      search={async (text) =>
-        (await apiClient<{ items: PickerProperty[] }>(`/properties?search=${encodeURIComponent(text)}&limit=8`)).items ?? []
-      }
+      changeLabel={(p) => p.title}
       renderItem={(p) => (
         <>
           <span className="font-medium text-[var(--color-text)]">{p.title}</span>
@@ -59,10 +77,15 @@ export function PropertyPicker({ label, value, onChange, error, disabled, requir
         searching: t('searching'),
         searchError: t('searchError'),
         noResults: t('noResults'),
+        moreResults: t('moreResults'),
         results: t('results'),
+        change: (name) => t('change', { name }),
         changeShort: t('changeShort'),
-        change: () => t('change', { name: value?.title ?? '' }),
       }}
+      error={error}
+      disabled={disabled}
+      required={required}
+      excludeIds={excludeIds}
     />
   );
 }

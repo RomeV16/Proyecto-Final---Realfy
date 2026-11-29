@@ -11,6 +11,8 @@ export interface PickerContract {
   propertyId: string;
 }
 
+const PAGE_SIZE = 8;
+
 interface ContractRow {
   id: string;
   startDate?: string | null;
@@ -61,8 +63,9 @@ export function ContractPicker({ label, value, onChange, error, hint, disabled, 
       disabled={disabled}
       required={required}
       labelOf={(c) => c.label}
+      pageSize={PAGE_SIZE}
       search={async (text) => {
-        const params = new URLSearchParams({ search: text, limit: '8' });
+        const params = new URLSearchParams({ search: text, limit: String(PAGE_SIZE) });
         if (status) params.set('status', status);
         return ((await apiClient<{ items: ContractRow[] }>(`/contracts?${params.toString()}`)).items ?? []).map(toPickerContract);
       }}
@@ -72,6 +75,7 @@ export function ContractPicker({ label, value, onChange, error, hint, disabled, 
         searching: t('searching'),
         searchError: t('searchError'),
         noResults: t('noResults'),
+        moreResults: t('moreResults'),
         results: t('results'),
         changeShort: t('changeShort'),
         change: (name) => t('change', { name }),

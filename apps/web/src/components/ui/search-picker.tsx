@@ -6,12 +6,14 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 
 /** Textos de un selector con búsqueda (cada pantalla trae los suyos). */
-interface SearchPickerTexts {
+export interface SearchPickerTexts {
   hint: string;
   placeholder: string;
   searching: string;
   searchError: string;
   noResults: string;
+  /** Aviso cuando la página de resultados vino llena (con `pageSize`): puede haber más. */
+  moreResults?: string;
   results: string;
   changeShort: string;
   change: (name: string) => string;
@@ -25,8 +27,12 @@ interface SearchPickerProps<T extends { id: string }> {
   search: (text: string) => Promise<T[]>;
   /** Nombre del elegido. */
   labelOf: (item: T) => string;
+  /** Nombre que lleva el botón de cambiar (por defecto, el mismo). */
+  changeLabel?: (item: T) => string;
   /** Renglón de un resultado (por defecto, el nombre). */
   renderItem?: (item: T) => ReactNode;
+  /** Cuántos resultados trae una página: si vienen todos, se avisa que puede haber más. */
+  pageSize?: number;
   texts: SearchPickerTexts;
   error?: string;
   hint?: string;
@@ -38,7 +44,9 @@ interface SearchPickerProps<T extends { id: string }> {
 
 /**
  * Selector con búsqueda en el servidor: escribí, elegí un resultado y queda fijado hasta que se
- * cambia. No carga listas enteras, así que no tiene tope de elementos.
+ * cambia. No carga listas enteras, así que no tiene tope de elementos. Una respuesta tardía de una
+ * búsqueda anterior no pisa la actual, una búsqueda que falla se muestra como error (no como «sin
+ * resultados») y, si la página vino llena, avisa que puede haber más.
  */
 export function SearchPicker<T extends { id: string }>({
   label,
@@ -46,7 +54,9 @@ export function SearchPicker<T extends { id: string }>({
   onChange,
   search,
   labelOf,
+  changeLabel,
   renderItem,
+  pageSize,
   texts,
   error,
   hint,
@@ -93,7 +103,13 @@ export function SearchPicker<T extends { id: string }>({
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3.5 py-2 text-sm">
           <span className="font-medium text-[var(--color-text)]">{labelOf(value)}</span>
           {!disabled && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={texts.change(labelOf(value))}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => onChange(null)}
+              aria-label={texts.change((changeLabel ?? labelOf)(value))}
+            >
               {texts.changeShort}
             </Button>
           )}
@@ -127,6 +143,9 @@ export function SearchPicker<T extends { id: string }>({
       )}
       {results && !searching && !failed && visible.length === 0 && (
         <p className="mt-1 text-xs text-[var(--color-muted)]">{texts.noResults}</p>
+      )}
+      {results && !searching && !failed && pageSize !== undefined && texts.moreResults && results.length >= pageSize && (
+        <p className="mt-1 text-xs text-[var(--color-muted)]">{texts.moreResults}</p>
       )}
       {visible.length > 0 && (
         <ul

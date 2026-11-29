@@ -34,6 +34,19 @@ const PERSONS = [
   { id: 'a-1', firstName: 'Dora', lastName: 'Sinrol', roles: [] },
 ];
 
+/** Elige a alguien en el selector de ese rol (locador, inquilino o garante): escribe, espera el resultado y lo toca. */
+async function pickPerson(user: ReturnType<typeof userEvent.setup>, label: string, query: string, name: RegExp) {
+  const input = screen.getByLabelText(label);
+  await user.clear(input);
+  await user.type(input, query);
+  await user.click(await screen.findByRole('button', { name }));
+}
+
+const pickLessor = (user: ReturnType<typeof userEvent.setup>, query: string, name: RegExp) =>
+  pickPerson(user, 'Agregar locador', query, name);
+const pickTenant = (user: ReturnType<typeof userEvent.setup>) =>
+  pickPerson(user, 'Agregar inquilino', 'Inquilino', /Beto Inquilino/);
+
 let postResult: () => Promise<unknown>;
 let tenantDefaults: () => Record<string, unknown> | Promise<never>;
 
@@ -57,18 +70,15 @@ async function fillWizard() {
   const user = userEvent.setup();
   const { container } = renderEs(<ContractForm />);
 
-  await user.type(screen.getByPlaceholderText('Buscar propiedad…'), 'Depto');
+  await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
   await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
   await user.selectOptions(screen.getAllByRole('combobox')[0], 'Alquiler');
   fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
   fireEvent.change(container.querySelector('#contract-end')!, { target: { value: '2027-12-31' } });
   await user.click(screen.getByRole('button', { name: 'Siguiente' }));
 
-  const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
-  await user.type(search, 'Propietaria');
-  await user.click(await screen.findByRole('button', { name: /Agregar locador/ }));
-  await user.type(search, 'Inquilino');
-  await user.click(await screen.findByRole('button', { name: /Agregar inquilino/ }));
+  await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+  await pickTenant(user);
   await user.click(screen.getByRole('button', { name: 'Siguiente' }));
 
   await user.type(screen.getAllByPlaceholderText('0.00')[0], '100000');
@@ -85,6 +95,7 @@ const lastPost = () => {
 
 describe('ContractForm — guardar como borrador o activo', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     apiClient.mockReset();
     router.push.mockReset();
     postResult = () => Promise.resolve({ id: 'c-77' });
@@ -201,28 +212,24 @@ describe('ContractForm — guardar como borrador o activo', () => {
     const user = userEvent.setup();
     apiClient.mockImplementation(() => Promise.resolve({ items: [] }));
     renderEs(<ContractForm />);
-    await user.type(screen.getByPlaceholderText('Buscar propiedad…'), 'zzzz');
-    expect(await screen.findByText(/No hay propiedades con ese nombre o dirección/)).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'zzzz');
+    expect(await screen.findByText('No hay propiedades que coincidan.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Cargar una propiedad' })).toHaveAttribute('href', '/es/properties/new');
   });
 
   it('el paso de precio exige alquiler, tipo y período de ajuste, y el porcentaje si es fijo', async () => {
     const user = userEvent.setup();
     const { container } = renderEs(<ContractForm />);
-    await user.type(screen.getByPlaceholderText('Buscar propiedad…'), 'Depto');
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
     await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'Alquiler');
     fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
     fireEvent.change(container.querySelector('#contract-end')!, { target: { value: '2027-12-31' } });
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
-    const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
-    await user.type(search, 'zzzz');
-    expect(await screen.findByText(/No encontramos a nadie con ese nombre o CUIT/)).toBeInTheDocument();
-    await user.clear(search);
-    await user.type(search, 'Propietaria');
-    await user.click(await screen.findByRole('button', { name: /Agregar locador/ }));
-    await user.type(search, 'Inquilino');
-    await user.click(await screen.findByRole('button', { name: /Agregar inquilino/ }));
+    await user.type(screen.getByLabelText('Agregar locador'), 'zzzz');
+    expect(await screen.findByText('No hay personas con ese dato')).toBeInTheDocument();
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await pickTenant(user);
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
 
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
@@ -244,6 +251,7 @@ describe('ContractForm — guardar como borrador o activo', () => {
 
 describe('ContractForm — locadores con su porcentaje de cobro', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     apiClient.mockReset();
     router.push.mockReset();
     postResult = () => Promise.resolve({ id: 'c-77' });
@@ -254,7 +262,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
   async function toPersonsStep() {
     const user = userEvent.setup();
     const { container } = renderEs(<ContractForm />);
-    await user.type(screen.getByPlaceholderText('Buscar propiedad…'), 'Depto');
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
     await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'Alquiler');
     fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
@@ -264,10 +272,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
   }
 
   async function addLessor(user: ReturnType<typeof userEvent.setup>, query: string) {
-    const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
-    await user.clear(search);
-    await user.type(search, query);
-    await user.click(await screen.findByRole('button', { name: /Agregar locador/ }));
+    await pickLessor(user, query, new RegExp(query));
   }
 
   it('reparte en partes iguales al agregar y quitar locadores', async () => {
@@ -315,12 +320,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
     ]);
   });
 
-  async function addLessorTenant(user: ReturnType<typeof userEvent.setup>) {
-    const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
-    await user.clear(search);
-    await user.type(search, 'Inquilino');
-    await user.click(await screen.findByRole('button', { name: /Agregar inquilino/ }));
-  }
+  const addLessorTenant = (user: ReturnType<typeof userEvent.setup>) => pickTenant(user);
 
   it('si el usuario editó un porcentaje, agregar otro locador ya no reparte solo', async () => {
     const user = await toPersonsStep();
@@ -335,7 +335,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
 
   it('Enter en el buscador de personas no guarda ni marca errores del paso', async () => {
     await toPersonsStep();
-    const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
+    const search = screen.getByLabelText('Agregar locador');
     fireEvent.submit(search.closest('form')!);
     expect(apiClient.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
     expect(screen.queryByText('Sumá al menos un locador.')).not.toBeInTheDocument();
@@ -353,6 +353,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
 
 describe('ContractForm — convenciones de liquidación', () => {
   beforeEach(() => {
+    window.sessionStorage.clear();
     apiClient.mockReset();
     router.push.mockReset();
     postResult = () => Promise.resolve({ id: 'c-77' });
@@ -371,17 +372,14 @@ describe('ContractForm — convenciones de liquidación', () => {
   async function toPriceStep() {
     const user = userEvent.setup();
     const { container } = renderEs(<ContractForm />);
-    await user.type(screen.getByPlaceholderText('Buscar propiedad…'), 'Depto');
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
     await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
     await user.selectOptions(screen.getAllByRole('combobox')[0], 'Alquiler');
     fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
     fireEvent.change(container.querySelector('#contract-end')!, { target: { value: '2027-12-31' } });
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
-    const search = screen.getByPlaceholderText('Buscar persona por nombre o CUIT…');
-    await user.type(search, 'Propietaria');
-    await user.click(await screen.findByRole('button', { name: /Agregar locador/ }));
-    await user.type(search, 'Inquilino');
-    await user.click(await screen.findByRole('button', { name: /Agregar inquilino/ }));
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await pickTenant(user);
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
     return user;
   }
@@ -464,5 +462,155 @@ describe('ContractForm — convenciones de liquidación', () => {
 
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(lastPost().body.liquidationRules).toEqual({});
+  });
+});
+
+describe('ContractForm — selectores, recuperación y validaciones (CP-1990 a CP-1996)', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    apiClient.mockReset();
+    router.push.mockReset();
+    postResult = () => Promise.resolve({ id: 'c-77' });
+    tenantDefaults = () => ({});
+    mockApi();
+  });
+
+  async function toPersons(user: ReturnType<typeof userEvent.setup>, type = 'Alquiler') {
+    const { container } = renderEs(<ContractForm />);
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
+    await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
+    await user.selectOptions(screen.getAllByRole('combobox')[0], type);
+    fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
+    fireEvent.change(container.querySelector('#contract-end')!, { target: { value: '2027-12-31' } });
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+  }
+
+  it('CP-1990 — la propiedad elegida queda fijada y se cambia con "Cambiar", no al volver a escribir', async () => {
+    const user = userEvent.setup();
+    renderEs(<ContractForm />);
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
+    await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
+
+    // Elegida: ya no hay buscador que se pueda reescribir con la propiedad anterior vigente.
+    expect(screen.queryByPlaceholderText('Buscar propiedad')).not.toBeInTheDocument();
+    expect(screen.getByText(/Depto de prueba — Calle Ficticia/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Cambiar la propiedad Depto de prueba/ }));
+    expect(screen.getByPlaceholderText('Buscar propiedad')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByText('Elegí la propiedad del contrato.')).toBeInTheDocument();
+  });
+
+  it('CP-1991 — un error de red en la búsqueda se avisa y no se muestra como "sin resultados"', async () => {
+    const user = userEvent.setup();
+    apiClient.mockImplementation(() => Promise.reject(new Error('sin red')));
+    renderEs(<ContractForm />);
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
+    expect(await screen.findByText('No se pudo buscar propiedades. Intentá de nuevo.')).toBeInTheDocument();
+    expect(screen.queryByText('No hay propiedades que coincidan.')).not.toBeInTheDocument();
+  });
+
+  it('CP-1992 — una respuesta tardía de una búsqueda anterior no pisa la actual', async () => {
+    const user = userEvent.setup();
+    let releaseSlow: (v: unknown) => void = () => {};
+    apiClient.mockImplementation((path: string) => {
+      if (path.includes('search=De&')) return new Promise((resolve) => (releaseSlow = resolve));
+      if (path.includes('search=Dep')) return Promise.resolve({ items: [{ id: 'p-2', title: 'Depto nuevo' }] });
+      return Promise.resolve({});
+    });
+    renderEs(<ContractForm />);
+    const input = screen.getByPlaceholderText('Buscar propiedad');
+    await user.type(input, 'De');
+    await user.type(input, 'p');
+    expect(await screen.findByRole('button', { name: /Depto nuevo/ })).toBeInTheDocument();
+
+    releaseSlow({ items: [{ id: 'p-1', title: 'Resultado viejo' }] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Resultado viejo/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /Depto nuevo/ })).toBeInTheDocument();
+  });
+
+  it('CP-1993 — con una página de resultados llena avisa que puede haber más', async () => {
+    const user = userEvent.setup();
+    const items = Array.from({ length: 8 }, (_, i) => ({ id: `p-${i}`, title: `Depto ${i}` }));
+    apiClient.mockImplementation((path: string) =>
+      path.startsWith('/properties') ? Promise.resolve({ items }) : Promise.resolve({}),
+    );
+    renderEs(<ContractForm />);
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
+    expect(await screen.findByText(/Hay más resultados/)).toBeInTheDocument();
+  });
+
+  it('CP-1994 — lo cargado se conserva al ir y volver de pasos y al salir y regresar al asistente', async () => {
+    const user = userEvent.setup();
+    await toPersons(user);
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await user.click(screen.getByRole('button', { name: 'Anterior' }));
+    expect(screen.getByText(/Depto de prueba — Calle Ficticia/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toBeInTheDocument();
+
+    // Se sale (a cargar una persona) y se vuelve: el asistente reaparece con lo mismo.
+    document.body.innerHTML = '';
+    renderEs(<ContractForm />);
+    expect(await screen.findByText('Recuperamos lo que habías cargado en este contrato.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Empezar de cero' }));
+    expect(screen.queryByText('Recuperamos lo que habías cargado en este contrato.')).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Buscar propiedad')).toBeInTheDocument();
+  });
+
+  it('CP-1995 — un contrato de venta exige al menos una persona y dice cuál es el problema', async () => {
+    const user = userEvent.setup();
+    await toPersons(user, 'Venta');
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByText('Paso 2 de 4')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sumá al menos una persona al contrato (vendedor como locador o comprador como inquilino).'),
+    ).toBeInTheDocument();
+
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect(screen.getByText('Paso 3 de 4')).toBeInTheDocument();
+  });
+
+  it('CP-1996 — una garantía con datos y sin tipo, o con más de dos decimales, no se descarta ni viaja: se corrige', async () => {
+    const user = userEvent.setup();
+    await toPersons(user);
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await pickTenant(user);
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.type(screen.getAllByPlaceholderText('0.00')[0], '100000');
+    await user.selectOptions(screen.getByLabelText(/^Índice o tipo de ajuste/), 'UVA');
+    await user.selectOptions(screen.getByLabelText(/^Cada cuánto se ajusta/), 'Trimestral');
+    expect(screen.getByText(/Unidad de Valor Adquisitivo/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+
+    await user.click(screen.getByRole('button', { name: /Agregar garantía/ }));
+    await user.type(screen.getByPlaceholderText('Número de póliza o referencia'), 'P-9');
+    await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
+    expect(await screen.findByText('Corregí las garantías marcadas antes de guardar.')).toBeInTheDocument();
+    expect(screen.getByText('Elegí el tipo de garantía o borrá los datos cargados.')).toBeInTheDocument();
+    expect(apiClient.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+    await user.selectOptions(
+      screen.getAllByRole('combobox').find((el) => el.textContent?.includes('Elegí el tipo'))!,
+      'Seguro_de_caucion',
+    );
+    await user.type(screen.getAllByPlaceholderText('0.00')[0], '12,345');
+    await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
+    expect(await screen.findByText('Escribí un importe con hasta dos decimales.')).toBeInTheDocument();
+
+    await user.clear(screen.getAllByPlaceholderText('0.00')[0]);
+    await user.type(screen.getAllByPlaceholderText('0.00')[0], '5000,5');
+    await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/es/contracts/c-77'));
+    // Importes como texto decimal, con la moneda de la garantía.
+    expect(lastPost().body.guarantees).toEqual([
+      expect.objectContaining({ type: 'Seguro_de_caucion', amount: '5000.5', currency: 'ARS', policyNumber: 'P-9' }),
+    ]);
+    expect(lastPost().body.rentAmount).toBe('100000');
+    expect(lastPost().body.adjustmentType).toBe('UVA');
+    expect(window.sessionStorage.getItem('realfy.contract-wizard')).toBeNull();
   });
 });

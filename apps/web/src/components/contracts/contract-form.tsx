@@ -4,25 +4,27 @@ import { useTranslations } from 'next-intl';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import {
-  ContractType,
-  AdjustmentType,
-  AdjustmentPeriod,
-  GuaranteeType,
-  Currency,
-  PersonRole,
-  LessorDirectOwes,
-} from '@realfy/shared';
+import { ContractType, Currency, LessorDirectOwes, PersonRole } from '@realfy/shared';
 import { FULL_SHARE_UNITS, pctToUnits, splitEqualPct } from '@realfy/shared';
-import { contractFormSchema } from '@realfy/shared/schemas';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   CONVENTION_FIELDS,
   CONVENTION_OPTIONS,
   type ConventionValues,
 } from '@/lib/liquidation-conventions';
 import { Link, useRouter } from '@/i18n/navigation';
-import { GuaranteeBadge } from './guarantee-badge';
+import { PersonPicker } from '@/components/parties/person-picker';
+import { PropertyPicker, type PickerProperty } from '@/components/properties/property-picker';
+import type { PartyPerson } from '@/components/parties/parties';
+import {
+  AdjustmentFields,
+  GuaranteeFields,
+  emptyGuarantee,
+  guaranteeErrors,
+  needsAdjustmentPct,
+  MONEY_PATTERN,
+  type GuaranteeDraft,
+} from './contract-form-fields';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { formatUnitsPct, normalizePct } from '@/components/parties/parties';
 import {
@@ -33,31 +35,7 @@ import {
 
 /* ──────────── Types ──────────── */
 
-interface PersonResult {
-  id: string;
-  firstName: string;
-  lastName: string;
-  cuit?: string;
-  roles: string[];
-}
-
-interface PropertyResult {
-  id: string;
-  title: string;
-  street?: string;
-  city?: string;
-}
-
-interface GuaranteeEntry {
-  _key: string; // local-only key for React lists
-  type: string;
-  description: string;
-  amount: string;
-  issuer: string;
-  policyNumber: string;
-  startDate: string;
-  endDate: string;
-}
+type PersonResult = PartyPerson;
 
 interface SelectedPerson {
   personId: string;
@@ -74,6 +52,8 @@ interface SelectedLessor {
 
 interface FormData {
   propertyId: string;
+  /** Propiedad elegida, para mostrarla y para recuperarla al volver al asistente. */
+  property: PickerProperty | null;
   contractType: string;
   startDate: string;
   endDate: string;
@@ -95,11 +75,12 @@ interface FormData {
   /** Límite de reparaciones sin consultar al locador (importe y moneda); vacío = el de la inmobiliaria. */
   repairPreauthLimit: string;
   repairPreauthCurrency: string;
-  guarantees: GuaranteeEntry[];
+  guarantees: GuaranteeDraft[];
 }
 
 const INITIAL_FORM: FormData = {
   propertyId: '',
+  property: null,
   contractType: '',
   startDate: '',
   endDate: '',
@@ -128,8 +109,35 @@ const INITIAL_FORM: FormData = {
   guarantees: [],
 };
 
-/** Modalidades que existen en el modelo pero que el cálculo de ajustes todavía no resuelve: no se ofrecen al crear. */
-const PENDING_ADJUSTMENT_TYPES: readonly string[] = [AdjustmentType.UVA, AdjustmentType.Escalonado];
+/** El asistente guarda lo cargado para que no se pierda al salir a crear una propiedad o una persona. */
+const DRAFT_KEY = 'realfy.contract-wizard';
+
+function readDraft(): { form: FormData; step: number } | null {
+  try {
+    const raw = window.sessionStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { form?: FormData; step?: number };
+    return parsed.form ? { form: { ...INITIAL_FORM, ...parsed.form }, step: parsed.step ?? 0 } : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(form: FormData, step: number) {
+  try {
+    window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ form, step }));
+  } catch {
+    /* sin almacenamiento disponible: el asistente funciona igual, sin recuperar el borrador */
+  }
+}
+
+function clearDraft() {
+  try {
+    window.sessionStorage.removeItem(DRAFT_KEY);
+  } catch {
+    /* nada que limpiar */
+  }
+}
 
 const STEPS = ['step1', 'step2', 'step3', 'step4'] as const;
 
@@ -202,84 +210,48 @@ export function ContractForm() {
   // Mientras nadie edite un porcentaje, agregar o quitar un locador reparte en partes iguales.
   const [sharesEdited, setSharesEdited] = useState(false);
 
-  // Person search state
-  const [personSearch, setPersonSearch] = useState('');
-  const [personResults, setPersonResults] = useState<PersonResult[]>([]);
-  const [searchingPerson, setSearchingPerson] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
-  // Property search state
-  const [propertySearch, setPropertySearch] = useState('');
-  const [propertyResults, setPropertyResults] = useState<PropertyResult[]>([]);
-  const [searchingProperty, setSearchingProperty] = useState(false);
-  const [propertySearched, setPropertySearched] = useState(false);
-  const [personSearched, setPersonSearched] = useState(false);
-  const [selectedProperty, setSelectedProperty] = useState<PropertyResult | null>(null);
+  // Si se salió a cargar una propiedad o una persona, lo escrito se recupera al volver.
+  useEffect(() => {
+    const draft = readDraft();
+    if (!draft) return;
+    setForm(draft.form);
+    setStep(draft.step);
+    setSharesEdited(true);
+    setDraftRestored(true);
+  }, []);
+
+  // Ya creado el contrato, el borrador no se vuelve a guardar (el asistente se cierra).
+  const saved = useRef(false);
+  useEffect(() => {
+    if (submitting === '' && !saved.current) writeDraft(form, step);
+  }, [form, step, submitting]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
     setStepErrors({});
   }
 
-  /* ── Property search ── */
-  async function searchProperties(query: string) {
-    setPropertySearch(query);
-    setPropertySearched(false);
-    if (query.length < 2) { setPropertyResults([]); return; }
-    setSearchingProperty(true);
-    try {
-      const res = await apiClient<{ items: PropertyResult[] }>(`/properties?search=${encodeURIComponent(query)}&limit=5`);
-      setPropertyResults(res.items || []);
-    } catch {
-      setPropertyResults([]);
-    } finally {
-      setSearchingProperty(false);
-      setPropertySearched(true);
-    }
+  function discardDraft() {
+    clearDraft();
+    setForm(INITIAL_FORM);
+    setStep(0);
+    setSharesEdited(false);
+    setDraftRestored(false);
+    setStepErrors({});
   }
 
-  function selectProperty(p: PropertyResult) {
-    setSelectedProperty(p);
-    update('propertyId', p.id);
-    setPropertySearch(p.title);
-    setPropertyResults([]);
-    setPropertySearched(false);
-  }
-
-  /* ── Person search ── */
-  async function searchPersons(query: string) {
-    setPersonSearch(query);
-    setPersonSearched(false);
-    if (query.length < 2) { setPersonResults([]); return; }
-    setSearchingPerson(true);
-    try {
-      const res = await apiClient<{ items: Array<Omit<PersonResult, 'roles'> & { roles: Array<{ role: string } | string> }> }>(`/persons?search=${encodeURIComponent(query)}&limit=8`);
-      // Normalize roles: API returns { id, role, ... } objects; flatten to string[]
-      const normalized = (res.items || []).map((p) => ({
-        ...p,
-        roles: (p.roles || []).map((r: { role: string } | string) => typeof r === 'string' ? r : r.role),
-      }));
-      setPersonResults(normalized);
-    } catch {
-      setPersonResults([]);
-    } finally {
-      setSearchingPerson(false);
-      setPersonSearched(true);
-    }
+  function selectProperty(property: PickerProperty | null) {
+    setForm((prev) => ({ ...prev, property, propertyId: property?.id ?? '' }));
+    setStepErrors({});
   }
 
   function addPerson(person: PersonResult, role: string) {
-    // Validate person has the required role
-    if (!person.roles?.includes(role)) {
-      setStepErrors({ personRole: t('step2.invalidRole', { role }) });
-      return;
-    }
-    // Remove existing person in same role (replace)
+    // Un inquilino por contrato (se reemplaza); los garantes se suman.
     const filtered = form.persons.filter((p) => p.role !== role || role === 'Garante');
+    if (filtered.some((p) => p.personId === person.id && p.role === role)) return;
     update('persons', [...filtered, { personId: person.id, role, person }]);
-    setPersonSearch('');
-    setPersonResults([]);
-    setPersonSearched(false);
-    setStepErrors({});
   }
 
   function removePerson(personId: string, role: string) {
@@ -296,9 +268,6 @@ export function ContractForm() {
   function addLessor(person: PersonResult) {
     if (form.lessors.some((l) => l.personId === person.id)) return;
     update('lessors', withEqualShares([...form.lessors, { personId: person.id, person, payoutPct: '' }]));
-    setPersonSearch('');
-    setPersonResults([]);
-    setPersonSearched(false);
   }
 
   function removeLessor(personId: string) {
@@ -319,20 +288,10 @@ export function ContractForm() {
 
   /* ── Guarantees ── */
   function addGuarantee() {
-    const entry: GuaranteeEntry = {
-      _key: crypto.randomUUID(),
-      type: '',
-      description: '',
-      amount: '',
-      issuer: '',
-      policyNumber: '',
-      startDate: '',
-      endDate: '',
-    };
-    update('guarantees', [...form.guarantees, entry]);
+    update('guarantees', [...form.guarantees, emptyGuarantee(form.currency)]);
   }
 
-  function updateGuarantee(index: number, key: keyof GuaranteeEntry, value: string) {
+  function updateGuarantee(index: number, key: keyof GuaranteeDraft, value: string) {
     const updated = [...form.guarantees];
     updated[index] = { ...updated[index], [key]: value };
     update('guarantees', updated);
@@ -354,14 +313,28 @@ export function ContractForm() {
     } else if (s === 1) {
       const hasPropietario = form.lessors.length > 0;
       const hasInquilino = form.persons.some((p) => p.role === 'Inquilino');
-      if (!hasPropietario && form.contractType !== 'Venta') errors.propietario = t('step2.propietarioRequired');
-      if (!hasInquilino && form.contractType !== 'Venta') errors.inquilino = t('step2.inquilinoRequired');
+      if (form.contractType === 'Venta') {
+        // La API exige al menos una persona en el contrato, sea cual sea su tipo.
+        if (!hasPropietario && form.persons.length === 0) errors.parties = t('step2.venta.partyRequired');
+      } else {
+        if (!hasPropietario) errors.propietario = t('step2.propietarioRequired');
+        if (!hasInquilino) errors.inquilino = t('step2.inquilinoRequired');
+      }
     } else if (s === 2) {
-      if (!form.rentAmount || Number(form.rentAmount) <= 0) errors.rentAmount = t('validation.rentAmount');
+      const rent = form.rentAmount.trim();
+      if (!MONEY_PATTERN.test(rent) || Number(rent) <= 0) errors.rentAmount = t('validation.rentAmount');
+      if (form.depositAmount.trim() && !MONEY_PATTERN.test(form.depositAmount.trim())) {
+        errors.depositAmount = t('validation.amountDecimals');
+      }
       if (!form.adjustmentType) errors.adjustmentType = t('validation.adjustmentType');
       if (!form.adjustmentPeriod) errors.adjustmentPeriod = t('validation.adjustmentPeriod');
-      const needsPct = form.adjustmentType === 'FixedPercent' || form.adjustmentType === 'Custom';
-      if (needsPct && !(Number(form.customAdjustmentPct) > 0)) errors.customAdjustmentPct = t('validation.customPct');
+      if (needsAdjustmentPct(form.adjustmentType) && !(Number(form.customAdjustmentPct) > 0)) {
+        errors.customAdjustmentPct = t('validation.customPct');
+      }
+    } else if (s === 3) {
+      if (form.guarantees.some((g) => Object.keys(guaranteeErrors(g)).length > 0)) {
+        errors.guarantees = t('step4.fixGuarantees');
+      }
     }
     setStepErrors(errors);
     return Object.keys(errors).length === 0;
@@ -391,7 +364,13 @@ export function ContractForm() {
    * alquiler…), no queda nada creado y se muestran los motivos acá mismo.
    */
   async function save(mode: 'draft' | 'activate') {
-    if (!validateStep(step)) return;
+    // Se revisan todos los pasos: lo que quedó mal en uno anterior no llega a la API como un 400 genérico.
+    for (let i = 0; i < STEPS.length; i++) {
+      if (!validateStep(i)) {
+        setStep(i);
+        return;
+      }
+    }
     setSubmitting(mode);
     setError(null);
     setActivationProblems(null);
@@ -407,12 +386,16 @@ export function ContractForm() {
         startDate: form.startDate,
         endDate: form.endDate || undefined,
         notes: form.notes || undefined,
-        rentAmount: form.rentAmount,
+        rentAmount: form.rentAmount.trim(),
         rentCurrency: form.currency,
-        depositAmount: form.depositAmount || undefined,
+        depositAmount: form.depositAmount.trim() || undefined,
         adjustmentType: form.adjustmentType || undefined,
         adjustmentPeriod: form.adjustmentPeriod || undefined,
-        customAdjustmentPct: form.customAdjustmentPct ? Number(form.customAdjustmentPct) : undefined,
+        // Importes como texto decimal: nunca pasan por coma flotante.
+        customAdjustmentPct:
+          needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct
+            ? form.customAdjustmentPct.trim()
+            : undefined,
         // Solo viaja lo que ya tiene valor: lo demás toma el valor por defecto de la inmobiliaria.
         liquidationRules: {
           ...Object.fromEntries(Object.entries(form.liquidationRules).filter(([, value]) => value)),
@@ -426,17 +409,17 @@ export function ContractForm() {
           personId: l.personId,
           payoutPct: normalizePct(l.payoutPct) ?? l.payoutPct,
         })),
-        guarantees: form.guarantees
-          .filter((g) => g.type)
-          .map((g) => ({
-            type: g.type,
-            description: g.description || undefined,
-            amount: g.amount ? Number(g.amount) : undefined,
-            issuer: g.issuer || undefined,
-            policyNumber: g.policyNumber || undefined,
-            startDate: g.startDate || undefined,
-            endDate: g.endDate || undefined,
-          })),
+        // Una garantía sin ningún dato no se manda; una con datos y sin tipo ya se rechazó al validar.
+        guarantees: form.guarantees.filter((g) => g.type).map((g) => ({
+          type: g.type,
+          description: g.description || undefined,
+          amount: g.amount.trim() || undefined,
+          currency: g.amount.trim() ? g.currency : undefined,
+          issuer: g.issuer || undefined,
+          policyNumber: g.policyNumber || undefined,
+          startDate: g.startDate || undefined,
+          endDate: g.endDate || undefined,
+        })),
       };
 
       const created = await apiClient<{ id: string }>('/contracts', {
@@ -444,6 +427,8 @@ export function ContractForm() {
         body: JSON.stringify(payload),
       });
 
+      saved.current = true;
+      clearDraft();
       router.push(
         created?.id
           ? `/contracts/${created.id}`
@@ -463,8 +448,6 @@ export function ContractForm() {
     }
   }
 
-  const showCustomPct = form.adjustmentType === 'FixedPercent' || form.adjustmentType === 'Custom';
-
   return (
     <div className="max-w-2xl mx-auto">
       <div className="mb-6">
@@ -474,6 +457,15 @@ export function ContractForm() {
       </div>
 
       <h1 className="h1 mb-2">{t('title')}</h1>
+
+      {draftRestored && (
+        <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+          <span>{t('draftRestored')}</span>
+          <button type="button" onClick={discardDraft} className="text-xs font-medium text-brand-600 hover:text-brand-700">
+            {t('draftDiscard')}
+          </button>
+        </div>
+      )}
 
       <StepIndicator current={step + 1} total={STEPS.length} t={t} />
 
@@ -486,59 +478,21 @@ export function ContractForm() {
               <p className="text-sm text-slate-500">{t('step1.description')}</p>
             </div>
 
-            {/* Property search */}
+            {/* Propiedad */}
             <div className="max-w-sm">
-              <label htmlFor="contract-property" className="block text-xs font-medium text-slate-500 mb-1">{t('step1.property')} *</label>
-              <div className="relative">
-                <input
-                  id="contract-property"
-                  autoFocus
-                  autoComplete="off"
-                  aria-invalid={Boolean(stepErrors.propertyId)}
-                  type="text"
-                  value={propertySearch}
-                  onChange={(e) => searchProperties(e.target.value)}
-                  placeholder={t('step1.propertySearch')}
-                  className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 ${stepErrors.propertyId ? 'border-red-300' : 'border-slate-200'}`}
-                />
-                {searchingProperty && (
-                  <div className="absolute right-2 top-2.5">
-                    <Spinner className="w-4 h-4 text-brand-500" />
-                  </div>
-                )}
-              </div>
-              {propertyResults.length > 0 && (
-                <div className="mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-40 overflow-y-auto">
-                  {propertyResults.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => selectProperty(p)}
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-slate-50 transition-colors"
-                    >
-                      <span className="font-medium text-slate-900">{p.title}</span>
-                      {p.street && <span className="text-xs text-slate-500 ml-2">{p.street}</span>}
-                    </button>
-                  ))}
-                </div>
-              )}
-              {propertySearched && !searchingProperty && propertyResults.length === 0 && !selectedProperty && (
-                <p className="mt-1 text-xs text-slate-500">
-                  {t('step1.propertyNoResults')}{' '}
-                  <Link href={'/properties/new'} className="text-brand-600 underline-offset-2 hover:underline">
-                    {t('step1.propertyCreate')}
-                  </Link>
-                </p>
-              )}
-              {selectedProperty && (
-                <p className="mt-1 text-xs text-emerald-600">
-                  ✓ {[selectedProperty.title, selectedProperty.street].filter(Boolean).join(' · ')}
-                </p>
-              )}
-              {!selectedProperty && !propertySearched && !stepErrors.propertyId && (
-                <p className="mt-1 text-xs text-slate-400">{t('step1.propertyHint')}</p>
-              )}
-              {stepErrors.propertyId && <p className="mt-1 text-xs text-red-600">{stepErrors.propertyId}</p>}
+              <PropertyPicker
+                label={t('step1.property')}
+                required
+                value={form.property}
+                onChange={selectProperty}
+                error={stepErrors.propertyId}
+              />
+              <p className="mt-1 text-xs text-slate-500">
+                <Link href={'/properties/new'} className="text-brand-600 underline-offset-2 hover:underline">
+                  {t('step1.propertyCreate')}
+                </Link>{' '}
+                {t('step1.draftKept')}
+              </p>
             </div>
 
             {/* Contract type */}
@@ -612,76 +566,29 @@ export function ContractForm() {
               <p className="text-sm text-slate-500">{t('step2.description')}</p>
             </div>
 
-            {/* Person search */}
-            <div className="max-w-sm">
-              <label htmlFor="contract-person-search" className="block text-xs font-medium text-slate-500 mb-1">{t('step2.searchLabel')}</label>
-              <div className="relative">
-                <input
-                  id="contract-person-search"
-                  autoFocus
-                  autoComplete="off"
-                  type="text"
-                  value={personSearch}
-                  onChange={(e) => searchPersons(e.target.value)}
-                  placeholder={t('step2.searchPerson')}
-                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                />
-                {searchingPerson && (
-                  <div className="absolute right-2 top-2.5">
-                    <Spinner className="w-4 h-4 text-brand-500" />
-                  </div>
-                )}
-              </div>
-              {personResults.length > 0 && (
-                <div className="mt-1 bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto">
-                  {personResults.map((p) => (
-                    <div key={p.id} className="px-3 py-2 hover:bg-slate-50 transition-colors">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-sm font-medium text-slate-900">{p.firstName} {p.lastName}</span>
-                          {p.cuit && <span className="text-xs text-slate-500 ml-2">{p.cuit}</span>}
-                        </div>
-                      </div>
-                      <div className="flex gap-1 mt-1">
-                        <button type="button" onClick={() => addLessor(p)} className="text-xs px-2 py-0.5 rounded bg-blue-50 text-blue-600 hover:bg-blue-100">
-                          + {t('step2.addPropietario')}
-                        </button>
-                        {p.roles?.includes(PersonRole.Inquilino) && (
-                          <button type="button" onClick={() => addPerson(p, 'Inquilino')} className="text-xs px-2 py-0.5 rounded bg-emerald-50 text-emerald-600 hover:bg-emerald-100">
-                            + {t('step2.addInquilino')}
-                          </button>
-                        )}
-                        {p.roles?.includes(PersonRole.Garante) && (
-                          <button type="button" onClick={() => addPerson(p, 'Garante')} className="text-xs px-2 py-0.5 rounded bg-amber-50 text-amber-600 hover:bg-amber-100">
-                            + {t('step2.addGarante')}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {personSearched && !searchingPerson && personResults.length === 0 && (
-              <p className="text-xs text-slate-500">
-                {t('step2.noResults')}{' '}
-                <Link href={'/persons/new'} className="text-brand-600 underline-offset-2 hover:underline">
-                  {t('step2.createPerson')}
-                </Link>
-              </p>
-            )}
             <p className="max-w-lg text-xs text-slate-400">{t('step2.roleHint')}</p>
-
-            {stepErrors.personRole && (
-              <p className="text-xs text-red-600">{stepErrors.personRole}</p>
-            )}
+            <p className="max-w-lg text-xs text-slate-500">
+              {t('step2.missingPerson')}{' '}
+              <Link href={'/persons/new'} className="text-brand-600 underline-offset-2 hover:underline">
+                {t('step2.createPerson')}
+              </Link>{' '}
+              {t('step1.draftKept')}
+            </p>
+            {stepErrors.parties && <p className="text-xs text-red-600">{stepErrors.parties}</p>}
 
             {/* Selected persons */}
             <div className="space-y-3">
               {/* Locadores */}
               <div>
                 <h3 className="text-xs font-medium text-slate-500 mb-1">{tParties('title')}</h3>
+                <div className="mb-2 max-w-sm">
+                  <PersonPicker
+                    label={t('step2.addPropietario')}
+                    value={null}
+                    onChange={(person) => person && addLessor(person)}
+                    excludeIds={form.lessors.map((l) => l.personId)}
+                  />
+                </div>
                 {form.lessors.map((l) => (
                   <div key={l.personId} className="flex flex-wrap items-center justify-between gap-2 bg-blue-50 rounded-lg px-3 py-2 mb-1">
                     <div className="flex items-center gap-2">
@@ -730,6 +637,14 @@ export function ContractForm() {
               {/* Inquilino */}
               <div>
                 <h3 className="text-xs font-medium text-slate-500 mb-1">{tContracts('detail.inquilino')}</h3>
+                <div className="mb-2 max-w-sm">
+                  <PersonPicker
+                    label={t('step2.addInquilino')}
+                    role={PersonRole.Inquilino}
+                    value={null}
+                    onChange={(person) => person && addPerson(person, PersonRole.Inquilino)}
+                  />
+                </div>
                 {form.persons.filter((p) => p.role === 'Inquilino').map((p) => (
                   <div key={`${p.personId}-${p.role}`} className="flex items-center justify-between bg-emerald-50 rounded-lg px-3 py-2">
                     <div className="flex items-center gap-2">
@@ -752,6 +667,15 @@ export function ContractForm() {
               {/* Garantes */}
               <div>
                 <h3 className="text-xs font-medium text-slate-500 mb-1">{tContracts('detail.garantes')}</h3>
+                <div className="mb-2 max-w-sm">
+                  <PersonPicker
+                    label={t('step2.addGarante')}
+                    role={PersonRole.Garante}
+                    value={null}
+                    onChange={(person) => person && addPerson(person, PersonRole.Garante)}
+                    excludeIds={form.persons.filter((p) => p.role === PersonRole.Garante).map((p) => p.personId)}
+                  />
+                </div>
                 {form.persons.filter((p) => p.role === 'Garante').map((p) => (
                   <div key={`${p.personId}-${p.role}`} className="flex items-center justify-between bg-amber-50 rounded-lg px-3 py-2 mb-1">
                     <div className="flex items-center gap-2">
@@ -785,13 +709,11 @@ export function ContractForm() {
                 <input
                   id="contract-rent"
                   autoFocus
-                  min="0"
                   inputMode="decimal"
                   aria-invalid={Boolean(stepErrors.rentAmount)}
-                  type="number"
-                  step="0.01"
+                  type="text"
                   value={form.rentAmount}
-                  onChange={(e) => update('rentAmount', e.target.value)}
+                  onChange={(e) => update('rentAmount', e.target.value.replace(',', '.'))}
                   placeholder={t('step3.rentAmountPlaceholder')}
                   className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.rentAmount ? 'border-red-300' : 'border-slate-200'}`}
                 />
@@ -816,70 +738,22 @@ export function ContractForm() {
               <label htmlFor="contract-deposit" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.depositAmount')}</label>
               <input
                 id="contract-deposit"
-                min="0"
                 inputMode="decimal"
-                type="number"
-                step="0.01"
+                type="text"
+                aria-invalid={Boolean(stepErrors.depositAmount)}
                 value={form.depositAmount}
-                onChange={(e) => update('depositAmount', e.target.value)}
+                onChange={(e) => update('depositAmount', e.target.value.replace(',', '.'))}
                 placeholder={t('step3.depositPlaceholder')}
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.depositAmount ? 'border-red-300' : 'border-slate-200'}`}
               />
+              {stepErrors.depositAmount && <p className="mt-1 text-xs text-red-600">{stepErrors.depositAmount}</p>}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-sm">
-              <div>
-                <label htmlFor="contract-adj-type" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.adjustmentType')} *</label>
-                <select
-                  id="contract-adj-type"
-                  aria-invalid={Boolean(stepErrors.adjustmentType)}
-                  value={form.adjustmentType}
-                  onChange={(e) => update('adjustmentType', e.target.value)}
-                  className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.adjustmentType ? 'border-red-300' : 'border-slate-200'}`}
-                >
-                  <option value="">{t('step3.adjustmentTypePlaceholder')}</option>
-                  {Object.values(AdjustmentType).filter((at) => !PENDING_ADJUSTMENT_TYPES.includes(at)).map((at) => (
-                    <option key={at} value={at}>{tContracts(`adjustmentTypes.${at}`)}</option>
-                  ))}
-                </select>
-                {stepErrors.adjustmentType && <p className="mt-1 text-xs text-red-600">{stepErrors.adjustmentType}</p>}
-              </div>
-              <div>
-                <label htmlFor="contract-adj-period" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.adjustmentPeriod')} *</label>
-                <select
-                  id="contract-adj-period"
-                  aria-invalid={Boolean(stepErrors.adjustmentPeriod)}
-                  value={form.adjustmentPeriod}
-                  onChange={(e) => update('adjustmentPeriod', e.target.value)}
-                  className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.adjustmentPeriod ? 'border-red-300' : 'border-slate-200'}`}
-                >
-                  <option value="">{t('step3.adjustmentPeriodPlaceholder')}</option>
-                  {Object.values(AdjustmentPeriod).map((ap) => (
-                    <option key={ap} value={ap}>{tContracts(`adjustmentPeriods.${ap}`)}</option>
-                  ))}
-                </select>
-                {stepErrors.adjustmentPeriod && <p className="mt-1 text-xs text-red-600">{stepErrors.adjustmentPeriod}</p>}
-              </div>
-            </div>
-
-            {showCustomPct && (
-              <div className="max-w-sm">
-                <label htmlFor="contract-custom-pct" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.customPercentage')} *</label>
-                <input
-                  id="contract-custom-pct"
-                  min="0"
-                  inputMode="decimal"
-                  aria-invalid={Boolean(stepErrors.customAdjustmentPct)}
-                  type="number"
-                  step="0.01"
-                  value={form.customAdjustmentPct}
-                  onChange={(e) => update('customAdjustmentPct', e.target.value)}
-                  placeholder={t('step3.customPercentagePlaceholder')}
-                  className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.customAdjustmentPct ? 'border-red-300' : 'border-slate-200'}`}
-                />
-                {stepErrors.customAdjustmentPct && <p className="mt-1 text-xs text-red-600">{stepErrors.customAdjustmentPct}</p>}
-              </div>
-            )}
+            <AdjustmentFields
+              values={form}
+              errors={stepErrors}
+              onChange={(key, value) => update(key, value)}
+            />
 
             {/* Convenciones de liquidación pactables */}
             <details className="group border-t border-slate-100 pt-4">
@@ -986,6 +860,7 @@ export function ContractForm() {
                 <p className="text-sm text-slate-700">
                   {form.adjustmentType === 'IPC' && t('step3.summaryIPC')}
                   {form.adjustmentType === 'ICL' && t('step3.summaryICL')}
+                  {form.adjustmentType === 'UVA' && t('step3.summaryUVA')}
                   {form.adjustmentType === 'CCP' && t('step3.summaryCCP')}
                   {form.adjustmentType === 'FixedPercent' && t('step3.summaryFixed', { pct: form.customAdjustmentPct || '0' })}
                   {form.adjustmentType === 'Custom' && t('step3.summaryCustom', { pct: form.customAdjustmentPct || '0' })}
@@ -1008,103 +883,16 @@ export function ContractForm() {
             )}
 
             {form.guarantees.map((g, i) => (
-              <div key={g._key} className="bg-slate-50 rounded-lg p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-slate-700">#{i + 1}</span>
-                  <button type="button" onClick={() => removeGuarantee(i)} className="text-xs text-red-500 hover:text-red-700">
-                    {t('step4.removeGuarantee')}
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-sm">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.guaranteeType')}</label>
-                    <select
-                      value={g.type}
-                      onChange={(e) => updateGuarantee(i, 'type', e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    >
-                      <option value="">{t('step4.guaranteeTypePlaceholder')}</option>
-                      {Object.values(GuaranteeType).map((gt) => (
-                        <option key={gt} value={gt}>{tContracts(`guaranteeTypes.${gt}`)}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.amount')}</label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={g.amount}
-                      onChange={(e) => updateGuarantee(i, 'amount', e.target.value)}
-                      placeholder={t('step4.amountPlaceholder')}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    />
-                  </div>
-                </div>
-
-                <div className="max-w-sm">
-                  <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.description_field')}</label>
-                  <input
-                    type="text"
-                    value={g.description}
-                    onChange={(e) => updateGuarantee(i, 'description', e.target.value)}
-                    placeholder={t('step4.descriptionPlaceholder')}
-                    className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-sm">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.issuer')}</label>
-                    <input
-                      type="text"
-                      value={g.issuer}
-                      onChange={(e) => updateGuarantee(i, 'issuer', e.target.value)}
-                      placeholder={t('step4.issuerPlaceholder')}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.policyNumber')}</label>
-                    <input
-                      type="text"
-                      value={g.policyNumber}
-                      onChange={(e) => updateGuarantee(i, 'policyNumber', e.target.value)}
-                      placeholder={t('step4.policyNumberPlaceholder')}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-sm">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.startDate')}</label>
-                    <input
-                      type="date"
-                      value={g.startDate}
-                      onChange={(e) => updateGuarantee(i, 'startDate', e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-500 mb-1">{t('step4.endDate')}</label>
-                    <input
-                      type="date"
-                      value={g.endDate}
-                      onChange={(e) => updateGuarantee(i, 'endDate', e.target.value)}
-                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                    />
-                  </div>
-                </div>
-
-                {g.type && g.endDate && (
-                  <div className="pt-1">
-                    <GuaranteeBadge type={g.type} endDate={g.endDate} />
-                  </div>
-                )}
-              </div>
+              <GuaranteeFields
+                key={g._key}
+                index={i}
+                value={g}
+                showErrors
+                onChange={(key, value) => updateGuarantee(i, key, value)}
+                onRemove={() => removeGuarantee(i)}
+              />
             ))}
+            {stepErrors.guarantees && <p className="text-xs text-red-600">{stepErrors.guarantees}</p>}
 
             <button
               type="button"
@@ -1121,7 +909,13 @@ export function ContractForm() {
           <p className="text-sm text-slate-500">{t('finishHint')}</p>
         )}
         {activationProblems && (
-          <ActivationProblems problems={activationProblems} />
+          <ActivationProblems
+            problems={activationProblems}
+            onFix={(section) => {
+              setActivationProblems(null);
+              setStep(section === 'datos' || section === 'fechas' ? 0 : 1);
+            }}
+          />
         )}
         {error != null && <ErrorNotice error={error} />}
 
