@@ -1365,6 +1365,17 @@
   }
  },
  "persons": {
+  "portalAccess": {
+   "title": "Tenant portal access",
+   "none": "Has no portal access.",
+   "active": "Has active portal access.",
+   "inactive": "Their portal access is deactivated.",
+   "lastLogin": "Last sign-in: {date}.",
+   "deactivate": "Deactivate access",
+   "confirmTitle": "Deactivate portal access",
+   "confirmBody": "The person will no longer be able to sign in to the portal and their open sessions are closed. Nothing is deleted. This is what is needed before merging them with another person who also has access.",
+   "confirmAction": "Deactivate access"
+  },
   "title": "People",
   "subtitle": "Owners, tenants, guarantors and everyone else the agency works with.",
   "newPerson": "New person",
@@ -5520,7 +5531,7 @@
     "done": "People merged.",
     "error": "Could not merge the people.",
     "conflict": "They cannot be merged: some records cannot be combined ({entities}). Resolve them first.",
-    "portalCredentials": "Both people have access to the tenant portal and a person can have only one: deactivate the portal access of the one that is not kept and merge again."
+    "portalCredentials": "Both people have access to the tenant portal and a person can have only one: deactivate the portal access of the one that is not kept (on their page, Deactivate access) and merge again."
   },
   "plan": {
     "personBankAccount": "Bank accounts",

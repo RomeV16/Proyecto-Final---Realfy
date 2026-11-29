@@ -1272,6 +1272,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/persons/persons.controller.ts#PersonsController.getPortalAccess": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/persons/persons.controller.ts#PersonsController.listPowers": null,
   "src/modules/persons/persons.controller.ts#PersonsController.createPower": [
     "Admin",

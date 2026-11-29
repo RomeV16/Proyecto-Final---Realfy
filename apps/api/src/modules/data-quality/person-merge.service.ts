@@ -191,7 +191,7 @@ export class PersonMergeService {
       throw new ConflictException({
         error: 'MERGE_PORTAL_CREDENTIALS',
         message:
-          'Las dos personas tienen acceso activo al portal de inquilinos y una persona tiene uno solo: desactivá el acceso al portal de la que no se conserva y volvé a unir.',
+          'Las dos personas tienen acceso activo al portal de inquilinos y una persona tiene uno solo: desactivá el acceso al portal de la que no se conserva (en su ficha, «Desactivar acceso») y volvé a unir.',
         conflicts,
       });
     }

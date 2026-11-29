@@ -26,6 +26,8 @@ export const ACTION_ROLES = {
   'persons.manage': [Admin, Gerente, Ventas],
   'persons.delete': [Admin, Gerente],
   'persons.scoring': [Admin, Gerente],
+  /** Ver y desactivar el acceso de una persona al portal de inquilinos (los mismos roles que `/persons/:id/portal-access`). */
+  'persons.portalAccess': [Admin, Gerente],
   /** Proveedores: alta, edición y pausa; la baja es de `providers.delete`. */
   'providers.manage': [Admin, Gerente, Ventas],
   'providers.delete': [Admin, Gerente],

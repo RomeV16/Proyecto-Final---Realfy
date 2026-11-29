@@ -573,6 +573,18 @@ export class PersonsService {
     };
   }
 
+  /** El acceso de la persona al portal de inquilinos: si tiene, si está activo y cuándo ingresó por última vez. Nada secreto. */
+  async getPortalAccess(personId: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const person = await this.prisma.client.person.findFirst({ where: { id: personId, ...includeDeleted() }, select: { id: true } });
+    if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
+    const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
+      where: { personId, tenantId },
+      select: { isActive: true, lastLoginAt: true },
+    });
+    return { personId, hasAccess: Boolean(credential), isActive: credential?.isActive ?? false, lastLoginAt: credential?.lastLoginAt ?? null };
+  }
+
   /**
    * Desactiva el acceso de la persona al portal de inquilinos (nada se borra): no puede volver a ingresar y sus sesiones
    * abiertas se revocan. Es lo que pide la unión de dos personas que tienen las dos su acceso (409 `MERGE_PORTAL_CREDENTIALS`).

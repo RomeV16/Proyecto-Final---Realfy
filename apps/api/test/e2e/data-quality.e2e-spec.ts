@@ -187,11 +187,14 @@ describe('Panel de calidad de datos (e2e)', () => {
     const blocked = await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(409);
     expect(blocked.body.error).toBe('MERGE_PORTAL_CREDENTIALS');
 
+    expect((await http().get(`/api/persons/${b.id}/portal-access`).set(auth(token)).expect(200)).body).toMatchObject({ hasAccess: true, isActive: true });
+    await http().get(`/api/persons/${b.id}/portal-access`).set(auth(ventas)).expect(403);
     await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(ventas)).expect(403);
     const off = await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(token)).expect(201);
     expect(off.body).toEqual({ personId: b.id, isActive: false, revokedSessions: 1 });
     expect((await http().post(`/api/persons/${b.id}/portal-access/deactivate`).set(auth(token)).expect(201)).body.revokedSessions).toBe(0);
     expect(await db().auditLog.count({ where: { tenantId, entity: 'InquilinoCredential', action: 'UPDATE' } })).toBe(1);
+    expect((await http().get(`/api/persons/${b.id}/portal-access`).set(auth(token)).expect(200)).body).toMatchObject({ hasAccess: true, isActive: false });
 
     await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: a.id, mergeIds: [b.id] }).expect(201);
     const credentials = await db().inquilinoCredential.findMany({ where: { tenantId }, orderBy: { personId: 'asc' } });
