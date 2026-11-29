@@ -13,6 +13,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ServiceBillsService, defaultInstallmentLabel, parsePeriod } from '../services/service-bills.service';
 import { BillDocumentStorage } from './bill-document-storage.service';
+import { sanitizeDisplayFileName } from '../../common/media/file-signature';
 import { PdfTextService } from './pdf-text.service';
 import { normalizeAccount, readBill } from './providers';
 
@@ -88,7 +89,7 @@ export class BillIntakeService {
           tenantId,
           channel: input.channel,
           origin: input.origin,
-          fileName: input.fileName,
+          fileName: sanitizeDisplayFileName(input.fileName),
           storageKey,
           sizeBytes: input.content.length,
           sha256,

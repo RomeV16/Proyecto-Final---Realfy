@@ -1423,3 +1423,30 @@ Banda CP-1650 a CP-1689 (usados CP-1650 a CP-1679). Origen: la revisión técnic
 | CP-1677 | PDF de una liquidación anulada | se sigue listando como anulada y su PDF responde 404 | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1677`, `portal/portal.service.spec.ts::CP-1677` | verde (29 nov) |
 | CP-1678 | Liquidaciones de un contrato inactivo o en borrador | no se listan, igual que el contrato | `e2e/altas-y-sesion-del-portal.e2e-spec.ts::CP-1678`, `portal/portal.service.spec.ts::CP-1678` | verde (29 nov) |
 | CP-1679 | Tiempo del ingreso sin cuenta | el ingreso del equipo y el del portal comparan la contraseña contra un hash de bcrypt de costo 12 armado al arrancar con bytes aleatorios (sin hash escrito en el código) cuando el correo no tiene cuenta | `auth/auth.service.login.spec.ts::CP-1679`, `portal-auth/portal-auth.service.spec.ts::CP-1679`, `common/auth/timing-hash.spec.ts::CP-1679` | verde (29 nov) |
+
+## Claves y contenido de los archivos subidos
+
+Banda CP-1630 a CP-1649 (usados CP-1630 a CP-1649). Origen: revisión de seguridad de los archivos; DEF-225 y DEF-226. Datos sintéticos.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1630 | Documento de persona con nombre `a./properties/x` | la clave es `<inmobiliaria>/persons/<persona>/<id>.pdf`, sin `/properties/`, y el nombre se guarda saneado | `persons/persons.documents.spec.ts::CP-1630` | verde (29 nov) |
+| CP-1631 | Borrado de un documento antiguo | la clave a borrar sale de la URL guardada (con `./properties/x`, extensión larga o terminada en punto) y solo si es del mismo inquilino, persona y documento y sin `..`; una imagen borra también la miniatura | `persons/persons.documents.spec.ts::CP-1631`; `common/media/object-key.spec.ts::CP-1631` | verde (29 nov) |
+| CP-1632 | Contenido no permitido | HTML declarado como PDF da 400 `FILE_TYPE_NOT_ALLOWED` y no sube nada | `persons/persons.documents.spec.ts::CP-1632` | verde (29 nov) |
+| CP-1633 | Imagen ilegible o enorme | una imagen con cabecera válida y datos corruptos da 400 `INVALID_IMAGE`; una con más de 40 millones de píxeles, 400 `IMAGE_TOO_LARGE`; en el portal, sin dejar reclamo ni comentario | `common/media/media.service.spec.ts::CP-1633`; `persons/persons.documents.spec.ts::CP-1633`; `e2e/portal-tickets.e2e-spec.ts::CP-1633`; `properties/property-media-upload.screen.test.tsx::CP-1633` | verde (29 nov) |
+| CP-1634 | Procesado y subida de imágenes | se recodifica a JPEG con miniatura sin subir; se respeta la orientación EXIF; la subida usa claves del prefijo; una imagen real con nombre malicioso se guarda con claves de ids | `common/media/media.service.spec.ts::CP-1634`; `persons/persons.documents.spec.ts::CP-1634` | verde (29 nov) |
+| CP-1635 | Detección por firma | JPEG, PNG, WebP, GIF, AVIF, TIFF y PDF (con `%PDF-` en los primeros 1024 bytes) se reconocen; texto, HTML, SVG, vacíos y cabeceras truncadas no; HEIC se rechaza con su código; GIF, TIFF y AVIF entran como foto y, en documentos de persona, solo TIFF | `common/media/file-signature.spec.ts::CP-1635`; `common/media/media.service.spec.ts::CP-1635`; `e2e/archivos-seguros.e2e-spec.ts::CP-1635` | verde (29 nov) |
+| CP-1636 | Lista blanca por caso de uso | un PDF no entra donde solo hay imágenes ni una imagen donde solo hay PDF; el error es `FILE_TYPE_NOT_ALLOWED` | `common/media/file-signature.spec.ts::CP-1636` | verde (29 nov) |
+| CP-1637 | Nombre para mostrar | sin rutas, separadores, controles C0 y C1, marcas de dirección ni ancho cero, con largo acotado; también el nombre de archivo de las boletas | `common/media/file-signature.spec.ts::CP-1637` | verde (29 nov) |
+| CP-1638 | Forma de la clave | se aceptan las formas del sistema; se rechazan `..`, segmentos vacíos, barras al borde, espacios y caracteres fuera de la forma | `common/media/object-key.spec.ts::CP-1638` | verde (29 nov) |
+| CP-1639 | Segmento `properties` | solo una foto de propiedad con la forma exacta puede llevarlo | `common/media/object-key.spec.ts::CP-1639` | verde (29 nov) |
+| CP-1640 | `S3Service.upload` | con una clave inválida lanza sin enviar nada; con una válida sube, con `Content-Disposition` si se pide; un fallo del almacenamiento no devuelve el bucket ni la clave | `common/media/object-key.spec.ts::CP-1640` | verde (29 nov) |
+| CP-1641 | Documento de persona, endpoint | con nombres maliciosos la clave solo lleva ids y `.pdf` | `e2e/archivos-seguros.e2e-spec.ts::CP-1641` | verde (29 nov) |
+| CP-1642 | Documento de persona, imágenes | JPEG, PNG y WebP se guardan como JPEG con claves de ids | `e2e/archivos-seguros.e2e-spec.ts::CP-1642` | verde (29 nov) |
+| CP-1643 | Documento de persona, tipo declarado | HTML, SVG y GIF declarados como PDF o imagen dan 400; un PDF declarado como imagen se guarda como PDF; un PNG falso da `INVALID_IMAGE` | `e2e/archivos-seguros.e2e-spec.ts::CP-1643` | verde (29 nov) |
+| CP-1644 | Foto de propiedad | con nombres maliciosos la clave es `<inmobiliaria>/properties/<propiedad>/<foto>/…` | `e2e/archivos-seguros.e2e-spec.ts::CP-1644` | verde (29 nov) |
+| CP-1645 | Foto de propiedad, contenido | PDF, SVG y HTML declarados como imagen dan 400 y no suben nada | `e2e/archivos-seguros.e2e-spec.ts::CP-1645` | verde (29 nov) |
+| CP-1646 | Foto de reclamo del personal y fotos del alta | con nombres maliciosos la clave solo lleva ids, sin `/properties/` (comentarios y `POST /tickets/:id/photos`) | `e2e/archivos-seguros.e2e-spec.ts::CP-1646` | verde (29 nov) |
+| CP-1647 | Foto de reclamo del personal, contenido | PDF, SVG, HTML o una imagen corrupta dan 400 y no dejan un comentario sin foto | `e2e/archivos-seguros.e2e-spec.ts::CP-1647` | verde (29 nov) |
+| CP-1648 | `BillDocumentStorage.put` | rechaza por contenido lo que no es PDF sin subir nada y sube el PDF con nombre de descarga fijo | `bills-intake/bill-document-storage.service.spec.ts::CP-1648` | verde (29 nov) |
+| CP-1649 | Fotos del portal | la foto del reclamo y la del comentario se guardan con claves de ids; un contenido que no es imagen da 400 sin crear el reclamo ni el comentario | `e2e/portal-tickets.e2e-spec.ts::CP-1649` | verde (29 nov) |

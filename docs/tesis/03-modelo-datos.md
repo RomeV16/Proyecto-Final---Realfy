@@ -129,7 +129,7 @@ Aviso de una operación en un portal de publicación o en el micrositio propio (
 Imágenes de la propiedad, en dos resoluciones.
 
 - `id`, `tenantId`, `propertyId`, `url`, `thumbnailUrl`, `mimeType`, `sizeBytes`, `width`, `height`, `sortOrder`, `isPrimary`.
-- El orden de la galería es `sortOrder` y la portada es `isPrimary`. Ambas versiones del archivo viven en el almacenamiento de objetos; las URLs de lectura se firman por pedido.
+- El orden de la galería es `sortOrder` y la portada es `isPrimary`. Ambas versiones del archivo viven en el almacenamiento de objetos; la URL guardada es directa y permanente, sin firma; la lectura anónima del bucket está limitada a las fotos de propiedades (ver `docs/despliegue.md`, «Almacenamiento de imágenes»).
 
 ### PriceHistory
 

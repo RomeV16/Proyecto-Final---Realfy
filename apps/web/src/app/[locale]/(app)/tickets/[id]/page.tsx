@@ -137,6 +137,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 export default function TicketDetailPage() {
   const t = useTranslations('tickets');
   const tRoles = useTranslations('users.roles');
+  const tErrors = useTranslations('errors');
   const params = useParams();
   const { user } = useAuth();
   const ticketId = params.id as string;
@@ -223,7 +224,8 @@ export default function TicketDetailPage() {
   /** Mensaje de un error de la API: el traducido por su código si lo hay, si no el que trae. */
   function apiText(err: ApiRequestError): string {
     const code = err.errorCode;
-    return code && t.has(`detail.errors.${code}`) ? t(`detail.errors.${code}`) : err.message;
+    if (code && t.has(`detail.errors.${code}`)) return t(`detail.errors.${code}`);
+    return code && tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : err.message;
   }
 
   async function handleReassign() {

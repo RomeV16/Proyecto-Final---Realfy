@@ -203,6 +203,10 @@
    "PERSON_HAS_OPEN_SALES": "It cannot be deleted: the person is a party to an open sales operation. Close or cancel it first.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "It cannot be deleted: the property has open contracts (Active, Expired or Draft). Resolve them first.",
    "PROPERTY_HAS_OPEN_SALES": "It cannot be deleted: the property has an open sales operation. Close or cancel it first.",
+   "FILE_TYPE_NOT_ALLOWED": "The file is not an allowed type. Upload an image (JPG, PNG, WebP, GIF, AVIF or TIFF) or, where accepted, a PDF.",
+   "HEIC_NOT_SUPPORTED": "HEIC photos (iPhone) cannot be uploaded: convert the photo to JPG or PNG first.",
+   "IMAGE_TOO_LARGE": "The image has too many pixels. Upload a smaller photo.",
+   "INVALID_IMAGE": "The image could not be read. Try another photo.",
    "REFERENCE_INACTIVE": "The person or property in the reference has been deleted and cannot be used.",
    "PERSON_INACTIVE": "This person has been deleted and cannot be used in contracts, sales, leads or ownerships.",
    "PROPERTY_INACTIVE": "This property has been deleted and cannot be used in contracts, sales, tickets, leads or charges.",
@@ -904,7 +908,7 @@
   "media": {
    "title": "Property photos",
    "dropOrClick": "Drag images here or click to select",
-   "formats": "JPG, PNG, WebP — max 10 MB per image",
+   "formats": "JPG, PNG, WebP, GIF, AVIF or TIFF — max 10 MB per image",
    "uploadError": "Could not upload the image",
    "deleteError": "Could not delete the image",
    "reorderError": "Could not reorder the images",
@@ -1134,7 +1138,7 @@
   "documents": {
    "title": "Attached documents",
    "upload": "Upload document",
-   "uploadHint": "PDF, JPG or PNG — max 10 MB",
+   "uploadHint": "PDF, JPG, PNG, WebP or TIFF — max 10 MB",
    "noDocuments": "No documents uploaded",
    "delete": "Delete document",
    "deleteConfirm": "Delete this document?",

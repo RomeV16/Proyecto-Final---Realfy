@@ -422,7 +422,9 @@ function DocumentsSection({
 
       if (!rawRes.ok) {
         const body = await rawRes.json().catch(() => ({ message: rawRes.statusText }));
-        throw new Error(body.message || rawRes.statusText);
+        const code = typeof body.error === 'string' ? body.error : '';
+        const text = typeof body.message === 'string' && body.message ? body.message : rawRes.statusText;
+        throw new ApiRequestError(rawRes.status, code, text, body);
       }
 
       const res = await rawRes.json() as PersonDocument;
@@ -529,7 +531,7 @@ function DocumentsSection({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff"
             onChange={handleFileChange}
             className="hidden"
             id="doc-upload"

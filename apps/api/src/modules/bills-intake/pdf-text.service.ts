@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { extractText, getDocumentProxy } from 'unpdf';
+import { detectFileType } from '../../common/media/file-signature';
 
 /** Páginas que se leen de un documento: una boleta tiene pocas y un resumen de cuenta, algunas más. */
 const MAX_PAGES = 30;
 
 /** `%PDF-` al principio: lo que dice el tipo del archivo no alcanza. */
-export const isPdf = (content: Buffer): boolean => content.subarray(0, 5).toString('latin1') === '%PDF-';
+export const isPdf = (content: Buffer): boolean => detectFileType(content) === 'pdf';
 
 export class PdfUnreadableError extends Error {
   constructor(message: string) {

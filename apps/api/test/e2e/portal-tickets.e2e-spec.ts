@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
+import sharp from 'sharp';
 import {
   setupTestApp,
   cleanDatabase,
@@ -10,6 +11,7 @@ import {
   portalLogin,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { S3Service } from '../../src/common/media/s3.service';
 import {
   PersonRole,
   ContractType,
@@ -1077,6 +1079,103 @@ describe('Portal Tickets (e2e)', () => {
       expect(cat).toBeDefined();
       expect(cat.id).toBe(setup.category.id);
       expect(cat.icon).toBe('🔧');
+    });
+  });
+
+  // ─── Fotos: claves y contenido ────────────────────────
+
+  describe('Fotos del portal', () => {
+    const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+    let send: jest.SpyInstance;
+
+    beforeEach(() => {
+      send = jest.spyOn((app.get(S3Service) as any).client, 'send').mockResolvedValue({});
+    });
+    afterEach(() => send.mockRestore());
+
+    const keys = (): string[] =>
+      send.mock.calls.map((c) => c[0]?.input?.Key).filter((k): k is string => typeof k === 'string');
+    const image = () =>
+      sharp({ create: { width: 16, height: 16, channels: 3, background: '#336699' } }).png().toBuffer();
+
+    it('CP-1649 — la foto del reclamo y la del comentario se guardan con claves de ids aunque el nombre sea malicioso', async () => {
+      const setup = await setupPortalWithContract('cp1649');
+      const png = await image();
+      const token = setup.portalTokens.accessToken;
+
+      const created = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${token}`)
+        .field('propertyId', setup.property.id)
+        .field('title', 'Con foto')
+        .attach('file', png, { filename: 'a./properties/x', contentType: 'image/png' })
+        .expect(201);
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${created.body.id}/comments`)
+        .set('Authorization', `Bearer ${token}`)
+        .field('content', 'otra foto')
+        .attach('file', png, { filename: '../../properties/y.jpg', contentType: 'image/jpeg' })
+        .expect(201);
+
+      expect(keys()).toHaveLength(4);
+      for (const key of keys()) {
+        expect(key).toMatch(
+          new RegExp(`^tenants/${setup.tenantId}/tickets/${created.body.id}/comments/${UUID}/(original|thumb)\\.jpg$`),
+        );
+      }
+    });
+
+    it('CP-1633 — una foto con cabecera JPEG y datos corruptos da 400 INVALID_IMAGE sin dejar reclamo ni comentario', async () => {
+      const setup = await setupPortalWithContract('cp1633');
+      const token = setup.portalTokens.accessToken;
+      const corrupt = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]), Buffer.from('no es una imagen')]);
+
+      const res = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${token}`)
+        .field('propertyId', setup.property.id)
+        .field('title', 'Foto rota')
+        .attach('file', corrupt, { filename: 'foto.jpg', contentType: 'image/jpeg' })
+        .expect(400);
+      expect(res.body.error).toBe('INVALID_IMAGE');
+      expect(await prisma.baseClient.ticket.count({ where: { title: 'Foto rota' } })).toBe(0);
+
+      const ticket = await portalCreateTicket(token, setup.property.id, 'Sin foto');
+      await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${token}`)
+        .field('content', 'foto rota')
+        .attach('file', corrupt, { filename: 'foto.jpg', contentType: 'image/jpeg' })
+        .expect(400);
+      expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: ticket.id } })).toBe(0);
+      expect(keys()).toHaveLength(0);
+    });
+
+    it('CP-1649 — contenido que no es imagen da 400 FILE_TYPE_NOT_ALLOWED sin crear el reclamo ni el comentario', async () => {
+      const setup = await setupPortalWithContract('cp1649b');
+      const token = setup.portalTokens.accessToken;
+      const pdf = Buffer.from('%PDF-1.7\n');
+
+      const res = await request(app.getHttpServer())
+        .post('/api/portal/tickets')
+        .set('Authorization', `Bearer ${token}`)
+        .field('propertyId', setup.property.id)
+        .field('title', 'Con PDF')
+        .attach('file', pdf, { filename: 'foto.png', contentType: 'image/png' })
+        .expect(400);
+      expect(res.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
+      expect(await prisma.baseClient.ticket.count({ where: { title: 'Con PDF' } })).toBe(0);
+
+      const ticket = await portalCreateTicket(token, setup.property.id, 'Sin foto');
+      const res2 = await request(app.getHttpServer())
+        .post(`/api/portal/tickets/${ticket.id}/comments`)
+        .set('Authorization', `Bearer ${token}`)
+        .field('content', 'html')
+        .attach('file', Buffer.from('<html></html>'), { filename: 'foto.jpg', contentType: 'image/jpeg' })
+        .expect(400);
+      expect(res2.body.error).toBe('FILE_TYPE_NOT_ALLOWED');
+      expect(await prisma.baseClient.ticketComment.count({ where: { ticketId: ticket.id } })).toBe(0);
+      expect(keys()).toHaveLength(0);
     });
   });
 });

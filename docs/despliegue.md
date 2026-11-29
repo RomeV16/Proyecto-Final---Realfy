@@ -18,7 +18,7 @@ en el nombre del repositorio.
 | `api` | Backend NestJS. Expone todo bajo el prefijo `/api`. | `Dockerfile.api`, configurado por `apps/api/railway.json` |
 | `web` | Frontend Next.js con salida `standalone`. | `Dockerfile.web`, configurado por `apps/web/railway.json` |
 | `db` | PostgreSQL 16. Base única para todas las inmobiliarias. | Servicio de base de datos del proveedor |
-| `storage` | Almacenamiento de objetos compatible con S3: fotos de propiedades y adjuntos. | MinIO como servicio del mismo proyecto (ver «Almacenamiento (MinIO)») |
+| `storage` | Almacenamiento de objetos compatible con S3: fotos de propiedades, documentos de personas, adjuntos de reclamos, PDF de boletas y Libro IVA. | MinIO como servicio del mismo proyecto (ver «Almacenamiento (MinIO)») |
 
 Los dos servicios de aplicación se construyen desde la raíz del mismo repositorio;
 lo que los distingue es el archivo de configuración que cada uno tiene asignado. En
@@ -383,9 +383,58 @@ desarrollo y cualquier servicio compatible con S3 en producción sin cambiar
 código. Al iniciar, el servicio verifica que el bucket exista y lo crea si no
 está; si eso falla, registra la advertencia y sigue, para no impedir el arranque.
 
-Las URLs de lectura se firman por pedido y tienen vencimiento, razón por la cual
-el frontend no puede usar el optimizador de imágenes de Next.js sobre ellas: el
-host no se conoce al momento de compilar.
+Las claves de los objetos se arman solo con identificadores que genera el
+servidor (inmobiliaria, persona, propiedad, reclamo y un UUID por archivo); el
+nombre que trae el archivo no entra en la clave y el tipo (fotos: JPEG, PNG, WebP,
+GIF, AVIF o TIFF; documentos de persona: además PDF; boletas: PDF) se decide por
+los primeros bytes del contenido. Las imágenes se recodifican siempre a JPEG; los
+PDF y el Libro IVA se guardan con `Content-Disposition: attachment` y un nombre
+fijo. `S3Service.upload` valida la
+forma de toda clave antes de escribir y rechaza, con un error de programación, la
+que lleve el segmento `properties` si no es una foto de propiedad.
+
+Hoy se leen así:
+
+| Archivo | Cómo se lee |
+|---|---|
+| PDF de boletas (`bill-documents/<inmobiliaria>/<sha256>.pdf`) | URL firmada que vence a los 10 minutos, pedida a la API. Es lo único que se firma. |
+| Fotos de propiedades (`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` y `thumb.jpg`) | URL directa y permanente (`S3_ENDPOINT/<bucket>/<clave>`), guardada en la base. Es lo único que el bucket deja leer sin firma. |
+| Documentos de persona (DNI y otros), adjuntos y fotos de reclamos del personal y del portal, Libro IVA | URL directa y permanente guardada en la base (en el caso del Libro IVA, también escrita en el aviso). No se firma: con la política del bucket de abajo, un pedido anónimo a esa URL da 403. |
+
+Como los enlaces de las fotos son permanentes y no se firman, el frontend no puede
+usar el optimizador de imágenes de Next.js sobre ellos: el host no se conoce al
+momento de compilar.
+
+La lectura anónima del bucket está restringida a las fotos de propiedades, que son
+las que muestra el micrositio público. Es una política del bucket, no del código, y
+hay que aplicarla al crear un ambiente nuevo:
+
+```json
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::realfy-media/*/properties/*"]}]}
+```
+
+Se aplica con un `PUT https://<storage>/realfy-media?policy` firmado con las
+credenciales de administración del almacenamiento (por ejemplo,
+`curl -X PUT --aws-sigv4 "aws:amz:<S3_REGION>:s3" --user "<usuario>:<clave>" --data-binary @politica.json "https://<storage>/realfy-media?policy"`;
+la región del `--aws-sigv4` tiene que coincidir con `S3_REGION`, y se usa
+`--data-binary` para que el JSON llegue sin cambios).
+`MINIO_DEFAULT_BUCKETS` va sin el sufijo `:public`, que haría legible todo el
+bucket.
+
+Cómo se comprueba: un `HEAD` anónimo a una clave que no existe da 403 aunque el
+bucket permita leer todo (sin permiso de listado, el almacenamiento no distingue
+«no existe» de «no permitido»), así que esa prueba no sirve. Hay que probar contra
+objetos que existen: un `HEAD` anónimo a un objeto privado real (por ejemplo, el
+PDF de un documento de persona o un Libro IVA ya generado) tiene que dar 403, y
+uno a una foto de propiedad real tiene que dar 200.
+
+Limitación conocida: con la política aplicada, los enlaces directos a documentos
+de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
+desde el navegador, hasta que la descarga pase por la API (está planificado).
+
+Lo que sigue pendiente: los archivos privados todavía no se cifran ni se descargan
+solo a través de la API con control de acceso; está planificado y no hay un ADR
+escrito.
 
 En producción hay que apuntar las variables `S3_*` a un servicio durable. Si
 quedan sin definir, la carga de imágenes falla; es la única parte del sistema que

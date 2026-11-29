@@ -200,3 +200,32 @@ El ambiente piloto guarda datos personales reales. Qué datos, con qué base
 legal, quién accede y qué derechos tienen los titulares está en
 `privacidad-datos.md`. En la operación: nada de capturas, exportaciones ni
 cifras reales fuera del ambiente, y nunca dentro del repositorio.
+
+## Objetos antiguos potencialmente expuestos
+
+Hasta la corrección de DEF-225, la clave de un documento de persona llevaba la
+extensión que traía el nombre del archivo. Un nombre con `/properties/` podía dejar
+el objeto dentro de la lectura anónima del bucket. Este procedimiento busca esos
+casos; es de solo lectura y no se ejecutó en ningún ambiente.
+
+En la base, documentos de persona sospechosos:
+
+```sql
+SELECT id, "personId", "tenantId", url, "fileName"
+FROM person_documents
+WHERE url LIKE '%/properties/%'
+   OR "fileName" LIKE '%/%'
+   OR "fileName" LIKE '%\\%';
+```
+
+En el bucket, con credenciales de administración y sin escribir nada: listar todas
+las claves que coincidan con `*/properties/*` y quedarse con las que no tengan
+exactamente la forma de una foto de propiedad,
+`<inmobiliaria>/properties/<propiedad>/<foto>/original.jpg` o `thumb.jpg`, o que
+no tengan su fila en `property_media` (por `url` o `thumbnailUrl`). Cada clave que
+sobre es un objeto legible sin sesión que no es una foto publicada.
+
+Qué se hace con lo que aparezca lo decide el equipo con la inmobiliaria: borrar el
+objeto desde la ficha de la persona lo elimina (la clave sale de la URL guardada) y
+mover o rotar el contenido es una decisión aparte. Ver `despliegue.md`,
+«Almacenamiento de imágenes».
