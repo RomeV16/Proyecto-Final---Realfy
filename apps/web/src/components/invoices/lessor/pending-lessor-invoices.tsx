@@ -114,7 +114,7 @@ export function PendingLessorInvoices() {
           }}
         >
           <option value={ALL}>{t('pending.open')}</option>
-          {['Pendiente', 'Fallido', 'Emitido', 'Omitido'].map((s) => (
+          {['Pendiente', 'EnCurso', 'Fallido', 'Emitido', 'Omitido'].map((s) => (
             <option key={s} value={s}>
               {t(`statuses.${s}`)}
             </option>

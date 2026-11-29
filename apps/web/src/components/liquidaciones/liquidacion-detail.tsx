@@ -88,6 +88,10 @@ interface LiquidacionData {
   balance?: string;
   /** Advertencias de una liquidación editable; `ADJUSTMENT_PENDING` bloquea la aprobación. */
   warnings?: { code: string; adjustmentDate?: string }[];
+  /** Lo que los descuentos superan al subtotal: el total queda en cero y el excedente se pierde. */
+  discountExcess?: string | null;
+  /** Cerrada sin cobro: Pagada sin pago, porque no había nada que cobrar. */
+  closedWithoutPaymentAt?: string | null;
   contract?: {
     id: string;
     property?: { id: string; title: string; street?: string; number?: string | null; city?: string; deletedAt?: string | null };
@@ -234,9 +238,10 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   // Computed: importes exactos (decimal), nunca en coma flotante. El saldo lo calcula la API.
   const totalAmount = data ? subtractAmounts(data.totalAmount || data.total || data.subtotal || 0, 0) : '0.00';
   const activePayments = (data?.payments ?? []).filter((p) => !p.voidedAt);
-  // Solo el último cobro vigente se anula: el reparto de cada cobro sale de los anteriores.
+  // Solo el último cobro vigente se anula: el reparto de cada cobro sale de los anteriores. El
+  // último es el de creación más reciente y, a igualdad, el de id mayor (el mismo orden que la API).
   const lastActiveId = [...activePayments]
-    .sort((a, b) => (a.createdAt ?? a.paidAt).localeCompare(b.createdAt ?? b.paidAt))
+    .sort((a, b) => (a.createdAt ?? a.paidAt).localeCompare(b.createdAt ?? b.paidAt) || a.id.localeCompare(b.id))
     .at(-1)?.id;
   const remainingBalance = data
     ? (data.balance ?? subtractAmounts(totalAmount, sumAmounts(activePayments.map((p) => p.amount))))
@@ -264,6 +269,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
     if (targetStatus === LiquidacionStatus.Enviada) {
       // Enviar numera el recibo (no se reasigna) y le escribe al inquilino: se confirma.
       if (!(await confirm({ body: tTransitions('confirmEnviada') }))) return;
+    }
+    if (targetStatus === LiquidacionStatus.Aprobada && data?.discountExcess) {
+      // Los descuentos superan el subtotal: el excedente no se traslada a otro período.
+      const body = tTransitions('confirmApproveDiscountExcess', { amount: formatMoneyFixed(data.discountExcess, data.currency) });
+      if (!(await confirm({ body, tone: 'danger' }))) return;
     }
     setActionLoading(targetStatus);
     setFeedback(null);
@@ -422,11 +432,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
     !readOnly && canAct && [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
   const isVoided = data.status === LiquidacionStatus.Anulada;
   const isOverdue = data.status === LiquidacionStatus.Vencida;
-  // Una liquidación emitida sin nada que cobrar (total cero o negativo) se cierra a mano: no hay cobro que la salde.
+  // Una liquidación enviada o vencida de total cero se cierra a mano: no hay cobro que la salde.
   const canCloseWithoutPayment =
     canAct &&
     !isPositiveAmount(totalAmount) &&
-    [LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
+    [LiquidacionStatus.Enviada, LiquidacionStatus.Vencida].includes(data.status as LiquidacionStatus);
   const dueDay = toUtcDay(data.dueDate);
   const daysLate =
     isOverdue && dueDay !== null
@@ -436,7 +446,9 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const steps = [
     { key: 'created', label: tDoc('created'), at: data.createdAt },
     { key: 'sent', label: tDoc('sent'), at: data.sentAt },
-    { key: 'paid', label: tDoc('paid'), at: data.status === LiquidacionStatus.Pagada ? data.paidAt : null },
+    data.closedWithoutPaymentAt
+      ? { key: 'paid', label: tDoc('closedWithoutPayment'), at: data.closedWithoutPaymentAt }
+      : { key: 'paid', label: tDoc('paid'), at: data.status === LiquidacionStatus.Pagada ? data.paidAt : null },
   ];
 
   return (
@@ -515,6 +527,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
           </div>
         </header>
 
+        {data.discountExcess && (
+          <p role="alert" className="border-b px-5 py-3 text-sm sm:px-8" style={toneStyle('warning')}>
+            {t('discountExcessHint', { amount: money(data.discountExcess) })}
+          </p>
+        )}
         {pendingAdjustment && (
           <p role="alert" className="border-b px-5 py-3 text-sm sm:px-8" style={toneStyle('warning')}>
             {t('adjustmentPendingHint', { date: formatLocalDate(pendingAdjustment.adjustmentDate, 'long') })}

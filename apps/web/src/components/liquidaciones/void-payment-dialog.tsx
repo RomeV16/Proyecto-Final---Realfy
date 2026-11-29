@@ -35,7 +35,7 @@ interface DeliveredShare {
   name: string;
   currency: string;
   amount: string;
-  via: 'custody' | 'statement';
+  via: 'custody' | 'payout';
 }
 
 function deliveredOf(err: unknown): DeliveredShare[] | null {
@@ -108,7 +108,7 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
               <ul className="list-disc pl-5">
                 {delivered.map((d) => (
                   <li key={`${d.personId}-${d.currency}-${d.via}`}>
-                    {t(d.via === 'custody' ? 'deliveredCustody' : 'deliveredStatement', {
+                    {t(d.via === 'custody' ? 'deliveredCustody' : 'deliveredPayout', {
                       name: d.name,
                       amount: formatMoneyFixed(d.amount, d.currency),
                     })}

@@ -400,7 +400,7 @@
    "LIQUIDACION_HAS_ACTIVE_PAYMENTS": "The settlement has active payments: void those payments first, then the settlement.",
    "PAYMENT_ALREADY_VOIDED": "That payment is already voided.",
    "PAYMENT_VOIDED": "That payment is voided.",
-   "PAYMENT_FROM_DEPOSIT": "The deposit application is not voided here: it is reversed from the move-out settlement.",
+   "PAYMENT_FROM_DEPOSIT": "The deposit application cannot be voided. While it exists, the earlier payments of this settlement cannot be voided either.",
    "PAYMENT_HAS_INVOICE": "The payment has an active invoice: issue the credit note first, then void the payment.",
    "PAYMENT_REQUEST_REUSED": "That payment key was already used in another settlement.",
    "BULK_INVALID_STATUS": "The settlement is not in a status that allows this action.",
@@ -410,8 +410,10 @@
    "LESSOR_SHARE_ALREADY_DELIVERED": "The lessor's share of this payment was already delivered: confirm to leave the lessor owing it.",
    "IDEMPOTENCY_KEY_REUSED": "That payment key was already used with another amount, method, date or late fees.",
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
-   "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only an approved, sent or overdue settlement can be closed without payment.",
-   "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment."
+   "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
+   "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
+   "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "With a zero total the settlement still accrues an amount for the agency or utilities that nobody would pay: fix the line items or the commission, or void it.",
+   "AGENCY_ACCOUNT_REQUIRED": "The custody share already handed over is covered by the agency, but it has no cash account in that currency: create it and void again."
   },
   "segment": {
    "loading": "Loading…",
@@ -1920,6 +1922,7 @@
   "provisional": "Provisional",
   "adjustmentPending": "Adjustment pending",
   "adjustmentPendingHint": "The rent adjustment effective {date} has not been applied yet: the settlement was issued with the previous rent and cannot be approved. Once you apply it (from Monthly adjustments, or automatically when the index is published), the settlement is recalculated.",
+  "discountExcessHint": "Discounts exceed the subtotal by {amount}: the total stays at zero and the excess is not carried over to another period.",
   "provisionalHint": "The rent uses a provisional adjustment; it is corrected when the official index is published.",
   "receipt": {
    "number": "Receipt No. {number}",
@@ -1967,6 +1970,7 @@
     "dismiss": "Got it"
    },
    "closeWithoutPayment": "Close without payment",
+   "confirmApproveDiscountExcess": "Discounts exceed the subtotal by {amount}: the total stays at zero and the excess is neither carried over to another period nor refunded to the tenant. Approve it anyway?",
    "confirmCloseWithoutPayment": "The settlement has nothing to collect: it becomes paid with no payment and no receipt. Close it?"
   },
   "payments": {
@@ -2021,7 +2025,7 @@
     "error": "Could not void the payment.",
     "deliveredTitle": "The lessor's share of this payment was already delivered:",
     "deliveredCustody": "{name}: {amount} delivered from custody (the agency covers it).",
-    "deliveredStatement": "{name}: {amount} included in a lessor statement that was already paid.",
+    "deliveredPayout": "{name}: {amount} already collected another way (lessor statement, transfer or cash handover).",
     "deliveredHint": "If you confirm, the lessor owes that amount and it goes into their next lessor statement.",
     "confirmWithDebt": "Void and leave the lessor owing"
    },
@@ -2206,6 +2210,7 @@
    "created": "Generated",
    "sent": "Sent to the tenant",
    "paid": "Paid",
+   "closedWithoutPayment": "Closed without payment",
    "pendingStep": "Pending"
   },
   "outcome": {

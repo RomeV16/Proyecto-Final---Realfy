@@ -267,4 +267,48 @@ describe('LiquidacionDetail: cobros coherentes', () => {
     );
     expect(screen.getByText(/· anulada/)).toBeInTheDocument();
   });
+
+  it('CP-1889 (N5) — con descuentos mayores que el subtotal, el borrador lo avisa y aprobar pide confirmarlo', async () => {
+    const user = await mount(
+      () => liquidacion({ status: 'Revision', total: '0', discountExcess: '20000.00', payments: [], paidAmount: '0.00', balance: '0.00' }),
+      () => Promise.resolve({}),
+    );
+    expect(nb(screen.getByText(/el excedente no se traslada a otro período/).textContent)).toContain('$ 20.000,00');
+    await user.click(screen.getByRole('button', { name: 'Aprobar' }));
+    expect(await screen.findByText(/ni se le devuelve al inquilino/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(apiClient.mock.calls.some(([path]) => String(path).endsWith('/transition'))).toBe(false);
+  });
+
+  it('CP-1890 (N5) — una aprobada de total cero no ofrece «Cerrar sin cobro»: se envía primero', async () => {
+    await mount(() => liquidacion({ status: 'Aprobada', total: '0', lineItems: [], payments: [], paidAmount: '0.00', balance: '0.00' }));
+    expect(screen.queryByRole('button', { name: 'Cerrar sin cobro' })).not.toBeInTheDocument();
+  });
+
+  it('CP-1891 (N5) — la cerrada sin cobro figura así, sin fecha de pago', async () => {
+    await mount(() =>
+      liquidacion({
+        status: 'Pagada',
+        total: '0',
+        lineItems: [],
+        payments: [],
+        paidAmount: '0.00',
+        balance: '0.00',
+        paidAt: null,
+        closedWithoutPaymentAt: '2026-11-20T12:00:00.000Z',
+      }),
+    );
+    expect(screen.getByText('Cerrada sin cobro')).toBeInTheDocument();
+  });
+
+  it('CP-1892 (N8) — con la misma fecha de creación, el último es el de id mayor (el mismo que elige la API)', async () => {
+    const at = '2026-11-05T12:00:00.000Z';
+    const a = { ...PAYMENT, id: 'pay-a', amount: '50000', createdAt: at, receipt: null };
+    const b = { ...PAYMENT, id: 'pay-b', createdAt: at };
+    await mount(() => liquidacion({ payments: [b, a], paidAmount: '150000.10', balance: '100000.20' }));
+    const voidButtons = screen.getAllByRole('button', { name: 'Anular cobro' });
+    expect(voidButtons).toHaveLength(1);
+    // El de id mayor (pay-b, $ 100.000,10) es el que se anula; el otro explica por qué no.
+    expect(nb(voidButtons[0].closest('li')?.textContent ?? '')).toContain('100.000,10');
+  });
 });
