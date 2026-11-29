@@ -10,7 +10,7 @@ export const MESSAGE_STATUSES = Object.values(MessageStatus);
 export const MESSAGE_CHANNELS = Object.values(MessageChannel);
 
 /** Estados desde los que la API deja reintentar (`MESSAGE_NOT_RETRYABLE` en el resto). */
-const RETRYABLE: readonly string[] = [MessageStatus.Failed, MessageStatus.Blocked, MessageStatus.Cancelled];
+const RETRYABLE: readonly string[] = [MessageStatus.Failed, MessageStatus.Blocked, MessageStatus.Cancelled, MessageStatus.Expired];
 /** Estados desde los que la API deja cancelar (`MESSAGE_NOT_CANCELLABLE` en el resto). */
 const CANCELLABLE: readonly string[] = [MessageStatus.Pending, MessageStatus.Blocked];
 

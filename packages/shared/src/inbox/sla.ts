@@ -46,8 +46,8 @@ export type SlaState = 'none' | 'ok' | 'warning' | 'breached' | 'met' | 'held';
 
 /**
  * Estado del plazo de una consulta: `met` si ya se contestó; `none` si no hay plazo
- * (cerrada o sin vencimiento); `held` si el equipo respondió pero el mensaje quedó retenido (envío apagado):
- * no vence ni se vigila; `breached` si venció; `warning` en el último tercio.
+ * (cerrada o sin vencimiento); `held` si el equipo respondió pero el mensaje todavía espera en la cola (envío apagado,
+ * proveedor sin configurar): no vence ni se vigila; `breached` si venció; `warning` en el último tercio.
  */
 export function slaState(
   c: {

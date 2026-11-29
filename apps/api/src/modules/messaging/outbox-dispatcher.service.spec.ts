@@ -44,12 +44,12 @@ function build(
   const client: any = {
     person: { findMany: jest.fn(async () => (opts.deletedPeople ?? []).map((id) => ({ id }))) },
     messageOutbox: {
-      findMany: jest.fn(async () => rows.filter((r) => r.status === 'Pending')),
+      findMany: jest.fn(async ({ where }: any = {}) => rows.filter((r) => r.status === (where?.status ?? 'Pending') && (!where?.updatedAt || r.updatedAt < where.updatedAt.lt))),
       update: jest.fn(async ({ where, data }: any) => Object.assign(rows.find((r) => r.id === where.id)!, data)),
       updateMany: jest.fn(async ({ where, data }: any) => {
         let count = 0;
         for (const r of rows) {
-          if (where.id && r.id !== where.id) continue;
+          if (where.id && (where.id.in ? !where.id.in.includes(r.id) : r.id !== where.id)) continue;
           if (typeof where.status === 'string' && r.status !== where.status) continue;
           if (where.status?.in && !where.status.in.includes(r.status)) continue;
           if (where.updatedAt && !(r.updatedAt < where.updatedAt.lt)) continue;
@@ -69,7 +69,10 @@ function build(
           .sort((a, b) => b.at.getTime() - a.at.getTime())[0] ?? null,
       ),
     },
-    conversationMessage: { findFirst: jest.fn(async ({ where }: any) => (where.outboxMessageId === 'm-reply' ? { conversationId: 'conv-1' } : null)) },
+    conversationMessage: {
+      findFirst: jest.fn(async ({ where }: any) => (where.outboxMessageId === 'm-reply' ? { conversationId: 'conv-1' } : null)),
+      count: jest.fn(async () => 0),
+    },
     conversation: { updateMany: jest.fn(async () => ({ count: 1 })) },
     ownerStatement: {
       updateMany: jest.fn(async ({ where, data }: any) => {
@@ -267,7 +270,7 @@ describe('OutboxDispatcherService', () => {
 
     it('un mensaje que otra vuelta ya tomó no se manda dos veces', async () => {
       const { dispatcher, rows, email, client } = build();
-      client.messageOutbox.findMany.mockResolvedValueOnce([{ ...rows[0] }]);
+      client.messageOutbox.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...rows[0] }]);
       rows[0].status = 'Sending';
       const s = await dispatcher.dispatchTenant('t-1', NOON);
       expect(s.held).toBe(1);
@@ -295,7 +298,7 @@ describe('OutboxDispatcherService', () => {
   it('CP-2197 — la respuesta de una consulta de la bandeja cumple el plazo de primera respuesta recién cuando el mensaje sale', async () => {
     const { dispatcher, client } = build({ rows: [message({ id: 'm-reply', templateKey: 'inbox_message', relatedType: 'Conversation', relatedId: 'conv-1', idempotencyKey: 'k-reply' })] });
     await dispatcher.dispatchTenant('t-1', NOON);
-    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'conv-1', firstResponseAt: null }, data: { firstResponseAt: NOON, replyHeldAt: null } });
+    expect(client.conversation.updateMany).toHaveBeenCalledWith({ where: { id: 'conv-1', firstResponseAt: null, replyHeldAt: { not: null } }, data: { firstResponseAt: NOON, replyHeldAt: null } });
   });
 
   it('CP-2221 — una respuesta de la bandeja que termina bloqueada deja de estar retenida: su plazo vuelve a vigilarse', async () => {
@@ -320,7 +323,7 @@ describe('OutboxDispatcherService', () => {
 
   it('sin mensajes pendientes no consulta los valores por defecto', async () => {
     const { dispatcher } = build({ rows: [] });
-    expect(await dispatcher.dispatchTenant('t-1', NOON)).toEqual({ sent: 0, retried: 0, failed: 0, blocked: 0, held: 0 });
+    expect(await dispatcher.dispatchTenant('t-1', NOON)).toEqual({ sent: 0, retried: 0, failed: 0, blocked: 0, expired: 0, held: 0 });
   });
 
   it('el proceso programado corre en hora de Buenos Aires y no corre en test', async () => {
@@ -341,5 +344,61 @@ describe('OutboxDispatcherService', () => {
     } finally {
       process.env.NODE_ENV = previous;
     }
+  });
+  describe('mensajes viejos retenidos por el envío apagado', () => {
+    const DAYS_3 = new Date(NOON.getTime() - 3 * 24 * 60 * 60 * 1000);
+    const HOUR_1 = new Date(NOON.getTime() - 60 * 60 * 1000);
+
+    it('CP-2237 — al encender el envío sale el reciente y el de hace 3 días pasa a «Expired» sin salir', async () => {
+      const { dispatcher, rows, email } = build({
+        env: { MESSAGING_MODE: 'live' },
+        rows: [
+          message({ id: 'viejo', scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-viejo' }),
+          message({ id: 'reciente', scheduledAt: HOUR_1, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-reciente' }),
+        ],
+      });
+      const summary = await dispatcher.dispatchTenant('t-1', NOON);
+      expect(summary).toMatchObject({ sent: 1, expired: 1 });
+      expect(email.sent.map((m: any) => m.id)).toEqual(['reciente']);
+      expect(rows.find((r) => r.id === 'viejo')).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_WHILE_OFF' });
+      expect(rows.find((r) => r.id === 'reciente')).toMatchObject({ status: 'Sent' });
+    });
+
+    it('el máximo es configurable (MESSAGING_MAX_PENDING_HOURS) y vale 24 horas por defecto', async () => {
+      const row = () => message({ id: 'x', scheduledAt: new Date(NOON.getTime() - 5 * 60 * 60 * 1000), statusReason: 'MESSAGING_OFF' });
+      const strict = build({ env: { MESSAGING_MODE: 'live', MESSAGING_MAX_PENDING_HOURS: '4' }, rows: [row()] });
+      expect((await strict.dispatcher.dispatchTenant('t-1', NOON)).expired).toBe(1);
+      const lenient = build({ env: { MESSAGING_MODE: 'live' }, rows: [row()] });
+      expect((await lenient.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+      const invalid = build({ env: { MESSAGING_MODE: 'live', MESSAGING_MAX_PENDING_HOURS: 'nada' }, rows: [row()] });
+      expect((await invalid.dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+    });
+
+    it('un mensaje viejo que no estaba retenido por el envío apagado no vence', async () => {
+      const { dispatcher, email } = build({ rows: [message({ scheduledAt: DAYS_3, statusReason: 'QUIET_HOURS' })] });
+      expect((await dispatcher.dispatchTenant('t-1', NOON)).sent).toBe(1);
+      expect(email.sent).toHaveLength(1);
+    });
+
+    it('las invitaciones y demás mensajes con enlace de un solo uso no pasan por esta retención', async () => {
+      const { dispatcher, email } = build({
+        rows: [message({ templateKey: 'user_invitation', vars: { name: 'Ana', agency: 'Inmo', link: 'https://x/y' }, scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF' })],
+      });
+      const summary = await dispatcher.dispatchTenant('t-1', NOON);
+      expect(summary.expired).toBe(0);
+      expect(email.sent).toHaveLength(1);
+    });
+
+    it('CP-2238 — al vencer una respuesta de la bandeja se libera la retención de su consulta y no cumple el plazo', async () => {
+      const { dispatcher, client, rows } = build({
+        rows: [message({ id: 'm-reply', templateKey: 'inbox_message', scheduledAt: DAYS_3, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-r' })],
+      });
+      await dispatcher.dispatchTenant('t-1', NOON);
+      expect(rows[0].status).toBe('Expired');
+      expect(client.conversation.updateMany).toHaveBeenCalledWith({
+        where: { id: 'conv-1', firstResponseAt: null, replyHeldAt: { not: null } },
+        data: { replyHeldAt: null },
+      });
+    });
   });
 });

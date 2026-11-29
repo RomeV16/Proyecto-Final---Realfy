@@ -194,6 +194,8 @@ export class InboxIngestService {
       Object.assign(data, {
         status: thread.assigneeUserId ? ConversationStatus.Asignada : ConversationStatus.Nueva,
         firstResponseAt: null,
+        // Una respuesta vieja que seguía en la cola no cumple el plazo nuevo.
+        replyHeldAt: null,
         slaBreachedAt: null,
         slaDueAt: computeSlaDueAt(input.at, settings.slaMinutes, settings.businessHours),
       });

@@ -44,6 +44,8 @@ function build(rows: any[] = [row()], env: Record<string, string> = { MESSAGING_
       }),
     },
   };
+  client.conversationMessage = { findFirst: jest.fn().mockResolvedValue(null), count: jest.fn().mockResolvedValue(0) };
+  client.conversation = { updateMany: jest.fn().mockResolvedValue({ count: 0 }) };
   const config = new MessagingConfigService({ get: (k: string) => env[k] } as unknown as ConfigService);
   const defaults = { get: jest.fn().mockResolvedValue({ messaging: { fromHour: 9, untilHour: 20 } }) };
   const email = new FakeProvider(MessageChannel.Email);
@@ -92,6 +94,30 @@ describe('OutboxAdminService', () => {
     it('con el modo apagado queda con el motivo a la vista', async () => {
       const { service } = build([row({ status: 'Blocked' })], {});
       expect((await service.retry('m-1')).statusReason).toBe('MESSAGING_OFF');
+    });
+
+    it('CP-2237 — uno vencido sin enviar se reenvía a mano: vuelve a la cola con la fecha de ahora y no se cancela', async () => {
+      const { service, rows } = build([row({ status: 'Expired', statusReason: 'EXPIRED_WHILE_OFF', scheduledAt: new Date('2026-10-01T00:00:00Z') })]);
+      const item = await service.retry('m-1');
+      expect(item).toMatchObject({ status: 'Pending', statusReason: null });
+      expect(rows[0].scheduledAt.getTime()).toBeGreaterThan(T0.getTime());
+      await expect(build([row({ status: 'Expired' })]).service.cancel('m-1')).rejects.toMatchObject({
+        response: expect.objectContaining({ error: 'MESSAGE_NOT_CANCELLABLE' }),
+      });
+    });
+
+    it('CP-2240 — reintentar una respuesta de la bandeja la retiene otra vez y cancelarla libera la retención', async () => {
+      const { service, client } = build([row({ status: 'Cancelled' })]);
+      client.conversationMessage.findFirst.mockResolvedValue({ conversationId: 'conv-1' });
+      await service.retry('m-1');
+      expect(client.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ id: 'conv-1', firstResponseAt: null }), data: { replyHeldAt: expect.any(Date) } }),
+      );
+      client.conversation.updateMany.mockClear();
+      await service.cancel('m-1');
+      expect(client.conversation.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { replyHeldAt: null } }),
+      );
     });
 
     it('uno enviado o pendiente no se reintenta', async () => {

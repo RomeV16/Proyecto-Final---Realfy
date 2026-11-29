@@ -15,7 +15,7 @@ import {
 
 describe('mensajería: ayudas de la web', () => {
   it('reintenta y cancela solo desde los estados que acepta la API', () => {
-    expect(MESSAGE_STATUSES.filter(canRetryMessage)).toEqual(['Failed', 'Blocked', 'Cancelled']);
+    expect(MESSAGE_STATUSES.filter(canRetryMessage)).toEqual(['Failed', 'Blocked', 'Cancelled', 'Expired']);
     expect(MESSAGE_STATUSES.filter(canCancelMessage)).toEqual(['Pending', 'Blocked']);
     expect(MESSAGE_CHANNELS).toEqual(['Email', 'WhatsApp']);
   });

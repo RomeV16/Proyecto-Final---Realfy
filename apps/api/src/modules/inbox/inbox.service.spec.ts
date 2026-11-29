@@ -242,9 +242,10 @@ describe('InboxService.reply', () => {
       body: 'Sí, está disponible',
     });
     const data = tx.conversation.update.mock.calls[0][0].data;
-    // La respuesta cuenta cuando sale (lo marca el despacho), no al encolarla, ni siquiera con el envío activo.
+    // La respuesta cuenta cuando sale (lo marca el despacho), no al encolarla, ni siquiera con el envío activo:
+    // mientras espera en la cola la consulta queda retenida, en cualquier modo.
     expect(data).not.toHaveProperty('firstResponseAt');
-    expect(data).not.toHaveProperty('replyHeldAt');
+    expect(data.replyHeldAt).toBeInstanceOf(Date);
     expect(data).toMatchObject({
       unread: 0,
       status: 'Esperando',

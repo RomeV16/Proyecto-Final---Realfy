@@ -330,6 +330,8 @@ model Tenant {
   id                  String     @id @default(uuid())
   name                String
   slug                String?    @unique
+  /// Cuándo cambió el identificador por última vez (un cambio cada 24 horas).
+  slugChangedAt       DateTime?
   /// Opcional hasta que la inmobiliaria lo carga en Configuración (no se inventa uno).
   cuit                String?
   province            String
@@ -3466,6 +3468,8 @@ enum MessageStatus {
   Failed
   Blocked
   Cancelled
+  /// Era más viejo que el máximo cuando se encendió el envío: no salió y queda a la vista para reenviarlo a mano.
+  Expired
 }
 
 enum ConsentStatus {

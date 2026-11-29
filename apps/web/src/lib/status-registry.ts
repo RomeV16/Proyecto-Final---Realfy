@@ -278,6 +278,7 @@ export const STATUS_REGISTRY: Record<StatusDomain, Record<string, StatusEntry>> 
       [MessageStatus.Failed]: 'danger',
       [MessageStatus.Blocked]: 'danger',
       [MessageStatus.Cancelled]: 'neutral',
+      [MessageStatus.Expired]: 'warning',
     },
     [MessageStatus.Cancelled],
   ),

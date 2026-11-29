@@ -277,9 +277,10 @@ export class InboxService {
           where: { id },
           data: {
             // La respuesta cuenta cuando el mensaje sale de verdad (lo marca el despacho al enviarlo), en todos los
-            // modos. Con el envío apagado queda registrado que el equipo respondió y que el mensaje está retenido:
-            // no se vigila el plazo ni se avisa por esa consulta.
-            ...(enqueued.statusReason === 'MESSAGING_OFF' && !conv.firstResponseAt ? { replyHeldAt: now } : {}),
+            // modos. Mientras espera en la cola (envío apagado, proveedor sin configurar o la
+            // próxima vuelta del despacho) la consulta queda retenida: no vence el plazo ni se avisa. Si el mensaje
+            // no sale, la retención se libera (ver `reply-hold.ts`).
+            ...(!conv.firstResponseAt ? { replyHeldAt: now } : {}),
             lastMessageAt: now,
             unread: 0,
             status: MANUAL_REPLY_STATUSES.includes(conv.status) ? ConversationStatus.Esperando : conv.status,

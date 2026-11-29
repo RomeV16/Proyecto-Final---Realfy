@@ -722,7 +722,8 @@ export enum MessageChannel {
  * el motivo en `statusReason` si algo lo frena); Sending está tomado por el
  * despacho; Sent lo aceptó el proveedor; Delivered y Read llegan por webhook;
  * Failed agotó los intentos o fue rechazado; Blocked no se manda por el modo
- * del ambiente o por el consentimiento; Cancelled lo canceló una persona.
+ * del ambiente o por el consentimiento; Cancelled lo canceló una persona; Expired era más viejo que el máximo
+ * cuando se encendió el envío: no salió y se puede reenviar a mano.
  */
 export enum MessageStatus {
   Pending = 'Pending',
@@ -733,6 +734,7 @@ export enum MessageStatus {
   Failed = 'Failed',
   Blocked = 'Blocked',
   Cancelled = 'Cancelled',
+  Expired = 'Expired',
 }
 
 export enum ConsentStatus {

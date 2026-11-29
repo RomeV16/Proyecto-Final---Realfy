@@ -347,4 +347,66 @@ describe('Mensajería saliente (e2e)', () => {
     expect(settings.templates).toHaveLength(11);
     await get(tokens[UserRole.Liquidaciones], '/messaging/settings').expect(403);
   });
+  it('CP-2244 — al encender el envío sale el mensaje reciente y el de hace 3 días queda «Expired», visible y reenviable a mano', async () => {
+    const { token, tenantId, tokens } = await agency('msg-exp');
+    const day = 24 * 60 * 60 * 1000;
+    const row = (key: string, scheduledAt: Date, over: Record<string, unknown> = {}) =>
+      prisma.baseClient.messageOutbox.create({
+        data: {
+          tenantId,
+          channel: 'Email',
+          to: `${key}@correo.test`,
+          templateKey: 'receipt',
+          vars: { name: 'Iris', number: '00000001', amount: 'ARS 1,00', concept: 'alquiler', agency: 'Inmo' },
+          status: 'Pending',
+          statusReason: 'MESSAGING_OFF',
+          scheduledAt,
+          idempotencyKey: `exp-${key}`,
+          ...over,
+        } as any,
+      });
+    const recent = await row('reciente', new Date(Date.now() - 60 * 60 * 1000));
+    const old = await row('viejo', new Date(Date.now() - 3 * day));
+
+    // Apagado: nada sale ni vence.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findMany({ where: { tenantId } })).every((m) => m.status === 'Pending')).toBe(true);
+
+    process.env.MESSAGING_MODE = 'live';
+    expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 1 });
+    const after = await prisma.baseClient.messageOutbox.findMany({ where: { tenantId } });
+    expect(after.find((m) => m.id === recent.id)?.status).toBe('Sent');
+    expect(after.find((m) => m.id === old.id)).toMatchObject({ status: 'Expired', statusReason: 'EXPIRED_WHILE_OFF', sentAt: null });
+    // Otra vuelta no lo manda.
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.status).toBe('Expired');
+
+    // Visible en la administración de la cola, con filtro, y se reenvía a mano.
+    const listed = (await get(token, '/outbox?status=Expired').expect(200)).body;
+    expect(listed.items.map((m: any) => m.id)).toEqual([old.id]);
+    await post(tokens[UserRole.Lectura], `/outbox/${old.id}/retry`).expect(403);
+    await post(token, `/outbox/${old.id}/cancel`).expect(400);
+    await post(token, `/outbox/${old.id}/retry`).expect(200);
+    await runNow(token);
+    expect((await prisma.baseClient.messageOutbox.findUnique({ where: { id: old.id } }))?.status).toBe('Sent');
+  });
+
+  it('CP-2245 — una invitación pendiente y vieja no pasa por la retención: no vence', async () => {
+    const { token, tenantId } = await agency('msg-inv');
+    await prisma.baseClient.messageOutbox.create({
+      data: {
+        tenantId,
+        channel: 'Email',
+        to: 'nuevo@correo.test',
+        templateKey: 'user_invitation',
+        vars: { name: 'Ana', agency: 'Inmo', link: 'https://realfy.test/invitacion/abc' },
+        status: 'Pending',
+        statusReason: 'MESSAGING_OFF',
+        scheduledAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+        idempotencyKey: 'exp-inv',
+      } as any,
+    });
+    process.env.MESSAGING_MODE = 'live';
+    expect((await runNow(token)).body).toMatchObject({ sent: 1, expired: 0 });
+  });
 });
