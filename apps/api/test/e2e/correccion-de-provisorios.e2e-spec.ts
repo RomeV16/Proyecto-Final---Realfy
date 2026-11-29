@@ -671,7 +671,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await generate(w.admin, 2, 2027);
       const feb = await of(w.admin, w.contract.id, '2027-02');
       const old = await rawPrisma().liquidacionLineItem.create({
-        data: { tenantId: w.tenantId, liquidacionId: feb.id, type: 'AjusteRetroactivo', description: 'Corrección de ajuste provisorio (2026-12 a 2026-12)', amount: String(D - P), commissionable: true, beneficiary: 'Locador', sourceType: 'ContractAdjustment', sourceId: final.id, sortOrder: 9 } as any,
+        data: { tenantId: w.tenantId, liquidacionId: feb.id, type: 'AjusteRetroactivo', description: 'Corrección de ajuste provisorio (2026-12 a 2027-01)', amount: String(2 * (D - P)), commissionable: true, beneficiary: 'Locador', sourceType: 'ContractAdjustment', sourceId: final.id, sortOrder: 9 } as any,
       });
       // Nada automático: ni la prueba del mantenimiento ni la generación traen diferencias de esos meses.
       const dry = (await post(w.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
@@ -688,18 +688,21 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await generate(w.admin, 3, 2027);
       expect((await of(w.admin, w.contract.id, '2027-03')).lineItems.filter((l: any) => l.forPeriod || l.sourceType === 'ContractAdjustment')).toEqual([]);
       expect(await rawPrisma().pendingCharge.count({ where: { contractId: w.contract.id } })).toBe(0);
-      // A revisar: lo emitido, el provisorio y el definitivo, lo generado y lo que ya hay; la
-      // diferencia es una sugerencia (la rebaja de enero no se revierte: se parte de lo generado).
+      // A revisar: lo emitido, el provisorio y el definitivo, lo generado y lo de hoy. El renglón viejo
+      // de febrero (510 por mes, diciembre y enero) se atribuye a cada mes y se descuenta: la
+      // sugerencia es 0 y se puede saldar en 0 (la rebaja de enero no se revierte: se parte de lo generado).
       const r = await review(w.admin, w.contract.id);
+      const fromOld = [expect.objectContaining({ kind: 'line', id: old.id, liquidacionId: feb.id, documentPeriod: '2027-02', amount: '510.00' })];
       expect(r).toEqual([
-        expect.objectContaining({ period: '2026-12', emitted: String(P) + '.00', provisionalRent: String(P), officialRent: String(D), generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', suggested: '510.00' }),
-        expect.objectContaining({ period: '2027-01', emitted: '100000.00', generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', suggested: '510.00' }),
+        expect.objectContaining({ period: '2026-12', emitted: String(P) + '.00', provisionalRent: String(P), officialRent: String(D), generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', alreadyCollected: fromOld, possible: [], collectedBefore: '510.00', suggested: '0.00', coveredByOld: true }),
+        expect.objectContaining({ period: '2027-01', emitted: '100000.00', generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', alreadyCollected: fromOld, suggested: '0.00', coveredByOld: true }),
       ]);
-      expect(r[0].existing.lines).toEqual([expect.objectContaining({ id: old.id, liquidacionId: feb.id, amount: String(D - P) })]);
-      // Diciembre ya se cobró con el renglón viejo: se da por saldado a mano y sale de la lista.
-      await post(w.tokens[UserRole.Liquidaciones], '/liquidaciones/rent-differences/settle', { contractId: w.contract.id, period: '2026-12', reason: 'Cobrado en febrero' }).expect(403);
-      await post(w.admin, '/liquidaciones/rent-differences/settle', { contractId: w.contract.id, period: '2026-12', reason: 'Cobrado en febrero' }).expect(200);
-      expect((await review(w.admin, w.contract.id)).map((x) => x.period)).toEqual(['2027-01']);
+      // Se saldan en 0 los dos juntos, con un motivo común (Admin o Gerente).
+      const covered = { contractId: w.contract.id, periods: ['2026-12', '2027-01'], reason: 'Cobrado en febrero con el renglón viejo' };
+      await post(w.tokens[UserRole.Liquidaciones], '/liquidaciones/rent-differences/settle-covered', covered).expect(403);
+      expect(await (await post(w.admin, '/liquidaciones/rent-differences/settle-covered', covered).expect(200)).body).toEqual([]);
+      expect(await review(w.admin, w.contract.id)).toEqual([]);
+      expect(await rawPrisma().rentDifferenceSettlement.count({ where: { contractId: w.contract.id, revokedAt: null } })).toBe(2);
     });
 
     it('CP-2803 (N2, N3, L1) — un provisorio tardío sobre un mes anterior al cambio no deja cargo; el cargo viejo se cobra por su documento y convertir el mes lo cobra una sola vez', async () => {
@@ -723,9 +726,10 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(dry.nextDifferences).toEqual([]);
       const r = await review(base.admin, contract.id);
       expect(r).toEqual([
-        expect.objectContaining({ period: '2026-12', emitted: '100000.00', provisionalRent: String(P), officialRent: String(D), generatedThen: '100000.00', expectedNow: String(D) + '.00', suggested: String(D - 100000) + '.00' }),
+        // El cargo viejo dice su mes: se atribuye a diciembre y se descuenta (5.060 − 4.550 = 510).
+        expect.objectContaining({ period: '2026-12', emitted: '100000.00', provisionalRent: String(P), officialRent: String(D), generatedThen: '100000.00', expectedNow: String(D) + '.00', collectedBefore: '4550.00', suggested: '510.00', coveredByOld: false }),
       ]);
-      expect(r[0].existing.charges).toEqual([expect.objectContaining({ id: oldCharge.id, status: 'Pendiente' })]);
+      expect(r[0].alreadyCollected).toEqual([expect.objectContaining({ kind: 'charge', id: oldCharge.id, status: 'Pendiente', amount: '4550.00' })]);
       await generate(base.admin, 1, 2027);
       const jan = await of(base.admin, contract.id, '2027-01');
       expect(jan.lineItems.filter((l: any) => l.forPeriod || l.sourceType === 'ContractAdjustment')).toEqual([]);
@@ -835,6 +839,131 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(back).toMatchObject({ id: late.id, status: 'Pendiente', amount: String(P - 100000) });
       await generate(base.admin, 1, 2027);
       expect((await of(base.admin, contract.id, '2027-01')).lineItems.some((l: any) => l.amount === String(P - 100000))).toBe(true);
+    });
+  });
+
+  describe('octava revisión', () => {
+    const legacy = (id: string, data: Record<string, unknown> = {}) =>
+      rawPrisma().liquidacion.update({ where: { id }, data: { status: 'Enviada', sentAt: new Date(), approvedRentNet: null, approvedAt: null, ...data } as any });
+    async function review(token: string, contractId: string) {
+      return (await get(token, `/liquidaciones/rent-differences/review?contractId=${contractId}`).expect(200)).body as any[];
+    }
+    async function moveOut(token: string, contractId: string) {
+      const preview = (await post(token, `/contracts/${contractId}/move-out/preview`).expect(200)).body;
+      const draft = (await post(token, `/contracts/${contractId}/move-out`, { date: preview.date, items: preview.items }).expect(201)).body;
+      await post(token, `/move-outs/${draft.id}/confirm`, {}).expect(200);
+    }
+    /** Diciembre con 100.000 aprobado después del cambio (con su base), el provisorio tarde y su cargo, y la corrección. */
+    async function lateThenCorrected(tag: string) {
+      const base = await agency(tag);
+      await ipc(base.tenantId, '2026-09', '2.000000');
+      const contract = await createContract(base.admin);
+      await generate(base.admin, 12, 2026);
+      const dec = await of(base.admin, contract.id, '2026-12');
+      await emitRaw(dec.id, { approvedRentNet: '100000', approvedAt: new Date() });
+      await ipc(base.tenantId, '2026-10', '2.500000', true);
+      await post(base.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+      await fixIpcOctober(base.tenantId);
+      await correct(base.tenantId);
+      return { ...base, contract, dec };
+    }
+
+    it('CP-2810 — el renglón viejo de una corrección se atribuye a cada mes que cubrió y se descuenta de la sugerencia; el mes que no tiene nada que revisar no se lista', async () => {
+      const w = await provisional('renglon-viejo');
+      await legacy(w.dec.id);
+      for (const m of [1, 2]) {
+        await generate(w.admin, m, 2027);
+        await legacy((await of(w.admin, w.contract.id, `2027-0${m}`)).id);
+      }
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      const final = await rawPrisma().contractAdjustment.findFirstOrThrow({ where: { contractId: w.contract.id, trueUpOfId: { not: null } } });
+      // Marzo, enviado antes del cambio con el definitivo y el renglón viejo de diciembre a febrero (3 × 510).
+      await generate(w.admin, 3, 2027);
+      const mar = await of(w.admin, w.contract.id, '2027-03');
+      await rawPrisma().liquidacionLineItem.create({
+        data: { tenantId: w.tenantId, liquidacionId: mar.id, type: 'AjusteRetroactivo', description: 'Corrección de ajuste provisorio (2026-12 a 2027-02)', amount: String(3 * (D - P)), commissionable: true, beneficiary: 'Locador', sourceType: 'ContractAdjustment', sourceId: final.id, sortOrder: 9 } as any,
+      });
+      await legacy(mar.id);
+      const r = await review(w.admin, w.contract.id);
+      // Marzo salió con el definitivo y no tiene nada viejo: no se lista. Los otros tres sugieren 0.
+      expect(r.map((x) => [x.period, x.suggested, x.coveredByOld, x.alreadyCollected.map((a: any) => [a.documentPeriod, a.amount])])).toEqual([
+        ['2026-12', '0.00', true, [['2027-03', '510.00']]],
+        ['2027-01', '0.00', true, [['2027-03', '510.00']]],
+        ['2027-02', '0.00', true, [['2027-03', '510.00']]],
+      ]);
+      // Saldar en 0 solo vale para meses cubiertos.
+      expect((await post(w.admin, '/liquidaciones/rent-differences/settle-covered', { contractId: w.contract.id, periods: ['2026-12', '2027-03'], reason: 'Cobrado en marzo' }).expect(409)).body.error).toBe('NOT_COVERED');
+      await post(w.tokens[UserRole.Gerente], '/liquidaciones/rent-differences/settle-covered', { contractId: w.contract.id, periods: ['2026-12', '2027-01', '2027-02'], reason: 'Cobrado en marzo' }).expect(200);
+      expect(await review(w.admin, w.contract.id)).toEqual([]);
+      // Si la liquidación del renglón se anula, deja de contar: los meses vuelven a sugerir 510, sin cargarlo.
+      await post(w.admin, '/liquidaciones/rent-differences/unsettle', { contractId: w.contract.id, period: '2027-01', reason: 'Revisar' }).expect(200);
+      await rawPrisma().liquidacion.update({ where: { id: mar.id }, data: { status: 'Anulada' } });
+      expect((await review(w.admin, w.contract.id)).map((x) => [x.period, x.suggested, x.alreadyCollected.length])).toEqual([['2027-01', '510.00', 0]]);
+    });
+
+    it('CP-2811 — la prueba del mantenimiento lista la diferencia de la última liquidación de un contrato que termina, como la generación', async () => {
+      const w = await provisional('termina');
+      await send(w.admin, w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      // Vence a fin de enero: la generación de enero todavía lo liquida.
+      await rawPrisma().contract.update({ where: { id: w.contract.id }, data: { status: 'Vencido', actualEndDate: new Date('2027-01-31T00:00:00.000Z') } as any });
+      const dry = (await post(w.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
+      expect(dry.nextDifferences.filter((d: any) => d.contractId === w.contract.id)).toEqual([expect.objectContaining({ billedIn: '2027-01', period: '2026-12', amount: '510.00' })]);
+      await generate(w.admin, 1, 2027);
+      expect(await differencesFor(w.admin, w.contract.id, '2026-12')).toBe(D - P);
+    });
+
+    it('CP-2812 (N6) — sin próxima liquidación y con el egreso confirmado, convertir en cargo o deshacer el saldo de un cargo anulado da 409 con qué hacer', async () => {
+      const a = await lateThenCorrected('n6-cargo');
+      await post(a.admin, `/contracts/${a.contract.id}/terminate`).expect(201);
+      await moveOut(a.admin, a.contract.id);
+      expect(monthIn(await report(a.admin, a.contract.id), '2026-12')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+      const refused = await post(a.admin, '/liquidaciones/rent-differences/charge', { contractId: a.contract.id, period: '2026-12', reason: 'Al egreso' }).expect(409);
+      expect(refused.body).toMatchObject({ error: 'NO_PLACE_TO_COLLECT', message: expect.stringContaining('dalo por saldado') });
+      await post(a.admin, '/liquidaciones/rent-differences/settle', { contractId: a.contract.id, period: '2026-12', reason: 'Cobrado por fuera del sistema' }).expect(200);
+
+      const b = await lateThenCorrected('n6-saldo');
+      const [late] = (await get(b.admin, `/charges?contractId=${b.contract.id}`).expect(200)).body.items;
+      await post(b.tokens[UserRole.Gerente], `/charges/${late.id}/cancel`, { reason: 'Acordado' }).expect(200);
+      await post(b.admin, `/contracts/${b.contract.id}/terminate`).expect(201);
+      await moveOut(b.admin, b.contract.id);
+      expect((await post(b.admin, '/liquidaciones/rent-differences/unsettle', { contractId: b.contract.id, period: '2026-12', reason: 'Por error' }).expect(409)).body.error).toBe('NO_PLACE_TO_COLLECT');
+      expect((await get(b.admin, `/charges?contractId=${b.contract.id}`).expect(200)).body.items).toEqual([expect.objectContaining({ id: late.id, status: 'Anulado' })]);
+      expect(await rawPrisma().rentDifferenceSettlement.count({ where: { contractId: b.contract.id, revokedAt: null } })).toBe(1);
+    });
+
+    it('CP-2813 — aplicar un ajuste o generar avisa cuántos meses anteriores al cambio quedaron para revisar a mano', async () => {
+      const base = await agency('aviso');
+      await ipc(base.tenantId, '2026-09', '2.000000');
+      const one = await createContract(base.admin);
+      const two = await createContract(base.admin);
+      await generate(base.admin, 12, 2026);
+      await legacy((await of(base.admin, one.id, '2026-12')).id);
+      await legacy((await of(base.admin, two.id, '2026-12')).id);
+      await ipc(base.tenantId, '2026-10', '2.500000', true);
+      const batch = (await post(base.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [one.id] }).expect(201)).body;
+      expect(batch.legacyToReview).toEqual({ count: 1, contracts: [{ contractId: one.id, periods: ['2026-12'] }] });
+      // La generación de enero aplica el ajuste vencido del otro: también lo dice.
+      const generated = (await generate(base.admin, 1, 2027)).body;
+      expect(generated.legacyToReview).toEqual({ count: 1, contracts: [{ contractId: two.id, periods: ['2026-12'] }] });
+    });
+
+    it('CP-2814 — la lista a revisar pide el contrato y la ven los roles de liquidaciones', async () => {
+      const base = await agency('roles-revision');
+      const contract = await createContract(base.admin);
+      for (const role of [UserRole.Ventas, UserRole.Lectura]) {
+        await createUserDirect(prisma, base.tenantId, { email: `${role.toLowerCase()}@roles-revision.test`, password: PASSWORD, role });
+      }
+      const ventas = (await loginUser(app, 'ventas@roles-revision.test', PASSWORD)).accessToken;
+      const lectura = (await loginUser(app, 'lectura@roles-revision.test', PASSWORD)).accessToken;
+      await get(base.admin, '/liquidaciones/rent-differences/review').expect(400);
+      await get(base.admin, '/liquidaciones/rent-differences/review?contractId=nada').expect(400);
+      await get(base.admin, '/liquidaciones/rent-differences/review?contractId=00000000-0000-4000-8000-000000000000').expect(404);
+      await get(ventas, `/liquidaciones/rent-differences/review?contractId=${contract.id}`).expect(403);
+      expect((await get(lectura, `/liquidaciones/rent-differences/review?contractId=${contract.id}`).expect(200)).body).toEqual([]);
+      expect((await get(base.tokens[UserRole.Liquidaciones], `/liquidaciones/rent-differences/review?contractId=${contract.id}`).expect(200)).body).toEqual([]);
     });
   });
 

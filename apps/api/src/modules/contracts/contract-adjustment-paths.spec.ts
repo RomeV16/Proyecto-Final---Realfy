@@ -2,6 +2,7 @@ import { ContractsService } from './contracts.service';
 import {
   ContractAdjustmentService,
   MISSING_INDEX_DATA,
+  MissingIndexDataError,
 } from '../index-data/contract-adjustment.service';
 import {
   AdjustmentPeriod,
@@ -418,13 +419,46 @@ describe('Caminos de cálculo del ajuste (caracterización)', () => {
       const { adjustments, tx } = build(contract, {});
       const second = { ...schedule, id: 'schedule-2', periodNumber: 2, nextAdjustmentDate: new Date('2025-07-01T12:00:00.000Z') };
       (adjustments as any).prisma.client.adjustmentSchedule.findMany = jest.fn(async () => [schedule, second]);
-      const out = await adjustments.previewDueSchedules('contract-1', new Date('2025-07-31T23:59:59.999Z'));
+      const { adjustments: out } = await adjustments.previewDueSchedules('contract-1', new Date('2025-07-31T23:59:59.999Z'));
       expect(out.map((a: any) => [a.id, a.previousAmount, a.newAmount])).toEqual([
         ['prueba-schedule-1', '100000.00', '110000.00'],
         ['prueba-schedule-2', '110000.00', '121000.00'],
       ]);
       expect(tx.contractAdjustment.create).not.toHaveBeenCalled();
       expect(tx.contract.update).not.toHaveBeenCalled();
+    });
+
+    it('CP-2809 — si a un ajuste vencido le faltan índices, el ensayo hace lo mismo que la generación: lo saltea y aplica los demás', async () => {
+      const contract = baseContract({ customAdjustmentPct: '10' });
+      const second = { ...schedule, id: 'schedule-2', periodNumber: 2, nextAdjustmentDate: new Date('2025-07-01T12:00:00.000Z') };
+      const run = async (fn: (svc: ContractAdjustmentService) => Promise<string[]>) => {
+        const { adjustments } = build(contract, {});
+        const client = (adjustments as any).prisma.client;
+        client.adjustmentSchedule.findMany = jest.fn(async () => [
+          { ...schedule, contract },
+          { ...second, contract },
+        ]);
+        const real = adjustments.loadParams.bind(adjustments);
+        let calls = 0;
+        jest.spyOn(adjustments, 'loadParams').mockImplementation(async (...args: any[]) => {
+          calls++;
+          if (calls === 1) throw new MissingIndexDataError([IndexType.IPC], { from: new Date('2025-01-01'), until: new Date('2025-03-31') }, ['2025-03']);
+          return (real as any)(...args);
+        });
+        return fn(adjustments);
+      };
+      const generated = await run(async (svc) => {
+        const result = await svc.applyDueAdjustments('tenant-1', new Date('2025-07-31T23:59:59.999Z'), 'generation');
+        expect(result.skipped).toEqual([expect.objectContaining({ scheduleId: 'schedule-1', reason: MISSING_INDEX_DATA })]);
+        return result.applied.map((a: any) => `${a.appliedPeriod}:${Number(a.newRent).toFixed(2)}`);
+      });
+      const previewed = await run(async (svc) => {
+        const result = await svc.previewDueSchedules('contract-1', new Date('2025-07-31T23:59:59.999Z'));
+        expect(result.skipped).toEqual([expect.objectContaining({ scheduleId: 'schedule-1', reason: MISSING_INDEX_DATA })]);
+        return result.adjustments.map((a: any) => `${new Date(a.adjustmentDate).toISOString().slice(0, 7)}:${a.newAmount}`);
+      });
+      expect(previewed).toEqual(generated);
+      expect(previewed).toEqual(['2025-07:110000.00']);
     });
   });
 });
