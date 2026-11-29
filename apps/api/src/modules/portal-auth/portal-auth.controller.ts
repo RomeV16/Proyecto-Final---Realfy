@@ -10,6 +10,9 @@ import {
 import type { Request } from 'express';
 import { Throttle } from '@nestjs/throttler';
 import { IsEmail, IsString, MinLength } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { trimmed } from '../../common/auth/trim-transform';
+import { CREDENTIALS_THROTTLE } from '../../common/auth/credentials-throttle';
 import { PortalAuthService } from './portal-auth.service';
 import { Public } from '../../common/auth/public.decorator';
 import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
@@ -18,6 +21,7 @@ import { PortalAuthGuard } from '../../common/auth/portal-auth.guard';
    decoradores toda propiedad se considera no permitida y el request se
    rechaza con 400 antes de llegar al servicio. */
 class PortalLoginDto {
+  @Transform(trimmed)
   @IsEmail()
   email!: string;
 
@@ -49,7 +53,7 @@ export class PortalAuthController {
   /* El ingreso del inquilino también valida credenciales, así que va con el mismo
      límite estricto que el del staff. */
   @Public()
-  @Throttle({ default: { ttl: 60000, limit: 5 } })
+  @Throttle(CREDENTIALS_THROTTLE)
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(@Body() dto: PortalLoginDto) {
@@ -63,7 +67,10 @@ export class PortalAuthController {
     return this.portalAuthService.refreshToken(dto.refreshToken);
   }
 
+  /* Definir la contraseña con un token de invitación es otro camino de credenciales:
+     mismo límite que el ingreso. */
   @Public()
+  @Throttle(CREDENTIALS_THROTTLE)
   @Post('set-password')
   @HttpCode(HttpStatus.OK)
   async setPassword(@Body() dto: PortalSetPasswordDto) {

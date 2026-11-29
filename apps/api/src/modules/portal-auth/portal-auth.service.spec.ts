@@ -100,6 +100,51 @@ describe('PortalAuthService', () => {
     });
   });
 
+  describe('correo del ingreso (CP-1665)', () => {
+    it('compara sin distinguir mayúsculas ni espacios de los extremos', async () => {
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue(null);
+      await service.login('  ANA@Test.COM ', 'x').catch(() => undefined);
+      expect(prisma.baseClient.inquilinoCredential.findFirst.mock.calls[0][0].where.person.email).toEqual({
+        equals: 'ana@test.com',
+        mode: 'insensitive',
+      });
+    });
+  });
+
+  describe('refreshToken (CP-1660)', () => {
+    const stored = (over: Record<string, unknown> = {}) => ({
+      id: 'rt-1',
+      token: 'tok',
+      personId: 'person-1',
+      tenantId: 'tenant-1',
+      isRevoked: false,
+      expiresAt: new Date(Date.now() + 60_000),
+      person: { id: 'person-1', isActive: true },
+      ...over,
+    });
+
+    it('rota el par cuando la credencial sigue activa', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue({ id: 'cred-1' });
+      const tokens = await service.refreshToken('tok');
+      expect(Object.keys(tokens).sort()).toEqual(['accessToken', 'refreshToken']);
+      expect(prisma.baseClient.portalRefreshToken.update).toHaveBeenCalledWith({
+        where: { id: 'rt-1' },
+        data: { isRevoked: true },
+      });
+    });
+
+    it('no renueva si la credencial se dio de baja o la persona está eliminada', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored());
+      prisma.baseClient.inquilinoCredential.findFirst.mockResolvedValue(null);
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+      expect(prisma.baseClient.portalRefreshToken.update).not.toHaveBeenCalled();
+
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ person: { id: 'person-1', isActive: false } }));
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'PERSON_INACTIVE' } });
+    });
+  });
+
   describe('logout', () => {
     it('revokes all refresh tokens for the person', async () => {
       await service.logout('person-1');

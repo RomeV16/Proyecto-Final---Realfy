@@ -60,15 +60,36 @@ describe('cliente del portal', () => {
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer acc');
   });
 
-  it('renueva con el refresh token y reintenta con el token nuevo', async () => {
+  it('CP-1666: un 401 renueva con el refresh token, guarda el par nuevo y reintenta el pedido original', async () => {
     setPortalTokens('old', 'ref');
+    // La API responde `{ accessToken, refreshToken }` sin envoltorio (POST /portal/auth/refresh).
     fetchMock
       .mockResolvedValueOnce(unauthorized())
-      .mockResolvedValueOnce(ok({ tokens: { accessToken: 'new', refreshToken: 'ref2' } }))
+      .mockResolvedValueOnce(ok({ accessToken: 'new', refreshToken: 'ref2' }))
       .mockResolvedValueOnce(ok({ fine: true }));
-    await expect(portalApiClient('/portal/me')).resolves.toEqual({ fine: true });
-    expect(getPortalAccessToken()).toBe('new');
+    await expect(portalApiClient('/portal/liquidaciones', { method: 'GET' })).resolves.toEqual({ fine: true });
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // 1) el pedido original con el token vencido
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/portal\/liquidaciones$/);
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer old');
+    // 2) la renovación con el refresh token guardado
+    expect(fetchMock.mock.calls[1][0]).toMatch(/\/portal\/auth\/refresh$/);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ refreshToken: 'ref' });
+    // 3) el mismo pedido de nuevo, con el token nuevo
+    expect(fetchMock.mock.calls[2][0]).toMatch(/\/portal\/liquidaciones$/);
     expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer new');
+    expect(getPortalAccessToken()).toBe('new');
+    expect(localStorage.getItem('portalRefreshToken')).toBe('ref2');
+  });
+
+  it('CP-1666: una renovación que no trae el par de tokens cuenta como fallida', async () => {
+    setPortalTokens('old', 'ref');
+    fetchMock.mockResolvedValueOnce(unauthorized()).mockResolvedValueOnce(ok({ message: 'sin tokens' }));
+    await portalApiClient('/portal/contract').catch(() => undefined);
+    expect(localStorage.getItem('portalAccessToken')).toBeNull();
+    expect(localStorage.getItem('portalRefreshToken')).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('sin refresh token cierra la sesión del portal', async () => {

@@ -30,6 +30,7 @@ describe('Límite de intentos en los endpoints con credenciales', () => {
     ['confirmación de recupero', AuthController, 'confirmPasswordReset'],
     ['aceptar invitación', UsersController, 'acceptInvitation'],
     ['ingreso del portal', PortalAuthController, 'login'],
+    ['definir la contraseña del portal', PortalAuthController, 'setPassword'],
   ])('%s: 5 intentos por minuto', (_label, controller, method) => {
     expect(throttleOf(controller, method)).toEqual({ limit: 5, ttl: 60000 });
   });

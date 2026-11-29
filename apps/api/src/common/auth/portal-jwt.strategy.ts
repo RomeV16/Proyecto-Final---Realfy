@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { TenantContextService } from '../tenant/tenant-context.service';
 import { resolveJwtSecret } from './jwt-secret';
+import { PrismaService } from '../prisma/prisma.service';
 
 export interface PortalJwtPayload {
   sub: string;       // personId
@@ -18,6 +19,7 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
   constructor(
     configService: ConfigService,
     private readonly tenantContext: TenantContextService,
+    private readonly prisma: PrismaService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -29,6 +31,9 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
   /**
    * Called after token signature is verified.
    * Rejects tokens that don't have type:'portal' to prevent staff token cross-use.
+   * Vuelve a leer la credencial en cada pedido (una consulta por la clave única de
+   * la persona): dar de baja el acceso o eliminar a la persona rige desde el pedido
+   * siguiente y no cuando vence un token de hasta 15 minutos, como ya pasa con el personal.
    * Stores portal context in CLS for downstream use.
    */
   async validate(payload: PortalJwtPayload) {
@@ -36,6 +41,22 @@ export class PortalJwtStrategy extends PassportStrategy(Strategy, 'portal-jwt') 
       throw new UnauthorizedException({
         error: 'INVALID_TOKEN_TYPE',
         message: 'Token is not a portal token',
+      });
+    }
+
+    const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
+      where: {
+        personId: payload.sub,
+        tenantId: payload.tenantId,
+        isActive: true,
+        person: { isActive: true },
+      },
+      select: { id: true },
+    });
+    if (!credential) {
+      throw new UnauthorizedException({
+        error: 'PORTAL_ACCESS_REVOKED',
+        message: 'Portal access is no longer active',
       });
     }
 

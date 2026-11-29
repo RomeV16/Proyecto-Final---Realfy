@@ -11,6 +11,7 @@ import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { PortalJwtPayload } from '../../common/auth/portal-jwt.strategy';
+import { normalizeLoginEmail, sameEmail } from '../../common/auth/login-email';
 
 export interface PortalAuthTokens {
   accessToken: string;
@@ -53,17 +54,19 @@ export class PortalAuthService {
         where: {
           isActive: true,
           person: {
-            email,
+            email: sameEmail(email),
             isActive: true,
           },
         },
         include: {
           person: true,
         },
+        // Un mismo correo puede estar en más de una ficha: gana siempre la credencial más antigua.
+        orderBy: { createdAt: 'asc' },
       });
 
       if (!credential) {
-        this.logger.warn(`Portal login failed: no active credential for email=${email}`);
+        this.logger.warn(`Portal login failed: no active credential for email=${normalizeLoginEmail(email)}`);
         throw new UnauthorizedException({
           error: 'INVALID_CREDENTIALS',
           message: 'Invalid email or password',
@@ -153,6 +156,18 @@ export class PortalAuthService {
       }
 
       if (!storedToken.person.isActive) {
+        throw new UnauthorizedException({
+          error: 'PERSON_INACTIVE',
+          message: 'Account is deactivated',
+        });
+      }
+
+      // Una credencial dada de baja no renueva la sesión: la baja rige también para el refresco.
+      const credential = await this.prisma.baseClient.inquilinoCredential.findFirst({
+        where: { personId: storedToken.personId, tenantId: storedToken.tenantId, isActive: true },
+        select: { id: true },
+      });
+      if (!credential) {
         throw new UnauthorizedException({
           error: 'PERSON_INACTIVE',
           message: 'Account is deactivated',
