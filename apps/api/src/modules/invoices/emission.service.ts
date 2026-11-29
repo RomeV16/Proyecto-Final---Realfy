@@ -935,19 +935,41 @@ export class EmissionService {
     }
     const notes = await tx.comprobante.findMany({
       where: { tenantId, originalComprobanteId: originalId },
-      select: { impTotal: true, ivaArray: true },
+      select: { impTotal: true, impNeto: true, impIva: true, impTotConc: true, impOpEx: true, impTrib: true, ivaArray: true, tributos: true },
     });
     const inProgress = await tx.emissionAttempt.findMany({
       where: { tenantId, environment, originalComprobanteId: originalId, status: { in: [...UNRESOLVED] }, NOT: { clientRequestId: ownKey } },
       select: { impTotal: true, payload: true },
     });
+    const tributosOf = (list: unknown) =>
+      Array.isArray(list) ? (list as Array<{ id: number; importe: string | number }>).map((t) => ({ id: Number(t.id), importe: t.importe })) : [];
+    const ofRow = (r: any) => ({
+      total: r.impTotal.toString(),
+      iva: r.ivaArray as IvaLine[] | null,
+      neto: r.impNeto?.toString(),
+      ivaTotal: r.impIva?.toString(),
+      conc: r.impTotConc?.toString(),
+      opEx: r.impOpEx?.toString(),
+      trib: r.impTrib?.toString(),
+      tributos: tributosOf(r.tributos),
+    });
+    const ofDto = (total: string, dto: AttemptPayload['dto'], iva: IvaLine[] | null) => ({
+      total,
+      iva,
+      neto: dto.impNeto,
+      ivaTotal: dto.impIVA,
+      conc: dto.impTotConc,
+      opEx: dto.impOpEx,
+      trib: dto.impTrib,
+      tributos: tributosOf(dto.tributos),
+    });
     assertWithinOriginal(
-      { total: original.impTotal.toString(), iva: original.ivaArray as IvaLine[] | null },
+      ofRow(original),
       [
-        ...notes.map((n: any) => ({ total: n.impTotal.toString(), iva: n.ivaArray as IvaLine[] | null })),
-        ...inProgress.map((a: any) => ({ total: a.impTotal.toString(), iva: (a.payload as AttemptPayload).ivaArray })),
+        ...notes.map(ofRow),
+        ...inProgress.map((a: any) => ofDto(a.impTotal.toString(), (a.payload as AttemptPayload).dto, (a.payload as AttemptPayload).ivaArray)),
       ],
-      { total: impTotal, iva: payload.ivaArray },
+      ofDto(impTotal, payload.dto, payload.ivaArray),
     );
   }
 

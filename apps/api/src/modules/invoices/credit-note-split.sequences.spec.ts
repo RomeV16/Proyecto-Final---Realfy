@@ -67,6 +67,12 @@ const priorOf = (original: CreditableOriginal, remaining: CreditableOriginal) =>
 const serverShape = (c: CreditableOriginal) => ({
   total: c.impTotal,
   iva: c.iva.map((l) => ({ Id: l.id, BaseImp: l.baseImp, Importe: l.importe })),
+  neto: c.impNeto,
+  ivaTotal: c.impIva,
+  conc: c.impTotConc,
+  opEx: c.impOpEx,
+  trib: c.impTrib,
+  tributos: c.tributos.map((t) => ({ id: t.id, importe: t.importe })),
 });
 
 describe('CP-2521 y CP-2567 (M9): notas de crédito parciales sucesivas hasta completar el total', () => {

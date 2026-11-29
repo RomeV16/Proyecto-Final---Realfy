@@ -10,9 +10,22 @@ export interface IvaLine {
 }
 
 /** Lo que una nota de crédito (ya emitida o en curso) acredita. */
+/** Un tributo del comprobante (por su código) y su importe. */
+export interface TributoAmount {
+  id: number;
+  importe: Decimal.Value;
+}
+
 export interface CreditedAmount {
   total: Decimal.Value;
   iva?: IvaLine[] | null;
+  /** Componentes de la nota: neto, IVA total, no gravado, exento y tributos. Si faltan, ese componente no se controla. */
+  neto?: Decimal.Value | null;
+  ivaTotal?: Decimal.Value | null;
+  conc?: Decimal.Value | null;
+  opEx?: Decimal.Value | null;
+  trib?: Decimal.Value | null;
+  tributos?: TributoAmount[] | null;
 }
 
 
@@ -50,12 +63,13 @@ export function remainingToCredit(
  * con el original bloqueado: dos notas simultáneas (desde puntos de venta distintos) se ven entre sí.
  */
 export function assertWithinOriginal(
-  original: { total: Decimal.Value; iva?: IvaLine[] | null },
+  original: CreditedAmount,
   credited: CreditedAmount[],
   note: CreditedAmount,
 ): void {
   const remaining = remainingToCredit(original, credited);
   const originalByRate = byAlicuota(original.iva);
+  assertComponentsWithinOriginal(original, credited, note, remaining.total);
   if (new Decimal(note.total).greaterThan(remaining.total)) {
     throw new ConflictException({
       error: 'CREDIT_NOTE_EXCEEDS_ORIGINAL',
@@ -97,5 +111,47 @@ export function assertWithinOriginal(
         });
       }
     }
+  }
+}
+
+const COMPONENTS = [
+  ['neto', 'impNeto'],
+  ['ivaTotal', 'impIVA'],
+  ['conc', 'impTotConc'],
+  ['opEx', 'impOpEx'],
+  ['trib', 'impTrib'],
+] as const;
+
+function exceeds(component: string, credited: Decimal, original: Decimal, remainingTotal: Decimal): never {
+  throw new UnprocessableEntityException({
+    error: 'CREDIT_NOTE_COMPONENT_EXCEEDS_ORIGINAL',
+    component,
+    message: `The credit note credits more than the original voucher has in ${component} (${credited.toFixed(2)} credited against ${original.toFixed(2)}): a component the original does not have cannot be credited`,
+    remaining: remainingTotal.toFixed(2),
+  });
+}
+
+/**
+ * El tope también es ACUMULADO por componente: neto, IVA, no gravado, exento y cada tributo. Una nota sin alícuotas que acredita
+ * «no gravado» donde el original tenía base e IVA deja el IVA sin revertir aunque el total cierre: lo acreditado de cada
+ * componente no puede superar lo que el original tenía en él. Así la nota que cierra el total deja cada componente exactamente
+ * en el original (la suma de los componentes de cada nota es su total). Un componente que el comprobante original no informa
+ * no se controla (solo los clientes que no lo mandan; el servidor siempre lo manda).
+ */
+function assertComponentsWithinOriginal(original: CreditedAmount, credited: CreditedAmount[], note: CreditedAmount, remainingTotal: Decimal): void {
+  const zero = new Decimal(0);
+  for (const [key, name] of COMPONENTS) {
+    const base = original[key];
+    if (base === undefined || base === null) continue;
+    const before = credited.reduce((acc, c) => acc.plus(c[key] ?? 0), zero);
+    const total = before.plus(note[key] ?? 0);
+    if (total.greaterThan(base)) exceeds(name, total, new Decimal(base), remainingTotal);
+  }
+  const ids = new Set<number>([...(original.tributos ?? []).map((t) => Number(t.id)), ...(note.tributos ?? []).map((t) => Number(t.id))]);
+  for (const id of ids) {
+    const sum = (list: TributoAmount[] | null | undefined) => (list ?? []).filter((t) => Number(t.id) === id).reduce((acc, t) => acc.plus(t.importe), zero);
+    const base = sum(original.tributos);
+    const total = credited.reduce((acc, c) => acc.plus(sum(c.tributos)), zero).plus(sum(note.tributos));
+    if (original.tributos !== undefined && original.tributos !== null && total.greaterThan(base)) exceeds(`tributo ${id}`, total, base, remainingTotal);
   }
 }

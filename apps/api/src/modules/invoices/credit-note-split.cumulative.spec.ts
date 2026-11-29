@@ -24,16 +24,19 @@ function makeOriginal(rand: () => number) {
     unitPrice: (1 + rand() * 50000).toFixed(2),
     alicuotaId: RATES[Math.floor(rand() * RATES.length)],
   }));
-  const a = computeInvoiceAmounts(lines, 'A');
+  if (rand() < 0.25) lines.push({ quantity: '1', unitPrice: (1 + rand() * 5000).toFixed(2), alicuotaId: 1 }); // no gravado
+  if (rand() < 0.25) lines.push({ quantity: '1', unitPrice: (1 + rand() * 5000).toFixed(2), alicuotaId: 2 }); // exento
+  const impTrib = rand() < 0.25 ? (1 + rand() * 900).toFixed(2) : '0.00';
+  const a = computeInvoiceAmounts(lines, 'A', { impTrib });
   const creditable: CreditableOriginal = {
     impTotal: a.impTotal,
     impNeto: a.impNeto,
     impIva: a.impIVA,
-    impTotConc: '0.00',
-    impOpEx: '0.00',
-    impTrib: '0.00',
+    impTotConc: a.impTotConc,
+    impOpEx: a.impOpEx,
+    impTrib,
     iva: a.iva,
-    tributos: [],
+    tributos: Number(impTrib) > 0 ? [{ id: 2, baseImp: a.impNeto, alic: '1.00', importe: impTrib }] : [],
   };
   return creditable;
 }
@@ -52,6 +55,7 @@ const asBody = (split: ReturnType<typeof splitCreditNote>) => ({
   impOpEx: split.impOpEx,
   impTrib: split.impTrib,
   iva: split.iva,
+  ...(split.tributos.length > 0 ? { tributos: split.tributos } : {}),
   monId: 'PES',
   monCotiz: '1',
   cbtesAsoc: [{ tipo: 1, ptoVta: 1, nro: 1 }],
@@ -64,9 +68,18 @@ const asCreditable = (split: ReturnType<typeof splitCreditNote>): CreditableOrig
   impOpEx: split.impOpEx,
   impTrib: split.impTrib,
   iva: split.iva,
-  tributos: [],
+  tributos: split.tributos,
 });
-const serverShape = (c: CreditableOriginal) => ({ total: c.impTotal, iva: c.iva.map((l) => ({ Id: l.id, BaseImp: l.baseImp, Importe: l.importe })) });
+const serverShape = (c: CreditableOriginal) => ({
+  total: c.impTotal,
+  iva: c.iva.map((l) => ({ Id: l.id, BaseImp: l.baseImp, Importe: l.importe })),
+  neto: c.impNeto,
+  ivaTotal: c.impIva,
+  conc: c.impTotConc,
+  opEx: c.impOpEx,
+  trib: c.impTrib,
+  tributos: c.tributos.map((t) => ({ id: t.id, importe: t.importe })),
+});
 
 /** Lo acreditado hasta ahora por alícuota (original menos lo que queda). */
 function priorOf(original: CreditableOriginal, remaining: CreditableOriginal) {
