@@ -653,35 +653,59 @@ describe('Generador de liquidaciones (e2e)', () => {
       return { provisional, official };
     }
 
-    it('CP-337 — la corrección entra como renglón retroactivo y se factura una sola vez', async () => {
+    /** Agosto a octubre emitidos (y cobrados) con el alquiler provisorio, como los dejó la liquidación de esos meses. */
+    async function billedWithProvisional(tenantId: string, contractId: string, rent: string) {
+      for (const [i, month] of ['2026-08', '2026-09', '2026-10'].entries()) {
+        await rawPrisma().liquidacion.create({
+          data: {
+            tenantId,
+            contractId,
+            period: new Date(`${month}-01T00:00:00.000Z`),
+            dueDate: new Date(`${month}-10T00:00:00.000Z`),
+            // Cobradas al vencimiento: sin punitorios que se mezclen con la corrección.
+            status: 'Pagada',
+            paidAt: new Date(`${month}-10T00:00:00.000Z`),
+            subtotal: rent,
+            total: rent,
+            isProvisional: true,
+            receiptSeq: 900 + i,
+            lineItems: {
+              create: [{ tenantId, type: 'Alquiler', description: `Alquiler ${month}`, amount: rent, commissionable: true, beneficiary: 'Locador' }],
+            },
+          },
+        });
+      }
+    }
+    const ofPeriod = async (token: string, period: string) => (await liquidaciones(token)).find((l) => l.period.startsWith(period));
+    const corrections = (liq: any) => liq.lineItems.filter((li: any) => li.sourceType === 'ContractAdjustment');
+
+    it('CP-337 — la corrección entra como un renglón retroactivo por mes cobrado con el provisorio, una sola vez', async () => {
       const { tenantId, tokens } = await agency('tu-1');
       const token = tokens[UserRole.Admin];
       const contract = await createContract(token);
-      const { official } = await provisionalWithOfficial(tenantId, contract.id, {
-        provisional: '330000',
-        official: '342000',
-      });
+      const { official } = await provisionalWithOfficial(tenantId, contract.id, { provisional: '330000', official: '342000' });
+      await billedWithProvisional(tenantId, contract.id, '330000');
 
       const pending = await get(token, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-10`).expect(200);
       expect(pending.body).toHaveLength(1);
+      expect(pending.body[0]).toMatchObject({ adjustmentId: official.id, monthlyDelta: '12000.00', total: '36000.00' });
 
       await generate(token, 11, 2026);
-      const [nov] = await liquidaciones(token);
-      // Agosto, septiembre y octubre se facturaron con 330.000: 3 x 12.000 = 36.000. Noviembre ya sale con 342.000.
+      const nov = await ofPeriod(token, '2026-11');
+      // Agosto, septiembre y octubre se cobraron con 330.000: 3 x 12.000 = 36.000. Noviembre ya sale con 342.000.
       expect(nov.total).toBe('378000');
-      expect(nov.lineItems.map((li: any) => [li.type, li.amount, li.commissionable, li.beneficiary, li.sourceType])).toEqual([
-        ['Alquiler', '342000', true, 'Locador', null],
-        ['AjusteRetroactivo', '36000', true, 'Locador', 'ContractAdjustment'],
+      expect(nov.lineItems.map((li: any) => [li.type, li.amount, li.commissionable, li.beneficiary, li.sourceType, li.forPeriod])).toEqual([
+        ['Alquiler', '342000', true, 'Locador', null, null],
+        ['AjusteRetroactivo', '12000', true, 'Locador', 'ContractAdjustment', '2026-08-01T00:00:00.000Z'],
+        ['AjusteRetroactivo', '12000', true, 'Locador', 'ContractAdjustment', '2026-09-01T00:00:00.000Z'],
+        ['AjusteRetroactivo', '12000', true, 'Locador', 'ContractAdjustment', '2026-10-01T00:00:00.000Z'],
       ]);
-      expect(nov.lineItems[1].sourceId).toBe(official.id);
-
-      const stored = await prisma.baseClient.contractAdjustment.findUnique({ where: { id: official.id } });
-      expect(stored?.trueUpBilledAt).not.toBeNull();
+      expect(corrections(nov).every((li: any) => li.sourceId === official.id)).toBe(true);
       expect((await get(token, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-10`).expect(200)).body).toHaveLength(0);
 
       // El mes siguiente no la vuelve a cobrar.
       await generate(token, 12, 2026);
-      const dec = (await liquidaciones(token)).find((l) => l.period.startsWith('2026-12'));
+      const dec = await ofPeriod(token, '2026-12');
       expect(dec.total).toBe('342000');
       expect(dec.lineItems).toHaveLength(1);
     });
@@ -691,33 +715,65 @@ describe('Generador de liquidaciones (e2e)', () => {
       const token = tokens[UserRole.Admin];
       const contract = await createContract(token);
       await provisionalWithOfficial(tenantId, contract.id, { provisional: '360000', official: '342000' });
+      await billedWithProvisional(tenantId, contract.id, '360000');
 
       await generate(token, 11, 2026);
-      const [nov] = await liquidaciones(token);
+      const nov = await ofPeriod(token, '2026-11');
       // 3 x -18.000 = -54.000.
       expect(nov.total).toBe('288000');
-      const credit = nov.lineItems.find((li: any) => li.sourceType === 'ContractAdjustment');
-      expect(credit).toMatchObject({ type: 'Descuento', amount: '54000', commissionable: true, beneficiary: 'Locador' });
-      expect(credit.description).toContain('a favor del inquilino');
+      expect(corrections(nov).map((li: any) => [li.type, li.amount, li.commissionable, li.beneficiary])).toEqual([
+        ['Descuento', '18000', true, 'Locador'],
+        ['Descuento', '18000', true, 'Locador'],
+        ['Descuento', '18000', true, 'Locador'],
+      ]);
+      expect(corrections(nov)[0].description).toContain('a favor del inquilino');
     });
 
-    it('CP-339 — dos generaciones simultáneas facturan la corrección en una sola liquidación', async () => {
+    it('CP-2407 — los meses sin liquidación en el sistema no generan diferencia hasta darlos por saldados', async () => {
+      const { tenantId, tokens } = await agency('tu-5');
+      const token = tokens[UserRole.Admin];
+      const contract = await createContract(token);
+      await provisionalWithOfficial(tenantId, contract.id, { provisional: '330000', official: '342000' });
+
+      await generate(token, 11, 2026);
+      const nov = await ofPeriod(token, '2026-11');
+      expect(nov.total).toBe('342000');
+      expect(corrections(nov)).toEqual([]);
+      const pending = (await get(token, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-10`).expect(200)).body;
+      expect(pending[0].months.map((m: any) => [m.period, m.status])).toEqual([
+        ['2026-08', 'waiting'],
+        ['2026-09', 'waiting'],
+        ['2026-10', 'waiting'],
+      ]);
+
+      const settle = (role: UserRole, period: string, reason = 'Cobrado fuera del sistema') =>
+        post(tokens[role], '/liquidaciones/rent-differences/settle', { contractId: contract.id, period, reason });
+      await settle(UserRole.Liquidaciones, '2026-08').expect(403);
+      await settle(UserRole.Admin, '2026-08', '').expect(400);
+      await settle(UserRole.Admin, '2026-08').expect(200);
+      await settle(UserRole.Gerente, '2026-09').expect(200);
+      await settle(UserRole.Admin, '2026-08').expect(409);
+      const after = (await get(token, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-10`).expect(200)).body;
+      expect(after[0].months.map((m: any) => m.period)).toEqual(['2026-10']);
+      const audit = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'RentDifferenceSettlement' } });
+      expect(audit).toHaveLength(2);
+    });
+
+    it('CP-339 — dos generaciones simultáneas cobran la corrección en una sola liquidación', async () => {
       const { tenantId, tokens } = await agency('tu-3');
       const token = tokens[UserRole.Admin];
       const contract = await createContract(token);
-      const { official } = await provisionalWithOfficial(tenantId, contract.id, {
-        provisional: '330000',
-        official: '342000',
-      });
+      const { official } = await provisionalWithOfficial(tenantId, contract.id, { provisional: '330000', official: '342000' });
+      await billedWithProvisional(tenantId, contract.id, '330000');
 
       await Promise.all([
         post(token, '/liquidaciones/generate', { month: 11, year: 2026 }),
         post(token, '/liquidaciones/generate', { month: 11, year: 2026 }),
       ]);
-      const items = await liquidaciones(token);
-      expect(items).toHaveLength(1);
-      expect(items[0].lineItems.filter((li: any) => li.sourceId === official.id)).toHaveLength(1);
-      expect(items[0].total).toBe('378000');
+      const novs = (await liquidaciones(token)).filter((l) => l.period.startsWith('2026-11'));
+      expect(novs).toHaveLength(1);
+      expect(novs[0].lineItems.filter((li: any) => li.sourceId === official.id)).toHaveLength(3);
+      expect(novs[0].total).toBe('378000');
     });
 
     it('CP-340 — una corrección de otro contrato o sin oficial no se cobra', async () => {
@@ -726,6 +782,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       const withTrueUp = await createContract(token);
       const plain = await createContract(token);
       await provisionalWithOfficial(tenantId, withTrueUp.id, { provisional: '330000', official: '342000' });
+      await billedWithProvisional(tenantId, withTrueUp.id, '330000');
       // Un provisorio sin su oficial todavía no genera corrección.
       await prisma.baseClient.contractAdjustment.create({
         data: {
@@ -742,7 +799,8 @@ describe('Generador de liquidaciones (e2e)', () => {
         },
       });
       await generate(token, 11, 2026);
-      const byContract = Object.fromEntries((await liquidaciones(token)).map((l) => [l.contractId, l]));
+      const novs = (await liquidaciones(token)).filter((l) => l.period.startsWith('2026-11'));
+      const byContract = Object.fromEntries(novs.map((l) => [l.contractId, l]));
       expect(byContract[withTrueUp.id].total).toBe('378000');
       expect(byContract[plain.id].total).toBe('330000');
       expect(byContract[plain.id].lineItems).toHaveLength(1);

@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { ChargeTarget, PendingChargeKind } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { CHARGE_BENEFICIARIES, CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, type ChargeFormValues } from '@/lib/charges';
+import { CHARGE_BENEFICIARIES, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, type ChargeFormValues } from '@/lib/charges';
 import { toast } from '@/lib/toast';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { Button } from '@/components/ui/button';
@@ -97,7 +97,7 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
             <FormField label={t('form.fields.kind')} error={errors.kind}>
               {(c) => (
                 <Select {...c} value={values.kind} onChange={(e) => set('kind', e.target.value)}>
-                  {CHARGE_KINDS.map((kind) => (
+                  {MANUAL_CHARGE_KINDS.map((kind) => (
                     <option key={kind} value={kind}>
                       {t(`kinds.${kind}`)}
                     </option>

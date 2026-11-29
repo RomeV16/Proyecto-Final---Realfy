@@ -47,6 +47,7 @@ describe('LiquidacionesService: períodos independientes de la zona horaria', ()
         findMany: jest.fn().mockResolvedValue([]),
         count: jest.fn().mockResolvedValue(0),
       },
+      contractAdjustment: { findMany: jest.fn().mockResolvedValue([]) },
     };
     client.$queryRaw = jest.fn().mockResolvedValue([]);
     client.contract.findFirst = jest.fn(async () => ({ id: 'c-1', status: 'Activo', actualEndDate: null }));
@@ -61,8 +62,6 @@ describe('LiquidacionesService: períodos independientes de la zona horaria', ()
       {} as any,
       {
         applyDueAdjustments: jest.fn().mockResolvedValue({ applied: [], skipped: [] }),
-        getPendingTrueUps: jest.fn().mockResolvedValue([]),
-        markTrueUpBilled: jest.fn().mockResolvedValue(0),
       } as any,
       { pendingLines: jest.fn().mockResolvedValue([]), unbilledOtherCurrency: jest.fn().mockResolvedValue([]), markBilled: jest.fn().mockResolvedValue(0), release: jest.fn() } as any,
       { pendingLines: jest.fn().mockResolvedValue({ lines: [], rowIds: [] }), markSettled: jest.fn().mockResolvedValue(0), release: jest.fn().mockResolvedValue(0) } as any,

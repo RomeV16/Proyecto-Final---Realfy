@@ -13,7 +13,6 @@ import {
   ScheduleStatus,
   assessCoverage,
   calculateAdjustment,
-  calculateTrueUp,
   addMonthsClamped,
   expectedMonthlyPeriods,
   isWithinFixedInitialPeriod,
@@ -127,21 +126,28 @@ export interface AdjustmentSkipped {
  * provisorio quedaron con una diferencia. Es el dato que consume el armado de
  * liquidaciones (ver ADR-0011).
  */
+/** La cuenta mes por mes de las correcciones de un contrato, hasta `upTo` (`YYYY-MM`). */
+export type RentDifferencesReport = (contractId: string, upTo?: string) => Promise<PendingTrueUp[]>;
+
 export interface PendingTrueUp {
-  /** Ajuste definitivo (el que corrige al provisorio): se marca facturado con `markTrueUpBilled`. */
+  /** Ajuste definitivo (el que corrige al provisorio). */
   adjustmentId: string;
   provisionalAdjustmentId: string;
   contractId: string;
   periodNumber: number;
   /** Primer mes (`YYYY-MM`) facturado con el alquiler provisorio. */
   effectiveFrom: string;
-  provisionalRent: string;
+  provisionalRent: string | null;
   officialRent: string;
-  /** Oficial menos provisorio, por mes; negativo si el estimado se pasó. */
-  monthlyDelta: string;
-  /** Meses de `effectiveFrom` a `upTo` con su diferencia. */
-  months: { period: string; delta: string }[];
-  /** Suma de la diferencia de esos meses. */
+  /** Oficial menos provisorio, por mes. */
+  monthlyDelta: string | null;
+  /**
+   * Cada mes cubierto, con lo que falta cobrar (`pending`, con signo) o si espera una liquidación
+   * emitida o que alguien lo dé por saldado (`waiting`), y la cuenta: lo que corresponde, lo
+   * emitido y lo ya cobrado como diferencia.
+   */
+  months: { period: string; status: string; delta: string; expected: string; emitted: string | null; charged: string }[];
+  /** Lo que falta cobrar entre todos los meses. */
   total: string;
 }
 
@@ -228,6 +234,7 @@ const isoDay = (d: Date) => d.toISOString().slice(0, 10);
 export class ContractAdjustmentService {
   private readonly logger = new Logger(ContractAdjustmentService.name);
   private readonly appliedListeners: AdjustmentAppliedListener[] = [];
+  private rentDifferences: RentDifferencesReport | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -242,6 +249,15 @@ export class ContractAdjustmentService {
    */
   onApplied(listener: AdjustmentAppliedListener): void {
     this.appliedListeners.push(listener);
+  }
+
+  /**
+   * Quién calcula la cuenta mes por mes de las correcciones de ajustes provisorios: las
+   * liquidaciones (necesita el alquiler que corresponde y lo emitido de cada mes). Se registra así
+   * por la misma razón que `onApplied`.
+   */
+  useRentDifferences(report: RentDifferencesReport): void {
+    this.rentDifferences = report;
   }
 
   /**
@@ -791,78 +807,14 @@ export class ContractAdjustmentService {
     return typeof code === 'string' ? code : 'ADJUSTMENT_FAILED';
   }
 
-  // ─── Correcciones pendientes de facturar ──────────────────────────────────
+  // ─── Correcciones de ajustes provisorios ──────────────────────────────────
 
   /**
-   * Correcciones de ajustes provisorios que todavía no se facturaron, de un
-   * contrato de la inmobiliaria actual. `upTo` (`YYYY-MM`, por defecto el mes
-   * actual) es el último mes que ya se facturó con el alquiler provisorio: la
-   * liquidación de un período pide hasta el mes anterior, porque el propio
-   * período ya sale con el alquiler corregido.
+   * Las correcciones de ajustes provisorios de un contrato con su cuenta mes por mes, hasta `upTo`
+   * (`YYYY-MM`, por defecto el mes actual). La calculan las liquidaciones (`useRentDifferences`).
    */
   async getPendingTrueUps(contractId: string, upTo?: string): Promise<PendingTrueUp[]> {
-    const finals = await this.prisma.client.contractAdjustment.findMany({
-      where: { contractId, trueUpOfId: { not: null }, trueUpBilledAt: null },
-      orderBy: { periodNumber: 'asc' },
-    });
-    if (finals.length === 0) return [];
-    const provisionals = await this.prisma.client.contractAdjustment.findMany({
-      where: { id: { in: finals.map((f) => f.trueUpOfId as string) } },
-    });
-    const toPeriod = upTo ?? periodKey(todayInAR());
-
-    return finals.flatMap((final) => {
-      const provisional = provisionals.find((p) => p.id === final.trueUpOfId);
-      if (!provisional) return [];
-      const effectiveFrom = periodKey(final.adjustmentDate);
-      const trueUp = calculateTrueUp({
-        provisionalRent: new Decimal(provisional.newAmount.toString()),
-        officialRent: new Decimal(final.newAmount.toString()),
-        fromPeriod: effectiveFrom,
-        toPeriod,
-      });
-      return [
-        {
-          adjustmentId: final.id,
-          provisionalAdjustmentId: provisional.id,
-          contractId: final.contractId,
-          periodNumber: final.periodNumber,
-          effectiveFrom,
-          provisionalRent: provisional.newAmount.toString(),
-          officialRent: final.newAmount.toString(),
-          monthlyDelta: trueUp.monthlyDelta.toFixed(2),
-          months: trueUp.months.map((m) => ({ period: m.period, delta: m.delta.toFixed(2) })),
-          total: trueUp.total.toFixed(2),
-        },
-      ];
-    });
-  }
-
-  /**
-   * Marca facturadas las correcciones (`PendingTrueUp.adjustmentId`) que una
-   * liquidación ya incluyó. Se llama dentro de la misma transacción que crea la
-   * liquidación; marca una sola vez, así una corrección no se factura dos veces.
-   */
-  async markTrueUpBilled(adjustmentIds: string[], tx: any = this.prisma.client): Promise<number> {
-    if (adjustmentIds.length === 0) return 0;
-    const result = await tx.contractAdjustment.updateMany({
-      where: { id: { in: adjustmentIds }, trueUpOfId: { not: null }, trueUpBilledAt: null },
-      data: { trueUpBilledAt: new Date() },
-    });
-    return result.count;
-  }
-
-  /**
-   * Deshace `markTrueUpBilled`: las correcciones vuelven a quedar pendientes cuando la
-   * liquidación que las traía se anula o se borra, o se quita su renglón.
-   */
-  async releaseTrueUps(adjustmentIds: string[], tx: any = this.prisma.client): Promise<number> {
-    if (adjustmentIds.length === 0) return 0;
-    const result = await tx.contractAdjustment.updateMany({
-      where: { id: { in: adjustmentIds }, trueUpOfId: { not: null }, trueUpBilledAt: { not: null } },
-      data: { trueUpBilledAt: null },
-    });
-    return result.count;
+    return this.rentDifferences ? this.rentDifferences(contractId, upTo) : [];
   }
 
   // ─── Barrido de ajustes vencidos ───────────────────────────────────────────

@@ -83,6 +83,31 @@ export class LiquidacionesController {
   }
 
   /**
+   * POST /liquidaciones/maintenance/recalculate-drafts — Mantenimiento, idempotente: recalcula
+   * contra el contrato actual el alquiler de cada borrador de la inmobiliaria (los que el recálculo
+   * anterior salteó quedaban con el alquiler viejo). `{ dryRun }`, por defecto true: solo informa.
+   * Solo Admin; se corre al desplegar el cambio (docs/despliegue.md).
+   */
+  @Roles(...ADMIN_ONLY)
+  @Post('maintenance/recalculate-drafts')
+  @HttpCode(200)
+  async recalculateDrafts(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.recalculateDrafts(body);
+  }
+
+  /**
+   * POST /liquidaciones/rent-differences/settle — «Dar por saldada la diferencia de <mes>» de la
+   * corrección de un ajuste provisorio: `{ contractId, period, reason }`. Desde entonces ese mes no
+   * genera ni consume diferencia. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post('rent-differences/settle')
+  @HttpCode(200)
+  async settleRentDifference(@Body() body: Record<string, any>) {
+    return this.liquidacionesService.settleRentDifference(body);
+  }
+
+  /**
    * POST /liquidaciones/bulk-approve — Bulk approve liquidaciones.
    * Admin and Gerente only.
    */
@@ -162,6 +187,30 @@ export class LiquidacionesController {
     @Body() body: Record<string, any>,
   ) {
     return this.liquidacionesService.updateLineItem(lineItemId, body, id);
+  }
+
+  /**
+   * POST /liquidaciones/:id/rent-lines/restore — «Restablecer lo calculado»: reemplaza el alquiler
+   * y las bonificaciones del borrador por lo que corresponde por contrato y conserva los demás
+   * renglones. Admin, Gerente, Liquidaciones roles.
+   */
+  @Roles(...BILLING_ROLES)
+  @Post(':id/rent-lines/restore')
+  @HttpCode(200)
+  async restoreRentLines(@Param('id') id: string) {
+    return this.liquidacionesService.restoreRentLines(id);
+  }
+
+  /**
+   * POST /liquidaciones/:id/rent-lines/confirm — «Confirmar estos importes»: `{ reason, fingerprint }`.
+   * Vale mientras el borrador y lo que corresponde por contrato sigan como se confirmaron.
+   * Admin y Gerente: quien liquida puede restablecer, pero no aceptar una diferencia.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/rent-lines/confirm')
+  @HttpCode(200)
+  async confirmRentLines(@Param('id') id: string, @Body() body: Record<string, any>) {
+    return this.liquidacionesService.confirmRentLines(id, body);
   }
 
   /**

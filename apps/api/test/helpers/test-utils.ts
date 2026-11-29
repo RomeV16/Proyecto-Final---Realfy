@@ -130,6 +130,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
   await db.contractFollowUp.deleteMany();
   await db.contractClosureSummary.deleteMany();
   await db.adjustmentSchedule.deleteMany();
+  await db.rentDifferenceSettlement.deleteMany();
   await db.contractAdjustment.deleteMany();
   await db.contractGuarantee.deleteMany();
   await db.contractPerson.deleteMany();

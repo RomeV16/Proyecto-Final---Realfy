@@ -61,6 +61,7 @@ const TENANT_SCOPED_MODELS = new Set([
   'ServiceBill',
   'ServiceBillAllocation',
   'ContractChargeRule',
+  'RentDifferenceSettlement',
   'PendingCharge',
   'ContractFollowUp',
   'FollowUpTask',

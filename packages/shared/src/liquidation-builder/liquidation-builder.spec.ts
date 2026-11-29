@@ -1,4 +1,4 @@
-import { buildLiquidation, lastMonthRent, onBehalfOfText } from './index';
+import { buildLiquidation, lastMonthRent, onBehalfOfText, RentLineOrigin } from './index';
 import type { BuiltLiquidation, LiquidationBuilderInput } from './index';
 import {
   ContractStatus,
@@ -53,6 +53,8 @@ describe('buildLiquidation', () => {
           beneficiary: LineBeneficiary.Locador,
           sourceType: null,
           sourceId: null,
+          rentOrigin: RentLineOrigin.Rent,
+          forPeriod: null,
           sortOrder: 0,
         },
       ]);
@@ -209,6 +211,11 @@ describe('buildLiquidation', () => {
       const r = built(base({ terms: { dueDay: 10, discountPct: '90', discountAmount: '100000' } }));
       expect(r.lines.map((l) => l.amount)).toEqual(['300000.00', '270000.00', '30000.00']);
       expect(r.total).toBe('0.00');
+      expect(r.lines.map((l) => l.rentOrigin)).toEqual([
+        RentLineOrigin.Rent,
+        RentLineOrigin.ContractDiscount,
+        RentLineOrigin.ContractDiscount,
+      ]);
     });
   });
 
@@ -241,6 +248,8 @@ describe('buildLiquidation', () => {
       expect(byDesc['Corrección IPC 9/2026']).toMatchObject({ commissionable: true, beneficiary: 'Locador' });
       expect(r.total).toBe('329500.50');
       expect(r.lines.map((l) => l.sortOrder)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+      // Solo el alquiler depende del contrato; lo que aportan otros módulos no tiene esa naturaleza.
+      expect(r.lines.map((l) => l.rentOrigin)).toEqual([RentLineOrigin.Rent, null, null, null, null, null, null]);
     });
 
     it('la comisión solo corre sobre lo comisionable: alquiler + punitorio', () => {
@@ -486,6 +495,7 @@ describe('convenciones pactables', () => {
       expect(dec.dueDate).toEqual(d('2026-12-10'));
       expect(dec.includesDeferredFirstMonth).toBe(true);
       expect(dec.lines[1]).toMatchObject({ commissionable: true, beneficiary: 'Locador' });
+      expect(dec.lines.map((l) => l.rentOrigin)).toEqual([RentLineOrigin.Rent, RentLineOrigin.DeferredFirstMonth]);
     });
 
     it('VencimientoMesSiguiente: el mes diferido respeta el modo de prorrateo', () => {

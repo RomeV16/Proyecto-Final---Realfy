@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { ChargeTarget, Currency, LineBeneficiary, PendingChargeKind, PendingChargeStatus } from '../enums';
 
+/** Clases de cargo que termina como renglón de alquiler: solo las crea el sistema, nunca el alta. */
+export const SYSTEM_ONLY_CHARGE_KINDS: readonly PendingChargeKind[] = [PendingChargeKind.AjusteRetroactivo];
+
 const dateOnly = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD');
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])(-\d{2})?$/, 'Must be YYYY-MM');
 
@@ -14,7 +17,13 @@ const chargeFields = {
   contractId: z.string().uuid().optional().nullable(),
   chargedTo: z.nativeEnum(ChargeTarget),
   lessorPersonId: z.string().uuid().optional().nullable(),
-  kind: z.nativeEnum(PendingChargeKind),
+  /**
+   * La clase del cargo. `AjusteRetroactivo` no se carga a mano: termina como renglón de alquiler y
+   * solo la crea el sistema (la diferencia de un ajuste aplicado tarde).
+   */
+  kind: z
+    .nativeEnum(PendingChargeKind)
+    .refine((k) => !SYSTEM_ONLY_CHARGE_KINDS.includes(k), 'This charge kind is created by the system only'),
   description: z.string().trim().min(1).max(500),
   amount,
   currency: z.nativeEnum(Currency).default(Currency.ARS),
@@ -26,8 +35,6 @@ const chargeFields = {
   /** Cantidad de cuotas mensuales; con más de una se crea un cargo por cuota. */
   installments: z.number().int().min(1).max(36).default(1),
   notes: z.string().max(2000).optional().nullable(),
-  sourceType: z.string().max(100).optional().nullable(),
-  sourceId: z.string().max(100).optional().nullable(),
 };
 
 /** Cargo nuevo; los de planilla (carga masiva) usan la misma forma. */

@@ -43,7 +43,7 @@ export interface TrueUpRun {
  * oficial para todos los meses crea el ajuste definitivo, enlazado por
  * `trueUpOfId`, y deja el alquiler en el valor oficial. No crea cargos en
  * liquidaciones: la diferencia retroactiva queda disponible en
- * `ContractAdjustmentService.getPendingTrueUps` para el armado de liquidaciones.
+ * la cuenta mes por mes de las liquidaciones (`ContractAdjustmentService.getPendingTrueUps`).
  */
 @Injectable()
 export class AdjustmentTrueUpService {

@@ -377,15 +377,17 @@ Resumen de gestión producido al cerrar el contrato.
 
 Liquidación mensual al inquilino.
 
-- `id`, `tenantId`, `contractId`, `period`, `status`, `dueDate`, `subtotal`, `total`, `currency`, `notes`, `pdfUrl`, `sentAt`, `paidAt`, `kind`, `isProvisional`, `receiptSeq`.
+- `id`, `tenantId`, `contractId`, `period`, `status`, `dueDate`, `subtotal`, `total`, `currency`, `notes`, `pdfUrl`, `sentAt`, `paidAt`, `kind`, `isProvisional`, `receiptSeq`, `expectedRentHash`, `rentConfirmationHash`, `rentConfirmationReason`, `rentConfirmedById`, `rentConfirmedAt`, `approvedLinesHash`.
 - `kind` es mensual, pago a cuenta o egreso. `isProvisional` marca que el alquiler usó un ajuste provisional (índice estimado), y la liquidación sale como pago a cuenta hasta que se corrija. `receiptSeq` es el número de recibo, único por inmobiliaria (`@@unique([tenantId, receiptSeq])`; nulo hasta que se aprueba).
+- El alquiler del borrador frente al contrato (DEF-245): `expectedRentHash` es la huella de lo que correspondía por contrato cuando se armaron los renglones generados (el recálculo tras un ajuste solo los rehace si cambió); `rentConfirmation*` y `rentConfirmed*` guardan la confirmación explícita de unos importes que no coinciden con el contrato, con su motivo, quién y cuándo, que vale mientras la huella del estado actual sea `rentConfirmationHash`; `approvedLinesHash` es la huella de los renglones al aprobar, que se comprueba al enviar.
 - Relación 1-N con `LiquidacionLineItem`, `Payment` y `Penalty`.
 
 ### LiquidacionLineItem
 
 Línea de la liquidación.
 
-- `id`, `tenantId`, `liquidacionId`, `type`, `description`, `amount`, `currency`, `sortOrder`, `commissionable`, `beneficiary`, `sourceType`, `sourceId`.
+- `id`, `tenantId`, `liquidacionId`, `type`, `description`, `amount`, `currency`, `sortOrder`, `commissionable`, `beneficiary`, `sourceType`, `sourceId`, `rentOrigin`.
+- `rentOrigin` es la naturaleza de un renglón que es alquiler o bonificación: `Rent`, `DeferredFirstMonth` o `ContractDiscount` si salió del alquiler del contrato, `ManualRent` o `ManualDiscount` si se cargó a mano como tal. No cambia al editar el renglón, así que sigue en la comparación con el contrato aunque se le cambie el tipo o el importe. `sourceType` `Manual` marca lo cargado o editado a mano.
 - `type` toma alquiler, ajuste, extra, descuento, multa, impuesto, servicio, cargo, honorario o ajuste retroactivo.
 - `beneficiary` dice a quién le corresponde el importe: locador, inmobiliaria o ente (proveedor o servicio). `commissionable` indica si el renglón entra en la base de la comisión: alquiler, ajustes, punitorios y descuentos sí; reparaciones, impuestos y servicios nunca. Los renglones existentes se migraron con esa regla y todos al locador.
 - `sourceType` y `sourceId` apuntan al registro de origen (boleta, cargo, punitorio, ajuste) y tienen un índice por inmobiliaria.

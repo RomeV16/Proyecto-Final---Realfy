@@ -49,6 +49,34 @@ export const TransitionLiquidacionSchema = z.object({
   status: z.nativeEnum(LiquidacionStatus),
 });
 
+// ─── Confirmación de los importes del alquiler ──────────
+
+/**
+ * Confirmar los renglones de alquiler y bonificación de un borrador que no coinciden con lo que
+ * corresponde por contrato: el motivo es obligatorio y `fingerprint` es la huella del estado que
+ * la persona vio (la del detalle); si el borrador cambió desde entonces, no se confirma.
+ */
+export const ConfirmRentLinesSchema = z.object({
+  reason: z.string().trim().min(3).max(500),
+  fingerprint: z.string().regex(/^[0-9a-f]{64}$/, 'Must be the fingerprint shown in the settlement detail'),
+});
+
+/** Mantenimiento de los borradores: por defecto una prueba que solo informa lo que cambiaría. */
+export const RecalculateDraftsSchema = z.object({
+  dryRun: z.boolean().optional().default(true),
+});
+
+/**
+ * «Dar por saldada la diferencia» de un mes cubierto por la corrección de un ajuste provisorio: un
+ * mes sin liquidación emitida en el sistema (por ejemplo, anterior a la carga del contrato) no
+ * genera diferencia hasta que alguien lo decide, con su motivo.
+ */
+export const SettleRentDifferenceSchema = z.object({
+  contractId: z.string().uuid(),
+  period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM'),
+  reason: z.string().trim().min(3).max(500),
+});
+
 // ─── Payment Schema ─────────────────────────────────────
 
 export const CreatePaymentSchema = z

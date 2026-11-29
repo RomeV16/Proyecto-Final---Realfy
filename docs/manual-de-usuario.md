@@ -291,8 +291,24 @@ nueva es la de hoy en Buenos Aires. Si la ficha de una propiedad no carga por un
 error del servidor, la pantalla ofrece *Reintentar* en lugar de decir que la
 propiedad no existe.
 
-Borrar una propiedad es una operación de Admin o Gerente; editarla, también de
-Ventas.
+**Propiedades** (`/properties`) lista la cartera. Se busca por título, dirección o
+ciudad (cada palabra del texto puede estar en el título, la calle, el número o la
+ciudad) y se filtra por tipo, operación y estado, que admiten varias opciones a la
+vez: una propiedad entra si cumple con cualquiera de las elegidas, el filtro
+resume la selección («2 elegidas») y *Limpiar* la borra. El filtro de ciudad es de
+una sola opción, y *Limpiar filtros* vuelve al listado completo. Las propiedades
+eliminadas no aparecen en el listado, en el panel ni en los selectores de las altas.
+
+Eliminar una propiedad es una operación de Admin o Gerente; editarla, también de
+Ventas. El registro no se borra: la propiedad deja de listarse y de usarse (no se le
+pueden crear contratos, ventas, tickets, titulares ni servicios). La baja se bloquea
+con un aviso si la propiedad tiene un contrato abierto (Activo, Vencido o Borrador,
+y el aviso nombra los contratos) o una operación de venta abierta: hay que resolverlos
+antes. Un contrato en Borrador que ya no se va a usar se saca del medio con
+*Descartar borrador* en su detalle (ver «Cargar un contrato»). Cuando la baja se
+completa, los servicios de la propiedad conservan su estado pero dejan de
+procesarse: no se descargan ni se esperan sus boletas y no figuran en el panel ni en
+la planilla del mes.
 
 ### Publicar una propiedad y copiar el aviso
 
@@ -349,9 +365,13 @@ cuántos días de anticipación se avisa de un vencimiento.
 **Personas** (`/persons`) es el directorio único: titulares, inquilinos,
 garantes, proveedores, compradores e interesados convertidos son todos registros de
 persona. El listado muestra a cada persona con sus roles y sus datos de contacto,
-con accesos para llamarla o escribirle un correo; se busca por nombre, apellido o
-CUIT y se filtra por rol. **Proveedores** (`/providers`) tiene un listado del mismo
-tipo, con búsqueda por nombre y el filtro *Solo activos*. La ficha del proveedor
+con accesos para llamarla o escribirle un correo. Se busca por nombre completo
+(nombre y apellido en cualquier orden, sin distinguir mayúsculas), DNI, CUIT, correo o
+teléfono, y se filtra por rol, que admite varios a la vez: la persona entra si tiene
+cualquiera de los roles elegidos. El orden es alfabético por apellido, y las
+personas eliminadas no aparecen. **Proveedores** (`/providers`) tiene un listado del
+mismo tipo, con filtros por rubro, zona y *Solo activos*, y se busca por nombre o
+apellido. La ficha del proveedor
 permite *Editar* (datos de contacto, rubros, zonas de cobertura y notas; vaciar un
 dato lo borra), *Pausar* o *Reanudar* (un proveedor pausado figura como inactivo y
 no se ofrece para asignar tickets) y *Eliminar*, que pide confirmación y se
@@ -378,7 +398,12 @@ los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
 apuntar a una propiedad o a un contrato concreto: el mismo registro puede ser
-titular de una propiedad e inquilino de otra. En el detalle se cargan también
+titular de una propiedad e inquilino de otra. Eliminar una persona (o un proveedor)
+es de Admin y Gerente: el registro no se borra, pero deja de listarse y de poder
+usarse en contratos, ventas, tickets, titularidades, servicios e importaciones. La
+baja se bloquea con un aviso si la persona es parte de un contrato Activo, Vencido o
+en Borrador (el aviso nombra los contratos) o de una venta abierta; un contrato en
+Borrador se descarta desde su detalle con *Descartar borrador*. En el detalle se cargan también
 los datos fiscales y bancarios, que después alimentan el pago al locador, y los
 documentos adjuntos. Admin y Gerente ven además la sección de puntaje del
 inquilino.
@@ -428,8 +453,9 @@ portal, que es la operación que le habilita el acceso a la autogestión.
 locador, la propiedad, la vigencia, el próximo ajuste, el alquiler actual y el
 estado. La vigencia se ve como una barra que avanza con los meses transcurridos
 («Mes 10 de 24») y avisa cuando el contrato está por vencer («Vence en 34 días»)
-o ya terminó. Se busca por inquilino, locador o dirección y se filtra por estado y
-por tipo de ajuste.
+o ya terminó. Se busca por inquilino, locador, garante o dirección y se filtra por
+estado y por tipo de ajuste, y los dos filtros admiten varias opciones a la vez. El
+total y las páginas respetan el texto y los filtros.
 
 *Nuevo contrato* abre el formulario
 (`/contracts/new`), que pide la propiedad, el tipo
@@ -453,7 +479,9 @@ La propiedad y las personas se buscan por nombre en el servidor: no hay un tope 
 
 Un contrato en borrador se activa desde su detalle con *Activar contrato*, que
 pide confirmación antes de hacer el cambio. Activar es una operación de Admin,
-Gerente y Ventas, los mismos roles que pueden cargar un contrato. Para que un
+Gerente y Ventas, los mismos roles que pueden cargar un contrato. Si el borrador
+ya no se va a usar, *Descartar borrador* (mismos roles, con confirmación) lo pasa a
+Archivado: deja de impedir la baja de sus personas y de su propiedad. Para que un
 contrato se pueda activar:
 
 - la propiedad tiene que existir y no estar dada de baja;
@@ -1057,7 +1085,7 @@ escribano o un plomero), para qué y cuándo debería volver; *Registrar devoluc
 la oficina. *Editar* cambia el nombre, las copias y el lugar donde se guarda; *Dar de baja* (con
 confirmación) deja el juego inactivo sin borrarlo y solo se puede si está en la oficina, y *Reactivar* lo
 vuelve a habilitar. **Llaves fuera** (`/llaves`) es un tablero con las salidas abiertas, en cuatro columnas
-según quién tiene el juego: *Propietarios*, *Inquilinos*, *Personal* y *Terceros*. Cada tarjeta
+según quién tiene el juego: *Titulares*, *Inquilinos*, *Equipo* y *Terceros*. Cada tarjeta
 muestra quién lo tiene, la propiedad y el juego, desde cuándo, para qué y cuándo vuelve, y el botón
 *Registrar devolución*; las atrasadas llevan la marca con los días de atraso. Arriba figura cuántos
 juegos hay fuera y cuántos atrasados, y *Solo atrasadas* deja a la vista esos. Cargan y mueven Admin, Gerente y Ventas; ven
@@ -1101,7 +1129,93 @@ el ajuste queda pendiente y la liquidación sale con el alquiler anterior, marca
 informa cuántas quedaron así. Cuando el ajuste se aplica (desde *Ajustes del mes*,
 desde el contrato o solo, en la corrida del día siguiente si ya se publicó el
 índice), las liquidaciones del contrato todavía en Borrador o En Revisión se
-recalculan solas con el alquiler nuevo y conservan los renglones agregados a mano.
+recalculan solas con el alquiler nuevo: se rehacen los renglones de alquiler y bonificación que
+armó el sistema y nadie tocó, y los cargados o editados a mano quedan como estaban. Si el ajuste no
+cambia lo que corresponde a ese período (por ejemplo, uno del día 15 con la convención de regir
+desde el período siguiente), el borrador no se toca.
+
+**El alquiler del borrador frente al contrato.** En cada borrador, el sistema compara el alquiler y
+las bonificaciones que tiene con los que corresponden hoy por contrato para ese período (el
+alquiler del mes, en dos tramos si el mes se parte por un ajuste, el primer mes que se cobra con
+este y las bonificaciones de las reglas). Cuentan todos los renglones de alquiler, los cargados a
+mano como alquiler, ajuste o bonificación y los que salieron del alquiler aunque después se les
+haya cambiado el importe o el tipo; se comparan el tipo, el mes, el importe y la moneda, no la
+descripción. Qué cuenta, por tipo de renglón:
+
+| Tipo de renglón | Cuenta como | Cuándo no cuenta |
+|---|---|---|
+| Alquiler | Alquiler | Nunca deja de contar |
+| Ajuste, Ajuste retroactivo | Diferencia de alquiler | Cuando lo trae el sistema desde otro lado: la corrección de un ajuste provisorio o la diferencia de un ajuste que llegó tarde |
+| Descuento | Bonificación | Cuando lo trae el sistema desde otro lado: un crédito por un ajuste, la devolución de un cargo o la diferencia de una boleta |
+| Extra, Punitorio, Impuesto, Servicio, Cargo, Honorario | Cargo ajeno al alquiler | Nunca cuenta |
+
+Un cargo ajeno al alquiler (una llave, una reparación) no cuenta. Si todo coincide no hay nada
+que hacer. Si no coincide (un alquiler de más, por ejemplo una *Alquiler diferencia* que alguien
+cargó para anticipar un ajuste que después se aplicó; un alquiler de menos; uno con otro importe;
+una bonificación distinta), el borrador muestra «El alquiler de este borrador no coincide con el
+contrato» con las dos columnas, *Lo que corresponde por contrato* y *Lo que tiene el borrador*,
+marcando lo que *Sobra* y lo que *Falta*, el total actual y el que quedaría; en el encabezado y en
+el listado lleva *Alquiler distinto del contrato*, y **no se puede aprobar ni enviar**: la
+aprobación responde con ese motivo, también en el lote, que dice cuáles no se aprobaron y por qué.
+Hay dos salidas, cada una con su confirmación y auditada:
+
+- *Restablecer lo calculado* (Admin, Gerente y Liquidaciones): reemplaza el alquiler y las
+  bonificaciones del borrador por lo que corresponde por contrato. Los demás renglones (cargos,
+  servicios, punitorios) quedan como están.
+- *Confirmar estos importes* (solo Admin y Gerente; quien tiene el rol Liquidaciones ve la
+  diferencia y puede restablecer, pero no aceptarla): deja el borrador como está, con un motivo
+  obligatorio. Queda anotado
+  quién lo confirmó, cuándo y por qué, el borrador se puede aprobar y en el listado lleva *Importes
+  confirmados*. La confirmación vale solo para lo que se vio: si después se agrega, edita o quita un
+  renglón de alquiler o bonificación, o un ajuste cambia lo que corresponde, deja de valer sola y
+  hay que restablecer o confirmar de nuevo. Agregar un cargo suelto no la cambia.
+
+Si la liquidación salió con un **ajuste provisorio** (con un índice estimado) y después el
+índice oficial lo corrigió, el borrador tampoco coincide, y el aviso lo explica. Las dos salidas
+tienen consecuencias distintas y las dos son válidas: *Restablecer* cobra el importe definitivo
+ahora y no habrá diferencia después; *Confirmar* deja el importe que tiene el borrador, y la
+diferencia con el definitivo se cobra en la primera liquidación que se genere después de emitir
+esta (si la del mes siguiente ya está generada, en la siguiente a esa).
+
+El sistema lleva esa cuenta mes por mes: para cada mes cubierto por la corrección, lo que
+corresponde por el definitivo menos lo que se emitió como alquiler ese mes (con el provisorio, con
+el definitivo, editado a mano o con un importe confirmado) menos lo que ya se cobró como diferencia
+de ese mes. Por eso editar a mano el alquiler al definitivo no deja diferencia, confirmar otro
+importe deja la diferencia contra ese importe, y nada se cobra dos veces ni se pierde: si se anula
+la liquidación que traía una diferencia, o se quita ese renglón, vuelve a quedar pendiente. Un mes
+**sin liquidación emitida** en el sistema (por ejemplo, anterior a la carga del contrato) no genera
+diferencia: espera a que se emita, o a que Admin o Gerente la dé por saldada, con un motivo
+(*dar por saldada la diferencia de ese mes*).
+
+Los renglones que trae otro módulo (una boleta, un punitorio, un cargo del centro de carga o una
+corrección) no se editan en el borrador: se quitan y se corrigen donde se originaron. En el centro
+de carga no se puede cargar a mano un *ajuste retroactivo*: termina como renglón de alquiler, y
+solo lo crea el sistema (la diferencia de un ajuste que se aplicó tarde).
+
+Otros casos:
+
+- Si el contrato **cambió de moneda** después de generar el borrador, no se puede aprobar ni
+  restablecer: hay que eliminar el borrador y volver a generarlo.
+- Si **no se pudo comprobar** el alquiler (por ejemplo, por una regla del contrato que no se puede
+  calcular), la fila del listado lo marca *Alquiler sin comprobar* y la liquidación no se aprueba
+  hasta corregir el contrato.
+- Cambiar los valores por defecto de la inmobiliaria o las reglas de un contrato (vencimiento,
+  bonificaciones, prorrateo) cambia lo que corresponde: los borradores ya generados que dejan de
+  coincidir quedan bloqueados todos juntos hasta restablecerlos o confirmarlos. Lo mismo pasa con
+  borradores cargados por una importación con renglones de alquiler o descuento propios.
+- Con la convención **sin retroactivo** de los ajustes tardíos, una liquidación que se aprueba
+  justo entre que se aplica un ajuste y que se recalculan los borradores queda con el alquiler
+  anterior y sin diferencia: es lo que manda esa convención. Con la convención retroactiva, una
+  liquidación que ya salió con el alquiler ajustado no lleva el cargo de la diferencia.
+- Si al aplicarse un ajuste falla el recálculo de un borrador, los demás se recalculan igual y la
+  diferencia de los meses ya emitidos se cobra igual; el que falló queda anotado para revisarlo.
+
+Una liquidación aprobada ya no admite cambios en sus renglones, y al enviarla se comprueba que
+sean los que se aprobaron. Una aprobada antes de que existiera esta comparación se compara con el
+contrato al enviarse: si no coincide, no se envía hasta que Admin o Gerente confirme sus importes.
+Si los importes no corresponden, se puede anular; el período queda sin liquidación (no se vuelve a
+generar, porque cada contrato tiene una sola por mes) y lo que corresponda cobrar de ese mes se
+resuelve aparte.
 
 Cada liquidación se arma con las reglas de ese mes y no con las de hoy: el
 alquiler es el que regía entonces, vence el día de vencimiento del contrato, y si
@@ -1549,7 +1663,10 @@ aviso y no la pantalla rota.
 **Locadores** (`/locadores`; la ven Admin, Gerente, Liquidaciones y Lectura) tiene dos
 partes. A la izquierda, la lista de locadores con su saldo por moneda (si la
 inmobiliaria le debe o él le debe), cuánto falta pagarle y su último estado emitido,
-y el total que falta pagar arriba. Al elegir uno, a la derecha se ve su cuenta
+y el total que falta pagar arriba. Se busca por nombre o apellido, se filtra por
+moneda y se ordena por nombre, por saldo o por lo que falta pagarles. Un locador sin
+movimientos ni saldo igual figura, con saldo cero, y también en las otras monedas;
+uno dado de baja solo figura mientras tenga saldo o movimientos. Al elegir uno, a la derecha se ve su cuenta
 corriente sin salir de la pantalla: el saldo actual, el efectivo en custodia y el
 saldo inicial del período, y los movimientos de una moneda, del más viejo al más
 nuevo, con las columnas Debe, Haber y Saldo y el estado de cuenta en el que quedó
@@ -1848,7 +1965,7 @@ Arriba, el resumen *Honorarios del período* muestra el total de las cuotas que 
 en los últimos meses, lo cobrado, lo que falta cobrar y, de eso, lo ya vencido, junto
 a un gráfico por mes de vencimiento. Debajo hay tres pestañas con sus tablas:
 *Cuotas* (vencimiento, honorario, quién paga, importe a cobrar, estado y el botón
-*Cobrar*), *Honorarios* y *Comisiones del personal*.
+*Cobrar*), *Honorarios* y *Comisiones del equipo*.
 
 **Cargar un honorario.** *Nuevo honorario* pide la operación y propone los valores de
 la inmobiliaria (ver *Valores por defecto*), que se pueden cambiar antes de guardar:
@@ -1922,39 +2039,61 @@ las rendiciones por contrato hechas antes de la cuenta corriente, pero ya no se
 generan, no cambian de estado, no se editan ni se envían. Lo que se le liquida a cada
 locador está ahora en su cuenta corriente y su estado de cuenta mensual.
 
-### Atender un reclamo
+### Atender un ticket
 
-Un reclamo puede entrar por dos vías: lo abre el inquilino desde su portal, o lo
-carga la inmobiliaria desde **Tickets** (`/tickets`) → *Nuevo ticket*, indicando
-título, descripción, propiedad, categoría, prioridad y, si corresponde, el
-usuario responsable. Las categorías las administran Admin y Gerente.
+Un ticket puede entrar por dos vías: lo abre el inquilino desde su portal (allá se
+llama reclamo), o lo carga la inmobiliaria desde **Tickets** (`/tickets`) → *Nuevo
+ticket*, indicando título, descripción, propiedad, categoría, prioridad, el
+responsable si corresponde y hasta cinco fotos (imágenes JPEG, PNG, WebP, GIF, AVIF
+o TIFF de hasta 10 MB; una foto HEIC hay que convertirla antes). Si alguna foto no
+se puede subir, el ticket se crea igual y la pantalla ofrece *Reintentar fotos*. Las
+fotos del alta quedan con la visibilidad del ticket y no le mandan un aviso por cada
+una al inquilino. El responsable tiene que ser un usuario activo de la inmobiliaria con
+un rol que gestione tickets (Admin, Gerente o Soporte); al asignar un ticket
+*Abierto* pasa a *Asignado* y el responsable recibe un aviso (no se avisa a quien
+se asigna a sí mismo).
+
+Las categorías se administran en **Configuración** → *Categorías de tickets*
+(`/configuracion/tickets`), que es de Admin y Gerente: se crean, se editan, se dan de
+baja (dejan de ofrecerse en los tickets nuevos, los que ya la tienen no cambian) y
+se reactivan. Crear una categoría con el nombre de una dada de baja la reactiva con
+su orden y su color; con el nombre de una activa, el sistema avisa que ya existe.
 
 El listado ordena los tickets por plazo, en tres grupos: *Fuera de plazo*, *En curso*
-y *Cerrados*. Cada renglón muestra la prioridad, el título, la categoría y la
-propiedad, el estado, el plazo (o hace cuánto está fuera de plazo) y el responsable.
-Se filtra por estado y por prioridad.
+y *Cerrados*, y el orden no cambia al pasar de página. Cada fila muestra la
+prioridad, el título, la categoría y la propiedad, el estado, el plazo (o hace cuánto
+está fuera de plazo) y el responsable. Se filtra por estado, prioridad, responsable,
+categoría y propiedad, con *Mis tickets* como atajo, y se busca por título o
+descripción.
 
 El circuito se sigue en el detalle (`/tickets/[id]`). El ticket recorre
 Abierto, Asignado, En progreso, Proveedor asignado, Proveedor en camino, Trabajo
 realizado, Resuelto y Cerrado, con Cancelado y Reabierto como salidas; el cambio
 de estado se hace desde el propio detalle y solo ofrece las transiciones válidas
-para el estado actual. Se puede reasignar a otro usuario, comentar, adjuntar
-archivos, asignar un proveedor de la lista de habilitados para ese ticket y
-cargar el costo del trabajo. Un ticket que carga el personal es *interno* por
+para el estado actual. Tres estados no se alcanzan con ese cambio: *Proveedor
+asignado* exige tener un proveedor asignado, *Pendiente de autorización* exige el costo
+estimado, y *Presupuestado* y *Presupuesto aprobado* se llegan cargando y aprobando el
+presupuesto (también en un ticket reabierto, aunque conserve los datos de la vuelta
+anterior). Si falta algo, el aviso dice qué hay que hacer primero. Un ticket con pagos al
+proveedor no se cancela. Se puede reasignar a otro usuario, comentar, adjuntar
+fotos, asignar un proveedor de la lista de habilitados para ese ticket y
+cargar el costo del trabajo. Un ticket que carga el equipo es *interno* por
 defecto: el inquilino no lo ve en su portal ni recibe avisos. Para mostrárselo se
 marca *Visible para el inquilino*, al crearlo o después desde el detalle (la
 lista y el detalle indican si lo ve). Al comentar se elige si es una *nota
-interna* (solo la ve el personal; es lo que está marcado por defecto) o si queda
+interna* (solo la ve el equipo; es lo que está marcado por defecto) o si queda
 *visible para el inquilino*, que la ve en su portal y recibe un aviso; esa opción
-solo está disponible en un ticket visible, y cada comentario del historial indica
-cuál es. La pantalla muestra el vencimiento del acuerdo de
+solo está disponible en un ticket visible, en uno interno todo comentario es nota
+interna y los avisos de cambio de estado tampoco salen, y cada comentario del
+historial indica cuál es. Un comentario puede llevar una foto (hasta 10 MB) que hereda
+la visibilidad elegida. La pantalla muestra el vencimiento del acuerdo de
 nivel de servicio y cuánto queda.
 
 Gestionar tickets es de Admin, Gerente y Soporte. Los demás roles los ven.
 
-### Gestionar una reparación (incidencias)
+### Gestionar una reparación
 
-Cuando el reclamo es una reparación que cuesta dinero, el detalle del ticket
+Cuando el ticket es una reparación que cuesta dinero, el detalle del ticket
 (`/tickets/[id]`) suma el circuito completo: caso → preautorización →
 presupuesto → ejecución → pago al proveedor → imputación. Arriba muestra el
 avance por etapas (Abierto, Pendiente de autorización, Presupuestado, Presupuesto
@@ -2095,12 +2234,14 @@ resumen de su contrato. Desde acá también puede abrir un reclamo nuevo.
 estado (a pagar, pagada, vencida, en preparación o anulada), el aviso del saldo
 pendiente si lo hay, y el PDF de cada una.
 
-**Reclamos** (`/portal/tickets`) lista sus reclamos abiertos y cerrados, y
-permite abrir uno nuevo con un archivo adjunto y comentar los existentes. Solo
-muestra los que abrió él y los de su contrato que el personal marcó como visibles,
-y de cada uno únicamente los comentarios que el personal marcó como visibles. El
-reclamo que abre desde acá entra directamente al listado de tickets de la
-inmobiliaria.
+**Reclamos** (`/portal/tickets`) lista sus reclamos abiertos y cerrados. Cada uno
+muestra su estado, la categoría, hace cuántos días está abierto y, mientras siga
+abierto, qué va a pasar ahora (por ejemplo «El proveedor está en camino»). *Abrir un
+reclamo* pide la propiedad y el título, y permite sumar una categoría y una descripción (opcionales). Solo
+se listan los que abrió él y los de su contrato que el equipo marcó como visibles
+para el inquilino; los tickets internos, y los comentarios que el equipo dejó como
+nota interna, nunca le llegan. El reclamo que abre desde acá entra como un ticket
+visible en el listado de la inmobiliaria.
 
 El inquilino no tiene rol: su acceso no pasa por el sistema de permisos de los
 usuarios internos. Las consultas del portal se acotan a la persona
@@ -2184,6 +2325,7 @@ Desde ahí se llega a las pantallas de configuración específicas:
 | Configuración fiscal | `/configuracion/fiscal` |
 | Etapas del embudo | `/configuracion/pipeline` |
 | Pesos del puntaje de inquilinos | `/configuracion/scoring` |
+| Categorías de tickets | `/configuracion/tickets` |
 | Índices de ajuste | `/configuracion/indices` |
 | Valores por defecto | `/configuracion/valores-por-defecto` |
 | Plantillas de contrato | `/configuracion/plantillas` |
@@ -2229,8 +2371,8 @@ elimina interesados. Si la etapa tiene interesados, el diálogo dice cuántos so
 elegir a qué otra etapa pasan: no se puede confirmar sin elegir una. Los interesados
 se mueven con sus interacciones y visitas, la operación queda en la bitácora y las
 etapas que quedan se renumeran. Si no tiene interesados se elimina directamente. Un
-embudo que todavía tiene interesados no se puede eliminar: la API responde que primero
-hay que moverlos o eliminarlos.
+embudo que todavía tiene interesados (activos o eliminados) no se puede eliminar: el
+aviso dice que, si ya no se usa, se puede desactivar.
 
 ### Valores por defecto
 
@@ -2256,7 +2398,7 @@ cargar un honorario: en cuántas cuotas (1), si las cuotas siguen los ajustes
 del alquiler (sí), quién paga (el inquilino; o el locador, o los dos con la
 parte del locador, 50 %), qué se suma como total del contrato (los alquileres
 con los ajustes que se conocen al firmar, o el alquiler inicial por los meses), el
-IVA (no corresponde; 21 % si se incluye o se suma) y la comisión del personal
+IVA (no corresponde; 21 % si se incluye o se suma) y la comisión del equipo
 (0 %, sobre lo que le queda a la inmobiliaria después del coorretaje o sobre el
 honorario completo). Cada campo muestra debajo el valor de fábrica. Cambiá lo que necesites y
 tocá *Guardar valores*; *Volver a los valores de fábrica* los restaura en el

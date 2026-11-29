@@ -17,6 +17,13 @@ import {
   CreateLiquidacionLineItemSchema,
   UpdateLiquidacionLineItemSchema,
   TransitionLiquidacionSchema,
+  ConfirmRentLinesSchema,
+  RecalculateDraftsSchema,
+  SettleRentDifferenceSchema,
+  SYSTEM_ONLY_CHARGE_KINDS,
+  PendingChargeStatus,
+  Money,
+  sumMoney,
   CreatePaymentSchema,
   LiquidacionFilterSchema,
   LiquidacionStatus,
@@ -49,8 +56,12 @@ import {
   ScheduleStatus,
   LateAdjustmentBilling,
   MidMonthAdjustmentMode,
+  RentLineOrigin,
+  isModuleLine,
 } from '@realfy/shared';
 import type {
+  BuiltLine,
+  BuiltLiquidation,
   LineItemInput,
   LiquidationBuilderInput,
   OperationalDefaults,
@@ -69,6 +80,31 @@ import type {
 import { pickTermsAt, resolveRule } from '../contracts/contract-terms';
 import { rentAtDate, rentChangeInMonth } from './rent-at';
 import { scheduledPeriod } from './generation-window';
+import {
+  CONTRACT_CURRENCY_CHANGED,
+  LINES_CHANGED_AFTER_APPROVAL,
+  MANUAL_DISCOUNT,
+  MANUAL_SOURCE,
+  RENT_CHECK_FAILED,
+  RENT_LINES_NOT_CONFORMING,
+  failedRentCheckView,
+  entryOf,
+  expectedEntries,
+  expectedHash,
+  hasValidConfirmation,
+  isApprovable,
+  isGeneratedRentLine,
+  isRentLine,
+  linesHash,
+  natureToKeep,
+  rentCheckView,
+  rentOriginOf,
+  rentStateOf,
+  totalOf,
+} from './rent-lines';
+import type { RentEntry, RentState } from './rent-lines';
+import { LINE_TYPE_CLASS } from './rent-lines';
+import { rentDifferences } from './rent-differences';
 import {
   ADJUSTMENT_PENDING,
   adjustmentWindow,
@@ -141,20 +177,58 @@ function monthOf(date: Date): Date {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1));
 }
 
-/** Marca de origen de un renglón cargado o editado a mano: el recálculo tras un ajuste no lo toca. */
-export const MANUAL_SOURCE = 'Manual';
+/** Lo que hace falta del contrato para armar su alquiler: locadores, reglas y ajustes aplicados. */
+const RENT_CONTRACT_INCLUDE = {
+  lessors: { include: { person: true } },
+  termsVersions: { orderBy: { validFrom: 'asc' } },
+  adjustments: { where: { appliedAt: { not: null } }, orderBy: { adjustmentDate: 'asc' } },
+} as const;
 
-/**
- * Renglón que sale del alquiler del período (lo rehace el recálculo tras un ajuste): el
- * alquiler y el primer mes diferido que arma el generador, y las bonificaciones de las
- * reglas. Los cargados o editados a mano llevan `sourceType` 'Manual' y no entran. Los
- * renglones Alquiler anteriores a esa marca no se distinguen de los generados y se rehacen
- * (con la auditoría del recálculo guardando lo quitado completo).
- */
-function isRentDependentLine(line: { type: string; sourceType: string | null }): boolean {
-  if (line.sourceType === 'ContractTermsVersion') return true;
-  return line.type === LineItemType.Alquiler && (line.sourceType == null || line.sourceType === 'DeferredFirstMonth');
+/** El mismo contrato como estaba antes de un ajuste: sin él y con el alquiler anterior. */
+function contractWithout(contract: any, adjustmentId: string): any {
+  const adjustment = (contract?.adjustments ?? []).find((a: { id: string }) => a.id === adjustmentId);
+  if (!adjustment) return null;
+  return {
+    ...contract,
+    rentAmount: adjustment.previousAmount,
+    adjustments: contract.adjustments.filter((a: { id: string }) => a.id !== adjustmentId),
+  };
 }
+
+/** Lo que dispara un recálculo: un ajuste aplicado, o el mantenimiento. */
+type RefreshTrigger = { kind: 'adjustment'; adjustmentId: string; adjustmentDate: Date } | { kind: 'maintenance' };
+
+/** Lo que el recálculo de un borrador quita y agrega, con el total antes y después. */
+interface RefreshPlan {
+  id: string;
+  contractId: string;
+  period: string;
+  removed: RentEntry[];
+  added: RentEntry[];
+  totalBefore: string;
+  totalAfter: string;
+}
+
+/** El lugar de un renglón en el alquiler del mes: el alquiler, el primer mes diferido o la bonificación. */
+function slotOf(line: { type: string; sourceType?: string | null; rentOrigin?: string | null }): RentLineOrigin {
+  const origin = rentOriginOf(line);
+  if (origin) return origin;
+  return natureToKeep(line) === MANUAL_DISCOUNT ? RentLineOrigin.ContractDiscount : RentLineOrigin.Rent;
+}
+
+/** `refreshed`: rehizo los renglones; `adopted`: anotó la referencia de un borrador anterior sin tocarlo. */
+type RefreshResult = 'refreshed' | 'unchanged' | 'adopted' | 'skipped';
+
+/** Estados en los que una liquidación todavía no se emitió (o ya no vale): su alquiler no cuenta como cobrado. */
+const UNBILLED_STATUSES = new Set<string>([LiquidacionStatus.Borrador, LiquidacionStatus.Revision, LiquidacionStatus.Anulada]);
+
+/** Una confirmación que deja de valer se borra junto con el cambio que la invalidó. */
+const CLEARED_CONFIRMATION = {
+  rentConfirmationHash: null,
+  rentConfirmationReason: null,
+  rentConfirmedById: null,
+  rentConfirmedAt: null,
+};
 
 /** Serie de numeración de las liquidaciones (una por inmobiliaria); el nombre `RECIBO_...` es histórico, no numera recibos. */
 const RECEIPT_SERIES = 'RECIBO_LIQUIDACION';
@@ -238,9 +312,33 @@ export class LiquidacionesService implements OnModuleInit {
 
   onModuleInit(): void {
     this.adjustments.onApplied(async (event) => {
-      await this.refreshDraftsAfterAdjustment(event);
-      await this.chargeLateAdjustment(event);
+      // El cobro de la diferencia de lo emitido corre aunque falle el recálculo de algún borrador.
+      try {
+        await this.refreshDraftsAfterAdjustment(event);
+      } finally {
+        await this.chargeLateAdjustment(event);
+      }
     });
+    this.adjustments.useRentDifferences((contractId, upTo) => this.rentDifferenceReport(contractId, upTo));
+  }
+
+  /** Deja constancia de los borradores o liquidaciones que un proceso no pudo tratar (los demás siguieron). */
+  private async recordFailures(operation: string, tenantId: string, entityId: string | null, failed: { id: string; error: string }[]) {
+    if (failed.length === 0) return;
+    this.logger.error(`${operation}: some items failed`, { failed });
+    await this.audit.record(this.prisma.client as any, {
+      action: 'UPDATE',
+      entity: 'Liquidacion',
+      entityId,
+      tenantId,
+      metadata: { operation, failed },
+    });
+  }
+
+  /** El código o el mensaje con que falló un elemento de un proceso por lotes. */
+  private failureOf(id: string, error: unknown) {
+    const body = (error as { getResponse?: () => unknown }).getResponse?.() as { error?: string } | undefined;
+    return { id, error: body?.error ?? (error as Error).message };
   }
 
   // ─── Auto-Generation ────────────────────────────────
@@ -371,25 +469,9 @@ export class LiquidacionesService implements OnModuleInit {
 
     // Correcciones de ajustes provisorios todavía sin facturar: se piden hasta el mes anterior
     // al período, porque el propio período ya sale con el alquiler corregido.
-    const pendingTrueUps = await this.adjustments.getPendingTrueUps(
-      contract.id,
-      periodKey(addMonthsClamped(period, -1)),
-    );
-    const trueUps = pendingTrueUps.flatMap((t) => {
-      const total = new Decimal(t.total);
-      if (total.isZero()) return [];
-      const label = `Corrección de ajuste provisorio (${t.effectiveFrom} a ${periodKey(addMonthsClamped(period, -1))})`;
-      return [
-        {
-          // Un crédito (el estimado se pasó) es un descuento a favor del inquilino.
-          type: total.isNegative() ? LineItemType.Descuento : LineItemType.AjusteRetroactivo,
-          description: total.isNegative() ? `${label}, a favor del inquilino` : label,
-          amount: total.abs().toFixed(2),
-          sourceType: 'ContractAdjustment',
-          sourceId: t.adjustmentId,
-        },
-      ];
-    });
+    // Diferencias de alquiler de meses anteriores cubiertos por la corrección de un ajuste
+    // provisorio: lo que corresponde por el definitivo menos lo emitido y lo ya cobrado, mes por mes.
+    const trueUps = await this.rentDifferenceLines(contract, period, defaults);
 
     // Boletas de servicios e impuestos que se cobran al inquilino: las partes sin facturar cuyo
     // mes ya llegó. Una boleta cargada después de generada la liquidación del mes entra en la
@@ -453,6 +535,8 @@ export class LiquidacionesService implements OnModuleInit {
           subtotal: built.subtotal,
           total: built.total,
           currency: contract.rentCurrency,
+          // Lo que corresponde por contrato con lo que se armó: el recálculo tras un ajuste lo compara.
+          expectedRentHash: expectedHash(expectedEntries(built.lines, period, contract.rentCurrency)),
           lineItems: {
             create: built.lines.map((l) => ({
               tenantId,
@@ -465,17 +549,13 @@ export class LiquidacionesService implements OnModuleInit {
               beneficiary: l.beneficiary,
               sourceType: l.sourceType,
               sourceId: l.sourceId,
+              rentOrigin: l.rentOrigin,
+              forPeriod: l.forPeriod,
             })),
           },
         },
         });
-        // Las correcciones se marcan facturadas en la misma transacción que crea la
-        // liquidación: una corrección entra en una sola liquidación.
-        await this.adjustments.markTrueUpBilled(
-          pendingTrueUps.map((t) => t.adjustmentId),
-          tx,
-        );
-        // Lo mismo con las partes de boletas: cada una se factura una sola vez.
+        // Las partes de boletas: cada una se factura una sola vez.
         await this.serviceBills.markBilled(
           tx,
           // Una parte con diferencia por descuento tiene dos renglones con el mismo id.
@@ -518,6 +598,7 @@ export class LiquidacionesService implements OnModuleInit {
     contract: any,
     period: Date,
     defaults: OperationalDefaults,
+    db: any = this.prisma.client,
   ): Promise<LiquidationBuilderInput> {
     // Las reglas de ese mes: las del primer día del contrato si el mes es el de inicio.
     const startDate: Date = contract.startDate;
@@ -551,7 +632,7 @@ export class LiquidacionesService implements OnModuleInit {
       startDate.getUTCFullYear() * 12 + startDate.getUTCMonth() + 1;
     if (conventions.firstDueMode === FirstDueMode.VencimientoMesSiguiente && isMonthAfterStart) {
       const startRent = rentAtDate({ ...rentSource, date: startMonthStart });
-      const billed = await this.prisma.client.liquidacion.findFirst({
+      const billed = await db.liquidacion.findFirst({
         where: { contractId: contract.id, period: startMonthStart },
       });
       firstMonth = { monthlyAmount: startRent.amount, alreadyBilled: !!billed };
@@ -702,6 +783,7 @@ export class LiquidacionesService implements OnModuleInit {
 
     const warnings = await this.warningsFor(items);
     const today = todayInAR();
+    const rentChecks = await this.rentChecksFor(items);
     return {
       items: items.map(({ payments, ...item }: any, i: number) => ({
         ...item,
@@ -712,6 +794,7 @@ export class LiquidacionesService implements OnModuleInit {
         balance: outstandingBalance({ total: String(item.total ?? '0'), payments }).toFixed(2),
         isOverdue: isOverdue(item, today),
         warnings: warnings[i],
+        rentCheck: rentChecks[i],
       })),
       total,
       page: filters.page,
@@ -801,10 +884,12 @@ export class LiquidacionesService implements OnModuleInit {
     }
 
     const [warnings] = await this.warningsFor([liquidacion]);
+    const [rentCheck] = await this.rentChecksFor([liquidacion]);
     const payments = liquidacion.payments ?? [];
     return {
       ...liquidacion,
       warnings,
+      rentCheck,
       // Lo cobrado con cobros vigentes y el saldo, como texto con 2 decimales: la pantalla no resta.
       paidAmount: paidAmount(payments).toFixed(2),
       balance: outstandingBalance({ total: String(liquidacion.total ?? '0'), payments }).toFixed(2),
@@ -820,24 +905,24 @@ export class LiquidacionesService implements OnModuleInit {
 
   // ─── Line Item CRUD ─────────────────────────────────
 
+  /**
+   * Alta, edición y quita de renglones: cada una en una transacción con la fila de la liquidación
+   * bloqueada y el estado comprobado adentro, así un cambio y una aprobación simultáneos se
+   * ordenan y ningún renglón entra a una liquidación que ya no es editable.
+   */
   async addLineItem(liquidacionId: string, data: unknown) {
     const validated: any = parseOrThrow(CreateLiquidacionLineItemSchema, data, 'Invalid line item data');
-
     const tenantId = this.tenantContext.getTenantId()!;
 
     // El renglón y los totales van juntos, con la fila bloqueada: una transición simultánea
     // espera, y un fallo no deja totales viejos (DEF-266).
     const lineItem = await this.prisma.client.$transaction(async (tx: any) => {
-      await this.lockLiquidacion(tx, tenantId, liquidacionId);
-      const liquidacion = await this.ensureEditable(liquidacionId, tx);
-
-      // Get max sort order
+      const liquidacion = await this.lockEditable(tx, tenantId, liquidacionId);
       const maxSort = await tx.liquidacionLineItem.findFirst({
         where: { liquidacionId },
         orderBy: { sortOrder: 'desc' },
         select: { sortOrder: true },
       });
-
       const created = await tx.liquidacionLineItem.create({
         data: {
           tenantId,
@@ -850,10 +935,11 @@ export class LiquidacionesService implements OnModuleInit {
           beneficiary: validated.beneficiary ?? defaultBeneficiary(validated.type),
           sortOrder: (maxSort?.sortOrder ?? 0) + 1,
           sourceType: MANUAL_SOURCE,
+          // Un alquiler o una bonificación cargados a mano siguen contando como tales aunque después se les cambie el tipo.
+          rentOrigin: natureToKeep({ type: validated.type, sourceType: MANUAL_SOURCE }),
         },
       });
-
-      await this.recalculateTotals(liquidacionId, tx);
+      await this.afterLinesChanged(tx, liquidacionId);
       return created;
     });
 
@@ -873,21 +959,19 @@ export class LiquidacionesService implements OnModuleInit {
     const tenantId = this.tenantContext.getTenantId()!;
 
     const lineItem = await this.prisma.client.$transaction(async (tx: any) => {
-      const found = await tx.liquidacionLineItem.findFirst({
-        where: { id: lineItemId, ...(liquidacionId ? { liquidacionId } : {}) },
-      });
-      if (found) await this.lockLiquidacion(tx, tenantId, found.liquidacionId);
-      // Se vuelve a leer con la fila bloqueada: otro pedido pudo haberlo quitado mientras tanto.
-      const current = found ? await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } }) : null;
-
-      if (!current) {
-        throw new NotFoundException({
-          error: 'LINE_ITEM_NOT_FOUND',
-          message: 'Ese renglón ya no existe.',
+      const current = await this.lockLineItem(tx, tenantId, lineItemId, liquidacionId);
+      // Lo que aporta otro módulo (una boleta, un punitorio, un cargo, una diferencia de alquiler) se
+      // calcula allá: no se cambia de tipo ni de importe acá. Se puede quitar, y eso libera su origen.
+      const retyped = validated.type !== undefined && validated.type !== current.type;
+      const reamounted = validated.amount !== undefined && !new Money(String(validated.amount)).eq(String(current.amount));
+      if (isModuleLine(current) && (retyped || reamounted)) {
+        throw new ConflictException({
+          error: 'LINE_ITEM_FROM_OTHER_MODULE',
+          message: 'Este renglón lo trae otro módulo (una boleta, un punitorio, un cargo o una corrección): no se cambia su tipo ni su importe acá. Quitalo y corregilo donde se originó.',
+          lineItemId,
+          sourceType: current.sourceType,
         });
       }
-
-      await this.ensureEditable(current.liquidacionId, tx);
 
       // Si cambia el tipo y no se indica el destino ni la comisión, rigen los del tipo nuevo.
       const patch = { ...validated };
@@ -895,21 +979,21 @@ export class LiquidacionesService implements OnModuleInit {
         patch.commissionable ??= defaultCommissionable(validated.type);
         patch.beneficiary ??= defaultBeneficiary(validated.type);
       }
-      // Un renglón de alquiler generado que se edita a mano pasa a ser del usuario: un ajuste posterior no lo pisa.
-      if (
-        isRentDependentLine(current) &&
-        (validated.amount !== undefined || validated.description !== undefined || validated.type !== undefined)
-      ) {
+      // Un renglón que cuenta como alquiler o bonificación conserva esa naturaleza al editarse: sigue
+      // en la comparación con el contrato aunque se le cambie el tipo o el importe. Uno que salió del
+      // alquiler pasa además a editado a mano: el recálculo tras un ajuste ya no lo reemplaza.
+      const edits =
+        validated.amount !== undefined || validated.description !== undefined || validated.type !== undefined;
+      // La naturaleza se evalúa sobre el renglón tal como queda: uno que pasa a ser alquiler entra.
+      const nature = edits ? (natureToKeep(current) ?? natureToKeep({ ...current, ...patch })) : null;
+      if (nature) patch.rentOrigin = nature;
+      if (edits && rentOriginOf(current)) {
         patch.sourceType = MANUAL_SOURCE;
         patch.sourceId = null;
       }
 
-      await tx.liquidacionLineItem.update({
-        where: { id: lineItemId },
-        data: patch,
-      });
-
-      await this.recalculateTotals(current.liquidacionId, tx);
+      await tx.liquidacionLineItem.update({ where: { id: lineItemId }, data: patch });
+      await this.afterLinesChanged(tx, current.liquidacionId);
       return current;
     });
 
@@ -925,45 +1009,10 @@ export class LiquidacionesService implements OnModuleInit {
   /** `ofLiquidacionId` es el de la URL: un renglón de otra liquidación responde 404 (DEF-267). */
   async removeLineItem(lineItemId: string, ofLiquidacionId?: string) {
     const tenantId = this.tenantContext.getTenantId()!;
-    // Todo se lee dentro de la transacción: lo que queda en la auditoría es lo que se borró.
+    // Todo se lee dentro de la transacción, con la fila bloqueada: lo que queda en la auditoría es lo que se borró.
     const liquidacionId = await this.prisma.client.$transaction(async (tx: any) => {
-      const found = await tx.liquidacionLineItem.findFirst({
-        where: { id: lineItemId, ...(ofLiquidacionId ? { liquidacionId: ofLiquidacionId } : {}) },
-      });
-      if (found) await this.lockLiquidacion(tx, tenantId, found.liquidacionId);
-      // Se vuelve a leer con la fila bloqueada: dos quitas simultáneas dan 404 y no un 500.
-      const lineItem = found ? await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } }) : null;
-      if (!lineItem) {
-        throw new NotFoundException({
-          error: 'LINE_ITEM_NOT_FOUND',
-          message: 'Ese renglón ya no existe.',
-        });
-      }
-      await this.ensureEditable(lineItem.liquidacionId, tx);
-
-      await tx.liquidacionLineItem.delete({ where: { id: lineItemId } });
-      const surplusLineItems: unknown[] = [];
-      if (lineItem.type === LineItemType.Multa && lineItem.sourceType === 'Penalty' && lineItem.sourceId) {
-        // Los punitorios de ese renglón vuelven a quedar pendientes para la próxima liquidación.
-        await this.penalties.release(tx, lineItem.liquidacionId, lineItem.sourceId);
-      }
-      if (lineItem.sourceType === 'PendingCharge' && lineItem.sourceId) {
-        await this.charges.releaseFromLiquidation(tx, { ids: [lineItem.sourceId] });
-      }
-      if (lineItem.sourceType === 'ContractAdjustment' && lineItem.sourceId) {
-        await this.adjustments.releaseTrueUps([lineItem.sourceId], tx);
-      }
-      if (lineItem.sourceType === 'ServiceBillAllocation' && lineItem.sourceId) {
-        await this.serviceBills.release(tx, { ids: [lineItem.sourceId] });
-        // El renglón de la diferencia por descuento anual de esa parte sale junto con el principal.
-        const surplusWhere = {
-          liquidacionId: lineItem.liquidacionId,
-          sourceType: 'ServiceBillAllocationSurplus',
-          sourceId: lineItem.sourceId,
-        };
-        surplusLineItems.push(...(await tx.liquidacionLineItem.findMany({ where: surplusWhere })));
-        await tx.liquidacionLineItem.deleteMany({ where: surplusWhere });
-      }
+      const lineItem = await this.lockLineItem(tx, tenantId, lineItemId, ofLiquidacionId);
+      const cascaded = await this.detachLineItem(tx, lineItem);
       await this.audit.record(tx, {
         action: 'DELETE',
         entity: 'LiquidacionLineItem',
@@ -972,12 +1021,15 @@ export class LiquidacionesService implements OnModuleInit {
         metadata: {
           operation: 'liquidacion.line-item.remove',
           parent: { entity: 'Liquidacion', id: lineItem.liquidacionId },
-          released: lineItem.sourceId ? { sourceType: lineItem.sourceType, sourceId: lineItem.sourceId } : null,
-          cascadedLineItems: auditJson(surplusLineItems),
+          released:
+            lineItem.sourceId && lineItem.sourceType !== MANUAL_SOURCE
+              ? { sourceType: lineItem.sourceType, sourceId: lineItem.sourceId }
+              : null,
+          cascadedLineItems: auditJson(cascaded),
         },
       });
-      // Los totales se recalculan antes del commit: la baja y los totales nuevos van juntos.
-      await this.recalculateTotals(lineItem.liquidacionId, tx);
+      // Los totales (y la marca del alquiler) se recalculan antes del commit: la baja y lo nuevo van juntos.
+      await this.afterLinesChanged(tx, lineItem.liquidacionId);
       return lineItem.liquidacionId as string;
     });
 
@@ -986,6 +1038,159 @@ export class LiquidacionesService implements OnModuleInit {
       liquidacionId,
     });
 
+    return this.findOne(liquidacionId);
+  }
+
+  /**
+   * Quita un renglón y devuelve a pendiente lo que había tomado (punitorios, cargos, partes de
+   * boletas con su diferencia por descuento). Devuelve los renglones que salieron en cascada. Una
+   * corrección de un ajuste provisorio no toma nada: al quitarla, su mes vuelve a quedar pendiente
+   * porque deja de estar cobrado. Corre en la transacción de quien lo llama.
+   */
+  private async detachLineItem(tx: any, lineItem: any): Promise<unknown[]> {
+    // deleteMany: un renglón que ya salió en cascada con otro (la diferencia de una boleta) no hace fallar la quita.
+    await tx.liquidacionLineItem.deleteMany({ where: { id: lineItem.id, liquidacionId: lineItem.liquidacionId } });
+    const cascaded: unknown[] = [];
+    if (lineItem.type === LineItemType.Multa && lineItem.sourceType === 'Penalty' && lineItem.sourceId) {
+      // Los punitorios de ese renglón vuelven a quedar pendientes para la próxima liquidación.
+      await this.penalties.release(tx, lineItem.liquidacionId, lineItem.sourceId);
+    }
+    if (lineItem.sourceType === 'PendingCharge' && lineItem.sourceId) {
+      await this.charges.releaseFromLiquidation(tx, { ids: [lineItem.sourceId] });
+    }
+    if (lineItem.sourceType === 'ServiceBillAllocation' && lineItem.sourceId) {
+      await this.serviceBills.release(tx, { ids: [lineItem.sourceId] });
+      // El renglón de la diferencia por descuento anual de esa parte sale junto con el principal.
+      const surplusWhere = {
+        liquidacionId: lineItem.liquidacionId,
+        sourceType: 'ServiceBillAllocationSurplus',
+        sourceId: lineItem.sourceId,
+      };
+      cascaded.push(...(await tx.liquidacionLineItem.findMany({ where: surplusWhere })));
+      await tx.liquidacionLineItem.deleteMany({ where: surplusWhere });
+    }
+    return cascaded;
+  }
+
+  /**
+   * Busca el renglón (de la liquidación de la URL, si viene), bloquea su liquidación, comprueba que
+   * siga editable y lo vuelve a leer con la fila bloqueada: dos pedidos simultáneos sobre el mismo
+   * renglón dan 404 y no un 500, y lo que se cambia es lo que hay ahora.
+   */
+  private async lockLineItem(tx: any, tenantId: string, lineItemId: string, ofLiquidacionId?: string) {
+    const notFound = () =>
+      new NotFoundException({ error: 'LINE_ITEM_NOT_FOUND', message: 'Ese renglón ya no existe.' });
+    const found = await tx.liquidacionLineItem.findFirst({
+      where: { id: lineItemId, ...(ofLiquidacionId ? { liquidacionId: ofLiquidacionId } : {}) },
+    });
+    if (!found) throw notFound();
+    await this.lockEditable(tx, tenantId, found.liquidacionId);
+    const current = await tx.liquidacionLineItem.findFirst({ where: { id: lineItemId } });
+    if (!current) throw notFound();
+    return current;
+  }
+
+  // ─── Alquiler frente al contrato ────────────────────
+
+  /**
+   * «Restablecer lo calculado»: reemplaza los renglones de alquiler y bonificación del borrador por
+   * los que corresponden hoy por contrato y conserva los demás (cargos, servicios, punitorios,
+   * correcciones). Con la fila bloqueada y auditado con lo que había y lo que quedó.
+   */
+  async restoreRentLines(liquidacionId: string) {
+    await this.prisma.client.$transaction(async (tx: any) => {
+      const liquidacion = await this.lockEditable(tx, this.tenantContext.getTenantId()!, liquidacionId);
+      const { lines, state, built, contract } = await this.rentStateIn(tx, liquidacion);
+      this.assertSameCurrency(liquidacion, contract, state);
+      if (state.comparison.conforming) {
+        throw new ConflictException({
+          error: 'RENT_LINES_CONFORM',
+          message: 'El alquiler y las bonificaciones del borrador ya son los que corresponden por contrato.',
+        });
+      }
+      const removed = lines.filter(isRentLine);
+      for (const line of removed) await this.detachLineItem(tx, line);
+      const kept = await tx.liquidacionLineItem.findMany({ where: { liquidacionId }, orderBy: { sortOrder: 'asc' } });
+      const added = await this.writeExpectedLines(tx, liquidacion, built, state.expected, kept);
+      const totals = await this.recalculateTotals(liquidacionId, tx);
+      await tx.liquidacion.update({ where: { id: liquidacionId }, data: CLEARED_CONFIRMATION });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: liquidacionId,
+        before: { total: liquidacion.total.toString(), lineItems: auditJson(removed) },
+        after: { total: totals.total.toString(), lineItems: auditJson(added) },
+        metadata: {
+          operation: 'liquidacion.rent-lines.restore',
+          period: periodKey(liquidacion.period),
+          surplus: state.comparison.surplus,
+          missing: state.comparison.missing,
+        },
+      });
+    });
+    this.logger.log('Rent line items restored', { liquidacionId, userId: this.tenantContext.getUserId() });
+    return this.findOne(liquidacionId);
+  }
+
+  /**
+   * «Confirmar estos importes»: deja constancia de que una persona vio que el alquiler o las
+   * bonificaciones del borrador no son los del contrato y los aceptó, con su motivo. La
+   * confirmación queda atada a la huella del estado que esa persona vio (`fingerprint`, la del
+   * detalle): si el borrador o lo que corresponde por contrato cambian, deja de valer sola.
+   */
+  async confirmRentLines(liquidacionId: string, data: unknown) {
+    const validated: { reason: string; fingerprint: string } = parseOrThrow(
+      ConfirmRentLinesSchema,
+      data,
+      'Invalid confirmation',
+    );
+    await this.prisma.client.$transaction(async (tx: any) => {
+      const liquidacion = await this.lockConfirmable(tx, this.tenantContext.getTenantId()!, liquidacionId);
+      const { state, contract } = await this.rentStateIn(tx, liquidacion);
+      this.assertSameCurrency(liquidacion, contract, state);
+      if (state.comparison.conforming) {
+        throw new ConflictException({
+          error: 'RENT_LINES_CONFORM',
+          message: 'El alquiler y las bonificaciones del borrador ya son los que corresponden por contrato: no hay nada que confirmar.',
+        });
+      }
+      if (validated.fingerprint !== state.fingerprint) {
+        throw new ConflictException({
+          error: 'RENT_LINES_CHANGED',
+          message: 'El borrador cambió desde que lo abriste. Revisá la diferencia de nuevo antes de confirmarla.',
+          ...this.rentConflictDetail(liquidacionId, state),
+        });
+      }
+      const confirmedAt = new Date();
+      await tx.liquidacion.update({
+        where: { id: liquidacionId },
+        data: {
+          rentConfirmationHash: state.fingerprint,
+          rentConfirmationReason: validated.reason,
+          rentConfirmedById: this.tenantContext.getUserId() ?? null,
+          rentConfirmedAt: confirmedAt,
+        },
+      });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: liquidacionId,
+        after: { rentConfirmationReason: validated.reason, rentConfirmedAt: confirmedAt.toISOString() },
+        metadata: {
+          operation: 'liquidacion.rent-lines.confirm',
+          period: periodKey(liquidacion.period),
+          fingerprint: state.fingerprint,
+          status: liquidacion.status,
+          provisionalCorrection: state.provisionalCorrection,
+          expected: state.expected,
+          actual: state.actual,
+          surplus: state.comparison.surplus,
+          missing: state.comparison.missing,
+          total: { current: state.currentTotal, restored: state.restoredTotal },
+        },
+      });
+    });
+    this.logger.log('Rent line items confirmed', { liquidacionId, userId: this.tenantContext.getUserId() });
     return this.findOne(liquidacionId);
   }
 
@@ -1028,7 +1233,7 @@ export class LiquidacionesService implements OnModuleInit {
   private async transitionInTx(tx: any, tenantId: string, id: string, toStatus: LiquidacionStatus) {
     const updateData: any = { status: toStatus };
     await this.lockLiquidacion(tx, tenantId, id);
-    const liquidacion = await tx.liquidacion.findFirst({ where: { id }, include: { lineItems: true } });
+    const liquidacion = await tx.liquidacion.findFirst({ where: { id }, include: { lineItems: { orderBy: { sortOrder: 'asc' } } } });
     if (!liquidacion) {
       throw new NotFoundException({
         error: 'LIQUIDACION_NOT_FOUND',
@@ -1066,6 +1271,11 @@ export class LiquidacionesService implements OnModuleInit {
       await this.annulInTx(tx, id, 'liquidacion.annul');
       return { fromStatus, updateData };
     }
+
+    // El alquiler frente al contrato, sobre los renglones leídos con la fila bloqueada: un alta, una
+    // edición o un recálculo en curso terminan antes, y lo que se aprueba es lo que se comprobó. Al
+    // aprobar deja la huella de los renglones; al enviar, compara contra ella.
+    Object.assign(updateData, await this.assertRentLinesForTransition(tx, liquidacion, toStatus));
 
     // On transition to Enviada: trigger PDF + email
     if (toStatus === LiquidacionStatus.Enviada) {
@@ -1704,6 +1914,125 @@ export class LiquidacionesService implements OnModuleInit {
     });
   }
 
+  // ─── Diferencias de alquiler de un ajuste provisorio ─
+
+  /**
+   * La cuenta, mes por mes, de la corrección de los ajustes provisorios del contrato, para los meses
+   * anteriores a `upTo` cubiertos por un ajuste definitivo (`trueUpOfId`): lo que corresponde por
+   * el definitivo, lo emitido como alquiler en la liquidación emitida y vigente del mes, lo ya
+   * cobrado como diferencia de ese mes (renglones de liquidaciones no anuladas y cargos pendientes)
+   * y si alguien la dio por saldada. `rentDifferences` decide lo que falta (función pura).
+   */
+  private async rentDifferenceMonths(contract: any, upTo: Date, defaults: OperationalDefaults, db: any = this.prisma.client) {
+    const finals: any[] = await db.contractAdjustment.findMany({
+      where: { contractId: contract.id, trueUpOfId: { not: null }, appliedAt: { not: null } },
+      orderBy: [{ adjustmentDate: 'asc' }, { periodNumber: 'asc' }],
+    });
+    if (finals.length === 0) return [];
+    const from = monthOf(finals[0].adjustmentDate);
+    if (from.getTime() >= upTo.getTime()) return [];
+    const periods: Date[] = [];
+    for (let p = from; p.getTime() < upTo.getTime(); p = addMonthsClamped(p, 1)) periods.push(p);
+    const range = { gte: from, lt: upTo };
+    const [liqs, lines, charges, settlements] = await Promise.all([
+      db.liquidacion.findMany({ where: { contractId: contract.id, period: range }, include: { lineItems: true } }),
+      db.liquidacionLineItem.findMany({
+        where: { forPeriod: range, liquidacion: { contractId: contract.id, status: { not: LiquidacionStatus.Anulada } } },
+      }),
+      db.pendingCharge.findMany({ where: { contractId: contract.id, forPeriod: range, status: PendingChargeStatus.Pendiente } }),
+      db.rentDifferenceSettlement.findMany({ where: { contractId: contract.id, period: range } }),
+    ]);
+    const same = (a: Date | null, b: Date) => !!a && a.getTime() === b.getTime();
+    const signed = (l: { type: string; amount: unknown }) => new Money(String(l.amount)).times(l.type === LineItemType.Descuento ? -1 : 1);
+    const months = [];
+    for (const p of periods) {
+      const adjustment = [...finals].reverse().find((f) => monthOf(f.adjustmentDate).getTime() <= p.getTime());
+      if (!adjustment) continue;
+      const built = buildLiquidation(await this.rentInput(contract, p, defaults, db));
+      const expected = built.skipped
+        ? new Money(0)
+        : sumMoney(built.lines.filter((l) => l.rentOrigin === RentLineOrigin.Rent || l.rentOrigin === RentLineOrigin.DeferredFirstMonth).map((l) => l.amount));
+      const liq = liqs.find((l: any) => same(l.period, p));
+      const isEmitted = !!liq && !UNBILLED_STATUSES.has(liq.status);
+      const emitted = isEmitted
+        ? sumMoney(liq.lineItems.filter((l: any) => !l.forPeriod && isRentLine(l) && LINE_TYPE_CLASS[l.type as LineItemType] === 'rent').map((l: any) => String(l.amount)))
+        : null;
+      const charged = [
+        ...lines.filter((l: any) => same(l.forPeriod, p)).map(signed),
+        ...charges.filter((c: any) => same(c.forPeriod, p)).map((c: any) => new Money(String(c.amount))),
+      ].reduce((acc, v) => acc.plus(v), new Money(0));
+      months.push({
+        adjustment,
+        input: {
+          period: periodKey(p),
+          expected: expected.toFixed(2),
+          emitted: emitted ? emitted.toFixed(2) : null,
+          charged: charged.toFixed(2),
+          settled: settlements.some((x: any) => same(x.period, p)),
+        },
+      });
+    }
+    const outcome = rentDifferences(months.map((m) => m.input));
+    return months.map((m, i) => ({ ...m.input, ...outcome[i], adjustment: m.adjustment }));
+  }
+
+  /** Los renglones de diferencia que entran en la liquidación de `period`: uno por mes con algo pendiente. */
+  private async rentDifferenceLines(contract: any, period: Date, defaults: OperationalDefaults) {
+    const months = await this.rentDifferenceMonths(contract, period, defaults);
+    return months
+      .filter((m) => m.status === 'pending')
+      .map((m) => {
+        const amount = new Money(m.amount);
+        const label = `Corrección del ajuste provisorio de ${m.period.split('-').reverse().join('/')}`;
+        return {
+          // Un crédito (el estimado se pasó, o se cobró de más) es un descuento a favor del inquilino.
+          type: amount.isNegative() ? LineItemType.Descuento : LineItemType.AjusteRetroactivo,
+          description: amount.isNegative() ? `${label}, a favor del inquilino` : label,
+          amount: amount.abs().toFixed(2),
+          sourceType: 'ContractAdjustment',
+          sourceId: m.adjustment.id,
+          forPeriod: new Date(`${m.period}-01T00:00:00.000Z`),
+        };
+      });
+  }
+
+  /**
+   * Las correcciones de ajustes provisorios de un contrato con su cuenta por mes (lo que lee
+   * `GET /contracts/:id/adjustments?pendingTrueUp=true`): por cada ajuste definitivo, los meses
+   * hasta `upTo` (`YYYY-MM`, por defecto el mes en curso) con lo que falta cobrar (`pending`), los
+   * que esperan una liquidación emitida o que alguien los dé por saldados (`waiting`) y el total.
+   */
+  async rentDifferenceReport(contractId: string, upTo?: string) {
+    const contract = await this.loadContractForRent(contractId);
+    if (!contract) return [];
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    const until = addMonthsClamped(upTo ? new Date(`${upTo}-01T00:00:00.000Z`) : monthOf(todayInAR()), 1);
+    const months = await this.rentDifferenceMonths(contract, until, defaults);
+    const finals = [...new Map(months.map((m) => [m.adjustment.id, m.adjustment])).values()];
+    const provisionals = await this.prisma.client.contractAdjustment.findMany({
+      where: { id: { in: finals.map((f: any) => f.trueUpOfId) } },
+    });
+    return finals.flatMap((final: any) => {
+      const own = months.filter((m) => m.adjustment.id === final.id && (m.status === 'pending' || m.status === 'waiting'));
+      if (own.length === 0) return [];
+      const provisional = provisionals.find((p: { id: string }) => p.id === final.trueUpOfId);
+      return [
+        {
+          adjustmentId: final.id,
+          provisionalAdjustmentId: final.trueUpOfId,
+          contractId,
+          periodNumber: final.periodNumber,
+          effectiveFrom: periodKey(final.adjustmentDate),
+          provisionalRent: provisional ? provisional.newAmount.toString() : null,
+          officialRent: final.newAmount.toString(),
+          monthlyDelta: provisional ? new Money(final.newAmount.toString()).minus(provisional.newAmount.toString()).toFixed(2) : null,
+          months: own.map((m) => ({ period: m.period, status: m.status, delta: m.amount, expected: m.expected, emitted: m.emitted, charged: m.charged })),
+          total: own.reduce((acc, m) => acc.plus(m.amount), new Money(0)).toFixed(2),
+        },
+      ];
+    });
+  }
+
   /**
    * Bloquea la fila de la liquidación hasta el fin de la transacción (el SQL crudo filtra la
    * inmobiliaria a mano). Es el único bloqueo de la liquidación: lo usan las transiciones, los
@@ -1718,15 +2047,57 @@ export class LiquidacionesService implements OnModuleInit {
     }
   }
 
+  /**
+   * «Dar por saldada la diferencia de <mes>»: un mes cubierto por la corrección de un ajuste
+   * provisorio que espera una liquidación emitida (por ejemplo, anterior a la carga del contrato en
+   * el sistema) o que tiene una diferencia que no se va a cobrar. Con motivo y auditado; Admin o
+   * Gerente. Desde entonces ese mes no genera ni consume diferencia.
+   */
+  async settleRentDifference(data: unknown) {
+    const input: { contractId: string; period: string; reason: string } = parseOrThrow(
+      SettleRentDifferenceSchema,
+      data,
+      'Invalid settlement',
+    );
+    const contract = await this.loadContractForRent(input.contractId);
+    if (!contract) throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'El contrato ya no existe.' });
+    const period = new Date(`${input.period}-01T00:00:00.000Z`);
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    const month = (await this.rentDifferenceMonths(contract, addMonthsClamped(period, 1), defaults)).find((m) => m.period === input.period);
+    if (!month || (month.status !== 'pending' && month.status !== 'waiting')) {
+      throw new ConflictException({
+        error: 'NOTHING_TO_SETTLE',
+        message: `El mes ${input.period} no tiene una diferencia de alquiler pendiente.`,
+      });
+    }
+    await this.prisma.client.$transaction(async (tx: any) => {
+      const row = await tx.rentDifferenceSettlement.create({
+        data: {
+          tenantId: this.tenantContext.getTenantId()!,
+          contractId: contract.id,
+          period,
+          reason: input.reason,
+          settledById: this.tenantContext.getUserId() ?? null,
+        },
+      });
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'RentDifferenceSettlement',
+        entityId: row.id,
+        after: auditJson(row),
+        metadata: { operation: 'liquidacion.rent-difference.settle', month: { ...month, adjustment: month.adjustment.id } },
+      });
+    });
+    this.logger.log('Rent difference settled', { contractId: contract.id, period: input.period });
+    return this.rentDifferenceReport(contract.id, input.period);
+  }
+
   // ─── Recálculo de borradores tras un ajuste ─────────
 
   /**
    * Un ajuste aplicado después de generar el mes (DEF-133): las liquidaciones del contrato
-   * todavía editables (Borrador o Revisión) desde el mes del ajuste pasan al alquiler nuevo.
-   * Se recalculan en el lugar los renglones que dependen del alquiler (alquiler, primer mes
-   * diferido y bonificaciones de las reglas); los demás (cargos, boletas, punitorios,
-   * correcciones y lo cargado a mano) se conservan. Sobre un borrador no hay cobro
-   * retroactivo: sale con el alquiler que rige. Devuelve cuántas cambió.
+   * todavía editables (Borrador o Revisión) desde el mes del ajuste se recalculan contra el
+   * contrato ya ajustado (`refreshDraft`). Devuelve cuántas cambió.
    */
   async refreshDraftsAfterAdjustment(event: AdjustmentAppliedEvent): Promise<number> {
     const from = monthOf(event.adjustmentDate);
@@ -1736,106 +2107,228 @@ export class LiquidacionesService implements OnModuleInit {
         period: { gte: from },
         status: { in: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision] },
       },
-      include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      select: { id: true },
       orderBy: { period: 'asc' },
     });
-    if (drafts.length === 0) return 0;
-
-    const contract = await this.loadContractForRent(event.contractId);
-    if (!contract) return 0;
-    const defaults = await this.operationalDefaults.get(event.tenantId);
-
     let refreshed = 0;
+    const failed: { id: string; error: string }[] = [];
     for (const draft of drafts) {
-      const built = buildLiquidation(await this.rentInput(contract, draft.period, defaults));
-      if (built.skipped) continue;
-      const manualRent = draft.lineItems.filter(
-        (l: any) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE,
-      );
-      if (manualRent.length > 0) {
-        // El alquiler lo cargó o lo corrigió una persona: no se regenera nada y queda constancia.
-        await this.audit.record(this.prisma.client as any, {
-          action: 'UPDATE',
-          entity: 'Liquidacion',
-          entityId: draft.id,
-          tenantId: event.tenantId,
-          metadata: {
-            operation: 'refresh-after-adjustment-skipped',
-            reason: 'manual-rent-line',
-            adjustmentId: event.adjustmentId,
-            adjustmentDate: event.adjustmentDate.toISOString().slice(0, 10),
-            period: periodKey(draft.period),
-            manualLineItemIds: manualRent.map((l: any) => l.id),
-          },
-        });
-        continue;
+      const trigger: RefreshTrigger = { kind: 'adjustment', adjustmentId: event.adjustmentId, adjustmentDate: event.adjustmentDate };
+      // Cada borrador por su lado: uno que falla no deja sin recalcular a los demás.
+      try {
+        if ((await this.refreshDraft(draft.id, event.tenantId, trigger)).result === 'refreshed') refreshed++;
+      } catch (error) {
+        failed.push(this.failureOf(draft.id, error));
       }
-      const kept = draft.lineItems.filter((l: any) => !isRentDependentLine(l));
-      const before = draft.lineItems.filter((l: any) => isRentDependentLine(l));
-      const unchanged =
-        before.length === built.lines.length &&
-        before.every((l: any, i: number) => new Decimal(l.amount.toString()).eq(built.lines[i].amount)) &&
-        draft.isProvisional === built.isProvisional;
-      if (unchanged) continue;
-
-      await this.prisma.client.$transaction(async (tx: any) => {
-        await tx.liquidacionLineItem.deleteMany({
-          where: { liquidacionId: draft.id, id: { in: before.map((l: any) => l.id) } },
-        });
-        await tx.liquidacionLineItem.createMany({
-          data: built.lines.map((l) => ({
-            tenantId: event.tenantId,
-            liquidacionId: draft.id,
-            type: l.type,
-            description: l.description,
-            amount: l.amount,
-            currency: draft.currency,
-            sortOrder: l.sortOrder,
-            commissionable: l.commissionable,
-            beneficiary: l.beneficiary,
-            sourceType: l.sourceType,
-            sourceId: l.sourceId,
-          })),
-        });
-        // Los renglones que se conservan van después, en el orden que tenían.
-        for (const [i, line] of kept.entries()) {
-          await tx.liquidacionLineItem.update({
-            where: { id: line.id },
-            data: { sortOrder: built.lines.length + i },
-          });
-        }
-        await tx.liquidacion.update({
-          where: { id: draft.id },
-          data: { kind: built.kind, isProvisional: built.isProvisional },
-        });
-        const totals = await this.recalculateTotals(draft.id, tx);
-        const created = await tx.liquidacionLineItem.findMany({
-          where: { liquidacionId: draft.id, id: { notIn: kept.map((l: any) => l.id) } },
-          orderBy: { sortOrder: 'asc' },
-        });
-        await this.audit.record(tx, {
-          action: 'UPDATE',
-          entity: 'Liquidacion',
-          entityId: draft.id,
-          tenantId: event.tenantId,
-          before: { total: draft.total.toString(), lineItems: auditJson(before) },
-          after: { total: totals.total.toString(), lineItems: auditJson(created) },
-          metadata: {
-            operation: 'refresh-after-adjustment',
-            adjustmentId: event.adjustmentId,
-            adjustmentDate: event.adjustmentDate.toISOString().slice(0, 10),
-            period: periodKey(draft.period),
-          },
-        });
-      });
-      refreshed++;
     }
+    await this.recordFailures('refresh-after-adjustment-failed', event.tenantId, event.contractId, failed);
     this.logger.log('Drafts refreshed after adjustment', {
       contractId: event.contractId,
       adjustmentId: event.adjustmentId,
       refreshed,
     });
     return refreshed;
+  }
+
+  /**
+   * Rehace los renglones generados del alquiler de un borrador con lo que corresponde hoy por
+   * contrato (A), con la fila bloqueada y el contrato leído adentro: dos recálculos simultáneos se
+   * ordenan y el segundo ve lo que dejó el primero.
+   * - Un borrador que ya coincide con el contrato no se toca: solo se anota la huella de A.
+   * - Si A no cambió desde que se armaron los renglones (`expectedRentHash`; en un borrador anterior
+   *   a ella, sus renglones generados), no se toca.
+   * - Si cambió, se reemplazan los renglones que armó el generador y nadie tocó; los cargados o
+   *   editados a mano quedan intactos y ocupan su lugar: si alguien ya puso a mano el alquiler (o la
+   *   bonificación) del mes, no se agrega otro al lado. Si con eso el borrador no coincide con el
+   *   contrato, no se aprueba hasta restablecerlo o confirmarlo.
+   * Con `apply: false` devuelve lo que haría sin escribir nada.
+   */
+  private async refreshDraft(
+    draftId: string,
+    tenantId: string,
+    trigger: RefreshTrigger,
+    apply = true,
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockLiquidacion(tx, tenantId, draftId);
+      const draft = await tx.liquidacion.findFirst({
+        where: { id: draftId },
+        include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      });
+      if (!draft || !isEditableStatus(draft.status)) return { result: 'skipped' as const };
+      const contract = await this.loadContractForRent(draft.contractId, tx);
+      const defaults = await this.operationalDefaults.get(tenantId);
+      const { built, state } = await this.rentStateFrom(draft, draft.lineItems, contract, defaults, tx);
+      // Un contrato que ya no liquida ese mes, o que cambió de moneda, no se resuelve acá: el borrador
+      // queda sin coincidir y se restablece, se confirma o se vuelve a generar a mano.
+      if (!built || state.currencyMismatch) return { result: 'skipped' as const };
+
+      const target = expectedHash(state.expected);
+      const annotate = async () => {
+        if (draft.expectedRentHash === target) return { result: 'unchanged' as const };
+        if (apply) await tx.liquidacion.update({ where: { id: draft.id }, data: { expectedRentHash: target } });
+        return { result: 'adopted' as const };
+      };
+      if (state.comparison.conforming) return annotate();
+
+      const generated = draft.lineItems.filter(isGeneratedRentLine);
+      const basis = draft.expectedRentHash ?? (generated.length > 0 ? expectedHash(generated.map((l: any) => entryOf(l, draft.period))) : null);
+      if (basis === target) return { result: 'unchanged' as const };
+
+      const replaced = new Set(generated.map(slotOf));
+      const taken = new Set(draft.lineItems.filter((l: any) => isRentLine(l) && !isGeneratedRentLine(l)).map(slotOf));
+      const toAdd = built.lines.filter(
+        (l) => l.rentOrigin !== null && (replaced.has(l.rentOrigin) || !taken.has(l.rentOrigin)),
+      );
+      if (generated.length === 0 && toAdd.length === 0) return annotate();
+
+      const generatedIds = new Set(generated.map((l: any) => l.id));
+      const kept = draft.lineItems.filter((l: any) => !generatedIds.has(l.id));
+      const plan: RefreshPlan = {
+        id: draft.id,
+        contractId: draft.contractId,
+        period: periodKey(draft.period),
+        removed: generated.map((l: any) => entryOf(l, draft.period)),
+        added: expectedEntries(toAdd, draft.period, contract.rentCurrency),
+        totalBefore: totalOf(draft.lineItems),
+        totalAfter: totalOf([...kept, ...toAdd]),
+      };
+      if (!apply) return { result: 'refreshed' as const, plan };
+
+      await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: draft.id, id: { in: [...generatedIds] } } });
+      const added = await this.writeExpectedLines(tx, draft, built, state.expected, kept, toAdd);
+      const totals = await this.afterLinesChanged(tx, draft.id);
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: draft.id,
+        tenantId,
+        before: { total: draft.total.toString(), lineItems: auditJson(generated) },
+        after: { total: totals.total.toString(), lineItems: auditJson(added) },
+        metadata: {
+          ...(trigger.kind === 'adjustment'
+            ? {
+                operation: 'refresh-after-adjustment',
+                adjustmentId: trigger.adjustmentId,
+                adjustmentDate: trigger.adjustmentDate.toISOString().slice(0, 10),
+              }
+            : { operation: 'refresh-rent-lines-maintenance' }),
+          period: periodKey(draft.period),
+          keptRentLineItems: auditJson(kept.filter(isRentLine)),
+        },
+      });
+      return { result: 'refreshed' as const, plan };
+    });
+  }
+
+  /**
+   * Operación de mantenimiento, idempotente: recalcula contra el contrato actual cada borrador
+   * (Borrador o Revisión) de la inmobiliaria, con la misma regla que un ajuste (`refreshDraft`: un
+   * borrador que coincide con el contrato nunca cambia). La versión anterior del recálculo salteaba
+   * los borradores con un alquiler cargado a mano y los dejaba con el alquiler viejo.
+   *
+   * Por defecto es una prueba (`dryRun: true`): devuelve lo que cambiaría y no escribe nada. Además,
+   * en los dos modos, informa sin tocarlas las liquidaciones Aprobadas y Enviadas cuyo alquiler no
+   * coincide con su contrato, para revisarlas a mano. Se corre al desplegar (docs/despliegue.md).
+   */
+  async recalculateDrafts(data: unknown = {}) {
+    const { dryRun } = parseOrThrow(RecalculateDraftsSchema, data ?? {}, 'Invalid maintenance options');
+    const tenantId = this.tenantContext.getTenantId()!;
+    const drafts = await this.prisma.client.liquidacion.findMany({
+      where: { status: { in: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision] } },
+      select: { id: true },
+      orderBy: [{ period: 'asc' }, { id: 'asc' }],
+    });
+    const results: { id: string; result: RefreshResult }[] = [];
+    const changes: RefreshPlan[] = [];
+    const failed: { id: string; error: string }[] = [];
+    for (const draft of drafts) {
+      try {
+        const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance' }, !dryRun);
+        results.push({ id: draft.id, result: outcome.result });
+        if (outcome.plan) changes.push(outcome.plan);
+      } catch (error) {
+        failed.push(this.failureOf(draft.id, error));
+      }
+    }
+    const emittedNotConforming = await this.emittedNotConforming();
+    const manualRentCharges = await this.manualRentCharges();
+    const count = (result: RefreshResult) => results.filter((r) => r.result === result).length;
+    const summary = {
+      dryRun,
+      candidates: drafts.length,
+      refreshed: count('refreshed'),
+      adopted: count('adopted'),
+      unchanged: count('unchanged'),
+      skipped: count('skipped'),
+      failed: failed.length,
+    };
+    const emitted = { emittedNotConforming: emittedNotConforming.map((e) => e.id), failed, manualRentCharges: manualRentCharges.map((c: { id: string }) => c.id) };
+    if (!dryRun) {
+      await this.audit.record(this.prisma.client as any, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: null,
+        metadata: { operation: 'liquidacion.maintenance.recalculate-drafts', ...summary, ...emitted },
+      });
+    }
+    this.logger.log('Drafts recalculated', { ...summary, emittedNotConforming: emittedNotConforming.length });
+    return { ...summary, results, failed, changes, emittedNotConforming, manualRentCharges };
+  }
+
+  /**
+   * Cargos de una clase que termina como renglón de alquiler (`AjusteRetroactivo`) que no creó el
+   * sistema: antes de este cambio se podían cargar a mano. Se informan, sin tocarlos, para
+   * revisarlos antes de desplegar.
+   */
+  private manualRentCharges() {
+    return this.prisma.client.pendingCharge.findMany({
+      where: {
+        kind: { in: [...SYSTEM_ONLY_CHARGE_KINDS] },
+        OR: [{ sourceType: null }, { sourceType: { not: 'ContractAdjustment' } }],
+      },
+      select: { id: true, contractId: true, kind: true, description: true, amount: true, currency: true, status: true, imputedLiquidacionId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** Aprobadas, Enviadas y Vencidas cuyo alquiler no coincide con su contrato (sin confirmación vigente); no las toca. */
+  private async emittedNotConforming() {
+    const rows = await this.prisma.client.liquidacion.findMany({
+      where: { status: { in: [LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada, LiquidacionStatus.Vencida] } },
+      include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      orderBy: [{ period: 'asc' }, { id: 'asc' }],
+    });
+    if (rows.length === 0) return [];
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    const contracts = await this.prisma.client.contract.findMany({
+      where: { id: { in: [...new Set(rows.map((r: { contractId: string }) => r.contractId))] } },
+      include: RENT_CONTRACT_INCLUDE,
+    });
+    const found = [];
+    for (const row of rows) {
+      const contract = contracts.find((c: { id: string }) => c.id === row.contractId) ?? null;
+      let state: RentState | null = null;
+      try {
+        state = (await this.rentStateFrom(row, row.lineItems, contract, defaults)).state;
+      } catch {
+        state = null;
+      }
+      if (state && isApprovable(row, state)) continue;
+      found.push({
+        id: row.id,
+        contractId: row.contractId,
+        period: periodKey(row.period),
+        status: row.status,
+        checkFailed: state === null,
+        currentTotal: state?.currentTotal ?? totalOf(row.lineItems),
+        restoredTotal: state?.restoredTotal ?? null,
+        surplus: state?.comparison.surplus ?? [],
+        missing: state?.comparison.missing ?? [],
+        currencyMismatch: state?.currencyMismatch ?? false,
+      });
+    }
+    return found;
   }
 
   /**
@@ -1929,7 +2422,10 @@ export class LiquidacionesService implements OnModuleInit {
    * la diferencia de cada mes emitido queda como cargo `AjusteRetroactivo` para la próxima
    * liquidación. La diferencia es el alquiler del mes (con sus bonificaciones, prorrateo y
    * convención de mitad de mes) con el ajuste menos el mismo cálculo sin él. Con
-   * `SinRetroactivo` el ajuste rige desde la próxima y no se cobra nada. Devuelve cuántos cargos dejó.
+   * `SinRetroactivo` el ajuste rige desde la próxima y no se cobra nada: una liquidación aprobada
+   * entre que se aplicó el ajuste y que se recalcularon los borradores queda con el alquiler anterior
+   * y sin diferencia, como manda esa convención. Una liquidación que ya salió con el alquiler
+   * ajustado no lleva la diferencia. Devuelve cuántos cargos dejó.
    */
   async chargeLateAdjustment(event: AdjustmentAppliedEvent): Promise<number> {
     const emitted = await this.prisma.client.liquidacion.findMany({
@@ -1950,30 +2446,50 @@ export class LiquidacionesService implements OnModuleInit {
     const terms = pickTermsAt<any>(contract.termsVersions ?? [], event.adjustmentDate);
     if (resolveRule(defaults, terms, 'lateAdjustmentBilling') !== LateAdjustmentBilling.Retroactivo) return 0;
 
-    const adjustment = contract.adjustments.find((a: { id: string }) => a.id === event.adjustmentId);
-    if (!adjustment) return 0;
-    // El mismo contrato como estaba antes del ajuste: sin él y con el alquiler anterior.
-    const without = {
-      ...contract,
-      rentAmount: adjustment.previousAmount,
-      adjustments: contract.adjustments.filter((a: { id: string }) => a.id !== event.adjustmentId),
-    };
+    const without = contractWithout(contract, event.adjustmentId);
+    if (!without) return 0;
     let charged = 0;
+    const failed: { id: string; error: string }[] = [];
     for (const liq of emitted) {
-      const delta = (await this.rentNet(contract, liq.period, defaults)).minus(
-        await this.rentNet(without, liq.period, defaults),
-      );
-      if (delta.isZero()) continue;
-      const id = await this.charges.recordAdjustmentDifference({
-        tenantId: event.tenantId,
-        contract,
-        adjustmentId: event.adjustmentId,
-        description: `diferencia del ajuste del ${formatDateAR(event.adjustmentDate)} no incluida en la liquidación de ${periodKey(liq.period)}`,
-        amount: delta.toFixed(2),
-      });
-      if (id) charged++;
+      // Cada liquidación por su lado: una que falla no deja sin cobrar la diferencia de las demás.
+      try {
+        if (await this.chargeLateDifference(event, liq, contract, without, defaults)) charged++;
+      } catch (error) {
+        failed.push(this.failureOf(liq.id, error));
+      }
     }
+    await this.recordFailures('charge-late-adjustment-failed', event.tenantId, event.contractId, failed);
     return charged;
+  }
+
+  /**
+   * La diferencia del ajuste para una liquidación emitida. Con la fila bloqueada: una liquidación
+   * que ya salió con el alquiler ajustado (porque se recalculó o se restableció antes de aprobarse)
+   * no la lleva otra vez. El cargo dice de qué mes es la diferencia. Devuelve si dejó un cargo.
+   */
+  private async chargeLateDifference(event: AdjustmentAppliedEvent, liq: { id: string; period: Date }, contract: any, without: any, defaults: OperationalDefaults) {
+    const alreadyAdjusted = await this.prisma.client.$transaction(async (tx: any) => {
+      await this.lockLiquidacion(tx, event.tenantId, liq.id);
+      const fresh = await tx.liquidacion.findFirst({
+        where: { id: liq.id },
+        include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      });
+      if (!fresh) return true;
+      const { state } = await this.rentStateFrom(fresh, fresh.lineItems, contract, defaults, tx);
+      return fresh.expectedRentHash === expectedHash(state.expected) || state.comparison.conforming;
+    });
+    if (alreadyAdjusted) return false;
+    const delta = (await this.rentNet(contract, liq.period, defaults)).minus(await this.rentNet(without, liq.period, defaults));
+    if (delta.isZero()) return false;
+    const id = await this.charges.recordAdjustmentDifference({
+      tenantId: event.tenantId,
+      contract,
+      adjustmentId: event.adjustmentId,
+      description: `diferencia del ajuste del ${formatDateAR(event.adjustmentDate)} no incluida en la liquidación de ${periodKey(liq.period)}`,
+      amount: delta.toFixed(2),
+      forPeriod: liq.period,
+    });
+    return !!id;
   }
 
   /** Alquiler neto del período (alquiler menos bonificaciones de las reglas), o 0 si el contrato no rige. */
@@ -1987,15 +2503,8 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /** El contrato con lo que hace falta para armar su alquiler (locadores, reglas y ajustes aplicados). */
-  private loadContractForRent(contractId: string) {
-    return this.prisma.client.contract.findFirst({
-      where: { id: contractId },
-      include: {
-        lessors: { include: { person: true } },
-        termsVersions: { orderBy: { validFrom: 'asc' } },
-        adjustments: { where: { appliedAt: { not: null } }, orderBy: { adjustmentDate: 'asc' } },
-      },
-    });
+  private loadContractForRent(contractId: string, db: any = this.prisma.client) {
+    return db.contract.findFirst({ where: { id: contractId }, include: RENT_CONTRACT_INCLUDE });
   }
 
   // ─── Advertencias ───────────────────────────────────
@@ -2070,19 +2579,12 @@ export class LiquidacionesService implements OnModuleInit {
   // ─── Private Helpers ────────────────────────────────
 
   /**
-   * Devuelve a pendiente lo que la liquidación había tomado: las partes de boletas,
-   * los cargos del centro de carga, los punitorios y las correcciones de ajustes provisorios.
+   * Devuelve a pendiente lo que la liquidación había tomado: las partes de boletas, los cargos
+   * del centro de carga y los punitorios. Las diferencias de alquiler que traía dejan de contar
+   * solas (se suman sobre liquidaciones no anuladas).
    * Corre en la transacción de quien anula o borra, y deja una fila de auditoría.
    */
   private async releaseSources(tx: any, liquidacionId: string, reason: 'annulled' | 'deleted', fromStatus: string) {
-    const trueUpLines = await tx.liquidacionLineItem.findMany({
-      where: { liquidacionId, sourceType: 'ContractAdjustment' },
-      select: { sourceId: true },
-    });
-    const trueUps = await this.adjustments.releaseTrueUps(
-      trueUpLines.flatMap((l: { sourceId: string | null }) => (l.sourceId ? [l.sourceId] : [])),
-      tx,
-    );
     const billParts = await this.serviceBills.release(tx, { liquidacionId });
     const charges = await this.charges.releaseFromLiquidation(tx, { liquidacionId });
     // Una liquidación anulada o borrada no cobra: sus punitorios vuelven a quedar pendientes.
@@ -2091,8 +2593,260 @@ export class LiquidacionesService implements OnModuleInit {
       action: 'UPDATE',
       entity: 'Liquidacion',
       entityId: liquidacionId,
-      metadata: { operation: `release-on-${reason}`, fromStatus, released: { trueUps, billParts, charges, penalties } },
+      // Las diferencias de alquiler que traía dejan de contar solas: se suman sobre liquidaciones no anuladas.
+      metadata: { operation: `release-on-${reason}`, fromStatus, released: { billParts, charges, penalties } },
     });
+  }
+
+  /** Bloquea la fila (`lockLiquidacion`) y comprueba, ya bloqueada, que admite cambios en sus renglones. */
+  private async lockEditable(tx: any, tenantId: string, liquidacionId: string) {
+    await this.lockLiquidacion(tx, tenantId, liquidacionId);
+    return this.ensureEditable(liquidacionId, tx);
+  }
+
+  /**
+   * Bloquea la fila y comprueba que se puedan confirmar sus importes: en Borrador o Revisión, o
+   * aprobada antes de existir la huella de sus renglones (se comprueba al enviarla).
+   */
+  private async lockConfirmable(tx: any, tenantId: string, liquidacionId: string) {
+    await this.lockLiquidacion(tx, tenantId, liquidacionId);
+    const liquidacion = await tx.liquidacion.findFirst({ where: { id: liquidacionId } });
+    if (!liquidacion) {
+      throw new NotFoundException({ error: 'LIQUIDACION_NOT_FOUND', message: 'La liquidación ya no existe.' });
+    }
+    if (!this.rentChecked(liquidacion)) {
+      throw new BadRequestException({
+        error: 'NOT_EDITABLE',
+        message: 'Los importes solo se confirman con la liquidación en borrador o en revisión.',
+      });
+    }
+    return liquidacion;
+  }
+
+  /**
+   * Después de cambiar renglones, en la misma transacción: rehace los totales y, si había una
+   * confirmación de importes que ya no corresponde al estado nuevo, la borra (la huella ya no la
+   * deja valer; borrarla evita que reviva si el borrador vuelve a quedar igual).
+   */
+  private async afterLinesChanged(tx: any, liquidacionId: string) {
+    const totals = await this.recalculateTotals(liquidacionId, tx);
+    if (totals?.rentConfirmationHash) {
+      const { state } = await this.rentStateIn(tx, totals);
+      if (!hasValidConfirmation(totals, state)) {
+        await tx.liquidacion.update({ where: { id: liquidacionId }, data: CLEARED_CONFIRMATION });
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'Liquidacion',
+          entityId: liquidacionId,
+          before: { rentConfirmationReason: totals.rentConfirmationReason, rentConfirmedById: totals.rentConfirmedById },
+          metadata: { operation: 'liquidacion.rent-lines.confirmation-invalidated', fingerprint: state.fingerprint },
+        });
+      }
+    }
+    return totals;
+  }
+
+  /** A, B y su comparación para una liquidación, leyendo renglones y contrato con `tx`. */
+  private async rentStateIn(tx: any, liquidacion: any) {
+    const lines = await tx.liquidacionLineItem.findMany({
+      where: { liquidacionId: liquidacion.id },
+      orderBy: { sortOrder: 'asc' },
+    });
+    const contract = await this.loadContractForRent(liquidacion.contractId, tx);
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    return { lines, contract, ...(await this.rentStateFrom(liquidacion, lines, contract, defaults, tx)) };
+  }
+
+  /**
+   * Lo que corresponde por contrato (A, con la misma función que la generación y sin efectos) frente
+   * a lo que tiene el borrador (B). `built` es lo que armaría el generador, o null si el contrato no
+   * liquida ese período (entonces A no tiene renglones).
+   */
+  private async rentStateFrom(
+    liquidacion: { id?: string; period: Date; currency?: string; isProvisional?: boolean },
+    lines: any[],
+    contract: any,
+    defaults: OperationalDefaults,
+    db: any = this.prisma.client,
+  ): Promise<{ state: RentState; built: BuiltLiquidation | null }> {
+    let result: ReturnType<typeof buildLiquidation> | null;
+    try {
+      result = contract ? buildLiquidation(await this.rentInput(contract, liquidacion.period, defaults, db)) : null;
+    } catch (error) {
+      // Falla cerrado: sin poder calcular lo que corresponde, la liquidación no avanza.
+      this.logger.error('Rent check failed', { liquidacionId: liquidacion.id, error: (error as Error).message });
+      throw new ConflictException({
+        error: RENT_CHECK_FAILED,
+        message: 'No se pudo comparar el alquiler de la liquidación con su contrato: revisá las reglas y los ajustes del contrato.',
+        liquidacionId: liquidacion.id,
+      });
+    }
+    const built = result && !result.skipped ? result : null;
+    const expected = built ? expectedEntries(built.lines, liquidacion.period, contract.rentCurrency) : [];
+    const currencyMismatch = !!contract && !!liquidacion.currency && contract.rentCurrency !== liquidacion.currency;
+    const state = rentStateOf({
+      period: liquidacion.period,
+      lines,
+      expected,
+      contractBillsPeriod: !!built,
+      currencyMismatch,
+      provisionalCorrection: !!built && !!liquidacion.isProvisional && !built.isProvisional,
+    });
+    return { built, state };
+  }
+
+  /** 409 cuando la moneda del contrato ya no es la de la liquidación: no se compara ni se restablece. */
+  private assertSameCurrency(liquidacion: { id: string; currency: string }, contract: any, state: RentState) {
+    if (!state.currencyMismatch) return;
+    throw new ConflictException({
+      error: CONTRACT_CURRENCY_CHANGED,
+      message: `El contrato pasó a cobrar en ${contract?.rentCurrency} y esta liquidación está en ${liquidacion.currency}: eliminá el borrador y volvé a generarlo.`,
+      liquidacionId: liquidacion.id,
+      contractCurrency: contract?.rentCurrency ?? null,
+      liquidacionCurrency: liquidacion.currency,
+    });
+  }
+
+  /**
+   * Escribe los renglones que corresponden por contrato (los que dependen del alquiler, tal como los
+   * arma el generador) primero y deja después los que se conservan, en el orden que tenían. Anota
+   * la huella de lo escrito y el tipo de liquidación (mensual o pago a cuenta). Devuelve lo creado.
+   */
+  private async writeExpectedLines(
+    tx: any,
+    liquidacion: any,
+    built: BuiltLiquidation | null,
+    expected: RentEntry[],
+    kept: any[],
+    lines: BuiltLine[] = (built?.lines ?? []).filter((l) => l.rentOrigin !== null),
+  ) {
+    await tx.liquidacionLineItem.createMany({
+      data: lines.map((l, i) => ({
+        tenantId: liquidacion.tenantId,
+        liquidacionId: liquidacion.id,
+        type: l.type,
+        description: l.description,
+        amount: l.amount,
+        currency: liquidacion.currency,
+        sortOrder: i,
+        commissionable: l.commissionable,
+        beneficiary: l.beneficiary,
+        sourceType: l.sourceType,
+        sourceId: l.sourceId,
+        rentOrigin: l.rentOrigin,
+      })),
+    });
+    for (const [i, line] of kept.entries()) {
+      await tx.liquidacionLineItem.update({ where: { id: line.id }, data: { sortOrder: lines.length + i } });
+    }
+    await tx.liquidacion.update({
+      where: { id: liquidacion.id },
+      data: {
+        expectedRentHash: expectedHash(expected),
+        // El tipo (mensual o pago a cuenta) sigue al alquiler del mes: cambia solo si se escribió.
+        ...(built && lines.some((l) => l.rentOrigin === RentLineOrigin.Rent)
+          ? { kind: built.kind, isProvisional: built.isProvisional }
+          : {}),
+      },
+    });
+    const keptIds = new Set(kept.map((l) => l.id));
+    const all = await tx.liquidacionLineItem.findMany({ where: { liquidacionId: liquidacion.id }, orderBy: { sortOrder: 'asc' } });
+    return all.filter((l: any) => !keptIds.has(l.id));
+  }
+
+  /** Lo que acompaña un 409 por el alquiler: qué sobra, qué falta y los totales. */
+  private rentConflictDetail(liquidacionId: string, state: RentState) {
+    return {
+      liquidacionId,
+      fingerprint: state.fingerprint,
+      surplus: state.comparison.surplus,
+      missing: state.comparison.missing,
+      currentTotal: state.currentTotal,
+      restoredTotal: state.restoredTotal,
+    };
+  }
+
+  /**
+   * La comprobación del alquiler en una transición, con la fila ya bloqueada y los renglones
+   * releídos. Un borrador que avanza hacia Aprobada o más allá tiene que coincidir con el contrato
+   * o tener una confirmación vigente de estos importes; al aprobar queda la huella de los renglones.
+   * Al enviar una aprobada, los renglones tienen que ser los que se aprobaron. Devuelve lo que la
+   * transición tiene que guardar.
+   */
+  private async assertRentLinesForTransition(tx: any, fresh: any, toStatus: LiquidacionStatus) {
+    const advances = ![LiquidacionStatus.Borrador, LiquidacionStatus.Revision, LiquidacionStatus.Anulada].includes(toStatus);
+    if (!advances) return {};
+    const lines = fresh.lineItems ?? [];
+    const approvedBefore = fresh.status === LiquidacionStatus.Aprobada;
+    if (approvedBefore && fresh.approvedLinesHash) {
+      if (linesHash(lines) !== fresh.approvedLinesHash) {
+        throw new ConflictException({
+          error: LINES_CHANGED_AFTER_APPROVAL,
+          message: 'Los renglones de la liquidación cambiaron después de aprobarla: no se envía.',
+          liquidacionId: fresh.id,
+        });
+      }
+      return {};
+    }
+    // Un borrador que se aprueba, o una aprobada antes de existir la huella de sus renglones.
+    if (!isEditableStatus(fresh.status) && !approvedBefore) return {};
+    const contract = await this.loadContractForRent(fresh.contractId, tx);
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    const { state } = await this.rentStateFrom(fresh, lines, contract, defaults, tx);
+    this.assertSameCurrency(fresh, contract, state);
+    if (!isApprovable(fresh, state)) {
+      let message = 'El alquiler o las bonificaciones del borrador no son los que corresponden por contrato: restablecé lo calculado o pedí que se confirmen estos importes con un motivo.';
+      if (fresh.rentConfirmationHash) {
+        message = 'El alquiler o las bonificaciones del borrador cambiaron después de la confirmación: restablecé lo calculado o pedí que se confirmen de nuevo estos importes.';
+      } else if (approvedBefore) {
+        message = 'Esta liquidación se aprobó antes de comparar el alquiler con el contrato y no coincide: no se envía hasta que Admin o Gerente confirme estos importes con un motivo. Si no corresponden, se puede anular; el período queda sin liquidación y lo que corresponda cobrar se resuelve aparte.';
+      }
+      throw new ConflictException({ error: RENT_LINES_NOT_CONFORMING, message, ...this.rentConflictDetail(fresh.id, state) });
+    }
+    return approvedBefore ? {} : { approvedLinesHash: linesHash(lines) };
+  }
+
+  /**
+   * Una liquidación cuyo alquiler se compara con el contrato: las editables (Borrador y Revisión) y
+   * las aprobadas antes de existir la huella de sus renglones, que se comprueban al enviarse.
+   */
+  private rentChecked(row: { status: string; approvedLinesHash?: string | null }): boolean {
+    return isEditableStatus(row.status) || (row.status === LiquidacionStatus.Aprobada && !row.approvedLinesHash);
+  }
+
+  /**
+   * El alquiler de cada liquidación frente al contrato (`rentCheck`); null en las que no se comparan.
+   * Si para una fila no se puede calcular, esa fila sale marcada (`checkFailed`) y sigue sin poder
+   * aprobarse; el listado no cae.
+   */
+  private async rentChecksFor(rows: any[]) {
+    const checked = rows.filter((r) => this.rentChecked(r));
+    if (checked.length === 0) return rows.map(() => null);
+    const defaults = await this.operationalDefaults.get(this.tenantContext.getTenantId()!);
+    const contracts = await this.prisma.client.contract.findMany({
+      where: { id: { in: [...new Set(checked.map((r) => r.contractId as string))] } },
+      include: RENT_CONTRACT_INCLUDE,
+    });
+    const userIds = [...new Set(checked.flatMap((r) => (r.rentConfirmedById ? [r.rentConfirmedById as string] : [])))];
+    const users: { id: string; firstName: string; lastName: string }[] =
+      userIds.length > 0
+        ? await this.prisma.client.user.findMany({ where: { id: { in: userIds } }, select: { id: true, firstName: true, lastName: true } })
+        : [];
+    const checks = [];
+    for (const row of rows) {
+      if (!this.rentChecked(row)) {
+        checks.push(null);
+        continue;
+      }
+      const contract = contracts.find((c: { id: string }) => c.id === row.contractId) ?? null;
+      try {
+        const { state } = await this.rentStateFrom(row, row.lineItems ?? [], contract, defaults);
+        checks.push(rentCheckView(row, state, users));
+      } catch {
+        checks.push(failedRentCheckView());
+      }
+    }
+    return checks;
   }
 
   private async ensureEditable(liquidacionId: string, db: any = this.prisma.client) {

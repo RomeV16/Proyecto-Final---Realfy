@@ -10,6 +10,7 @@ import {
   LiquidacionStatus,
   LineItemType,
   getManualLiquidacionTransitions,
+  isModuleLine,
 } from '@realfy/shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from '@/i18n/navigation';
@@ -33,6 +34,7 @@ import { today } from '@/lib/today';
 import { toDecimalString } from '@/lib/index-values';
 import { VoidPaymentDialog } from './void-payment-dialog';
 import { ActivePaymentsNotice, type BlockingPayment } from './active-payments-notice';
+import { RentCheckPanel, provenanceById, type RentCheck } from './rent-check-panel';
 
 /* ──────────── Types ──────────── */
 
@@ -44,6 +46,8 @@ interface LineItem {
   meta?: { daysOverdue?: number } | null;
   beneficiary?: string;
   commissionable?: boolean;
+  /** Origen del renglón: los que trae otro módulo no se editan, solo se quitan. */
+  sourceType?: string | null;
 }
 
 interface Payment {
@@ -92,6 +96,8 @@ interface LiquidacionData {
   discountExcess?: string | null;
   /** Cerrada sin cobro: Pagada sin pago, porque no había nada que cobrar. */
   closedWithoutPaymentAt?: string | null;
+  /** El alquiler y las bonificaciones frente a lo que corresponde por contrato; null si la liquidación ya no se compara. */
+  rentCheck?: RentCheck | null;
   contract?: {
     id: string;
     property?: { id: string; title: string; street?: string; number?: string | null; city?: string; deletedAt?: string | null };
@@ -163,6 +169,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const tDetail = useTranslations('liquidaciones.detail');
   const tDoc = useTranslations('liquidaciones.document');
   const tLineItems = useTranslations('liquidaciones.lineItems');
+  const tRent = useTranslations('liquidaciones.rentCheck');
   const tTotals = useTranslations('liquidaciones.totals');
   const tTransitions = useTranslations('liquidaciones.transitions');
   const tPayments = useTranslations('liquidaciones.payments');
@@ -197,6 +204,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const [lineItemError, setLineItemError] = useState('');
 
   const canAct = useCan('liquidaciones.act');
+  const canConfirmRent = useCan('liquidaciones.confirmRent');
   const canCompensate = useCan('cash.manage');
   const tComp = useTranslations('liquidaciones.compensations');
   const [compensating, setCompensating] = useState<string | null>(null);
@@ -425,6 +433,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
     .filter(Boolean);
   const money = (value: string | number) => formatMoneyFixed(value, data.currency);
   const lineItems = data.lineItems || [];
+  const provenance = provenanceById(data.rentCheck);
   const payments = data.payments || [];
   const canEditLines = Boolean(isEditable && canAct);
   const canRegisterPayment =
@@ -515,6 +524,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                 <Badge variant="warning" title={t('provisionalHint')}>{t('provisional')}</Badge>
               )}
               {pendingAdjustment && <Badge variant="warning">{t('adjustmentPending')}</Badge>}
+              {data.rentCheck && !data.rentCheck.approvable && <Badge variant="warning">{tRent('badge')}</Badge>}
             </div>
           </div>
           <div className="sm:text-right">
@@ -535,6 +545,19 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
           <p role="alert" className="border-b px-5 py-3 text-sm sm:px-8" style={toneStyle('warning')}>
             {t('adjustmentPendingHint', { date: formatLocalDate(pendingAdjustment.adjustmentDate, 'long') })}
           </p>
+        )}
+
+        {data.rentCheck && (
+          <RentCheckPanel
+            liquidacionId={liquidacionId}
+            check={data.rentCheck}
+            currency={data.currency}
+            canRestore={canEditLines}
+            canConfirm={canConfirmRent && !readOnly}
+            approved={data.status === LiquidacionStatus.Aprobada}
+            onChanged={() => void fetchData()}
+            onFeedback={setFeedback}
+          />
         )}
 
         {/* Partes y vencimiento */}
@@ -611,6 +634,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             <ul className="mt-2 divide-y divide-[var(--color-border)]">
               {lineItems.map((li) => {
                 const isDiscount = li.type === LineItemType.Descuento;
+                const origin = isEditable ? provenance.get(li.id) : undefined;
                 return (
                   <li key={li.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
                     <div className="min-w-0 flex-1 basis-48">
@@ -619,6 +643,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                         <span>{tTypes(li.type)}</span>
                         {li.beneficiary && <span>{tBeneficiary(li.beneficiary)}</span>}
                         {li.commissionable && <span>{t('commissionable')}</span>}
+                        {origin && <Badge variant="info">{tRent(`provenance.${origin}`)}</Badge>}
                       </p>
                     </div>
                     <p
@@ -632,9 +657,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                     </p>
                     {canEditLines && (
                       <div className="flex items-center">
-                        <button type="button" onClick={() => openEditLineItem(li)} aria-label={tLineItems('edit')} title={tLineItems('edit')} className={ICON_BUTTON}>
-                          <Icon name="edit" className="h-4 w-4" />
-                        </button>
+                        {!isModuleLine(li) && (
+                          <button type="button" onClick={() => openEditLineItem(li)} aria-label={tLineItems('edit')} title={tLineItems('edit')} className={ICON_BUTTON}>
+                            <Icon name="edit" className="h-4 w-4" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => void handleRemoveLineItem(li.id)}

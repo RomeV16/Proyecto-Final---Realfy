@@ -195,7 +195,10 @@ pnpm --filter @realfy/web test:coverage   # con cobertura (lcov y resumen JSON e
 
 La compilación de Nest y la de `tsc` excluyen los archivos de prueba, de modo que
 un error de tipos en un spec solo aparecía al ejecutarlo. Cada paquete tiene un
-`tsconfig.typecheck.json` que los incluye y un script:
+`tsconfig.typecheck.json` que los incluye y un script. Los tipos de la API se
+verifican con `apps/api/tsconfig.typecheck.json`, que incluye `src/`, `test/` (los
+e2e y sus ayudas) y los `jest.*.ts`; `pnpm --filter @realfy/api build` solo revisa
+`src/`:
 
 ```bash
 pnpm typecheck      # los tres paquetes, vía turbo
@@ -235,8 +238,8 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 68 archivos: cuatro en la raíz de
-`apps/api/test` y 64 en `apps/api/test/e2e`. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 74 archivos `*.e2e-spec.ts`: cuatro en la raíz de
+`apps/api/test` y 70 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
@@ -272,17 +275,18 @@ piloto.
 | `e2e/renditions.e2e-spec.ts` | Rendición al propietario, comisión, conceptos y envío. |
 | `e2e/services.e2e-spec.ts` | Servicios de la propiedad y sus pagos. |
 | `e2e/tickets.e2e-spec.ts` | Circuito de reclamos, transiciones, comentarios y asignación de proveedor. |
+| `e2e/tickets-backoffice.e2e-spec.ts` | Reclamos del equipo: transiciones con precondición (proveedor y estimado), usuarios asignables y aviso al asignado, listado ordenado por vencidos, abiertos y cerrados, filtros por responsable, propiedad, categoría y texto, fotos del comentario con su visibilidad y alta o reactivación de categorías. |
 | `e2e/providers.e2e-spec.ts` | Proveedores, filtros por rubro y zona, y orden de los candidatos para un reclamo. |
-| `e2e/leads.e2e-spec.ts` | Leads, conversión y descarte. |
+| `e2e/leads.e2e-spec.ts` | Interesados, conversión y descarte. |
 | `e2e/pipelines.e2e-spec.ts` | Embudos, etapas y reordenamiento. |
 | `e2e/pipelines-sin-perdida.e2e-spec.ts` | Eliminar una etapa o un embudo con interesados: destino obligatorio, conteo, bitácora y base en `Restrict`. |
-| `e2e/interactions.e2e-spec.ts` | Interacciones y visitas sobre un lead. |
+| `e2e/interactions.e2e-spec.ts` | Interacciones y visitas sobre un interesado. |
 | `e2e/scoring.e2e-spec.ts` | Configuración de pesos y cálculo del puntaje en el servidor. |
 | `e2e/valuations.e2e-spec.ts` | Tasaciones y comparables de la cartera. |
 | `e2e/dashboard.e2e-spec.ts` | Métricas del panel y su restricción por rol. |
 | `e2e/reports.e2e-spec.ts` | Los seis reportes, sus filtros y sus formatos de descarga. |
 | `e2e/import-export.e2e-spec.ts` | Subida, mapeo, validación fila por fila y confirmación. |
-| `e2e/email-templates.e2e-spec.ts` | Plantillas de correo, previsualización y envío a un lead. |
+| `e2e/email-templates.e2e-spec.ts` | Plantillas de correo, previsualización y envío a un interesado. |
 | `e2e/notifications.e2e-spec.ts` | Generación de avisos y su marcado como leídos. |
 | `e2e/portal-auth.e2e-spec.ts` | Invitación al portal, definición de contraseña, ingreso, rotación del token de refresco y rechazo de tokens del ámbito equivocado. |
 | `e2e/portal.e2e-spec.ts` | El inquilino ve su contrato y sus liquidaciones, y solo las suyas. |
@@ -301,6 +305,7 @@ piloto.
 | `e2e/reglas-del-contrato.e2e-spec.ts` | Reglas versionadas, acuerdos y valores por defecto de la inmobiliaria. |
 | `e2e/ajuste-masivo.e2e-spec.ts` | Ajustes del mes: proceso diario, aplicación masiva, provisorios y corrección. |
 | `e2e/ajuste-del-mes-en-la-liquidacion.e2e-spec.ts` | El ajuste que vence en el mes se aplica antes de liquidarlo, la liquidación queda bloqueada si falta el índice y un ajuste posterior recalcula los borradores. |
+| `e2e/alquiler-conforme-al-contrato.e2e-spec.ts` | El alquiler y las bonificaciones del borrador frente a lo que corresponde por contrato: alquiler de más, de menos o con otro importe, mes partido, primer mes diferido y dos bonificaciones; restablecer lo calculado y confirmar los importes con su huella; recálculo tras uno y dos ajustes, mantenimiento de los borradores salteados, carreras con la aprobación y entre recálculos, envío de una aprobada y aprobación en lote. |
 | `e2e/prorroga-y-lote.e2e-spec.ts` | Prórroga de palabra y aplicación masiva de ajustes sobre contratos importados. |
 | `e2e/generador-de-liquidaciones.e2e-spec.ts` | Generación del mes con alquiler a la fecha, fin efectivo, prorrateo y recibo numerado. |
 | `e2e/boletas-y-reglas.e2e-spec.ts` | Boletas de servicios y reglas de traslado a los tres pagadores. |
@@ -324,6 +329,9 @@ piloto.
 | `e2e/bandeja.e2e-spec.ts` | Bandeja de consultas: ingreso por WhatsApp, mail, micrositio y llamadas, responsable, plazo de primera respuesta y autorrespuesta, con proveedores de prueba. |
 | `e2e/publicacion.e2e-spec.ts` | Estado por portal, aviso para copiar y micrositio sin datos privados. |
 | `e2e/ventas-y-llaves.e2e-spec.ts` | Operaciones de venta, señas, documentación y movimientos de llaves. |
+| `e2e/listados-y-filtros.e2e-spec.ts` | Listados con filtros múltiples y búsqueda: personas (varios roles; nombre completo en cualquier orden, DNI, correo y teléfono), propiedades, contratos (también por garante) y Locadores con saldo cero, con orden estable y paginación sin repetidos ni saltos. |
+| `e2e/eliminados.e2e-spec.ts` | Lo eliminado no aparece en los listados ni en el panel, no se puede usar en altas nuevas (409) y la baja se bloquea con contratos o ventas abiertas. |
+| `e2e/eliminacion-logica-mecanismo.e2e-spec.ts` | La extensión de eliminación lógica sobre la base real: transacciones, centinela de `includeDeleted()` y formas de escritura anidada que acepta el motor. |
 | `e2e/reconciliacion.e2e-spec.ts` | El ciclo sintético de la reconciliación cargado por la API (ver la sección siguiente). |
 
 Los servicios de ARCA no se consultan de verdad. Las pruebas unitarias simulan

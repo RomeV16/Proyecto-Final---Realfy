@@ -18,6 +18,7 @@ function build(status = 'Borrador') {
     penalty: { count: jest.fn().mockResolvedValue(0) },
     payment: { count: jest.fn().mockResolvedValue(0), findMany: jest.fn().mockResolvedValue([]) },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([{ id: 'liq-1' }]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   // La fila de la liquidación se bloquea antes de anular o de tocar un renglón.
   client.$queryRaw = jest.fn().mockResolvedValue([{ id: 'liq-1' }]);
@@ -82,23 +83,22 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     expect(client.liquidacion.delete).not.toHaveBeenCalled();
   });
 
-  it('al borrar un borrador libera también las partes de boletas y las correcciones, y audita', async () => {
-    const { service, client, serviceBills, adjustments, audit } = build('Borrador');
+  it('al borrar un borrador libera también las partes de boletas, y audita (sus diferencias de alquiler dejan de contar solas)', async () => {
+    const { service, client, serviceBills, audit } = build('Borrador');
     await service.remove('liq-1');
     expect(serviceBills.release).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
-    expect(adjustments.releaseTrueUps).toHaveBeenCalledWith(['adj-1'], client);
     expect(audit.record).toHaveBeenCalledWith(
       client,
       expect.objectContaining({
         entity: 'Liquidacion',
         entityId: 'liq-1',
-        metadata: { operation: 'release-on-deleted', fromStatus: 'Borrador', released: { trueUps: 1, billParts: 2, charges: 1, penalties: 3 } },
+        metadata: { operation: 'release-on-deleted', fromStatus: 'Borrador', released: { billParts: 2, charges: 1, penalties: 3 } },
       }),
     );
   });
 
   it('al anular una liquidación aprobada (remove) libera las tres cosas en la misma transacción y la deja Anulada', async () => {
-    const { service, client, charges, serviceBills, adjustments, audit, penalties } = build('Aprobada');
+    const { service, client, charges, serviceBills, audit, penalties } = build('Aprobada');
     await service.remove('liq-1');
     expect(penalties.release).toHaveBeenCalledWith(client, 'liq-1');
     // La liberación y el cambio de estado dejan cada uno su fila.
@@ -110,7 +110,6 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     expect(client.liquidacion.update).toHaveBeenCalledWith({ where: { id: 'liq-1' }, data: { status: 'Anulada' } });
     expect(charges.releaseFromLiquidation).toHaveBeenCalledWith(client, { liquidacionId: 'liq-1' });
     expect(serviceBills.release).toHaveBeenCalled();
-    expect(adjustments.releaseTrueUps).toHaveBeenCalledWith(['adj-1'], client);
     expect(audit.record).toHaveBeenCalledWith(
       client,
       expect.objectContaining({ metadata: expect.objectContaining({ operation: 'release-on-annulled', fromStatus: 'Aprobada' }) }),
@@ -124,7 +123,6 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     await annul.service.transition('liq-1', { status: 'Anulada' });
     expect(annul.client.liquidacion.update).toHaveBeenCalledWith({ where: { id: 'liq-1' }, data: { status: 'Anulada' } });
     expect(annul.charges.releaseFromLiquidation).toHaveBeenCalledWith(annul.client, { liquidacionId: 'liq-1' });
-    expect(annul.adjustments.releaseTrueUps).toHaveBeenCalled();
 
     const other = build('Borrador');
     other.client.liquidacion.findFirst.mockResolvedValue({ id: 'liq-1', status: 'Borrador', receiptSeq: null, payments: [] });
@@ -133,8 +131,8 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
     expect(other.audit.record).not.toHaveBeenCalled();
   });
 
-  it('al quitar el renglón de una corrección de ajuste la libera', async () => {
-    const { service, client, adjustments } = build();
+  it('al quitar el renglón de una corrección de ajuste solo lo borra: su mes vuelve a quedar pendiente solo', async () => {
+    const { service, client } = build();
     client.liquidacionLineItem.findFirst.mockResolvedValue({
       id: 'li-3',
       liquidacionId: 'liq-1',
@@ -142,7 +140,7 @@ describe('LiquidacionesService: los cargos del centro de carga vuelven a Pendien
       sourceId: 'adj-9',
     });
     await service.removeLineItem('li-3');
-    expect(adjustments.releaseTrueUps).toHaveBeenCalledWith(['adj-9'], client);
+    expect(client.liquidacionLineItem.deleteMany).toHaveBeenCalledWith({ where: { id: 'li-3', liquidacionId: 'liq-1' } });
   });
 
   it('al quitar el renglón de un cargo lo libera', async () => {

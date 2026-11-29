@@ -3,6 +3,7 @@ import {
   CreatePendingChargeSchema,
   LineBeneficiary,
   PendingChargeKind,
+  SYSTEM_ONLY_CHARGE_KINDS,
   PendingChargeStatus,
 } from '@realfy/shared';
 import type { FormSchema } from '@/hooks/use-zod-form';
@@ -55,6 +56,11 @@ export interface BulkChargesResponse {
 
 export const CHARGE_TARGETS = Object.values(ChargeTarget);
 export const CHARGE_KINDS = Object.values(PendingChargeKind);
+/**
+ * Las clases que se pueden cargar a mano: el ajuste retroactivo termina como renglón de alquiler y
+ * solo lo crea el sistema (la diferencia de un ajuste aplicado tarde). El filtro del listado sí lo ofrece.
+ */
+export const MANUAL_CHARGE_KINDS = CHARGE_KINDS.filter((kind) => !SYSTEM_ONLY_CHARGE_KINDS.includes(kind));
 export const CHARGE_STATUSES = Object.values(PendingChargeStatus);
 export const CHARGE_BENEFICIARIES = [LineBeneficiary.Locador, LineBeneficiary.Inmobiliaria] as const;
 

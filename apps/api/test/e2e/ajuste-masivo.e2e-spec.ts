@@ -366,7 +366,8 @@ describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (
       expect(Number(rent!.rentAmount)).toBe(104856);
       expect(await prisma.baseClient.auditLog.count({ where: { entity: 'adjustment_trued_up' } })).toBe(1);
 
-      // La diferencia retroactiva queda como dato para la liquidación.
+      // La diferencia queda como dato para la liquidación, mes por mes: sin liquidaciones emitidas de
+      // esos meses, esperan (se cobran cuando haya una emitida, o se dan por saldados).
       const pending = await get(admin, `/contracts/${contract.id}/adjustments?pendingTrueUp=true&upTo=2026-06`).expect(200);
       expect(pending.body).toHaveLength(1);
       expect(pending.body[0]).toMatchObject({
@@ -374,9 +375,13 @@ describe('Ajustes del mes: cron, aplicación masiva, provisorios y corrección (
         provisionalAdjustmentId: provisional.id,
         effectiveFrom: '2026-04',
         monthlyDelta: '306.00',
-        total: '918.00',
+        total: '0.00',
       });
-      expect(pending.body[0].months.map((m: any) => m.period)).toEqual(['2026-04', '2026-05', '2026-06']);
+      expect(pending.body[0].months.map((m: any) => [m.period, m.status])).toEqual([
+        ['2026-04', 'waiting'],
+        ['2026-05', 'waiting'],
+        ['2026-06', 'waiting'],
+      ]);
 
       // Una segunda pasada no corrige dos veces.
       const second = await post(admin, '/adjustments/_run-now').expect(201);

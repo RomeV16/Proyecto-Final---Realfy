@@ -34,6 +34,7 @@ const EXPECTED: Record<Action, string[]> = {
   'liquidaciones.generate': ['Admin', 'Gerente', 'Liquidaciones'],
   'liquidaciones.bulk': ['Admin', 'Gerente'],
   'liquidaciones.act': ['Admin', 'Gerente', 'Liquidaciones'],
+  'liquidaciones.confirmRent': ['Admin', 'Gerente'],
   'liquidaciones.readOnlyNotice': ['Lectura'],
   'invoices.view': ['Admin', 'Gerente', 'Liquidaciones', 'Lectura', 'Ventas', 'Soporte'],
   'invoices.emit': ['Admin', 'Gerente', 'Liquidaciones'],

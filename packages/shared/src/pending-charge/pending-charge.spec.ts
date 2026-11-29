@@ -34,6 +34,14 @@ describe('imputationTarget', () => {
 });
 
 describe('pendingChargeLine', () => {
+  it('la diferencia de un ajuste tardío lleva el mes al que corresponde', () => {
+    const forPeriod = new Date('2026-12-01T00:00:00.000Z');
+    expect(pendingChargeLine({ ...source(), kind: PendingChargeKind.AjusteRetroactivo, forPeriod })).toMatchObject({
+      type: LineItemType.AjusteRetroactivo,
+      forPeriod,
+    });
+  });
+
   it('una reparación al inquilino es un Cargo sin comisión a favor de quien la pagó', () => {
     expect(pendingChargeLine(source())).toEqual({
       type: LineItemType.Cargo,
@@ -43,6 +51,7 @@ describe('pendingChargeLine', () => {
       beneficiary: LineBeneficiary.Locador,
       sourceType: 'PendingCharge',
       sourceId: 'pc-1',
+      forPeriod: null,
     });
   });
 
@@ -84,6 +93,7 @@ describe('pendingChargeLine', () => {
       beneficiary: LineBeneficiary.Locador,
       sourceType: 'PendingCharge',
       sourceId: 'pc-1',
+      forPeriod: null,
     });
   });
 

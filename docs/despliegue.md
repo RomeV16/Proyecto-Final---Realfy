@@ -1141,6 +1141,50 @@ DELETE FROM "_prisma_migrations"
   WHERE migration_name = '20261129051805_eliminacion_logica_personas_propiedades_interesados';
 COMMIT;
 ```
+### Después de desplegar el alquiler del borrador frente al contrato
+
+El recálculo anterior, al aplicarse un ajuste, salteaba los borradores con un renglón de
+alquiler cargado a mano y solo dejaba una fila de auditoría (`refresh-after-adjustment-skipped`):
+esos borradores siguen con el alquiler viejo y nada los vuelve a procesar. Una sola vez después de
+desplegar este cambio, y por cada inmobiliaria, un usuario Admin corre el mantenimiento en dos
+pasos:
+
+1. **Prueba** (no escribe nada; es lo que hace sin cuerpo o con `{"dryRun": true}`):
+
+   ```text
+   POST /api/liquidaciones/maintenance/recalculate-drafts
+   ```
+
+   Responde `changes`, la lista de los borradores que cambiaría, con lo que quitaría y agregaría
+   y el total antes y después; `emittedNotConforming`, las liquidaciones Aprobadas, Enviadas y
+   Vencidas cuyo alquiler no coincide con su contrato; `manualRentCharges`, los cargos de *ajuste
+   retroactivo* que no creó el sistema (antes de este cambio se podían cargar a mano y quedaban
+   fuera de la comparación con el contrato), y `failed`, los borradores que no se pudieron tratar.
+2. **Revisar el listado** de `changes`. Un borrador que ya coincide con el contrato nunca cambia
+   (solo se anota su huella), y no se agrega un alquiler al lado del que alguien ya puso a mano.
+3. **Aplicar**, con el mismo pedido y `{"dryRun": false}`. Deja una fila de auditoría por
+   borrador recalculado (`refresh-rent-lines-maintenance`) y una del total
+   (`liquidacion.maintenance.recalculate-drafts`). Es idempotente: correrlo de nuevo responde
+   `refreshed: 0`.
+4. **Revisar a mano las emitidas** de `emittedNotConforming` y los cargos de `manualRentCharges`
+   (en el ambiente con clientes reales, antes de dar por terminado el despliegue): el
+   mantenimiento no los toca. Una Aprobada anterior al despliegue que no coincide no se envía
+   hasta que Admin o Gerente confirme sus importes; si no corresponden, se puede anular, y el
+   período queda sin liquidación (no se vuelve a generar) con lo que corresponda cobrar resuelto
+   aparte. Una Enviada o una Vencida puede diferir porque un ajuste se aplicó después de emitirla;
+   esa diferencia se cobra aparte, como cargo, si el contrato tiene la convención retroactiva. Un
+   cargo de ajuste retroactivo cargado a mano que todavía está pendiente se cancela si no
+   corresponde (no se edita).
+5. **Meses de correcciones provisorias sin liquidación en el sistema**: los que muestra
+   `GET /api/contracts/:id/adjustments?pendingTrueUp=true` como `waiting` no se cobran hasta que
+   tengan una liquidación emitida; los anteriores a la carga del contrato se dan por saldados con
+   `POST /api/liquidaciones/rent-differences/settle` (Admin o Gerente, con motivo).
+
+Un borrador que después de recalcularse no coincide con el contrato (por ejemplo, con el alquiler
+viejo editado a mano) no se aprueba hasta que alguien restablece lo calculado o un Admin o Gerente
+confirma esos importes con un motivo (ver el manual de usuario). No corre solo: si no se corre, los
+borradores salteados siguen con el alquiler viejo, aunque no se pueden aprobar mientras no
+coincidan con el contrato.
 
 ## Almacenamiento (MinIO)
 

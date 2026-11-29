@@ -318,34 +318,34 @@ describe('El ajuste del mes en la liquidación (e2e)', () => {
       await post(admin, `/liquidaciones/${dec.id}/transition`, { status: 'Aprobada' }).expect(200);
     });
 
-    it('CP-1629 — un renglón de alquiler cargado o editado a mano no se borra al aplicar el ajuste y la auditoría deja constancia', async () => {
+    it('CP-1629 — un renglón de alquiler cargado a mano se conserva al aplicar el ajuste, el alquiler se regenera y el borrador no se aprueba sin decidirlo', async () => {
       const { tenantId, admin, contract, dec } = await draftWithoutAdjustment('d5-ref-man');
       const manual = (
         await post(admin, `/liquidaciones/${dec.id}/line-items`, { type: 'Alquiler', description: 'Alquiler pactado a mano', amount: '7000.00' }).expect(201)
       ).body.lineItems.find((l: any) => l.description === 'Alquiler pactado a mano');
-      expect(manual.sourceType).toBe('Manual');
+      expect(manual).toMatchObject({ sourceType: 'Manual', rentOrigin: 'ManualRent' });
       await ipc(tenantId, '2026-10', '3.000000');
 
       await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
 
+      // El alquiler generado pasa al valor ajustado; el cargado a mano y el cargo siguen intactos.
       const after = await liquidacionOf(admin, contract.id, '2026-12');
-      expect(after.lineItems.map((l: any) => [l.id === manual.id, l.type, l.amount])).toEqual(
-        expect.arrayContaining([[true, 'Alquiler', '7000']]),
-      );
-      // Con un alquiler en manos de una persona no se regenera nada: sigue el generado, sin duplicar renglones.
-      expect(after.lineItems.filter((l: any) => l.type === 'Alquiler')).toHaveLength(2);
-      expect(rentLines(after).map((l: any) => l.amount).sort()).toEqual(['100000', '7000']);
+      expect(after.lineItems.map((l: any) => [l.id === manual.id, l.type, l.amount])).toEqual([
+        [false, 'Alquiler', '105060'],
+        [false, 'Cargo', '5000'],
+        [true, 'Alquiler', '7000'],
+      ]);
+      expect(after.total).toBe('117060');
+      expect(after.rentCheck).toMatchObject({ conforming: false, approvable: false, restoredTotal: '110060.00' });
+      expect(after.rentCheck.surplus).toEqual([expect.objectContaining({ lineItemId: manual.id, amount: '7000.00' })]);
       const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Liquidacion', entityId: dec.id } });
-      const skipped = rows.find((r) => (r.changes as any)?.operation === 'refresh-after-adjustment-skipped');
-      expect(skipped?.changes).toMatchObject({ reason: 'manual-rent-line', manualLineItemIds: [manual.id] });
-      expect(rows.some((r) => (r.changes as any)?.operation === 'refresh-after-adjustment')).toBe(false);
+      expect(rows.some((r) => (r.changes as any)?.operation === 'refresh-after-adjustment-skipped')).toBe(false);
+      const refresh = rows.find((r) => (r.changes as any)?.operation === 'refresh-after-adjustment')!.changes as any;
+      expect(refresh.keptRentLineItems.map((l: any) => l.id)).toEqual([manual.id]);
 
-      // Editar a mano el renglón generado también lo fija: queda sin regenerar.
-      const generated = after.lineItems.find((l: any) => l.sourceType == null && l.type === 'Alquiler');
-      await http().delete(`/api/liquidaciones/${dec.id}/line-items/${manual.id}`).set(auth(admin)).expect(200);
-      await http().patch(`/api/liquidaciones/${dec.id}/line-items/${generated.id}`).set(auth(admin)).send({ amount: '99000.00' }).expect(200);
-      const edited = await prisma.baseClient.liquidacionLineItem.findUniqueOrThrow({ where: { id: generated.id } });
-      expect(edited.sourceType).toBe('Manual');
+      await post(admin, `/liquidaciones/${dec.id}/transition`, { status: 'Revision' }).expect(200);
+      const blocked = await post(admin, `/liquidaciones/${dec.id}/transition`, { status: 'Aprobada' }).expect(409);
+      expect(blocked.body).toMatchObject({ error: 'RENT_LINES_NOT_CONFORMING', liquidacionId: dec.id, currentTotal: '117060.00' });
     });
 
     it('CP-1267 — la corrida diaria siguiente, con el índice ya publicado, aplica el ajuste y recalcula el borrador', async () => {

@@ -6,15 +6,6 @@ jest.mock('./pdf.service', () => ({ PdfService: jest.fn() }));
 
 const d = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 
-const line = (id: string, type: string, amount: string, sourceType: string | null = null, sortOrder = 0) => ({
-  id,
-  type,
-  amount,
-  description: `${type} ${id}`,
-  sourceType,
-  sortOrder,
-});
-
 function contract(adjustments: any[] = []) {
   return {
     id: 'c-1',
@@ -37,50 +28,26 @@ const decAdjustment = {
   isProvisional: false,
 };
 
-function build(drafts: any[], found: any = contract([decAdjustment])) {
-  const tx: any = {
-    liquidacionLineItem: {
-      deleteMany: jest.fn(),
-      createMany: jest.fn(),
-      update: jest.fn(),
-      findMany: jest.fn().mockResolvedValue([
-        { type: 'Alquiler', amount: '105060' },
-        { type: 'Descuento', amount: '10506' },
-        { type: 'Cargo', amount: '5000' },
-      ]),
-    },
-    liquidacion: { update: jest.fn().mockResolvedValue({ total: '99554.00' }) },
-  };
+function build(rawDrafts: any[]) {
   const client: any = {
-    liquidacion: { findMany: jest.fn().mockResolvedValue(drafts) },
-    contract: { findFirst: jest.fn().mockResolvedValue(found) },
-    $transaction: jest.fn((fn: any) => fn(tx)),
+    liquidacion: { findMany: jest.fn().mockResolvedValue(rawDrafts.map((d: any) => ({ id: d.id }))) },
+    $transaction: jest.fn(),
   };
-  const audit = { record: jest.fn() };
-  const adjustments = { onApplied: jest.fn() };
-  const defaults = {
-    get: jest.fn().mockResolvedValue({
-      dueDay: 10,
-      prorationMode: 'DiasReales',
-      midMonthAdjustmentMode: 'DesdePeriodoSiguiente',
-      firstDueMode: 'DiaDeInicio',
-      fixedDiscountProration: 'Proporcional',
-    }),
-  };
+  const adjustments = { onApplied: jest.fn(), useRentDifferences: jest.fn() };
   const service = new LiquidacionesService(
     { client } as unknown as PrismaService,
     { getTenantId: () => 'tenant-1', getUserId: jest.fn() } as unknown as TenantContextService,
     {} as any,
     {} as any,
-    defaults as any,
-    audit as any,
+    {} as any,
+    {} as any,
     adjustments as any,
     {} as any,
     {} as any,
     {} as any,
     {} as any,
   );
-  return { service, client, tx, audit, adjustments };
+  return { service, client, adjustments };
 }
 
 const event = {
@@ -97,78 +64,10 @@ describe('LiquidacionesService: recálculo de borradores tras un ajuste (DEF-133
     expect(adjustments.onApplied).toHaveBeenCalledWith(expect.any(Function));
   });
 
-  it('CP-1266 — rehace alquiler y bonificación, conserva lo demás después y audita', async () => {
-    const draft = {
-      id: 'liq-dec',
-      period: d('2026-12-01'),
-      currency: 'ARS',
-      total: '95000.00',
-      isProvisional: false,
-      lineItems: [
-        line('rent', 'Alquiler', '100000', null, 0),
-        line('disc', 'Descuento', '10000', 'ContractTermsVersion', 1),
-        line('manual', 'Cargo', '5000', null, 2),
-      ],
-    };
-    const { service, client, tx, audit } = build([draft]);
-
-    expect(await service.refreshDraftsAfterAdjustment(event)).toBe(1);
-
-    expect(client.liquidacion.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { contractId: 'c-1', period: { gte: d('2026-12-01') }, status: { in: ['Borrador', 'Revision'] } },
-      }),
-    );
-    expect(tx.liquidacionLineItem.deleteMany).toHaveBeenCalledWith({
-      where: { liquidacionId: 'liq-dec', id: { in: ['rent', 'disc'] } },
-    });
-    const created = tx.liquidacionLineItem.createMany.mock.calls[0][0].data;
-    expect(created.map((l: any) => [l.type, l.amount, l.sortOrder])).toEqual([
-      ['Alquiler', '105060.00', 0],
-      ['Descuento', '10506.00', 1],
-    ]);
-    expect(tx.liquidacionLineItem.update).toHaveBeenCalledWith({ where: { id: 'manual' }, data: { sortOrder: 2 } });
-    expect(tx.liquidacion.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'liq-dec' }, data: expect.objectContaining({ isProvisional: false }) }),
-    );
-    expect(audit.record).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({
-        entity: 'Liquidacion',
-        entityId: 'liq-dec',
-        before: expect.objectContaining({ total: '95000.00' }),
-        after: expect.objectContaining({ lineItems: expect.any(Array) }),
-        metadata: expect.objectContaining({ operation: 'refresh-after-adjustment', adjustmentDate: '2026-12-01' }),
-      }),
-    );
-  });
-
-  it('un borrador que ya tiene el alquiler que rige no se toca', async () => {
-    const draft = {
-      id: 'liq-dec',
-      period: d('2026-12-01'),
-      currency: 'ARS',
-      total: '94554.00',
-      isProvisional: false,
-      lineItems: [
-        line('rent', 'Alquiler', '105060', null, 0),
-        line('disc', 'Descuento', '10506', 'ContractTermsVersion', 1),
-      ],
-    };
-    const { service, client } = build([draft]);
+  it('sin borradores desde el mes del ajuste no abre ninguna transacción', async () => {
+    const { service, client } = build([]);
     expect(await service.refreshDraftsAfterAdjustment(event)).toBe(0);
     expect(client.$transaction).not.toHaveBeenCalled();
-  });
-
-  it('sin borradores desde el mes del ajuste, o sin contrato, no hace nada', async () => {
-    const none = build([]);
-    expect(await none.service.refreshDraftsAfterAdjustment(event)).toBe(0);
-    expect(none.client.contract.findFirst).not.toHaveBeenCalled();
-
-    const draft = { id: 'liq', period: d('2026-12-01'), lineItems: [] };
-    const gone = build([draft], null);
-    expect(await gone.service.refreshDraftsAfterAdjustment(event)).toBe(0);
-    expect(gone.client.$transaction).not.toHaveBeenCalled();
   });
 
   it('el aviso de un ajuste recalcula los borradores y después cobra la diferencia de los meses emitidos', async () => {
@@ -180,22 +79,44 @@ describe('LiquidacionesService: recálculo de borradores tras un ajuste (DEF-133
     expect(refresh).toHaveBeenCalledWith(event);
     expect(late).toHaveBeenCalledWith(event);
     expect(refresh.mock.invocationCallOrder[0]).toBeLessThan(late.mock.invocationCallOrder[0]);
+    expect(adjustments.useRentDifferences).toHaveBeenCalledWith(expect.any(Function));
   });
 
-  it('un período fuera del contrato se saltea', async () => {
-    const draft = { id: 'liq', period: d('2028-10-01'), currency: 'ARS', total: '1', lineItems: [] };
-    const ended = { ...contract([decAdjustment]), status: 'Finalizado', actualEndDate: d('2028-08-31') };
-    const { service, client } = build([draft], ended);
-    expect(await service.refreshDraftsAfterAdjustment(event)).toBe(0);
-    expect(client.$transaction).not.toHaveBeenCalled();
+  it('CP-2404 — el cobro de la diferencia de lo emitido corre aunque falle el recálculo', async () => {
+    const { service, adjustments } = build([]);
+    jest.spyOn(service, 'refreshDraftsAfterAdjustment').mockRejectedValue(new Error('roto'));
+    const late = jest.spyOn(service, 'chargeLateAdjustment').mockResolvedValue(0);
+    service.onModuleInit();
+    await expect(adjustments.onApplied.mock.calls[0][0](event)).rejects.toThrow('roto');
+    expect(late).toHaveBeenCalledWith(event);
   });
 });
 
 describe('LiquidacionesService: diferencia de un ajuste aplicado después de emitir el mes (DEF-134)', () => {
   const applied = { id: 'adj-1', ...decAdjustment };
 
-  function buildLate(opts: { emitted?: any[]; found?: any; mode?: string } = {}) {
+  /** Lo que tiene la liquidación emitida: por defecto, el alquiler de antes del ajuste. */
+  const emittedLines = (rent = '100000', discount = '10000') => [
+    { id: 'r', type: 'Alquiler', amount: rent, currency: 'ARS', sourceType: null, rentOrigin: 'Rent' },
+    { id: 'b', type: 'Descuento', amount: discount, currency: 'ARS', sourceType: 'ContractTermsVersion', rentOrigin: 'ContractDiscount' },
+  ];
+
+  function buildLate(opts: { emitted?: any[]; found?: any; mode?: string; lines?: any[] } = {}) {
+    const tx: any = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'locked' }]),
+      liquidacion: {
+        findFirst: jest.fn(async ({ where }: any) => ({
+          id: where.id,
+          period: d('2026-12-01'),
+          currency: 'ARS',
+          contractId: 'c-1',
+          expectedRentHash: null,
+          lineItems: opts.lines ?? emittedLines(),
+        })),
+      },
+    };
     const client: any = {
+      $transaction: jest.fn((fn: any) => fn(tx)),
       liquidacion: { findMany: jest.fn().mockResolvedValue(opts.emitted ?? [{ id: 'liq-dec', period: d('2026-12-01') }]) },
       contract: {
         findFirst: jest.fn().mockResolvedValue(
@@ -249,7 +170,14 @@ describe('LiquidacionesService: diferencia de un ajuste aplicado después de emi
       adjustmentId: 'adj-1',
       description: 'diferencia del ajuste del 01/12/2026 no incluida en la liquidación de 2026-12',
       amount: '4554.00',
+      forPeriod: d('2026-12-01'),
     });
+  });
+
+  it('CP-1795 — una emitida que ya salió con el alquiler ajustado no lleva la diferencia', async () => {
+    const { service, charges } = buildLate({ lines: emittedLines('105060', '10506') });
+    expect(await service.chargeLateAdjustment(event)).toBe(0);
+    expect(charges.recordAdjustmentDifference).not.toHaveBeenCalled();
   });
 
   it('CP-1270 — con SinRetroactivo no deja cargos', async () => {

@@ -23,6 +23,7 @@ import {
   signedChargeAmount,
   splitInstallments,
   todayInAR,
+  SYSTEM_ONLY_CHARGE_KINDS,
 } from '@realfy/shared';
 import type { CreatePendingChargeInput, LiquidationExtraLine } from '@realfy/shared';
 import { randomUUID } from 'crypto';
@@ -135,7 +136,11 @@ export class ChargesService {
    * resuelto (la inmobiliaria absorbe un gasto que ya salió de su caja) y ninguna
    * liquidación ni estado lo toma.
    */
-  async createIn(tx: Db, input: CreatePendingChargeInput, opts: { settled?: boolean } = {}): Promise<any[]> {
+  async createIn(
+    tx: Db,
+    input: CreatePendingChargeInput & { sourceType?: string | null; sourceId?: string | null },
+    opts: { settled?: boolean } = {},
+  ): Promise<any[]> {
     const tenantId = this.tenantContext.getTenantId()!;
     // El contrato se bloquea antes de escribir el cargo: un PATCH de propiedad o de moneda a la vez ve el cargo o espera.
     // (Un cargo a un contrato cerrado sigue valiendo: un daño se detecta después de la entrega.)
@@ -252,7 +257,13 @@ export class ChargesService {
       patch.beneficiary =
         current.kind === PendingChargeKind.HonorarioGestion ? LineBeneficiary.Inmobiliaria : input.beneficiary;
     }
-    if (input.amount !== undefined) patch.amount = signedChargeAmount(current.kind, input.amount);
+    if (input.amount !== undefined) {
+      // La diferencia de un ajuste la calcula el sistema: no se corrige a mano, solo se cancela.
+      if (SYSTEM_ONLY_CHARGE_KINDS.includes(current.kind as PendingChargeKind)) {
+        throw conflict('CHARGE_CREATED_BY_SYSTEM', 'The amount of a charge created by the system cannot be edited; cancel it instead');
+      }
+      patch.amount = signedChargeAmount(current.kind, input.amount);
+    }
 
     if (input.requiresUpfront !== undefined) {
       if (input.requiresUpfront && current.chargedTo !== ChargeTarget.Inquilino) {
@@ -408,6 +419,8 @@ export class ChargesService {
     adjustmentId: string;
     description: string;
     amount: string;
+    /** Mes cuya diferencia se cobra (la cuenta de diferencias de un ajuste provisorio la suma). */
+    forPeriod?: Date | null;
   }): Promise<string | null> {
     const exists = await this.prisma.client.pendingCharge.findFirst({
       where: {
@@ -436,6 +449,7 @@ export class ChargesService {
           requiresUpfront: false,
           sourceType: 'ContractAdjustment',
           sourceId: input.adjustmentId,
+          forPeriod: input.forPeriod ?? null,
         },
       });
       await this.audit.record(tx, { action: 'CREATE', entity: 'PendingCharge', entityId: row.id, after: snapshot(row) });
@@ -465,6 +479,7 @@ export class ChargesService {
         beneficiary: row.beneficiary,
         installmentNo: row.installmentNo,
         installmentOf: row.installmentOf,
+        forPeriod: row.forPeriod ?? null,
       });
       return line ? [line] : [];
     });

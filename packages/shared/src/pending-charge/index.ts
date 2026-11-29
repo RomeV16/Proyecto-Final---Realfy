@@ -58,6 +58,8 @@ export interface PendingChargeLineSource {
   beneficiary: LineBeneficiary | `${LineBeneficiary}`;
   installmentNo?: number;
   installmentOf?: number;
+  /** Mes al que corresponde la diferencia de un ajuste tardío (la copia el renglón). */
+  forPeriod?: Date | null;
 }
 
 /** Renglón de la liquidación del inquilino, o null si el cargo no va ahí. */
@@ -82,6 +84,7 @@ export function pendingChargeLine(source: PendingChargeLineSource): LiquidationE
       beneficiary: source.beneficiary as LineBeneficiary,
       sourceType: 'PendingCharge',
       sourceId: source.id,
+      forPeriod: source.forPeriod ?? null,
     };
   }
 
@@ -94,6 +97,7 @@ export function pendingChargeLine(source: PendingChargeLineSource): LiquidationE
     beneficiary: isFee ? LineBeneficiary.Inmobiliaria : (source.beneficiary as LineBeneficiary),
     sourceType: 'PendingCharge',
     sourceId: source.id,
+    forPeriod: source.forPeriod ?? null,
   };
 }
 

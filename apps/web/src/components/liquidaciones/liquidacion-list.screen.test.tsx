@@ -364,6 +364,22 @@ describe('LiquidacionList', () => {
     expect(screen.getAllByText('Provisional')).toHaveLength(1);
   });
 
+  it('CP-1798 — marca los borradores cuyo alquiler no coincide con el contrato, o que tienen los importes confirmados', async () => {
+    mockList(() =>
+      page([
+        item('l-1', { status: 'Borrador', rentCheck: { conforming: false, approvable: false } }),
+        item('l-2', { status: 'Revision', rentCheck: { conforming: false, approvable: true } }),
+        item('l-3', { status: 'Borrador', rentCheck: { conforming: true, approvable: true } }),
+        item('l-4', { status: 'Aprobada', rentCheck: null }),
+        item('l-5', { status: 'Borrador', rentCheck: { conforming: false, approvable: false, checkFailed: true } }),
+      ]),
+    );
+    await mount();
+    expect(await screen.findAllByText('Alquiler distinto del contrato')).toHaveLength(1);
+    expect(screen.getAllByText('Importes confirmados')).toHaveLength(1);
+    expect(screen.getAllByText('Alquiler sin comprobar')).toHaveLength(1);
+  });
+
   it('muestra el error al fallar la generación y permite cerrar el modal', async () => {
     mockList(() => page([item('l-1')]), () => Promise.reject(new ApiRequestError(400, 'BAD', 'Sin contratos de prueba')));
     const user = await mount();
