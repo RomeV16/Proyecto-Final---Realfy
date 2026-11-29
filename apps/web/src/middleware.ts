@@ -1,7 +1,7 @@
 import createMiddleware from 'next-intl/middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { routing } from './i18n/routing';
-import { micrositeRewritePath, slugForHost } from './lib/microsite-host';
+import { REQUEST_PATH_HEADER, micrositeRewritePath, slugForHost } from './lib/microsite-host';
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -46,6 +46,19 @@ function isPortalPath(pathname: string): boolean {
   return stripLocale(pathname).startsWith('/portal');
 }
 
+/** Devuelve la respuesta de idioma con la ruta pedida agregada a los encabezados que ve la aplicación. */
+function withRequestPath(response: NextResponse, request: NextRequest): NextResponse {
+  if (response.headers.get('location') || response.headers.get('x-middleware-rewrite')) return response;
+  const headers = new Headers(request.headers);
+  headers.set(REQUEST_PATH_HEADER, `${request.nextUrl.pathname}${request.nextUrl.search}`);
+  const next = NextResponse.next({ request: { headers } });
+  response.headers.forEach((value, key) => {
+    if (!key.startsWith('x-middleware-')) next.headers.append(key, value);
+  });
+  response.cookies.getAll().forEach((cookie) => next.cookies.set(cookie));
+  return next;
+}
+
 export default function middleware(request: NextRequest) {
   // Dominio propio de un micrositio: todo el sitio es el portal público de esa inmobiliaria,
   // sin idioma ni `/p/<slug>` en la dirección, y sin acceso al panel ni a la autenticación.
@@ -69,7 +82,7 @@ export default function middleware(request: NextRequest) {
 
   // Skip auth check for public paths
   if (isPublicPath(pathname)) {
-    return response;
+    return stripLocale(pathname).startsWith('/p/') ? withRequestPath(response, request) : response;
   }
 
   // Determine the locale from the URL (only match configured locales) or default

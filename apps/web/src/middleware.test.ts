@@ -40,6 +40,20 @@ describe('middleware: sesión del panel y del portal', () => {
   });
 });
 
+describe('middleware: ruta pedida del portal público', () => {
+  it('CP-2236 — en /p/ pasa la ruta y los parámetros pedidos en un encabezado para la redirección del identificador anterior', () => {
+    const res = middleware(request('/es/p/anterior/propiedades/123?foto=2', 'app.realfy.test'));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-override-headers')).toContain('x-realfy-path');
+    expect(res.headers.get('x-middleware-request-x-realfy-path')).toBe('/es/p/anterior/propiedades/123?foto=2');
+  });
+
+  it('fuera de /p/ no agrega nada', () => {
+    const res = middleware(request('/es/producto', 'app.realfy.test'));
+    expect(res.headers.get('x-middleware-request-x-realfy-path')).toBeNull();
+  });
+});
+
 describe('middleware: dominio propio del micrositio', () => {
   beforeEach(() => {
     vi.stubEnv('MICROSITE_HOST_MAP', JSON.stringify({ 'www.inmobiliariademo.com.ar': 'inmobiliaria-demo' }));

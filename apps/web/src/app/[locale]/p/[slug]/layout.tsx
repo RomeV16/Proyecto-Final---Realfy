@@ -1,9 +1,9 @@
 import type { CSSProperties, ReactNode } from 'react';
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { notFound, redirect } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import { slugForHost } from '@/lib/microsite-host';
+import { REQUEST_PATH_HEADER, currentAddress, slugForHost } from '@/lib/microsite-host';
 import { getRealtorProfile } from '@/lib/public-portal';
 
 interface PortalLayoutProps {
@@ -22,11 +22,14 @@ export default async function PublicPortalLayout({ children, params }: PortalLay
   const profile = await getRealtorProfile(slug);
   if (!profile) notFound();
 
-  // Un identificador anterior sigue resolviendo a su inmobiliaria: se lleva a la dirección vigente. En un dominio
-  // propio o un subdominio del sitio la dirección la fija el host, así que no se redirige.
+  // Un identificador anterior sigue resolviendo a su inmobiliaria: se lleva, de forma permanente, a la dirección
+  // vigente conservando la ruta y los parámetros. En un dominio propio o un subdominio del sitio la dirección la fija
+  // el host, así que no se redirige.
   if (profile.slug !== slug) {
     const h = await headers();
-    if (!slugForHost(h.get('x-forwarded-host') ?? h.get('host'))) redirect(`/${locale}/p/${profile.slug}`);
+    if (!slugForHost(h.get('x-forwarded-host') ?? h.get('host'))) {
+      permanentRedirect(currentAddress(h.get(REQUEST_PATH_HEADER), locale, slug, profile.slug));
+    }
   }
 
   const t = await getTranslations('portalPublico');

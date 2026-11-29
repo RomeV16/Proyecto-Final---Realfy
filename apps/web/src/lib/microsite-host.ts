@@ -107,3 +107,18 @@ export function buildRobotsTxt(locales: readonly string[], site: { origin: strin
   const allow = locales.map((l) => `Allow: /${l}/p/`).join('\n');
   return `User-agent: *\n${allow}\nDisallow: /\n`;
 }
+
+/** Cabecera con la ruta y los parámetros pedidos: la pone el middleware y la lee el diseño del portal público. */
+export const REQUEST_PATH_HEADER = 'x-realfy-path';
+
+/**
+ * La dirección vigente de lo que se pidió: la misma ruta y los mismos parámetros con el identificador nuevo. Siempre
+ * empieza con `/<idioma>/p/<identificador>`, así que nunca sale del sitio; sin la ruta pedida, va a la portada.
+ */
+export function currentAddress(requested: string | null, locale: string, oldSlug: string, newSlug: string): string {
+  const base = `/${locale}/p/${newSlug}`;
+  const prefix = `/${locale}/p/${oldSlug}`;
+  if (!requested?.startsWith(prefix)) return base;
+  const rest = requested.slice(prefix.length);
+  return rest === '' || rest.startsWith('/') || rest.startsWith('?') ? `${base}${rest}` : base;
+}

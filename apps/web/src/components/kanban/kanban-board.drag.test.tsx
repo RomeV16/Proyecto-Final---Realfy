@@ -103,7 +103,7 @@ describe('KanbanBoard: arrastre', () => {
     document.querySelectorAll('[id^="dnd-kit-"]').forEach((el) => el.remove());
   });
 
-  it('CP-2188 — el tablero pide solo los interesados en curso', async () => {
+  it('CP-2188, CP-2231 — el tablero pide solo los interesados en curso y no manda isActive', async () => {
     mockApi(() => ({}));
     renderEsWithQuery(<KanbanBoard />);
     await screen.findByRole('heading', { name: 'Consulta nueva' });

@@ -166,7 +166,7 @@ describe('safeRedirectTarget', () => {
     expect(safeRedirectTarget('?redirect=/contracts/1')).toBe('/contracts/1');
   });
 
-  it('descarta destinos externos, de autenticación o ausentes', () => {
+  it('CP-2233 — descarta destinos externos, de autenticación (del panel y del portal) o ausentes', () => {
     expect(safeRedirectTarget('')).toBeNull();
     expect(safeRedirectTarget('?redirect=https://otro.example')).toBeNull();
     expect(safeRedirectTarget('?redirect=//otro.example')).toBeNull();
