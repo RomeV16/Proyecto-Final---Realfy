@@ -9,6 +9,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { today } from '@/lib/today';
 
 interface Payoff {
   date: string;
@@ -32,12 +33,6 @@ interface Payoff {
   } | null;
 }
 
-/** Día de hoy en formato `YYYY-MM-DD` (calendario local del navegador). */
-function today(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
 
 /**
  * "Calcular para pagar hoy": el saldo más los punitorios devengados a una fecha,

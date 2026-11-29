@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   LiquidacionStatus,
   LineItemType,
-  getValidLiquidacionTransitions,
+  getManualLiquidacionTransitions,
 } from '@realfy/shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from '@/i18n/navigation';
@@ -28,6 +28,11 @@ import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { printReceipt } from '@/components/cash/print-receipt';
 import { useDeletedLabel } from '@/components/ui/deleted-mark';
+import { isPositiveAmount, subtractAmounts, sumAmounts } from '@/lib/money';
+import { today } from '@/lib/today';
+import { toDecimalString } from '@/lib/index-values';
+import { VoidPaymentDialog } from './void-payment-dialog';
+import { ActivePaymentsNotice, type BlockingPayment } from './active-payments-notice';
 
 /* ──────────── Types ──────────── */
 
@@ -54,6 +59,9 @@ interface Payment {
   /** `label` es el número del recibo como se imprime (lo arma la API). */
   receipt?: { id: string; series: string; number: number; label: string } | null;
   compensations?: { id: string; fromLessorId: string; toLessorId: string; amount: string | number }[];
+  /** Anulado: queda a la vista, tachado, y no cuenta para el saldo. */
+  voidedAt?: string | null;
+  voidReason?: string | null;
 }
 
 interface LiquidacionData {
@@ -74,6 +82,9 @@ interface LiquidacionData {
   kind?: string;
   isProvisional?: boolean;
   receiptNumber?: string | null;
+  /** Lo cobrado con cobros vigentes y el saldo, calculados por la API (texto con 2 decimales). */
+  paidAmount?: string;
+  balance?: string;
   /** Advertencias de una liquidación editable; `ADJUSTMENT_PENDING` bloquea la aprobación. */
   warnings?: { code: string; adjustmentDate?: string }[];
   contract?: {
@@ -132,6 +143,13 @@ function PaymentReceiptButton({ receipt }: { receipt: NonNullable<Payment['recei
   );
 }
 
+/** Los cobros vigentes que impiden anular, del 409 `LIQUIDACION_HAS_ACTIVE_PAYMENTS`. */
+function blockingPaymentsOf(err: unknown): BlockingPayment[] | null {
+  if (!(err instanceof ApiRequestError) || err.errorCode !== 'LIQUIDACION_HAS_ACTIVE_PAYMENTS') return null;
+  const list = (err.details as { payments?: { id: string; amount: string; paidAt: string; receipt?: { label?: string } | null }[] } | undefined)?.payments ?? [];
+  return list.map((p) => ({ id: p.id, amount: p.amount, paidAt: p.paidAt, receipt: p.receipt?.label ?? null }));
+}
+
 /* ──────────── Main Component ──────────── */
 
 export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
@@ -157,6 +175,10 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   const [data, setData] = useState<LiquidacionData | null>(null);
   const [loading, setLoading] = useState(true);
+  // Un 404 es "no existe"; cualquier otro fallo (red, 500) ofrece reintentar y no vacía lo que se ve.
+  const [loadError, setLoadError] = useState<'notFound' | 'failed' | null>(null);
+  const [voiding, setVoiding] = useState<Payment | null>(null);
+  const [blocking, setBlocking] = useState<BlockingPayment[] | null>(null);
   const [actionLoading, setActionLoading] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [showPaymentForm, setShowPaymentForm] = useState(false);
@@ -168,6 +190,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const [liType, setLiType] = useState('');
   const [liDescription, setLiDescription] = useState('');
   const [liAmount, setLiAmount] = useState('');
+  const [lineItemError, setLineItemError] = useState('');
 
   const canAct = useCan('liquidaciones.act');
   const canCompensate = useCan('cash.manage');
@@ -180,8 +203,14 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
     try {
       const res = await apiClient<LiquidacionData>(`/liquidaciones/${liquidacionId}`);
       setData(res);
-    } catch {
-      setData(null);
+      setLoadError(null);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.statusCode === 404) {
+        setData(null);
+        setLoadError('notFound');
+      } else {
+        setLoadError('failed');
+      }
     } finally {
       setLoading(false);
     }
@@ -201,24 +230,39 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   }, [data]);
   const lessorName = (id: string) => lessorOptions.find((l) => l.personId === id)?.name ?? tComp('otherLessor');
 
-  // Computed
-  const totalAmount = data ? Number(data.totalAmount || data.total || data.subtotal || 0) : 0;
-  const paidAmount = data ? (data.payments || []).reduce((s, p) => s + Number(p.amount), 0) : 0;
-  const remainingBalance = totalAmount - paidAmount;
+  // Computed: importes exactos (decimal), nunca en coma flotante. El saldo lo calcula la API.
+  const totalAmount = data ? subtractAmounts(data.totalAmount || data.total || data.subtotal || 0, 0) : '0.00';
+  const activePayments = (data?.payments ?? []).filter((p) => !p.voidedAt);
+  const remainingBalance = data
+    ? (data.balance ?? subtractAmounts(totalAmount, sumAmounts(activePayments.map((p) => p.amount))))
+    : '0.00';
+  const hasBalance = isPositiveAmount(remainingBalance);
   const isEditable = data && [LiquidacionStatus.Borrador, LiquidacionStatus.Revision].includes(data.status as LiquidacionStatus);
-  const validTransitions = data ? getValidLiquidacionTransitions(data.status as LiquidacionStatus) : [];
+  // Pagada no se ofrece: la fija el registro de los cobros cuando cubren el total.
+  const validTransitions = data ? getManualLiquidacionTransitions(data.status as LiquidacionStatus) : [];
 
-  const subtotal = data ? (data.lineItems || []).filter(li => li.type !== LineItemType.Descuento).reduce((s, li) => s + Number(li.amount), 0) : 0;
-  const discounts = data ? (data.lineItems || []).filter(li => li.type === LineItemType.Descuento).reduce((s, li) => s + Number(li.amount), 0) : 0;
+  const subtotal = sumAmounts((data?.lineItems ?? []).filter((li) => li.type !== LineItemType.Descuento).map((li) => li.amount));
+  const discounts = sumAmounts((data?.lineItems ?? []).filter((li) => li.type === LineItemType.Descuento).map((li) => li.amount));
 
   /* ──── Actions ──── */
 
   async function handleTransition(targetStatus: LiquidacionStatus) {
     if (targetStatus === LiquidacionStatus.Anulada) {
+      // Con cobros vigentes no se anula: la pantalla dice cuáles y cómo seguir sin pedir confirmación.
+      if (activePayments.length > 0) {
+        setFeedback(null);
+        setBlocking(activePayments.map((p) => ({ id: p.id, amount: String(p.amount), paidAt: p.paidAt, receipt: p.receipt?.label ?? null })));
+        return;
+      }
       if (!(await confirm({ body: tTransitions('confirmAnulada'), tone: 'danger' }))) return;
+    }
+    if (targetStatus === LiquidacionStatus.Enviada) {
+      // Enviar numera el recibo (no se reasigna) y le escribe al inquilino: se confirma.
+      if (!(await confirm({ body: tTransitions('confirmEnviada') }))) return;
     }
     setActionLoading(targetStatus);
     setFeedback(null);
+    setBlocking(null);
     try {
       await apiClient(`/liquidaciones/${liquidacionId}/transition`, {
         method: 'POST',
@@ -227,7 +271,13 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       setFeedback({ type: 'success', msg: tTransitions('success') });
       void fetchData();
     } catch (err) {
-      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
+      const blockers = blockingPaymentsOf(err);
+      if (blockers) {
+        setBlocking(blockers);
+        void fetchData();
+      } else {
+        setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
+      }
     } finally {
       setActionLoading('');
     }
@@ -235,6 +285,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   function openAddLineItem() {
     setEditingLineItem(null);
+    setLineItemError('');
     setLiType('');
     setLiDescription('');
     setLiAmount('');
@@ -243,6 +294,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   function openEditLineItem(li: LineItem) {
     setEditingLineItem(li);
+    setLineItemError('');
     setLiType(li.type);
     setLiDescription(li.description);
     setLiAmount(String(li.amount));
@@ -251,19 +303,26 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   async function handleSaveLineItem(e: React.FormEvent) {
     e.preventDefault();
+    // El importe va como texto decimal (acepta coma), sin pasar por coma flotante.
+    const amount = toDecimalString(liAmount);
+    if (amount === null || !/^\d+(\.\d{1,2})?$/.test(amount)) {
+      setLineItemError(tLineItems('invalidAmount'));
+      return;
+    }
+    setLineItemError('');
     setActionLoading('lineItem');
     setFeedback(null);
     try {
       if (editingLineItem) {
         await apiClient(`/liquidaciones/${liquidacionId}/line-items/${editingLineItem.id}`, {
           method: 'PATCH',
-          body: JSON.stringify({ type: liType, description: liDescription, amount: parseFloat(liAmount) }),
+          body: JSON.stringify({ type: liType, description: liDescription, amount }),
         });
         setFeedback({ type: 'success', msg: tLineItems('updateSuccess') });
       } else {
         await apiClient(`/liquidaciones/${liquidacionId}/line-items`, {
           method: 'POST',
-          body: JSON.stringify({ type: liType, description: liDescription, amount: parseFloat(liAmount) }),
+          body: JSON.stringify({ type: liType, description: liDescription, amount }),
         });
         setFeedback({ type: 'success', msg: tLineItems('addSuccess') });
       }
@@ -305,8 +364,15 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   if (!data) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <h2 className="text-lg font-semibold text-[var(--color-text)]">{tErrors('notFound')}</h2>
+      <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+        <h2 className="text-lg font-semibold text-[var(--color-text)]">
+          {loadError === 'notFound' ? tErrors('notFound') : tErrors('loadFailed')}
+        </h2>
+        {loadError !== 'notFound' && (
+          <Button variant="secondary" size="sm" onClick={() => void fetchData()}>
+            {tErrors('retry')}
+          </Button>
+        )}
         <Link href={'/liquidaciones'} className={BACK_LINK}>
           <Icon name="arrowLeft" className="h-4 w-4" />
           {tDoc('back')}
@@ -337,16 +403,15 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const isVoided = data.status === LiquidacionStatus.Anulada;
   const isOverdue = data.status === LiquidacionStatus.Vencida;
   const dueDay = toUtcDay(data.dueDate);
-  const now = new Date();
   const daysLate =
     isOverdue && dueDay !== null
-      ? Math.max(0, Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - dueDay) / 86_400_000))
+      ? Math.max(0, Math.round((Date.parse(`${today()}T00:00:00.000Z`) - dueDay) / 86_400_000))
       : null;
 
   const steps = [
     { key: 'created', label: tDoc('created'), at: data.createdAt },
     { key: 'sent', label: tDoc('sent'), at: data.sentAt },
-    { key: 'paid', label: tDoc('paid'), at: data.status === LiquidacionStatus.Pagada ? (data.paidAt ?? payments.at(-1)?.paidAt) : null },
+    { key: 'paid', label: tDoc('paid'), at: data.status === LiquidacionStatus.Pagada ? data.paidAt : null },
   ];
 
   return (
@@ -371,6 +436,23 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
           </Button>
         )}
       </div>
+
+      {loadError === 'failed' && (
+        <p role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-lg)] border px-4 py-3 text-sm" style={toneStyle('danger')}>
+          {tErrors('loadFailed')}
+          <Button variant="secondary" size="sm" onClick={() => void fetchData()}>
+            {tErrors('retry')}
+          </Button>
+        </p>
+      )}
+
+      {blocking && (
+        <ActivePaymentsNotice
+          payments={blocking}
+          currency={data.currency}
+          onDismiss={() => setBlocking(null)}
+        />
+      )}
 
       {feedback && (
         <p
@@ -529,7 +611,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                 <dt>{tTotals('subtotal')}</dt>
                 <dd className="font-mono tabular-nums">{money(subtotal)}</dd>
               </div>
-              {discounts > 0 && (
+              {isPositiveAmount(discounts) && (
                 <div className="flex items-baseline justify-between gap-4 text-sm text-[var(--color-muted)]">
                   <dt>{tTotals('discounts')}</dt>
                   <dd className="font-mono tabular-nums">
@@ -571,9 +653,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                       .filter(Boolean)
                       .join(' · ')
                   : null;
-                const showActions = p.receipt || (canCompensate && p.receivedBy === 'Locador');
+                const voided = Boolean(p.voidedAt);
+                const canVoid = !voided && canAct && !readOnly && p.method !== 'AplicacionDeposito';
+                const showActions = !voided && (p.receipt || (canCompensate && p.receivedBy === 'Locador') || canVoid);
                 return (
-                  <li key={p.id} className="py-2.5">
+                  <li key={p.id} className={cn('py-2.5', voided && 'opacity-70')}>
                     <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
                       <p className="w-full font-mono text-xs tabular-nums text-[var(--color-muted)] sm:w-40 sm:pt-0.5">
                         {formatDate(p.paidAt, 'long')}
@@ -585,8 +669,15 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                         </p>
                         {received && <p className="mt-0.5 text-xs text-[var(--color-muted)]">{received}</p>}
                       </div>
-                      <p className="ml-auto whitespace-nowrap font-mono text-sm tabular-nums text-[var(--color-text)]">{money(p.amount)}</p>
+                      <p className={cn('ml-auto whitespace-nowrap font-mono text-sm tabular-nums text-[var(--color-text)]', voided && 'line-through')}>
+                        {money(p.amount)}
+                      </p>
                     </div>
+                    {voided && (
+                      <p className="mt-1 text-xs font-medium sm:ml-[10.75rem]" style={{ color: 'color-mix(in oklab, var(--color-danger) 75%, var(--color-text))' }}>
+                        {tPayments('voidedOn', { date: formatLocalDate(p.voidedAt, 'long'), reason: p.voidReason ?? '' })}
+                      </p>
+                    )}
                     {(p.compensations ?? []).length > 0 && (
                       <ul className="mt-1 space-y-0.5 text-xs text-[var(--color-muted)] sm:ml-[10.75rem]" aria-label={tComp('listLabel')}>
                         {(p.compensations ?? []).map((c) => (
@@ -608,6 +699,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                             {tComp('register')}
                           </Button>
                         )}
+                        {canVoid && (
+                          <Button variant="ghost" size="sm" onClick={() => setVoiding(p)}>
+                            {tPayments('void')}
+                          </Button>
+                        )}
                       </div>
                     )}
                   </li>
@@ -621,10 +717,10 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
               <div className="flex items-baseline justify-between gap-4 border-t border-[var(--color-border)] pt-2">
                 <dt className="text-sm font-medium text-[var(--color-text)]">{tPayments('remainingBalance')}</dt>
                 <dd
-                  className={cn('text-right font-mono tabular-nums', remainingBalance <= 0 ? 'text-sm font-medium' : 'text-lg font-semibold text-[var(--color-text)]')}
-                  style={remainingBalance <= 0 ? { color: 'color-mix(in oklab, var(--color-success) 80%, var(--color-text))' } : undefined}
+                  className={cn('text-right font-mono tabular-nums', !hasBalance ? 'text-sm font-medium' : 'text-lg font-semibold text-[var(--color-text)]')}
+                  style={!hasBalance ? { color: 'color-mix(in oklab, var(--color-success) 80%, var(--color-text))' } : undefined}
                 >
-                  {remainingBalance <= 0 ? tPayments('fullyPaid') : money(remainingBalance)}
+                  {!hasBalance ? tPayments('fullyPaid') : money(remainingBalance)}
                 </dd>
               </div>
             </dl>
@@ -703,9 +799,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('lineItemForm.amount')}
               <input
-                type="number"
-                step="0.01"
-                min="0"
+                type="text"
+                inputMode="decimal"
                 value={liAmount}
                 onChange={(e) => setLiAmount(e.target.value)}
                 placeholder={tLineItems('amountPlaceholder')}
@@ -713,6 +808,11 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
                 required
               />
             </label>
+            {lineItemError && (
+              <p role="alert" className="text-sm" style={toneStyle('danger')}>
+                {lineItemError}
+              </p>
+            )}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="secondary" size="sm" onClick={() => setShowLineItemForm(false)}>
@@ -746,6 +846,21 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
           setPayoff(null);
         }}
       />
+
+      {voiding && (
+        <VoidPaymentDialog
+          liquidacionId={liquidacionId}
+          payment={{ id: voiding.id, amount: String(voiding.amount), paidAt: voiding.paidAt, receipt: voiding.receipt?.label ?? null }}
+          currency={data.currency}
+          onClose={() => setVoiding(null)}
+          onVoided={() => {
+            setVoiding(null);
+            setBlocking(null);
+            setFeedback({ type: 'success', msg: tPayments('voidSuccess') });
+            void fetchData();
+          }}
+        />
+      )}
 
       {compensating && (
         <CompensationDialog

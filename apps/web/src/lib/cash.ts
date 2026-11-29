@@ -115,7 +115,8 @@ export const CASH_CATEGORIES = Object.values(CashCategory);
 export const MANUAL_CATEGORIES: readonly string[] = MANUAL_CASH_CATEGORIES;
 export const DIRECTIONS = Object.values(CashDirection);
 
-export const today = () => new Date().toISOString().slice(0, 10);
+/** Hoy en la zona de la inmobiliaria (ver `lib/today`). */
+export { today } from './today';
 
 /** "Nombre Apellido" de una persona, o vacío. */
 export function personLabel(person: PersonRef | null | undefined): string {

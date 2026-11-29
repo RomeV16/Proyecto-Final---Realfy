@@ -395,7 +395,17 @@
    "LETTER_SENT_DATE_INVALID": "The sending date cannot be in the future nor before the draft.",
    "INVALID_PROVIDER_ACCOUNT": "The account number does not match the format of the chosen provider. Check it as printed on the bill.",
    "PROVIDER_SERVICE_TYPE_MISMATCH": "That provider does not issue bills for this service type.",
-   "SERVICE_NOT_FOUND": "The service does not exist or belongs to another agency."
+   "SERVICE_NOT_FOUND": "The service does not exist or belongs to another agency.",
+   "LIQUIDACION_PAID_ONLY_BY_PAYMENTS": "A settlement becomes paid on its own when its payments cover the total: record the payment.",
+   "LIQUIDACION_HAS_ACTIVE_PAYMENTS": "The settlement has active payments: void those payments first, then the settlement.",
+   "PAYMENT_ALREADY_VOIDED": "That payment is already voided.",
+   "PAYMENT_VOIDED": "That payment is voided.",
+   "PAYMENT_FROM_DEPOSIT": "The deposit application is not voided here: it is reversed from the move-out settlement.",
+   "PAYMENT_HAS_INVOICE": "The payment has an active invoice: issue the credit note first, then void the payment.",
+   "PAYMENT_CUSTODY_DELIVERED": "The lessor share of this payment was already delivered from custody: record the return before voiding the payment.",
+   "PAYMENT_REQUEST_REUSED": "That payment key was already used in another settlement.",
+   "BULK_INVALID_STATUS": "The settlement is not in a status that allows this action.",
+   "LESSOR_APPROVAL_REQUIRED": "The deposit deductions need the lessor approval."
   },
   "segment": {
    "loading": "Loading…",
@@ -1773,6 +1783,16 @@
    "closedTerm": "Contract ended",
    "noAdjustment": "No adjustment",
    "noMoreAdjustments": "None left"
+  },
+  "picker": {
+   "hint": "Type at least 2 letters of the tenant, the lessor or the address.",
+   "placeholder": "Search contract",
+   "searching": "Searching…",
+   "searchError": "Contracts could not be searched. Try again.",
+   "noResults": "No contracts match.",
+   "results": "Matching contracts",
+   "change": "Change contract {name}",
+   "changeShort": "Change"
   }
  },
  "liquidaciones": {
@@ -1836,13 +1856,17 @@
    "selected": "{count} selected",
    "selectAll": "Select all",
    "deselectAll": "Deselect all",
-   "approveSelected": "Approve selected",
-   "sendSelected": "Send selected",
-   "approveSuccess": "Settlements approved",
-   "sendSuccess": "Settlements sent",
    "approveError": "Could not approve the settlements",
    "sendError": "Could not send the settlements",
-   "processing": "Processing…"
+   "processing": "Processing…",
+   "approveSelectedCount": "{count, plural, =0 {Approve} one {Approve # settlement} other {Approve # settlements}}",
+   "sendSelectedCount": "{count, plural, =0 {Send} one {Send # settlement} other {Send # settlements}}",
+   "approveNone": "None of the selected settlements is a draft or in review.",
+   "sendNone": "None of the selected settlements is approved.",
+   "approveConfirm": "{count, plural, one {# settlement will be approved (a draft goes through review and ends up approved).} other {# settlements will be approved (drafts go through review and end up approved).}}",
+   "sendConfirm": "{count, plural, one {# settlement will be sent: its receipt is numbered and it is emailed to the tenant.} other {# settlements will be sent: their receipts are numbered and they are emailed to the tenants.}}",
+   "approveSkipped": "{count, plural, one {# of the selection is neither a draft nor in review and is skipped.} other {# of the selection are neither drafts nor in review and are skipped.}}",
+   "sendSkipped": "{count, plural, one {# of the selection is not approved and is skipped.} other {# of the selection are not approved and are skipped.}}"
   },
   "detail": {
    "title": "Settlement details",
@@ -1873,7 +1897,8 @@
    "removeError": "Could not delete the line item",
    "descriptionPlaceholder": "Line item description",
    "amountPlaceholder": "0.00",
-   "selectType": "Select type"
+   "selectType": "Select type",
+   "invalidAmount": "The amount must be a number with up to 2 decimals."
   },
   "beneficiary": {
    "Locador": "Lessor",
@@ -1922,12 +1947,19 @@
    "Aprobada": "Approve",
    "Borrador": "Back to draft",
    "Enviada": "Send",
-   "Pagada": "Mark as paid",
    "Vencida": "Mark as overdue",
    "Anulada": "Void",
    "success": "Status updated",
    "error": "Could not change the status",
-   "confirmAnulada": "Void this settlement? This cannot be undone."
+   "confirmAnulada": "Void this settlement? This cannot be undone.",
+   "confirmEnviada": "Sending the settlement numbers its receipt (the number is not reassigned) and emails it to the tenant. Send it?",
+   "activePayments": {
+    "title": "{count, plural, one {It cannot be voided: the settlement has an active payment.} other {It cannot be voided: the settlement has # active payments.}}",
+    "item": "Payment of {date} for {amount}",
+    "receipt": "receipt {number}",
+    "howTo": "First void each payment from the payments list (\"Void payment\" button), then void the settlement.",
+    "dismiss": "Got it"
+   }
   },
   "payments": {
    "title": "Payments",
@@ -1966,7 +1998,20 @@
    "done": "Done",
    "receivedByLabel": "Received by: {who}",
    "inCustodyShort": "in custody",
-   "printReceiptNumber": "Receipt {number}"
+   "printReceiptNumber": "Receipt {number}",
+   "void": "Void payment",
+   "voidSuccess": "Payment voided",
+   "voidedOn": "Voided on {date}: {reason}",
+   "voidDialog": {
+    "title": "Void payment",
+    "summary": "Payment of {date} for {amount}.",
+    "receipt": "Receipt {number}.",
+    "effects": "The payment stays visible, voided, and no longer counts toward the balance. The cash book gets the reversing entry, the lessor account is reversed and the receipt is voided. This cannot be undone.",
+    "reason": "Reason",
+    "reasonRequired": "Write the reason for voiding it.",
+    "confirm": "Void payment",
+    "error": "Could not void the payment."
+   }
   },
   "paymentMethods": {
    "Transferencia": "Bank transfer",
@@ -2054,7 +2099,8 @@
    "bulkFailed": "Could not complete the bulk action",
    "deleteFailed": "Could not delete the settlement",
    "notFound": "We couldn't find this settlement",
-   "forbidden": "You don't have permission to do this"
+   "forbidden": "You don't have permission to do this",
+   "retry": "Try again"
   },
   "currency": {
    "prefix": "$",
@@ -2146,6 +2192,18 @@
    "sent": "Sent to the tenant",
    "paid": "Paid",
    "pendingStep": "Pending"
+  },
+  "outcome": {
+   "dismiss": "Close",
+   "notBilledCount": "{count, plural, one {# first month not billed under the contract convention} other {# first months not billed under the contract convention}}",
+   "adjustmentsPendingCount": "{count, plural, one {# adjustment of the month is still pending} other {# adjustments of the month are still pending}}",
+   "failedTitle": "{count, plural, one {One contract could not be settled:} other {# contracts could not be settled:}}",
+   "contract": "Contract",
+   "unknownReason": "no reason given",
+   "approveDone": "{count, plural, =0 {No settlement was approved} one {# settlement approved} other {# settlements approved}}",
+   "sendDone": "{count, plural, =0 {No settlement was sent} one {# settlement sent} other {# settlements sent}}",
+   "failedCount": "{count, plural, one {# failed} other {# failed}}",
+   "settlement": "Settlement"
   }
  },
  "services": {
@@ -4812,7 +4870,8 @@
    },
    "bucketCount": "{count, plural, =0 {No debtors} one {# debtor} other {# debtors}}",
    "share": "{pct}% of the debt",
-   "note": "Each debt counts in the bracket of its oldest unpaid due date."
+   "note": "Each debt counts in the bracket of its oldest unpaid due date.",
+   "titleIn": "Overdue debt in {currency}"
   },
   "ranking": {
    "title": "Debtors",
@@ -4820,7 +4879,8 @@
    "position": "Rank",
    "daysLabel": "{days, plural, one {day overdue} other {days overdue}}",
    "noProperty": "No property"
-  }
+  },
+  "totalDebtIn": "Overdue debt in {currency}"
  },
  "dataQuality": {
   "title": "Data quality",
@@ -5259,7 +5319,9 @@
    "loadingDebt": "Calculating…",
    "debtError": "Debt could not be calculated.",
    "settlements": "{count, plural, =0 {no settlements} one {# settlement} other {# settlements}}",
-   "goToCollections": "Go to collections"
+   "goToCollections": "Go to collections",
+   "noDebt": "Nothing to collect.",
+   "debtIn": "To collect in {currency}"
   },
   "statement": {
    "label": "Payment history",
@@ -5272,8 +5334,10 @@
    "noDetail": "No reference",
    "dayTotal": "{count, plural, one {Day total · # payment} other {Day total · # payments}}",
    "monthTotal": "{count, plural, one {Month total · # payment} other {Month total · # payments}}",
-   "truncated": "The history covers the latest {shown} of {total} payments."
-  }
+   "truncated": "The history covers the latest {shown} of {total} payments.",
+   "voided": "Voided"
+  },
+  "noPaymentsInMonth": "No payments this month"
  },
  "perfil": {
   "title": "My profile",
@@ -6536,8 +6600,7 @@
     "upfrontOnly": "Only those that require an advance",
     "chargedTo": "Charged to",
     "kind": "Kind",
-    "allKinds": "All",
-    "kindPageNote": "The kind filter applies to the rows on this page."
+   "allKinds": "All"
    },
    "columns": {
     "month": "Month",
@@ -6638,7 +6701,9 @@
      "targetPeriod": "Impute from month",
      "installments": "Installments",
      "notes": "Notes"
-    }
+   },
+   "thisContract": "This contract",
+   "contractOptional": "Without a contract, the charge belongs to an empty property."
    },
    "errors": {
     "lessorPersonId": "Choose a valid lessor",
@@ -7399,8 +7464,6 @@
    "PesosActualizado": "Pesos updated to the last rent",
    "MismaMoneda": "Same currency, not updated"
   },
-  "collected": "Installment collected",
-  "collectError": "The installment could not be collected",
   "card": {
    "title": "Security deposit",
    "loadError": "The deposit could not be loaded.",
@@ -7494,7 +7557,26 @@
    "doneBody": "Final result:",
    "pdf": "Download PDF",
    "pdfFailed": "The PDF could not be downloaded",
-   "error": "The action could not be completed"
+   "error": "The action could not be completed",
+   "lessorApproval": {
+    "title": "Lessor approval",
+    "body": "The agency requires the lessor approval to deduct from the deposit. Did the lessor approve these deductions?",
+    "action": "Yes, confirm with the approval"
+   }
+  },
+  "collectDialog": {
+   "title": "Collect installment {number} of {total} of the deposit",
+   "subtitle": "Installment amount: {amount}",
+   "account": "Account",
+   "defaultAccount": "The agency's {currency} account",
+   "method": "Payment method",
+   "date": "Payment date",
+   "note": "Note",
+   "dateRequired": "Enter the payment date.",
+   "done": "Installment collected",
+   "error": "Could not collect the installment.",
+   "saving": "Collecting…",
+   "confirm": "Collect"
   }
  },
  "followUps": {
@@ -9306,7 +9388,12 @@
    "INVALID_AMOUNT": "The amount read is not valid.",
    "PERIOD_OUT_OF_RANGE": "The period is outside the expected range.",
    "DUE_DATE_INCONSISTENT": "The due date does not fit the period.",
-   "BILL_EXISTS_DIFFERENT_AMOUNT": "A bill for that service and period already exists with another amount."
+   "BILL_EXISTS_DIFFERENT_AMOUNT": "A bill for that service and period already exists with another amount.",
+   "NO_AMOUNT": "No amount was found in the document.",
+   "NO_BILL_LINE": "No charge line was found in the document.",
+   "NO_DUE_DATE": "No due date was found in the document.",
+   "NO_PERIOD": "No period was found in the document.",
+   "MULTIPLE_PERIODS": "The document has more than one period: check which one applies."
   },
   "columns": {
    "received": "Received",

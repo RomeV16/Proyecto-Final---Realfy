@@ -13,7 +13,10 @@ import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/cn';
 import { useCan } from '@/lib/permissions';
-import { LedgerMonth, LedgerSkeleton, attentionOf, groupByPeriod, type LedgerItem } from './liquidacion-ledger';
+import { useConfirm } from '@/components/ui/confirm-dialog';
+import { LedgerMonth, LedgerSkeleton, attentionOf, groupByPeriod, type LedgerItem, type PeriodSummary } from './liquidacion-ledger';
+import { BULK_SOURCE_STATUSES, ledgerYears, type BulkAction, type BulkResult, type GenerationSummary } from './liquidacion-bulk';
+import { BulkOutcome, GenerationOutcome } from './liquidacion-outcome';
 
 /* ──────────── Types ──────────── */
 
@@ -23,11 +26,8 @@ interface PaginatedResponse {
   page: number;
   limit: number;
   totalPages: number;
-}
-
-interface ContractParties {
-  id: string;
-  persons?: { role: string; person?: { firstName?: string; lastName?: string } | null }[];
+  /** Totales por mes y moneda sobre todo el filtro (no la página). */
+  summary?: PeriodSummary[];
 }
 
 interface Filters {
@@ -40,8 +40,6 @@ interface Filters {
 const INITIAL_FILTERS: Filters = { status: '', month: '', year: '', page: 1 };
 /* El libro agrupa por mes: se pide el máximo que acepta la API para que los meses lleguen enteros. */
 const LIMIT = 100;
-/* Los contratos llegan de a 100: tope de páginas para buscar el nombre de los inquilinos. */
-const MAX_CONTRACT_PAGES = 5;
 
 const SELECT_CLASS =
   'h-9 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text)] focus:border-[var(--color-brand-500)] focus:outline-none focus:ring-2 focus:ring-[color-mix(in_oklab,var(--color-brand-500)_30%,transparent)]';
@@ -98,7 +96,8 @@ function GenerateDialog({ open, onClose, onGenerate }: GenerateDialogProps) {
     }
   }
 
-  const years = Array.from({ length: 5 }, (_, i) => now.getFullYear() - 1 + i);
+  // Los mismos años que el filtro del libro.
+  const years = ledgerYears(now);
 
   return (
     <Dialog open={open} onClose={onClose} size="sm" className="max-sm:max-w-none" busy={submitting}>
@@ -159,10 +158,13 @@ export function LiquidacionList() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
-  const [tenantNames, setTenantNames] = useState<Record<string, string>>({});
   const [showGenerate, setShowGenerate] = useState(false);
   const [bulkLoading, setBulkLoading] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
+  // Resultado detallado: qué contratos no se liquidaron o qué filas de la selección fallaron, con el motivo.
+  const [generation, setGeneration] = useState<GenerationSummary | null>(null);
+  const [bulkResult, setBulkResult] = useState<{ action: BulkAction; result: BulkResult } | null>(null);
+  const confirm = useConfirm();
 
   const canGenerate = useCan('liquidaciones.generate');
   const canBulkAct = useCan('liquidaciones.bulk');
@@ -196,34 +198,6 @@ export function LiquidacionList() {
     void fetchData(filters);
   }, [filters, fetchData]);
 
-  /* El listado de liquidaciones no trae al inquilino: sale de los contratos. Si falla, la fila muestra solo la propiedad. */
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const names: Record<string, string> = {};
-        for (let page = 1; page <= MAX_CONTRACT_PAGES; page++) {
-          const res = await apiClient<{ items?: ContractParties[]; totalPages?: number }>(`/contracts?page=${page}&limit=100`);
-          if (cancelled) return;
-          for (const contract of res.items ?? []) {
-            const tenants = (contract.persons ?? [])
-              .filter((p) => p.role === 'Inquilino' && p.person)
-              .map((p) => `${p.person?.firstName ?? ''} ${p.person?.lastName ?? ''}`.trim())
-              .filter(Boolean);
-            if (tenants.length > 0) names[contract.id] = tenants.join(', ');
-          }
-          setTenantNames({ ...names });
-          if (page >= (res.totalPages ?? 1)) break;
-        }
-      } catch {
-        /* sin nombres de inquilinos */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   function updateFilter(key: keyof Filters, value: string | number) {
     setSelectedIds(new Set());
     setFilters((prev) => ({ ...prev, [key]: value, page: key === 'page' ? (value as number) : 1 }));
@@ -256,24 +230,15 @@ export function LiquidacionList() {
 
   async function handleGenerate(month: number, year: number) {
     setFeedback(null);
+    setGeneration(null);
+    setBulkResult(null);
     try {
-      const res = await apiClient<{
-        created: number;
-        skipped: number;
-        outOfRange?: number;
-        adjustmentPending?: number;
-        withWarnings?: number;
-      }>('/liquidaciones/generate', {
+      const res = await apiClient<GenerationSummary>('/liquidaciones/generate', {
         method: 'POST',
         body: JSON.stringify({ month, year }),
       });
       setShowGenerate(false);
-      const parts = [t('generatedCount', { count: res.created ?? 0 })];
-      if (res.skipped) parts.push(t('skippedCount', { count: res.skipped }));
-      if (res.outOfRange) parts.push(t('outOfRangeCount', { count: res.outOfRange }));
-      if (res.adjustmentPending) parts.push(t('adjustmentPendingCount', { count: res.adjustmentPending }));
-      if (res.withWarnings) parts.push(t('withWarningsCount', { count: res.withWarnings }));
-      setFeedback({ type: 'success', msg: parts.join(' · ') });
+      setGeneration(res);
       void fetchData(filters);
       return null;
     } catch (err) {
@@ -281,18 +246,32 @@ export function LiquidacionList() {
     }
   }
 
-  async function handleBulkAction(action: 'approve' | 'send') {
-    if (selectedIds.size === 0) return;
-    const ids = Array.from(selectedIds);
+  /** Las filas de la selección a las que la acción se les puede aplicar (según la máquina de estados). */
+  function eligibleFor(action: BulkAction): string[] {
+    const allowed = BULK_SOURCE_STATUSES[action] as readonly string[];
+    return items.filter((item) => selectedIds.has(item.id) && allowed.includes(item.status)).map((item) => item.id);
+  }
+
+  async function handleBulkAction(action: BulkAction) {
+    const ids = eligibleFor(action);
+    if (ids.length === 0) return;
+    const skipped = selectedIds.size - ids.length;
+    // Aprobar y enviar no se deshacen (enviar numera el recibo y le escribe al inquilino): se confirma cuántas.
+    const body = [tBulk(`${action}Confirm`, { count: ids.length }), skipped > 0 ? tBulk(`${action}Skipped`, { count: skipped }) : '']
+      .filter(Boolean)
+      .join(' ');
+    if (!(await confirm({ body }))) return;
     setBulkLoading(action);
     setFeedback(null);
+    setGeneration(null);
+    setBulkResult(null);
     try {
       const endpoint = action === 'approve' ? '/liquidaciones/bulk-approve' : '/liquidaciones/bulk-send';
-      await apiClient(endpoint, {
+      const result = await apiClient<BulkResult>(endpoint, {
         method: 'POST',
         body: JSON.stringify({ ids }),
       });
-      setFeedback({ type: 'success', msg: action === 'approve' ? tBulk('approveSuccess') : tBulk('sendSuccess') });
+      setBulkResult({ action, result });
       setSelectedIds(new Set());
       void fetchData(filters);
     } catch (err) {
@@ -310,12 +289,13 @@ export function LiquidacionList() {
 
   const hasFilters = Boolean(filters.status || filters.month || filters.year);
   const items = useMemo(() => data?.items ?? [], [data]);
-  const groups = useMemo(() => groupByPeriod(items), [items]);
+  const groups = useMemo(() => groupByPeriod(items, data?.summary), [items, data]);
   const total = data?.total || 0;
   const totalPages = data?.totalPages || 0;
   const bulkMode = selectedIds.size > 0;
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 4 }, (_, i) => currentYear - 2 + i);
+  const years = ledgerYears();
+  const approvable = eligibleFor('approve').length;
+  const sendable = eligibleFor('send').length;
 
   const overdueCount = items.filter((item) => attentionOf(item) === 'overdue').length;
   const approvalItems = items.filter((item) => attentionOf(item) === 'approval');
@@ -343,6 +323,15 @@ export function LiquidacionList() {
       </div>
 
       {feedback && <Feedback type={feedback.type}>{feedback.msg}</Feedback>}
+      {generation && <GenerationOutcome summary={generation} onDismiss={() => setGeneration(null)} />}
+      {bulkResult && (
+        <BulkOutcome
+          action={bulkResult.action}
+          result={bulkResult.result}
+          labelOf={(id) => items.find((item) => item.id === id)?.contract?.property?.title}
+          onDismiss={() => setBulkResult(null)}
+        />
+      )}
 
       {/* Filtros y atajos a lo que hay que atender */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -471,7 +460,6 @@ export function LiquidacionList() {
             <LedgerMonth
               key={group.key}
               group={group}
-              tenantNames={tenantNames}
               selectable={canBulkAct}
               selectedIds={selectedIds}
               onToggle={toggleSelected}
@@ -530,19 +518,21 @@ export function LiquidacionList() {
                 size="sm"
                 className="flex-1 sm:flex-none"
                 onClick={() => void handleBulkAction('approve')}
-                disabled={!!bulkLoading}
+                disabled={!!bulkLoading || approvable === 0}
+                title={approvable === 0 ? tBulk('approveNone') : undefined}
               >
                 {bulkLoading === 'approve' && <Spinner className="h-3 w-3 text-white" />}
-                {tBulk('approveSelected')}
+                {tBulk('approveSelectedCount', { count: approvable })}
               </Button>
               <Button
                 size="sm"
                 className="flex-1 sm:flex-none"
                 onClick={() => void handleBulkAction('send')}
-                disabled={!!bulkLoading}
+                disabled={!!bulkLoading || sendable === 0}
+                title={sendable === 0 ? tBulk('sendNone') : undefined}
               >
                 {bulkLoading === 'send' && <Spinner className="h-3 w-3 text-white" />}
-                {tBulk('sendSelected')}
+                {tBulk('sendSelectedCount', { count: sendable })}
               </Button>
             </div>
           </div>

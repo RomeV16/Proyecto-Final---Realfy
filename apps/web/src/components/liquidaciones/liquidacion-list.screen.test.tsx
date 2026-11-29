@@ -34,6 +34,7 @@ vi.mock('@/lib/download', () => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
+import { ConfirmProvider } from '@/components/ui/confirm-dialog';
 import { LiquidacionList } from './liquidacion-list';
 
 const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
@@ -65,7 +66,9 @@ function mockList(getPage: (path: string) => unknown, onWrite: () => Promise<unk
 function wrap() {
   return (
     <NextIntlClientProvider locale="es" messages={es}>
-      <LiquidacionList />
+      <ConfirmProvider>
+        <LiquidacionList />
+      </ConfirmProvider>
     </NextIntlClientProvider>
   );
 }
@@ -176,25 +179,20 @@ describe('LiquidacionList', () => {
     expect(await screen.findByText('Noviembre 2026')).toBeInTheDocument();
   });
 
-  it('busca el inquilino en todas las páginas de contratos', async () => {
-    const tenant = (firstName: string) => [{ role: 'Inquilino', person: { firstName, lastName: 'Muestra' } }];
-    mockList((path) => {
-      if (path.startsWith('/contracts?page=1&')) return { items: [{ id: 'c-1', persons: tenant('Iris') }], totalPages: 2 };
-      if (path.startsWith('/contracts?page=2&')) return { items: [{ id: 'c-2', persons: tenant('Abel') }], totalPages: 2 };
-      return page([item('l-1'), item('l-2', { contract: { id: 'c-2', property: { id: 'p-2', title: 'Casa de prueba' } } })]);
-    });
+  it('el inquilino viene en cada fila: no se piden los contratos', async () => {
+    mockList(() =>
+      page([item('l-1', { tenantName: 'Iris Muestra' }), item('l-2', { tenantName: 'Abel Muestra', contract: { id: 'c-2', property: { id: 'p-2', title: 'Casa de prueba' } } })]),
+    );
     await mount();
     expect(await screen.findByText(/Iris Muestra/)).toBeInTheDocument();
     expect(await screen.findByText(/Abel Muestra/)).toBeInTheDocument();
-    expect(apiClient.mock.calls.filter(([path]) => String(path).startsWith('/contracts'))).toHaveLength(2);
+    expect(apiClient.mock.calls.filter(([path]) => String(path).startsWith('/contracts'))).toHaveLength(0);
   });
 
   it('agrupa por mes con los totales emitido, cobrado, pendiente y vencido', async () => {
-    mockList((path) =>
-      path.startsWith('/contracts')
-        ? { items: [{ id: 'c-1', persons: [{ role: 'Inquilino', person: { firstName: 'Iris', lastName: 'Muestra' } }, { role: 'Propietario', person: { firstName: 'Otto', lastName: 'Dueño' } }] }] }
-        : page([
-            item('l-1', { status: 'Pagada', total: '100', paidAt: '2026-11-05T15:00:00.000Z' }),
+    mockList(() =>
+        page([
+            item('l-1', { status: 'Pagada', total: '100', paidAt: '2026-11-05T15:00:00.000Z', tenantName: 'Iris Muestra' }),
             item('l-2', { status: 'Vencida', total: '40' }),
             item('l-3', { status: 'Borrador', total: '60' }),
             item('l-4', { status: 'Anulada', total: '999' }),
@@ -214,7 +212,6 @@ describe('LiquidacionList', () => {
     expect(text).toContain('US$ 10,00');
     expect(within(november).getByRole('img', { name: /Cobrado \$\s100,00 de \$\s200,00/ })).toBeInTheDocument();
     expect(await within(november).findAllByText(/Iris Muestra/)).not.toHaveLength(0);
-    expect(november.textContent).not.toContain('Otto Dueño');
     const titles = screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'));
     expect(titles).toEqual(['Noviembre 2026', 'Octubre 2026', 'Sin período']);
     // primero lo que hay que atender: vencida, sin aprobar, y al final pagadas y anulada
@@ -237,7 +234,7 @@ describe('LiquidacionList', () => {
     await user.click(boxes[0]!);
     expect(screen.getAllByText('1 seleccionadas').length).toBeGreaterThan(0);
     await user.click(boxes[0]!);
-    expect(screen.queryByRole('button', { name: 'Aprobar seleccionadas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Aprobar/ })).not.toBeInTheDocument();
     await user.click(screen.getByLabelText('Seleccionar todas'));
     await user.click(screen.getByLabelText('Seleccionar todas'));
     expect(screen.queryByRole('button', { name: 'Aprobar seleccionadas' })).not.toBeInTheDocument();
@@ -357,32 +354,49 @@ describe('LiquidacionList', () => {
     expect(await screen.findByText('Error al generar liquidaciones')).toBeInTheDocument();
   });
 
-  it('selecciona el mes y aprueba en lote', async () => {
-    mockList(() => page([item('l-1'), item('l-2')]));
+  it('selecciona el mes, confirma y aprueba en lote los borradores', async () => {
+    mockList(
+      () => page([item('l-1', { status: 'Borrador' }), item('l-2', { status: 'Revision' })]),
+      () => Promise.resolve({ processed: 2, failed: 0, total: 2, failures: [] }),
+    );
     const user = await mount();
     await user.click(await screen.findByLabelText('Seleccionar todas'));
     expect(screen.getAllByText('2 seleccionadas').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: 'Aprobar seleccionadas' }));
-    expect(await screen.findByText('Liquidaciones aprobadas correctamente')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Aprobar 2 liquidaciones' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText('2 liquidaciones aprobadas')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/bulk-approve', {
       method: 'POST',
       body: JSON.stringify({ ids: ['l-1', 'l-2'] }),
     });
-    expect(screen.queryByRole('button', { name: 'Aprobar seleccionadas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Aprobar/ })).not.toBeInTheDocument();
   });
 
-  it('envía en lote las liquidaciones seleccionadas', async () => {
-    mockList(() => page([item('l-1'), item('l-2')]));
+  it('envía en lote solo las aprobadas, tras confirmar', async () => {
+    mockList(
+      () => page([item('l-1', { status: 'Aprobada' }), item('l-2', { status: 'Aprobada' })]),
+      () => Promise.resolve({ processed: 2, failed: 0, total: 2, failures: [] }),
+    );
     const user = await mount();
     await screen.findByLabelText('Seleccionar todas');
     await user.click(screen.getByLabelText('Seleccionar todas'));
-    expect(screen.getAllByText('2 seleccionadas').length).toBeGreaterThan(0);
-    await user.click(screen.getByRole('button', { name: 'Enviar seleccionadas' }));
-    expect(await screen.findByText('Liquidaciones enviadas correctamente')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Enviar 2 liquidaciones' }));
+    expect(await screen.findByText(/se les mandan por correo a los inquilinos/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(await screen.findByText('2 liquidaciones enviadas')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/bulk-send', {
       method: 'POST',
       body: JSON.stringify({ ids: ['l-1', 'l-2'] }),
     });
+  });
+
+  it('cancelar la confirmación no llama a la API', async () => {
+    mockList(() => page([item('l-1', { status: 'Aprobada' })]));
+    const user = await mount();
+    await user.click(await screen.findByLabelText('Seleccionar todas'));
+    await user.click(screen.getByRole('button', { name: 'Enviar 1 liquidación' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancelar' }));
+    expect(apiClient.mock.calls.some(([, init]) => (init as { method?: string } | undefined)?.method)).toBe(false);
   });
 
   it('deselecciona todas desde la barra de acciones', async () => {
@@ -390,19 +404,24 @@ describe('LiquidacionList', () => {
     const user = await mount();
     await user.click(await screen.findByLabelText('Seleccionar todas'));
     await user.click(screen.getByRole('button', { name: 'Deseleccionar todas' }));
-    expect(screen.queryByRole('button', { name: 'Enviar seleccionadas' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Enviar/ })).not.toBeInTheDocument();
   });
 
   it('muestra el error del lote, con mensaje de API o genérico', async () => {
-    mockList(() => page([item('l-1')]), () => Promise.reject(new ApiRequestError(409, 'X', 'Ya aprobada de prueba')));
+    mockList(
+      () => page([item('l-1', { status: 'Borrador' }), item('l-2', { status: 'Aprobada' })]),
+      () => Promise.reject(new ApiRequestError(409, 'X', 'Ya aprobada de prueba')),
+    );
     const user = await mount();
     await user.click(await screen.findByLabelText('Seleccionar todas'));
-    await user.click(screen.getByRole('button', { name: 'Aprobar seleccionadas' }));
+    await user.click(screen.getByRole('button', { name: 'Aprobar 1 liquidación' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByText('Ya aprobada de prueba')).toBeInTheDocument();
 
-    mockList(() => page([item('l-1')]), () => Promise.reject(new Error('x')));
-    await user.click(screen.getByRole('button', { name: 'Enviar seleccionadas' }));
+    mockList(() => page([item('l-1', { status: 'Borrador' }), item('l-2', { status: 'Aprobada' })]), () => Promise.reject(new Error('x')));
+    await user.click(screen.getByRole('button', { name: 'Enviar 1 liquidación' }));
+    await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
     expect(await screen.findByText('Error al enviar liquidaciones')).toBeInTheDocument();
-    expect(within(document.body).getAllByText('1 seleccionadas').length).toBeGreaterThan(0);
+    expect(within(document.body).getAllByText('2 seleccionadas').length).toBeGreaterThan(0);
   });
 });
