@@ -207,6 +207,7 @@
   "copied": "Copied",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "It cannot be deleted: the person is a party or payee of open contracts (Active, Expired or Draft). Resolve them first.",
+   "FISCAL_ISSUER_DATA_MISSING": "The voucher issuer has no business name to print: complete it before generating the PDF.",
    "SLUG_RESERVED": "That identifier is reserved by the platform: choose another one.",
    "SLUG_CHANGE_TOO_SOON": "The microsite identifier was changed less than 24 hours ago: try again later.",
    "SLUG_HISTORY_LIMIT": "This agency has reached the limit of 5 previous identifiers: choose one it already used.",
@@ -8153,6 +8154,7 @@
   },
   "reasons": {
    "EXPIRED_WHILE_OFF": "It had been held longer than the maximum when sending was switched on, so it was not sent. If it is still relevant, resend it by hand.",
+   "EXPIRED_HELD": "It had been held longer than the maximum and was not sent. If it is still relevant, resend it by hand.",
    "MESSAGING_OFF": "Sending is turned off in this environment. It stays queued until it is turned on.",
    "PROVIDER_NOT_CONFIGURED": "The provider for this channel is not configured: it stays queued.",
    "QUIET_HOURS": "Outside sending hours: it goes out when they open.",

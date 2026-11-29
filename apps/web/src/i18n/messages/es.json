@@ -207,6 +207,7 @@
   "copied": "Copiada",
   "codes": {
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
+   "FISCAL_ISSUER_DATA_MISSING": "El emisor del comprobante no tiene razón social para imprimir: completala antes de generar el PDF.",
    "SLUG_RESERVED": "Ese identificador está reservado por la plataforma: elegí otro.",
    "SLUG_CHANGE_TOO_SOON": "El identificador del micrositio ya se cambió hace menos de 24 horas: probá de nuevo más tarde.",
    "SLUG_HISTORY_LIMIT": "Esta inmobiliaria ya llegó al máximo de 5 identificadores anteriores: elegí uno de los que ya usó.",
@@ -8152,7 +8153,8 @@
    "CollectionCase": "Cobranza"
   },
   "reasons": {
-   "EXPIRED_WHILE_OFF": "Llevaba más tiempo retenido que el máximo cuando se encendió el envío: no se mandó. Si todavía corresponde, reenviálo a mano.",
+   "EXPIRED_WHILE_OFF": "Llevaba más tiempo retenido que el máximo cuando se encendió el envío: no se mandó. Si todavía corresponde, reenvialo a mano.",
+   "EXPIRED_HELD": "Llevaba más tiempo retenido que el máximo y no se mandó. Si todavía corresponde, reenvialo a mano.",
    "MESSAGING_OFF": "El envío está apagado en este ambiente. Queda en cola hasta que se active.",
    "PROVIDER_NOT_CONFIGURED": "Falta configurar el proveedor de este canal: queda en cola.",
    "QUIET_HOURS": "Fuera del horario de envío: sale cuando abra.",

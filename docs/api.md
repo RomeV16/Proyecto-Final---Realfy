@@ -897,7 +897,7 @@ Estados (`status`): `Pending`, `Sending`, `Sent`, `Delivered`, `Read`, `Failed`,
 bloqueado o vencido: `EXPIRED_WHILE_OFF`, `MESSAGING_OFF`, `PROVIDER_NOT_CONFIGURED`, `QUIET_HOURS`,
 `NOT_IN_ALLOWLIST`, `OPTED_OUT`, `NO_OPT_IN`. `error` trae el rechazo del
 
-Un mensaje retenido por el envío apagado (`MESSAGING_OFF`) más viejo que `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto) no se despacha nunca solo: el despachador lo pasa a `Expired` con `EXPIRED_WHILE_OFF` justo antes de enviar, avisa a la gerencia y libera la consulta de la bandeja que esperaba esa respuesta. Quedan afuera los mensajes con un enlace de un solo uso (invitaciones, recupero de contraseña). Se ven con `GET /outbox?status=Expired` y se reenvían a mano con `retry`.
+Un mensaje retenido (por el envío apagado, un proveedor sin configurar, el horario o un reintento) más de `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto) desde su primera retención (`firstHeldAt`, que no se pisa; uno programado a futuro cuenta desde su hora programada) no se despacha nunca solo: el despachador lo pasa a `Expired` con `EXPIRED_WHILE_OFF` (lo retenía el envío apagado) o `EXPIRED_HELD` justo antes de enviar, avisa a la gerencia y libera la consulta de la bandeja que esperaba esa respuesta. Quedan afuera los mensajes con un enlace de un solo uso que pasan por la cola (la invitación al equipo). Se ven con `GET /outbox?status=Expired` y se reenvían a mano con `retry`.
 proveedor de un `Failed` (`ATTACHMENT_UNAVAILABLE: …` si el PDF ya no se puede
 generar; `INTERRUPTED: …` si el despacho se cortó mientras lo mandaba). Las
 variables con secretos (el enlace de una invitación) se devuelven como

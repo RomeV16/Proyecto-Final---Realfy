@@ -178,6 +178,11 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-397 | La retención de la respuesta de una consulta no se libera al cancelar ni al cortarse el envío, no se vuelve a poner al reintentar, sobrevive a la reapertura y solo valía con el envío apagado | Media | — | CP-2239 a CP-2242, CP-2251 | — | Corregido (29 nov) |
 | DEF-398 | Al encender el envío salen mensajes viejos que quedaron retenidos por el envío apagado, con días de atraso y a clientes reales | Alta | — | CP-2237, CP-2238, CP-2244, CP-2245 | — | Corregido (29 nov) |
 | DEF-399 | Cualquiera, sin cuenta, puede crear inmobiliarias con el identificador que quiera, y cada cambio reserva uno nuevo para siempre sin tope, sin límite de frecuencia ni nombres reservados | Media | — | CP-2243, CP-2246 a CP-2248 | — | Corregido (29 nov) |
+| DEF-430 | Un mensaje retenido por el envío apagado se saltea el vencimiento si otro motivo lo vuelve a retener, y los retenidos por otros motivos no tienen límite de edad | Alta | — | CP-2255, CP-2256, CP-2258 | — | Corregido (29 nov) |
+| DEF-431 | Una respuesta que salió y después el proveedor informa fallida deja la consulta como respondida para siempre | Media | — | CP-2257, CP-2259 | — | Corregido (29 nov) |
+| DEF-432 | El límite de 24 horas del cambio de identificador y el tope de anteriores se podían cruzar con pedidos simultáneos | Media | — | CP-2261 | — | Corregido (29 nov) |
+| DEF-433 | El PDF fiscal de respaldo mezcla el CUIT del emisor con el nombre y el domicilio de la inmobiliaria | Media | — | CP-2263 | — | Corregido (29 nov) |
+| DEF-434 | Un texto con «reenviálo» mal acentuado y una frase de la documentación que da el recupero de contraseña por mensaje de la cola | Baja | — | — | — | Corregido (29 nov) |
 
 ---
 
@@ -2409,7 +2414,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Pasos para reproducir:** encolar mensajes con `MESSAGING_MODE=off`, esperar días y pasar a `live`.
 - **Resultado esperado:** lo viejo no sale solo; queda a la vista para decidir.
 - **Causa raíz:** el despacho tomaba todo lo pendiente sin mirar la antigüedad: salía lo de días atrás a clientes reales y los WhatsApp de más de 24 horas fallaban de golpe.
-- **Corrección:** estado final `Expired` («vencido sin enviar», motivo `EXPIRED_WHILE_OFF`). El despachador comprueba, justo antes de cada envío, si el mensaje estaba retenido por el envío apagado y supera `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto): si es así no lo envía, lo pasa a `Expired`, libera la retención de su consulta y avisa a la gerencia. Se ve en Mensajería y se reenvía a mano con `retry`. Quedan afuera los mensajes con enlace de un solo uso (invitaciones, recupero de contraseña). Migración `20261129091500_mensajes_vencidos_sin_enviar_y_cambio_de_identificador` y verificación 34 del ensayo. `docs/despliegue.md` explica qué pasa al encender el envío y cómo revisar la cola antes.
+- **Corrección:** estado final `Expired` («vencido sin enviar», motivo `EXPIRED_WHILE_OFF`). El despachador comprueba, justo antes de cada envío, si el mensaje estaba retenido por el envío apagado y supera `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto): si es así no lo envía, lo pasa a `Expired`, libera la retención de su consulta y avisa a la gerencia. Se ve en Mensajería y se reenvía a mano con `retry`. Quedan afuera los mensajes con enlace de un solo uso (la invitación). Ampliado en DEF-430: el vencimiento cuenta desde la primera retención por cualquier motivo. Migración `20261129091500_mensajes_vencidos_sin_enviar_y_cambio_de_identificador` y verificación 34 del ensayo. `docs/despliegue.md` explica qué pasa al encender el envío y cómo revisar la cola antes.
 - **Prueba de regresión:** CP-2237 y CP-2238 en `messaging/outbox-dispatcher.service.spec.ts` y `outbox-admin.service.spec.ts`; CP-2244 y CP-2245 en `e2e/mensajeria.e2e-spec.ts`.
 - **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
 
@@ -2425,3 +2430,65 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se elimina `POST /tenants` y su servicio; `PATCH /tenants/:id` rechaza los nombres reservados (400 `SLUG_RESERVED`), limita a un cambio cada 24 horas (409 `SLUG_CHANGE_TOO_SOON`, fecha en `tenants."slugChangedAt"`) y a 5 identificadores anteriores por inmobiliaria (409 `SLUG_HISTORY_LIMIT`); repetir el vigente no es un cambio y volver a uno propio no suma una fila. `docs/despliegue.md` explica cómo liberar uno a mano.
 - **Prueba de regresión:** CP-2243 en `tenants/tenants.controller.spec.ts` y `e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2246 a CP-2248 en ese e2e.
 - **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-430 — Un mensaje retenido por el envío apagado se saltea el vencimiento si otro motivo lo vuelve a retener
+
+- **Requisito afectado:** seguridad y confianza de los datos de clientes reales.
+- **Origen:** tercera revisión independiente de la rama.
+- **Caso que lo detecta:** CP-2255, CP-2256, CP-2258.
+- **Severidad:** alta.
+- **Pasos para reproducir:** encolar con el envío apagado, encender el envío sin proveedor configurado (queda con `PROVIDER_NOT_CONFIGURED`) y configurar el proveedor días después.
+- **Resultado esperado:** el mensaje viejo no sale solo.
+- **Causa raíz:** el vencimiento miraba solo el motivo `MESSAGING_OFF`, que la retención por proveedor o por horario pisa; esos otros motivos no tenían límite de edad.
+- **Corrección:** columna `message_outbox."firstHeldAt"` (migración `20261129111000_primera_retencion_de_los_mensajes`, con la verificación 35 del ensayo): se pone al retener por cualquier motivo (envío apagado, proveedor, horario, reintento), nunca se pisa y el reintento a mano la reinicia. El máximo (`MESSAGING_MAX_PENDING_HOURS`, 24 horas) se aplica a cualquier pendiente con esa marca, sea cual sea su motivo actual, justo antes de enviar; uno programado a futuro cuenta desde su hora programada. Vence como `Expired` (`EXPIRED_WHILE_OFF` o `EXPIRED_HELD`) y libera la retención de su consulta. Quedan afuera los mensajes con un enlace de un solo uso que pasan por la cola; el recupero de contraseña no pasa por la cola (se corrige la frase de `docs/despliegue.md`).
+- **Prueba de regresión:** CP-2255 y CP-2256 en `messaging/outbox-dispatcher.service.spec.ts`; CP-2258 en `e2e/mensajeria.e2e-spec.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-431 — Una respuesta que salió y después el proveedor informa fallida deja la consulta como respondida
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** tercera revisión independiente de la rama.
+- **Caso que lo detecta:** CP-2257, CP-2259.
+- **Severidad:** media.
+- **Pasos para reproducir:** responder una consulta, dejar que salga y recibir el aviso de rebote o de rechazo de WhatsApp.
+- **Resultado esperado:** la consulta vuelve a figurar sin responder, el plazo corre y se avisa al responsable.
+- **Causa raíz:** el aviso del proveedor solo actualizaba el estado del mensaje.
+- **Corrección:** `reopenAfterFailedDelivery` (`inbox/reply-hold.ts`, doce transiciones en su tabla): si era la única respuesta del equipo que salió y la consulta está abierta, se limpia `firstResponseAt`, y el webhook avisa al responsable (o a la gerencia si no tiene).
+- **Prueba de regresión:** CP-2257 en `inbox/reply-hold.spec.ts`; CP-2259 en `e2e/bandeja.e2e-spec.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-432 — El límite de 24 horas del cambio de identificador y el tope de anteriores se podían cruzar
+
+- **Requisito afectado:** seguridad.
+- **Origen:** tercera revisión independiente de la rama.
+- **Caso que lo detecta:** CP-2261.
+- **Severidad:** media.
+- **Pasos para reproducir:** dos `PATCH /tenants/:id` simultáneos con identificadores distintos.
+- **Resultado esperado:** uno pasa y el otro recibe 409.
+- **Causa raíz:** el límite se comprobaba antes de la transacción y el tope sin tomar ningún bloqueo.
+- **Corrección:** la transacción empieza con una actualización condicional de la fila de la inmobiliaria (solo si no cambió el identificador en 24 horas; 0 filas es 409 `SLUG_CHANGE_TOO_SOON`) que además toma el bloqueo de la fila, así que los pedidos de la misma inmobiliaria se serializan y el tope de anteriores se cuenta sin cruce.
+- **Prueba de regresión:** CP-2261 en `e2e/comercial-y-configuracion.e2e-spec.ts`, con pedidos simultáneos.
+- **Evidencia rojo/verde:** la prueba se escribió junto con la corrección; no se ejecutó en rojo antes.
+
+## DEF-433 — El PDF fiscal de respaldo mezcla sujetos
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** tercera revisión independiente de la rama.
+- **Caso que lo detecta:** CP-2263.
+- **Severidad:** media.
+- **Pasos para reproducir:** generar el PDF de respaldo de un comprobante emitido por un emisor que no es la inmobiliaria.
+- **Resultado esperado:** nombre, domicilio y CUIT del emisor.
+- **Causa raíz:** el CUIT salía del emisor pero el nombre y el domicilio, de la inmobiliaria.
+- **Corrección:** los tres datos son del emisor del comprobante; solo cuando el emisor es la inmobiliaria (sin emisor propio, marcado como propio o con el mismo CUIT) se completan con los de la inmobiliaria. Un emisor ajeno sin razón social responde 400 `FISCAL_ISSUER_DATA_MISSING` y sin domicilio no toma el de la inmobiliaria.
+- **Prueba de regresión:** CP-2263 en `invoices/fiscal-pdf.cuit.spec.ts`.
+- **Evidencia rojo/verde:** las pruebas se escribieron junto con la corrección; no se ejecutaron en rojo antes.
+
+## DEF-434 — Un texto mal acentuado y una frase de la documentación inexacta
+
+- **Requisito afectado:** documentación y textos de la interfaz.
+- **Origen:** tercera revisión independiente de la rama.
+- **Caso que lo detecta:** revisión manual y búsqueda en las claves agregadas.
+- **Severidad:** baja.
+- **Corrección:** «reenvialo» sin tilde en `es.json`; se buscaron otras formas de voseo mal acentuadas en las claves agregadas (sin otras); `docs/despliegue.md` ya no dice que el recupero de contraseña pasa por la cola.
+- **Prueba de regresión:** no aplica (textos y documentación).
+- **Evidencia rojo/verde:** no aplica.

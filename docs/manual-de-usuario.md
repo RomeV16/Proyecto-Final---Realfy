@@ -1515,11 +1515,15 @@ enviarse) la retención se libera y el plazo vuelve a correr; si lo reintentás 
 la consulta se retiene otra vez. Si una consulta resuelta vuelve a escribir y se reabre, la
 respuesta vieja que siguiera en la cola no cuenta para el plazo nuevo.
 
-**Mensajes viejos al encender el envío.** Un mensaje que quedó retenido por el envío apagado
-más de 24 horas (configurable) **no se manda nunca solo** cuando se enciende el envío: pasa a
-«Vencido sin enviar», se avisa a la gerencia y queda en Mensajería para reenviarlo a mano
-con *Reintentar* si todavía corresponde. Las invitaciones y el recupero de contraseña no se
-ven afectados.
+**Mensajes viejos al encender el envío.** Un mensaje que quedó retenido (por el envío apagado o por
+cualquier otro motivo, como un proveedor sin configurar) más de 24 horas desde que se retuvo por primera vez
+(configurable) **no se manda nunca solo**: pasa a «Vencido sin enviar», se avisa a la gerencia y queda en
+Mensajería para reenviarlo a mano con *Reintentar* si todavía corresponde. La invitación al equipo no se ve
+afectada.
+
+**Si una respuesta salió y después falla.** Si el proveedor informa que una respuesta que ya había salido no llegó
+(rebote, WhatsApp rechazado) y era la única respuesta del equipo, la consulta deja de figurar como respondida, su
+plazo vuelve a correr y se avisa al responsable.
 
 **WhatsApp y las 24 horas.** Meta solo permite texto libre dentro de las 24 horas del
 último mensaje del cliente. Pasado ese tiempo, la respuesta sale por correo si la persona

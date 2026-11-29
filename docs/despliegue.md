@@ -358,15 +358,18 @@ hay que revisar la cola**:
    (o dejar vencer) los que ya no corresponden: un recordatorio de pago de hace semanas no debe llegar a un cliente
    real. Conviene contarlos antes: `SELECT count(*), min("scheduledAt") FROM message_outbox WHERE status = 'Pending'
    AND "statusReason" = 'MESSAGING_OFF'` (por inmobiliaria con `"tenantId"`).
-2. Los mensajes retenidos por el envío apagado **más viejos que `MESSAGING_MAX_PENDING_HOURS` (24 horas por defecto)
-   no se mandan nunca solos**: el despachador lo comprueba justo antes de cada envío, de modo que cambiar el modo no
-   puede sacar ni uno viejo. Pasan al estado final *Vencido sin enviar* (`Expired`, motivo `EXPIRED_WHILE_OFF`), se
-   avisa a la gerencia con una notificación, la consulta de la bandeja que esperaba esa respuesta se libera y su plazo
-   vuelve a correr. Se ven en Mensajería con el filtro de estado y se pueden **reenviar a mano** con *Reintentar*
-   (vuelven a la cola con la fecha de ese momento).
+2. Cada mensaje guarda cuándo quedó retenido por primera vez (`firstHeldAt`: envío apagado, proveedor sin configurar,
+   horario de silencio o reintento) y esa marca **no se pisa**. Un mensaje retenido **más que `MESSAGING_MAX_PENDING_HOURS`
+   (24 horas por defecto) no se manda nunca solo**, sea cual sea el motivo que lo frene ahora (uno programado a futuro
+   cuenta desde su hora programada): el despachador lo comprueba justo antes de cada envío, de modo que cambiar el modo
+   o configurar el proveedor días después no puede sacar ni uno viejo. Pasa al estado final *Vencido sin enviar*
+   (`Expired`; motivo `EXPIRED_WHILE_OFF` si lo retenía el envío apagado, `EXPIRED_HELD` si otro), se avisa a la
+   gerencia, la consulta de la bandeja que esperaba esa respuesta se libera y su plazo vuelve a correr. Se ven en
+   Mensajería con el filtro de estado y se pueden **reenviar a mano** con *Reintentar* (vuelven a la cola con la fecha
+   de ese momento).
 3. Lo reciente (menos de 24 horas) sale en el minuto siguiente, en tandas de 50 por inmobiliaria.
-4. No se ven afectados los correos con un enlace de un solo uso (invitaciones al equipo, recupero de contraseña):
-   tienen su propio vencimiento y no pasan por esta retención.
+4. No se ven afectados los mensajes con un enlace de un solo uso que pasan por la cola (la invitación al equipo):
+   tienen su propio vencimiento. El correo de recupero de contraseña no pasa por la cola ni por esta retención.
 5. Una respuesta de la bandeja retenida (por el envío apagado o un proveedor sin configurar; las respuestas no pasan por el horario de silencio)
    no vence el plazo de primera respuesta mientras espera; al salir cuenta como respondida y, si falla, se bloquea,
    se cancela o vence, la consulta vuelve a vigilarse.
