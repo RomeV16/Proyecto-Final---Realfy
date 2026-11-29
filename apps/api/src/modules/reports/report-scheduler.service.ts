@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { AR_TIME_ZONE } from '@realfy/shared';
+import { AR_TIME_ZONE, parseReportScheduleFilters, type ReportScheduleType } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReportsService } from './reports.service';
 import { ReportExcelService } from './report-excel.service';
@@ -16,6 +16,14 @@ const FORMAT_META: Record<string, { ext: string; mime: string }> = {
   excel: { ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
   pdf: { ext: 'pdf', mime: 'application/pdf' },
 };
+
+type ScheduleType = ReportScheduleType;
+
+/** Motivo de un correo que no salió, como código que la pantalla traduce. */
+function deliveryCode(result: { status: string; reason?: string; error?: string }): string {
+  if (result.status === 'skipped') return result.reason ?? 'EMAIL_NOT_CONFIGURED';
+  return 'EMAIL_REJECTED';
+}
 
 @Injectable()
 export class ReportSchedulerService extends CronBaseService {
@@ -66,18 +74,24 @@ export class ReportSchedulerService extends CronBaseService {
         processed++;
 
         try {
-          // Generate report data
           const definition = findReport(schedule.reportType);
           if (!definition) {
-            this.logger.warn(`Unknown report type: ${schedule.reportType}`, {
-              scheduleId: schedule.id,
-            });
+            this.logger.warn(`Unknown report type: ${schedule.reportType}`, { scheduleId: schedule.id });
+            await this.recordFailure(schedule.id, 'UNKNOWN_REPORT_TYPE', schedule.reportType);
+            failed++;
             continue;
           }
 
-          const reportData = await this.reportsService[definition.method](
-            schedule.filters ?? {},
-          );
+          // Un envío sin lo que su reporte exige (el locador del estado de cuenta) no se intenta:
+          // queda registrado para que se corrija, en lugar de fallar en silencio cada día.
+          const parsed = parseReportScheduleFilters(schedule.reportType as ScheduleType, schedule.filters);
+          if (!parsed.ok) {
+            await this.recordFailure(schedule.id, 'FILTERS_INVALID', parsed.issues.map((i) => i.path).join(', '));
+            failed++;
+            continue;
+          }
+
+          const reportData = await this.reportsService[definition.method](parsed.filters);
 
           // Generate file buffer
           const format = schedule.format || 'excel';
@@ -100,22 +114,41 @@ export class ReportSchedulerService extends CronBaseService {
           `;
 
           let emailsSent = 0;
+          const undelivered: Array<{ to: string; code: string }> = [];
           for (const recipient of schedule.recipients) {
-            const result = await this.emailService.sendEmail({
+            const result = await this.emailService.send({
               to: recipient,
               subject: `Reporte: ${reportData.title} — ${dateStr}`,
               html: htmlBody,
               attachments: [{ filename, content: buffer }],
             });
-            if (result) emailsSent++;
+            if (result.status === 'sent') emailsSent++;
+            else undelivered.push({ to: recipient, code: deliveryCode(result) });
           }
 
-          // Update schedule timestamps
+          // Si no llegó a nadie no se da por enviado: el cronograma no avanza y el motivo queda a la vista.
+          if (emailsSent === 0) {
+            await this.recordFailure(
+              schedule.id,
+              undelivered[0]?.code ?? 'EMAIL_REJECTED',
+              undelivered.map((u) => u.to).join(', '),
+            );
+            failed++;
+            continue;
+          }
+
           await this.prisma.client.reportSchedule.update({
             where: { id: schedule.id },
             data: {
               lastRunAt: new Date(),
+              lastAttemptAt: new Date(),
               nextRunAt: computeNextRunAt(schedule.frequency),
+              // Llegó a algunos: se avanza para no repetirlo a quienes ya lo recibieron.
+              lastStatus: undelivered.length > 0 ? 'partial' : 'ok',
+              lastError:
+                undelivered.length > 0
+                  ? `${undelivered[0].code}: ${undelivered.map((u) => u.to).join(', ')}`
+                  : null,
             },
           });
 
@@ -130,6 +163,7 @@ export class ReportSchedulerService extends CronBaseService {
           });
         } catch (err) {
           failed++;
+          await this.recordFailure(schedule.id, 'REPORT_FAILED', (err as Error).message).catch(() => undefined);
           this.logger.error(
             `Report schedule failed: ${schedule.id}`,
             {
@@ -147,5 +181,17 @@ export class ReportSchedulerService extends CronBaseService {
     this.logger.log(
       `Cron job completed: scheduled-reports in ${Date.now() - start}ms — processed=${processed}, succeeded=${succeeded}, failed=${failed}`,
     );
+  }
+
+  /** Deja el intento fallido registrado; `nextRunAt` no se mueve, así que se reintenta en la próxima corrida. */
+  private async recordFailure(scheduleId: string, code: string, detail?: string): Promise<void> {
+    await this.prisma.client.reportSchedule.update({
+      where: { id: scheduleId },
+      data: {
+        lastAttemptAt: new Date(),
+        lastStatus: 'failed',
+        lastError: detail ? `${code}: ${detail}`.slice(0, 500) : code,
+      },
+    });
   }
 }

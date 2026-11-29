@@ -3367,8 +3367,15 @@ model ReportSchedule {
   recipients String[]
   format     String    @default("excel")
   isActive   Boolean   @default(true)
+  /// Última vez que el envío salió bien (a todos o a alguno de los destinatarios).
   lastRunAt  DateTime?
   nextRunAt  DateTime
+  /// Último intento, haya salido bien o no.
+  lastAttemptAt DateTime?
+  /// Resultado del último intento: ok, partial (llegó a algunos) o failed.
+  lastStatus String?
+  /// Motivo del último intento fallido o parcial; nulo si salió bien.
+  lastError  String?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 

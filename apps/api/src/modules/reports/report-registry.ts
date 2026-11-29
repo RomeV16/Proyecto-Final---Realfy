@@ -1,10 +1,15 @@
 /** Columna de un reporte: la misma definición sirve para el Excel y el PDF. */
 export interface ReportColumn {
   header: string;
+  /** Encabezado en inglés, para quien descarga con la interfaz en ese idioma. */
+  headerEn: string;
   key: string;
   width: number;
   numeric?: boolean;
 }
+
+/** Idioma de los archivos y correos de un reporte. */
+export type ReportLang = 'es' | 'en';
 
 /** Método de ReportsService que arma los datos de un reporte. */
 export type ReportMethod =
@@ -19,6 +24,7 @@ export interface ReportDefinition {
   key: string;
   /** Título que lleva el reporte (también nombre de la hoja de Excel). */
   title: string;
+  titleEn: string;
   method: ReportMethod;
   /** Prefijo del nombre del archivo descargado o adjunto. */
   fileName: string;
@@ -28,15 +34,27 @@ export interface ReportDefinition {
   excel: ReportColumn[];
 }
 
+/** Columna de importe: `[encabezado, encabezado en inglés, clave, ancho]`. */
+type ColumnSpec = [header: string, headerEn: string, key: string, width: number, numeric?: boolean];
+
 function define(
   key: string,
-  title: string,
+  titles: [es: string, en: string],
   method: ReportMethod,
   fileName: string,
-  excel: ReportColumn[],
+  columns: ColumnSpec[],
 ): ReportDefinition {
-  return { key, title, method, fileName, pdf: { keys: excel.map((c) => c.key) }, excel };
+  const excel = columns.map(([header, headerEn, colKey, width, numeric]) => ({
+    header,
+    headerEn,
+    key: colKey,
+    width,
+    numeric,
+  }));
+  return { key, title: titles[0], titleEn: titles[1], method, fileName, pdf: { keys: excel.map((c) => c.key) }, excel };
 }
+
+const MONEDA: ColumnSpec = ['Moneda', 'Currency', 'moneda', 10];
 
 /**
  * Único lugar donde se declara qué reportes existen. El controlador, el
@@ -44,54 +62,58 @@ function define(
  * agregar un reporte alcanza con sumar una entrada y el método del servicio.
  */
 export const REPORT_REGISTRY = {
-  ownerStatement: define('ownerStatement', 'Estado de Cuenta del Propietario', 'getOwnerStatement', 'estado-propietario', [
-    { header: 'Período', key: 'periodo', width: 14 },
-    { header: 'Propiedad', key: 'propiedad', width: 30 },
-    { header: 'Cobrado', key: 'cobrado', width: 16, numeric: true },
-    { header: 'Comisión', key: 'comision', width: 16, numeric: true },
-    { header: 'Honorarios', key: 'honorarios', width: 16, numeric: true },
-    { header: 'Deducciones', key: 'deducciones', width: 16, numeric: true },
-    { header: 'Depósito Neto', key: 'depositoNeto', width: 18, numeric: true },
+  ownerStatement: define('ownerStatement', ['Estado de Cuenta del Locador', 'Lessor Statement'], 'getOwnerStatement', 'estado-locador', [
+    ['Período', 'Period', 'periodo', 14],
+    ['Propiedad', 'Property', 'propiedad', 30],
+    MONEDA,
+    ['Cobrado', 'Collected', 'cobrado', 16, true],
+    ['Comisión', 'Commission', 'comision', 16, true],
+    ['Honorarios', 'Fees', 'honorarios', 16, true],
+    ['Deducciones', 'Deductions', 'deducciones', 16, true],
+    ['Depósito Neto', 'Net Deposit', 'depositoNeto', 18, true],
   ]),
-  propertyProfitability: define('propertyProfitability', 'Rentabilidad por Propiedad', 'getPropertyProfitability', 'rentabilidad-propiedad', [
-    { header: 'Propiedad', key: 'propiedad', width: 30 },
-    { header: 'Cobrado', key: 'cobrado', width: 16, numeric: true },
-    { header: 'Facturado', key: 'facturado', width: 16, numeric: true },
-    { header: 'Comisiones', key: 'comisiones', width: 16, numeric: true },
-    { header: 'Ingreso Neto', key: 'ingresoNeto', width: 18, numeric: true },
+  propertyProfitability: define('propertyProfitability', ['Rentabilidad por Propiedad', 'Property Profitability'], 'getPropertyProfitability', 'rentabilidad-propiedad', [
+    ['Propiedad', 'Property', 'propiedad', 30],
+    MONEDA,
+    ['Cobrado', 'Collected', 'cobrado', 16, true],
+    ['Facturado', 'Invoiced', 'facturado', 16, true],
+    ['Comisiones', 'Commissions', 'comisiones', 16, true],
+    ['Ingreso Neto', 'Net Income', 'ingresoNeto', 18, true],
   ]),
-  cashFlow: define('cashFlow', 'Flujo de Caja Mensual', 'getCashFlow', 'flujo-caja', [
-    { header: 'Mes', key: 'mes', width: 22 },
-    { header: 'Ingresos', key: 'ingresos', width: 16, numeric: true },
-    { header: 'Egresos', key: 'egresos', width: 16, numeric: true },
-    { header: 'Facturado', key: 'facturado', width: 16, numeric: true },
-    { header: 'Saldo Neto', key: 'saldoNeto', width: 18, numeric: true },
+  cashFlow: define('cashFlow', ['Flujo de Caja Mensual', 'Monthly Cash Flow'], 'getCashFlow', 'flujo-caja', [
+    ['Mes', 'Month', 'mes', 22],
+    MONEDA,
+    ['Ingresos', 'Inflows', 'ingresos', 16, true],
+    ['Egresos', 'Outflows', 'egresos', 16, true],
+    ['Facturado', 'Invoiced', 'facturado', 16, true],
+    ['Saldo Neto', 'Net Balance', 'saldoNeto', 18, true],
   ]),
-  commissionSummary: define('commissionSummary', 'Resumen de Comisiones', 'getCommissionSummary', 'resumen-comisiones', [
-    { header: 'Propiedad', key: 'propiedad', width: 30 },
-    { header: 'Propietario', key: 'propietario', width: 25 },
-    { header: 'Período', key: 'periodo', width: 14 },
-    { header: 'Tipo Comisión', key: 'tipoComision', width: 16 },
-    { header: 'Comisión', key: 'comision', width: 16, numeric: true },
-    { header: 'Honorarios', key: 'honorarios', width: 16, numeric: true },
-    { header: 'Total', key: 'total', width: 16, numeric: true },
+  commissionSummary: define('commissionSummary', ['Resumen de Comisiones', 'Commission Summary'], 'getCommissionSummary', 'resumen-comisiones', [
+    ['Propiedad', 'Property', 'propiedad', 30],
+    ['Locador', 'Lessor', 'propietario', 25],
+    ['Período', 'Period', 'periodo', 14],
+    ['Tipo Comisión', 'Commission Type', 'tipoComision', 16],
+    MONEDA,
+    ['Comisión', 'Commission', 'comision', 16, true],
+    ['Honorarios', 'Fees', 'honorarios', 16, true],
+    ['Total', 'Total', 'total', 16, true],
   ]),
-  pipelineAnalytics: define('pipelineAnalytics', 'Analítica de Pipeline', 'getPipelineAnalytics', 'analitica-pipeline', [
-    { header: 'Etapa', key: 'etapa', width: 25 },
-    { header: 'Leads Actuales', key: 'leadsActuales', width: 16, numeric: true },
-    { header: 'Convertidos', key: 'convertidos', width: 16, numeric: true },
-    { header: 'Perdidos', key: 'perdidos', width: 16, numeric: true },
-    { header: 'Tasa Conversión', key: 'tasaConversion', width: 18 },
-    { header: 'Promedio Conversión (días)', key: 'promedioConversionDias', width: 22, numeric: true },
+  pipelineAnalytics: define('pipelineAnalytics', ['Analítica de Pipeline', 'Pipeline Analytics'], 'getPipelineAnalytics', 'analitica-pipeline', [
+    ['Etapa', 'Stage', 'etapa', 25],
+    ['Interesados Actuales', 'Current Leads', 'leadsActuales', 16, true],
+    ['Convertidos', 'Converted', 'convertidos', 16, true],
+    ['Perdidos', 'Lost', 'perdidos', 16, true],
+    ['Tasa Conversión', 'Conversion Rate', 'tasaConversion', 18],
+    ['Promedio Conversión (días)', 'Average Conversion (days)', 'promedioConversionDias', 22, true],
   ]),
-  morosidad: define('morosidad', 'Reporte de Morosidad', 'getMorosidad', 'morosidad', [
-    { header: 'Propiedad', key: 'propiedad', width: 30 },
-    { header: 'Inquilino', key: 'inquilino', width: 25 },
-    { header: 'Período', key: 'periodo', width: 14 },
-    { header: 'Vencimiento', key: 'vencimiento', width: 14 },
-    { header: 'Días Vencidos', key: 'diasVencidos', width: 16, numeric: true },
-    { header: 'Monto', key: 'monto', width: 16, numeric: true },
-    { header: 'Moneda', key: 'moneda', width: 10 },
+  morosidad: define('morosidad', ['Reporte de Morosidad', 'Delinquency Report'], 'getMorosidad', 'morosidad', [
+    ['Propiedad', 'Property', 'propiedad', 30],
+    ['Inquilino', 'Tenant', 'inquilino', 25],
+    ['Período', 'Period', 'periodo', 14],
+    ['Vencimiento', 'Due Date', 'vencimiento', 14],
+    ['Días Vencidos', 'Days Overdue', 'diasVencidos', 16, true],
+    ['Monto', 'Amount', 'monto', 16, true],
+    MONEDA,
   ]),
 } as const satisfies Record<string, ReportDefinition>;
 

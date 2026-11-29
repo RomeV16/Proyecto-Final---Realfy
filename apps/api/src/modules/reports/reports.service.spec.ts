@@ -36,9 +36,11 @@ function payment(opts: {
   commission?: { percentage?: string; fixedAmount?: string } | null;
   comprobantes?: Array<{ impTotal: string }>;
   paidAt?: Date;
+  currency?: string;
 }) {
   return {
     amount: opts.amount,
+    currency: opts.currency ?? 'ARS',
     paidAt: opts.paidAt ?? new Date('2026-03-10T12:00:00Z'),
     comprobantes: opts.comprobantes ?? [],
     liquidacion: {
@@ -61,9 +63,11 @@ function rendicion(opts: {
   owner?: { firstName: string; lastName: string } | null;
   commissionType?: string;
   depositedAt?: Date | null;
+  currency?: string;
 }) {
   return {
     period: opts.period,
+    currency: opts.currency ?? 'ARS',
     rentCollected: opts.rentCollected ?? '0',
     commissionAmount: opts.commissionAmount ?? '0',
     adminFeeAmount: opts.adminFeeAmount ?? '0',
@@ -153,6 +157,7 @@ describe('ReportsService', () => {
         property: { title },
         type,
         amount,
+        currency: 'ARS',
       });
       (prisma.client.ownerLedgerEntry.findMany as jest.Mock).mockResolvedValue([
         e('2026-10-01', 'p1', 'Belgrano 100', 'Alquiler', '100000.00'),

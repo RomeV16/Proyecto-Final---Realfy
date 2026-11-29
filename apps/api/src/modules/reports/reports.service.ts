@@ -42,6 +42,8 @@ export interface OwnerStatementRow {
   honorarios: string;
   deducciones: string;
   depositoNeto: string;
+  /** Moneda de los importes de la fila: nunca se suman monedas distintas. */
+  moneda: string;
 }
 
 export interface PropertyProfitabilityRow {
@@ -50,14 +52,20 @@ export interface PropertyProfitabilityRow {
   facturado: string;
   comisiones: string;
   ingresoNeto: string;
+  /** Moneda de los importes de la fila: nunca se suman monedas distintas. */
+  moneda: string;
 }
 
 export interface CashFlowRow {
   mes: string;
+  /** `YYYY-MM`: con él cada pantalla y cada archivo escribe el mes en su idioma. */
+  mesKey: string;
   ingresos: string;
   egresos: string;
   facturado: string;
   saldoNeto: string;
+  /** Moneda de los importes de la fila: nunca se suman monedas distintas. */
+  moneda: string;
 }
 
 export interface CommissionSummaryRow {
@@ -68,6 +76,8 @@ export interface CommissionSummaryRow {
   comision: string;
   honorarios: string;
   total: string;
+  /** Moneda de los importes de la fila: nunca se suman monedas distintas. */
+  moneda: string;
 }
 
 export interface PipelineAnalyticsRow {
@@ -120,12 +130,45 @@ function endOfDay(to: string): Date {
   return new Date(`${to}T23:59:59.999Z`);
 }
 
+/** Totales de un reporte en una moneda. Los reportes con importes dan un renglón por moneda. */
+export interface ReportTotal {
+  moneda: string;
+  values: Record<string, string>;
+}
+
+const CURRENCY_ORDER = ['ARS', 'USD'];
+
+/** Totales por moneda de las columnas `keys`: las monedas distintas nunca se mezclan en una suma. */
+export function totalsByCurrency(rows: Array<{ moneda: string }>, keys: string[]): ReportTotal[] {
+  const sums = new Map<string, Record<string, Decimal>>();
+  for (const row of rows) {
+    const acc = sums.get(row.moneda) ?? Object.fromEntries(keys.map((k) => [k, new Decimal(0)]));
+    for (const key of keys) {
+      acc[key] = acc[key].plus((row as unknown as Record<string, string>)[key] ?? 0);
+    }
+    sums.set(row.moneda, acc);
+  }
+  return [...sums.entries()]
+    .sort(([a], [b]) => {
+      const ia = CURRENCY_ORDER.indexOf(a);
+      const ib = CURRENCY_ORDER.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
+    })
+    .map(([moneda, acc]) => ({
+      moneda,
+      values: Object.fromEntries(keys.map((k) => [k, acc[k].toFixed(2)])),
+    }));
+}
+
 export interface ReportResult<T> {
   type: string;
   title: string;
   columns: string[];
   rows: T[];
+  /** Resumen de lo que no es dinero (cantidades, tasas). */
   summary?: Record<string, string>;
+  /** Totales de los importes, uno por moneda. */
+  totals?: ReportTotal[];
   generatedAt: string;
   filters: Record<string, any>;
 }
@@ -165,11 +208,12 @@ export class ReportsService {
       orderBy: [{ period: 'asc' }, { date: 'asc' }],
     });
     const zero = () => new Decimal(0);
-    const groups = new Map<string, { period: Date; propiedad: string; cobrado: Decimal; comision: Decimal; honorarios: Decimal; deducciones: Decimal }>();
+    const groups = new Map<string, { period: Date; moneda: string; propiedad: string; cobrado: Decimal; comision: Decimal; honorarios: Decimal; deducciones: Decimal }>();
     for (const e of entries) {
-      const key = `${periodKey(new Date(e.period))}|${e.propertyId ?? ''}`;
+      const key = `${periodKey(new Date(e.period))}|${e.propertyId ?? ''}|${e.currency}`;
       const g = groups.get(key) ?? {
         period: new Date(e.period),
+        moneda: e.currency,
         propiedad: propertyLabel(e.property) || '—',
         cobrado: zero(),
         comision: zero(),
@@ -188,6 +232,7 @@ export class ReportsService {
       .map((g) => ({
         periodo: periodLabel(g.period),
         propiedad: g.propiedad,
+        moneda: g.moneda,
         cobrado: g.cobrado.toFixed(2),
         comision: g.comision.toFixed(2),
         honorarios: g.honorarios.toFixed(2),
@@ -219,6 +264,7 @@ export class ReportsService {
           timeZone: 'UTC',
         }),
         propiedad: `${propertyLabel(r.contract?.property) || '—'}${HISTORICAL}`,
+        moneda: r.currency,
         cobrado: rentCollected.toFixed(2),
         comision: commissionAmount.toFixed(2),
         honorarios: adminFeeAmount.toFixed(2),
@@ -228,17 +274,7 @@ export class ReportsService {
     });
     const rows = [...ledgerRows, ...historicalRows];
 
-    // Summary row
-    const summary = rows.reduce(
-      (acc, row) => ({
-        cobrado: new Decimal(acc.cobrado).plus(row.cobrado).toFixed(2),
-        comision: new Decimal(acc.comision).plus(row.comision).toFixed(2),
-        honorarios: new Decimal(acc.honorarios).plus(row.honorarios).toFixed(2),
-        deducciones: new Decimal(acc.deducciones).plus(row.deducciones).toFixed(2),
-        depositoNeto: new Decimal(acc.depositoNeto).plus(row.depositoNeto).toFixed(2),
-      }),
-      { cobrado: '0', comision: '0', honorarios: '0', deducciones: '0', depositoNeto: '0' },
-    );
+    const totals = totalsByCurrency(rows, ['cobrado', 'comision', 'honorarios', 'deducciones', 'depositoNeto']);
 
     this.logger.log('Report generated', {
       tenantId,
@@ -250,9 +286,9 @@ export class ReportsService {
     return {
       type: 'ownerStatement',
       title: REPORT_REGISTRY.ownerStatement.title,
-      columns: ['Período', 'Propiedad', 'Cobrado', 'Comisión', 'Honorarios', 'Deducciones', 'Depósito Neto'],
+      columns: REPORT_REGISTRY.ownerStatement.excel.map((column) => column.header),
       rows,
-      summary,
+      totals,
       generatedAt: new Date().toISOString(),
       filters,
     };
@@ -305,6 +341,7 @@ export class ReportsService {
     // Aggregate by property
     const propertyMap = new Map<string, {
       title: string;
+      moneda: string;
       cobrado: Decimal;
       facturado: Decimal;
       comisiones: Decimal;
@@ -314,8 +351,10 @@ export class ReportsService {
       const property = payment.liquidacion?.contract?.property;
       if (!property) continue;
 
-      const existing = propertyMap.get(property.id) ?? {
+      const mapKey = `${property.id}|${payment.currency}`;
+      const existing = propertyMap.get(mapKey) ?? {
         title: propertyLabel(property) || '—',
+        moneda: payment.currency as string,
         cobrado: new Decimal(0),
         facturado: new Decimal(0),
         comisiones: new Decimal(0),
@@ -341,26 +380,19 @@ export class ReportsService {
         }
       }
 
-      propertyMap.set(property.id, existing);
+      propertyMap.set(mapKey, existing);
     }
 
     const rows: PropertyProfitabilityRow[] = Array.from(propertyMap.values()).map((p: any) => ({
       propiedad: p.title,
+      moneda: p.moneda,
       cobrado: p.cobrado.toFixed(2),
       facturado: p.facturado.toFixed(2),
       comisiones: p.comisiones.toFixed(2),
       ingresoNeto: p.cobrado.minus(p.comisiones).toFixed(2),
     }));
 
-    const summary = rows.reduce(
-      (acc, row) => ({
-        cobrado: new Decimal(acc.cobrado).plus(row.cobrado).toFixed(2),
-        facturado: new Decimal(acc.facturado).plus(row.facturado).toFixed(2),
-        comisiones: new Decimal(acc.comisiones).plus(row.comisiones).toFixed(2),
-        ingresoNeto: new Decimal(acc.ingresoNeto).plus(row.ingresoNeto).toFixed(2),
-      }),
-      { cobrado: '0', facturado: '0', comisiones: '0', ingresoNeto: '0' },
-    );
+    const totals = totalsByCurrency(rows, ['cobrado', 'facturado', 'comisiones', 'ingresoNeto']);
 
     this.logger.log('Report generated', {
       tenantId,
@@ -372,9 +404,9 @@ export class ReportsService {
     return {
       type: 'propertyProfitability',
       title: REPORT_REGISTRY.propertyProfitability.title,
-      columns: ['Propiedad', 'Cobrado', 'Facturado', 'Comisiones', 'Ingreso Neto'],
+      columns: REPORT_REGISTRY.propertyProfitability.excel.map((column) => column.header),
       rows,
-      summary,
+      totals,
       generatedAt: new Date().toISOString(),
       filters,
     };
@@ -411,7 +443,7 @@ export class ReportsService {
     // Egresos: pagos al locador de la cuenta corriente (transferencias y entregas de efectivo).
     const payouts: any[] = await this.prisma.client.ownerLedgerEntry.findMany({
       where: { type: { in: PAYOUT_OUTFLOW_TYPES }, date: { gte: fromDate, lte: toDate } },
-      select: { amount: true, date: true },
+      select: { amount: true, date: true, currency: true },
     });
 
     // Y las rendiciones viejas depositadas (histórico).
@@ -423,73 +455,90 @@ export class ReportsService {
       },
     });
 
-    // Aggregate by month
-    const monthMap = new Map<string, {
-      ingresos: Decimal;
-      egresos: Decimal;
-      facturado: Decimal;
-    }>();
+    // Un renglón por mes y moneda: los importes de monedas distintas no se suman.
+    const flows = new Map<string, { ingresos: Decimal; egresos: Decimal; facturado: Decimal }>();
+    const currencies = new Set<string>();
+    const flowOf = (moneda: string, key: string) => {
+      currencies.add(moneda);
+      const mapKey = `${moneda}|${key}`;
+      const found = flows.get(mapKey);
+      if (found) return found;
+      const created = { ingresos: new Decimal(0), egresos: new Decimal(0), facturado: new Decimal(0) };
+      flows.set(mapKey, created);
+      return created;
+    };
 
-    // Initialize months in range
+    // Meses del rango.
+    const months: string[] = [];
     const startMonth = monthStartUTC(fromDate.getUTCFullYear(), fromDate.getUTCMonth() + 1);
     const endMonth = monthStartUTC(toDate.getUTCFullYear(), toDate.getUTCMonth() + 1);
     const current = new Date(startMonth);
     while (current <= endMonth) {
-      monthMap.set(periodKey(current), { ingresos: new Decimal(0), egresos: new Decimal(0), facturado: new Decimal(0) });
+      months.push(periodKey(current));
       current.setUTCMonth(current.getUTCMonth() + 1);
     }
+    const inRange = new Set(months);
 
     // Inflow by month
     for (const payment of payments) {
-      const paidAt = new Date(payment.paidAt);
-      const key = periodKey(paidAt);
-      const entry = monthMap.get(key);
-      if (entry) {
-        entry.ingresos = entry.ingresos.plus(payment.amount.toString());
-        for (const comp of payment.comprobantes ?? []) {
-          entry.facturado = entry.facturado.plus(comp.impTotal.toString());
-        }
+      const key = periodKey(new Date(payment.paidAt));
+      if (!inRange.has(key)) continue;
+      const entry = flowOf(payment.currency, key);
+      entry.ingresos = entry.ingresos.plus(payment.amount.toString());
+      for (const comp of payment.comprobantes ?? []) {
+        entry.facturado = entry.facturado.plus(comp.impTotal.toString());
       }
     }
 
     // Outflow by month
     for (const payout of payouts) {
-      const entry = monthMap.get(periodKey(new Date(payout.date)));
-      if (entry) entry.egresos = entry.egresos.minus(payout.amount.toString());
+      const key = periodKey(new Date(payout.date));
+      if (!inRange.has(key)) continue;
+      const entry = flowOf(payout.currency, key);
+      entry.egresos = entry.egresos.minus(payout.amount.toString());
     }
     for (const rend of rendiciones) {
       const depositedAt = rend.depositedAt ? new Date(rend.depositedAt) : new Date(rend.period);
       const key = periodKey(depositedAt);
-      const entry = monthMap.get(key);
-      if (entry) {
-        entry.egresos = entry.egresos.plus(rend.netDeposit.toString());
-      }
+      if (!inRange.has(key)) continue;
+      const entry = flowOf(rend.currency, key);
+      entry.egresos = entry.egresos.plus(rend.netDeposit.toString());
     }
 
-    const rows: CashFlowRow[] = Array.from(monthMap.entries())
-      .sort(([a]: any, [b]: any) => a.localeCompare(b))
-      .map(([key, data]) => {
-        const [year, month] = key.split('-');
-        const date = monthStartUTC(Number(year), Number(month));
-        const label = date.toLocaleDateString('es-AR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    // Sin movimientos en ninguna moneda: los meses salen en pesos, como siempre.
+    if (currencies.size === 0) currencies.add('ARS');
+    const orderedCurrencies = [...currencies].sort((a, b) => {
+      const ia = CURRENCY_ORDER.indexOf(a);
+      const ib = CURRENCY_ORDER.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib) || a.localeCompare(b);
+    });
+
+    const rows: CashFlowRow[] = months.flatMap((key) => {
+      const [year, month] = key.split('-');
+      const label = monthStartUTC(Number(year), Number(month)).toLocaleDateString('es-AR', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
+      return orderedCurrencies.map((moneda) => {
+        const data = flows.get(`${moneda}|${key}`) ?? {
+          ingresos: new Decimal(0),
+          egresos: new Decimal(0),
+          facturado: new Decimal(0),
+        };
         return {
           mes: label,
+          mesKey: key,
+          moneda,
           ingresos: data.ingresos.toFixed(2),
           egresos: data.egresos.toFixed(2),
           facturado: data.facturado.toFixed(2),
           saldoNeto: data.ingresos.minus(data.egresos).toFixed(2),
         };
       });
+    });
 
-    const summary = rows.reduce(
-      (acc, row) => ({
-        ingresos: new Decimal(acc.ingresos).plus(row.ingresos).toFixed(2),
-        egresos: new Decimal(acc.egresos).plus(row.egresos).toFixed(2),
-        facturado: new Decimal(acc.facturado).plus(row.facturado).toFixed(2),
-        saldoNeto: new Decimal(acc.saldoNeto).plus(row.saldoNeto).toFixed(2),
-      }),
-      { ingresos: '0', egresos: '0', facturado: '0', saldoNeto: '0' },
-    );
+    const totals = totalsByCurrency(rows, ['ingresos', 'egresos', 'facturado', 'saldoNeto']);
 
     this.logger.log('Report generated', {
       tenantId,
@@ -501,9 +550,9 @@ export class ReportsService {
     return {
       type: 'cashFlow',
       title: REPORT_REGISTRY.cashFlow.title,
-      columns: ['Mes', 'Ingresos', 'Egresos', 'Facturado', 'Saldo Neto'],
+      columns: REPORT_REGISTRY.cashFlow.excel.map((column) => column.header),
       rows,
-      summary,
+      totals,
       generatedAt: new Date().toISOString(),
       filters,
     };
@@ -543,7 +592,7 @@ export class ReportsService {
     });
     const groups = new Map<string, { period: Date; row: Omit<CommissionSummaryRow, 'comision' | 'honorarios' | 'total'>; comision: Decimal; honorarios: Decimal }>();
     for (const e of entries) {
-      const key = `${periodKey(new Date(e.period))}|${e.contractId ?? ''}|${e.personId}`;
+      const key = `${periodKey(new Date(e.period))}|${e.contractId ?? ''}|${e.personId}|${e.currency}`;
       const g = groups.get(key) ?? {
         period: new Date(e.period),
         row: {
@@ -551,6 +600,7 @@ export class ReportsService {
           propietario: personName(e.person) || '—',
           periodo: periodLabel(e.period),
           tipoComision: e.contract?.commission?.type ?? '—',
+          moneda: e.currency,
         },
         comision: new Decimal(0),
         honorarios: new Decimal(0),
@@ -596,6 +646,7 @@ export class ReportsService {
           timeZone: 'UTC',
         }),
         tipoComision: r.contract?.commission?.type ?? '—',
+        moneda: r.currency,
         comision: commissionAmount.toFixed(2),
         honorarios: adminFeeAmount.toFixed(2),
         total: total.toFixed(2),
@@ -603,14 +654,7 @@ export class ReportsService {
     });
     const rows = [...ledgerRows, ...historicalRows];
 
-    const summary = rows.reduce(
-      (acc, row) => ({
-        comision: new Decimal(acc.comision).plus(row.comision).toFixed(2),
-        honorarios: new Decimal(acc.honorarios).plus(row.honorarios).toFixed(2),
-        total: new Decimal(acc.total).plus(row.total).toFixed(2),
-      }),
-      { comision: '0', honorarios: '0', total: '0' },
-    );
+    const totals = totalsByCurrency(rows, ['comision', 'honorarios', 'total']);
 
     this.logger.log('Report generated', {
       tenantId,
@@ -622,9 +666,9 @@ export class ReportsService {
     return {
       type: 'commissionSummary',
       title: REPORT_REGISTRY.commissionSummary.title,
-      columns: ['Propiedad', 'Propietario', 'Período', 'Tipo Comisión', 'Comisión', 'Honorarios', 'Total'],
+      columns: REPORT_REGISTRY.commissionSummary.excel.map((column) => column.header),
       rows,
-      summary,
+      totals,
       generatedAt: new Date().toISOString(),
       filters,
     };
@@ -735,14 +779,7 @@ export class ReportsService {
     return {
       type: 'pipelineAnalytics',
       title: REPORT_REGISTRY.pipelineAnalytics.title,
-      columns: [
-        'Etapa',
-        'Leads Actuales',
-        'Convertidos',
-        'Perdidos',
-        'Tasa Conversión',
-        'Promedio Conversión (días)',
-      ],
+      columns: REPORT_REGISTRY.pipelineAnalytics.excel.map((column) => column.header),
       rows,
       summary,
       generatedAt: new Date().toISOString(),
@@ -801,13 +838,11 @@ export class ReportsService {
     // La deuda es el saldo pendiente; una liquidación saldada no es morosa.
     const liquidaciones = withPayments.filter((liq: any) => outstandingBalance(liq).gt(0));
 
-    let totalVencido = new Decimal(0);
     const rows: MorosidadRow[] = liquidaciones.map((liq: any) => {
       const diasVencidos = Math.floor(
         (today.getTime() - new Date(liq.dueDate).getTime()) / 86400000,
       );
       const monto = new Decimal(outstandingBalance(liq).toString());
-      totalVencido = totalVencido.plus(monto);
 
       const inquilinoPerson = liq.contract ? getParty<any>(liq.contract, 'Inquilino')?.person : undefined;
       const inquilino = personName(inquilinoPerson) || '—';
@@ -830,10 +865,9 @@ export class ReportsService {
       };
     });
 
-    const summary: Record<string, string> = {
-      totalVencido: totalVencido.toFixed(2),
-      cantidadVencidas: String(rows.length),
-    };
+    const summary: Record<string, string> = { cantidadVencidas: String(rows.length) };
+    // El total vencido va en la columna del monto, una vez por moneda.
+    const totals = totalsByCurrency(rows, ['monto']);
 
     this.logger.log('Report generated', {
       tenantId,
@@ -844,17 +878,10 @@ export class ReportsService {
     return {
       type: 'morosidad',
       title: REPORT_REGISTRY.morosidad.title,
-      columns: [
-        'Propiedad',
-        'Inquilino',
-        'Período',
-        'Vencimiento',
-        'Días Vencidos',
-        'Monto',
-        'Moneda',
-      ],
+      columns: REPORT_REGISTRY.morosidad.excel.map((column) => column.header),
       rows,
       summary,
+      totals,
       generatedAt: new Date().toISOString(),
       filters,
     };

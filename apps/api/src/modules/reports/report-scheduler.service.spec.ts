@@ -4,6 +4,7 @@ import { makeTenantCron } from '../../common/scheduler/tenant-cron.testing';
 import { REPORT_REGISTRY, REPORT_KEYS } from './report-registry';
 
 const definition = REPORT_REGISTRY[REPORT_KEYS[0]];
+const OWNER_ID = '11111111-1111-4111-8111-111111111111';
 
 function build(schedulesByTenant: Record<string, any[]>) {
   const tenants = Object.keys(schedulesByTenant).map((id) => ({ id, name: `Inmo ${id}` }));
@@ -26,7 +27,7 @@ function build(schedulesByTenant: Record<string, any[]>) {
   } as any;
   const excel = { generateExcel: jest.fn().mockResolvedValue(Buffer.from('x')) } as any;
   const pdf = { generatePdf: jest.fn().mockResolvedValue(Buffer.from('x')) } as any;
-  const email = { sendEmail: jest.fn().mockResolvedValue(true) } as any;
+  const email = { send: jest.fn().mockResolvedValue({ status: 'sent', id: 'e1' }) } as any;
   const scheduler = new ReportSchedulerService(prisma, reportsService, excel, pdf, email, tenantCron);
   return { scheduler, prisma, email, excel, seenTenants };
 }
@@ -37,7 +38,7 @@ const schedule = (id: string, overrides: Record<string, unknown> = {}) => ({
   format: 'excel',
   frequency: 'weekly',
   recipients: ['dueno@inmo.test'],
-  filters: null,
+  filters: { ownerId: OWNER_ID },
   ...overrides,
 });
 
@@ -75,11 +76,11 @@ describe('ReportSchedulerService', () => {
 
     expect(seenTenants).toEqual(['t1', 't2']);
     expect(prisma.client.reportSchedule.findMany.mock.calls[0][0].where).not.toHaveProperty('tenantId');
-    expect(email.sendEmail).toHaveBeenCalledTimes(3);
+    expect(email.send).toHaveBeenCalledTimes(3);
     expect(prisma.client.reportSchedule.update).toHaveBeenCalledTimes(3);
   });
 
-  it('a schedule that fails does not stop the next one, and unknown types are skipped', async () => {
+  it('a schedule that fails does not stop the next one, and unknown types are recorded as failed', async () => {
     const { scheduler, prisma, email, excel } = build({
       t1: [schedule('bad'), schedule('unknown', { reportType: 'no-such-report' }), schedule('good')],
     });
@@ -87,8 +88,56 @@ describe('ReportSchedulerService', () => {
 
     await scheduler.handleScheduledReports();
 
-    expect(email.sendEmail).toHaveBeenCalledTimes(1);
-    expect(prisma.client.reportSchedule.update).toHaveBeenCalledTimes(1);
-    expect(prisma.client.reportSchedule.update.mock.calls[0][0].where).toEqual({ id: 'good' });
+    expect(email.send).toHaveBeenCalledTimes(1);
+    const updates = prisma.client.reportSchedule.update.mock.calls.map(([arg]: any[]) => arg);
+    expect(updates.map((u: any) => u.where.id).sort()).toEqual(['bad', 'good', 'unknown']);
+    expect(updates.find((u: any) => u.where.id === 'bad').data).toMatchObject({
+      lastStatus: 'failed',
+      lastError: 'REPORT_FAILED: boom',
+    });
+    expect(updates.find((u: any) => u.where.id === 'good').data).toMatchObject({ lastStatus: 'ok', lastError: null });
+  });
+
+  it('CP-1982 — un estado de cuenta programado sin locador no se envía y deja el motivo, sin avanzar el cronograma', async () => {
+    const { scheduler, prisma, email } = build({ t1: [schedule('sin-locador', { filters: {} })] });
+
+    await scheduler.handleScheduledReports();
+
+    expect(email.send).not.toHaveBeenCalled();
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ lastStatus: 'failed', lastError: 'FILTERS_INVALID: ownerId' });
+    expect(call[0].data).not.toHaveProperty('nextRunAt');
+    expect(call[0].data).not.toHaveProperty('lastRunAt');
+  });
+
+  it('CP-1983 — si el correo no sale a nadie no se da por enviado: queda el motivo y el cronograma no avanza', async () => {
+    const { scheduler, prisma, email } = build({
+      t1: [schedule('s1', { recipients: ['a@inmo.test', 'b@inmo.test'] })],
+    });
+    email.send.mockResolvedValue({ status: 'skipped', reason: 'MESSAGING_OFF' });
+
+    await scheduler.handleScheduledReports();
+
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({
+      lastStatus: 'failed',
+      lastError: 'MESSAGING_OFF: a@inmo.test, b@inmo.test',
+    });
+    expect(call[0].data).not.toHaveProperty('nextRunAt');
+  });
+
+  it('CP-1984 — si llegó a algunos destinatarios avanza el cronograma y marca el envío como parcial', async () => {
+    const { scheduler, prisma, email } = build({
+      t1: [schedule('s1', { recipients: ['a@inmo.test', 'b@inmo.test'] })],
+    });
+    email.send
+      .mockResolvedValueOnce({ status: 'sent', id: 'e1' })
+      .mockResolvedValueOnce({ status: 'failed', error: 'rejected' });
+
+    await scheduler.handleScheduledReports();
+
+    const [call] = prisma.client.reportSchedule.update.mock.calls;
+    expect(call[0].data).toMatchObject({ lastStatus: 'partial', lastError: 'EMAIL_REJECTED: b@inmo.test' });
+    expect(call[0].data.nextRunAt).toBeInstanceOf(Date);
   });
 });

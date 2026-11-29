@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ReportResult } from './reports.service';
 import { formatDateAR, formatMoneyAR, todayInAR } from '@realfy/shared';
-import { findReport } from './report-registry';
+import { findReport, type ReportLang } from './report-registry';
+import { formatReportMonth } from './report-labels';
 import { PdfRendererService, moneyCell, pageFooter } from '../../common/pdf/pdf-renderer.service';
 
 @Injectable()
@@ -13,9 +14,13 @@ export class ReportPdfService {
   /**
    * Generate a PDF buffer for the given report data.
    */
-  async generatePdf(report: ReportResult<any>): Promise<Buffer> {
-    const columns = report.columns;
-    const dataKeys = findReport(report.type)?.pdf.keys ?? [];
+  async generatePdf(report: ReportResult<any>, lang: ReportLang = 'es'): Promise<Buffer> {
+    const definition = findReport(report.type);
+    const dataKeys = definition?.pdf.keys ?? [];
+    const columns = definition
+      ? definition.excel.map((col) => (lang === 'en' ? col.headerEn : col.header))
+      : report.columns;
+    const title = definition && lang === 'en' ? definition.titleEn : report.title;
 
     // Build table widths — first column auto, rest equal
     const widths = columns.map((_, i) => (i === 0 ? 'auto' : '*'));
@@ -33,7 +38,7 @@ export class ReportPdfService {
     // Data rows
     const dataRows = report.rows.map((row: Record<string, any>) =>
       dataKeys.map((key, i) => {
-        const value = row[key] ?? '';
+        const value = key === 'mes' && row.mesKey ? formatReportMonth(row.mesKey, lang) : (row[key] ?? '');
         const isNumeric = !isNaN(parseFloat(value)) && i > 0;
         return {
           text: isNumeric ? formatMoneyAR(value) : value,
@@ -43,18 +48,28 @@ export class ReportPdfService {
       }),
     );
 
-    // Summary row
+    // Totales: uno por moneda; los reportes sin importes totalizan lo que tengan en el resumen.
     const summaryRows: any[][] = [];
-    if (report.summary) {
-      const summaryRow = dataKeys.map((key, i) => {
-        if (i === 0) {
-          return { text: 'TOTAL', bold: true, fontSize: 9, fillColor: '#E2EFDA' };
-        }
-        const value = report.summary![key];
-        const style = { symbol: false, bold: true, fontSize: 9, fillColor: '#E2EFDA' };
-        return value ? moneyCell(value, style) : { ...moneyCell(0, style), text: '' };
-      });
-      summaryRows.push(summaryRow);
+    const totalCell = (text: string) => ({ text, bold: true, fontSize: 9, fillColor: '#E2EFDA' });
+    const style = { symbol: false, bold: true, fontSize: 9, fillColor: '#E2EFDA' };
+    for (const total of report.totals ?? []) {
+      summaryRows.push(
+        dataKeys.map((key, i) => {
+          if (i === 0) return totalCell('TOTAL');
+          if (key === 'moneda') return totalCell(total.moneda);
+          const value = total.values[key];
+          return value ? moneyCell(value, style) : { ...moneyCell(0, style), text: '' };
+        }),
+      );
+    }
+    if (!report.totals && report.summary) {
+      summaryRows.push(
+        dataKeys.map((key, i) => {
+          if (i === 0) return totalCell('TOTAL');
+          const value = report.summary![key];
+          return value ? moneyCell(value, style) : { ...moneyCell(0, style), text: '' };
+        }),
+      );
     }
 
     const docDefinition: any = {
@@ -63,14 +78,14 @@ export class ReportPdfService {
       content: [
         // Title
         {
-          text: report.title,
+          text: title,
           style: 'header',
           alignment: 'center',
           margin: [0, 0, 0, 10],
         },
         // Date info
         {
-          text: `Generado: ${formatDateAR(todayInAR())}`,
+          text: `${lang === 'en' ? 'Generated' : 'Generado'}: ${formatDateAR(todayInAR())}`,
           alignment: 'center',
           fontSize: 9,
           color: '#666666',
@@ -92,13 +107,13 @@ export class ReportPdfService {
         },
         // Row count footer
         {
-          text: `${report.rows.length} registro(s)`,
+          text: lang === 'en' ? `${report.rows.length} record(s)` : `${report.rows.length} registro(s)`,
           fontSize: 8,
           color: '#999999',
           margin: [0, 10, 0, 0],
         },
       ],
-      footer: pageFooter(report.title, { fontSize: 7, color: '#999999' }),
+      footer: pageFooter(title, { fontSize: 7, color: '#999999' }),
       styles: {
         header: { fontSize: 16, bold: true },
       },

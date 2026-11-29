@@ -3,10 +3,13 @@
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { SearchPicker } from '@/components/ui/search-picker';
+import { DeletedMark } from '@/components/ui/deleted-mark';
 
 const PAGE_SIZE = 8;
 
 export interface PickerProperty {
+  /** Eliminada (ADR-0020): se ofrece solo para sacar sus históricos. */
+  deletedAt?: string | null;
   id: string;
   title: string;
   street?: string | null;
@@ -49,7 +52,7 @@ export function PropertyPicker({
 
   async function search(text: string) {
     const res = await apiClient<{ items: PickerProperty[] }>(
-      `/properties?search=${encodeURIComponent(text)}&limit=${PAGE_SIZE}${includeInactive ? '&isActive=all' : ''}`,
+      `/properties?search=${encodeURIComponent(text)}&limit=${PAGE_SIZE}${includeInactive ? '&deleted=include' : ''}`,
     );
     return res.items ?? [];
   }
@@ -66,6 +69,7 @@ export function PropertyPicker({
       renderItem={(p) => (
         <>
           <span className="font-medium text-[var(--color-text)]">{p.title}</span>
+          <DeletedMark deletedAt={p.deletedAt} />
           {(p.street || p.city) && (
             <span className="ml-2 text-xs text-[var(--color-muted)]">{[p.street, p.city].filter(Boolean).join(', ')}</span>
           )}

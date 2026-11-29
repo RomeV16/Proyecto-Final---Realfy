@@ -57,6 +57,7 @@ export function ReportChart({
   category,
   series,
   unit,
+  currency = 'ARS',
   horizontal = false,
 }: {
   title: string;
@@ -65,6 +66,8 @@ export function ReportChart({
   category: string;
   series: ReportChartSeries[];
   unit: 'money' | 'count';
+  /** Moneda de los importes del gráfico (un gráfico nunca mezcla monedas). */
+  currency?: string;
   horizontal?: boolean;
 }) {
   const data = rows.map((row) => {
@@ -80,9 +83,9 @@ export function ReportChart({
   if (!hasValues) return null;
 
   const formatAxis = (value: number) =>
-    unit === 'money' ? formatMoneyCompact(value) : formatNumber(value, { decimals: 0 });
+    unit === 'money' ? formatMoneyCompact(value, undefined, currency) : formatNumber(value, { decimals: 0 });
   const formatValue = (value: number) =>
-    unit === 'money' ? formatMoneyRounded(value) : formatNumber(value, { decimals: 0 });
+    unit === 'money' ? formatMoneyRounded(value, currency) : formatNumber(value, { decimals: 0 });
   const labelOf = (key: string) => series.find((s) => s.key === key)?.label ?? key;
   const height = horizontal ? Math.max(180, data.length * (series.length > 1 ? 44 : 32) + 40) : 260;
 
