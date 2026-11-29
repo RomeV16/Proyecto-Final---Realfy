@@ -322,9 +322,9 @@ describe('Facturación después del despliegue (e2e)', () => {
 
     // Cobrado 10000 y facturado neto 2000 (la factura acreditada por completo no cuenta; la nota de débito sí).
     const profitability = (await get(token, '/reports/propertyProfitability?from=2026-01-01&to=2026-01-31').expect(200)).body;
-    expect(profitability.summary.facturado).toBe('2000.00');
+    expect(profitability.totals).toEqual([expect.objectContaining({ moneda: 'ARS', values: expect.objectContaining({ cobrado: '10000.00', facturado: '2000.00' }) })]);
     const cashFlow = (await get(token, '/reports/cashFlow?from=2026-01-01&to=2026-01-31').expect(200)).body;
-    expect(cashFlow.summary.facturado).toBe('2000.00');
+    expect(cashFlow.totals).toEqual([expect.objectContaining({ moneda: 'ARS', values: expect.objectContaining({ facturado: '2000.00' }) })]);
     void debit;
     void liqId;
   });
