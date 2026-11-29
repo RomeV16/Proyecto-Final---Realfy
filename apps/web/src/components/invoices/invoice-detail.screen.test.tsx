@@ -30,6 +30,7 @@ vi.mock('@/lib/download', () => ({
   downloadFile: (...args: unknown[]) => downloadFile(...args),
 }));
 
+import { ApiRequestError } from '@/lib/api-client';
 import { InvoiceDetail } from './invoice-detail';
 
 const norm = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
@@ -69,7 +70,10 @@ function mockInvoice(data: unknown, certificate: unknown = null) {
   apiClient.mockImplementation((path: string) => {
     if (path === '/invoices/f-1') return Promise.resolve(data);
     if (path === '/invoices/issuers') return Promise.resolve(issuers);
-    if (path === '/invoices/certificate') return Promise.resolve(certificate);
+    if (path === '/invoices/environment') {
+      const cert = certificate as { isProduction?: boolean; simulated?: boolean } | null;
+      return Promise.resolve({ simulated: cert?.simulated ?? false, hasCertificate: cert !== null, isProduction: cert ? (cert.isProduction ?? false) : null });
+    }
     return Promise.reject(new Error('not found'));
   });
 }
@@ -119,7 +123,7 @@ describe('InvoiceDetail', () => {
     mockInvoice(factura(), { isProduction: true });
     renderEs(<InvoiceDetail invoiceId="f-1" />);
     await screen.findByText('Cliente de Prueba SA');
-    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/invoices/certificate'));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/invoices/environment'));
     expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 
@@ -149,6 +153,20 @@ describe('InvoiceDetail', () => {
     await screen.findByText('Cliente de Prueba SA');
     expect(ncLink()).toBeTruthy();
     expect(ncLink()).toHaveTextContent('Emitir nota de crédito');
+  });
+
+  it('CP-2565: un comprobante emitido fuera del sistema no ofrece PDF ni nota de crédito y dice que es externo', async () => {
+    mockInvoice(factura({ origin: 'externo', receptorName: null }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Emitido fuera del sistema');
+    expect(ncLink()).toBeFalsy();
+    expect(screen.queryByRole('button', { name: 'Descargar PDF' })).not.toBeInTheDocument();
+  });
+
+  it('CP-2565: un comprobante guardado con su cobro anulado avisa que requiere una nota de crédito', async () => {
+    mockInvoice(factura({ requiresCreditNote: true }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    expect(await screen.findByRole('note')).toHaveTextContent('hay que emitir una nota de crédito');
   });
 
   it.each(['Ventas', 'Lectura', 'Soporte'])('%s no ve emitir nota de crédito', async (role) => {
@@ -238,8 +256,46 @@ describe('InvoiceDetail', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalled());
   });
 
+  it('CP-1928: en modo simulado el comprobante lleva el sello de simulado', async () => {
+    mockInvoice(factura(), { isProduction: false, simulated: true });
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Cliente de Prueba SA');
+    expect(await screen.findByRole('note')).toHaveTextContent(/Modo simulado/);
+  });
+
+  it('CP-1940: un comprobante ya acreditado por completo no ofrece otra nota de crédito', async () => {
+    mockInvoice(factura({ creditNotes: [{ id: 'nc-1', type: 'NotaCreditoA', puntoDeVenta: 3, numero: 1, impTotal: '121000.00' }] }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Cliente de Prueba SA');
+    expect(ncLink()).toBeUndefined();
+  });
+
+  it('con una acreditación parcial sigue ofreciendo la nota de crédito', async () => {
+    mockInvoice(factura({ creditNotes: [{ id: 'nc-1', type: 'NotaCreditoA', puntoDeVenta: 3, numero: 1, impTotal: '1000.00' }] }));
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    await screen.findByText('Cliente de Prueba SA');
+    expect(ncLink()).toBeDefined();
+  });
+
+  it('CP-1939: un fallo del servidor no se muestra como "no existe": avisa y deja reintentar', async () => {
+    let attempt = 0;
+    apiClient.mockImplementation((path: string) => {
+      if (path === '/invoices/f-1') {
+        attempt += 1;
+        return attempt === 1 ? Promise.reject(new ApiRequestError(500, 'INTERNAL_ERROR', 'caído')) : Promise.resolve(factura());
+      }
+      if (path === '/invoices/issuers') return Promise.resolve(issuers);
+      return Promise.resolve(null);
+    });
+    renderEs(<InvoiceDetail invoiceId="f-1" />);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/No encontramos/)).not.toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(await screen.findByText('Cliente de Prueba SA')).toBeInTheDocument();
+  });
+
   it('si la factura no existe muestra el estado vacío con enlace de vuelta', async () => {
-    apiClient.mockRejectedValue(new Error('404'));
+    apiClient.mockRejectedValue(new ApiRequestError(404, 'COMPROBANTE_NOT_FOUND', 'x'));
     renderEs(<InvoiceDetail invoiceId="f-1" />);
     await screen.findByRole('heading', { level: 2 });
     const back = screen.getByRole('link');

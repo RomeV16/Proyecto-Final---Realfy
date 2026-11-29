@@ -3,16 +3,30 @@
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { apiClient, ApiRequestError } from '@/lib/api-client';
-import type { ParamCacheItem, PreviewResult, EmitResult } from '@/lib/schemas/invoices';
-import { StepIssuer, type StepIssuerData } from './step-issuer';
-import { StepReceptor, type StepReceptorData } from './step-receptor';
-import { StepItems, type StepItemsData } from './step-items';
-import { StepAdvanced, type StepAdvancedData } from './step-advanced';
+import { isDefiniteRejection } from '@/lib/idempotency';
+import { apiClient } from '@/lib/api-client';
+import { loadCatalog, localToday, monthBounds, type CatalogItem } from '@/lib/invoices';
+import type { EmitResult, PreviewResult } from '@/lib/schemas/invoices';
+import { requiresAssociatedVoucher, voucherTypeInfo } from '@realfy/shared';
 import { formatMoneyFixed } from '@/lib/format';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { SimulatedNotice, TestingNotice, useBillingEnvironment } from '../arca-environment';
+import { StepIssuer } from './step-issuer';
+import { StepReceptor } from './step-receptor';
+import { StepItems } from './step-items';
+import { StepAdvanced } from './step-advanced';
+import {
+  amountsOf,
+  buildInvoiceBody,
+  tributosTotal,
+  type AdvancedStepData,
+  type IssuerStepData,
+  type ItemsStepData,
+  type ReceptorStepData,
+} from './invoice-wizard-state';
 
 /* ── UUID fallback without uuid pkg ── */
 
@@ -20,7 +34,6 @@ function generateId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
     return crypto.randomUUID();
   }
-  // Fallback
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
     const r = Math.random() * 16 | 0;
     const v = c === 'x' ? r : (r & 0x3 | 0x8);
@@ -28,16 +41,7 @@ function generateId(): string {
   });
 }
 
-/* ── today helpers ── */
-
-function todayISO(): string { return new Date().toISOString().slice(0, 10); }
-function firstOfMonth(): string { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); }
-function lastOfMonth(): string { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() + 1, 0).toISOString().slice(0, 10); }
-function toAFIPDate(iso: string): string { return iso.replace(/-/g, ''); } // YYYYMMDD
-
 /* ── Step indicator ── */
-
-const STEPS = ['step1', 'step2', 'step3', 'step4'] as const;
 
 function StepIndicator({ current, labels }: { current: number; labels: string[] }) {
   return (
@@ -71,61 +75,76 @@ function StepIndicator({ current, labels }: { current: number; labels: string[] 
 
 /* ── Preview dialog ── */
 
+interface PreviewView {
+  puntoDeVenta: number;
+  nextNumero: number;
+  receptor: string;
+  total: string;
+  warnings: string[];
+}
+
 interface PreviewDialogProps {
-  preview: PreviewResult | null;
+  preview: PreviewView | null;
   onClose: () => void;
   onEmit: () => void;
   emitting: boolean;
+  error: unknown;
 }
 
-function PreviewDialog({ preview, onClose, onEmit, emitting }: PreviewDialogProps) {
+function PreviewDialog({ preview, onClose, onEmit, emitting, error }: PreviewDialogProps) {
   const t = useTranslations('invoices.newInvoice.preview');
 
   return (
     <Dialog open={preview !== null} onClose={onClose} busy={emitting} size="sm" className="max-sm:max-w-none">
       {preview && (
         <>
-        <DialogHeader>
-          <h2 className="text-base font-semibold text-slate-900">{t('title')}</h2>
-        </DialogHeader>
-        <DialogBody className="space-y-3">
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">{t('nextNumber')}</span>
-            <span className="font-mono font-semibold text-slate-900">
-              {String(preview.puntoDeVenta).padStart(4, '0')}-{String(preview.nextNumber).padStart(8, '0')}
-            </span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">{t('receptor')}</span>
-            <span className="text-slate-900">{preview.receptor}</span>
-          </div>
-          <div className="flex justify-between text-sm">
-            <span className="text-slate-500">{t('total')}</span>
-            <span className="font-semibold text-slate-900">{formatMoneyFixed(preview.impTotal)}</span>
-          </div>
-          <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-xs">
-            {t('noCaeYet')}
-          </div>
-        </DialogBody>
-        <DialogFooter>
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
-            {t('cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onEmit}
-            disabled={emitting}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {emitting && (
-              <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-              </svg>
+          <DialogHeader>
+            <h2 className="text-base font-semibold text-slate-900">{t('title')}</h2>
+          </DialogHeader>
+          <DialogBody className="space-y-3">
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-500">{t('nextNumber')}</span>
+              <span className="font-mono font-semibold text-slate-900">
+                {String(preview.puntoDeVenta).padStart(4, '0')}-{String(preview.nextNumero).padStart(8, '0')}
+              </span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-500">{t('receptor')}</span>
+              <span className="text-slate-900">{preview.receptor}</span>
+            </div>
+            <div className="flex justify-between text-sm">
+              <span className="text-slate-500">{t('total')}</span>
+              <span className="font-semibold text-slate-900">{formatMoneyFixed(preview.total)}</span>
+            </div>
+            {preview.warnings.length > 0 && (
+              <p className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-xs" role="note">
+                {t('delegationPending')}
+              </p>
             )}
-            {emitting ? t('emitting') : t('emit')}
-          </button>
-        </DialogFooter>
+            <div className="mt-3 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-700 text-xs">
+              {t('noCaeYet')}
+            </div>
+            {error !== null && <ErrorNotice error={error} fallback={t('emitError')} />}
+          </DialogBody>
+          <DialogFooter>
+            <button type="button" onClick={onClose} disabled={emitting} className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-50">
+              {t('cancel')}
+            </button>
+            <button
+              type="button"
+              onClick={onEmit}
+              disabled={emitting}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {emitting && (
+                <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                  <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                  <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                </svg>
+              )}
+              {emitting ? t('emitting') : t('emit')}
+            </button>
+          </DialogFooter>
         </>
       )}
     </Dialog>
@@ -139,123 +158,124 @@ export function NewInvoiceForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const paymentId = searchParams.get('paymentId') ?? undefined;
+  const environment = useBillingEnvironment();
 
   const [step, setStep] = useState(0);
-  const [condicionIvaOptions, setCondicionIvaOptions] = useState<ParamCacheItem[]>([]);
-  const [alicuotaOptions, setAlicuotaOptions] = useState<ParamCacheItem[]>([]);
+  const [condicionIvaOptions, setCondicionIvaOptions] = useState<CatalogItem[]>([]);
+  const [alicuotaOptions, setAlicuotaOptions] = useState<CatalogItem[]>([]);
 
-  const [issuerData, setIssuerData] = useState<StepIssuerData>({
+  const [issuerData, setIssuerData] = useState<IssuerStepData>(() => ({
     issuerId: '',
-    pdvId: '',
+    ptoVta: 0,
     cbteTipo: 0,
     concepto: 2,
-    cbteFch: todayISO(),
+    cbteFch: localToday(),
     issuerFiscalCondition: '',
-  });
-
-  const [receptorData, setReceptorData] = useState<StepReceptorData>({
+  }));
+  const [receptorData, setReceptorData] = useState<ReceptorStepData>({
     docTipo: 80,
     docNro: '',
     razonSocial: '',
     condicionIvaReceptorId: 0,
     domicilio: '',
   });
-
-  const [itemsData, setItemsData] = useState<StepItemsData>({
-    items: [{ descripcion: '', cantidad: 1, precioUnitario: 0, alicuotaIvaId: 5 }],
-    amounts: { impNeto: 0, impIva: 0, impTotal: 0, impTotConc: 0, impOpEx: 0, impTrib: 0, monId: 'PES', monCotiz: 1 },
+  const [itemsData, setItemsData] = useState<ItemsStepData>({
+    items: [{ descripcion: '', cantidad: '1', precioUnitario: '0', alicuotaIvaId: 5 }],
+    monId: 'PES',
+    monCotiz: '1',
+  });
+  const [advancedData, setAdvancedData] = useState<AdvancedStepData>(() => {
+    const { first, last } = monthBounds(localToday());
+    return {
+      periodoDesde: '',
+      periodoHasta: '',
+      fchServDesde: first,
+      fchServHasta: last,
+      fchVtoPago: last,
+      tributos: [],
+      opcionales: [],
+      cbtesAsoc: [],
+    };
   });
 
-  const [advancedData, setAdvancedData] = useState<StepAdvancedData>({
-    periodoDesde: firstOfMonth(),
-    periodoHasta: lastOfMonth(),
-    fchServDesde: firstOfMonth(),
-    fchServHasta: lastOfMonth(),
-    fchVtoPago: lastOfMonth(),
-    tributos: [],
-    opcionales: [],
-    cbtesAsoc: [],
-  });
-
-  const [preview, setPreview] = useState<PreviewResult | null>(null);
+  const [preview, setPreview] = useState<PreviewView | null>(null);
   const [previewing, setPreviewing] = useState(false);
   const [emitting, setEmitting] = useState(false);
-  const [emitError, setEmitError] = useState('');
-  const [clientRequestId] = useState(() => generateId());
+  const [error, setError] = useState<unknown>(null);
+  // La misma clave en cada reintento: si la respuesta se pierde, la API devuelve el comprobante ya emitido. Una clave
+  // nueva después de un rechazo definitivo o cuando el usuario cambia los datos de un pedido ya enviado.
+  const [clientRequestId, setClientRequestId] = useState(() => generateId());
+  const keyUsed = useRef(false);
+  // La última vez no se supo cómo terminó: si el usuario cambia los datos, el comprobante anterior pudo haberse emitido.
+  const unknownOutcome = useRef(false);
+  const [staleNotice, setStaleNotice] = useState(false);
+  const tShared = useTranslations('invoices');
+  // Un segundo clic en el mismo instante (antes de que React deshabilite el botón) no emite otra vez.
+  const emitLock = useRef(false);
 
-  // Load param caches
+  const info = voucherTypeInfo(issuerData.cbteTipo);
+  const letra = info?.letra ?? 'C';
+  const requiresAssoc = requiresAssociatedVoucher(issuerData.cbteTipo);
+
+  // Catálogos de ARCA: si no se pueden leer, cada paso usa su lista fija.
   useEffect(() => {
-    async function loadParams() {
-      const [condRes, alicRes] = await Promise.allSettled([
-        apiClient<ParamCacheItem[]>('/invoices/param-cache/condicionIvaReceptor'),
-        apiClient<ParamCacheItem[]>('/invoices/param-cache/tiposIva'),
-      ]);
-      if (condRes.status === 'fulfilled') setCondicionIvaOptions(condRes.value);
-      if (alicRes.status === 'fulfilled') setAlicuotaOptions(alicRes.value);
-    }
-    loadParams();
+    let cancelled = false;
+    void (async () => {
+      const [cond, alic] = await Promise.all([loadCatalog('condicionIvaReceptor'), loadCatalog('tiposIva')]);
+      if (cancelled) return;
+      setCondicionIvaOptions(cond);
+      setAlicuotaOptions(alic);
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // If paymentId given, prefill description
+  // Si viene de un cobro, se lo nombra en la descripción del primer renglón.
   useEffect(() => {
     if (paymentId) {
       setItemsData((prev) => ({
         ...prev,
-        items: [{ ...prev.items[0], descripcion: `Pago ref. ${paymentId}` }],
+        items: [{ ...prev.items[0], descripcion: t('paymentRef', { id: paymentId.slice(0, 8) }) }, ...prev.items.slice(1)],
       }));
     }
-  }, [paymentId]);
+  }, [paymentId, t]);
 
-  function buildPayload() {
-    return {
-      clientRequestId,
-      issuerId: issuerData.issuerId,
-      pdvId: issuerData.pdvId,
-      cbteTipo: issuerData.cbteTipo,
-      concepto: issuerData.concepto,
-      cbteFch: toAFIPDate(issuerData.cbteFch),
-      receptor: {
-        docTipo: receptorData.docTipo,
-        docNro: receptorData.docNro,
-        razonSocial: receptorData.razonSocial,
-        condicionIvaReceptorId: receptorData.condicionIvaReceptorId,
-        domicilio: receptorData.domicilio || undefined,
-      },
-      items: itemsData.items,
-      impNeto: itemsData.amounts.impNeto,
-      impIva: itemsData.amounts.impIva,
-      impTotal: itemsData.amounts.impTotal,
-      impTotConc: itemsData.amounts.impTotConc,
-      impOpEx: itemsData.amounts.impOpEx,
-      impTrib: itemsData.amounts.impTrib,
-      monId: itemsData.amounts.monId,
-      monCotiz: itemsData.amounts.monCotiz,
-      periodoAsocDesde: advancedData.periodoDesde ? toAFIPDate(advancedData.periodoDesde) : undefined,
-      periodoAsocHasta: advancedData.periodoHasta ? toAFIPDate(advancedData.periodoHasta) : undefined,
-      fchServDesde: advancedData.fchServDesde ? toAFIPDate(advancedData.fchServDesde) : undefined,
-      fchServHasta: advancedData.fchServHasta ? toAFIPDate(advancedData.fchServHasta) : undefined,
-      fchVtoPago: advancedData.fchVtoPago ? toAFIPDate(advancedData.fchVtoPago) : undefined,
-      tributos: advancedData.tributos.length > 0 ? advancedData.tributos : undefined,
-      opcionales: advancedData.opcionales.length > 0 ? advancedData.opcionales : undefined,
-      cbtesAsoc: advancedData.cbtesAsoc.length > 0 ? advancedData.cbtesAsoc : undefined,
-      paymentId,
-    };
-  }
+  // Cambiar los datos después de intentar emitir es otro comprobante: otra clave.
+  useEffect(() => {
+    if (keyUsed.current) {
+      keyUsed.current = false;
+      setClientRequestId(generateId());
+      if (unknownOutcome.current) {
+        unknownOutcome.current = false;
+        setStaleNotice(true);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [issuerData, receptorData, itemsData, advancedData]);
+
+  const state = { issuer: issuerData, receptor: receptorData, items: itemsData, advanced: advancedData, clientRequestId, paymentId };
 
   async function handlePreview() {
     setPreviewing(true);
-    setEmitError('');
+    setError(null);
     try {
+      const built = buildInvoiceBody(state);
+      // La vista previa recibe el mismo cuerpo que la emisión.
       const res = await apiClient<PreviewResult>('/invoices/preview', {
         method: 'POST',
-        body: JSON.stringify(buildPayload()),
+        body: JSON.stringify(built.body),
       });
-      setPreview(res);
+      setPreview({
+        puntoDeVenta: res.payload.puntoDeVenta,
+        nextNumero: res.nextNumero,
+        receptor: receptorData.razonSocial.trim(),
+        total: amountsOf(state).impTotal,
+        warnings: res.warnings,
+      });
     } catch (err) {
-      // The preview shows the numero AFIP will assign. Inventing one here would
-      // let the user confirm an emission against a number that does not exist,
-      // so a failed preview has to surface as an error.
-      setEmitError(err instanceof ApiRequestError ? err.message : t('emitError'));
+      // La vista previa muestra el número que ARCA va a asignar: si falla, no se inventa uno.
+      setError(err);
       setPreview(null);
     } finally {
       setPreviewing(false);
@@ -263,19 +283,29 @@ export function NewInvoiceForm() {
   }
 
   async function handleEmit() {
+    if (emitLock.current) return;
+    emitLock.current = true;
+    keyUsed.current = true;
     setEmitting(true);
-    setEmitError('');
+    setError(null);
     try {
-      const res = await apiClient<EmitResult>('/invoices/emit', {
+      const built = buildInvoiceBody(state);
+      const res = await apiClient<EmitResult>(built.path, {
         method: 'POST',
-        body: JSON.stringify(buildPayload()),
+        body: JSON.stringify(built.body),
       });
       setPreview(null);
-      // Navigate to detail page
       router.push(`/invoices/${res.id}`);
     } catch (err) {
-      setEmitError(err instanceof ApiRequestError ? err.message : t('emitError'));
-      setPreview(null);
+      setError(err);
+      emitLock.current = false;
+      if (isDefiniteRejection(err)) {
+        keyUsed.current = false;
+        unknownOutcome.current = false;
+        setClientRequestId(generateId());
+      } else {
+        unknownOutcome.current = true;
+      }
     } finally {
       setEmitting(false);
     }
@@ -285,30 +315,29 @@ export function NewInvoiceForm() {
 
   return (
     <div className="max-w-2xl mx-auto space-y-4">
-      {/* Header */}
       <div>
         <h1 className="h1">{t('title')}</h1>
         <p className="text-sm text-slate-500 mt-1">{t('subtitle')}</p>
       </div>
 
+      <SimulatedNotice environment={environment} />
+      <TestingNotice environment={environment.environment} />
+      {staleNotice && (
+        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {tShared('previousMayHaveBeenIssued')}
+        </div>
+      )}
+
       <div>
         <StepIndicator current={step} labels={stepLabels} />
       </div>
 
-      {/* Emit error (after preview closes) */}
-      {emitError && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm" role="alert" aria-live="polite">
-          {emitError}
-        </div>
-      )}
+      {/* Error de la vista previa (el de la emisión se muestra dentro del diálogo) */}
+      {error !== null && preview === null && <ErrorNotice error={error} fallback={t('emitError')} />}
 
       <div className="bg-white rounded-xl border border-slate-200 p-6">
         {step === 0 && (
-          <StepIssuer
-            value={issuerData}
-            onChange={setIssuerData}
-            onNext={() => setStep(1)}
-          />
+          <StepIssuer value={issuerData} onChange={setIssuerData} onNext={() => setStep(1)} />
         )}
         {step === 1 && (
           <StepReceptor
@@ -316,6 +345,8 @@ export function NewInvoiceForm() {
             onChange={setReceptorData}
             onNext={() => setStep(2)}
             onBack={() => setStep(0)}
+            letra={letra}
+            issuerId={issuerData.issuerId}
             condicionIvaOptions={condicionIvaOptions}
           />
         )}
@@ -326,6 +357,8 @@ export function NewInvoiceForm() {
             onNext={() => setStep(3)}
             onBack={() => setStep(1)}
             alicuotaOptions={alicuotaOptions}
+            letra={letra}
+            impTrib={tributosTotal(advancedData.tributos)}
           />
         )}
         {step === 3 && (
@@ -333,15 +366,18 @@ export function NewInvoiceForm() {
             value={advancedData}
             onChange={setAdvancedData}
             onBack={() => setStep(2)}
-            onPreview={handlePreview}
+            onPreview={() => void handlePreview()}
             concepto={issuerData.concepto}
+            cbteFch={issuerData.cbteFch}
+            requiresAssoc={requiresAssoc}
+            previewing={previewing}
           />
         )}
       </div>
 
       {previewing &&
         createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 animate-[overlay-in_0.18s_ease-out]">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 animate-[overlay-in_0.18s_ease-out]" role="status" aria-busy="true">
             <div className="animate-spin w-8 h-8 border-2 border-white border-t-transparent rounded-full" />
           </div>,
           document.body,
@@ -349,9 +385,10 @@ export function NewInvoiceForm() {
 
       <PreviewDialog
         preview={preview}
-        onClose={() => setPreview(null)}
-        onEmit={handleEmit}
+        onClose={() => { setPreview(null); setError(null); }}
+        onEmit={() => void handleEmit()}
         emitting={emitting}
+        error={preview ? error : null}
       />
     </div>
   );

@@ -24,8 +24,8 @@ import {
 
 const PASSWORD = 'Password123!';
 // CUIT sintéticos con dígito verificador válido.
-const CUIT_ANA = '20-12345678-6';
-const CUIT_BETO = '20-30111222-0';
+const CUIT_ANA = '30-00000042-2';
+const CUIT_BETO = '30-00000040-6';
 
 /**
  * Facturación por cuenta del locador (ítem 38, ADR-0017) con ARCA simulado.

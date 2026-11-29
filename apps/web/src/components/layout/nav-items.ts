@@ -81,7 +81,7 @@ export const navSections: NavSection[] = [
       { key: 'delinquency', href: '/delinquency', icon: 'delinquency', action: 'delinquency.view' },
       { key: 'collections', href: '/cobranza', icon: 'phoneOutgoing', action: 'collections.view' },
       { key: 'fees', href: '/honorarios', icon: 'badgePercent', action: 'fees.view' },
-      { key: 'invoices', href: '/invoices', icon: 'invoices', readResource: 'invoices' },
+      { key: 'invoices', href: '/invoices', icon: 'invoices', action: 'invoices.view', readResource: 'invoices' },
     ],
   },
   {

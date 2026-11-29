@@ -303,7 +303,7 @@
    "CORRECTIONS_NEED_SINGLE_BILL": "Las correcciones valen sólo para un documento con una boleta.",
    "BILL_ALREADY_EXISTS": "Ya hay una boleta de ese servicio, período y cuota con otro importe.",
    "CONTRACT_NOT_ACTIVE": "Solo se puede hacer con un contrato activo o vencido.",
-  "EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL": "Un contrato vencido se vuelve a activar con una prórroga de palabra o una renovación.",
+   "EXPIRED_CONTRACT_NEEDS_EXTENSION_OR_RENEWAL": "Un contrato vencido se vuelve a activar con una prórroga de palabra o una renovación.",
    "EXTENSION_NOT_AFTER_END": "La prórroga tiene que terminar después del fin actual del contrato.",
    "FOLLOW_UP_NOT_FOUND": "El seguimiento no existe.",
    "FOLLOW_UP_CLOSED": "El seguimiento está cerrado: reabrilo para cambiarlo.",
@@ -398,7 +398,7 @@
    "FISCAL_CONDITION_CANNOT_INVOICE": "Con esa condición frente al IVA no se pueden emitir facturas.",
    "INVOICING_TRIGGER_MISMATCH": "Este locador se factura por otra vía (al pagar o al emitir el estado): no se factura a mano desde acá.",
    "STATEMENT_NOT_ISSUED": "Solo se factura un estado de cuenta emitido.",
-   "NO_PUNTO_DE_VENTA": "El emisor no tiene punto de venta: traelos desde ARCA o cargá uno.",
+   "NO_PUNTO_DE_VENTA": "El emisor no tiene puntos de venta habilitados.",
    "CURRENCY_NOT_SUPPORTED": "Todavía no se factura en dólares.",
    "TENANT_PARTY_REQUIRED": "El contrato no tiene inquilino a quien facturar.",
    "RECEPTOR_CUIT_REQUIRED": "Una factura A necesita el CUIT del inquilino.",
@@ -433,7 +433,7 @@
    "PAYMENT_NOT_LAST": "Solo se anula el último cobro vigente: anulá primero los cobros posteriores.",
    "PAYMENT_INVOICE_IN_PROGRESS": "Se está emitiendo un comprobante sobre este cobro: esperá a que termine y volvé a intentar.",
    "LESSOR_SHARE_ALREADY_DELIVERED": "La parte de este cobro ya se le entregó al locador: confirmá para que quede debiéndola.",
-   "IDEMPOTENCY_KEY_REUSED": "Esa clave de cobro ya se usó con otro importe, medio, fecha o punitorios.",
+   "IDEMPOTENCY_KEY_REUSED": "Esa clave ya se usó con otros datos: un cobro con otro importe, medio, fecha o punitorios, o un comprobante con otro importe, emisor, serie o receptor. Volvé a empezar desde el listado.",
    "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación enviada o vencida: una aprobada se envía primero.",
    "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro.",
@@ -448,7 +448,71 @@
    "NO_INVOICING_CLAIM": "El cobro no tiene ninguna emisión de comprobante marcada.",
    "BULK_DISCOUNT_EXCESS": "Los descuentos superan el subtotal: aprobala desde el detalle, que pide confirmar que el excedente se pierde.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "Con total cero la liquidación igual devenga algo para la inmobiliaria o los entes, que nadie pagaría: corregí los renglones o la comisión, o anulala.",
-   "AGENCY_ACCOUNT_REQUIRED": "La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una caja en esa moneda: creala y volvé a anular."
+   "AGENCY_ACCOUNT_REQUIRED": "La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una caja en esa moneda: creala y volvé a anular.",
+   "ISSUER_HAS_COMPROBANTES": "No se puede dar de baja el emisor: ya emitió comprobantes.",
+   "ISSUER_NOT_FOUND": "No se encontró el emisor.",
+   "ISSUER_CUIT_DUPLICATE": "Ya hay un emisor con ese CUIT.",
+   "ISSUER_INACTIVE": "El emisor está dado de baja.",
+   "INVALID_CUIT": "El CUIT no es válido: revisá el dígito verificador.",
+   "DELEGATION_REVOKED": "La delegación del emisor fue revocada en ARCA.",
+   "PDV_NOT_FOUND": "No se encontró el punto de venta.",
+   "ARCA_NOT_CONFIGURED": "Falta configurar un emisor para facturar.",
+   "MISSING_ISSUER_ID": "Falta elegir el emisor.",
+   "VOUCHER_TYPE_NOT_ALLOWED": "El emisor no puede emitir ese tipo de comprobante.",
+   "INVALID_CBTE_DATE": "La fecha del comprobante está fuera del plazo que acepta ARCA.",
+   "CREDIT_NOTE_EXCEEDS_ORIGINAL": "La nota de crédito supera lo que queda por acreditar del comprobante.",
+   "CANNOT_VOID_CREDIT_NOTE": "Una nota de crédito no se anula con otra nota de crédito.",
+   "ASSOCIATED_CURRENCY_MISMATCH": "La nota tiene que estar en la moneda del comprobante al que corresponde.",
+   "IVA_BREAKDOWN_REQUIRED": "El IVA no corresponde a una sola alícuota: hace falta el desglose.",
+   "UNSUPPORTED_CURRENCY": "La moneda no está admitida: usá pesos o dólares.",
+   "COMPROBANTE_NOT_FOUND": "No se encontró el comprobante.",
+   "COMPROBANTE_PERSIST_FAILED": "ARCA autorizó el comprobante pero no se pudo guardar: avisá al administrador con el código de referencia.",
+   "INVALID_CERTIFICATE": "El certificado no es un PEM X.509 válido.",
+   "INVALID_PRIVATE_KEY": "La clave privada no es un PEM válido (¿tiene contraseña?).",
+   "KEY_CERTIFICATE_MISMATCH": "La clave privada no corresponde al certificado.",
+   "CERTIFICATE_EXPIRED": "El certificado está vencido.",
+   "CERTIFICATE_NOT_YET_VALID": "El certificado todavía no está vigente.",
+   "CERTIFICATE_CUIT_MISMATCH": "El CUIT del certificado no coincide con el del emisor propio.",
+   "PRODUCTION_CONFIRMATION_REQUIRED": "Pasar a producción hay que confirmarlo de forma explícita.",
+   "CERT_NOT_FOUND": "Todavía no hay un certificado cargado.",
+   "CERT_IN_USE": "No se puede quitar el certificado: hay emisores con delegación activa.",
+   "LIBRO_IVA_EMPTY": "No hay comprobantes emitidos en ese período.",
+   "LIBRO_IVA_NOT_FOUND": "Todavía no se generó el libro de ese período.",
+   "INVALID_PERIOD": "El período tiene que ser un mes con el formato AAAA-MM.",
+   "PERIOD_IN_FUTURE": "Ese mes todavía no empezó.",
+   "S3_DOWNLOAD_FAILED": "No se pudo leer el archivo del almacenamiento. Probá de nuevo en un rato.",
+   "LIBRO_IVA_PRESENTED": "Ese libro ya se presentó: confirmá para generar una versión nueva.",
+   "CERT_KEY_UNREADABLE": "No se puede leer la clave privada guardada: volvé a subir el certificado y su clave.",
+   "CERTIFICATE_CUIT_REQUIRED": "Un certificado de producción tiene que llevar el CUIT de su titular.",
+   "ARCA_DESYNC": "La numeración de ARCA no coincide con la del sistema: el punto de venta se usó por fuera. Un administrador puede sincronizar la numeración desde Configuración fiscal, en «Emisiones sin resolver», o usar otro punto de venta.",
+   "EMISSION_IN_PROGRESS": "Hay otro comprobante de esta serie en curso: esperá un momento y volvé a intentar.",
+   "ARCA_OUTCOME_UNKNOWN": "ARCA no contestó, así que no se sabe si autorizó el comprobante. Volvé a intentar: el sistema lo consulta antes de emitir de nuevo.",
+   "ARCA_REJECTED": "ARCA rechazó el comprobante.",
+   "ORIGINAL_NOT_FOUND": "La nota de crédito tiene que ser sobre un comprobante emitido por este sistema, con este emisor y este ambiente.",
+   "CREDIT_NOTE_RECEPTOR_MISMATCH": "La nota de crédito va al mismo receptor que el comprobante original.",
+   "CREDIT_NOTE_LETTER_MISMATCH": "La nota de crédito lleva la misma letra que el comprobante original.",
+   "CANNOT_CREDIT_A_CREDIT_NOTE": "Una nota de crédito no se asocia a otra nota de crédito.",
+   "ONE_ASSOCIATED_VOUCHER": "Una nota de crédito se asocia a un solo comprobante.",
+   "ALREADY_FULLY_CREDITED": "El comprobante ya se acreditó por completo.",
+   "ENVIRONMENT_CHANGED": "Cambió el ambiente de facturación mientras el comprobante esperaba: volvé a intentar.",
+   "ISSUER_CUIT_LOCKED": "El CUIT de un emisor con comprobantes no se cambia: dá de alta otro emisor.",
+   "CBTE_DATE_BEFORE_LAST": "La fecha del comprobante no puede ser anterior a la del último de esta serie: ARCA no lo acepta. Usá esa fecha o una posterior.",
+   "EXTERNAL_VOUCHER_NOT_CREDITABLE": "Este comprobante se emitió fuera del sistema: desde acá no se le puede emitir una nota ni anularlo.",
+   "EXTERNAL_VOUCHER_NOT_PRINTABLE": "Este comprobante se emitió fuera del sistema: no se imprime desde acá.",
+   "ATTEMPT_NOT_SIMULATED": "Solo un intento simulado se cierra a mano: los demás se concilian con ARCA.",
+   "ATTEMPT_ALREADY_RESOLVED": "El intento ya se resolvió.",
+   "ATTEMPT_NOT_UNSAVED": "Solo un intento autorizado por ARCA y sin guardar se puede guardar sin su referencia.",
+   "REASON_REQUIRED": "Indicá un motivo de 5 a 300 caracteres.",
+   "ARCA_NUMBER_MISSING": "ARCA no tiene uno de los números intermedios: no se puede sincronizar sola. Avisá al soporte.",
+   "ARCA_NUMBER_TAKEN": "ARCA informó que ese número ya no es el siguiente de la serie (también puede ser que la fecha sea anterior a la del último comprobante autorizado). El sistema lo sigue consultando: volvé a intentar en unos minutos. Si persiste, un administrador puede ver las emisiones sin resolver en la configuración fiscal.",
+   "ARCA_PRODUCTION_DISABLED": "La emisión real todavía no está habilitada en este servidor. Se habilita después de verificar la facturación en homologación.",
+   "ATTEMPT_NOT_FOUND": "Esa emisión ya no existe o ya se resolvió.",
+   "FEE_INSTALLMENT_NOT_FOUND": "La cuota de honorarios del comprobante no existe.",
+   "PAYMENT_NOT_FOUND": "El cobro del comprobante no existe.",
+   "UNRESOLVED_ATTEMPTS": "Hay emisiones sin resolver: resolvelas antes de cambiar el ambiente, quitar el certificado o sincronizar la numeración.",
+   "LIBRO_IVA_BUSY": "Se está generando ese libro en este momento: esperá unos segundos y volvé a intentar.",
+   "INVALID_ENVIRONMENT": "El ambiente de facturación no es válido.",
+   "NO_ACTIVE_ISSUER": "No hay un emisor activo para facturar."
   },
   "segment": {
    "loading": "Cargando…",
@@ -3162,7 +3226,10 @@
   "environment": {
    "testingTag": "Homologación",
    "testingBody": "Estás operando contra el ambiente de prueba de ARCA: los comprobantes y sus CAE no tienen validez fiscal.",
-   "testingStamp": "Homologación · comprobante de prueba sin validez fiscal"
+   "testingStamp": "Homologación · comprobante de prueba sin validez fiscal",
+   "simulatedTag": "Modo simulado",
+   "simulatedBody": "La facturación está en modo simulado: los comprobantes no se envían a ARCA y no tienen validez fiscal.",
+   "simulatedStamp": "Modo simulado · comprobante de prueba sin validez fiscal"
   },
   "arcaStates": {
    "authorized": "Autorizado",
@@ -3173,6 +3240,7 @@
   "subtitle": "Los comprobantes electrónicos emitidos ante ARCA, con su CAE.",
   "emitFactura": "Emitir factura",
   "emitNC": "Emitir nota de crédito",
+  "previousMayHaveBeenIssued": "Cambiaste los datos después de un intento que no se sabe cómo terminó: el comprobante anterior pudo haberse emitido. Revisá el listado de comprobantes y las emisiones sin resolver antes de emitir este.",
   "downloadPdf": "Descargar PDF",
   "downloading": "Descargando…",
   "table": {
@@ -3181,6 +3249,7 @@
    "estado": "Estado ARCA",
    "caeDue": "vence {date}",
    "noReceptor": "Sin receptor",
+   "external": "Externo",
    "pdfOf": "Descargar el PDF de {number}",
    "pageCount": "{count, plural, one {# comprobante en esta página} other {# comprobantes en esta página}}",
    "pageTotal": "Total de la página",
@@ -3228,6 +3297,7 @@
    "issuerUnknown": "Sin datos del emisor",
    "code": "Cód. {code}",
    "numberShort": "N.º",
+   "external": "Emitido fuera del sistema",
    "noData": "Sin dato",
    "servicePeriod": "Período facturado",
    "paymentDue": "Vencimiento del pago",
@@ -3364,7 +3434,9 @@
      "productsAndServices": "Productos y servicios"
     },
     "self": "Mi inmobiliaria",
-    "delegation": "Delegación: {status}"
+    "delegation": "Delegación: {status}",
+    "noPdv": "El emisor no tiene puntos de venta habilitados. Sincronizalos o agregalos en Configuración → Fiscal.",
+    "cbteFchHint": "ARCA acepta hasta {days} días de diferencia con la fecha de hoy."
    },
    "step2": {
     "title": "Receptor",
@@ -3375,7 +3447,7 @@
     "docTipo": "Tipo de documento",
     "docNro": "Número de documento",
     "razonSocial": "Razón social",
-    "condicionIva": "Condición IVA receptor",
+    "condicionIva": "Condición frente al IVA del receptor",
     "condicionIvaPlaceholder": "Seleccioná condición",
     "domicilio": "Domicilio (opcional)",
     "padronBtn": "Consultar padrón",
@@ -3400,7 +3472,11 @@
      "13": "Monotributista Social",
      "15": "IVA No Alcanzado",
      "16": "Monotributo Trabajador Independiente Promovido"
-    }
+    },
+    "padronNotFound": "El CUIT no figura en el padrón de ARCA.",
+    "letraAHint": "Una factura A se emite a un CUIT con condición de responsable inscripto o monotributo.",
+    "cuitInvalid": "El CUIT debe tener 11 dígitos.",
+    "dniInvalid": "El DNI debe tener 7 u 8 dígitos."
    },
    "step3": {
     "title": "Ítems y montos",
@@ -3428,7 +3504,8 @@
     "back": "Atrás",
     "next": "Siguiente",
     "alicuotaNoGravado": "No gravado (0%)",
-    "alicuotaExento": "Exento (0%)"
+    "alicuotaExento": "Exento (0%)",
+    "letraCHint": "Un comprobante C no discrimina IVA: los importes se informan sin impuesto."
    },
    "step4": {
     "title": "Avanzado",
@@ -3459,7 +3536,20 @@
     "cbtePtoVta": "PdV",
     "cbteNro": "Número",
     "back": "Atrás",
-    "preview": "Previsualizar"
+    "preview": "Previsualizar",
+    "cbtesAsocHint": "Indicá el comprobante al que corresponde la nota: tipo, punto de venta y número.",
+    "tribBase": "Base",
+    "remove": "Quitar",
+    "errors": {
+     "serviceRequired": "Las fechas de servicio y el vencimiento son obligatorios cuando hay servicios.",
+     "serviceOrder": "El servicio no puede terminar antes de empezar.",
+     "dueBeforeIssue": "El vencimiento de pago no puede ser anterior a la fecha del comprobante.",
+     "periodIncomplete": "Completá las dos fechas del período asociado o dejá las dos vacías.",
+     "periodOrder": "El período asociado no puede terminar antes de empezar.",
+     "assocRequired": "Una nota de débito o de crédito necesita el comprobante al que corresponde, con tipo, punto de venta y número.",
+     "tributoAmount": "Revisá los importes de los tributos: tienen que ser números con hasta dos decimales.",
+     "opcionalIncomplete": "Cada dato opcional necesita su código y su valor."
+    }
    },
    "preview": {
     "title": "Previsualización",
@@ -3469,8 +3559,11 @@
     "noCaeYet": "Esta es una previsualización. El CAE se asignará al emitir.",
     "cancel": "Cancelar",
     "emit": "Emitir",
-    "emitting": "Emitiendo…"
-   }
+    "emitting": "Emitiendo…",
+    "delegationPending": "La delegación del emisor figura como pendiente: la emisión puede fallar.",
+    "emitError": "No se pudo emitir el comprobante."
+   },
+   "paymentRef": "Cobro {id}"
   },
   "fiscal": {
    "title": "Configuración fiscal",
@@ -3480,7 +3573,9 @@
    "tabs": {
     "cert": "Certificado",
     "issuers": "Emisores",
-    "pdv": "Puntos de venta"
+    "pdv": "Puntos de venta",
+    "libroIva": "Libro IVA",
+    "recovery": "Emisiones sin resolver"
    },
    "selectIssuerLabel": "Emisor",
    "selectIssuerPlaceholder": "Seleccioná un emisor",
@@ -3501,9 +3596,9 @@
     "notAfter": "Válido hasta",
     "environment": "Entorno",
     "production": "Producción",
-    "sandbox": "Homologación",
+    "sandbox": "Homologación (pruebas)",
     "isProduction": "Entorno de producción",
-    "renew": "Renovar certificado",
+    "renew": "Reemplazar certificado",
     "expiryWarning": "Tu certificado vence en {days} días",
     "expiryWarningHint": "Renovalo antes de que venza para no interrumpir la facturación",
     "renewBtn": "Renovar certificado",
@@ -3513,7 +3608,32 @@
     "daysLeft": "{days, plural, one {# día} other {# días}}",
     "expired": "Vencido",
     "certPemInvalid": "Debe incluir -----BEGIN CERTIFICATE-----",
-    "keyPemInvalid": "Debe ser una clave privada PEM válida"
+    "keyPemInvalid": "Debe ser una clave privada PEM válida",
+    "simulatedNote": "La facturación está en modo simulado. Cambiar el ambiente del certificado no tiene efecto hasta que se desactive el modo simulado en el servidor.",
+    "simulatedChangeNote": "Mientras el modo simulado siga activo, este cambio queda guardado pero no tiene efecto.",
+    "sandboxHint": "Los comprobantes son de prueba y no tienen validez fiscal.",
+    "productionHint": "Los comprobantes son reales y fiscalmente válidos.",
+    "productionConfirmTitle": "Usar el certificado en producción",
+    "productionConfirmBody": "En producción, los comprobantes que se emitan son reales y fiscalmente válidos: llevan un CAE de ARCA y no se pueden deshacer, solo acreditar con una nota de crédito. ¿Confirmás que querés trabajar en producción?",
+    "productionConfirmAction": "Sí, usar producción",
+    "replaceTitle": "Reemplazar el certificado",
+    "replaceHint": "Subí el certificado y la clave nuevos. Se valida que la clave corresponda al certificado, que esté vigente y que su CUIT sea el del emisor propio; el certificado anterior deja de usarse.",
+    "replaceAction": "Reemplazar certificado",
+    "uploaded": "Certificado cargado. Vence el {date}.",
+    "replaced": "Certificado reemplazado. El nuevo vence el {date}.",
+    "changeToProduction": "Pasar a producción",
+    "changeToSandbox": "Volver a homologación",
+    "toProductionTitle": "Pasar a producción",
+    "toProductionBody": "En producción, los comprobantes que se emitan son reales y fiscalmente válidos: llevan un CAE de ARCA y no se pueden deshacer, solo acreditar con una nota de crédito. Solo un administrador puede hacer este cambio y queda registrado.",
+    "toProductionAction": "Pasar a producción",
+    "toSandboxTitle": "Volver a homologación",
+    "toSandboxBody": "Los comprobantes que se emitan desde ahora serán de prueba y no tendrán validez fiscal. El cambio queda registrado.",
+    "toSandboxAction": "Volver a homologación",
+    "environmentToProduction": "El certificado quedó en producción.",
+    "environmentToSandbox": "El certificado volvió a homologación.",
+    "replaceKeepsEnvironment": "El reemplazo mantiene el ambiente actual ({environment}). Para cambiarlo usá la acción de cambiar de ambiente después de subirlo.",
+    "keyUnreadableTitle": "No se puede leer la clave privada guardada",
+    "keyUnreadableBody": "Este certificado se guardó sin poder recuperar su clave privada: no se puede usar para facturar. Volvé a subir el certificado y su clave."
    },
    "issuers": {
     "sectionTitle": "Emisores representados",
@@ -3542,14 +3662,21 @@
     "action": {
      "verify": "Verificar delegación",
      "syncPdv": "Sincronizar PdV",
-     "deactivate": "Desactivar"
+     "deactivate": "Dar de baja"
     },
     "delegation": {
      "Pending": "Pendiente",
      "Active": "Activa",
      "Revoked": "Revocada"
     },
-    "self": "Mi inmobiliaria"
+    "self": "Mi inmobiliaria",
+    "verifyOk": "La delegación quedó verificada.",
+    "verifyFailed": "ARCA no confirmó la delegación.",
+    "syncOk": "Puntos de venta sincronizados correctamente.",
+    "deactivateTitle": "Dar de baja el emisor",
+    "deactivateBody": "{name} (CUIT {cuit}) deja de ofrecerse para emitir comprobantes. Los comprobantes ya emitidos no cambian y se lo puede dar de alta otra vez con el mismo CUIT.",
+    "deactivateConfirm": "Dar de baja",
+    "deactivateOk": "El emisor se dio de baja."
    },
    "pdv": {
     "sectionTitle": "Puntos de venta",
@@ -3575,8 +3702,111 @@
      "nombre": "Nombre",
      "tipo": "Tipo",
      "bloqueado": "Estado",
-     "lastSync": "Última sincronización"
+     "lastSync": "Última sincronización",
+     "actions": "Acciones"
+    },
+    "remove": "Dar de baja",
+    "removeTitle": "Dar de baja el punto de venta",
+    "removeBody": "El punto de venta {number} deja de ofrecerse al emitir. Los comprobantes ya emitidos conservan su número.",
+    "removeConfirm": "Dar de baja"
+   },
+   "simulatedBanner": "La facturación está en modo simulado: nada de lo que se haga acá llega a ARCA.",
+   "recovery": {
+    "sectionTitle": "Emisiones sin resolver",
+    "sectionSubtitle": "Comprobantes que ARCA pudo haber autorizado y que el sistema todavía no confirmó o no pudo guardar. Mientras haya alguno, la serie queda esperando y no se puede cambiar el ambiente ni quitar el certificado.",
+    "empty": "No hay emisiones sin resolver.",
+    "loading": "Cargando las emisiones",
+    "col": {
+     "number": "Comprobante",
+     "environment": "Ambiente",
+     "status": "Estado",
+     "total": "Importe",
+     "detail": "Detalle",
+     "actions": "Acciones"
+    },
+    "status": {
+     "EnCurso": "En curso, esperando a ARCA",
+     "SinGuardar": "Autorizado por ARCA, sin guardar"
+    },
+    "numberPending": "Sin número todavía",
+    "retry": "Reintentar la conciliación",
+    "retrying": "Consultando…",
+    "reason": "Motivo (queda registrado)",
+    "reasonPlaceholder": "Por qué se cierra o se guarda sin la referencia",
+    "close": "Cerrar (simulado)",
+    "closeTitle": "Cerrar el intento simulado",
+    "closeBody": "El intento simulado se cierra y su número queda libre. Es una emisión de prueba: no afecta nada real. Queda registrado quién lo cerró y por qué.",
+    "closeConfirm": "Sí, cerrar",
+    "closed": "Se cerró el intento simulado.",
+    "saveWithoutReference": "Guardar sin la referencia",
+    "saveWithoutReferenceTitle": "Guardar el comprobante sin la referencia perdida",
+    "saveWithoutReferenceBody": "ARCA ya autorizó este comprobante. Se guarda sin el cobro, la liquidación o la cuota que ya no existen, y la auditoría deja dicho cuál se perdió y el motivo.",
+    "saveWithoutReferenceConfirm": "Sí, guardar",
+    "savedWithoutReference": "El comprobante se guardó sin la referencia perdida.",
+    "outcome": {
+     "authorized": "Se recuperó el comprobante y quedó guardado.",
+     "released": "ARCA no tiene ese número: quedó liberado.",
+     "pending": "Todavía no se puede confirmar: {reason}",
+     "failed": "No se pudo resolver: {reason}"
+    },
+    "sync": {
+     "title": "Sincronizar la numeración con ARCA",
+     "subtitle": "Si el punto de venta se usó por fuera del sistema, ARCA tiene números que el sistema no conoce. Esta acción los recorre: lo que coincide con una emisión propia se recupera y el resto se registra como comprobante externo, solo con los datos que devuelve ARCA (sin receptor, sin cobros ni cuenta corriente).",
+     "issuer": "Emisor",
+     "issuerPlaceholder": "Elegí un emisor",
+     "pdv": "Punto de venta",
+     "type": "Tipo de comprobante",
+     "action": "Sincronizar",
+     "running": "Sincronizando…",
+     "confirmTitle": "Sincronizar la numeración",
+     "confirmBody": "Se van a registrar como externos los comprobantes del punto de venta {pdv} (tipo {type}) que ARCA tiene y el sistema no. Queda registrado quién lo hizo. ¿Confirmás?",
+     "confirmLabel": "Sí, sincronizar",
+     "result": "Recuperados: {recovered}. Registrados como externos: {external}. Pendientes de otra pasada: {remaining}. Último número en ARCA: {arcaLast}.",
+     "kind": {
+      "factura": "Factura",
+      "debito": "Nota de débito",
+      "credito": "Nota de crédito"
+     }
     }
+   },
+   "libroIva": {
+    "sectionTitle": "Libro IVA Ventas",
+    "sectionSubtitle": "Un libro por emisor y por mes con los comprobantes emitidos. Se genera solo el primer día de cada mes y se puede generar o regenerar a mano: cada generación guarda una versión nueva y las anteriores se conservan.",
+    "period": "Período",
+    "generate": "Generar libro",
+    "regenerate": "Regenerar libro",
+    "generating": "Generando…",
+    "generated": "Se generó el libro de {period}.",
+    "regenerated": "Se regeneró el libro de {period}.",
+    "regenerateTitle": "Regenerar el libro",
+    "regenerateBody": "Ya hay un libro de {period}. Regenerarlo guarda una versión nueva con los comprobantes de hoy; la anterior se conserva.",
+    "regenerateConfirm": "Regenerar",
+    "empty": "Todavía no se generó ningún libro.",
+    "loading": "Cargando los libros",
+    "col": {
+     "period": "Período",
+     "rows": "Comprobantes",
+     "generatedAt": "Generado",
+     "actions": "Acciones",
+     "issuer": "Emisor",
+     "version": "Versión",
+     "status": "Estado"
+    },
+    "download": "Descargar",
+    "downloading": "Descargando…",
+    "regeneratePresentedTitle": "Regenerar un libro ya presentado",
+    "regeneratePresentedBody": "El libro de {period} ya se marcó como presentado. Generar otro guarda una versión nueva (la presentada se conserva) y queda registrado. ¿Confirmás que querés hacerlo?",
+    "regeneratePresentedConfirm": "Sí, generar una versión nueva",
+    "presentTitle": "Marcar como presentado",
+    "presentBody": "El libro de {period} (versión {version}) quedará marcado como presentado y el proceso automático ya no lo regenerará. Queda registrado quién lo marcó.",
+    "presentConfirm": "Marcar como presentado",
+    "present": "Marcar presentado",
+    "presenting": "Marcando…",
+    "presented": "Presentado",
+    "presentedNotice": "El libro de {period} quedó marcado como presentado.",
+    "testBook": "De prueba",
+    "legacyBook": "Anterior al cambio",
+    "allIssuers": "Todos los emisores"
    }
   },
   "nc": {
@@ -9608,5 +9838,9 @@
   "title": "No pudimos mostrar esta pantalla",
   "hint": "Probá de nuevo. Si sigue pasando, recargá la página.",
   "retry": "Reintentar"
+ },
+ "actionGate": {
+  "title": "No tenés permiso para ver esta pantalla",
+  "body": "Tu rol no tiene acceso a esta sección. Pedile al administrador que lo habilite si lo necesitás."
  }
 }

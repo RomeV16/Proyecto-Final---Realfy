@@ -52,8 +52,8 @@ const LETRA_C: ComprobanteResolution = {
  * Resolution matrix: emisor fiscal condition → receptor fiscal condition → resolution.
  *
  * Legal rules (ARCA / ex-AFIP):
- * - RI → RI = A
- * - RI → Monotributo|CF|Exento|NoResponsable = B
+ * - RI → RI|Monotributo = A (el monotributista recibe factura A)
+ * - RI → CF|Exento|NoResponsable = B
  * - Monotributo → any = C
  * - Exento → any = C
  *
@@ -62,7 +62,7 @@ const LETRA_C: ComprobanteResolution = {
 const RESOLUTION_MATRIX: Record<string, Record<string, ComprobanteResolution>> = {
   [FiscalCondition.ResponsableInscripto]: {
     [FiscalCondition.ResponsableInscripto]: LETRA_A,
-    [FiscalCondition.Monotributista]: LETRA_B,
+    [FiscalCondition.Monotributista]: LETRA_A,
     [FiscalCondition.ConsumidorFinal]: LETRA_B,
     [FiscalCondition.Exento]: LETRA_B,
     [FiscalCondition.NoResponsable]: LETRA_B,

@@ -175,6 +175,11 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `INBOX_EMAIL_INGEST_SECRET` | sin valor | Secreto con que se firma el mail reenviado a `POST /api/inbox/email-ingest` y a `POST /api/bills-intake/email-ingest` (`X-Realfy-Signature`). Sin él, las dos rutas rechazan todo. |
 | `ARCA_MASTER_KEY` | sin valor | Clave de 32 bytes en base64 que protege los certificados fiscales. Se valida recién cuando se sube o se usa un certificado, así que la API levanta igual: una inmobiliaria que no factura electrónicamente no depende de ella. |
 | `ARCA_MOCK` | vacío | En `1` responde las llamadas a los servicios de ARCA desde el simulador del repositorio, en lugar de ir al organismo. Para desarrollo y pruebas. |
+| `ARCA_PRODUCTION_ENABLED` | vacío | En `1` se permite que un certificado quede en el ambiente de producción (al subirlo, reemplazarlo o cambiar el ambiente). Sin él, esas acciones responden 409 `ARCA_PRODUCTION_DISABLED`. Apagado por defecto: se enciende después de verificar la facturación en homologación (`docs/homologacion-arca.md`). **No encenderlo en `piloto` sin la aprobación escrita de Manuel.** |
+| `ARCA_RECONCILE_MARGIN_MS` | `300000` | Espera entre el último envío de una emisión y su consulta a ARCA, y entre las dos respuestas «no existe» que hacen falta para liberar un número. Fuera de las pruebas (`NODE_ENV=test`) no baja de 60000: con 0 se liberaría un número con dos 602 seguidos. |
+| `ARCA_HTTP_TOTAL_MS` | `90000` | Plazo total de una llamada a WSFEv1 (a WSAA, como mucho 45000): pasado el plazo se corta la conexión y el resultado es desconocido. |
+| `ARCA_CALL_DEADLINE_MS` | `150000` | Plazo con el que la emisión deja de esperar la respuesta de ARCA: el intento queda en curso y se concilia. Menor que el plazo por intento (10 minutos). |
+| `ARCA_TURN_MARGIN_MS` | `60000` | Margen sobre el plazo anterior con el que la cola en memoria de la serie libera el turno. |
 | `ARCA_ACCESS_TOKEN` | sin valor | El PDF fiscal se genera con la plantilla local en lugar de la del servicio externo. |
 | `AI_BASE_URL` | `https://api.minimax.io/v1` | Endpoint del modelo de lenguaje. |
 | `AI_MODEL` | `MiniMax-M3` | Modelo a usar. |
@@ -325,6 +330,127 @@ pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 (solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
 testigo»).
+### Facturación electrónica: migraciones, reversión y bitácora
+
+**Migraciones.** Dos migraciones llevan este cambio: `20261129075121_emision_con_reserva_ambiente_y_libro_iva_por_emisor` y
+`20261129093933_recuperacion_de_emisiones_ticket_y_libros_anteriores`. Ordenan después de todo lo que había en `main` y se
+ensayan con las verificaciones 33 y 34 de `scripts/migration-rehearsal.sh`.
+
+**Criterio del relleno y sus límites.**
+
+- *Ambiente de los comprobantes que ya existen:* `simulado` si su CAE es el que devuelve el simulador
+  (`12345678901234`); si no, `produccion` si la inmobiliaria tiene hoy un certificado de producción,
+  `homologacion` si tiene uno de homologación y `simulado` si no tiene ninguno. **Límite:** sale del
+  certificado de hoy, no del que había al emitir: lo emitido en homologación por una inmobiliaria que hoy está en
+  producción queda como `produccion`. Antes de pasar el piloto a producción hay que revisar a mano los
+  comprobantes anteriores a esta migración.
+- *Fecha informada (`cbteFch`):* el día de emisión en hora de Argentina.
+- *Copia del emisor:* los datos del emisor tal como están al migrar, no como estaban al emitir.
+- *Libros IVA anteriores:* se marcan `legacy` («anterior al cambio» en la pantalla): mezclaban emisores y su
+  ambiente figura como producción solo por el valor por defecto. No se ofrecen para presentar y no cuentan como
+  libros de producción.
+- *Comprobantes y libros nuevos:* `origin = 'plataforma'` para todo lo existente; las tablas nuevas nacen vacías.
+
+**Advertencia.** El código anterior a esta migración **no puede correr con el esquema nuevo**: no completa las
+columnas obligatorias de `comprobantes` (ambiente, fecha informada) ni conoce la unicidad nueva del libro. Si hay
+que volver atrás se vuelve el esquema y el código juntos, nunca solo el código.
+
+**Cuándo ya no se puede revertir.** El esquema anterior exigía que el número de un comprobante fuera único por
+inmobiliaria, emisor, punto de venta y tipo, y que la clave de idempotencia fuera única por inmobiliaria, **sin
+distinguir ambientes**. Apenas hay dos comprobantes con el mismo número (o la misma clave) en ambientes distintos, que
+es lo normal en el piloto después de salir a real (la numeración de homologación y de producción empieza cada una en 1),
+la reversión falla en sus dos `CREATE UNIQUE INDEX` y **ya no es posible sin descartar comprobantes**. Antes de
+intentarla hay que correr estas dos consultas: si devuelven filas, no se revierte; se sigue adelante con el esquema nuevo.
+
+```sql
+SELECT "tenantId", "issuerId", "puntoDeVenta", "cbteTipo", "numero", count(*)
+FROM "comprobantes" GROUP BY 1, 2, 3, 4, 5 HAVING count(*) > 1;
+SELECT "tenantId", "clientRequestId", count(*)
+FROM "comprobantes" WHERE "clientRequestId" IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;
+```
+
+**SQL de reversión** (solo poco después del despliegue y solo si las consultas de arriba no devuelven nada). Guarda
+copias en JSON antes de borrar. **Los comprobantes externos se borran de `comprobantes`** (el código anterior no sabe
+distinguirlos y los tomaría por propios): quedan en `respaldo_comprobantes_externos`, con todo lo que devolvió ARCA.
+
+```sql
+BEGIN;
+-- 0. Copias de lo que se va a perder
+-- (como JSON, para que no dependan de los tipos que se borran más abajo)
+CREATE TABLE "respaldo_libro_iva_exports" AS SELECT to_jsonb(t) AS fila FROM "libro_iva_exports" t;
+CREATE TABLE "respaldo_emission_attempts" AS SELECT to_jsonb(t) AS fila FROM "emission_attempts" t;
+CREATE TABLE "respaldo_comprobantes_externos" AS SELECT to_jsonb(t) AS fila FROM "comprobantes" t WHERE t."origin" = 'externo';
+-- 1. Segunda migración
+DROP TABLE "arca_access_tickets";
+DROP INDEX "comprobantes_tenantId_environment_clientRequestId_key";
+DROP INDEX "emission_attempts_tenantId_environment_clientRequestId_key";
+-- Los externos no son de la plataforma y no tienen receptor: se sacan antes de volver obligatorias esas columnas.
+DELETE FROM "comprobantes" WHERE "origin" = 'externo';
+ALTER TABLE "comprobantes" ALTER COLUMN "receptorName" SET NOT NULL, ALTER COLUMN "receptorFiscalCondition" SET NOT NULL;
+ALTER TABLE "comprobantes" DROP COLUMN "origin", DROP COLUMN "requiresCreditNote";
+DROP TYPE "ComprobanteOrigin";
+ALTER TABLE "libro_iva_exports" DROP COLUMN "legacy";
+CREATE UNIQUE INDEX "comprobantes_tenantId_clientRequestId_key" ON "comprobantes"("tenantId", "clientRequestId");
+-- 2. Primera migración
+DROP TABLE "emission_attempts";
+DROP TYPE "EmissionAttemptStatus";
+DROP INDEX "comprobantes_tenantId_issuerId_puntoDeVenta_cbteTipo_enviro_key";
+DROP INDEX "libro_iva_exports_tenantId_issuerId_period_environment_vers_key";
+ALTER TABLE "libro_iva_exports" DROP CONSTRAINT "libro_iva_exports_issuerId_fkey";
+-- una sola fila por inmobiliaria y período (la última versión); el resto queda en el respaldo
+DELETE FROM "libro_iva_exports" a USING "libro_iva_exports" b
+WHERE a."tenantId" = b."tenantId" AND a."period" = b."period" AND (a."version", a."id") < (b."version", b."id");
+ALTER TABLE "libro_iva_exports" DROP COLUMN "environment", DROP COLUMN "issuerId", DROP COLUMN "presentedAt",
+  DROP COLUMN "presentedById", DROP COLUMN "version";
+ALTER TABLE "comprobantes" DROP COLUMN "cbteFch", DROP COLUMN "environment", DROP COLUMN "issuerAddress",
+  DROP COLUMN "issuerCuit", DROP COLUMN "issuerFiscalCondition", DROP COLUMN "issuerIibb", DROP COLUMN "issuerName",
+  DROP COLUMN "items";
+ALTER TABLE "arca_certificates" DROP COLUMN "keyDekWrapped";
+DROP TYPE "ArcaEnvironment";
+CREATE UNIQUE INDEX "comprobantes_tenantId_issuerId_puntoDeVenta_cbteTipo_numero_key"
+  ON "comprobantes"("tenantId", "issuerId", "puntoDeVenta", "cbteTipo", "numero");
+CREATE UNIQUE INDEX "libro_iva_exports_tenantId_period_key" ON "libro_iva_exports"("tenantId", "period");
+-- 3. Que Prisma vuelva a aplicarlas cuando se redespliegue el código nuevo
+DELETE FROM "_prisma_migrations" WHERE "migration_name" IN
+  ('20261129093933_recuperacion_de_emisiones_ticket_y_libros_anteriores',
+   '20261129075121_emision_con_reserva_ambiente_y_libro_iva_por_emisor');
+COMMIT;
+```
+
+**Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
+`POST /invoices/certificate` en `changes`. Búsqueda, solo lectura:
+
+```sql
+SELECT id, "tenantId", "userId", action, entity, "entityId", "createdAt"
+FROM audit_logs
+WHERE changes IS NOT NULL
+  AND ( changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+     OR changes::text LIKE '%-----BEGIN CERTIFICATE-----%'
+     OR (jsonb_path_exists(changes, '$.**.keyPem')  AND NOT changes @? '$.**.keyPem ? (@ == "[REDACTED]")')
+     OR (jsonb_path_exists(changes, '$.**.certPem') AND NOT changes @? '$.**.certPem ? (@ == "[REDACTED]")') )
+ORDER BY "createdAt";
+```
+
+Depuración (si el conteo final no da 0, `ROLLBACK` y tratar a mano, por id, las filas con la clave anidada):
+
+```sql
+BEGIN;
+UPDATE audit_logs
+SET changes = jsonb_set(jsonb_set(changes, '{keyPem}', '"[REDACTED]"', false),
+                        '{certPem}', '"[REDACTED]"', false)
+WHERE changes ? 'keyPem' OR changes ? 'certPem';
+SELECT count(*) FROM audit_logs
+WHERE changes::text ~ '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+   OR changes::text LIKE '%-----BEGIN CERTIFICATE-----%';
+COMMIT;
+```
+
+Si la búsqueda devuelve alguna fila en `piloto` o producción, la clave sigue en el WAL y en las copias de respaldo
+(incluida la copia externa diaria): hay que **revocar el certificado en ARCA y emitir uno nuevo**; depurar no alcanza.
+`arca_request_logs` no guarda el ticket ni la clave.
+
+**Emisión real.** `ARCA_PRODUCTION_ENABLED` está apagado por defecto. Se enciende solo después de completar la lista de
+`docs/homologacion-arca.md`.
 
 ### Mensajería: modo de envío por ambiente
 

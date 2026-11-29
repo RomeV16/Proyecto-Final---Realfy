@@ -12,7 +12,28 @@ export interface ArcaCertificateDTO {
   notAfter: string;  // ISO datetime
   isProduction: boolean;
   isActive: boolean;
+  daysUntilExpiry?: number;
   createdAt: string;
+  /** `false`: la clave privada guardada no se puede leer y hay que volver a subir el certificado. */
+  keyReadable?: boolean;
+}
+
+/** Un libro IVA Ventas generado (`GET /invoices/libro-iva`). */
+export interface LibroIvaDTO {
+  id: string;
+  period: string;
+  issuerId: string | null;
+  issuerName: string | null;
+  issuerCuit: string | null;
+  environment: 'simulado' | 'homologacion' | 'produccion';
+  version: number;
+  rowCount: number;
+  generatedAt: string;
+  /** Fecha en que se marcó como presentado; el proceso automático ya no lo regenera. */
+  presentedAt: string | null;
+  fileName: string;
+  /** Libro anterior al cambio de emisores y ambientes: no se toma por un libro de producción. */
+  legacy?: boolean;
 }
 
 export interface ArcaIssuerDTO {
@@ -39,25 +60,18 @@ export interface ArcaPdvDTO {
   lastSyncAt?: string;
 }
 
-export interface ParamCacheItem {
-  id: number;
-  desc: string;
-}
-
+/** Respuesta de `GET /invoices/padron/:cuit` (o `null` si el CUIT no está en el padrón). */
 export interface PadronResult {
-  cuit: string;
-  razonSocial: string;
-  condicionFiscal?: string;
-  domicilio?: string;
+  businessName: string;
+  fiscalCondition: string;
+  address?: string;
 }
 
+/** Respuesta de `POST /invoices/preview`: el número que va a asignar ARCA y el cuerpo que se le va a mandar. */
 export interface PreviewResult {
-  nextNumber: number;
-  puntoDeVenta: number;
-  cbteTipo: number;
-  receptor: string;
-  impTotal: number;
-  concepto: number;
+  nextNumero: number;
+  payload: { puntoDeVenta: number; cbteTipo: number; amount: string };
+  warnings: string[];
 }
 
 export interface EmitResult {

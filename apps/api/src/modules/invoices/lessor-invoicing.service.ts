@@ -34,6 +34,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { FISCAL_CONDITION_TO_ARCA } from './arca/arca.service';
 import { InvoicesService } from './invoices.service';
+import { environmentFilter } from './arca/arca-environment';
 import { IssuersService } from './issuers.service';
 import { creditNoteRequestId, invoiceRequestId } from './lessor-invoice-queue';
 import type { LessorInvoiceSourceType } from './lessor-invoice-queue';
@@ -288,9 +289,10 @@ export class LessorInvoicingService {
 
   /** Comprobantes y trabajos de un cobro o de un estado de cuenta. */
   async listForSource(sourceType: LessorInvoiceSourceType, sourceId: string) {
+    const envFilter = await environmentFilter(this.prisma, this.tenantId);
     const [comprobantes, jobs] = await Promise.all([
       this.prisma.client.comprobante.findMany({
-        where: sourceType === 'Payment' ? { paymentId: sourceId } : { ownerStatementId: sourceId },
+        where: { ...(sourceType === 'Payment' ? { paymentId: sourceId } : { ownerStatementId: sourceId }), ...envFilter },
         include: { issuer: { select: { id: true, cuit: true, businessName: true, personId: true } }, creditNotes: true },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       }),
@@ -583,8 +585,10 @@ export class LessorInvoicingService {
   }
 
   private async comprobantesOf(job: any): Promise<string[]> {
+    const envFilter = await environmentFilter(this.prisma, this.tenantId);
     const rows = await this.prisma.client.comprobante.findMany({
       where: {
+        ...envFilter,
         issuer: { personId: job.personId },
         ...(job.sourceType === 'Payment' ? { paymentId: job.sourceId } : { ownerStatementId: job.sourceId }),
         type: { in: job.kind === 'Factura' ? FACTURA_TYPES : NC_TYPES },
@@ -715,8 +719,11 @@ export class LessorInvoicingService {
 
   /** Notas de crédito de las facturas del origen que no tienen una. */
   private async emitCreditNotes(job: any): Promise<{ status: 'Emitido' | 'Omitido'; ids: string[]; note?: string }> {
+    // Solo las facturas del ambiente actual: una simulada no se acredita en uno real (su nota no podría emitirse).
+    const envFilter = await environmentFilter(this.prisma, this.tenantId);
     const originals = await this.prisma.client.comprobante.findMany({
       where: {
+        ...envFilter,
         issuer: { personId: job.personId },
         ...(job.sourceType === 'Payment' ? { paymentId: job.sourceId } : { ownerStatementId: job.sourceId }),
         type: { in: FACTURA_TYPES },

@@ -1,0 +1,75 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { EmitInvoiceDtoSchema, EmitNotaCreditoDtoSchema } from '@realfy/shared';
+import { amountsOf, buildInvoiceBody, normalizeDocNumber, tributosTotal, type WizardState } from './invoice-wizard-state';
+
+/**
+ * El fixture lo comparte con la prueba e2e de la API (`facturacion-de-punta-a-punta`): ahí se manda este mismo cuerpo
+ * a `/invoices/emit` y `/invoices/emit-nc` en modo simulado y se emite. Si la web y la API divergen, falla una de las dos.
+ */
+const FIXTURE_PATH = join(__dirname, '../../../../../api/test/fixtures/asistente-factura.json');
+const { cases } = JSON.parse(readFileSync(FIXTURE_PATH, 'utf8')) as {
+  cases: { name: string; state: WizardState; expected: { path: string; body: Record<string, unknown> } }[];
+};
+
+describe('CP-1900: buildInvoiceBody: el cuerpo del asistente es el que valida el esquema compartido', () => {
+  it.each(cases.map((c) => [c.name, c] as const))('%s', (_name, c) => {
+    const built = buildInvoiceBody(c.state);
+
+    expect(built.path).toBe(c.expected.path);
+    expect(built.body).toEqual(c.expected.body);
+
+    const schema = built.kind === 'creditNote' ? EmitNotaCreditoDtoSchema : EmitInvoiceDtoSchema;
+    const parsed = schema.safeParse(built.body);
+    expect(parsed.success, JSON.stringify(parsed.success ? null : parsed.error.issues)).toBe(true);
+  });
+
+  it('los importes, la cotización y las fechas viajan como texto en el formato del esquema', () => {
+    for (const c of cases) {
+      const { body } = buildInvoiceBody(c.state);
+      for (const key of ['impTotal', 'impNeto', 'impIVA', 'impTotConc', 'impOpEx', 'impTrib', 'monCotiz'] as const) {
+        expect(typeof body[key], `${c.name}: ${key}`).toBe('string');
+      }
+      expect(body.cbteFch).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(body).not.toHaveProperty('pdvId');
+      expect(body).not.toHaveProperty('items');
+      expect(body.receptor).not.toHaveProperty('razonSocial');
+    }
+  });
+
+  it('manda el número del punto de venta y no su identificador', () => {
+    const c = cases[0];
+    expect(buildInvoiceBody({ ...c.state, issuer: { ...c.state.issuer, ptoVta: 7 } }).body.ptoVta).toBe(7);
+  });
+
+  it('una factura de productos no manda fechas de servicio y una nota de débito sin original queda sin cbtesAsoc', () => {
+    const factura = cases[1];
+    expect(buildInvoiceBody(factura.state).body).not.toHaveProperty('fchServDesde');
+    const debit = cases[4];
+    const sinOriginal = buildInvoiceBody({ ...debit.state, advanced: { ...debit.state.advanced, cbtesAsoc: [] } });
+    expect(sinOriginal.body).not.toHaveProperty('cbtesAsoc');
+    expect(EmitInvoiceDtoSchema.safeParse(sinOriginal.body).success).toBe(false);
+  });
+
+  it('una nota de crédito sin comprobante asociado no pasa el esquema', () => {
+    const credit = cases[3];
+    const built = buildInvoiceBody({ ...credit.state, advanced: { ...credit.state.advanced, cbtesAsoc: [] } });
+    expect(built.kind).toBe('creditNote');
+    expect(EmitNotaCreditoDtoSchema.safeParse(built.body).success).toBe(false);
+  });
+
+  it('los datos del receptor se normalizan: el consumidor final lleva 0 y el CUIT solo dígitos', () => {
+    expect(normalizeDocNumber(99, 'cualquiera')).toBe('0');
+    expect(normalizeDocNumber(80, '30-00000001-5')).toBe('30000000015');
+    expect(normalizeDocNumber(96, '00.000.001')).toBe('00000001');
+  });
+
+  it('los importes salen de los renglones y de los tributos sin coma flotante', () => {
+    const state = cases[5].state;
+    expect(amountsOf(state)).toMatchObject({ impNeto: '1000.01', impTotal: '1030.01' });
+    expect(tributosTotal([{ importe: '10.10' }, { importe: '20.20' }, { importe: 'x' }])).toBe('30.30');
+    // 0.1 + 0.2 en coma flotante dan 0.30000000000000004
+    expect(tributosTotal([{ importe: '0.1' }, { importe: '0.2' }])).toBe('0.30');
+  });
+});

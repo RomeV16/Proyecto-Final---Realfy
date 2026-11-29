@@ -1,0 +1,234 @@
+{
+  "_comment": "Estado del asistente de Nueva factura y el cuerpo exacto que arma. Lo leen la prueba del asistente (web) y la prueba e2e de facturación (API), así que el contrato que arma la web y el que acepta la API no pueden divergir.",
+  "cases": [
+    {
+      "name": "factura C de servicios a consumidor final",
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 11, "concepto": 2, "cbteFch": "2026-11-27", "issuerFiscalCondition": "Monotributista" },
+        "receptor": { "docTipo": 99, "docNro": "", "razonSocial": "Consumidor Final", "condicionIvaReceptorId": 5, "domicilio": "" },
+        "items": { "items": [{ "descripcion": "Alquiler noviembre 2026", "cantidad": "1", "precioUnitario": "350000.50", "alicuotaIvaId": 5 }], "monId": "PES", "monCotiz": "1" },
+        "advanced": { "periodoDesde": "", "periodoHasta": "", "fchServDesde": "2026-11-01", "fchServHasta": "2026-11-30", "fchVtoPago": "2026-11-30", "tributos": [], "opcionales": [], "cbtesAsoc": [] },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a01"
+      },
+      "expected": {
+        "path": "/invoices/emit",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a01",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 11,
+          "concepto": 2,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 99, "docNro": "0", "businessName": "Consumidor Final", "fiscalCondition": "ConsumidorFinal", "condicionIVAReceptorId": 5 },
+          "impTotal": "350000.50",
+          "impNeto": "350000.50",
+          "impIVA": "0.00",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "0.00",
+          "monId": "PES",
+          "monCotiz": "1",
+          "fchServDesde": "2026-11-01",
+          "fchServHasta": "2026-11-30",
+          "fchVtoPago": "2026-11-30",
+          "description": "Alquiler noviembre 2026",
+          "renglones": [{ "descripcion": "Alquiler noviembre 2026", "cantidad": "1", "precioUnitario": "350000.50", "alicuotaId": 5 }]
+        }
+      }
+    },
+    {
+      "name": "factura A de productos a un responsable inscripto con dos alícuotas",
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 1, "concepto": 1, "cbteFch": "2026-11-27", "issuerFiscalCondition": "ResponsableInscripto" },
+        "receptor": { "docTipo": 80, "docNro": "30-00000001-5", "razonSocial": "Cliente de Prueba SA", "condicionIvaReceptorId": 1, "domicilio": "Calle Falsa 123" },
+        "items": {
+          "items": [
+            { "descripcion": "Honorarios", "cantidad": "2", "precioUnitario": "1000.00", "alicuotaIvaId": 5 },
+            { "descripcion": "Gastos", "cantidad": "1", "precioUnitario": "500.00", "alicuotaIvaId": 4 }
+          ],
+          "monId": "PES",
+          "monCotiz": "1"
+        },
+        "advanced": { "periodoDesde": "", "periodoHasta": "", "fchServDesde": "2026-11-01", "fchServHasta": "2026-11-30", "fchVtoPago": "2026-11-30", "tributos": [], "opcionales": [], "cbtesAsoc": [] },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a02"
+      },
+      "expected": {
+        "path": "/invoices/emit",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a02",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 1,
+          "concepto": 1,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 80, "docNro": "30000000015", "businessName": "Cliente de Prueba SA", "fiscalCondition": "ResponsableInscripto", "condicionIVAReceptorId": 1, "address": "Calle Falsa 123" },
+          "impTotal": "2972.50",
+          "impNeto": "2500.00",
+          "impIVA": "472.50",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "0.00",
+          "monId": "PES",
+          "monCotiz": "1",
+          "iva": [
+            { "id": 4, "baseImp": "500.00", "importe": "52.50" },
+            { "id": 5, "baseImp": "2000.00", "importe": "420.00" }
+          ],
+          "description": "Honorarios / Gastos",
+          "renglones": [{ "descripcion": "Honorarios", "cantidad": "2", "precioUnitario": "1000.00", "alicuotaId": 5 }, { "descripcion": "Gastos", "cantidad": "1", "precioUnitario": "500.00", "alicuotaId": 4 }]
+        }
+      }
+    },
+    {
+      "name": "factura B en dólares con cotización",
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 6, "concepto": 1, "cbteFch": "2026-11-27", "issuerFiscalCondition": "ResponsableInscripto" },
+        "receptor": { "docTipo": 99, "docNro": "", "razonSocial": "Consumidor Final", "condicionIvaReceptorId": 5, "domicilio": "" },
+        "items": { "items": [{ "descripcion": "Servicio", "cantidad": "1", "precioUnitario": "100.00", "alicuotaIvaId": 5 }], "monId": "DOL", "monCotiz": "1050.5" },
+        "advanced": { "periodoDesde": "", "periodoHasta": "", "fchServDesde": "2026-11-01", "fchServHasta": "2026-11-30", "fchVtoPago": "2026-11-30", "tributos": [], "opcionales": [], "cbtesAsoc": [] },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a03"
+      },
+      "expected": {
+        "path": "/invoices/emit",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a03",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 6,
+          "concepto": 1,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 99, "docNro": "0", "businessName": "Consumidor Final", "fiscalCondition": "ConsumidorFinal", "condicionIVAReceptorId": 5 },
+          "impTotal": "121.00",
+          "impNeto": "100.00",
+          "impIVA": "21.00",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "0.00",
+          "monId": "DOL",
+          "monCotiz": "1050.5",
+          "iva": [{ "id": 5, "baseImp": "100.00", "importe": "21.00" }],
+          "description": "Servicio",
+          "renglones": [{ "descripcion": "Servicio", "cantidad": "1", "precioUnitario": "100.00", "alicuotaId": 5 }]
+        }
+      }
+    },
+    {
+      "name": "nota de crédito A asociada a la factura A",
+      "associatedTo": 1,
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 3, "concepto": 1, "cbteFch": "2026-11-27", "issuerFiscalCondition": "ResponsableInscripto" },
+        "receptor": { "docTipo": 80, "docNro": "30-00000001-5", "razonSocial": "Cliente de Prueba SA", "condicionIvaReceptorId": 1, "domicilio": "" },
+        "items": { "items": [{ "descripcion": "Devolución parcial", "cantidad": "1", "precioUnitario": "100.00", "alicuotaIvaId": 5 }], "monId": "PES", "monCotiz": "1" },
+        "advanced": { "periodoDesde": "", "periodoHasta": "", "fchServDesde": "2026-11-01", "fchServHasta": "2026-11-30", "fchVtoPago": "2026-11-30", "tributos": [], "opcionales": [], "cbtesAsoc": [{ "tipo": "1", "ptoVta": "1", "nro": "1" }] },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a04"
+      },
+      "expected": {
+        "path": "/invoices/emit-nc",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a04",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 3,
+          "concepto": 1,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 80, "docNro": "30000000015", "businessName": "Cliente de Prueba SA", "fiscalCondition": "ResponsableInscripto", "condicionIVAReceptorId": 1 },
+          "impTotal": "121.00",
+          "impNeto": "100.00",
+          "impIVA": "21.00",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "0.00",
+          "monId": "PES",
+          "monCotiz": "1",
+          "iva": [{ "id": 5, "baseImp": "100.00", "importe": "21.00" }],
+          "cbtesAsoc": [{ "tipo": 1, "ptoVta": 1, "nro": 1 }],
+          "description": "Devolución parcial",
+          "renglones": [{ "descripcion": "Devolución parcial", "cantidad": "1", "precioUnitario": "100.00", "alicuotaId": 5 }]
+        }
+      }
+    },
+    {
+      "name": "nota de débito B asociada a la factura B",
+      "associatedTo": 2,
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 7, "concepto": 1, "cbteFch": "2026-11-27", "issuerFiscalCondition": "ResponsableInscripto" },
+        "receptor": { "docTipo": 99, "docNro": "", "razonSocial": "Consumidor Final", "condicionIvaReceptorId": 5, "domicilio": "" },
+        "items": { "items": [{ "descripcion": "Intereses", "cantidad": "1", "precioUnitario": "10.00", "alicuotaIvaId": 5 }], "monId": "DOL", "monCotiz": "1050.5" },
+        "advanced": { "periodoDesde": "", "periodoHasta": "", "fchServDesde": "2026-11-01", "fchServHasta": "2026-11-30", "fchVtoPago": "2026-11-30", "tributos": [], "opcionales": [], "cbtesAsoc": [{ "tipo": "6", "ptoVta": "1", "nro": "1" }] },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a05"
+      },
+      "expected": {
+        "path": "/invoices/emit",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a05",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 7,
+          "concepto": 1,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 99, "docNro": "0", "businessName": "Consumidor Final", "fiscalCondition": "ConsumidorFinal", "condicionIVAReceptorId": 5 },
+          "impTotal": "12.10",
+          "impNeto": "10.00",
+          "impIVA": "2.10",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "0.00",
+          "monId": "DOL",
+          "monCotiz": "1050.5",
+          "iva": [{ "id": 5, "baseImp": "10.00", "importe": "2.10" }],
+          "cbtesAsoc": [{ "tipo": 6, "ptoVta": 1, "nro": 1 }],
+          "description": "Intereses",
+          "renglones": [{ "descripcion": "Intereses", "cantidad": "1", "precioUnitario": "10.00", "alicuotaId": 5 }]
+        }
+      }
+    },
+    {
+      "name": "factura C con un tributo y un dato opcional",
+      "state": {
+        "issuer": { "issuerId": "b0000000-0000-4000-8000-000000000001", "ptoVta": 1, "cbteTipo": 11, "concepto": 3, "cbteFch": "2026-11-27", "issuerFiscalCondition": "Monotributista" },
+        "receptor": { "docTipo": 96, "docNro": "00000001", "razonSocial": "Persona de Prueba", "condicionIvaReceptorId": 5, "domicilio": "" },
+        "items": { "items": [{ "descripcion": "Servicio y materiales", "cantidad": "1.5", "precioUnitario": "666.67", "alicuotaIvaId": 5 }], "monId": "PES", "monCotiz": "1" },
+        "advanced": {
+          "periodoDesde": "2026-11-01",
+          "periodoHasta": "2026-11-30",
+          "fchServDesde": "2026-11-01",
+          "fchServHasta": "2026-11-30",
+          "fchVtoPago": "2026-11-30",
+          "tributos": [{ "id": "2", "desc": "Percepción IIBB", "baseImp": "1000.01", "alic": "3", "importe": "30.00" }],
+          "opcionales": [{ "id": "2101", "valor": "0123456789012345678901" }],
+          "cbtesAsoc": []
+        },
+        "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a06"
+      },
+      "expected": {
+        "path": "/invoices/emit",
+        "body": {
+          "clientRequestId": "7f1f3b0e-6a52-4f0c-9d43-0c1f4f4f9a06",
+          "issuerId": "b0000000-0000-4000-8000-000000000001",
+          "ptoVta": 1,
+          "cbteTipo": 11,
+          "concepto": 3,
+          "cbteFch": "2026-11-27",
+          "receptor": { "docTipo": 96, "docNro": "00000001", "businessName": "Persona de Prueba", "fiscalCondition": "ConsumidorFinal", "condicionIVAReceptorId": 5 },
+          "impTotal": "1030.01",
+          "impNeto": "1000.01",
+          "impIVA": "0.00",
+          "impTotConc": "0.00",
+          "impOpEx": "0.00",
+          "impTrib": "30.00",
+          "monId": "PES",
+          "monCotiz": "1",
+          "tributos": [{ "id": 2, "desc": "Percepción IIBB", "baseImp": "1000.01", "alic": "3.00", "importe": "30.00" }],
+          "opcionales": [{ "id": "2101", "valor": "0123456789012345678901" }],
+          "fchServDesde": "2026-11-01",
+          "fchServHasta": "2026-11-30",
+          "fchVtoPago": "2026-11-30",
+          "periodoAsocDesde": "2026-11-01",
+          "periodoAsocHasta": "2026-11-30",
+          "description": "Servicio y materiales",
+          "renglones": [{ "descripcion": "Servicio y materiales", "cantidad": "1.5", "precioUnitario": "666.67", "alicuotaId": 5 }]
+        }
+      }
+    }
+  ]
+}

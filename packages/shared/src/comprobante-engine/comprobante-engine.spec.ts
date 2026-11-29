@@ -26,18 +26,17 @@ describe('comprobante-engine', () => {
         ndTipo: 2,
       });
     });
-
-    // RI → Monotributo = B (cbteTipo 6, NC 8, ND 7)
-    it('RI → Monotributista = Factura B (cbteTipo 6)', () => {
+    // RI → Monotributo = A (cbteTipo 1, NC 3, ND 2)
+    it('RI → Monotributista = Factura A (cbteTipo 1)', () => {
       const result = resolveComprobanteType(
         FiscalCondition.ResponsableInscripto,
         FiscalCondition.Monotributista,
       );
       expect(result).toEqual<ComprobanteResolution>({
-        cbteTipo: 6,
-        letra: 'B',
-        ncTipo: 8,
-        ndTipo: 7,
+        cbteTipo: 1,
+        letra: 'A',
+        ncTipo: 3,
+        ndTipo: 2,
       });
     });
 

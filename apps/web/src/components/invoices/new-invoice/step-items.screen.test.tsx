@@ -5,23 +5,16 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import es from '@/i18n/messages/es.json';
-import { StepItems, type StepItemsData } from './step-items';
+import { StepItems } from './step-items';
+import type { ItemsStepData } from './invoice-wizard-state';
 
-const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
+const nb = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
-function data(overrides: Partial<StepItemsData> = {}): StepItemsData {
+function data(overrides: Partial<ItemsStepData> = {}): ItemsStepData {
   return {
-    items: [{ descripcion: 'Honorarios de prueba', cantidad: 2, precioUnitario: 1000, alicuotaIvaId: 5 }],
-    amounts: {
-      impNeto: 2000,
-      impIva: 420,
-      impTotal: 2420,
-      impTotConc: 0,
-      impOpEx: 0,
-      impTrib: 0,
-      monId: 'PES',
-      monCotiz: 1,
-    },
+    items: [{ descripcion: 'Honorarios de prueba', cantidad: '2', precioUnitario: '1000', alicuotaIvaId: 5 }],
+    monId: 'PES',
+    monCotiz: '1',
     ...overrides,
   };
 }
@@ -32,12 +25,16 @@ function Harness({
   onBack = () => {},
   options = [],
   spy,
+  letra = 'A',
+  impTrib,
 }: {
-  initial: StepItemsData;
+  initial: ItemsStepData;
   onNext?: () => void;
   onBack?: () => void;
   options?: { id: number; desc: string }[];
-  spy?: (v: StepItemsData) => void;
+  spy?: (v: ItemsStepData) => void;
+  letra?: 'A' | 'B' | 'C';
+  impTrib?: string;
 }) {
   const [value, setValue] = useState(initial);
   return (
@@ -51,12 +48,14 @@ function Harness({
         onNext={onNext}
         onBack={onBack}
         alicuotaOptions={options}
+        letra={letra}
+        impTrib={impTrib}
       />
     </NextIntlClientProvider>
   );
 }
 
-describe('StepItems', () => {
+describe('CP-1906: StepItems', () => {
   it('muestra subtotal, IVA y total con formato de moneda', () => {
     render(<Harness initial={data()} />);
     const text = nb(document.body.textContent);
@@ -64,19 +63,20 @@ describe('StepItems', () => {
     expect(text).toContain('IVA: $ 420,00');
     expect(text).toContain('Total: $ 2.420,00');
     expect(text).toContain('Importe neto$ 2.000,00');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('usa las alícuotas estáticas si no hay opciones y las recibidas si las hay', () => {
+  it('usa las alícuotas de la ley si no hay catálogo y las de ARCA si lo hay', () => {
     const { unmount } = render(<Harness initial={data()} />);
     expect(screen.getByRole('option', { name: '10.5%' })).toBeInTheDocument();
     unmount();
     render(<Harness initial={data()} options={[{ id: 5, desc: 'Veintiuno de prueba' }]} />);
     expect(screen.getByRole('option', { name: 'Veintiuno de prueba' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: '10.5%' })).not.toBeInTheDocument();
+    // el no gravado y el exento no son alícuotas de ARCA: siempre se ofrecen
+    expect(screen.getByRole('option', { name: 'No gravado (0%)' })).toBeInTheDocument();
   });
 
-  it('recalcula al editar cantidad, precio y alícuota', async () => {
+  it('recalcula al editar cantidad, precio y alícuota, siempre con texto decimal', async () => {
     const spy = vi.fn();
     const user = userEvent.setup();
     render(<Harness initial={data()} spy={spy} />);
@@ -86,12 +86,22 @@ describe('StepItems', () => {
     expect(nb(document.body.textContent)).toContain('Subtotal: $ 3.000,00');
     const price = screen.getByLabelText('Precio unitario');
     await user.clear(price);
-    await user.type(price, '100');
-    expect(nb(document.body.textContent)).toContain('Subtotal: $ 300,00');
+    await user.type(price, '100.10');
+    expect(nb(document.body.textContent)).toContain('Subtotal: $ 300,30');
     await user.selectOptions(screen.getByLabelText('Alícuota IVA'), '4');
-    expect(nb(document.body.textContent)).toContain('IVA: $ 31,50');
-    const last = spy.mock.calls.at(-1)![0] as StepItemsData;
-    expect(last.amounts.impTotal).toBeCloseTo(331.5);
+    expect(nb(document.body.textContent)).toContain('IVA: $ 31,53');
+    const last = spy.mock.calls.at(-1)![0] as ItemsStepData;
+    expect(last.items[0]).toEqual({ descripcion: 'Honorarios de prueba', cantidad: '3', precioUnitario: '100.10', alicuotaIvaId: 4 });
+  });
+
+  it('no arrastra residuos de coma flotante en los importes', async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={data({ items: [{ descripcion: 'A', cantidad: '3', precioUnitario: '1.10', alicuotaIvaId: 3 }] })} />);
+    expect(nb(document.body.textContent)).toContain('Total: $ 3,30');
+    const price = screen.getByLabelText('Precio unitario');
+    await user.clear(price);
+    await user.type(price, '0,1');
+    expect(nb(document.body.textContent)).toContain('Subtotal: $ 0,30');
   });
 
   it('edita la descripción', async () => {
@@ -114,71 +124,78 @@ describe('StepItems', () => {
     expect(nb(document.body.textContent)).toContain('Total: $ 2.420,00');
   });
 
-  it('quitar un ítem recalcula los importes', async () => {
-    const user = userEvent.setup();
-    const spy = vi.fn();
+  it('el no gravado y el exento van a sus importes y no se les suma IVA', () => {
     render(
       <Harness
-        spy={spy}
         initial={data({
           items: [
-            { descripcion: 'A', cantidad: 1, precioUnitario: 1000, alicuotaIvaId: 5 },
-            { descripcion: 'B', cantidad: 1, precioUnitario: 500, alicuotaIvaId: 3 },
+            { descripcion: 'A', cantidad: '1', precioUnitario: '100', alicuotaIvaId: 5 },
+            { descripcion: 'B', cantidad: '1', precioUnitario: '40', alicuotaIvaId: 1 },
+            { descripcion: 'C', cantidad: '1', precioUnitario: '10', alicuotaIvaId: 2 },
           ],
         })}
       />,
     );
-    await user.click(screen.getAllByRole('button', { name: 'Quitar' })[0]!);
-    const last = spy.mock.calls.at(-1)![0] as StepItemsData;
-    expect(last.items).toHaveLength(1);
-    expect(last.amounts.impNeto).toBe(500);
-    expect(last.amounts.impIva).toBe(0);
-  });
-
-  it('los valores manuales se despliegan y suman al total', async () => {
-    const user = userEvent.setup();
-    render(<Harness initial={data()} />);
-    expect(screen.queryByLabelText('No gravado')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Valores manuales/ }));
-    const tot = screen.getByLabelText('No gravado');
-    await user.clear(tot);
-    await user.type(tot, '100');
     const text = nb(document.body.textContent);
-    expect(text).toContain('$ 2.520,00');
-    await user.type(screen.getByLabelText('Operaciones exentas'), '50');
-    await user.type(screen.getByLabelText('Tributos'), '10');
-    expect(screen.queryByLabelText('Cotización')).not.toBeInTheDocument();
+    expect(text).toContain('No gravado$ 40,00');
+    expect(text).toContain('Operaciones exentas$ 10,00');
+    expect(text).toContain('Total$ 171,00');
   });
 
-  it('en dólares pide cotización y permite editarla', async () => {
+  it('los tributos del paso siguiente suman al total', () => {
+    render(<Harness initial={data()} impTrib="30.00" />);
+    expect(nb(document.body.textContent)).toContain('Total$ 2.450,00');
+  });
+
+  it('una factura C no discrimina IVA: no pide alícuota ni muestra IVA', () => {
+    render(<Harness initial={data()} letra="C" />);
+    expect(screen.queryByLabelText('Alícuota IVA')).not.toBeInTheDocument();
+    const text = nb(document.body.textContent);
+    expect(text).toContain('Total$ 2.000,00');
+    expect(text).not.toContain('IVA: $');
+    expect(screen.getByRole('note')).toHaveTextContent('no discrimina IVA');
+  });
+
+  it('en dólares pide la cotización y no deja avanzar sin ella', async () => {
     const user = userEvent.setup();
     const spy = vi.fn();
     render(<Harness initial={data()} spy={spy} />);
-    await user.click(screen.getByRole('button', { name: /Valores manuales/ }));
+    expect(screen.queryByLabelText(/Cotización/)).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('Moneda'), 'DOL');
-    const cotiz = screen.getByLabelText('Cotización');
-    await user.clear(cotiz);
-    await user.type(cotiz, '1200');
-    const last = spy.mock.calls.at(-1)![0] as StepItemsData;
-    expect(last.amounts.monId).toBe('DOL');
-    // al vaciar el campo vuelve a 1, y lo tipeado se agrega a ese valor
-    expect(last.amounts.monCotiz).toBe(11200);
+    const cotiz = screen.getByLabelText(/Cotización/);
+    expect(cotiz).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
+    await user.type(cotiz, '1200.5');
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled();
+    const last = spy.mock.calls.at(-1)![0] as ItemsStepData;
+    expect(last).toMatchObject({ monId: 'DOL', monCotiz: '1200.5' });
+    // al volver a pesos la cotización es 1
+    await user.selectOptions(screen.getByLabelText('Moneda'), 'PES');
+    expect((spy.mock.calls.at(-1)![0] as ItemsStepData).monCotiz).toBe('1');
   });
 
-  it('avisa cuando el total recibido no coincide con el calculado', () => {
-    render(<Harness initial={data({ amounts: { ...data().amounts, impTotal: 9999 } })} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Advertencia: el total no coincide');
-  });
-
-  it('Siguiente se deshabilita sin ítems o con descripción vacía', () => {
+  it('Siguiente se deshabilita sin ítems, con descripción vacía, con cantidad cero o con importe inválido', async () => {
+    const user = userEvent.setup();
     const { unmount } = render(<Harness initial={data({ items: [] })} />);
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
     unmount();
-    render(
-      <Harness
-        initial={data({ items: [{ descripcion: '', cantidad: 1, precioUnitario: 1, alicuotaIvaId: 5 }] })}
-      />,
+    const empty = render(
+      <Harness initial={data({ items: [{ descripcion: '', cantidad: '1', precioUnitario: '1', alicuotaIvaId: 5 }] })} />,
     );
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
+    empty.unmount();
+    render(<Harness initial={data()} />);
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled();
+    const qty = screen.getByLabelText(/Cantidad/);
+    await user.clear(qty);
+    await user.type(qty, '0');
+    expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
+    await user.clear(qty);
+    await user.type(qty, '1');
+    const price = screen.getByLabelText('Precio unitario');
+    await user.clear(price);
+    await user.type(price, 'abc');
+    expect(price).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
   });
 

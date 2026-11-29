@@ -15,6 +15,8 @@ import {
   getIvaTreatment,
 } from '@realfy/shared';
 import type { ComprobanteLetra } from '@realfy/shared';
+import type { ArcaEnvironmentName } from './arca-environment';
+import type { WsfevAuthorizedVoucher } from './wsfev1-client';
 import Decimal from 'decimal.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -44,11 +46,25 @@ export interface ArcaEmitPayload {
   ivaArray?: Array<{ Id: number; BaseImp: number; Importe: number }>;
   tributos?: Array<Record<string, unknown>>;
   opcionales?: Array<Record<string, unknown>>;
-  /** NC/ND associated comprobantes */
-  cbtesAsoc?: Array<{ tipo: number; ptoVta: number; nro: number }>;
+  /** NC/ND associated comprobantes (con el CUIT del emisor y la fecha del original, como los pide ARCA) */
+  cbtesAsoc?: Array<{ tipo: number; ptoVta: number; nro: number; cuit?: string; fecha?: Date }>;
+  /** Moneda extranjera: cancelación en la misma moneda (S o N). En pesos no se informa. */
+  canMisMonExt?: 'S' | 'N';
   /** Period association */
   periodoAsocDesde?: Date;
   periodoAsocHasta?: Date;
+  /** Fecha del comprobante; sin ella, hoy en Buenos Aires. */
+  cbteFch?: Date;
+  /**
+   * Importes ya calculados por quien arma el comprobante (texto decimal). Con
+   * `impNeto` presente se informan tal cual; sin él se deducen del total y de
+   * `ivaRate`.
+   */
+  impNeto?: string;
+  impIVA?: string;
+  impTotConc?: string;
+  impOpEx?: string;
+  impTrib?: string;
 }
 
 export interface ArcaEmitResult {
@@ -76,6 +92,34 @@ const IVA_RATE_TO_ID: Record<number, number> = {
   21: 5,
   27: 6,
 };
+
+/**
+ * Desglose de IVA que se informa a ARCA. Una factura C no lleva; una A o B usa
+ * el que manda quien emite y, sin él, deduce la alícuota única que explica el
+ * IVA (o una de 0 % si no hay IVA). Si el IVA no corresponde a una sola
+ * alícuota, exige el desglose.
+ */
+export function resolveIvaBreakdown(
+  letra: ComprobanteLetra,
+  impNeto: Decimal,
+  impIva: Decimal,
+  given?: Array<{ Id: number; BaseImp: number; Importe: number }>,
+): Array<{ Id: number; BaseImp: number; Importe: number }> | undefined {
+  if (getIvaTreatment(letra) === 'none') return undefined;
+  if (given && given.length > 0) return given;
+  if (impIva.isZero()) {
+    return impNeto.isZero() ? undefined : [{ Id: IVA_RATE_TO_ID[0], BaseImp: impNeto.toNumber(), Importe: 0 }];
+  }
+  const rate = impNeto.isZero() ? NaN : impIva.div(impNeto).times(100).toDecimalPlaces(1).toNumber();
+  const ivaId = IVA_RATE_TO_ID[rate];
+  if (ivaId === undefined || !impNeto.times(rate).div(100).toDecimalPlaces(2).equals(impIva)) {
+    throw new BadRequestException({
+      error: 'IVA_BREAKDOWN_REQUIRED',
+      message: 'impIVA does not match a single IVA rate: send the iva breakdown',
+    });
+  }
+  return [{ Id: ivaId, BaseImp: impNeto.toNumber(), Importe: impIva.toNumber() }];
+}
 
 // ─── Date helper ──────────────────────────────────────────────────────────────
 
@@ -144,6 +188,13 @@ export class ArcaService {
     return issuer;
   }
 
+  /** Para consultar (no emitir): el emisor tiene que existir, aunque esté dado de baja o con la delegación revocada. */
+  private async resolveIssuerForRead(tenantId: string, issuerId: string) {
+    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: issuerId, tenantId } });
+    if (!issuer) throw new NotFoundException(`ArcaIssuer ${issuerId} not found for tenant ${tenantId}`);
+    return issuer;
+  }
+
   // ─── Build WSFE payload ─────────────────────────────────────────────────────
 
   private buildVoucherData(
@@ -167,8 +218,17 @@ export class ArcaService {
     let impNeto: Decimal;
     let impIva: Decimal;
     let ivaArray: Array<{ Id: number; BaseImp: number; Importe: number }> | undefined;
+    const explicit = payload.impNeto !== undefined;
+    const impTotConc = new Decimal(payload.impTotConc ?? 0);
+    const impOpEx = new Decimal(payload.impOpEx ?? 0);
+    const impTrib = new Decimal(payload.impTrib ?? 0);
 
-    if (payload.ivaArray && payload.ivaArray.length > 0) {
+    if (explicit) {
+      // Los importes llegan calculados (y validados contra el total): se informan tal cual.
+      impNeto = new Decimal(payload.impNeto as string);
+      impIva = new Decimal(payload.impIVA ?? 0);
+      ivaArray = resolveIvaBreakdown(payload.letra, impNeto, impIva, payload.ivaArray);
+    } else if (payload.ivaArray && payload.ivaArray.length > 0) {
       // Caller supplied full IVA breakdown
       ivaArray = payload.ivaArray;
       impIva = ivaArray.reduce((acc, i) => acc.plus(new Decimal(i.Importe)), new Decimal(0));
@@ -196,17 +256,18 @@ export class ArcaService {
       DocNro: docNroNumeric,
       CbteDesde: nextNumber,
       CbteHasta: nextNumber,
-      CbteFch: today,
+      CbteFch: payload.cbteFch ? toAfipDate(payload.cbteFch) : today,
       ImpTotal: amount.toNumber(),
-      ImpTotConc: 0,
+      ImpTotConc: impTotConc.toNumber(),
       ImpNeto: impNeto.toNumber(),
-      ImpOpEx: 0,
+      ImpOpEx: impOpEx.toNumber(),
       ImpIVA: impIva.toNumber(),
-      ImpTrib: 0,
+      ImpTrib: impTrib.toNumber(),
       MonId: payload.monId ?? 'PES',
       MonCotiz: payload.monCotiz ?? 1,
       CondicionIVAReceptorId: condicionIvaReceptor,
     };
+    if ((payload.monId ?? 'PES') !== 'PES') data.CanMisMonExt = payload.canMisMonExt ?? 'N';
 
     // Service dates (concepto 2 or 3)
     if (payload.concepto === 2 || payload.concepto === 3) {
@@ -227,11 +288,20 @@ export class ArcaService {
       data.Opcionales = payload.opcionales;
     }
 
+    if (payload.periodoAsocDesde && payload.periodoAsocHasta) {
+      data.PeriodoAsoc = {
+        FchDesde: toAfipDate(payload.periodoAsocDesde),
+        FchHasta: toAfipDate(payload.periodoAsocHasta),
+      };
+    }
+
     if (payload.cbtesAsoc && payload.cbtesAsoc.length > 0) {
       data.CbtesAsoc = payload.cbtesAsoc.map((c) => ({
         Tipo: c.tipo,
         PtoVta: c.ptoVta,
         Nro: c.nro,
+        ...(c.cuit ? { Cuit: c.cuit.replace(/\D/g, '') } : {}),
+        ...(c.fecha ? { CbteFch: toAfipDate(c.fecha) } : {}),
       }));
     }
 
@@ -240,38 +310,30 @@ export class ArcaService {
 
   // ─── emit ───────────────────────────────────────────────────────────────────
 
+  /**
+   * Pide el CAE de un comprobante con el número que reservó quien llama. El número ya no se pregunta acá: la
+   * comparación con el último autorizado la hace quien reserva, antes de tomar el número.
+   */
   async emit(
     tenantId: string,
     issuerId: string,
     payload: ArcaEmitPayload,
-    /**
-     * Se espera justo antes de pedir el CAE, con el número previsto: si lanza, el CAE no se pide
-     * (plazo vencido, DEF-436; no se pudo registrar que se pide, DEF-460).
-     */
-    options: { beforeCae?: (next: { issuerId: string; cbteTipo: number; puntoDeVenta: number; numero: number }) => Promise<void> | void } = {},
+    numero: number,
+    expectedEnvironment?: ArcaEnvironmentName,
   ): Promise<ArcaEmitResult> {
-    const issuer = await this.resolveIssuer(tenantId, issuerId);
-
-    await this.taManager.ensureTA(tenantId, issuerId, 'system:emit');
-
-    const { afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:emit');
-    const eb = afip.ElectronicBilling;
-
-    // Get last voucher
-    const lastVoucher = await this.requestLog.wrap(
-      {
-        tenantId,
-        issuerId,
-        operation: 'getLastVoucher',
-        issuerCuit: issuer.cuit,
-        requestPayload: { puntoDeVenta: payload.puntoDeVenta, cbteTipo: payload.cbteTipo },
-      },
-      () => eb.getLastVoucher(payload.puntoDeVenta, payload.cbteTipo),
-    );
-
-    const nextNumber = (lastVoucher as number) + 1;
-    const voucherData = this.buildVoucherData(issuer.cuit, payload.puntoDeVenta, payload, nextNumber);
-    await options.beforeCae?.({ issuerId, cbteTipo: payload.cbteTipo, puntoDeVenta: payload.puntoDeVenta, numero: nextNumber });
+    // Todo lo que falla antes de mandar el pedido queda marcado: nada llegó a ARCA, el número no está en duda.
+    let issuer: Awaited<ReturnType<ArcaService['resolveIssuer']>>;
+    let afip: Awaited<ReturnType<ArcaClientFactory['getClient']>>['afip'];
+    try {
+      issuer = await this.resolveIssuer(tenantId, issuerId);
+      await this.taManager.ensureTA(tenantId, issuerId, 'system:emit');
+      // El cliente verifica que el ambiente que corresponde ahora sea el del pedido (y que la emisión real esté habilitada).
+      ({ afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:emit', expectedEnvironment));
+    } catch (err: any) {
+      if (err && typeof err === 'object') err.preSend = true;
+      throw err;
+    }
+    const voucherData = this.buildVoucherData(issuer.cuit, payload.puntoDeVenta, payload, numero);
 
     const result = await this.requestLog.wrap(
       {
@@ -281,7 +343,7 @@ export class ArcaService {
         issuerCuit: issuer.cuit,
         requestPayload: voucherData as Record<string, unknown>,
       },
-      () => eb.createVoucher(voucherData),
+      () => afip.ElectronicBilling.createVoucher(voucherData),
     );
 
     const typed = result as { CAE: string; CAEFchVto: string };
@@ -289,7 +351,7 @@ export class ArcaService {
     return {
       cae: typed.CAE,
       caeFchVto: typed.CAEFchVto,
-      numero: nextNumber,
+      numero,
       raw: result as Record<string, unknown>,
     };
   }
@@ -326,9 +388,39 @@ export class ArcaService {
     tenantId: string,
     issuerId: string,
     payload: ArcaEmitPayload,
+    numero: number,
+    expectedEnvironment?: ArcaEnvironmentName,
   ): Promise<ArcaEmitResult> {
     // NC is structurally the same — cbtesAsoc must be populated by caller
-    return this.emit(tenantId, issuerId, payload);
+    return this.emit(tenantId, issuerId, payload, numero, expectedEnvironment);
+  }
+
+  // ─── getVoucher (FECompConsultar) ────────────────────────────────────────────
+
+  /** El comprobante que ARCA autorizó con ese número, o `null` si no lo tiene. */
+  async getVoucher(
+    tenantId: string,
+    issuerId: string,
+    ptoVta: number,
+    cbteTipo: number,
+    numero: number,
+    expectedEnvironment?: ArcaEnvironmentName,
+  ): Promise<WsfevAuthorizedVoucher | null> {
+    // Consultar no emite: sirve aunque el emisor se haya dado de baja o su delegación se haya revocado.
+    const issuer = await this.resolveIssuerForRead(tenantId, issuerId);
+    await this.taManager.ensureTA(tenantId, issuerId, 'system:getVoucher');
+    const { afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:getVoucher', expectedEnvironment);
+    const found = await this.requestLog.wrap(
+      {
+        tenantId,
+        issuerId,
+        operation: 'getVoucher',
+        issuerCuit: issuer.cuit,
+        requestPayload: { ptoVta, cbteTipo, numero },
+      },
+      () => afip.ElectronicBilling.getVoucher(ptoVta, cbteTipo, numero),
+    );
+    return found ?? null;
   }
 
   // ─── getLastVoucher ──────────────────────────────────────────────────────────
@@ -338,12 +430,13 @@ export class ArcaService {
     issuerId: string,
     ptoVta: number,
     cbteTipo: number,
+    expectedEnvironment?: ArcaEnvironmentName,
   ): Promise<number> {
-    const issuer = await this.resolveIssuer(tenantId, issuerId);
+    const issuer = await this.resolveIssuerForRead(tenantId, issuerId);
 
     await this.taManager.ensureTA(tenantId, issuerId, 'system:getLastVoucher');
 
-    const { afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:getLastVoucher');
+    const { afip } = await this.clientFactory.getClient(tenantId, issuerId, 'system:getLastVoucher', expectedEnvironment);
 
     return this.requestLog.wrap(
       {

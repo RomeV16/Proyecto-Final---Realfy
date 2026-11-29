@@ -1,0 +1,116 @@
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { NumberingSyncDtoSchema } from '@realfy/shared';
+import { Roles } from '../../common/auth/roles.decorator';
+import { ADMIN_ONLY } from '../../common/auth/role-groups';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { AuditService } from '../../common/audit/audit.service';
+import { PrismaService } from '../../common/prisma/prisma.service';
+import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { parseOrThrow } from '../../common/validation/zod';
+import { resolveEnvironment } from './arca/arca-environment';
+import { EmissionService } from './emission.service';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+
+/**
+ * Acciones de un administrador sobre las emisiones que no se resolvieron solas: ver los intentos sin resolver,
+ * reintentar su conciliación y sincronizar la numeración de una serie con ARCA. Va antes que `InvoicesController` en
+ * el módulo para que `emission-attempts` no se tome por un `:id`.
+ */
+@Controller('invoices')
+export class EmissionAdminController {
+  constructor(
+    private readonly emission: EmissionService,
+    private readonly prisma: PrismaService,
+    private readonly tenantContext: TenantContextService,
+    private readonly audit: AuditService,
+  ) {}
+
+  /** GET /invoices/emission-attempts — emisiones sin resolver (en curso o autorizadas sin guardar), con su estado. */
+  @Roles(...ADMIN_ONLY)
+  @Get('emission-attempts')
+  async list() {
+    return this.emission.listUnresolved(this.tenantContext.getTenantId()!);
+  }
+
+  /** POST /invoices/emission-attempts/:id/retry — reintenta la conciliación ahora, sin esperar el margen. */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('emission-attempt-retry')
+  @Post('emission-attempts/:id/retry')
+  async retry(@Param('id') id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const outcome = await this.emission.retry(tenantId, id);
+    await this.audit.record(this.prisma.client, {
+      action: 'UPDATE',
+      entity: 'EmissionAttempt',
+      entityId: id,
+      metadata: { operation: 'emission-attempt-retry', outcome: outcome.kind },
+    });
+    return { id, outcome: outcome.kind, ...('reason' in outcome ? { reason: outcome.reason } : {}) };
+  }
+
+  /** POST /invoices/emission-attempts/:id/close — cierra un intento SIMULADO sin resolver, con motivo y auditoría. */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('emission-attempt-close')
+  @Post('emission-attempts/:id/close')
+  async close(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const reason = this.reasonOf(body);
+    await this.emission.closeSimulated(this.tenantContext.getTenantId()!, id, reason, this.tenantContext.getUserId() ?? null);
+    return { id, closed: true };
+  }
+
+  /**
+   * POST /invoices/emission-attempts/:id/save-without-reference — guarda un comprobante autorizado por ARCA y no guardado
+   * sin la referencia perdida (cobro, liquidación o cuota borrados), con motivo y auditoría.
+   */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('emission-attempt-save-without-reference')
+  @Post('emission-attempts/:id/save-without-reference')
+  async saveWithoutReference(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    const reason = this.reasonOf(body);
+    const { comprobante, lostReferences } = await this.emission.saveWithoutReference(
+      this.tenantContext.getTenantId()!,
+      id,
+      reason,
+      this.tenantContext.getUserId() ?? null,
+    );
+    return { id, comprobanteId: comprobante.id, lostReferences };
+  }
+
+  private reasonOf(body: Record<string, unknown>): string {
+    const reason = typeof body?.['reason'] === 'string' ? body['reason'].trim() : '';
+    if (reason.length < 5 || reason.length > 300) {
+      throw new BadRequestException({ error: 'REASON_REQUIRED', message: 'A reason of 5 to 300 characters is required' });
+    }
+    return reason;
+  }
+
+  /**
+   * POST /invoices/numbering/sync — recorre desde el último número del sistema hasta el último de ARCA (con un tope por
+   * llamada): lo propio se recupera y el resto se registra como comprobante externo. Exige confirmarlo.
+   */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('numbering-sync')
+  @Post('numbering/sync')
+  async sync(@Body() body: Record<string, unknown>) {
+    const dto = parseOrThrow(NumberingSyncDtoSchema, body, 'Validation failed');
+    const tenantId = this.tenantContext.getTenantId()!;
+    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: dto.issuerId, tenantId } });
+    if (!issuer) throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: 'Issuer not found' });
+    const { environment } = await resolveEnvironment(this.prisma, tenantId);
+    const series = { tenantId, issuerId: issuer.id, puntoDeVenta: dto.ptoVta, cbteTipo: dto.cbteTipo, environment };
+    const result = await this.emission.syncNumbering(series, {
+      cuit: issuer.cuit,
+      businessName: issuer.businessName,
+      fiscalCondition: issuer.fiscalCondition,
+      businessAddress: issuer.businessAddress ?? null,
+      ingresosBrutos: issuer.ingresosBrutos ?? null,
+    });
+    await this.audit.record(this.prisma.client, {
+      action: 'CREATE',
+      entity: 'Comprobante',
+      entityId: issuer.id,
+      metadata: { operation: 'numbering-sync', ...dto, environment, ...result },
+    });
+    return result;
+  }
+}

@@ -135,7 +135,7 @@ describe('ArcaService', () => {
 
   describe('emit', () => {
     it('returns cae, caeFchVto, and numero from AFIP response', async () => {
-      const result = await service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD);
+      const result = await service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD, 101);
 
       expect(result.cae).toBe('CAE123456');
       expect(result.caeFchVto).toBe('2026-12-31');
@@ -143,13 +143,13 @@ describe('ArcaService', () => {
     });
 
     it('uses issuer-A CUIT in SDK client construction', async () => {
-      await service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD);
-      expect(clientFactoryMock.getClient).toHaveBeenCalledWith('tenant-1', 'issuer-A', expect.any(String));
+      await service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD, 101);
+      expect(clientFactoryMock.getClient).toHaveBeenCalledWith('tenant-1', 'issuer-A', expect.any(String), undefined);
     });
 
     it('uses issuer-B CUIT — different from issuer-A', async () => {
-      await service.emit('tenant-1', 'issuer-B', BASE_PAYLOAD);
-      expect(clientFactoryMock.getClient).toHaveBeenCalledWith('tenant-1', 'issuer-B', expect.any(String));
+      await service.emit('tenant-1', 'issuer-B', BASE_PAYLOAD, 101);
+      expect(clientFactoryMock.getClient).toHaveBeenCalledWith('tenant-1', 'issuer-B', expect.any(String), undefined);
     });
 
     it('throws BadRequestException for inactive issuer', async () => {
@@ -158,7 +158,7 @@ describe('ArcaService', () => {
         isActive: false,
       });
 
-      await expect(service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD)).rejects.toThrow(
+      await expect(service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD, 101)).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -169,7 +169,7 @@ describe('ArcaService', () => {
         delegationStatus: 'Revoked',
       });
 
-      await expect(service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD)).rejects.toThrow(
+      await expect(service.emit('tenant-1', 'issuer-A', BASE_PAYLOAD, 101)).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -177,7 +177,7 @@ describe('ArcaService', () => {
     it('throws NotFoundException for unknown issuer', async () => {
       prismaMock.client.arcaIssuer.findFirst.mockResolvedValueOnce(null);
 
-      await expect(service.emit('tenant-1', 'nonexistent', BASE_PAYLOAD)).rejects.toThrow(
+      await expect(service.emit('tenant-1', 'nonexistent', BASE_PAYLOAD, 101)).rejects.toThrow(
         NotFoundException,
       );
     });

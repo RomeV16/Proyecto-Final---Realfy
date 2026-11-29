@@ -2546,7 +2546,7 @@ exports[`Caracterización de exportaciones propiedades Excel 1`] = `
 exports[`Caracterización del Libro IVA con comprobantes 1`] = `
 [
   {
-    "autoFilter": "A1:P1",
+    "autoFilter": "A1:Q1",
     "columnWidths": [
       12,
       12,
@@ -2555,15 +2555,16 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
       10,
       16,
       35,
-      14,
-      16,
-      14,
-      12,
-      12,
-      12,
-      16,
       8,
       12,
+      16,
+      18,
+      16,
+      16,
+      12,
+      14,
+      14,
+      16,
     ],
     "name": "Libro IVA Ventas 2025-06",
     "rows": [
@@ -2743,7 +2744,7 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Total",
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -2765,7 +2766,7 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. No Gravado",
+            "value": "Cotización",
           },
           {
             "alignment": {
@@ -2787,7 +2788,73 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Neto",
+            "value": "Imp. Total ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. No Gravado ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. Exento ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. Neto ($)",
           },
           {
             "alignment": {
@@ -2831,7 +2898,7 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "IVA",
+            "value": "IVA ($)",
           },
           {
             "alignment": {
@@ -2853,7 +2920,7 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Trib.",
+            "value": "Imp. Trib. ($)",
           },
           {
             "alignment": {
@@ -2876,50 +2943,6 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             },
             "numFmt": undefined,
             "value": "CAE",
-          },
-          {
-            "alignment": {
-              "horizontal": "center",
-              "vertical": "middle",
-            },
-            "fill": {
-              "fgColor": {
-                "argb": "FF4472C4",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "color": {
-                "argb": "FFFFFFFF",
-              },
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": "Moneda",
-          },
-          {
-            "alignment": {
-              "horizontal": "center",
-              "vertical": "middle",
-            },
-            "fill": {
-              "fgColor": {
-                "argb": "FF4472C4",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "color": {
-                "argb": "FFFFFFFF",
-              },
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": "Tipo Cambio",
           },
         ],
       },
@@ -3017,14 +3040,41 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             "fill": undefined,
             "font": undefined,
             "numFmt": undefined,
-            "value": "20222222222",
+            "value": "30000000015",
           },
           {
             "alignment": undefined,
             "fill": undefined,
             "font": undefined,
             "numFmt": undefined,
-            "value": "Locador SA",
+            "value": "Cliente de Prueba SA",
+          },
+          {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "PES",
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 1,
           },
           {
             "alignment": {
@@ -3045,6 +3095,26 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             },
             "numFmt": "#,##0.00",
             "value": 121000,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 0,
           },
           {
             "alignment": {
@@ -3153,33 +3223,6 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             "numFmt": undefined,
             "value": "75123456789012",
           },
-          {
-            "alignment": undefined,
-            "fill": undefined,
-            "font": undefined,
-            "numFmt": undefined,
-            "value": "PES",
-          },
-          {
-            "alignment": {
-              "horizontal": "right",
-            },
-            "fill": {
-              "pattern": "none",
-              "type": "pattern",
-            },
-            "font": {
-              "color": {
-                "theme": 1,
-              },
-              "family": 2,
-              "name": "Calibri",
-              "scheme": "minor",
-              "size": 11,
-            },
-            "numFmt": "#,##0.00",
-            "value": 1,
-          },
         ],
       },
       {
@@ -3286,6 +3329,33 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             "value": "",
           },
           {
+            "alignment": undefined,
+            "fill": undefined,
+            "font": undefined,
+            "numFmt": undefined,
+            "value": "PES",
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 1,
+          },
+          {
             "alignment": {
               "horizontal": "right",
             },
@@ -3304,6 +3374,26 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             },
             "numFmt": "#,##0.00",
             "value": 500.56,
+          },
+          {
+            "alignment": {
+              "horizontal": "right",
+            },
+            "fill": {
+              "pattern": "none",
+              "type": "pattern",
+            },
+            "font": {
+              "color": {
+                "theme": 1,
+              },
+              "family": 2,
+              "name": "Calibri",
+              "scheme": "minor",
+              "size": 11,
+            },
+            "numFmt": "#,##0.00",
+            "value": 0,
           },
           {
             "alignment": {
@@ -3412,33 +3502,6 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             "numFmt": undefined,
             "value": "",
           },
-          {
-            "alignment": undefined,
-            "fill": undefined,
-            "font": undefined,
-            "numFmt": undefined,
-            "value": "PES",
-          },
-          {
-            "alignment": {
-              "horizontal": "right",
-            },
-            "fill": {
-              "pattern": "none",
-              "type": "pattern",
-            },
-            "font": {
-              "color": {
-                "theme": 1,
-              },
-              "family": 2,
-              "name": "Calibri",
-              "scheme": "minor",
-              "size": 11,
-            },
-            "numFmt": "#,##0.00",
-            "value": 1,
-          },
         ],
       },
       {
@@ -3458,6 +3521,38 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             },
             "numFmt": undefined,
             "value": "TOTAL",
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
           },
           {
             "alignment": undefined,
@@ -3601,6 +3696,22 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
             "value": 100500.56,
           },
           {
@@ -3667,38 +3778,6 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
             "numFmt": undefined,
             "value": null,
           },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": null,
-          },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": null,
-          },
         ],
       },
     ],
@@ -3724,7 +3803,7 @@ exports[`Caracterización del Libro IVA con comprobantes 1`] = `
 exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
 [
   {
-    "autoFilter": "A1:P1",
+    "autoFilter": "A1:Q1",
     "columnWidths": [
       12,
       12,
@@ -3733,15 +3812,16 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
       10,
       16,
       35,
-      14,
-      16,
-      14,
-      12,
-      12,
-      12,
-      16,
       8,
       12,
+      16,
+      18,
+      16,
+      16,
+      12,
+      14,
+      14,
+      16,
     ],
     "name": "Libro IVA Ventas 2025-07",
     "rows": [
@@ -3921,7 +4001,7 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Total",
+            "value": "Moneda",
           },
           {
             "alignment": {
@@ -3943,7 +4023,7 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. No Gravado",
+            "value": "Cotización",
           },
           {
             "alignment": {
@@ -3965,7 +4045,73 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Neto",
+            "value": "Imp. Total ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. No Gravado ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. Exento ($)",
+          },
+          {
+            "alignment": {
+              "horizontal": "center",
+              "vertical": "middle",
+            },
+            "fill": {
+              "fgColor": {
+                "argb": "FF4472C4",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "color": {
+                "argb": "FFFFFFFF",
+              },
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": "Imp. Neto ($)",
           },
           {
             "alignment": {
@@ -4009,7 +4155,7 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "IVA",
+            "value": "IVA ($)",
           },
           {
             "alignment": {
@@ -4031,7 +4177,7 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
-            "value": "Imp. Trib.",
+            "value": "Imp. Trib. ($)",
           },
           {
             "alignment": {
@@ -4054,50 +4200,6 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
             },
             "numFmt": undefined,
             "value": "CAE",
-          },
-          {
-            "alignment": {
-              "horizontal": "center",
-              "vertical": "middle",
-            },
-            "fill": {
-              "fgColor": {
-                "argb": "FF4472C4",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "color": {
-                "argb": "FFFFFFFF",
-              },
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": "Moneda",
-          },
-          {
-            "alignment": {
-              "horizontal": "center",
-              "vertical": "middle",
-            },
-            "fill": {
-              "fgColor": {
-                "argb": "FF4472C4",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "color": {
-                "argb": "FFFFFFFF",
-              },
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": "Tipo Cambio",
           },
         ],
       },
@@ -4229,6 +4331,86 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
               "size": 11,
             },
             "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": 0,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
+            "value": null,
+          },
+          {
+            "alignment": undefined,
+            "fill": {
+              "fgColor": {
+                "argb": "FFE2EFDA",
+              },
+              "pattern": "solid",
+              "type": "pattern",
+            },
+            "font": {
+              "bold": true,
+              "size": 11,
+            },
+            "numFmt": undefined,
             "value": 0,
           },
           {
@@ -4262,70 +4444,6 @@ exports[`Caracterización del Libro IVA sin comprobantes 1`] = `
             },
             "numFmt": undefined,
             "value": 0,
-          },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": null,
-          },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": 0,
-          },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": null,
-          },
-          {
-            "alignment": undefined,
-            "fill": {
-              "fgColor": {
-                "argb": "FFE2EFDA",
-              },
-              "pattern": "solid",
-              "type": "pattern",
-            },
-            "font": {
-              "bold": true,
-              "size": 11,
-            },
-            "numFmt": undefined,
-            "value": null,
           },
           {
             "alignment": undefined,

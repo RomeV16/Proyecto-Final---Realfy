@@ -19,6 +19,8 @@ export interface XlsxSheet {
   coerceNumeric?: boolean;
   /** Fila de totales al final, resaltada. `formatNumeric` le da formato a las columnas numéricas. */
   total?: { values: TabularRow; formatNumeric?: boolean };
+  /** Leyenda en una fila al pie, debajo de los totales. */
+  footnote?: string;
 }
 
 const HEADER_FILL = 'FF4472C4';
@@ -87,6 +89,12 @@ export async function buildXlsx(sheets: XlsxSheet[]): Promise<Buffer> {
       totalRow.font = { bold: true, size: 11 };
       totalRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL_FILL } };
       if (spec.total.formatNumeric) formatNumericCells(totalRow, spec.columns);
+    }
+
+    if (spec.footnote) {
+      const noteRow = sheet.addRow({});
+      noteRow.getCell(1).value = spec.footnote;
+      noteRow.font = { italic: true, bold: true, color: { argb: 'FFC00000' } };
     }
 
     sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: spec.columns.length } };

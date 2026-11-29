@@ -29,6 +29,7 @@
 | [0019](0019-motor-de-plantillas-de-contrato-con-bloques.md) | Motor de plantillas de contrato con condicionales y listas | Aceptado | 2026-11-03 | Piloto, paso M11 |
 | [0020](0020-eliminacion-logica-uniforme.md) | Eliminación lógica uniforme | Aceptado; el mecanismo entra con la lista de modelos vacía y los modelos se suman en pedidos posteriores | 2026-11-28 | Revisión de la tesis |
 | [0021](0021-cifrado-de-sobre-para-archivos.md) | Cifrado de sobre para archivos con clave maestra versionada | Aceptado; entra la biblioteca con su clave y su testigo, y cada tipo de archivo pasa a usarla en pedidos posteriores | 2026-11-29 | Revisión de la tesis |
+| [0022](0022-emision-con-reserva-y-conciliacion.md) | Emisión con reserva y conciliación | Aceptado | 2026-11-29 | Segunda revisión de la facturación electrónica |
 
 La fecha es la de aceptación que figura en cada archivo. El orden de los números no coincide con el de las fechas en el piloto porque los números se reservaron en el plan, antes de implementar, y cada decisión se aceptó en el pedido de incorporación que la implementa.
 
@@ -38,6 +39,7 @@ La fecha es la de aceptación que figura en cada archivo. El orden de los númer
 - La 0009 se apoya en la 0012: la cuenta corriente del locador lee el reparto que el cobro guardó, sin recalcularlo.
 - La 0018 se apoya en la 0008 (la boleta que da de alta es la misma `ServiceBill` y sale el mismo reparto) y en la 0013 (el ingreso de boletas por mail reutiliza la firma del ingreso de mails de la bandeja de consultas); su proceso diario corre con el contexto de cada inmobiliaria que fija la 0006.
 - La 0017 extiende la facturación con varios emisores de la primera versión a la emisión por cuenta del locador, con su delegación en ARCA.
+- La 0022 endurece la 0017: la emisión por cuenta del locador pasa por la misma reserva, la huella del pedido y la conciliación que la propia.
 - La 0020 se monta junto a la 0006: la extensión de eliminación lógica va sobre el cliente base y la de inmobiliaria encima, así que también filtra con el bypass de inmobiliaria y en `baseClient`.
 - La 0021 se apoya en la 0014: lo que el cifrado no puede garantizar frente a quien administra el servicio en ejecución lo cubren las medidas organizativas del ambiente piloto. Es independiente del cifrado de los certificados de ARCA, que conserva su clave y su formato.
 - La 0008, la 0011 y la 0012 se apoyan en las reglas versionadas de la 0010: las reglas de traslado, el rezago del índice y el flujo de cobro se leen a la fecha del período, y sus cambios son acuerdos fechados.

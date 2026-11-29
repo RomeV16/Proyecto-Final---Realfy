@@ -18,6 +18,19 @@ import * as https from 'https';
 import * as http from 'http';
 import { Injectable, Logger } from '@nestjs/common';
 import type { TokenAuthorization } from './wsaa/wsaa.service';
+import {
+  ArcaUnknownResultError,
+  NOT_FOUND_CODE,
+  arcaAmount,
+  arcaCae,
+  arcaDate,
+  arcaInt,
+  asArray,
+  errorFrom,
+  isNode,
+  parseSoapResult,
+} from './wsfev1-parse';
+import type { Node } from './wsfev1-parse';
 
 // ─── Endpoints ────────────────────────────────────────────────────────────────
 
@@ -68,6 +81,12 @@ function authXml(issuerCuit: string, ta: TokenAuthorization): string {
 }
 
 /** Send a raw SOAP request */
+/** Plazo total de una llamada a ARCA (WSFEv1 o WSAA), menor que el plazo por intento: nada puede dejar una serie esperando para siempre. */
+export function totalDeadlineMs(): number {
+  const raw = Number(process.env['ARCA_HTTP_TOTAL_MS']);
+  return Number.isFinite(raw) && raw > 0 ? raw : 90_000;
+}
+
 function soapPost(url: string, soapAction: string, body: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const urlObj = new URL(url);
@@ -88,13 +107,18 @@ function soapPost(url: string, soapAction: string, body: string): Promise<string
       timeout: 60_000,
     };
 
+    // Plazo TOTAL de la llamada (no solo de inactividad del socket): un servidor que gotea bytes no la deja abierta para siempre.
+    let timer: NodeJS.Timeout | undefined;
+    const done = () => timer && clearTimeout(timer);
     const req = mod.request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => {
+        done();
         const text = Buffer.concat(chunks).toString('utf8');
         if ((res.statusCode ?? 200) >= 500) {
-          reject(new Error(`WSFEv1 HTTP ${res.statusCode}: ${text.slice(0, 400)}`));
+          // Un 5xx (también con un SOAP Fault) no dice si el pedido se procesó: resultado desconocido.
+          reject(new ArcaUnknownResultError(`WSFEv1 HTTP ${res.statusCode}: ${text.slice(0, 200)}`));
         } else {
           resolve(text);
         }
@@ -102,7 +126,12 @@ function soapPost(url: string, soapAction: string, body: string): Promise<string
     });
 
     req.on('timeout', () => req.destroy(new Error('WSFEv1 request timed out')));
-    req.on('error', reject);
+    req.on('error', (err: Error) => {
+      done();
+      reject(err);
+    });
+    timer = setTimeout(() => req.destroy(new Error('WSFEv1 total deadline exceeded')), totalDeadlineMs());
+    timer.unref?.();
     req.write(bodyBuf);
     req.end();
   });
@@ -130,6 +159,7 @@ function checkAfipErrors(xml: string): void {
     const err = new Error(`AFIP WSFEv1 error ${code}: ${msg}`);
     (err as any).afipCode = code;
     (err as any).afipMsg = msg;
+    (err as any).afipRejected = true;
     throw err;
   }
 }
@@ -148,6 +178,30 @@ function formatAfipDate(raw: string): string {
 export interface WsfevCaeResult {
   CAE: string;
   CAEFchVto: string; // yyyy-mm-dd
+}
+
+/** Un comprobante autorizado tal como lo devuelve `FECompConsultar`, con cada campo validado. */
+export interface WsfevAuthorizedVoucher {
+  CAE: string;
+  CAEFchVto: string; // yyyy-mm-dd
+  /** Fecha del comprobante (`CbteFch`), yyyy-mm-dd. */
+  CbteFch: string;
+  CbteDesde: number;
+  PtoVta: number;
+  CbteTipo: number;
+  DocTipo: number;
+  DocNro: string;
+  Concepto: number;
+  ImpTotal: string;
+  ImpNeto: string;
+  ImpIVA: string;
+  ImpTotConc: string;
+  ImpOpEx: string;
+  ImpTrib: string;
+  MonId: string;
+  MonCotiz: string;
+  /** Alícuotas del comprobante, si la consulta las devuelve. */
+  Iva?: Array<{ Id: number; BaseImp: string; Importe: string }>;
 }
 
 export interface WsfevSalesPoint {
@@ -195,15 +249,144 @@ function buildIvaArrayXml(iva: Array<{ Id: number; BaseImp: number; Importe: num
   return `<ar:Iva>${iva.map(i => `<ar:AlicIva><ar:Id>${i.Id}</ar:Id><ar:BaseImp>${i.BaseImp}</ar:BaseImp><ar:Importe>${i.Importe}</ar:Importe></ar:AlicIva>`).join('')}</ar:Iva>`;
 }
 
-function buildCbtesAsocXml(asoc: Array<{ Tipo: number; PtoVta: number; Nro: number }>): string {
-  return `<ar:CbtesAsoc>${asoc.map(a => `<ar:CbteAsoc><ar:Tipo>${a.Tipo}</ar:Tipo><ar:PtoVta>${a.PtoVta}</ar:PtoVta><ar:Nro>${a.Nro}</ar:Nro></ar:CbteAsoc>`).join('')}</ar:CbtesAsoc>`;
-}
-
 function buildTributosXml(trib: Array<Record<string, unknown>>): string {
   return `<ar:Tributos>${trib.map(t => {
     const inner = Object.entries(t).map(([k, v]) => `<ar:${k}>${escapeXml(v)}</ar:${k}>`).join('');
     return `<ar:Tributo>${inner}</ar:Tributo>`;
   }).join('')}</ar:Tributos>`;
+}
+
+/**
+ * Orden de los elementos de `FECAEDetRequest` en el WSDL de WSFEv1 (`service.asmx?WSDL`, manual del desarrollador
+ * RG 4291 v4.0 del 17/03/2025). El servicio valida la secuencia: un elemento fuera de lugar se rechaza aunque el
+ * valor sea correcto.
+ */
+export const FE_DET_REQUEST_ORDER = [
+  'Concepto',
+  'DocTipo',
+  'DocNro',
+  'CbteDesde',
+  'CbteHasta',
+  'CbteFch',
+  'ImpTotal',
+  'ImpTotConc',
+  'ImpNeto',
+  'ImpOpEx',
+  'ImpTrib',
+  'ImpIVA',
+  'FchServDesde',
+  'FchServHasta',
+  'FchVtoPago',
+  'MonId',
+  'MonCotiz',
+  'CanMisMonExt',
+  'CondicionIVAReceptorId',
+  'CbtesAsoc',
+  'Tributos',
+  'Iva',
+  'Opcionales',
+  'Compradores',
+  'PeriodoAsoc',
+  'Actividades',
+] as const;
+
+type CbteAsocXml = { Tipo: number; PtoVta: number; Nro: number; Cuit?: string; CbteFch?: number | string };
+
+function buildCbtesAsocXml(asoc: CbteAsocXml[]): string {
+  const item = (a: CbteAsocXml) =>
+    '<ar:CbteAsoc>' +
+    `<ar:Tipo>${a.Tipo}</ar:Tipo><ar:PtoVta>${a.PtoVta}</ar:PtoVta><ar:Nro>${a.Nro}</ar:Nro>` +
+    (a.Cuit ? `<ar:Cuit>${escapeXml(a.Cuit)}</ar:Cuit>` : '') +
+    (a.CbteFch ? `<ar:CbteFch>${escapeXml(a.CbteFch)}</ar:CbteFch>` : '') +
+    '</ar:CbteAsoc>';
+  return `<ar:CbtesAsoc>${asoc.map(item).join('')}</ar:CbtesAsoc>`;
+}
+
+/** Los elementos de un comprobante en el orden del WSDL; los que no aplican no se envían. */
+export function buildDetRequestFields(data: Record<string, unknown>): string[] {
+  const iva = data['Iva'] as Array<{ Id: number; BaseImp: number; Importe: number }> | undefined;
+  const tributos = data['Tributos'] as Array<Record<string, unknown>> | undefined;
+  const asoc = data['CbtesAsoc'] as CbteAsocXml[] | undefined;
+  const opcionales = data['Opcionales'] as Array<{ Id: string; Valor: string }> | undefined;
+  const periodo = data['PeriodoAsoc'] as { FchDesde: number; FchHasta: number } | undefined;
+  const monId = (data['MonId'] as string | undefined) ?? 'PES';
+
+  const parts: Record<(typeof FE_DET_REQUEST_ORDER)[number], string> = {
+    Concepto: xmlTag('ar:Concepto', data['Concepto']),
+    DocTipo: xmlTag('ar:DocTipo', data['DocTipo']),
+    DocNro: xmlTag('ar:DocNro', data['DocNro']),
+    CbteDesde: xmlTag('ar:CbteDesde', data['CbteDesde']),
+    CbteHasta: xmlTag('ar:CbteHasta', data['CbteHasta']),
+    CbteFch: xmlTag('ar:CbteFch', data['CbteFch']),
+    ImpTotal: xmlTag('ar:ImpTotal', data['ImpTotal']),
+    ImpTotConc: xmlTag('ar:ImpTotConc', data['ImpTotConc'] ?? 0),
+    ImpNeto: xmlTag('ar:ImpNeto', data['ImpNeto']),
+    ImpOpEx: xmlTag('ar:ImpOpEx', data['ImpOpEx'] ?? 0),
+    ImpTrib: xmlTag('ar:ImpTrib', data['ImpTrib'] ?? 0),
+    ImpIVA: xmlTag('ar:ImpIVA', data['ImpIVA'] ?? 0),
+    FchServDesde: data['FchServDesde'] ? xmlTag('ar:FchServDesde', data['FchServDesde']) : '',
+    FchServHasta: data['FchServHasta'] ? xmlTag('ar:FchServHasta', data['FchServHasta']) : '',
+    FchVtoPago: data['FchVtoPago'] ? xmlTag('ar:FchVtoPago', data['FchVtoPago']) : '',
+    MonId: xmlTag('ar:MonId', monId),
+    MonCotiz: xmlTag('ar:MonCotiz', data['MonCotiz'] ?? 1),
+    // Observación 10241 del manual: en pesos no se informa; en moneda extranjera es S o N.
+    CanMisMonExt: monId === 'PES' ? '' : xmlTag('ar:CanMisMonExt', data['CanMisMonExt'] ?? 'N'),
+    CondicionIVAReceptorId:
+      data['CondicionIVAReceptorId'] !== undefined
+        ? xmlTag('ar:CondicionIVAReceptorId', data['CondicionIVAReceptorId'])
+        : '',
+    CbtesAsoc: asoc && asoc.length > 0 ? buildCbtesAsocXml(asoc) : '',
+    Tributos: tributos && tributos.length > 0 ? buildTributosXml(tributos) : '',
+    Iva: iva && iva.length > 0 ? buildIvaArrayXml(iva) : '',
+    Opcionales:
+      opcionales && opcionales.length > 0
+        ? `<ar:Opcionales>${opcionales
+            .map((o) => `<ar:Opcional><ar:Id>${escapeXml(o.Id)}</ar:Id><ar:Valor>${escapeXml(o.Valor)}</ar:Valor></ar:Opcional>`)
+            .join('')}</ar:Opcionales>`
+        : '',
+    Compradores: '',
+    PeriodoAsoc: periodo
+      ? `<ar:PeriodoAsoc><ar:FchDesde>${periodo.FchDesde}</ar:FchDesde><ar:FchHasta>${periodo.FchHasta}</ar:FchHasta></ar:PeriodoAsoc>`
+      : '',
+    Actividades: '',
+  };
+  return FE_DET_REQUEST_ORDER.map((name) => parts[name]).filter((x) => x !== '');
+}
+
+/** Valida cada campo de un `ResultGet` y que sea el comprobante pedido; si algo no cuadra, resultado desconocido. */
+function parseVoucher(got: Node, ptoVta: number, cbteTipo: number, numero: number): WsfevAuthorizedVoucher {
+  if (String(got['Resultado'] ?? '').trim() !== 'A') {
+    throw new ArcaUnknownResultError(`FECompConsultar returned a voucher with Resultado=${String(got['Resultado'] ?? '')}`);
+  }
+  const voucher: WsfevAuthorizedVoucher = {
+    CAE: arcaCae(got['CodAutorizacion']),
+    CAEFchVto: arcaDate(got['FchVto'], 'FchVto'),
+    CbteFch: arcaDate(got['CbteFch'], 'CbteFch'),
+    CbteDesde: arcaInt(got['CbteDesde'], 'CbteDesde'),
+    PtoVta: arcaInt(got['PtoVta'], 'PtoVta'),
+    CbteTipo: arcaInt(got['CbteTipo'], 'CbteTipo'),
+    DocTipo: arcaInt(got['DocTipo'], 'DocTipo'),
+    DocNro: String(got['DocNro'] ?? '').trim(),
+    Concepto: arcaInt(got['Concepto'], 'Concepto'),
+    ImpTotal: arcaAmount(got['ImpTotal'], 'ImpTotal'),
+    ImpNeto: arcaAmount(got['ImpNeto'], 'ImpNeto'),
+    ImpIVA: arcaAmount(got['ImpIVA'], 'ImpIVA'),
+    ImpTotConc: arcaAmount(got['ImpTotConc'], 'ImpTotConc'),
+    ImpOpEx: arcaAmount(got['ImpOpEx'], 'ImpOpEx'),
+    ImpTrib: arcaAmount(got['ImpTrib'], 'ImpTrib'),
+    MonId: String(got['MonId'] ?? '').trim(),
+    MonCotiz: arcaAmount(got['MonCotiz'], 'MonCotiz'),
+  };
+  const ivaBlock = isNode(got['Iva']) ? asArray((got['Iva'] as Node)['AlicIva'] as Node | Node[] | undefined).filter(isNode) : [];
+  if (ivaBlock.length > 0) {
+    voucher.Iva = ivaBlock.map((l) => ({ Id: arcaInt(l['Id'], 'Iva.Id'), BaseImp: arcaAmount(l['BaseImp'], 'Iva.BaseImp'), Importe: arcaAmount(l['Importe'], 'Iva.Importe') }));
+  }
+  if (!/^\d{1,13}$/.test(voucher.DocNro)) throw new ArcaUnknownResultError('DocNro is not a number');
+  if (!voucher.MonId) throw new ArcaUnknownResultError('MonId is empty');
+  if (voucher.CbteDesde !== numero || voucher.PtoVta !== ptoVta || voucher.CbteTipo !== cbteTipo) {
+    throw new ArcaUnknownResultError('FECompConsultar answered for another voucher');
+  }
+  return voucher;
 }
 
 // ─── Parse helpers for list responses ────────────────────────────────────────
@@ -240,6 +423,8 @@ export class Wsfev1Client {
         this.getLastVoucher(url, issuerCuit, ta, ptoVta, cbteTipo),
       createVoucher: (data: Record<string, unknown>) =>
         this.createVoucher(url, issuerCuit, ta, data),
+      getVoucher: (ptoVta: number, cbteTipo: number, numero: number) =>
+        this.getVoucher(url, issuerCuit, ta, ptoVta, cbteTipo, numero),
       getSalesPoints: () => this.getSalesPoints(url, issuerCuit, ta),
       getVoucherTypes: () => this.getVoucherTypes(url, issuerCuit, ta),
       getDocumentTypes: () => this.getDocumentTypes(url, issuerCuit, ta),
@@ -276,9 +461,45 @@ export class Wsfev1Client {
 
     const envelope = buildEnvelope('FECompUltimoAutorizado', bodyInner);
     const response = await soapPost(url, 'FECompUltimoAutorizado', envelope);
-    checkAfipErrors(response);
+    const { result, errors } = parseSoapResult(response, 'FECompUltimoAutorizado');
+    const failure = errorFrom(errors, 'FECompUltimoAutorizado');
+    if (failure) throw failure;
+    return arcaInt(result['CbteNro'], 'CbteNro');
+  }
 
-    return extractTagNum(response, 'CbteNro');
+  // ─── FECompConsultar ───────────────────────────────────────────────────────
+
+  /**
+   * Un comprobante ya autorizado, o `null` si ARCA no lo tiene (error 602, "No existen datos en nuestros
+   * registros"). Sirve para saber si un pedido que no tuvo respuesta llegó a autorizarse.
+   */
+  async getVoucher(
+    url: string,
+    issuerCuit: string,
+    ta: TokenAuthorization,
+    ptoVta: number,
+    cbteTipo: number,
+    numero: number,
+  ): Promise<WsfevAuthorizedVoucher | null> {
+    const bodyInner = `${authXml(issuerCuit, ta)}
+      <ar:FeCompConsReq>
+        <ar:CbteTipo>${cbteTipo}</ar:CbteTipo>
+        <ar:CbteNro>${numero}</ar:CbteNro>
+        <ar:PtoVta>${ptoVta}</ar:PtoVta>
+      </ar:FeCompConsReq>`;
+    const response = await soapPost(url, 'FECompConsultar', buildEnvelope('FECompConsultar', bodyInner));
+    const { result, errors } = parseSoapResult(response, 'FECompConsultar');
+    // "No existe" es únicamente el 602 explícito: ese ES el único error y no hay comprobante. Un 602 junto con otro
+    // error (por ejemplo un token vencido) no dice nada del número.
+    if (errors.some((e) => e.code === NOT_FOUND_CODE)) {
+      if (errors.length === 1 && !isNode(result['ResultGet'])) return null;
+      throw new ArcaUnknownResultError('FECompConsultar answered 602 together with other errors or a voucher');
+    }
+    const failure = errorFrom(errors, 'FECompConsultar');
+    if (failure) throw failure;
+    const got = result['ResultGet'];
+    if (!isNode(got)) throw new ArcaUnknownResultError('FECompConsultar answered without ResultGet');
+    return parseVoucher(got, ptoVta, cbteTipo, numero);
   }
 
   // ─── FECAESolicitar ────────────────────────────────────────────────────────
@@ -289,50 +510,7 @@ export class Wsfev1Client {
     ta: TokenAuthorization,
     data: Record<string, unknown>,
   ): Promise<WsfevCaeResult> {
-    // Build FECAEDetRequest XML
-    const detFields = [
-      xmlTag('ar:Concepto', data['Concepto']),
-      xmlTag('ar:DocTipo', data['DocTipo']),
-      xmlTag('ar:DocNro', data['DocNro']),
-      xmlTag('ar:CbteDesde', data['CbteDesde']),
-      xmlTag('ar:CbteHasta', data['CbteHasta']),
-      xmlTag('ar:CbteFch', data['CbteFch']),
-      xmlTag('ar:ImpTotal', data['ImpTotal']),
-      xmlTag('ar:ImpTotConc', data['ImpTotConc'] ?? 0),
-      xmlTag('ar:ImpNeto', data['ImpNeto']),
-      xmlTag('ar:ImpOpEx', data['ImpOpEx'] ?? 0),
-      xmlTag('ar:ImpIVA', data['ImpIVA'] ?? 0),
-      xmlTag('ar:ImpTrib', data['ImpTrib'] ?? 0),
-      xmlTag('ar:MonId', data['MonId'] ?? 'PES'),
-      xmlTag('ar:MonCotiz', data['MonCotiz'] ?? 1),
-    ];
-
-    if (data['CondicionIVAReceptorId'] !== undefined) {
-      detFields.push(xmlTag('ar:CondicionIVAReceptorId', data['CondicionIVAReceptorId']));
-    }
-
-    // Service dates
-    if (data['FchServDesde']) detFields.push(xmlTag('ar:FchServDesde', data['FchServDesde']));
-    if (data['FchServHasta']) detFields.push(xmlTag('ar:FchServHasta', data['FchServHasta']));
-    if (data['FchVtoPago']) detFields.push(xmlTag('ar:FchVtoPago', data['FchVtoPago']));
-
-    // IVA array
-    const ivaArr = data['Iva'] as Array<{ Id: number; BaseImp: number; Importe: number }> | undefined;
-    if (ivaArr && ivaArr.length > 0) {
-      detFields.push(buildIvaArrayXml(ivaArr));
-    }
-
-    // Tributos
-    const tribArr = data['Tributos'] as Array<Record<string, unknown>> | undefined;
-    if (tribArr && tribArr.length > 0) {
-      detFields.push(buildTributosXml(tribArr));
-    }
-
-    // CbtesAsoc
-    const asocRaw = data['CbtesAsoc'] as Array<{ Tipo: number; PtoVta: number; Nro: number }> | undefined;
-    if (asocRaw && asocRaw.length > 0) {
-      detFields.push(buildCbtesAsocXml(asocRaw));
-    }
+    const detFields = buildDetRequestFields(data);
 
     const bodyInner = `${authXml(issuerCuit, ta)}
       <ar:FeCAEReq>
@@ -350,25 +528,36 @@ export class Wsfev1Client {
 
     const envelope = buildEnvelope('FECAESolicitar', bodyInner);
     const response = await soapPost(url, 'FECAESolicitar', envelope);
-    checkAfipErrors(response);
-
-    // Check observation/errors in detail response
-    const detResp = extractTag(response, 'FECAEDetResponse');
-    if (detResp) {
-      const resultado = extractTag(detResp, 'Resultado');
-      if (resultado && resultado !== 'A') {
-        const obs = extractTag(detResp, 'Observaciones') || extractTag(detResp, 'Obs');
-        throw new Error(`FECAESolicitar rejected (Resultado=${resultado}): ${obs || 'unknown reason'}`);
-      }
+    const { result, errors } = parseSoapResult(response, 'FECAESolicitar');
+    const details = asArray(isNode(result['FeDetResp']) ? (result['FeDetResp'] as Node)['FECAEDetResponse'] : undefined).filter(isNode);
+    // Un resultado aprobado con errores adjuntos es contradictorio: pudo haberse autorizado, no se libera el número.
+    if (errors.some((e) => e.code && e.code !== '0') && details.some((d) => String(d['Resultado'] ?? '').trim() === 'A')) {
+      throw new ArcaUnknownResultError('FECAESolicitar approved the voucher but attached errors');
     }
+    const failure = errorFrom(errors, 'FECAESolicitar');
+    if (failure) throw failure;
 
-    const cae = extractTag(response, 'CAE');
-    const caeFchVto = formatAfipDate(extractTag(response, 'CAEFchVto'));
-
-    if (!cae) {
-      throw new Error('FECAESolicitar: no CAE in response');
+    if (details.length !== 1) throw new ArcaUnknownResultError('FECAESolicitar answered without exactly one FECAEDetResponse');
+    const det = details[0];
+    const resultado = String(det['Resultado'] ?? '').trim();
+    if (resultado === 'R') {
+      const obs = asArray(isNode(det['Observaciones']) ? (det['Observaciones'] as Node)['Obs'] : undefined).filter(isNode);
+      const err = new Error(
+        `FECAESolicitar rejected (Resultado=R): ${obs.map((o) => `${String(o['Code'] ?? '')} ${String(o['Msg'] ?? '')}`).join('; ') || 'unknown reason'}`,
+      );
+      (err as any)['afipRejected'] = true;
+      const first = obs.find((o) => String(o['Code'] ?? '').trim());
+      if (first) (err as any)['afipCode'] = String(first['Code']).trim();
+      if (obs.some((o) => String(o['Code'] ?? '').trim() === '10016')) (err as any)['numberTaken'] = true;
+      throw err;
     }
-
+    if (resultado !== 'A') throw new ArcaUnknownResultError(`FECAESolicitar answered Resultado="${resultado.slice(0, 10)}"`);
+    // Autorizado: sin un CAE y un vencimiento válidos no se sabe qué se autorizó.
+    const cae = arcaCae(det['CAE']);
+    const caeFchVto = arcaDate(det['CAEFchVto'], 'CAEFchVto');
+    if (det['CbteDesde'] !== undefined && arcaInt(det['CbteDesde'], 'CbteDesde') !== Number(data['CbteDesde'])) {
+      throw new ArcaUnknownResultError('FECAESolicitar answered for another voucher number');
+    }
     return { CAE: cae, CAEFchVto: caeFchVto };
   }
 

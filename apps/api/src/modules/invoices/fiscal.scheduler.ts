@@ -1,14 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { buildXlsx } from '../../common/export/tabular';
-import Decimal from 'decimal.js';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { CronBaseService } from '../../common/scheduler/cron.service';
 import { TenantCron } from '../../common/scheduler/tenant-cron';
 import { ArcaService } from './arca/arca.service';
+import { EmissionService } from './emission.service';
 import { NotificationsService } from '../notifications/notifications.service';
-import { S3Service } from '../../common/media/s3.service';
-import { AR_TIME_ZONE, formatDateAR, monthStartUTC, periodKey, todayInAR } from '@realfy/shared';
+import { LibroIvaService, defaultLibroEnvironment } from './libro-iva.service';
+import { buildLibroIvaExcel as buildLibroIvaWorkbook } from './libro-iva.builder';
+import { libroIvaScreenPath } from './libro-iva.paths';
+import { AR_TIME_ZONE, monthStartUTC, periodKey, todayInAR } from '@realfy/shared';
 import { findStaff } from '../../common/auth/find-staff';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
@@ -47,11 +48,60 @@ export class FiscalScheduler extends CronBaseService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly arcaService: ArcaService,
+    private readonly emission: EmissionService,
     private readonly notifications: NotificationsService,
-    private readonly s3: S3Service,
+    private readonly libroIva: LibroIvaService,
     private readonly tenantCron: TenantCron,
   ) {
     super();
+  }
+
+  // ─── 0. Conciliación de emisiones — cada 5 minutos ──────────────────────────
+
+  @Cron('*/5 * * * *', {
+    name: 'fiscal-emission-reconcile',
+    timeZone: AR_TIME_ZONE,
+  })
+  async handleEmissionReconcile(): Promise<void> {
+    await this.runGuarded(async () => { await this.reconcileEmissions(); }, 'fiscal-emission-reconcile');
+  }
+
+  /**
+   * Resuelve los intentos de emisión que quedaron sin resolver (un corte, un tiempo de espera, un guardado que falló
+   * después de autorizar), de TODOS los ambientes. Cada intento se reserva con un arrendamiento (dos instancias no lo
+   * concilian a la vez) y un fallo en uno no frena a los demás: queda en el intento, en el registro y en un aviso a los
+   * administradores.
+   */
+  async reconcileEmissions(): Promise<{ authorized: number; released: number; unknown: number; failed: number }> {
+    const total = { authorized: 0, released: 0, unknown: 0, failed: 0 };
+    await this.tenantCron.forEachActiveTenant('fiscal-emission-reconcile', async (tenantId) => {
+      const counts = await this.emission.reconcileStale(tenantId);
+      total.authorized += counts.authorized;
+      total.released += counts.released;
+      total.unknown += counts.unknown;
+      total.failed += counts.failed;
+      // Un aviso por intento sin guardar y, después, como mucho un resumen por día (lo decide la conciliación).
+      if (counts.alerts > 0) {
+        const admins = await findStaff(this.prisma, tenantId, ADMIN_ONLY, { id: true });
+        for (const admin of admins) {
+          await this.notifications.createNotification({
+            tenantId,
+            userId: admin.id,
+            type: 'FiscalEmissionUnresolved',
+            title: 'Hay emisiones de facturas sin resolver',
+            message: `${counts.alerts} emisión(es) no se pudieron resolver o guardar. Revisalas en la configuración fiscal.`,
+            entityType: 'EmissionAttempt',
+            entityId: tenantId,
+          });
+        }
+      }
+    });
+    if (total.authorized + total.released + total.failed > 0) {
+      this.logger.log(
+        `reconcileEmissions — authorized=${total.authorized}, released=${total.released}, unknown=${total.unknown}, failed=${total.failed}`,
+      );
+    }
+    return total;
   }
 
   // ─── A. Certificate expiry check — daily 08:00 ART ──────────────────────────
@@ -298,87 +348,47 @@ export class FiscalScheduler extends CronBaseService {
     await this.runGuarded(async () => { await this.generateLibroIvaVentas(); }, 'fiscal-libro-iva-ventas');
   }
 
+  /**
+   * Genera el libro del mes anterior de cada inmobiliaria, un libro por emisor. Un libro ya presentado no se
+   * regenera: el proceso automático lo saltea.
+   */
   async generateLibroIvaVentas(): Promise<{ processed: number; skipped: number }> {
     const start = Date.now();
     this.logger.log('generateLibroIvaVentas started');
 
-    // Previous month range
+    // Previous month
     const today = todayInAR();
-    const prevMonthStart = monthStartUTC(today.getUTCFullYear(), today.getUTCMonth());
-    const prevMonthEnd = new Date(
-      monthStartUTC(today.getUTCFullYear(), today.getUTCMonth() + 1).getTime() - 1,
-    );
-    const periodLabel = periodKey(prevMonthStart); // e.g. "2026-03"
+    const periodLabel = periodKey(monthStartUTC(today.getUTCFullYear(), today.getUTCMonth()));
+    const environment = defaultLibroEnvironment();
 
     let processed = 0;
     let skipped = 0;
 
-    await this.tenantCron.forEachActiveTenant('fiscal-libro-iva-ventas', async (tenantId, tenant) => {
-      const comprobantes = await this.prisma.client.comprobante.findMany({
-        where: {
-          status: 'Emitido',
-          createdAt: { gte: prevMonthStart, lte: prevMonthEnd },
-        },
-        include: {
-          issuer: {
-            select: {
-              cuit: true,
-              businessName: true,
-            },
-          },
-          payment: {
-            select: { id: true },
-          },
-        },
-        orderBy: [{ cbteTipo: 'asc' }, { numero: 'asc' }],
-      });
-
-      if (comprobantes.length === 0) {
+    await this.tenantCron.forEachActiveTenant('fiscal-libro-iva-ventas', async (tenantId) => {
+      const generated = await this.libroIva.generateForPeriod(tenantId, periodLabel, { environment, skipPresented: true });
+      if (generated.length === 0) {
         skipped++;
         return;
       }
-
-      // ── Build Excel per RG 1415/2003 format ──────────────────────────────
-      const buffer = await this.buildLibroIvaExcel(comprobantes, periodLabel, tenant.name);
-
-      // ── Upload to S3 ──────────────────────────────────────────────────────
-      const s3Key = `fiscal/${tenantId}/libro-iva-ventas/${periodLabel}.xlsx`;
-      await this.s3.upload(s3Key, buffer, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', {
-        contentDisposition: `attachment; filename="libro-iva-ventas-${periodLabel}.xlsx"`,
-      });
-      const fileUrl = this.s3.getObjectUrl(s3Key);
-
-      // ── Record in LibroIvaExport ──────────────────────────────────────────
-      await this.prisma.client.libroIvaExport.create({
-        data: {
-          tenantId,
-          period: periodLabel,
-          rowCount: comprobantes.length,
-          s3Key,
-          fileUrl,
-          generatedAt: new Date(),
-        },
-      });
+      const rowCount = generated.reduce((acc, g) => acc + g.rowCount, 0);
 
       // ── Notify tenant admins ──────────────────────────────────────────────
+      // El aviso lleva a la pantalla fiscal: el archivo se baja autenticado, no desde el almacenamiento.
       const admins = await findStaff(this.prisma, tenantId, MANAGEMENT_ROLES, { id: true });
-
+      const link = libroIvaScreenPath(periodLabel);
       for (const admin of admins) {
         await this.notifications.createNotification({
           tenantId,
           userId: admin.id,
           type: 'LibroIvaGenerated',
           title: `Libro IVA Ventas generado — ${periodLabel}`,
-          message: `El Libro IVA Ventas del período ${periodLabel} fue generado con ${comprobantes.length} comprobantes. Descargue el archivo en: ${fileUrl}`,
+          message: `El Libro IVA Ventas del período ${periodLabel} fue generado con ${rowCount} comprobantes. Descargalo desde ${link}`,
           entityType: 'LibroIvaExport',
           entityId: periodLabel,
         });
       }
 
       processed++;
-      this.logger.log(
-        `LibroIVA generated for tenantId=${tenantId} period=${periodLabel} rows=${comprobantes.length}`,
-      );
     });
 
     this.logger.log(
@@ -387,89 +397,9 @@ export class FiscalScheduler extends CronBaseService {
     return { processed, skipped };
   }
 
-  /**
-   * Build the Libro IVA Ventas Excel buffer per RG 1415/2003.
-   * Columns: Fecha, Tipo, PtoVta, Número, DocTipo, DocNro, RazónSocial,
-   *          ImpTotal, ImpNoGravado, ImpNeto, AlícuotaIVA, IVA, ImpTrib,
-   *          CAE, Moneda, TipoCambio
-   */
-  private async buildLibroIvaExcel(
-    comprobantes: any[],
-    period: string,
-    tenantName: string,
-  ): Promise<Buffer> {
-    const columns = [
-      { header: 'Fecha', key: 'fecha', width: 12 },
-      { header: 'Tipo Cbte', key: 'tipo', width: 12, numeric: true },
-      { header: 'Pto. Vta.', key: 'ptoVta', width: 10, numeric: true },
-      { header: 'Número', key: 'numero', width: 12, numeric: true },
-      { header: 'Doc. Tipo', key: 'docTipo', width: 10, numeric: true },
-      { header: 'Doc. Nro.', key: 'docNro', width: 16 },
-      { header: 'Razón Social', key: 'razonSocial', width: 35 },
-      { header: 'Imp. Total', key: 'impTotal', width: 14, numeric: true },
-      { header: 'Imp. No Gravado', key: 'impNoGravado', width: 16, numeric: true },
-      { header: 'Imp. Neto', key: 'impNeto', width: 14, numeric: true },
-      { header: 'Alíc. IVA', key: 'alicuotaIva', width: 12, numeric: true },
-      { header: 'IVA', key: 'iva', width: 12, numeric: true },
-      { header: 'Imp. Trib.', key: 'impTrib', width: 12, numeric: true },
-      { header: 'CAE', key: 'cae', width: 16 },
-      { header: 'Moneda', key: 'moneda', width: 8 },
-      { header: 'Tipo Cambio', key: 'tipoCambio', width: 12, numeric: true },
-    ];
-
-    const rows = comprobantes.map((comp) => {
-      const impTotal = new Decimal(comp.impTotal?.toString() ?? '0');
-      const impNeto = new Decimal(comp.impNeto?.toString() ?? '0');
-      const impIva = new Decimal(comp.impIva?.toString() ?? '0');
-      const impTrib = new Decimal(comp.impTrib?.toString() ?? '0');
-      // impExento maps to RG 1415/2003 "Imp. No Gravado" column
-      const impNoGravado = new Decimal(comp.impExento?.toString() ?? '0');
-      const monCotiz = new Decimal(comp.monCotiz?.toString() ?? '1');
-
-      // Derive alícuota IVA from ivaArray if available, else from rate
-      let alicuota = new Decimal(0);
-      if (comp.ivaArray && Array.isArray(comp.ivaArray) && comp.ivaArray.length > 0) {
-        const ivaEntry = comp.ivaArray[0];
-        if (ivaEntry?.BaseImp && ivaEntry.BaseImp > 0) {
-          alicuota = new Decimal(ivaEntry.Importe).div(new Decimal(ivaEntry.BaseImp)).mul(100).toDecimalPlaces(2);
-        }
-      }
-
-      return {
-        fecha: comp.createdAt ? formatDateAR(comp.createdAt) : '',
-        tipo: comp.cbteTipo,
-        ptoVta: comp.puntoDeVenta,
-        numero: comp.numero,
-        docTipo: comp.docTipo,
-        docNro: comp.docNro ?? '',
-        razonSocial: comp.issuer?.businessName ?? '',
-        impTotal: impTotal.toDecimalPlaces(2).toNumber(),
-        impNoGravado: impNoGravado.toDecimalPlaces(2).toNumber(),
-        impNeto: impNeto.toDecimalPlaces(2).toNumber(),
-        alicuotaIva: alicuota.toNumber(),
-        iva: impIva.toDecimalPlaces(2).toNumber(),
-        impTrib: impTrib.toDecimalPlaces(2).toNumber(),
-        cae: comp.cae ?? '',
-        moneda: comp.monId ?? 'PES',
-        tipoCambio: monCotiz.toDecimalPlaces(4).toNumber(),
-      };
-    });
-
-    const total = {
-      values: {
-        fecha: 'TOTAL',
-        impTotal: comprobantes.reduce(
-          (acc, c) => acc.plus(new Decimal(c.impTotal?.toString() ?? '0')), new Decimal(0),
-        ).toDecimalPlaces(2).toNumber(),
-        impNeto: comprobantes.reduce(
-          (acc, c) => acc.plus(new Decimal(c.impNeto?.toString() ?? '0')), new Decimal(0),
-        ).toDecimalPlaces(2).toNumber(),
-        iva: comprobantes.reduce(
-          (acc, c) => acc.plus(new Decimal(c.impIva?.toString() ?? '0')), new Decimal(0),
-        ).toDecimalPlaces(2).toNumber(),
-      },
-    };
-
-    return buildXlsx([{ name: `Libro IVA Ventas ${period}`, columns, rows, total }]);
+  /** Arma el Excel de un libro; la lógica vive en `buildLibroIvaExcel` del módulo del libro. */
+  private async buildLibroIvaExcel(comprobantes: any[], period: string, _tenantName: string): Promise<Buffer> {
+    void _tenantName;
+    return buildLibroIvaWorkbook(comprobantes, period);
   }
 }

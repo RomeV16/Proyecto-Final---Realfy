@@ -236,4 +236,23 @@ describe('PadronA5Service', () => {
       expect(opts.hostname).toContain('aws.afip.gov.ar');
     });
   });
+
+  describe('CP-1969: modo simulado', () => {
+    const previous = process.env['ARCA_MOCK'];
+    afterEach(() => {
+      if (previous === undefined) delete process.env['ARCA_MOCK'];
+      else process.env['ARCA_MOCK'] = previous;
+    });
+
+    it('con el simulador encendido devuelve un dato de relleno bien marcado y no sale a ARCA ni pide un ticket', async () => {
+      process.env['ARCA_MOCK'] = '1';
+      const https = require('https');
+      const result = await service.lookup('tenant-1', 'issuer-1', '30-00000001-5');
+      expect(result).toMatchObject({ simulated: true, fiscalCondition: 'ConsumidorFinal' });
+      expect(result?.businessName).toContain('SIMULADOS');
+      expect(https.request).not.toHaveBeenCalled();
+      expect(wsaaMock.getTa).not.toHaveBeenCalled();
+      expect(prismaMock.client.arcaIssuer.findFirst).not.toHaveBeenCalled();
+    });
+  });
 });

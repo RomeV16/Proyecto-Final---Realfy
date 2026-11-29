@@ -101,7 +101,7 @@ describe('Caracterización del Libro IVA', () => {
   it('con comprobantes', async () => {
     const buffer = await scheduler.buildLibroIvaExcel(
       [
-        { createdAt: '2025-06-10T12:00:00.000Z', cbteTipo: 11, puntoDeVenta: 3, numero: 45, docTipo: 80, docNro: '20222222222', issuer: { businessName: 'Locador SA' }, impTotal: '121000', impNeto: '100000', impIva: '21000', impTrib: '0', impExento: '0', ivaArray: [{ BaseImp: 100000, Importe: 21000 }], cae: '75123456789012', monId: 'PES', monCotiz: '1' },
+        { createdAt: '2025-06-10T12:00:00.000Z', cbteTipo: 11, puntoDeVenta: 3, numero: 45, docTipo: 80, docNro: '30000000015', receptorName: 'Cliente de Prueba SA', issuer: { businessName: 'Locador SA' }, impTotal: '121000', impNeto: '100000', impIva: '21000', impTrib: '0', impExento: '0', ivaArray: [{ BaseImp: 100000, Importe: 21000 }], cae: '75123456789012', monId: 'PES', monCotiz: '1' },
         { createdAt: null, cbteTipo: 6, puntoDeVenta: 3, numero: 46, docTipo: 99, docNro: null, issuer: null, impTotal: '500.555', impNeto: '500.555', impIva: '0', impExento: '10', cae: null, monId: null },
       ],
       '2025-06',

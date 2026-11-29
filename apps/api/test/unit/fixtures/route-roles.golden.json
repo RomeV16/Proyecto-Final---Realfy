@@ -724,6 +724,21 @@
     "Gerente",
     "Ventas"
   ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.list": [
+    "Admin"
+  ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.retry": [
+    "Admin"
+  ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.close": [
+    "Admin"
+  ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.saveWithoutReference": [
+    "Admin"
+  ],
+  "src/modules/invoices/emission-admin.controller.ts#EmissionAdminController.sync": [
+    "Admin"
+  ],
   "src/modules/invoices/invoices.controller.ts#InvoicesController.previewEmit": [
     "Admin",
     "Gerente",
@@ -753,8 +768,37 @@
   "src/modules/invoices/invoices.controller.ts#InvoicesController.uploadCertificate": [
     "Admin"
   ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.setCertificateEnvironment": [
+    "Admin"
+  ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.getEnvironment": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones",
+    "Soporte",
+    "Ventas"
+  ],
   "src/modules/invoices/invoices.controller.ts#InvoicesController.deleteCertificate": [
     "Admin"
+  ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.listLibroIva": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.generateLibroIva": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
+  ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.presentLibroIva": [
+    "Admin"
+  ],
+  "src/modules/invoices/invoices.controller.ts#InvoicesController.downloadLibroIva": [
+    "Admin",
+    "Gerente",
+    "Liquidaciones"
   ],
   "src/modules/invoices/invoices.controller.ts#InvoicesController.healthcheck": [
     "Admin",

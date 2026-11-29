@@ -1,3 +1,4 @@
+import { Money, parseDecimal } from '@realfy/shared';
 import { formatCompNumber } from '@/lib/format';
 
 /** Un comprobante como lo devuelve la API (`GET /invoices` y `GET /invoices/:id`). */
@@ -27,6 +28,8 @@ export interface Voucher {
   fchServDesde?: string | null;
   fchServHasta?: string | null;
   fchVtoPago?: string | null;
+  /** `externo`: lo emitió otro sistema en el mismo punto de venta y solo se registró acá. */
+  origin?: 'plataforma' | 'externo' | null;
   paymentId?: string | null;
   ownerStatementId?: string | null;
   feeInstallmentId?: string | null;
@@ -71,9 +74,18 @@ export function voucherState(v: Pick<Voucher, 'cae' | 'creditNotes'>): VoucherSt
   return (v.creditNotes?.length ?? 0) > 0 ? 'credited' : 'authorized';
 }
 
-/** Importe con signo: una nota de crédito resta. */
-export function signedTotal(v: Pick<Voucher, 'type' | 'impTotal'>): number {
-  const total = Number(v.impTotal ?? 0);
-  if (!Number.isFinite(total)) return 0;
-  return isCreditNote(v.type) ? -total : total;
+/** Las notas de crédito ya cubren todo el total: no queda nada por acreditar (suma exacta, en decimales). */
+export function fullyCredited(v: Pick<Voucher, 'impTotal' | 'creditNotes'>): boolean {
+  const notes = v.creditNotes ?? [];
+  if (notes.length === 0) return false;
+  const credited = notes.reduce((sum, nc) => sum.plus(parseDecimal(String(nc.impTotal ?? '0')) ?? 0), new Money(0));
+  const total = parseDecimal(String(v.impTotal ?? '0')) ?? new Money(0);
+  return credited.greaterThanOrEqualTo(total);
+}
+
+/** Importe con signo (texto decimal exacto): una nota de crédito resta. */
+export function signedTotal(v: Pick<Voucher, 'type' | 'impTotal'>): string {
+  const total = parseDecimal(String(v.impTotal ?? '0'));
+  if (!total) return '0';
+  return (isCreditNote(v.type) ? total.negated() : total).toFixed(2);
 }

@@ -10,6 +10,7 @@ import {
   Res,
   HttpCode,
   HttpStatus,
+  BadRequestException,
   UnprocessableEntityException,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -17,6 +18,8 @@ import { InvoicesService } from './invoices.service';
 import { IssuersService } from './issuers.service';
 import { CertificateService } from './certificate.service';
 import { FiscalPdfService } from './fiscal-pdf.service';
+import { LibroIvaService } from './libro-iva.service';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { ArcaService } from './arca/arca.service';
 import { ArcaParamCacheService } from './arca/arca-param-cache.service';
 import type { ParamType } from './arca/arca-param-cache.service';
@@ -27,6 +30,9 @@ import { ADMIN_ONLY, BILLING_ROLES, BILLING_VIEW_ROLES } from '../../common/auth
 import {
   EmitInvoiceDtoSchema,
   EmitNotaCreditoDtoSchema,
+  LibroIvaGenerateDtoSchema,
+  CertificateEnvironmentDtoSchema,
+  voucherTypeInfo,
   IssuerCreateDtoSchema,
   IssuerUpdateDtoSchema,
   PuntoDeVentaCreateDtoSchema,
@@ -44,6 +50,7 @@ export class InvoicesController {
     private readonly arcaService: ArcaService,
     private readonly arcaParamCache: ArcaParamCacheService,
     private readonly tenantContext: TenantContextService,
+    private readonly libroIva: LibroIvaService,
   ) {}
 
   // ─── Preview ───────────────────────────────────────────────────────────────
@@ -55,7 +62,12 @@ export class InvoicesController {
   @Roles(...BILLING_ROLES)
   @Post('preview')
   async previewEmit(@Body() body: Record<string, unknown>) {
-    return this.invoicesService.previewEmitFromDto(parseOrThrow(EmitInvoiceDtoSchema, body, 'Validation failed'));
+    // La vista previa recibe el mismo cuerpo que la emisión: el de una nota de crédito se valida como tal.
+    const isCreditNote = voucherTypeInfo(Number(body?.['cbteTipo']))?.kind === 'credito';
+    const dto = isCreditNote
+      ? parseOrThrow(EmitNotaCreditoDtoSchema, body, 'Validation failed')
+      : parseOrThrow(EmitInvoiceDtoSchema, body, 'Validation failed');
+    return this.invoicesService.previewEmitFromDto(dto);
   }
 
   // ─── Emit ──────────────────────────────────────────────────────────────────
@@ -134,12 +146,49 @@ export class InvoicesController {
         message: 'certPem and keyPem are required',
       });
     }
+    // Sin `isProduction` se conserva el ambiente del certificado que se reemplaza. Producción siempre se confirma.
+    const isProduction = typeof body.isProduction === 'boolean' ? body.isProduction : undefined;
+    this.assertProductionConfirmed(isProduction === true, body.confirmProduction);
 
     return this.certificateService.uploadCertificate({
       certPem: body.certPem,
       keyPem: body.keyPem,
-      isProduction: body.isProduction === true,
+      isProduction,
     });
+  }
+
+  /**
+   * PATCH /invoices/certificate/environment
+   * Pasa el certificado de homologación a producción o al revés. Solo Admin:
+   * en producción los comprobantes son reales y fiscalmente válidos.
+   */
+  @Roles(...ADMIN_ONLY)
+  @AuditOperation('certificate-environment')
+  @Patch('certificate/environment')
+  async setCertificateEnvironment(@Body() body: Record<string, unknown>) {
+    const dto = parseOrThrow(CertificateEnvironmentDtoSchema, body, 'Validation failed');
+    this.assertProductionConfirmed(dto.isProduction, dto.confirmProduction);
+    return this.certificateService.setEnvironment(dto.isProduction);
+  }
+
+  /** Pasar a producción solo se hace a propósito: sin la confirmación explícita se rechaza. */
+  private assertProductionConfirmed(isProduction: boolean, confirmed: unknown) {
+    if (isProduction && confirmed !== true) {
+      throw new BadRequestException({
+        error: 'PRODUCTION_CONFIRMATION_REQUIRED',
+        message: 'Production vouchers are real and fiscally valid: confirm the change with confirmProduction',
+      });
+    }
+  }
+
+  /**
+   * GET /invoices/environment
+   * Si se factura en modo simulado y contra qué ambiente: sin datos del certificado.
+   */
+  @Roles(...BILLING_VIEW_ROLES)
+  @Get('environment')
+  async getEnvironment() {
+    return this.certificateService.getEnvironment();
   }
 
   /**
@@ -151,6 +200,51 @@ export class InvoicesController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async deleteCertificate(@Query('force') force?: string) {
     await this.certificateService.deleteCertificate(force === 'true');
+  }
+
+  // ─── Libro IVA Ventas ──────────────────────────────────────────────────────
+
+  /** GET /invoices/libro-iva — los libros generados: uno por emisor, período y ambiente, con todas sus versiones. */
+  @Roles(...BILLING_ROLES)
+  @Get('libro-iva')
+  async listLibroIva() {
+    return this.libroIva.list();
+  }
+
+  /**
+   * POST /invoices/libro-iva/generate
+   * Genera el libro de un mes (AAAA-MM), uno por emisor, como una versión nueva. Regenerar uno ya presentado
+   * exige `confirmPresented`.
+   */
+  @Roles(...BILLING_ROLES)
+  @Post('libro-iva/generate')
+  async generateLibroIva(@Body() body: Record<string, unknown>) {
+    return this.libroIva.generate(parseOrThrow(LibroIvaGenerateDtoSchema, body, 'Validation failed'));
+  }
+
+  /** POST /invoices/libro-iva/:id/present — marca el libro como presentado; el proceso automático ya no lo regenera. */
+  @Roles(...ADMIN_ONLY)
+  @Post('libro-iva/:id/present')
+  async presentLibroIva(@Param('id') id: string) {
+    return this.libroIva.present(id);
+  }
+
+  /**
+   * GET /invoices/libro-iva/:id/download
+   * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento.
+   */
+  @Roles(...BILLING_ROLES)
+  @Get('libro-iva/:id/download')
+  async downloadLibroIva(@Param('id') id: string, @Res() res: Response) {
+    const { buffer, fileName } = await this.libroIva.download(id);
+    res.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="${fileName}"`,
+      'Content-Length': buffer.length,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(buffer);
   }
 
   // ─── Healthcheck ───────────────────────────────────────────────────────────
@@ -167,6 +261,8 @@ export class InvoicesController {
 
     return {
       ...arcaStatus,
+      // Con ARCA_MOCK=1 nada llega a ARCA, sea cual sea el ambiente del certificado.
+      simulated: this.certificateService.simulated(),
       certificate: certMeta
         ? {
             commonName: certMeta.commonName,
@@ -174,6 +270,8 @@ export class InvoicesController {
             daysUntilExpiry: certMeta.daysUntilExpiry,
             // Homologación o producción: lo necesita cualquiera que vea facturas.
             isProduction: certMeta.isProduction,
+            // `false`: la clave privada guardada no se puede leer y hay que volver a subir el certificado.
+            keyReadable: certMeta.keyReadable,
           }
         : null,
     };

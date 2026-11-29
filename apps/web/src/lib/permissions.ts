@@ -48,8 +48,13 @@ export const ACTION_ROLES = {
   'liquidaciones.act': [Admin, Gerente, Liquidaciones],
   /** Aviso de "solo lectura" en el listado de liquidaciones. */
   'liquidaciones.readOnlyNotice': [Lectura],
+  /** Ver comprobantes (listado, detalle y PDF): los mismos roles que acepta `GET /invoices`; Marketing no. */
+  'invoices.view': [Admin, Gerente, Liquidaciones, Lectura, Ventas, Soporte],
   'invoices.emit': [Admin, Gerente, Liquidaciones],
-  'fiscal.configure': [Admin, Gerente],
+  /** Configuración fiscal: emisores, puntos de venta y Libro IVA (los mismos roles que aceptan esas rutas). */
+  'fiscal.configure': [Admin, Gerente, Liquidaciones],
+  /** El certificado digital de ARCA: la API lo deja solo a Admin (ver, subir, cambiar de ambiente). */
+  'fiscal.certificate': [Admin],
   /** Facturación por cuenta del locador: ver comprobantes, cola y configuración. */
   'lessorInvoicing.view': [Admin, Gerente, Liquidaciones, Lectura],
   /** Facturar un cobro o un estado por cuenta del locador y emitir lo pendiente. */

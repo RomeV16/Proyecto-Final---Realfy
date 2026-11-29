@@ -105,6 +105,7 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
 
   // Fiscal tables (delete before comprobantes/issuers/tenants because of FK references)
   await db.libroIvaExport.deleteMany();
+  await db.emissionAttempt.deleteMany();
   await db.arcaRequestLog.deleteMany();
   await db.arcaCertificateAccessLog.deleteMany();
 

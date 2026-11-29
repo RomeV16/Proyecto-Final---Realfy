@@ -3,133 +3,119 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
-import type { ArcaIssuerDTO, ArcaPdvDTO, ParamCacheItem } from '@/lib/schemas/invoices';
-import { FiscalCondition } from '@realfy/shared';
+import { addDays, loadCatalog, localToday, type CatalogItem } from '@/lib/invoices';
+import type { ArcaIssuerDTO } from '@/lib/schemas/invoices';
+import { voucherTypesForIssuer } from '@realfy/shared';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import type { IssuerStepData } from './invoice-wizard-state';
 
-/* ── AFIP voucher types by fiscal condition ── */
-
-const TIPOS_BY_FC: Record<string, number[]> = {
-  [FiscalCondition.ResponsableInscripto]: [1, 2, 3, 4, 6, 7, 8, 9],
-  [FiscalCondition.Monotributista]: [11, 12, 13, 15],
-  [FiscalCondition.Exento]: [1, 6, 11, 51],
-  [FiscalCondition.ConsumidorFinal]: [11, 6],
-  [FiscalCondition.NoResponsable]: [1, 6, 11],
+/** Código de ARCA -> clave del nombre del comprobante, relativa a `invoices.typesLong`. */
+const TIPO_KEYS: Record<number, string> = {
+  1: 'FacturaA', 2: 'NotaDebitoA', 3: 'NotaCreditoA',
+  6: 'FacturaB', 7: 'NotaDebitoB', 8: 'NotaCreditoB',
+  11: 'FacturaC', 12: 'NotaDebitoC', 13: 'NotaCreditoC',
 };
 
-/* ── Fallback static tipo list ── */
-
-/** Código ARCA → clave del nombre del comprobante, relativa a `invoices`. */
-const TIPOS_STATIC: Record<number, string> = {
-  1: 'typesLong.FacturaA', 2: 'typesLong.NotaDebitoA', 3: 'typesLong.NotaCreditoA',
-  4: 'newInvoice.step1.tipos.ReciboA', 6: 'typesLong.FacturaB', 7: 'typesLong.NotaDebitoB',
-  8: 'typesLong.NotaCreditoB', 9: 'newInvoice.step1.tipos.ReciboB', 11: 'typesLong.FacturaC',
-  12: 'typesLong.NotaDebitoC', 13: 'typesLong.NotaCreditoC', 15: 'newInvoice.step1.tipos.ReciboC',
-};
-
-/** Código de concepto de ARCA → clave del rótulo, relativa a `step1.conceptos`. */
+/** Código de concepto de ARCA -> clave del rótulo, relativa a `step1.conceptos`. */
 const CONCEPTOS = [
   { id: 1, key: 'products' },
   { id: 2, key: 'services' },
   { id: 3, key: 'productsAndServices' },
-];
-
-export interface StepIssuerData {
-  issuerId: string;
-  pdvId: string;
-  cbteTipo: number;
-  concepto: number;
-  cbteFch: string;
-  issuerFiscalCondition: string;
-}
+] as const;
 
 interface Props {
-  value: StepIssuerData;
-  onChange: (v: StepIssuerData) => void;
+  value: IssuerStepData;
+  onChange: (v: IssuerStepData) => void;
   onNext: () => void;
+}
+
+/** Cuántos días de diferencia con hoy acepta ARCA en la fecha del comprobante. */
+export function cbteDateWindow(concepto: number): number {
+  return concepto === 1 ? 5 : 10;
 }
 
 export function StepIssuer({ value, onChange, onNext }: Props) {
   const t = useTranslations('invoices.newInvoice.step1');
   const tFc = useTranslations('persons.fiscalConditions');
-  const tInv = useTranslations('invoices');
+  const tTypes = useTranslations('invoices.typesLong');
+  const tDelegation = useTranslations('invoices.fiscal.issuers.delegation');
   // En español se muestra la descripción oficial que manda ARCA; en inglés, la traducción por código.
   const preferArca = useLocale() === 'es';
-  const tDelegation = useTranslations('invoices.fiscal.issuers.delegation');
 
   const [issuers, setIssuers] = useState<ArcaIssuerDTO[]>([]);
-  const [pdvList, setPdvList] = useState<ArcaPdvDTO[]>([]);
-  const [tiposCbte, setTiposCbte] = useState<ParamCacheItem[]>([]);
+  const [tiposCbte, setTiposCbte] = useState<CatalogItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   useEffect(() => {
-    async function load() {
-      setLoading(true);
+    let cancelled = false;
+    void (async () => {
       try {
-        const [issuersRes, tiposRes] = await Promise.allSettled([
+        const [list, tipos] = await Promise.all([
           apiClient<ArcaIssuerDTO[]>('/invoices/issuers'),
-          apiClient<ParamCacheItem[]>('/invoices/param-cache/tiposCbte'),
+          loadCatalog('tiposCbte'),
         ]);
-        const issuerList = issuersRes.status === 'fulfilled' ? issuersRes.value.filter((i) => i.isActive && i.delegationStatus === 'Active') : [];
-        setIssuers(issuerList);
-        if (tiposRes.status === 'fulfilled') {
-          setTiposCbte(tiposRes.value);
+        if (cancelled) return;
+        const usable = list.filter((i) => i.isActive && i.delegationStatus === 'Active');
+        setIssuers(usable);
+        setTiposCbte(tipos);
+        if (!value.issuerId && usable.length === 1) {
+          onChange({ ...value, issuerId: usable[0].id, issuerFiscalCondition: usable[0].fiscalCondition });
         }
-        // Auto-select first issuer
-        if (!value.issuerId && issuerList.length > 0) {
-          onChange({ ...value, issuerId: issuerList[0].id, issuerFiscalCondition: issuerList[0].fiscalCondition });
-        }
+      } catch (err) {
+        if (!cancelled) setLoadError(err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
-    }
-    load();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Se carga una sola vez al montar el paso.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // When issuer changes, load pdv list
-  useEffect(() => {
-    if (!value.issuerId) { setPdvList([]); return; }
-    const issuer = issuers.find((i) => i.id === value.issuerId);
-    if (issuer) {
-      setPdvList(issuer.puntosDeVenta);
-      onChange({ ...value, issuerFiscalCondition: issuer.fiscalCondition });
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value.issuerId, issuers]);
-
   const selectedIssuer = issuers.find((i) => i.id === value.issuerId);
-  const allowedTipos = selectedIssuer
-    ? (TIPOS_BY_FC[selectedIssuer.fiscalCondition] ?? [1, 6, 11])
-    : [];
+  const pdvList = (selectedIssuer?.puntosDeVenta ?? []).filter((p) => !p.bloqueado);
+  const allowedTipos = selectedIssuer ? voucherTypesForIssuer(selectedIssuer.fiscalCondition) : [];
 
-  const tipoOptions: ParamCacheItem[] = tiposCbte.length > 0
-    ? tiposCbte
-        .filter((tipo) => allowedTipos.includes(tipo.id))
-        .map((tipo) => ({ ...tipo, desc: !preferArca && TIPOS_STATIC[tipo.id] ? tInv(TIPOS_STATIC[tipo.id]) : tipo.desc }))
-    : allowedTipos.map((id) => ({ id, desc: TIPOS_STATIC[id] ? tInv(TIPOS_STATIC[id]) : t('tipoFallback', { id }) }));
+  const arcaDesc = new Map(tiposCbte.map((c) => [c.id, c.desc]));
+  const tipoLabel = (id: number) =>
+    preferArca && arcaDesc.has(id) ? (arcaDesc.get(id) as string) : tTypes(TIPO_KEYS[id]);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
+  const window = cbteDateWindow(value.concepto);
+  const minDate = addDays(today, -window);
+  const maxDate = addDays(today, window);
+  const dateOk = value.cbteFch >= minDate && value.cbteFch <= maxDate;
+  const isValid = Boolean(value.issuerId && value.ptoVta > 0 && value.cbteTipo > 0 && dateOk);
 
   function handleIssuerChange(id: string) {
     const issuer = issuers.find((i) => i.id === id);
+    const onlyPdv = issuer?.puntosDeVenta.filter((p) => !p.bloqueado) ?? [];
     onChange({
       ...value,
       issuerId: id,
-      pdvId: '',
+      ptoVta: onlyPdv.length === 1 ? onlyPdv[0].number : 0,
       cbteTipo: 0,
       issuerFiscalCondition: issuer?.fiscalCondition ?? '',
     });
   }
 
-  const isValid = value.issuerId && value.pdvId && value.cbteTipo > 0 && value.cbteFch;
-
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-48">
+      <div className="flex items-center justify-center h-48" role="status" aria-busy="true">
         <div className="animate-spin w-6 h-6 border-2 border-brand-500 border-t-transparent rounded-full" />
       </div>
     );
   }
+
+  if (loadError) {
+    return <ErrorNotice error={loadError} />;
+  }
+
+  const field =
+    'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 disabled:bg-slate-50 disabled:text-slate-400';
 
   return (
     <div className="space-y-6">
@@ -147,13 +133,7 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
               {t('noIssuers')}
             </div>
           ) : (
-            <select
-              id="issuerId"
-              value={value.issuerId}
-              onChange={(e) => handleIssuerChange(e.target.value)}
-              required
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            >
+            <select id="issuerId" value={value.issuerId} onChange={(e) => handleIssuerChange(e.target.value)} required className={field}>
               <option value="">{t('issuerPlaceholder')}</option>
               {issuers.map((iss) => (
                 <option key={iss.id} value={iss.id}>
@@ -169,58 +149,55 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
           )}
         </div>
 
-        {/* PdV */}
+        {/* PdV: el número es lo que usa la API */}
         <div>
-          <label htmlFor="pdvId" className="block text-xs font-medium text-slate-500 mb-1">
-            {t('pdv')} *
-          </label>
+          <label htmlFor="ptoVta" className="block text-xs font-medium text-slate-500 mb-1">{t('pdv')} *</label>
           <select
-            id="pdvId"
-            value={value.pdvId}
-            onChange={(e) => onChange({ ...value, pdvId: e.target.value })}
+            id="ptoVta"
+            value={value.ptoVta || ''}
+            onChange={(e) => onChange({ ...value, ptoVta: Number(e.target.value) })}
             required
             disabled={!value.issuerId}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 disabled:bg-slate-50 disabled:text-slate-400"
+            className={field}
           >
             <option value="">{t('pdvPlaceholder')}</option>
             {pdvList.map((pdv) => (
-              <option key={pdv.id} value={pdv.id}>
+              <option key={pdv.id} value={pdv.number}>
                 {String(pdv.number).padStart(4, '0')}{pdv.nombre ? ` — ${pdv.nombre}` : ''}
               </option>
             ))}
           </select>
+          {selectedIssuer && pdvList.length === 0 && (
+            <p className="text-xs text-amber-700 mt-1" role="note">{t('noPdv')}</p>
+          )}
         </div>
 
         {/* Tipo comprobante */}
         <div>
-          <label htmlFor="cbteTipo" className="block text-xs font-medium text-slate-500 mb-1">
-            {t('cbteTipo')} *
-          </label>
+          <label htmlFor="cbteTipo" className="block text-xs font-medium text-slate-500 mb-1">{t('cbteTipo')} *</label>
           <select
             id="cbteTipo"
             value={value.cbteTipo || ''}
             onChange={(e) => onChange({ ...value, cbteTipo: Number(e.target.value) })}
             required
             disabled={!value.issuerId}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500 disabled:bg-slate-50 disabled:text-slate-400"
+            className={field}
           >
             <option value="">{t('cbteTipoPlaceholder')}</option>
-            {tipoOptions.map((tipo) => (
-              <option key={tipo.id} value={tipo.id}>{tipo.desc}</option>
+            {allowedTipos.map((id) => (
+              <option key={id} value={id}>{tipoLabel(id)}</option>
             ))}
           </select>
         </div>
 
         {/* Concepto */}
         <div>
-          <label htmlFor="concepto" className="block text-xs font-medium text-slate-500 mb-1">
-            {t('concepto')}
-          </label>
+          <label htmlFor="concepto" className="block text-xs font-medium text-slate-500 mb-1">{t('concepto')}</label>
           <select
             id="concepto"
             value={value.concepto}
-            onChange={(e) => onChange({ ...value, concepto: Number(e.target.value) })}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
+            onChange={(e) => onChange({ ...value, concepto: Number(e.target.value) as 1 | 2 | 3 })}
+            className={field}
           >
             {CONCEPTOS.map((c) => (
               <option key={c.id} value={c.id}>{t(`conceptos.${c.key}`)}</option>
@@ -228,17 +205,22 @@ export function StepIssuer({ value, onChange, onNext }: Props) {
           </select>
         </div>
 
-        {/* Fecha comprobante */}
+        {/* Fecha comprobante: ARCA acepta hasta 5 días (productos) o 10 (servicios) de diferencia con hoy */}
         <div>
           <label htmlFor="cbteFch" className="block text-xs font-medium text-slate-500 mb-1">{t('cbteFch')}</label>
           <input
             id="cbteFch"
             type="date"
             value={value.cbteFch}
-            max={today}
+            min={minDate}
+            max={maxDate}
             onChange={(e) => onChange({ ...value, cbteFch: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
+            aria-invalid={!dateOk}
+            className={field}
           />
+          <p className={`text-xs mt-1 ${dateOk ? 'text-slate-400' : 'text-red-600'}`} role={dateOk ? undefined : 'alert'}>
+            {t('cbteFchHint', { days: window })}
+          </p>
         </div>
       </div>
 

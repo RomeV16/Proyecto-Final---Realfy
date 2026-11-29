@@ -13,7 +13,7 @@
  * Replaces the `ArcaTaManager` + `ArcaClientFactory` TA acquisition path.
  */
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import * as https from 'https';
 import * as http from 'http';
 import { PrismaService } from '../../../../common/prisma/prisma.service';
@@ -35,6 +35,9 @@ const WSAA_PROD = 'https://wsaa.afip.gov.ar/ws/services/LoginCms';
 
 /** Refresh 15 minutes before expiry */
 const REFRESH_MARGIN_MS = 15 * 60 * 1000;
+/** Un ticket guardado se sigue usando hasta un minuto antes de vencer si WSAA no da otro. */
+const MIN_USABLE_MS = 60 * 1000;
+const WSAA_REREAD_DELAY_MS = 1000;
 
 // ─── Cache entry ──────────────────────────────────────────────────────────────
 
@@ -101,6 +104,12 @@ function parseTaXml(taXml: string): TokenAuthorization {
 }
 
 /** Send a raw SOAP request over HTTPS */
+/** Plazo total de la llamada a WSAA: menor que el de WSFEv1 y que el plazo por intento. */
+function totalDeadlineMs(): number {
+  const raw = Number(process.env['ARCA_HTTP_TOTAL_MS']);
+  return Number.isFinite(raw) && raw > 0 ? Math.min(raw, 45_000) : 45_000;
+}
+
 function soapPost(url: string, body: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const urlObj = new URL(url);
@@ -122,10 +131,14 @@ function soapPost(url: string, body: string): Promise<string> {
       timeout: 30_000,
     };
 
+    // Plazo TOTAL de la llamada (no solo de inactividad del socket): un servidor que gotea bytes no la deja abierta para siempre.
+    let timer: NodeJS.Timeout | undefined;
+    const done = () => timer && clearTimeout(timer);
     const req = mod.request(options, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => {
+        done();
         const responseText = Buffer.concat(chunks).toString('utf8');
         if ((res.statusCode ?? 200) >= 400) {
           reject(new Error(`WSAA HTTP ${res.statusCode}: ${responseText.slice(0, 200)}`));
@@ -139,7 +152,12 @@ function soapPost(url: string, body: string): Promise<string> {
       req.destroy(new Error('WSAA request timed out'));
     });
 
-    req.on('error', reject);
+    req.on('error', (err: Error) => {
+      done();
+      reject(err);
+    });
+    timer = setTimeout(() => req.destroy(new Error('WSAA total deadline exceeded')), totalDeadlineMs());
+    timer.unref?.();
     req.write(bodyBuf);
     req.end();
   });
@@ -152,7 +170,9 @@ export class WsaaService {
   private readonly logger = new Logger(WsaaService.name);
 
   /**
-   * TA cache: key = `${tenantId}:${service}`
+   * TA cache: key = `${tenantId}:${service}:${ambiente}:${última modificación del certificado}`. Con el ambiente y
+   * la fecha del certificado en la clave, un ticket pedido con el certificado anterior o contra el otro ambiente
+   * no se reutiliza.
    */
   private readonly cache = new Map<string, CacheEntry>();
 
@@ -171,7 +191,14 @@ export class WsaaService {
    * @param service   AFIP service name (e.g. "wsfe", "ws_sr_padron_a5")
    */
   async getTa(tenantId: string, service: string): Promise<TokenAuthorization> {
-    const key = `${tenantId}:${service}`;
+    const current = await this.prisma.client.arcaCertificate.findFirst({
+      where: { tenantId, isActive: true },
+    });
+    if (!current) {
+      throw new NotFoundException(`No active ArcaCertificate for tenant ${tenantId}`);
+    }
+    const stamp = current.updatedAt ? new Date(current.updatedAt).getTime() : 0;
+    const key = `${tenantId}:${service}:${current.isProduction ? 'prod' : 'homo'}:${stamp}`;
     const now = Date.now();
 
     const entry = this.cache.get(key);
@@ -221,16 +248,36 @@ export class WsaaService {
       throw new NotFoundException(`No active ArcaCertificate for tenant ${tenantId}`);
     }
 
+    // Un ticket vigente guardado (de otra instancia o de antes de un reinicio) se reutiliza: pedir otro mientras el
+    // anterior sigue válido hace que WSAA responda "ya posee un TA válido" y no se pueda emitir ni conciliar.
+    const environment = cert.isProduction ? 'produccion' : 'homologacion';
+    const stored = await this.readStored(tenantId, service, environment, cert.updatedAt);
+    if (stored) return stored;
+
     // Decrypt PEMs
     const certPem = (await this.crypto.decrypt({
       ciphertext: Buffer.from(cert.certEncrypted),
       dek_wrapped: Buffer.from(cert.dekWrapped),
     })).toString('utf-8');
 
-    const keyPem = (await this.crypto.decrypt({
-      ciphertext: Buffer.from(cert.keyEncrypted),
-      dek_wrapped: Buffer.from(cert.dekWrapped),
-    })).toString('utf-8');
+    // La clave privada se cifró con su propia clave de datos. Los certificados guardados antes de que existiera
+    // `keyDekWrapped` no se pueden descifrar: hay que volver a subirlos.
+    let keyPem: string;
+    try {
+      if (!cert.keyDekWrapped) throw new Error('the private key has no data key of its own');
+      keyPem = (
+        await this.crypto.decrypt({
+          ciphertext: Buffer.from(cert.keyEncrypted),
+          dek_wrapped: Buffer.from(cert.keyDekWrapped),
+        })
+      ).toString('utf-8');
+    } catch (err) {
+      this.logger.warn(`The private key of tenant ${tenantId} cannot be decrypted: ${(err as Error).message}`);
+      throw new UnprocessableEntityException({
+        error: 'CERT_KEY_UNREADABLE',
+        message: 'The stored private key cannot be read: upload the certificate and its key again',
+      });
+    }
 
     // Build and sign TRA
     const traXml = buildTra(service);
@@ -242,11 +289,23 @@ export class WsaaService {
 
     this.logger.debug('Calling WSAA', { service, url: wsaaUrl, isProduction: cert.isProduction });
 
-    const response = await soapPost(wsaaUrl, envelope);
-
-    // Parse TA from response
-    const taXml = extractTaXml(response);
-    const ta = parseTaXml(taXml);
+    let ta: TokenAuthorization;
+    try {
+      const response = await soapPost(wsaaUrl, envelope);
+      // Parse TA from response
+      ta = parseTaXml(extractTaXml(response));
+    } catch (err) {
+      // WSAA no da otro ticket mientras el anterior sigue vigente ("ya posee un TA válido"), y dos instancias que renuevan a
+      // la vez no tienen candado: la que pierde relee el ticket que guardó la otra, sin el margen de renovación. Si WSAA
+      // falla por otra razón y el ticket anterior todavía no venció, se sigue con ese en lugar de cortar el servicio.
+      const alreadyHas = /ya posee un TA|alreadyAuthenticated/i.test((err as Error).message ?? '');
+      for (let i = 0; i < (alreadyHas ? 3 : 1); i++) {
+        if (i > 0) await new Promise((resolve) => setTimeout(resolve, WSAA_REREAD_DELAY_MS));
+        const fallback = await this.readStored(tenantId, service, environment, cert.updatedAt, MIN_USABLE_MS);
+        if (fallback) return fallback;
+      }
+      throw err;
+    }
 
     this.logger.log('WSAA TA acquired', {
       tenantId,
@@ -254,14 +313,63 @@ export class WsaaService {
       expiresAt: ta.expirationTime.toISOString(),
     });
 
+    await this.writeStored(tenantId, service, environment, ta);
     return ta;
+  }
+
+  /** El ticket guardado, si es de este ambiente, se pidió después del último cambio del certificado y no está por vencer. */
+  private async readStored(
+    tenantId: string,
+    service: string,
+    environment: 'homologacion' | 'produccion',
+    certUpdatedAt: Date | null,
+    marginMs: number = REFRESH_MARGIN_MS,
+  ): Promise<TokenAuthorization | null> {
+    try {
+      const row = await this.prisma.client.arcaAccessTicket.findFirst({ where: { tenantId, service, environment } });
+      if (!row) return null;
+      if (row.expiresAt.getTime() - marginMs <= Date.now()) return null;
+      if (certUpdatedAt && row.updatedAt.getTime() < new Date(certUpdatedAt).getTime()) return null;
+      const plain = await this.crypto.decrypt({
+        ciphertext: Buffer.from(row.ticketEncrypted),
+        dek_wrapped: Buffer.from(row.dekWrapped),
+      });
+      const parsed = JSON.parse(plain.toString('utf-8')) as { token?: string; sign?: string };
+      if (!parsed.token || !parsed.sign) return null;
+      return { token: parsed.token, sign: parsed.sign, expirationTime: row.expiresAt };
+    } catch (err) {
+      this.logger.warn(`The stored access ticket could not be used: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  private async writeStored(
+    tenantId: string,
+    service: string,
+    environment: 'homologacion' | 'produccion',
+    ta: TokenAuthorization,
+  ): Promise<void> {
+    try {
+      const blob = await this.crypto.encrypt(Buffer.from(JSON.stringify({ token: ta.token, sign: ta.sign }), 'utf-8'));
+      const data: any = { ticketEncrypted: blob.ciphertext, dekWrapped: blob.dek_wrapped, expiresAt: ta.expirationTime };
+      await this.prisma.client.arcaAccessTicket.upsert({
+        where: { tenantId_service_environment: { tenantId, service, environment } },
+        create: { tenantId, service, environment, ...data },
+        update: data,
+      });
+    } catch (err) {
+      // No guardarlo no impide emitir: solo se vuelve a pedir al reiniciar.
+      this.logger.warn(`The access ticket could not be stored: ${(err as Error).message}`);
+    }
   }
 
   /**
    * Invalidate cached TA for a tenant+service (force re-auth on next call).
    */
   invalidate(tenantId: string, service: string): void {
-    this.cache.delete(`${tenantId}:${service}`);
+    for (const key of [...this.cache.keys()]) {
+      if (key.startsWith(`${tenantId}:${service}:`)) this.cache.delete(key);
+    }
   }
 
   /**

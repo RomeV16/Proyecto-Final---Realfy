@@ -102,6 +102,8 @@ const TENANT_SCOPED_MODELS = new Set([
   'PortalRefreshToken',
   'PropertyValuation',
   'LibroIvaExport',
+  'EmissionAttempt',
+  'ArcaAccessTicket',
   'ReportSchedule',
   'Penalty',
   'ImportBatch',

@@ -1,61 +1,70 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
-
-export interface TributoRow {
-  id: number;
-  desc: string;
-  baseImp: number;
-  alic: number;
-  importe: number;
-}
-
-export interface OpcionalRow {
-  id: number;
-  valor: string;
-}
-
-export interface CbtesAsocRow {
-  tipo: number;
-  ptoVta: number;
-  nro: number;
-  cuit?: string;
-  fecha?: string;
-}
-
-export interface StepAdvancedData {
-  periodoDesde: string;
-  periodoHasta: string;
-  fchServDesde: string;
-  fchServHasta: string;
-  fchVtoPago: string;
-  tributos: TributoRow[];
-  opcionales: OpcionalRow[];
-  cbtesAsoc: CbtesAsocRow[];
-}
+import { parseDecimal } from '@realfy/shared';
+import type { AdvancedStepData, CbteAsocRow, OpcionalRow, TributoRow } from './invoice-wizard-state';
 
 interface Props {
-  value: StepAdvancedData;
-  onChange: (v: StepAdvancedData) => void;
+  value: AdvancedStepData;
+  onChange: (v: AdvancedStepData) => void;
   onBack: () => void;
   onPreview: () => void;
-  concepto: number;         // 1 = productos, 2/3 = services → fchServ required
-  isNc?: boolean;
+  /** 1 = productos; 2 y 3 llevan fechas de servicio. */
+  concepto: number;
+  /** Fecha del comprobante: el vencimiento de pago no puede ser anterior. */
+  cbteFch: string;
+  /** Nota de débito o de crédito: tiene que apuntar a un comprobante. */
+  requiresAssoc: boolean;
+  previewing?: boolean;
 }
 
-const EMPTY_TRIB: TributoRow = { id: 0, desc: '', baseImp: 0, alic: 0, importe: 0 };
-const EMPTY_OPC: OpcionalRow = { id: 0, valor: '' };
-const EMPTY_CBTE: CbtesAsocRow = { tipo: 0, ptoVta: 1, nro: 0 };
+const EMPTY_TRIB: TributoRow = { id: '', desc: '', baseImp: '', alic: '0', importe: '0' };
+const EMPTY_OPC: OpcionalRow = { id: '', valor: '' };
+const EMPTY_CBTE: CbteAsocRow = { tipo: '', ptoVta: '', nro: '' };
 
-export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isNc }: Props) {
+const input =
+  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500';
+const small = 'w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30';
+
+/** Validaciones de lo que ARCA exige en este paso. Cada clave es un mensaje de `step4.errors`. */
+export function advancedErrors(value: AdvancedStepData, concepto: number, cbteFch: string, requiresAssoc: boolean): string[] {
+  const errors: string[] = [];
+  if (concepto !== 1) {
+    if (!value.fchServDesde || !value.fchServHasta || !value.fchVtoPago) errors.push('serviceRequired');
+    else {
+      if (value.fchServDesde > value.fchServHasta) errors.push('serviceOrder');
+      if (value.fchVtoPago < cbteFch) errors.push('dueBeforeIssue');
+    }
+  }
+  if (Boolean(value.periodoDesde) !== Boolean(value.periodoHasta)) errors.push('periodIncomplete');
+  else if (value.periodoDesde && value.periodoDesde > value.periodoHasta) errors.push('periodOrder');
+  if (requiresAssoc) {
+    const ok =
+      value.cbtesAsoc.length > 0 &&
+      value.cbtesAsoc.every((c) => [c.tipo, c.ptoVta, c.nro].every((n) => /^\d+$/.test(n) && Number(n) > 0));
+    if (!ok) errors.push('assocRequired');
+  }
+  const amountOk = (raw: string) => parseDecimal(raw) !== null;
+  if (value.tributos.some((x) => !amountOk(x.importe) || !amountOk(x.alic) || (x.baseImp !== '' && !amountOk(x.baseImp)))) {
+    errors.push('tributoAmount');
+  }
+  if (value.opcionales.some((o) => o.id.trim() === '' || o.valor.trim() === '')) errors.push('opcionalIncomplete');
+  return errors;
+}
+
+export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, cbteFch, requiresAssoc, previewing }: Props) {
   const t = useTranslations('invoices.newInvoice.step4');
 
   const serviceRequired = concepto !== 1;
-  const serviceError =
-    serviceRequired && (!value.fchServDesde || !value.fchServHasta || !value.fchVtoPago);
+  const errors = advancedErrors(value, concepto, cbteFch, requiresAssoc);
+  const isValid = errors.length === 0;
 
-  const isValid = !serviceError;
+  const patchTributo = (idx: number, patch: Partial<TributoRow>) =>
+    onChange({ ...value, tributos: value.tributos.map((r, i) => (i === idx ? { ...r, ...patch } : r)) });
+  const patchOpcional = (idx: number, patch: Partial<OpcionalRow>) =>
+    onChange({ ...value, opcionales: value.opcionales.map((r, i) => (i === idx ? { ...r, ...patch } : r)) });
+  const patchCbte = (idx: number, patch: Partial<CbteAsocRow>) =>
+    onChange({ ...value, cbtesAsoc: value.cbtesAsoc.map((r, i) => (i === idx ? { ...r, ...patch } : r)) });
 
   return (
     <div className="space-y-6">
@@ -64,36 +73,63 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
         <p className="text-sm text-slate-500 mt-0.5">{t('subtitle')}</p>
       </div>
 
+      {/* Comprobante asociado: obligatorio en las notas de débito y de crédito */}
+      {requiresAssoc && (
+        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-slate-700">{t('cbtesAsoc')} *</h3>
+            <button
+              type="button"
+              onClick={() => onChange({ ...value, cbtesAsoc: [...value.cbtesAsoc, { ...EMPTY_CBTE }] })}
+              className="text-xs text-brand-600 hover:text-brand-700 transition-colors"
+            >
+              + {t('addCbte')}
+            </button>
+          </div>
+          <p className="text-xs text-slate-500">{t('cbtesAsocHint')}</p>
+          {value.cbtesAsoc.map((cbte, idx) => (
+            <div key={idx} className="grid grid-cols-4 gap-2 items-end">
+              <div>
+                <label htmlFor={`asoc-tipo-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('cbteTipo')}</label>
+                <input id={`asoc-tipo-${idx}`} type="text" inputMode="numeric" value={cbte.tipo} onChange={(e) => patchCbte(idx, { tipo: e.target.value })} className={small} />
+              </div>
+              <div>
+                <label htmlFor={`asoc-pto-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('cbtePtoVta')}</label>
+                <input id={`asoc-pto-${idx}`} type="text" inputMode="numeric" value={cbte.ptoVta} onChange={(e) => patchCbte(idx, { ptoVta: e.target.value })} className={small} />
+              </div>
+              <div>
+                <label htmlFor={`asoc-nro-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('cbteNro')}</label>
+                <input id={`asoc-nro-${idx}`} type="text" inputMode="numeric" value={cbte.nro} onChange={(e) => patchCbte(idx, { nro: e.target.value })} className={small} />
+              </div>
+              <button
+                type="button"
+                aria-label={t('remove')}
+                onClick={() => onChange({ ...value, cbtesAsoc: value.cbtesAsoc.filter((_, i) => i !== idx) })}
+                className="text-xs text-red-500 hover:text-red-700 pb-1.5"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Período asociado */}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-700">
-          {t('periodo')}
-        </h3>
+        <h3 className="text-sm font-semibold text-slate-700">{t('periodo')}</h3>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="periodoDesde" className="block text-xs font-medium text-slate-500 mb-1">{t('desde')}</label>
-            <input
-              id="periodoDesde"
-              type="date"
-              value={value.periodoDesde}
-              onChange={(e) => onChange({ ...value, periodoDesde: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            />
+            <input id="periodoDesde" type="date" value={value.periodoDesde} onChange={(e) => onChange({ ...value, periodoDesde: e.target.value })} className={input} />
           </div>
           <div>
             <label htmlFor="periodoHasta" className="block text-xs font-medium text-slate-500 mb-1">{t('hasta')}</label>
-            <input
-              id="periodoHasta"
-              type="date"
-              value={value.periodoHasta}
-              onChange={(e) => onChange({ ...value, periodoHasta: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            />
+            <input id="periodoHasta" type="date" value={value.periodoHasta} onChange={(e) => onChange({ ...value, periodoHasta: e.target.value })} className={input} />
           </div>
         </div>
       </section>
 
-      {/* Fechas servicio */}
+      {/* Fechas de servicio */}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-700">{t('fchServ')}</h3>
@@ -101,56 +137,24 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
-            <label htmlFor="fchServDesde" className="block text-xs font-medium text-slate-500 mb-1">
-              {t('fchServDesde')} {serviceRequired ? '*' : ''}
-            </label>
-            <input
-              id="fchServDesde"
-              type="date"
-              value={value.fchServDesde}
-              onChange={(e) => onChange({ ...value, fchServDesde: e.target.value })}
-              required={serviceRequired}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            />
+            <label htmlFor="fchServDesde" className="block text-xs font-medium text-slate-500 mb-1">{t('fchServDesde')} {serviceRequired ? '*' : ''}</label>
+            <input id="fchServDesde" type="date" value={value.fchServDesde} onChange={(e) => onChange({ ...value, fchServDesde: e.target.value })} required={serviceRequired} className={input} />
           </div>
           <div>
-            <label htmlFor="fchServHasta" className="block text-xs font-medium text-slate-500 mb-1">
-              {t('fchServHasta')} {serviceRequired ? '*' : ''}
-            </label>
-            <input
-              id="fchServHasta"
-              type="date"
-              value={value.fchServHasta}
-              onChange={(e) => onChange({ ...value, fchServHasta: e.target.value })}
-              required={serviceRequired}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            />
+            <label htmlFor="fchServHasta" className="block text-xs font-medium text-slate-500 mb-1">{t('fchServHasta')} {serviceRequired ? '*' : ''}</label>
+            <input id="fchServHasta" type="date" value={value.fchServHasta} onChange={(e) => onChange({ ...value, fchServHasta: e.target.value })} required={serviceRequired} className={input} />
           </div>
           <div>
-            <label htmlFor="fchVtoPago" className="block text-xs font-medium text-slate-500 mb-1">
-              {t('fchVtoPago')} {serviceRequired ? '*' : ''}
-            </label>
-            <input
-              id="fchVtoPago"
-              type="date"
-              value={value.fchVtoPago}
-              onChange={(e) => onChange({ ...value, fchVtoPago: e.target.value })}
-              required={serviceRequired}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
-            />
+            <label htmlFor="fchVtoPago" className="block text-xs font-medium text-slate-500 mb-1">{t('fchVtoPago')} {serviceRequired ? '*' : ''}</label>
+            <input id="fchVtoPago" type="date" value={value.fchVtoPago} min={cbteFch} onChange={(e) => onChange({ ...value, fchVtoPago: e.target.value })} required={serviceRequired} className={input} />
           </div>
         </div>
-        {serviceRequired && serviceError && (
-          <p className="text-xs text-red-600" role="alert">{t('serviceRequiredError')}</p>
-        )}
       </section>
 
       {/* Tributos */}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-700">
-            {t('tributos')}
-          </h3>
+          <h3 className="text-sm font-semibold text-slate-700">{t('tributos')}</h3>
           <button
             type="button"
             onClick={() => onChange({ ...value, tributos: [...value.tributos, { ...EMPTY_TRIB }] })}
@@ -164,34 +168,35 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
         ) : (
           <div className="space-y-2">
             {value.tributos.map((trib, idx) => (
-              <div key={idx} className="grid grid-cols-5 gap-2 items-end">
+              <div key={idx} className="grid grid-cols-6 gap-2 items-end">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-0.5">{t('tribId')}</label>
-                  <input type="number" value={trib.id} onChange={(e) => {
-                    const t2 = [...value.tributos]; t2[idx] = { ...t2[idx], id: Number(e.target.value) }; onChange({ ...value, tributos: t2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`trib-id-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribId')}</label>
+                  <input id={`trib-id-${idx}`} type="text" inputMode="numeric" value={trib.id} onChange={(e) => patchTributo(idx, { id: e.target.value })} className={small} />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-0.5">{t('tribDesc')}</label>
-                  <input type="text" value={trib.desc} onChange={(e) => {
-                    const t2 = [...value.tributos]; t2[idx] = { ...t2[idx], desc: e.target.value }; onChange({ ...value, tributos: t2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`trib-desc-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribDesc')}</label>
+                  <input id={`trib-desc-${idx}`} type="text" value={trib.desc} onChange={(e) => patchTributo(idx, { desc: e.target.value })} className={small} />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-0.5">{t('tribImporte')}</label>
-                  <input type="number" min="0" step="0.01" value={trib.importe} onChange={(e) => {
-                    const t2 = [...value.tributos]; t2[idx] = { ...t2[idx], importe: parseFloat(e.target.value) || 0 }; onChange({ ...value, tributos: t2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`trib-base-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribBase')}</label>
+                  <input id={`trib-base-${idx}`} type="text" inputMode="decimal" value={trib.baseImp} onChange={(e) => patchTributo(idx, { baseImp: e.target.value })} className={`${small} tabular-nums`} />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-0.5">{t('tribAlic')}</label>
-                  <input type="number" min="0" step="0.01" value={trib.alic} onChange={(e) => {
-                    const t2 = [...value.tributos]; t2[idx] = { ...t2[idx], alic: parseFloat(e.target.value) || 0 }; onChange({ ...value, tributos: t2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`trib-alic-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribAlic')}</label>
+                  <input id={`trib-alic-${idx}`} type="text" inputMode="decimal" value={trib.alic} onChange={(e) => patchTributo(idx, { alic: e.target.value })} className={`${small} tabular-nums`} />
                 </div>
-                <button type="button" onClick={() => {
-                  const t2 = value.tributos.filter((_, i) => i !== idx); onChange({ ...value, tributos: t2 });
-                }} className="text-xs text-red-500 hover:text-red-700 pb-1.5">×</button>
+                <div>
+                  <label htmlFor={`trib-imp-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('tribImporte')}</label>
+                  <input id={`trib-imp-${idx}`} type="text" inputMode="decimal" value={trib.importe} onChange={(e) => patchTributo(idx, { importe: e.target.value })} className={`${small} tabular-nums`} />
+                </div>
+                <button
+                  type="button"
+                  aria-label={t('remove')}
+                  onClick={() => onChange({ ...value, tributos: value.tributos.filter((_, i) => i !== idx) })}
+                  className="text-xs text-red-500 hover:text-red-700 pb-1.5"
+                >
+                  ×
+                </button>
               </div>
             ))}
           </div>
@@ -201,10 +206,12 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
       {/* Opcionales */}
       <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-700">
-            {t('opcionales')}
-          </h3>
-          <button type="button" onClick={() => onChange({ ...value, opcionales: [...value.opcionales, { ...EMPTY_OPC }] })} className="text-xs text-brand-600 hover:text-brand-700 transition-colors">
+          <h3 className="text-sm font-semibold text-slate-700">{t('opcionales')}</h3>
+          <button
+            type="button"
+            onClick={() => onChange({ ...value, opcionales: [...value.opcionales, { ...EMPTY_OPC }] })}
+            className="text-xs text-brand-600 hover:text-brand-700 transition-colors"
+          >
             + {t('addOpcional')}
           </button>
         </div>
@@ -215,63 +222,33 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
             {value.opcionales.map((opc, idx) => (
               <div key={idx} className="flex gap-2 items-end">
                 <div className="w-24">
-                  <label className="block text-xs text-slate-400 mb-0.5">ID</label>
-                  <input type="number" value={opc.id} onChange={(e) => {
-                    const o2 = [...value.opcionales]; o2[idx] = { ...o2[idx], id: Number(e.target.value) }; onChange({ ...value, opcionales: o2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`opc-id-${idx}`} className="block text-xs text-slate-400 mb-0.5">ID</label>
+                  <input id={`opc-id-${idx}`} type="text" value={opc.id} onChange={(e) => patchOpcional(idx, { id: e.target.value })} className={small} />
                 </div>
                 <div className="flex-1">
-                  <label className="block text-xs text-slate-400 mb-0.5">{t('opcValor')}</label>
-                  <input type="text" value={opc.valor} onChange={(e) => {
-                    const o2 = [...value.opcionales]; o2[idx] = { ...o2[idx], valor: e.target.value }; onChange({ ...value, opcionales: o2 });
-                  }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
+                  <label htmlFor={`opc-valor-${idx}`} className="block text-xs text-slate-400 mb-0.5">{t('opcValor')}</label>
+                  <input id={`opc-valor-${idx}`} type="text" value={opc.valor} onChange={(e) => patchOpcional(idx, { valor: e.target.value })} className={small} />
                 </div>
-                <button type="button" onClick={() => {
-                  const o2 = value.opcionales.filter((_, i) => i !== idx); onChange({ ...value, opcionales: o2 });
-                }} className="text-xs text-red-500 hover:text-red-700 pb-1.5">×</button>
+                <button
+                  type="button"
+                  aria-label={t('remove')}
+                  onClick={() => onChange({ ...value, opcionales: value.opcionales.filter((_, i) => i !== idx) })}
+                  className="text-xs text-red-500 hover:text-red-700 pb-1.5"
+                >
+                  ×
+                </button>
               </div>
             ))}
           </div>
         )}
       </section>
 
-      {/* Comprobantes asociados (NC/ND) */}
-      {isNc && (
-        <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-700">
-              {t('cbtesAsoc')}
-            </h3>
-            <button type="button" onClick={() => onChange({ ...value, cbtesAsoc: [...value.cbtesAsoc, { ...EMPTY_CBTE }] })} className="text-xs text-brand-600 hover:text-brand-700 transition-colors">
-              + {t('addCbte')}
-            </button>
-          </div>
-          {value.cbtesAsoc.map((cbte, idx) => (
-            <div key={idx} className="grid grid-cols-4 gap-2 items-end">
-              <div>
-                <label className="block text-xs text-slate-400 mb-0.5">{t('cbteTipo')}</label>
-                <input type="number" value={cbte.tipo} onChange={(e) => {
-                  const c2 = [...value.cbtesAsoc]; c2[idx] = { ...c2[idx], tipo: Number(e.target.value) }; onChange({ ...value, cbtesAsoc: c2 });
-                }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-0.5">{t('cbtePtoVta')}</label>
-                <input type="number" value={cbte.ptoVta} onChange={(e) => {
-                  const c2 = [...value.cbtesAsoc]; c2[idx] = { ...c2[idx], ptoVta: Number(e.target.value) }; onChange({ ...value, cbtesAsoc: c2 });
-                }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
-              </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-0.5">{t('cbteNro')}</label>
-                <input type="number" value={cbte.nro} onChange={(e) => {
-                  const c2 = [...value.cbtesAsoc]; c2[idx] = { ...c2[idx], nro: Number(e.target.value) }; onChange({ ...value, cbtesAsoc: c2 });
-                }} className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30" />
-              </div>
-              <button type="button" onClick={() => {
-                const c2 = value.cbtesAsoc.filter((_, i) => i !== idx); onChange({ ...value, cbtesAsoc: c2 });
-              }} className="text-xs text-red-500 hover:text-red-700 pb-1.5">×</button>
-            </div>
+      {errors.length > 0 && (
+        <ul className="text-xs text-red-600 space-y-0.5" role="alert">
+          {errors.map((key) => (
+            <li key={key}>{t(`errors.${key}`)}</li>
           ))}
-        </section>
+        </ul>
       )}
 
       <div className="flex justify-between">
@@ -281,7 +258,7 @@ export function StepAdvanced({ value, onChange, onBack, onPreview, concepto, isN
         <button
           type="button"
           onClick={onPreview}
-          disabled={!isValid}
+          disabled={!isValid || previewing}
           className="px-6 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {t('preview')}

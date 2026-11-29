@@ -369,6 +369,8 @@ model Tenant {
   arcaCertificate ArcaCertificate?
   arcaIssuers     ArcaIssuer[]
   libroIvaExports LibroIvaExport[]
+  emissionAttempts EmissionAttempt[]
+  arcaAccessTickets ArcaAccessTicket[]
   scoreConfigs    TenantScoreConfig[]
   scores          TenantScore[]
 
@@ -2955,6 +2957,29 @@ enum ComprobanteStatus {
   Anulado
 }
 
+/// Contra qué se emitió un comprobante: el simulador, el ambiente de pruebas de ARCA o producción. Se fija al
+/// emitir y no cambia: de él dependen la numeración, la marca de prueba del PDF y el Libro IVA.
+enum ArcaEnvironment {
+  simulado
+  homologacion
+  produccion
+}
+
+/// Estado de un intento de emisión: en curso (reservado o enviado a ARCA sin confirmar), autorizado o liberado.
+enum EmissionAttemptStatus {
+  EnCurso
+  /// ARCA autorizó (el CAE está guardado en el intento) pero el comprobante todavía no se guardó.
+  SinGuardar
+  Autorizado
+  Liberado
+}
+
+/// De dónde sale un comprobante: lo emitió esta plataforma o lo trajo la sincronización de la numeración desde ARCA.
+enum ComprobanteOrigin {
+  plataforma
+  externo
+}
+
 enum ArcaDelegationStatus {
   Pending
   Active
@@ -2975,6 +3000,9 @@ model ArcaCertificate {
   certEncrypted Bytes
   keyEncrypted  Bytes
   dekWrapped    Bytes
+  /// Clave de datos (envuelta) con la que se cifró la clave privada; vacía en los certificados guardados antes de tener
+  /// esta columna, que no se pueden descifrar y hay que volver a subir.
+  keyDekWrapped Bytes?
   kekVersion    Int      @default(1)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -3029,6 +3057,8 @@ model ArcaIssuer {
   person        Person?            @relation("PersonDelegatedIssuer", fields: [personId], references: [id], onDelete: Restrict)
   puntosDeVenta ArcaPuntoDeVenta[]
   comprobantes  Comprobante[]
+  libroIvaExports LibroIvaExport[]
+  emissionAttempts EmissionAttempt[]
 
   @@unique([tenantId, cuit])
   @@unique([tenantId, personId])
@@ -3094,11 +3124,19 @@ model Comprobante {
   cbteTipo                Int
   puntoDeVenta            Int
   numero                  Int
+  /// Contra qué se emitió: forma parte de la numeración y decide la marca de prueba.
+  environment             ArcaEnvironment
+  /// `externo`: se emitió fuera del sistema y se registró con lo que devolvió ARCA; no entra en cobros ni cuenta corriente.
+  origin                  ComprobanteOrigin @default(plataforma)
+  /// Se guardó con su cobro ya anulado: hay que emitir una nota de crédito.
+  requiresCreditNote      Boolean           @default(false)
+  /// Fecha del comprobante que se informó a ARCA (día calendario de Argentina).
+  cbteFch                 DateTime          @db.Date
   concepto                Int               @default(2)
   docTipo                 Int
   docNro                  String
-  receptorName            String
-  receptorFiscalCondition FiscalCondition
+  receptorName            String?
+  receptorFiscalCondition FiscalCondition?
   condicionIVAReceptorId  Int?
   impTotal                Decimal           @db.Decimal(15, 2)
   impNeto                 Decimal           @db.Decimal(15, 2)
@@ -3124,6 +3162,14 @@ model Comprobante {
   tributos                Json?
   opcionales              Json?
   cbtesAsoc               Json?
+  /// Renglones tal como se cargaron (descripción, cantidad, precio y alícuota).
+  items                   Json?
+  /// Copia de los datos del emisor al emitir: el PDF no cambia si después se edita el emisor.
+  issuerCuit              String?
+  issuerName              String?
+  issuerFiscalCondition   FiscalCondition?
+  issuerAddress           String?
+  issuerIibb              String?
   createdAt               DateTime          @default(now())
   /// Cuota de honorario que se factura (D10).
   feeInstallmentId        String?
@@ -3141,8 +3187,8 @@ model Comprobante {
 
   // ARCA numera por CUIT, punto de venta y tipo: dos emisores de la misma
   // inmobiliaria pueden tener el mismo numero en el mismo punto de venta.
-  @@unique([tenantId, issuerId, puntoDeVenta, cbteTipo, numero])
-  @@unique([tenantId, clientRequestId])
+  @@unique([tenantId, issuerId, puntoDeVenta, cbteTipo, environment, numero])
+  @@unique([tenantId, environment, clientRequestId])
   @@index([tenantId])
   @@index([tenantId, paymentId])
   @@index([tenantId, issuerId])
@@ -3154,20 +3200,103 @@ model Comprobante {
 /// Monthly IVA ventas book exported to Excel and parked in object storage, one
 /// row per tenant/period so a regenerated period replaces the previous file.
 model LibroIvaExport {
-  id          String   @id @default(uuid())
+  id          String          @id @default(uuid())
   tenantId    String
+  /// Un libro por emisor: lo emitido por cuenta de un locador va al libro de ese locador. Vacío en los libros viejos,
+  /// que mezclaban todos los emisores.
+  issuerId    String?
   period      String
+  environment ArcaEnvironment @default(produccion)
+  /// Cada generación es una versión nueva; el archivo anterior se conserva.
+  version     Int             @default(1)
   rowCount    Int
   s3Key       String
   fileUrl     String
-  generatedAt DateTime @default(now())
-  createdAt   DateTime @default(now())
+  /// Con fecha de presentación el proceso automático no lo regenera y a mano exige confirmar.
+  presentedAt DateTime?
+  presentedById String?
+  /// Libro anterior al cambio de emisión con reserva: mezclaba emisores y ambientes y su ambiente no es confiable.
+  legacy      Boolean         @default(false)
+  generatedAt DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  issuer ArcaIssuer? @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, issuerId, period, environment, version])
+  @@index([tenantId])
+  @@map("libro_iva_exports")
+}
+
+/// Ticket de acceso (WSAA) cifrado, por inmobiliaria, servicio y ambiente: se reutiliza entre reinicios e instancias hasta su vencimiento.
+model ArcaAccessTicket {
+  id            String          @id @default(uuid())
+  tenantId      String
+  service       String
+  environment   ArcaEnvironment
+  /// JSON `{ token, sign }` cifrado con el servicio de cifrado de certificados.
+  ticketEncrypted Bytes
+  dekWrapped    Bytes
+  expiresAt     DateTime
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
-  @@unique([tenantId, period])
-  @@index([tenantId])
-  @@map("libro_iva_exports")
+  @@unique([tenantId, service, environment])
+  @@map("arca_access_tickets")
+}
+
+/// Intento de emisión: se reserva antes de llamar a ARCA (con el número previsto y el hash del pedido) para que un
+/// reintento, una caída o un tiempo de espera no emitan dos veces. Se cierra autorizado o liberado; nunca se borra.
+model EmissionAttempt {
+  id                    String                @id @default(uuid())
+  tenantId              String
+  issuerId              String
+  /// Clave del cliente (o una generada si no la mandó).
+  clientRequestId       String
+  puntoDeVenta          Int
+  cbteTipo              Int
+  environment           ArcaEnvironment
+  /// Número reservado; vacío cuando el intento se liberó (así el número vuelve a estar disponible).
+  numero                Int?
+  /// Hash del pedido ya validado, con las claves ordenadas.
+  requestHash           String
+  status                EmissionAttemptStatus @default(EnCurso)
+  /// El pedido validado: con él se puede guardar el comprobante si ARCA lo autorizó y no llegó a guardarse.
+  payload               Json
+  /// Comprobante que se acredita (notas de crédito): cuenta para el tope mientras el intento está en curso.
+  originalComprobanteId String?
+  impTotal              Decimal               @db.Decimal(15, 2)
+  cae                   String?
+  /// Vencimiento del CAE (aaaa-mm-dd), guardado apenas responde ARCA.
+  caeFchVto             String?
+  comprobanteId         String?               @unique
+  /// Cobro que se factura: se valida y se bloquea al reservar, y cuenta como "emisión en curso" mientras no se resuelve.
+  paymentId             String?
+  lastError             String?
+  /// Cuándo se mandó el pedido a ARCA por última vez.
+  sentAt                DateTime?
+  /// Hasta cuándo se espera la respuesta de ARCA antes de dar el intento por abandonado (por intento).
+  inFlightUntil         DateTime?
+  /// Primera respuesta "no existe" (602) de una consulta; liberar el número exige una segunda, pasado el margen.
+  firstNotFoundAt       DateTime?
+  /// Quién está conciliando este intento (arrendamiento: evita que dos instancias lo hagan a la vez).
+  claimedUntil          DateTime?
+  /// Cuándo se avisó por última vez a los administradores de que no se pudo guardar (un aviso por intento y, como mucho, un resumen diario).
+  alertedAt             DateTime?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  issuer ArcaIssuer @relation(fields: [issuerId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, environment, clientRequestId])
+  @@unique([tenantId, issuerId, puntoDeVenta, cbteTipo, environment, numero])
+  @@index([status, updatedAt])
+  @@index([originalComprobanteId])
+  @@index([paymentId])
+  @@map("emission_attempts")
 }
 
 // ─── Scoring Models ─────────────────────────────────────

@@ -7,32 +7,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { FiscalCondition } from '@realfy/shared';
+import { FiscalCondition, cuitDigits, isValidCuit } from '@realfy/shared';
 import type {
   IssuerCreateDto,
   IssuerUpdateDto,
   PuntoDeVentaCreateDto,
 } from '@realfy/shared';
-
-// ─── CUIT checksum validation ─────────────────────────────────────────────────
-
-/**
- * Validate CUIT/CUIL digit checksum per AFIP spec.
- * Accepts formats: "20301234564" or "20-30123456-4".
- */
-function validateCuitChecksum(cuit: string): boolean {
-  const digits = cuit.replace(/-/g, '');
-  if (!/^\d{11}$/.test(digits)) return false;
-
-  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
-  let sum = 0;
-  for (let i = 0; i < 10; i++) {
-    sum += parseInt(digits[i], 10) * weights[i];
-  }
-  const remainder = sum % 11;
-  const check = remainder < 2 ? remainder : 11 - remainder;
-  return check === parseInt(digits[10], 10);
-}
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
@@ -61,7 +41,7 @@ export class IssuersService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Validate CUIT checksum
-    if (!validateCuitChecksum(data.cuit)) {
+    if (!isValidCuit(data.cuit)) {
       throw new BadRequestException({
         error: 'INVALID_CUIT',
         message: `CUIT ${data.cuit} failed checksum validation`,
@@ -72,11 +52,30 @@ export class IssuersService {
     const existing = await this.prisma.client.arcaIssuer.findFirst({
       where: { tenantId, cuit: data.cuit },
     });
-    if (existing) {
+    if (existing && (existing.isActive || existing.personId || personId)) {
       throw new ConflictException({
         error: 'ISSUER_CUIT_DUPLICATE',
         message: `An issuer with CUIT ${data.cuit} already exists for this tenant`,
       });
+    }
+    if (existing) {
+      // Dar de alta otra vez un emisor dado de baja reutiliza su fila: sus comprobantes siguen vinculados.
+      const reactivated = await this.prisma.client.arcaIssuer.update({
+        where: { id: existing.id },
+        data: {
+          isActive: true,
+          businessName: data.businessName,
+          fiscalCondition: data.fiscalCondition as FiscalCondition,
+          ingresosBrutos: data.ingresosBrutos ?? null,
+          activityStartDate: data.activityStartDate ?? null,
+          businessAddress: data.businessAddress ?? null,
+          delegationStatus: 'Pending',
+          delegationLastError: null,
+        },
+        include: { puntosDeVenta: true },
+      });
+      this.logger.log('ArcaIssuer reactivated', { tenantId, issuerId: reactivated.id, cuit: reactivated.cuit });
+      return reactivated;
     }
 
     // Auto-flag isSelf if CUIT matches tenant.cuit
@@ -114,6 +113,24 @@ export class IssuersService {
     });
     if (!issuer) {
       throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: `Issuer ${id} not found` });
+    }
+
+    if (data.cuit !== undefined && cuitDigits(data.cuit) !== cuitDigits(issuer.cuit)) {
+      if (!isValidCuit(data.cuit)) {
+        throw new BadRequestException({ error: 'INVALID_CUIT', message: `CUIT ${data.cuit} failed checksum validation` });
+      }
+      // El CUIT identifica al emisor ante ARCA y en cada comprobante emitido: con comprobantes (o intentos de
+      // emisión) no se cambia; se da de alta otro emisor.
+      const [comprobantes, attempts] = await Promise.all([
+        this.prisma.client.comprobante.count({ where: { issuerId: id } }),
+        this.prisma.client.emissionAttempt.count({ where: { issuerId: id } }),
+      ]);
+      if (comprobantes + attempts > 0) {
+        throw new ConflictException({
+          error: 'ISSUER_CUIT_LOCKED',
+          message: 'The CUIT of an issuer with vouchers cannot be changed: create another issuer',
+        });
+      }
     }
 
     return this.prisma.client.arcaIssuer.update({

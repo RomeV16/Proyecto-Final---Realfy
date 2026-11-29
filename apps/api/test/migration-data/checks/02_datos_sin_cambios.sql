@@ -14,7 +14,7 @@ FROM (
   UNION ALL SELECT 'liquidaciones', 3, (SELECT count(*) FROM "liquidaciones")
   UNION ALL SELECT 'liquidacion_line_items', 7, (SELECT count(*) FROM "liquidacion_line_items")
   UNION ALL SELECT 'payments', 2, (SELECT count(*) FROM "payments")
-  UNION ALL SELECT 'comprobantes', 1, (SELECT count(*) FROM "comprobantes")
+  UNION ALL SELECT 'comprobantes', 3, (SELECT count(*) FROM "comprobantes")
   UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")
   UNION ALL SELECT 'audit_logs', 12, (SELECT count(*) FROM "audit_logs")
 ) c

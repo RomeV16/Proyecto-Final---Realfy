@@ -657,11 +657,120 @@ se generan, no cambian de estado, no se editan ni se envían. Se retiraron `POST
 
 ## Facturación electrónica
 
-Los roles de este módulo se resuelven con tres conjuntos: la emisión y la
-administración de emisores son de Admin, Gerente y Liquidaciones; la lectura
-alcanza a todos los roles salvo Marketing, es decir Admin, Gerente,
-Liquidaciones, Ventas, Soporte y Lectura; y el certificado es exclusivo de
-Admin. En la tabla, esos seis roles de lectura figuran como «Lectura».
+Los roles de este módulo se resuelven con tres conjuntos: la emisión, la
+administración de emisores y de puntos de venta y el Libro IVA son de Admin,
+Gerente y Liquidaciones; la lectura alcanza a todos los roles salvo Marketing,
+es decir Admin, Gerente, Liquidaciones, Ventas, Soporte y Lectura; y el
+certificado (verlo, subirlo, cambiarlo de ambiente) es exclusivo de Admin. En
+la tabla, esos seis roles de lectura figuran como «Lectura». La web muestra
+cada pantalla y cada pestaña solo a los roles que la API acepta
+(`apps/web/src/lib/permissions.ts`), y una prueba compara las dos listas.
+
+**Cuerpo de emisión.** `POST /invoices/preview`, `/emit` y `/emit-nc` reciben
+el mismo cuerpo, validado por `EmitInvoiceDtoSchema` y `EmitNotaCreditoDtoSchema`
+de `@realfy/shared` (el asistente de la web arma su cuerpo con el tipo de entrada
+de ese esquema): `issuerId`, `ptoVta` (el número del punto de venta),
+`cbteTipo` (1, 2, 3, 6, 7, 8, 11, 12, 13), `concepto` (1, 2 o 3), `cbteFch`
+(`AAAA-MM-DD`, a no más de 5 días de hoy con productos y 10 con servicios),
+`receptor` (`docTipo` 80, 86, 96 o 99; `docNro`; `businessName`;
+`fiscalCondition`; `condicionIVAReceptorId`: 1, 4, 5, 6, 7, 8, 9, 10, 13, 15 o
+16), los importes `impTotal`, `impNeto`, `impIVA`, `impTotConc`,
+`impOpEx` e `impTrib` como **texto decimal** con hasta dos decimales (nunca un
+número), `monId` (`PES` o `DOL`) con `monCotiz` como texto, `iva` (el desglose
+por alícuota, que suma `impNeto` e `impIVA`), `tributos`, `opcionales`,
+`renglones` (descripción, cantidad, precio unitario y alícuota de cada renglón,
+como texto), `cbtesAsoc` y, con servicios, `fchServDesde`, `fchServHasta` y
+`fchVtoPago`. El servidor no confía en lo que calculó el cliente: recalcula el
+importe de cada alícuota (base × tasa, con un centavo de tolerancia), exige que la
+suma de las partes dé `impTotal` exacta y que los `renglones`, si vienen, den
+los importes; una clase C no lleva no gravado ni exento; el CUIT del receptor
+lleva su dígito verificador; la condición frente al IVA coincide con su código;
+la clase A va a responsables inscriptos y monotributistas y la B al resto;
+`cbtesAsoc` y el período asociado son excluyentes; y los importes caben en la base
+(13 enteros). Todo camino que emite (el asistente, la cuenta del locador y la
+anulación) pasa por el mismo esquema dentro del servicio. Una nota de débito o de
+crédito lleva el comprobante al que corresponde en `cbtesAsoc` (misma letra); la
+de crédito va por `/emit-nc` y la factura y la nota de débito por `/emit`. El
+emisor solo emite los tipos de su condición (responsable inscripto: A y B; los
+demás: C). `clientRequestId` es la clave de idempotencia: un reintento con la misma
+clave devuelve el comprobante ya emitido (cabecera `X-Idempotent-Replay`) y no
+emite otro, también si los dos pedidos llegan a la vez; la misma clave para otro
+comprobante (otro emisor, serie o receptor) es un 409 `IDEMPOTENCY_KEY_REUSED`: se compara
+la huella del pedido ya validado, con las claves ordenadas y sin las fechas que cambian con
+el día; un intento ya autorizado devuelve su comprobante aunque el importe se haya recalculado. La respuesta de la vista previa es
+`{ nextNumero, payload, warnings }`.
+
+**Emisión con reserva y conciliación (ADR-0022).** Antes de llamar a ARCA se guarda un
+intento «en curso» (`EmissionAttempt`) con el número previsto, la clave, el cobro y la huella
+del pedido, y se validan en esa misma reserva el cobro, la liquidación y la cuota de honorarios
+(404 `PAYMENT_NOT_FOUND`, `STATEMENT_NOT_FOUND` o `FEE_INSTALLMENT_NOT_FOUND`). La llamada se hace
+sin transacción abierta y el CAE se guarda en el intento apenas ARCA contesta. Si se corta en
+el medio, el reintento con la misma clave guarda el comprobante desde el CAE ya conocido o, si
+no se llegó a saber, **consulta a ARCA (`FECompConsultar`) antes de emitir otra vez**: un
+número solo se libera tras dos respuestas «no existe» (602) separadas por 5 minutos; algo que no
+tiene la forma esperada es «resultado desconocido», nunca «no existe». Un proceso cada cinco
+minutos concilia los intentos sin resolver de todos los ambientes. La clave es por inmobiliaria
+y ambiente: un intento ya autorizado devuelve su comprobante **solo si la huella del pedido coincide**; la
+misma clave con cualquier otro contenido (importe, moneda, emisor, serie o receptor) es 409 `IDEMPOTENCY_KEY_REUSED`. Códigos:
+409 `EMISSION_IN_PROGRESS` (hay otro comprobante de la serie en curso: reintentar),
+504 `ARCA_OUTCOME_UNKNOWN` (ARCA no contestó: reintentar con la misma clave),
+409 `ARCA_NUMBER_TAKEN` (el número ya lo usó otro comprobante), 422 `ARCA_REJECTED`
+(rechazo definitivo, con `afipCode`), 500 `COMPROBANTE_PERSIST_FAILED` (ARCA autorizó y el
+guardado falló: el CAE queda en el intento, estado `SinGuardar`), 409 `ENVIRONMENT_CHANGED`,
+409 `ARCA_DESYNC` (la numeración de ARCA no coincide: ver la sincronización más abajo) y
+409 `UNRESOLVED_ATTEMPTS` (hay emisiones sin resolver en la serie, o al cambiar de ambiente o
+quitar el certificado).
+
+**Fecha y errores previos al envío.** Antes de reservar se valida que la fecha del comprobante no sea anterior a la del último
+comprobante de la serie y el ambiente (400 `CBTE_DATE_BEFORE_LAST`, con `lastDate`). Lo que falla antes de mandar el pedido a ARCA
+(ticket, cliente, emisor) libera el número: nada llegó al organismo. Con el candado de producción apagado
+(`ARCA_PRODUCTION_ENABLED` sin `1`), un certificado que figura en producción tampoco emite ni consulta (409
+`ARCA_PRODUCTION_DISABLED`).
+
+**Comprobantes externos.** Un comprobante con `origin: 'externo'` no se imprime (409 `EXTERNAL_VOUCHER_NOT_PRINTABLE`) ni admite nota de
+crédito o anulación (409 `EXTERNAL_VOUCHER_NOT_CREDITABLE`), no cuenta como emitido por la plataforma en el panel ni en los informes y
+lleva `receptorName` y `receptorFiscalCondition` nulos (ARCA no los devuelve). Un comprobante con `requiresCreditNote: true` se
+guardó con su cobro ya anulado y hay que emitir una nota de crédito.
+
+**Emisiones sin resolver y sincronización de la numeración (solo Admin).**
+`GET /invoices/emission-attempts` lista los intentos `EnCurso` y `SinGuardar` con su estado, número,
+CAE, importe y último error; `POST /invoices/emission-attempts/:id/retry` reintenta la conciliación
+ya, sin esperar el margen, y responde `{ id, outcome }` con `authorized`, `released`, `pending` o
+`failed`. `POST /invoices/numbering/sync` (`{ issuerId, ptoVta, cbteTipo, confirm: true }`; sin
+`confirm` es 400) recorre desde el último número local + 1 hasta el último de ARCA, con un tope de
+50 por llamada, y responde `{ recovered, external, remaining, arcaLast }`: lo que coincide con un
+intento propio se recupera y el resto se registra como comprobante `origin: 'externo'`, solo con
+lo que devuelve ARCA (sin receptor, sin cobros ni cuenta corriente). Queda auditado.
+
+**Ambiente y fecha.** Cada comprobante guarda su `environment` (`simulado`,
+`homologacion` o `produccion`), que forma parte de la numeración y que no cambia: lo
+emitido fuera de producción lleva para siempre la marca de prueba en el PDF y no
+entra al libro de producción. El listado, los informes, el tablero, la facturación por
+cuenta del locador y la «factura vigente de un cobro» cuentan solo el ambiente actual
+(`?environment=all` en el listado trae todos); en un servidor simulado (`ARCA_MOCK=1`) los
+simulados sí cuentan. También guarda `cbteFch` (la fecha informada a ARCA,
+día de Argentina; es la que usan el PDF, el QR y el Libro IVA), una copia del
+emisor (`issuerCuit`, `issuerName`, `issuerFiscalCondition`, `issuerAddress`) y los
+`items`. Con `ARCA_MOCK=1` ningún servicio real recibe nada, tampoco el padrón
+(`GET /invoices/padron/:cuit` devuelve datos de relleno con `simulated: true`).
+**Candado de producción:** sin `ARCA_PRODUCTION_ENABLED=1` en el servidor, subir o
+reemplazar un certificado de producción y pasar a producción responden 409
+`ARCA_PRODUCTION_DISABLED`; el cambio de ambiente también aplica los controles de CUIT de la
+subida y se rechaza con emisiones sin resolver.
+
+**Notas de crédito.** El comprobante original tiene que existir en el sistema, con
+el mismo emisor y ambiente (409 `ORIGINAL_NOT_FOUND`), y la nota va al mismo
+receptor (409 `CREDIT_NOTE_RECEPTOR_MISMATCH`) y con la misma letra. El tope se
+calcula con el original bloqueado (`FOR UPDATE`) sumando las notas emitidas y las
+que están en curso, en total y por alícuota: dos notas simultáneas desde puntos de
+venta distintos no pueden superarlo (409 `CREDIT_NOTE_EXCEEDS_ORIGINAL`).
+
+**XML de WSFEv1.** El detalle sale en el orden del WSDL
+(`https://wswhomo.afip.gov.ar/wsfev1/service.asmx?WSDL`, tipo `FEDetRequest`), con
+`CanMisMonExt` en moneda extranjera (en pesos no se informa) y el CUIT y la fecha
+del comprobante asociado; una prueba compara el orden contra la lista tomada del
+WSDL. Referencia: *Manual del desarrollador, WS de Factura Electrónica RG 4291,
+versión 4.0, revisión del 17/03/2025*.
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
@@ -670,20 +779,31 @@ Admin. En la tabla, esos seis roles de lectura figuran como «Lectura».
 | GET | `/invoices/:id/pdf` | Comprobante en PDF. | Lectura |
 | POST | `/invoices/preview` | Simula la emisión sin enviarla al organismo. | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/emit` | Emite una factura A, B o C. `paymentId` y `feeInstallmentId` (cuota de honorario que factura) son opcionales; la moneda sale de `monId` (`PES` o `DOL`). | Admin, Gerente, Liquidaciones |
-| POST | `/invoices/emit-nc` | Emite una nota de crédito. | Admin, Gerente, Liquidaciones |
-| POST | `/invoices/:id/void` | Anula un comprobante por nota de crédito. | Admin, Gerente, Liquidaciones |
-| GET | `/invoices/healthcheck` | Estado de la conexión con los servicios del organismo. | Lectura |
+| POST | `/invoices/emit-nc` | Emite una nota de crédito sobre un comprobante emitido por la plataforma (409 `ORIGINAL_NOT_FOUND` si no existe): queda vinculada a él, va al mismo receptor y letra y no puede superar lo que le queda por acreditar, en total y por alícuota (409 `CREDIT_NOTE_EXCEEDS_ORIGINAL`, con `remaining`). | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/emission-attempts` | Emisiones sin resolver (`EnCurso`, `SinGuardar`) con su estado y último error. | Admin |
+| POST | `/invoices/emission-attempts/:id/retry` | Reintenta ya la conciliación de un intento (404 `ATTEMPT_NOT_FOUND`). Auditado. | Admin |
+| POST | `/invoices/emission-attempts/:id/close` | Cierra un intento **simulado** sin resolver (`{ reason }` de 5 a 300 caracteres; 409 `ATTEMPT_NOT_SIMULATED` si no lo es). Auditado. Un intento simulado nunca traba el paso a homologación o producción. | Admin |
+| POST | `/invoices/emission-attempts/:id/save-without-reference` | Guarda un comprobante autorizado por ARCA y no guardado sin la referencia perdida (cobro, liquidación o cuota borrados): `{ reason }`; responde `{ comprobanteId, lostReferences }`. 409 `ATTEMPT_NOT_UNSAVED` si el intento no está sin guardar. Auditado. | Admin |
+| POST | `/invoices/numbering/sync` | Sincroniza la numeración de una serie con ARCA (`confirm: true` obligatorio): recupera lo propio y registra el resto como comprobante externo. Auditado. | Admin |
+| POST | `/invoices/:id/void` | Anula un comprobante con una nota de crédito por lo que todavía no se acreditó (total y por alícuota: si ya hay notas parciales, lleva el saldo). 409 `ALREADY_FULLY_CREDITED` si no queda nada y `CANNOT_VOID_CREDIT_NOTE` si es una nota de crédito. | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/healthcheck` | Estado de la conexión con los servicios del organismo; incluye `simulated` y el ambiente del certificado. | Lectura |
+| GET | `/invoices/environment` | `{ simulated, hasCertificate, isProduction }`: si la facturación es simulada (`ARCA_MOCK=1`, nada llega a ARCA) y el ambiente del certificado, sin ningún dato de él. | Lectura |
 | GET | `/invoices/padron/:cuit` | Consulta de padrón por CUIT. | Lectura |
 | GET | `/invoices/param-cache/:type` | Tablas de parámetros en caché. | Lectura |
 | GET | `/invoices/certificate` | Metadatos del certificado cargado. | Admin |
-| POST | `/invoices/certificate` | Carga el certificado. La clave privada se guarda cifrada. | Admin |
+| POST | `/invoices/certificate` | Carga o reemplaza el certificado (`certPem`, `keyPem`; `isProduction` solo para elegir el ambiente: sin él, reemplazar conserva el del certificado anterior y la primera subida es homologación). Valida que sea un X.509 PEM, que la clave corresponda al certificado (400 `KEY_CERTIFICATE_MISMATCH`), que esté vigente (`CERTIFICATE_EXPIRED`, `CERTIFICATE_NOT_YET_VALID`) y que su CUIT sea el del emisor propio (`CERTIFICATE_CUIT_MISMATCH`); un certificado de producción tiene que llevar el CUIT de su titular (`CERTIFICATE_CUIT_REQUIRED`) y ser el de un emisor activo. Reemplaza la fila existente, descarta el cliente y el ticket de acceso anteriores, y deja el registro de accesos (`certificate:uploaded` o `certificate:replaced`) y la auditoría, sin la clave. `isProduction: true` exige `confirmProduction: true` (400 `PRODUCTION_CONFIRMATION_REQUIRED`). La clave privada se guarda cifrada con su propia clave de datos (`keyDekWrapped`); un certificado guardado antes de eso informa `keyReadable: false`, no se puede usar (422 `CERT_KEY_UNREADABLE`) y hay que volver a subirlo. | Admin |
+| PATCH | `/invoices/certificate/environment` | Pasa el certificado de homologación a producción o al revés (`isProduction`; producción exige `confirmProduction: true`). Registra quién lo cambió. Con `ARCA_MOCK=1` queda guardado pero no tiene efecto (`simulated: true` en la respuesta). | Admin |
 | DELETE | `/invoices/certificate` | Borra el certificado. Responde 204. | Admin |
 | GET | `/invoices/issuers` | Emisores dados de alta. | Lectura |
 | POST | `/invoices/issuers` | Da de alta un emisor propio o delegado. | Admin, Gerente, Liquidaciones |
-| PATCH | `/invoices/issuers/:id` | Edita un emisor. | Admin, Gerente, Liquidaciones |
-| DELETE | `/invoices/issuers/:id` | Baja de un emisor. | Admin, Gerente, Liquidaciones |
+| PATCH | `/invoices/issuers/:id` | Edita un emisor. El CUIT de un emisor con comprobantes no se cambia (409 `ISSUER_CUIT_LOCKED`). | Admin, Gerente, Liquidaciones |
+| DELETE | `/invoices/issuers/:id` | Baja lógica del emisor (deja de aparecer y de ofrecerse para emitir). 400 `ISSUER_HAS_COMPROBANTES` si ya emitió comprobantes. Dar de alta otra vez el mismo CUIT con `POST /invoices/issuers` lo reactiva sobre la misma fila (la delegación vuelve a `Pending`). | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/issuers/:id/verify-delegation` | Verifica la delegación del emisor. | Admin, Gerente, Liquidaciones |
 | POST | `/invoices/issuers/:id/sync-pdv` | Sincroniza los puntos de venta con el organismo. | Admin, Gerente, Liquidaciones |
+| GET | `/invoices/libro-iva` | Libros IVA Ventas generados, uno por emisor, período y ambiente, con todas sus versiones: `{ id, period, issuerId, issuerName, issuerCuit, environment, version, rowCount, generatedAt, presentedAt, fileName }`. No trae el enlace ni la clave del almacenamiento. | Admin, Gerente, Liquidaciones |
+| POST | `/invoices/libro-iva/generate` | Cuerpo `{ period, issuerId?, environment?, confirmPresented? }`. Genera el libro del mes (`AAAA-MM`, no futuro) de cada emisor con comprobantes, como una **versión nueva** (la anterior se conserva). Por defecto es el de producción; en un servidor simulado, el simulado, con la leyenda de prueba en la hoja. Lista al receptor, convierte a pesos con la cotización de cada comprobante (con columnas de moneda y cotización) y las notas de crédito restan. 422 `LIBRO_IVA_EMPTY` si no hay comprobantes; 409 `LIBRO_IVA_PRESENTED` si la última versión está presentada y no se manda `confirmPresented: true`. Queda auditado. | Admin, Gerente, Liquidaciones |
+| POST | `/invoices/libro-iva/:id/present` | Marca el libro como presentado (quién y cuándo): el proceso automático ya no lo regenera. Queda auditado. | Admin |
+| GET | `/invoices/libro-iva/:id/download` | Entrega el archivo `.xlsx` de esa versión por la API (autenticado), con `Content-Disposition: attachment; filename="libro-iva-ventas-AAAA-MM-<CUIT>-v<n>.xlsx"` (`-prueba` si no es de producción) y `Cache-Control: no-store`. Deja en la auditoría quién lo bajó. 404 `LIBRO_IVA_NOT_FOUND`. El enlace directo al almacenamiento no se entrega. | Admin, Gerente, Liquidaciones |
 
 ### Facturación por cuenta del locador (ADR-0017)
 

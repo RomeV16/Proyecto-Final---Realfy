@@ -8,6 +8,7 @@ import {
   voucherLetter,
   voucherNumber,
   voucherState,
+  fullyCredited,
 } from './voucher';
 
 describe('voucher', () => {
@@ -27,9 +28,9 @@ describe('voucher', () => {
   });
 
   it('da formato de CUIT solo a documentos de once cifras', () => {
-    expect(formatDocNumber('23319273964')).toBe('23-31927396-4');
+    expect(formatDocNumber('30000000015')).toBe('30-00000001-5');
     expect(formatDocNumber('20-32145678-3')).toBe('20-32145678-3');
-    expect(formatDocNumber('31927396')).toBe('31927396');
+    expect(formatDocNumber('00000001')).toBe('00000001');
     expect(formatDocNumber(null)).toBeNull();
   });
 
@@ -41,10 +42,20 @@ describe('voucher', () => {
     );
   });
 
-  it('una nota de crédito resta y un importe ilegible vale cero', () => {
-    expect(signedTotal({ type: 'FacturaC', impTotal: '100.5' })).toBe(100.5);
-    expect(signedTotal({ type: 'NotaCreditoC', impTotal: 30 })).toBe(-30);
-    expect(signedTotal({ type: 'FacturaC', impTotal: 'x' })).toBe(0);
-    expect(signedTotal({ type: 'FacturaC' })).toBe(0);
+  it('CP-1941: una nota de crédito resta y un importe ilegible vale cero', () => {
+    expect(signedTotal({ type: 'FacturaC', impTotal: '100.5' })).toBe('100.50');
+    expect(signedTotal({ type: 'NotaCreditoC', impTotal: 30 })).toBe('-30.00');
+    expect(signedTotal({ type: 'FacturaC', impTotal: 'x' })).toBe('0');
+    expect(signedTotal({ type: 'FacturaC' })).toBe('0.00');
+  });
+
+  it('CP-1940: un comprobante está acreditado por completo cuando las notas suman su total, en decimales exactos', () => {
+    const note = (impTotal: string) => ({ id: 'n', type: 'NotaCreditoC', puntoDeVenta: 1, numero: 1, impTotal });
+    expect(fullyCredited({ impTotal: '1000', creditNotes: [] })).toBe(false);
+    expect(fullyCredited({ impTotal: '1000', creditNotes: [note('999.99')] })).toBe(false);
+    expect(fullyCredited({ impTotal: '1000', creditNotes: [note('600'), note('400.00')] })).toBe(true);
+    // 0.1 + 0.2 en coma flotante no da 0.3
+    expect(fullyCredited({ impTotal: '0.30', creditNotes: [note('0.1'), note('0.2')] })).toBe(true);
+    expect(fullyCredited({ impTotal: '1000' })).toBe(false);
   });
 });

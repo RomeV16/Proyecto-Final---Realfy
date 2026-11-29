@@ -59,8 +59,15 @@ describe('ArcaClientFactory', () => {
     getCondicionIvaReceptor: jest.fn().mockResolvedValue([]),
   };
 
+  const previousProduction = process.env['ARCA_PRODUCTION_ENABLED'];
+  afterEach(() => {
+    if (previousProduction === undefined) delete process.env['ARCA_PRODUCTION_ENABLED'];
+    else process.env['ARCA_PRODUCTION_ENABLED'] = previousProduction;
+  });
+
   beforeEach(async () => {
     jest.clearAllMocks();
+    process.env['ARCA_PRODUCTION_ENABLED'] = '1';
 
     prismaMock = {
       client: {
@@ -187,8 +194,21 @@ describe('ArcaClientFactory', () => {
     expect(client).toBeDefined();
   });
 
+  it('CP-2524 (M4): con el candado de producción apagado un certificado marcado como producción no emite ni consulta', async () => {
+    delete process.env['ARCA_PRODUCTION_ENABLED'];
+    prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(makeMockCert({ isProduction: true }));
+    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor')).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'ARCA_PRODUCTION_DISABLED' },
+    });
+    expect(wsfev1Mock.createBinding).not.toHaveBeenCalled();
+    // Homologación no lo necesita.
+    prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(makeMockCert({ isProduction: false }));
+    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor')).resolves.toBeDefined();
+  });
+
   it('respects isProduction flag from certificate', async () => {
-    prismaMock.client.arcaCertificate.findFirst.mockResolvedValueOnce(
+    prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(
       makeMockCert({ isProduction: true }),
     );
 
@@ -199,5 +219,53 @@ describe('ArcaClientFactory', () => {
       expect.any(Object),
       true,
     );
+  });
+
+  it('CP-1969: un cliente armado contra otro ambiente o con el certificado anterior no se reutiliza', async () => {
+    await factory.getClient('tenant-1', 'issuer-1', 'actor');
+    expect(wsaaMock.getTa).toHaveBeenCalledTimes(1);
+
+    // Se reemplazó el certificado: otra fecha de modificación.
+    prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(makeMockCert({ updatedAt: new Date('2026-11-20T00:00:00Z') }));
+    await factory.getClient('tenant-1', 'issuer-1', 'actor');
+    expect(wsaaMock.getTa).toHaveBeenCalledTimes(2);
+
+    // Se cambió el ambiente.
+    prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(
+      makeMockCert({ updatedAt: new Date('2026-11-21T00:00:00Z'), isProduction: true }),
+    );
+    await factory.getClient('tenant-1', 'issuer-1', 'actor');
+    expect(wsaaMock.getTa).toHaveBeenCalledTimes(3);
+    expect(wsfev1Mock.createBinding).toHaveBeenLastCalledWith(expect.any(String), expect.any(Object), true);
+  });
+
+  it('CP-2321: si el ambiente esperado no es el que corresponde ahora, no se arma ningún cliente', async () => {
+    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor', 'produccion')).rejects.toMatchObject({
+      status: 409,
+      response: { error: 'ENVIRONMENT_CHANGED' },
+    });
+    expect(wsfev1Mock.createBinding).not.toHaveBeenCalled();
+    await expect(factory.getClient('tenant-1', 'issuer-1', 'actor', 'homologacion')).resolves.toBeDefined();
+  });
+
+  it('CP-1969: con el simulador el cliente numera desde la base y no usa el certificado', async () => {
+    const previous = process.env['ARCA_MOCK'];
+    process.env['ARCA_MOCK'] = '1';
+    try {
+      prismaMock.client.comprobante = {
+        aggregate: jest.fn().mockResolvedValue({ _max: { numero: 7 } }),
+        findFirst: jest.fn().mockResolvedValue(null),
+      };
+      const client = await factory.getClient('tenant-1', 'issuer-1', 'actor');
+      expect(await client.afip.ElectronicBilling.getLastVoucher(1, 11)).toBe(7);
+      expect(prismaMock.client.comprobante.aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ environment: 'simulado', puntoDeVenta: 1, cbteTipo: 11 }) }),
+      );
+      expect(await client.afip.ElectronicBilling.getVoucher(1, 11, 9)).toBeNull();
+      expect(wsaaMock.getTa).not.toHaveBeenCalled();
+    } finally {
+      if (previous === undefined) delete process.env['ARCA_MOCK'];
+      else process.env['ARCA_MOCK'] = previous;
+    }
   });
 });

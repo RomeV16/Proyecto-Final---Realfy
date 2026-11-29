@@ -68,7 +68,11 @@ export const UNMAPPED_ROUTE_ROOTS: Readonly<Record<string, string>> = {
 /** Rutas cuyo segundo segmento ya es otro recurso (`/import/batches`, `/invoices/issuers`). */
 export const SUBROUTE_ENTITY: Readonly<Record<string, string>> = {
   'import/batches': 'ImportBatch',
+  'invoices/certificate': 'ArcaCertificate',
   'invoices/issuers': 'ArcaIssuer',
+  'invoices/libro-iva': 'LibroIvaExport',
+  'invoices/emission-attempts': 'EmissionAttempt',
+  'invoices/numbering': 'Comprobante',
   'invoices/pdv': 'ArcaPuntoDeVenta',
 };
 

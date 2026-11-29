@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
-import { ComprobanteType } from '@realfy/shared';
+import { ComprobanteType, Money } from '@realfy/shared';
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from '@/i18n/navigation';
 import { Badge, type BadgeVariant } from '@/components/ui/badge';
@@ -16,7 +16,7 @@ import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDate, formatLocalDate, formatMoneyFixed } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
-import { TestingNotice, useArcaEnvironment } from './arca-environment';
+import { SimulatedNotice, TestingNotice, useBillingEnvironment } from './arca-environment';
 import {
   formatDocNumber,
   isCreditNote,
@@ -66,7 +66,8 @@ export function InvoiceList() {
   const tState = useTranslations('invoices.arcaStates');
   const locale = useLocale();
   const canEmit = useCan('invoices.emit');
-  const environment = useArcaEnvironment();
+  const canSeePending = useCan('lessorInvoicing.view');
+  const environment = useBillingEnvironment();
 
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [data, setData] = useState<PaginatedResponse | null>(null);
@@ -96,7 +97,8 @@ export function InvoiceList() {
 
   const items = data?.items ?? [];
   const totalPages = data?.totalPages ?? 1;
-  const pageTotal = items.reduce((sum, item) => sum + signedTotal(item), 0);
+  // Suma exacta en decimales: una factura menos su nota de crédito no deja residuos de coma flotante.
+  const pageTotal = items.reduce((sum, item) => sum.plus(signedTotal(item)), new Money(0)).toFixed(2);
   // Pesos y dólares no se suman: con monedas mezcladas la página no lleva total.
   const sameCurrency = items.every((item) => (item.currency ?? 'ARS') === (items[0]?.currency ?? 'ARS'));
 
@@ -129,12 +131,14 @@ export function InvoiceList() {
           <p className="mt-1 max-w-2xl text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/invoices/pending"
-            className="inline-flex h-9 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-sunken)]"
-          >
-            {t('pendingLink')}
-          </Link>
+          {canSeePending && (
+            <Link
+              href="/invoices/pending"
+              className="inline-flex h-9 items-center rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-sunken)]"
+            >
+              {t('pendingLink')}
+            </Link>
+          )}
           {canEmit && (
             <Link
               href="/invoices/new"
@@ -147,7 +151,8 @@ export function InvoiceList() {
         </div>
       </header>
 
-      <TestingNotice environment={environment} />
+      <SimulatedNotice environment={environment} />
+      <TestingNotice environment={environment.environment} />
 
       <div className="flex flex-wrap items-center gap-3">
         <Select
@@ -217,6 +222,9 @@ export function InvoiceList() {
                       <span className="block max-w-[16rem] truncate text-[var(--color-text)]">
                         {item.receptorName || tTable('noReceptor')}
                       </span>
+                      {item.origin === 'externo' && (
+                        <Badge variant="neutral" size="sm">{tTable('external')}</Badge>
+                      )}
                       {item.docNro && (
                         <span className={`${MONO} text-xs text-[var(--color-muted)]`}>{formatDocNumber(item.docNro)}</span>
                       )}
@@ -244,15 +252,17 @@ export function InvoiceList() {
                     </td>
                     <td className={TD}>{stateBadge(item)}</td>
                     <td className={`${TD} text-right`}>
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadPdf(item.id)}
-                        title={tTable('pdf')}
-                        aria-label={tTable('pdfOf', { number: voucherNumber(item) })}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-brand-600"
-                      >
-                        <Icon name="download" className="h-4 w-4" />
-                      </button>
+                      {item.origin !== 'externo' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadPdf(item.id)}
+                          title={tTable('pdf')}
+                          aria-label={tTable('pdfOf', { number: voucherNumber(item) })}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-muted)] transition-colors hover:bg-[var(--color-surface)] hover:text-brand-600"
+                        >
+                          <Icon name="download" className="h-4 w-4" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -301,14 +311,16 @@ export function InvoiceList() {
                   <span className={`${MONO} text-xs text-[var(--color-muted)]`}>{item.cae ? `CAE ${item.cae}` : ''}</span>
                   <span className="flex items-center gap-2">
                     {stateBadge(item)}
-                    <button
-                      type="button"
-                      onClick={() => void handleDownloadPdf(item.id)}
-                      className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--color-border)] px-2 text-xs font-medium text-[var(--color-text)]"
-                    >
-                      <Icon name="download" className="h-3.5 w-3.5" />
-                      {tTable('pdf')}
-                    </button>
+                    {item.origin !== 'externo' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadPdf(item.id)}
+                        className="inline-flex h-8 items-center gap-1 rounded-md border border-[var(--color-border)] px-2 text-xs font-medium text-[var(--color-text)]"
+                      >
+                        <Icon name="download" className="h-3.5 w-3.5" />
+                        {tTable('pdf')}
+                      </button>
+                    )}
                   </span>
                 </div>
               </li>

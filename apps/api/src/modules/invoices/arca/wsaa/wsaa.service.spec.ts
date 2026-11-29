@@ -94,6 +94,8 @@ function makeMockCert(overrides: Record<string, unknown> = {}) {
     certEncrypted: Buffer.from('enc-cert'),
     keyEncrypted: Buffer.from('enc-key'),
     dekWrapped: Buffer.from('wrapped-dek'),
+    keyDekWrapped: Buffer.from('wrapped-key-dek'),
+    updatedAt: new Date('2026-11-01T00:00:00Z'),
     ...overrides,
   };
 }
@@ -176,6 +178,152 @@ describe('WsaaService', () => {
       expect(cryptoMock.decrypt).toHaveBeenCalledTimes(2);
     });
 
+    it('CP-1950: descifra la clave privada con su propia clave de datos, no con la del certificado', async () => {
+      await service.getTa('tenant-1', 'wsfe');
+      const [certCall, keyCall] = cryptoMock.decrypt.mock.calls.map((c: any[]) => c[0]);
+      expect(Buffer.from(certCall.dek_wrapped).toString()).toBe('wrapped-dek');
+      expect(Buffer.from(keyCall.dek_wrapped).toString()).toBe('wrapped-key-dek');
+    });
+
+    it('CP-1951: un certificado guardado sin clave de datos propia pide volver a subirlo, sin llamar a ARCA', async () => {
+      prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(makeMockCert({ keyDekWrapped: null }));
+      const https = require('https');
+      await expect(service.getTa('tenant-1', 'wsfe')).rejects.toMatchObject({ response: { error: 'CERT_KEY_UNREADABLE' } });
+      expect(https.request).not.toHaveBeenCalled();
+    });
+
+    it('CP-1951: una clave que no se puede descifrar es el mismo error y no un 500', async () => {
+      cryptoMock.decrypt.mockReset();
+      cryptoMock.decrypt
+        .mockResolvedValueOnce(Buffer.from('-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----\n'))
+        .mockRejectedValueOnce(new Error('ciphertext authentication failed'));
+      await expect(service.getTa('tenant-1', 'wsfe')).rejects.toMatchObject({ status: 422, response: { error: 'CERT_KEY_UNREADABLE' } });
+    });
+
+    describe('CP-2322: el ticket se guarda cifrado y se reutiliza entre reinicios e instancias', () => {
+      const stored = (overrides: Record<string, unknown> = {}) => ({
+        tenantId: 'tenant-1',
+        service: 'wsfe',
+        environment: 'homologacion',
+        ticketEncrypted: Buffer.from('cifrado'),
+        dekWrapped: Buffer.from('dek'),
+        expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000),
+        updatedAt: new Date('2026-11-15T00:00:00Z'),
+        ...overrides,
+      });
+      beforeEach(() => {
+        prismaMock.client.arcaAccessTicket = { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn().mockResolvedValue({}) };
+        cryptoMock.encrypt = jest.fn().mockResolvedValue({ ciphertext: Buffer.from('c'), dek_wrapped: Buffer.from('d') });
+      });
+
+      it('un ticket guardado y vigente se usa sin pedir otro a WSAA', async () => {
+        const https = require('https');
+        prismaMock.client.arcaAccessTicket.findFirst.mockResolvedValue(stored());
+        cryptoMock.decrypt.mockReset();
+        cryptoMock.decrypt.mockResolvedValue(Buffer.from(JSON.stringify({ token: 'T-GUARDADO', sign: 'S-GUARDADO' })));
+        const ta = await service.getTa('tenant-1', 'wsfe');
+        expect(ta).toMatchObject({ token: 'T-GUARDADO', sign: 'S-GUARDADO' });
+        expect(https.request).not.toHaveBeenCalled();
+      });
+
+      it('un ticket nuevo se guarda cifrado, sin el token ni la firma en claro', async () => {
+        await service.getTa('tenant-1', 'wsfe');
+        const [{ where, create }] = prismaMock.client.arcaAccessTicket.upsert.mock.calls[0];
+        expect(where).toEqual({ tenantId_service_environment: { tenantId: 'tenant-1', service: 'wsfe', environment: 'homologacion' } });
+        expect(JSON.stringify(create)).not.toContain('MOCK_TOKEN_VALUE');
+        expect(cryptoMock.encrypt).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(cryptoMock.encrypt.mock.calls[0][0].toString())).toEqual({ token: 'MOCK_TOKEN_VALUE', sign: 'MOCK_SIGN_VALUE' });
+      });
+
+      it.each([
+        ['vencido', { expiresAt: new Date(Date.now() - 1000) }],
+        ['pedido antes del último cambio del certificado', { updatedAt: new Date('2026-10-01T00:00:00Z') }],
+      ])('un ticket guardado %s no se usa', async (_name, change) => {
+        const https = require('https');
+        prismaMock.client.arcaAccessTicket.findFirst.mockResolvedValue(stored(change));
+        await service.getTa('tenant-1', 'wsfe');
+        expect(https.request).toHaveBeenCalledTimes(1);
+      });
+
+      const failOnce = (message: string) => {
+        const https = require('https');
+        https.request.mockImplementationOnce(() => ({
+          on: (event: string, handler: (e: Error) => void) => {
+            if (event === 'error') setImmediate(() => handler(new Error(message)));
+          },
+          write: jest.fn(),
+          end: jest.fn(),
+        }));
+      };
+
+      it('CP-2533 (B10): si WSAA dice que ya hay un ticket vigente (otra instancia renovó a la vez) se usa el guardado, aunque esté dentro del margen de renovación', async () => {
+        prismaMock.client.arcaAccessTicket.findFirst.mockResolvedValue(stored({ expiresAt: new Date(Date.now() + 10 * 60 * 1000) }));
+        cryptoMock.decrypt.mockReset();
+        cryptoMock.decrypt.mockResolvedValue(Buffer.from(JSON.stringify({ token: 'T-OTRA-INSTANCIA', sign: 'S' })));
+        failOnce('El CEE ya posee un TA valido para el acceso al WSN solicitado');
+        await expect(service.getTa('tenant-1', 'wsfe')).resolves.toMatchObject({ token: 'T-OTRA-INSTANCIA' });
+      });
+
+      it('CP-2533 (B10): si WSAA falla por otra razón y el ticket anterior todavía no venció, se sigue con ese; vencido, el error sube', async () => {
+        prismaMock.client.arcaAccessTicket.findFirst.mockResolvedValue(stored({ expiresAt: new Date(Date.now() + 10 * 60 * 1000) }));
+        cryptoMock.decrypt.mockReset();
+        cryptoMock.decrypt.mockResolvedValue(Buffer.from(JSON.stringify({ token: 'T-VIGENTE', sign: 'S' })));
+        failOnce('connect ECONNREFUSED');
+        await expect(service.getTa('tenant-1', 'wsfe')).resolves.toMatchObject({ token: 'T-VIGENTE' });
+        service.invalidateAll('tenant-1');
+        prismaMock.client.arcaAccessTicket.findFirst.mockResolvedValue(stored({ expiresAt: new Date(Date.now() - 1000) }));
+        failOnce('connect ECONNREFUSED');
+        await expect(service.getTa('tenant-1', 'wsfe')).rejects.toThrow('ECONNREFUSED');
+      });
+
+      it('CP-2641: una llamada a WSAA que nunca responde se corta en el plazo total', async () => {
+        const https = require('https');
+        let onError: ((e: Error) => void) | undefined;
+        https.request.mockImplementationOnce(() => ({
+          on: (event: string, handler: (e: Error) => void) => {
+            if (event === 'error') onError = handler;
+          },
+          write: jest.fn(),
+          end: jest.fn(),
+          destroy: (err: Error) => onError?.(err),
+        }));
+        const previous = process.env['ARCA_HTTP_TOTAL_MS'];
+        process.env['ARCA_HTTP_TOTAL_MS'] = '40';
+        try {
+          await expect(service.getTa('tenant-1', 'wsfe')).rejects.toThrow(/total deadline exceeded/);
+        } finally {
+          if (previous === undefined) delete process.env['ARCA_HTTP_TOTAL_MS'];
+          else process.env['ARCA_HTTP_TOTAL_MS'] = previous;
+        }
+      });
+
+      it('si no se puede leer o guardar el ticket igual se emite', async () => {
+        prismaMock.client.arcaAccessTicket.findFirst.mockRejectedValue(new Error('base caída'));
+        prismaMock.client.arcaAccessTicket.upsert.mockRejectedValue(new Error('base caída'));
+        await expect(service.getTa('tenant-1', 'wsfe')).resolves.toMatchObject({ token: 'MOCK_TOKEN_VALUE' });
+      });
+    });
+
+    it('CP-1969: el ticket de un certificado anterior o de otro ambiente no se reutiliza', async () => {
+      const https = require('https');
+      await service.getTa('tenant-1', 'wsfe');
+      expect(https.request).toHaveBeenCalledTimes(1);
+
+      // Se reemplazó el certificado: otra fecha de modificación, otra clave de caché.
+      prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(makeMockCert({ updatedAt: new Date('2026-11-20T00:00:00Z') }));
+      cryptoMock.decrypt.mockResolvedValue(Buffer.from('-----BEGIN X-----\nMOCK\n-----END X-----\n'));
+      await service.getTa('tenant-1', 'wsfe');
+      expect(https.request).toHaveBeenCalledTimes(2);
+
+      // Y el cambio de ambiente también.
+      prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(
+        makeMockCert({ updatedAt: new Date('2026-11-20T00:00:00Z'), isProduction: true }),
+      );
+      await service.getTa('tenant-1', 'wsfe');
+      expect(https.request).toHaveBeenCalledTimes(3);
+      expect(capturedRequestOptions.hostname).toBe('wsaa.afip.gov.ar');
+    });
+
     it('caches TA — second call does not re-call WSAA', async () => {
       await service.getTa('tenant-1', 'wsfe');
       await service.getTa('tenant-1', 'wsfe');
@@ -206,7 +354,7 @@ describe('WsaaService', () => {
     });
 
     it('uses prod endpoint when isProduction=true', async () => {
-      prismaMock.client.arcaCertificate.findFirst.mockResolvedValueOnce(
+      prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(
         makeMockCert({ isProduction: true }),
       );
 
@@ -221,7 +369,7 @@ describe('WsaaService', () => {
     });
 
     it('throws NotFoundException when no active certificate', async () => {
-      prismaMock.client.arcaCertificate.findFirst.mockResolvedValueOnce(null);
+      prismaMock.client.arcaCertificate.findFirst.mockResolvedValue(null);
 
       await expect(service.getTa('tenant-1', 'wsfe')).rejects.toThrow(NotFoundException);
     });

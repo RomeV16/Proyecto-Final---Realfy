@@ -117,9 +117,13 @@ describe('ConfiguracionPage', () => {
       mockApi();
       renderEs(<ConfiguracionPage />);
       await screen.findByRole('heading', { name: 'Configuración' });
+      // La facturación la configuran los roles que la API deja (Admin, Gerente y Liquidaciones), no solo quien edita la inmobiliaria.
+      const seesFiscal = role === 'Liquidaciones';
       for (const [label] of EDIT_LINKS) {
+        if (label === 'Configurar facturación' && seesFiscal) continue;
         expect(screen.queryByRole('link', { name: label })).not.toBeInTheDocument();
       }
+      expect(Boolean(screen.queryByRole('link', { name: 'Configurar facturación' }))).toBe(seesFiscal);
       expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
       expect(
         screen.getByText('Solo los administradores pueden editar la configuración'),
