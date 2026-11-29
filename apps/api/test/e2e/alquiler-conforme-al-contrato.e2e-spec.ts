@@ -914,7 +914,8 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       ['emitido, anulado, corrección, enero', ['E', 'X', 'T', 'G1'], 0],
       ['corrección, emitir bloqueado, enero, editar al definitivo, emitir, febrero', ['T', 'Eb', 'G1', 'Edit', 'E', 'G2'], D],
       ['corrección, editar a un importe propio y confirmarlo, emitir, enero', ['T', 'Edit104800', 'C', 'E', 'G1'], 104800],
-      ['corrección, editar a un importe propio y confirmarlo con la casilla, emitir, enero', ['T', 'Edit104800', 'Cb', 'E', 'G1'], D],
+      // Con la casilla queda pendiente solo la diferencia del provisorio (510): el importe propio se respeta.
+      ['corrección, editar a un importe propio y confirmarlo con la casilla, emitir, enero', ['T', 'Edit104800', 'Cb', 'E', 'G1'], 104800 + D - P],
     ];
 
     it.each(branches)('CP-2400 — %s', async (_name, sequence, total) => {
@@ -1006,7 +1007,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
       await generate(admin, 12, 2026);
       const dec = await liquidacionOf(admin, contract.id, '2026-12');
       // Diciembre salió con 100.000 antes de que hubiera índice.
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1 } });
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '100000', approvedAt: new Date() } as any });
       await ipc(tenantId, '2026-10', '2.500000', true);
       await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
       await prisma.baseClient.indexData.updateMany({
@@ -1038,7 +1039,7 @@ describe('El alquiler del borrador frente al contrato (e2e)', () => {
         ['Alquiler', '100000'],
         ['Descuento', '10000'],
       ]);
-      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1 } });
+      await rawPrisma().liquidacion.update({ where: { id: dec.id }, data: { status: 'Enviada', receiptSeq: 1, approvedRentNet: '90000', approvedAt: new Date() } as any });
       await ipc(tenantId, '2026-10', '2.500000', true);
       await post(admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
       // El cargo del ajuste tardío es neto de la bonificación: (104.550 − 100.000) × 0,9.
