@@ -138,6 +138,29 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-247 | Operar sobre lo que ya existe queda bloqueado por algo eliminado que es historia | Media | — | CP-1769, CP-1770, CP-1771 | — | Corregido (29 nov) |
 | DEF-248 | La unión de personas no reemplaza a la unida en los garantes de los períodos de renovación | Baja | — | CP-1772 | — | Corregido (29 nov) |
 | DEF-249 | Se puede eliminar una persona o una propiedad con operación en curso, y las fichas eliminadas siguen ofreciendo acciones | Media | — | CP-1773, CP-1775, CP-1776, CP-1777, CP-1778 | — | Corregido (29 nov) |
+| DEF-360 | El micrositio es inalcanzable para una inmobiliaria registrada desde la aplicación y Configuración no deja ver ni cambiar el identificador | Alta | — | CP-2170 a CP-2172 | — | Corregido (29 nov) |
+| DEF-361 | La inmobiliaria registrada queda con un CUIT inventado que sale impreso en los contratos y que ninguna pantalla permite corregir | Media | — | CP-2173 a CP-2176 | — | Corregido (29 nov) |
+| DEF-362 | El rol Ventas no puede reasignar interesados ni elegir responsable | Alta | — | CP-2177, CP-2178 | — | Corregido (29 nov) |
+| DEF-363 | Enviar correo desde un interesado no se puede usar: no hay pantalla de plantillas, el listado da 403 a Ventas, el error se traga y el envío apagado no se explica | Alta | — | CP-2179 a CP-2182, CP-2214 | — | Corregido (29 nov) |
+| DEF-364 | Todas las tarjetas del embudo dicen «Sin propiedad» | Alta | — | CP-2183, CP-2184 | — | Corregido (29 nov) |
+| DEF-365 | Devolver o retener una seña con importe parcial y pactar el honorario de una venta fallan si se escribe con coma decimal | Media | — | CP-2185, CP-2186 | — | Corregido (29 nov) |
+| DEF-366 | El tablero del embudo muestra y deja mover interesados ya convertidos o perdidos | Media | — | CP-2187 a CP-2189 | — | Corregido (29 nov) |
+| DEF-367 | Un interesado no se puede editar ni cargarle presupuesto, y la ficha no permite reasignar, convertir ni perder | Media | — | CP-2190, CP-2191 | — | Corregido (29 nov) |
+| DEF-368 | Si falla la carga de interesados la lista dice «No hay interesados» | Media | — | CP-2192 | — | Corregido (29 nov) |
+| DEF-369 | Una inmobiliaria nueva no tiene plantillas de contrato y no hay botón para cargar las predeterminadas | Media | — | CP-2193, CP-2194 | — | Corregido (29 nov) |
+| DEF-370 | Pagos aparece en el menú de roles que reciben 403, `/import` no tiene guardia de rol y las pantallas por dirección no avisan la falta de permiso | Media | — | CP-2195, CP-2196 | — | Corregido (29 nov) |
+| DEF-371 | Responder en la bandeja con el envío apagado da por cumplido el plazo de primera respuesta | Media | — | CP-2197, CP-2198 | — | Corregido (29 nov) |
+| DEF-372 | En la bandeja el enlace al interesado lleva a la lista, la lista tiene un tope de 50 sin paginar y no ofrece reintento | Media | — | CP-2199, CP-2200 | — | Corregido (29 nov) |
+| DEF-373 | No hay pantalla de auditoría aunque el permiso y la API existen | Alta | — | CP-2201, CP-2202, CP-2215, CP-2216 | — | Corregido (29 nov) |
+| DEF-374 | La sesión del panel y del portal vence a los 15 minutos de inactividad aunque la renovación de 7 días siga vigente | Media | — | CP-2203, CP-2204 | — | Corregido (29 nov) |
+| DEF-375 | El ingreso informa «credenciales inválidas» ante un límite de intentos o una falla del servidor, y el ingreso del portal ignora el destino | Baja | — | CP-2205, CP-2206 | — | Corregido (29 nov) |
+| DEF-376 | La importación recorta los errores por fila sin avisar y la subida usa `fetch` directo sin renovar la sesión | Baja | — | CP-2207, CP-2208 | — | Corregido (29 nov) |
+| DEF-377 | El logo de la inmobiliaria no se puede quitar | Baja | — | CP-2209 | — | Corregido (29 nov) |
+| DEF-378 | La vista previa del correo inyecta el HTML de la plantilla en la página y no resuelve la propiedad | Baja | — | CP-2210 | — | Corregido (29 nov) |
+| DEF-379 | Convertir un interesado propone siempre «Inquilino», aunque sea de un embudo de venta | Baja | — | CP-2211 | — | Corregido (29 nov) |
+| DEF-380 | Las interacciones y las visitas de la ficha quedan limitadas a 50 sin paginar | Baja | — | CP-2212 | — | Corregido (29 nov) |
+| DEF-381 | Los errores de la API en acciones de interesados se muestran en inglés | Baja | — | CP-2213 | — | Corregido (29 nov) |
+| DEF-382 | Con más de 100 propiedades, o de 50 señas pendientes, las siguientes son inalcanzables | Media | — | CP-2217 | — | Corregido (29 nov) |
 
 ---
 
@@ -1866,3 +1889,301 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la baja empieza bloqueando su fila (FOR UPDATE) y los controles de vínculo nuevo dentro de una transacción la leen con FOR SHARE; `assertPersonRemovable` y `assertPropertyRemovable` corren dentro de la transacción de la baja con los bloqueos nuevos (409 con el detalle y un enlace a cada cosa, que la web muestra); rigen para las bajas nuevas, no para la migración ni la reparación al arrancar. Las fichas de propiedad y proveedor muestran el aviso y quitan las acciones; las pantallas de historia marcan «(eliminado)».
 - **Prueba de regresión:** CP-1773, CP-1775, CP-1776, CP-1777, CP-1778.
 - **Evidencia rojo/verde:** los casos son nuevos y fallan contra el código anterior de la rama; verde en la pasada completa final.
+## DEF-360 — El micrositio es inalcanzable para una inmobiliaria registrada desde la aplicación y Configuración no deja ver ni cambiar el identificador
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2170 a CP-2172.
+- **Severidad:** alta.
+- **Pasos para reproducir:** registrar una inmobiliaria, publicar propiedades en el micrositio y abrir `/es/p/<identificador>`.
+- **Resultado esperado:** el registro asigna un identificador único y Configuración lo muestra, lo cambia y da la dirección pública.
+- **Causa raíz:** no había identificador (`slug` vacío), la API pública resuelve todo por identificador y la pantalla de Configuración no tenía el campo ni mostraba la dirección.
+- **Corrección:** el registro lo arma a partir del nombre (con sufijo numérico si ya existe); Configuración lo muestra con un enlace a la dirección pública, valida el formato, informa un identificador tomado (409 `SLUG_ALREADY_TAKEN`) y pide confirmar el cambio porque los enlaces ya compartidos dejan de funcionar.
+- **Prueba de regresión:** CP-2170 y CP-2171 en `test/e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2172 en `app/[locale]/(app)/configuracion/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-361 — La inmobiliaria registrada queda con un CUIT inventado que sale impreso en los contratos y que ninguna pantalla permite corregir
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2173 a CP-2176.
+- **Severidad:** media.
+- **Pasos para reproducir:** registrar una inmobiliaria y generar un contrato desde una plantilla.
+- **Resultado esperado:** sin CUIT cargado, el documento avisa que falta; Configuración permite cargarlo y corregirlo con el dígito verificador validado.
+- **Causa raíz:** el registro guardaba `00-<números>-0` («se actualiza durante el onboarding», que no existe), el esquema de edición lo omitía y la pantalla lo mostraba de solo lectura.
+- **Corrección:** el CUIT pasa a ser opcional (migración `20261129063000_cuit_de_la_inmobiliaria_opcional`, que no toca ningún dato existente), Configuración lo carga y lo corrige, y generar un documento cuya plantilla imprime el CUIT responde 400 `TENANT_CUIT_REQUIRED` mientras falta. Un CUIT provisorio ya cargado se marca para corregir y no impide guardar el resto; la migración no lo reemplaza porque no puede saber cuáles son reales.
+- **Prueba de regresión:** CP-2173 y CP-2174 en `test/e2e/comercial-y-configuracion.e2e-spec.ts`; CP-2175 en `contract-templates/contract-templates.service.spec.ts`; CP-2176 en `configuracion/page.screen.test.tsx`; el check 31 del ensayo de migraciones.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-362 — El rol Ventas no puede reasignar interesados ni elegir responsable
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2177, CP-2178.
+- **Severidad:** alta.
+- **Pasos para reproducir:** entrar como Ventas, abrir Reasignar o el alta de un interesado.
+- **Resultado esperado:** la lista de responsables trae a los usuarios que gestionan interesados.
+- **Causa raíz:** la lista salía de `GET /users` (solo Admin y Gerente) y el 403 se ignoraba: la lista quedaba vacía.
+- **Corrección:** nuevo `GET /leads/assignable-users` (id, nombre y rol, solo activos, solo roles comerciales) y la web lo usa en el alta, la reasignación, el filtro y la ficha.
+- **Prueba de regresión:** CP-2177 y CP-2178 en `comercial-y-configuracion.e2e-spec.ts` y en `components/leads/lead-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-363 — Enviar correo desde un interesado no se puede usar: no hay pantalla de plantillas, el listado da 403 a Ventas, el error se traga y el envío apagado no se explica
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2179 a CP-2182, CP-2214.
+- **Severidad:** alta.
+- **Pasos para reproducir:** abrir un interesado con correo y tocar Enviar correo.
+- **Resultado esperado:** el selector trae las plantillas activas, el error se ve y, con el envío apagado, dice que no se envió.
+- **Causa raíz:** no existía la administración de plantillas de correo, `GET /email-templates` era de Admin, Gerente y Marketing, la web tragaba el error y el envío apagado respondía un error genérico; además `to` aceptaba cualquier dirección.
+- **Corrección:** Configuración → Plantillas de correo (alta, edición, baja, vista previa); Ventas lee solo las activas; el envío apagado responde 409 `MESSAGING_OFF` y no registra interacción; el destinatario tiene que ser el correo del interesado.
+- **Prueba de regresión:** CP-2179, CP-2180 y CP-2214 en `email-templates.service.spec.ts` y `comercial-y-configuracion.e2e-spec.ts`; CP-2181 en `components/settings/email-templates-manager.test.tsx`; CP-2182 en `leads/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-364 — Todas las tarjetas del embudo dicen «Sin propiedad»
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2183, CP-2184.
+- **Severidad:** alta.
+- **Pasos para reproducir:** crear un interesado con propiedad y abrir el embudo.
+- **Resultado esperado:** la tarjeta muestra el título de la propiedad.
+- **Causa raíz:** `GET /leads` no incluía la propiedad.
+- **Corrección:** el listado incluye `property { id, title }`; la ficha muestra la propiedad con su enlace y las notas.
+- **Prueba de regresión:** CP-2183 en `comercial-y-configuracion.e2e-spec.ts`; CP-2184 en `leads/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-365 — Devolver o retener una seña con importe parcial y pactar el honorario de una venta fallan si se escribe con coma decimal
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2185, CP-2186.
+- **Severidad:** media.
+- **Pasos para reproducir:** escribir `1500,50` como importe de una devolución o `2,5` como porcentaje del honorario.
+- **Resultado esperado:** la API recibe el valor como texto con punto.
+- **Causa raíz:** el diálogo validaba el valor normalizado pero enviaba el texto original.
+- **Corrección:** los dos diálogos envían el valor normalizado (`parsePositiveAmount`).
+- **Prueba de regresión:** CP-2185 y CP-2186 en `components/sales/sales-detail.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-366 — El tablero del embudo muestra y deja mover interesados ya convertidos o perdidos
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2187 a CP-2189.
+- **Severidad:** media.
+- **Pasos para reproducir:** convertir o perder un interesado y abrir el embudo.
+- **Resultado esperado:** el tablero muestra solo los interesados en curso; mover uno cerrado se rechaza; un arrastre que falla vuelve con aviso.
+- **Causa raíz:** el tablero pedía todos los activos y la API aceptaba mover un interesado cerrado; el arrastre leía el estado del render anterior.
+- **Corrección:** el tablero pide solo `Nuevo`, `Contactado` y `Calificado` (el filtro de estado admite varios); la API responde 409 `LEAD_NOT_OPEN`; el soltar usa lo último que dejó el arrastre, se ignora si cae fuera de una etapa del embudo, y al guardar actualiza la tarjeta con lo que devuelve la API.
+- **Prueba de regresión:** CP-2187 en `comercial-y-configuracion.e2e-spec.ts`; CP-2188 y CP-2189 en `components/kanban/kanban-board.drag.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-367 — Un interesado no se puede editar ni cargarle presupuesto, y la ficha no permite reasignar, convertir ni perder
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2190, CP-2191.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir la ficha de un interesado.
+- **Resultado esperado:** la ficha edita los datos y ofrece reasignar, convertir y perder.
+- **Causa raíz:** ninguna pantalla llamaba a `PATCH /leads/:id` y el alta no tenía presupuesto.
+- **Corrección:** la ficha tiene *Editar datos*, *Reasignar*, *Convertir* y *Marcar como perdido*; el alta pide presupuesto y moneda; el presupuesto viaja como texto decimal y la API lo acepta así.
+- **Prueba de regresión:** CP-2190 en `leads/[id]/page.screen.test.tsx`; CP-2191 en `comercial-y-configuracion.e2e-spec.ts`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-368 — Si falla la carga de interesados la lista dice «No hay interesados»
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2192.
+- **Severidad:** media.
+- **Pasos para reproducir:** cortar la API y abrir Interesados.
+- **Resultado esperado:** un aviso con reintento.
+- **Causa raíz:** el `catch` guardaba una página vacía.
+- **Corrección:** la lista muestra el error con *Reintentar*, y lo mismo la ficha, el embudo y la bandeja.
+- **Prueba de regresión:** CP-2192 en `components/leads/lead-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-369 — Una inmobiliaria nueva no tiene plantillas de contrato y no hay botón para cargar las predeterminadas
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2193, CP-2194.
+- **Severidad:** media.
+- **Pasos para reproducir:** registrar una inmobiliaria e ir a Plantillas de contrato.
+- **Resultado esperado:** las plantillas predeterminadas ya están, o hay un botón para cargarlas.
+- **Causa raíz:** el registro solo sembraba los embudos y ninguna pantalla llamaba a `seed-defaults`.
+- **Corrección:** el registro crea las plantillas y la pantalla tiene *Cargar plantillas predeterminadas* para las inmobiliarias anteriores.
+- **Prueba de regresión:** CP-2193 en `comercial-y-configuracion.e2e-spec.ts`; CP-2194 en `components/settings/contract-templates-manager.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-370 — Pagos aparece en el menú de roles que reciben 403, `/import` no tiene guardia de rol y las pantallas por dirección no avisan la falta de permiso
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2195, CP-2196.
+- **Severidad:** media.
+- **Pasos para reproducir:** entrar como Ventas, Soporte o Marketing a Pagos, o como Ventas a `/import`.
+- **Resultado esperado:** el menú no lo muestra y por dirección aparece el aviso de falta de permiso.
+- **Causa raíz:** el menú y los permisos de la web no seguían los `@Roles` de la API para todas las pantallas y la protección estaba pantalla por pantalla.
+- **Corrección:** nueva acción `payments.view`, una única guardia de ruta (`RouteGuard`) que usa la misma matriz que el menú y una prueba que compara cada pantalla con el registro de roles por ruta de la API.
+- **Prueba de regresión:** CP-2195 en `lib/screen-access.test.ts`; CP-2196 en `components/layout/route-guard.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-371 — Responder en la bandeja con el envío apagado da por cumplido el plazo de primera respuesta
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2197, CP-2198.
+- **Severidad:** media.
+- **Pasos para reproducir:** responder una consulta con `MESSAGING_MODE=off`.
+- **Resultado esperado:** el mensaje no cuenta como respuesta hasta que sale y la pantalla avisa que no salió.
+- **Causa raíz:** la respuesta fijaba `firstResponseAt` al encolar.
+- **Corrección:** se fija cuando el despacho envía el mensaje; con el envío apagado no se fija y la pantalla avisa.
+- **Prueba de regresión:** CP-2197 en `inbox.service.spec.ts` y `outbox-dispatcher.service.spec.ts`; CP-2198 en `components/inbox/inbox.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-372 — En la bandeja el enlace al interesado lleva a la lista, la lista tiene un tope de 50 sin paginar y no ofrece reintento
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2199, CP-2200.
+- **Severidad:** media.
+- **Pasos para reproducir:** abrir una consulta vinculada a un interesado, o tener más de 50 consultas.
+- **Resultado esperado:** el enlace abre la ficha; la lista pagina.
+- **Causa raíz:** el enlace era fijo a `/leads` y la lista no usaba `totalPages`.
+- **Corrección:** el enlace lleva a `/leads/<id>`, la lista pagina y ofrece reintentar.
+- **Prueba de regresión:** CP-2199 y CP-2200 en `components/inbox/inbox.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-373 — No hay pantalla de auditoría aunque el permiso y la API existen
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2201, CP-2202, CP-2215, CP-2216.
+- **Severidad:** alta.
+- **Pasos para reproducir:** buscar el registro de auditoría en la aplicación.
+- **Resultado esperado:** una pantalla de solo lectura con filtros y detalle de cada registro.
+- **Causa raíz:** solo existía `GET /audit-logs` y las claves `audit.*` quedaban sin uso; la API no filtraba por acción ni persona y una fecha inválida respondía 500.
+- **Corrección:** Configuración → Auditoría: lista paginada en el servidor con filtros por entidad, acción, persona y fechas, y el detalle de antes y después; `GET /audit-logs` valida y filtra y `GET /audit-logs/entities` alimenta el filtro.
+- **Prueba de regresión:** CP-2201 y CP-2202 en `comercial-y-configuracion.e2e-spec.ts`; CP-2215 y CP-2216 en `components/audit/audit-log-screen.test.tsx` y `audit-diff.test.ts`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-374 — La sesión del panel y del portal vence a los 15 minutos de inactividad aunque la renovación de 7 días siga vigente
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2203, CP-2204.
+- **Severidad:** media.
+- **Pasos para reproducir:** dejar el panel inactivo más de 15 minutos y cambiar de pantalla.
+- **Resultado esperado:** el cliente renueva la sesión; solo se va al ingreso si no queda ninguna cookie de sesión.
+- **Causa raíz:** el middleware miraba solo la cookie de acceso (15 minutos); la marca de sesión del portal también duraba 15 minutos.
+- **Corrección:** el middleware deja pasar con la cookie de renovación vigente y el cliente renueva en su primer pedido; la marca de sesión del portal dura lo que la renovación. No cambia el almacenamiento de tokens ni el modelo de sesión.
+- **Prueba de regresión:** CP-2203 en `middleware.test.ts`; CP-2204 en `lib/clients.test.ts`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-375 — El ingreso informa «credenciales inválidas» ante un límite de intentos o una falla del servidor, y el ingreso del portal ignora el destino
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2205, CP-2206.
+- **Severidad:** baja.
+- **Pasos para reproducir:** superar el límite de intentos, o ser redirigido al ingreso del portal desde una pantalla.
+- **Resultado esperado:** un mensaje propio para cada caso y la vuelta a la pantalla de origen.
+- **Causa raíz:** cualquier respuesta no 2xx se trataba como credenciales inválidas y el portal siempre iba a `/portal`.
+- **Corrección:** se distinguen 429 y 5xx, y el portal vuelve al destino validado.
+- **Prueba de regresión:** CP-2205 en `app/[locale]/auth/login/page.test.tsx`; CP-2206 en `app/[locale]/portal/auth/login/page.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-376 — La importación recorta los errores por fila sin avisar y la subida usa `fetch` directo sin renovar la sesión
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2207, CP-2208.
+- **Severidad:** baja.
+- **Pasos para reproducir:** subir un CSV con más de 50 errores o con la sesión vencida.
+- **Resultado esperado:** se dice cuántos errores faltan y la subida renueva la sesión.
+- **Causa raíz:** la tabla cortaba en 50 sin decirlo y `step-upload` no usaba el cliente de la API ni el mensaje traducido.
+- **Corrección:** aviso «Se muestran los primeros 50 errores de N», subida por el cliente de la API y errores con el aviso común.
+- **Prueba de regresión:** CP-2207 en `components/import/step-upload.test.tsx`; CP-2208 en `components/import/step-validation.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-377 — El logo de la inmobiliaria no se puede quitar
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2209.
+- **Severidad:** baja.
+- **Pasos para reproducir:** cargar un logo y dejar el campo vacío.
+- **Resultado esperado:** el logo se borra.
+- **Causa raíz:** la pantalla omitía el campo vacío y el esquema no admitía borrarlo.
+- **Corrección:** el campo vacío o nulo borra el logo.
+- **Prueba de regresión:** CP-2174 en `comercial-y-configuracion.e2e-spec.ts`; CP-2209 en `configuracion/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-378 — La vista previa del correo inyecta el HTML de la plantilla en la página y no resuelve la propiedad
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2210.
+- **Severidad:** baja.
+- **Pasos para reproducir:** elegir una plantilla con `{{propiedad}}` o con HTML propio.
+- **Resultado esperado:** la vista previa muestra la propiedad y aísla el HTML.
+- **Causa raíz:** se usaba `dangerouslySetInnerHTML` y el mapa de variables no traía la propiedad.
+- **Corrección:** el cuerpo se muestra en un marco aislado sin scripts; la propiedad se resuelve y `direccion` y `precio` se marcan «se completa al enviar».
+- **Prueba de regresión:** CP-2210 en `leads/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-379 — Convertir un interesado propone siempre «Inquilino», aunque sea de un embudo de venta
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2211.
+- **Severidad:** baja.
+- **Pasos para reproducir:** convertir un interesado de un embudo de venta.
+- **Resultado esperado:** propone Comprador.
+- **Causa raíz:** el diálogo no miraba el tipo de embudo.
+- **Corrección:** el rol propuesto sigue al tipo del embudo.
+- **Prueba de regresión:** CP-2211 en `components/leads/lead-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-380 — Las interacciones y las visitas de la ficha quedan limitadas a 50 sin paginar
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2212.
+- **Severidad:** baja.
+- **Pasos para reproducir:** abrir un interesado con más de 50 interacciones.
+- **Resultado esperado:** se pueden ver todas.
+- **Causa raíz:** la ficha pedía `limit=50` fijo.
+- **Corrección:** botones *Ver más interacciones* y *Ver más visitas*.
+- **Prueba de regresión:** CP-2212 en `leads/[id]/page.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-381 — Los errores de la API en acciones de interesados se muestran en inglés
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2213.
+- **Severidad:** baja.
+- **Pasos para reproducir:** convertir un interesado ya convertido.
+- **Resultado esperado:** el mensaje sale en el idioma de la interfaz.
+- **Causa raíz:** la pantalla mostraba `err.message` («Lead has already been converted»).
+- **Corrección:** los diálogos usan el aviso de errores con los textos por código (`errors.codes`).
+- **Prueba de regresión:** CP-2213 en `components/leads/lead-list.screen.test.tsx`.
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.
+
+## DEF-382 — Con más de 100 propiedades, o de 50 señas pendientes, las siguientes son inalcanzables
+
+- **Requisito afectado:** todo botón y toda función de la aplicación funcionan.
+- **Origen:** barrido funcional de las pantallas comerciales, de configuración y de acceso durante la revisión.
+- **Caso que lo detecta:** CP-2217.
+- **Severidad:** media.
+- **Pasos para reproducir:** crear un interesado con más de 100 propiedades cargadas, o abrir Señas pendientes con muchas señas.
+- **Resultado esperado:** la propiedad se busca en el servidor y las señas pasan de página.
+- **Causa raíz:** el alta ofrecía un select con las primeras 100 propiedades y la pestaña pedía `limit=100` sin paginar.
+- **Corrección:** el alta usa el buscador de propiedades del servidor (el mismo de ventas) y Señas pendientes pagina de a 50.
+- **Prueba de regresión:** CP-2217 en `components/sales/sales-pipeline.screen.test.tsx`, `components/properties/property-search.test.tsx` y `components/leads/lead-list.screen.test.tsx` (alta con propiedad buscada).
+- **Evidencia rojo/verde:** los casos son nuevos y ejercitan el comportamiento corregido; verde el 29 nov.

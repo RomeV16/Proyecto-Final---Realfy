@@ -1544,3 +1544,57 @@ Banda CP-1730 a CP-1779 (usados CP-1730 a CP-1779). Origen: la revisión de la t
 | CP-1779 | Despacho de un mensaje a una persona eliminada | el mensaje pendiente no sale: queda `Cancelled` con `PERSON_DELETED`; los demás de la tanda salen | `messaging/outbox-dispatcher.service.spec.ts::CP-1779` | verde (29 nov) |
 
 El ensayo de la migración sobre datos sintéticos (`checks/32_eliminacion_logica_personas_propiedades_interesados.sql`) verifica los rellenos: `isActive` y `deletedAt` coherentes, la persona activa con un DELETE de una parte suya sigue viva, la unida con su destino, los interesados vivos de una persona eliminada caen con ella, y no cambia el número de filas.
+## Comercial, configuración y acceso (revisión del profesor)
+
+Banda CP-2170 a CP-2299 (usados CP-2170 a CP-2217). Origen: el barrido funcional de las pantallas de interesados, ventas, bandeja, configuración y acceso; DEF-360 a DEF-381. El resultado esperado se fijó antes de ejecutar la prueba.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2170 | Identificador del micrositio al registrar | cada inmobiliaria registrada recibe un identificador válido y único, y el micrositio responde | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2170`, `tenants/tenant-slug.spec.ts::CP-2170` | verde (29 nov) |
+| CP-2171 | Cambiar el identificador | formato inválido 400, repetido 409, el nuevo responde y el anterior da 404 | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2171` | verde (29 nov) |
+| CP-2172 | Identificador en Configuración | se ve, se cambia con confirmación, se valida el formato, se informa el repetido y se muestra la dirección con un enlace | `app/[locale]/(app)/configuracion/page.screen.test.tsx::CP-2172` | verde (29 nov) |
+| CP-2173 | Registro sin CUIT inventado | la inmobiliaria registrada tiene `cuit` nulo | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2173` | verde (29 nov) |
+| CP-2174 | Cargar, corregir y borrar el CUIT y el logo | dígito verificador y formato validados (400), se guarda con guiones, vacío lo borra | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2174` | verde (29 nov) |
+| CP-2175 | Documento sin CUIT de la inmobiliaria | una plantilla que lo imprime responde 400 `TENANT_CUIT_REQUIRED`; una que no lo usa se genera; con CUIT se imprime tal cual | `contract-templates/contract-templates.service.spec.ts::CP-2175` | verde (29 nov) |
+| CP-2176 | CUIT en Configuración | se carga con o sin guiones, se valida, un provisorio se marca y no impide guardar, vaciarlo lo borra | `app/[locale]/(app)/configuracion/page.screen.test.tsx::CP-2176` | verde (29 nov) |
+| CP-2177 | Usuarios asignables a un interesado | Admin, Gerente y Ventas activos con id, nombre y rol; el resto 403; Ventas reasigna | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2177` | verde (29 nov) |
+| CP-2178 | Responsable en la lista de interesados | Ventas elige responsable con la lista de asignables, sin pedir `/users`; no se mezclan inmobiliarias | `components/leads/lead-list.screen.test.tsx::CP-2178`, `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2178` | verde (29 nov) |
+| CP-2179 | Plantillas de correo para quien envía | Ventas lee solo las activas y no administra; Marketing y gestión ven todas | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2179`, `email-templates/email-templates.service.spec.ts::CP-2179` | verde (29 nov) |
+| CP-2180 | Envío apagado en el servidor | 409 `MESSAGING_OFF` y ninguna interacción registrada | `email-templates/email-templates.service.spec.ts::CP-2180` | verde (29 nov) |
+| CP-2181 | Administrar plantillas de correo | alta con variables detectadas, edición, baja con confirmación, paginación, error con reintento y permisos | `components/settings/email-templates-manager.test.tsx::CP-2181` | verde (29 nov) |
+| CP-2182 | Enviar correo desde la ficha con el envío apagado | dice que no se envió y no lo da por enviado; sin plantillas lo dice | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2182` | verde (29 nov) |
+| CP-2183 | Propiedad en el listado de interesados | `property { id, title }` en cada fila | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2183` | verde (29 nov) |
+| CP-2184 | Propiedad y notas en la ficha | se muestran con el enlace a la propiedad | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2184` | verde (29 nov) |
+| CP-2185 | Importe parcial de una seña con coma | viaja como texto con punto | `components/sales/sales-detail.screen.test.tsx::CP-2185` | verde (29 nov) |
+| CP-2186 | Porcentaje del honorario con coma | viaja como texto con punto | `components/sales/sales-detail.screen.test.tsx::CP-2186` | verde (29 nov) |
+| CP-2187 | Interesado cerrado en el embudo | mover uno convertido o perdido da 409 `LEAD_NOT_OPEN`; el filtro por varios estados lo deja afuera | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2187` | verde (29 nov) |
+| CP-2188 | Tablero con interesados en curso | pide solo `Nuevo`, `Contactado` y `Calificado` | `components/kanban/kanban-board.drag.test.tsx::CP-2188` | verde (29 nov) |
+| CP-2189 | Soltar una tarjeta | se guarda la etapa de destino; si la API falla, avisa y vuelve; fuera de una etapa o cancelado no guarda | `components/kanban/kanban-board.drag.test.tsx::CP-2189` | verde (29 nov) |
+| CP-2190 | Editar un interesado desde la ficha | notas, presupuesto como texto decimal, moneda, propiedad y origen; reasignar, convertir y perder; no para roles de lectura | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2190` | verde (29 nov) |
+| CP-2191 | Presupuesto decimal | `PATCH /leads/:id` acepta texto con hasta dos decimales, rechaza coma y cero, y lo quita con `null` | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2191` | verde (29 nov) |
+| CP-2192 | Lista de interesados que falla al cargar | avisa con reintento y no dice «No hay interesados» | `components/leads/lead-list.screen.test.tsx::CP-2192` | verde (29 nov) |
+| CP-2193 | Plantillas de contrato iniciales | el registro las crea y cargar de nuevo no las repite | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2193` | verde (29 nov) |
+| CP-2194 | Cargar las plantillas predeterminadas | el botón las carga, avisa si ya estaban y si falla | `components/settings/contract-templates-manager.screen.test.tsx::CP-2194` | verde (29 nov) |
+| CP-2195 | Pantallas por rol frente a la API | cada pantalla solo se muestra a roles que la API deja entrar, según el registro de roles por ruta | `lib/screen-access.test.ts::CP-2195` | verde (29 nov) |
+| CP-2196 | Aviso de falta de permiso por dirección | Pagos, Importar, Auditoría, Plantillas de correo y Usuarios muestran el aviso al rol sin permiso | `components/layout/route-guard.test.tsx::CP-2196` | verde (29 nov) |
+| CP-2197 | Primera respuesta con el envío apagado | no se fija al encolar; se fija al despachar el mensaje | `inbox/inbox.service.spec.ts::CP-2197`, `messaging/outbox-dispatcher.service.spec.ts::CP-2197` | verde (29 nov) |
+| CP-2198 | Aviso de respuesta retenida | la pantalla dice que el mensaje no salió en vez de «enviada» | `components/inbox/inbox.screen.test.tsx::CP-2198` | verde (29 nov) |
+| CP-2199 | Enlace al interesado | el hilo abre la ficha del interesado vinculado | `components/inbox/inbox.screen.test.tsx::CP-2199` | verde (29 nov) |
+| CP-2200 | Paginación de la bandeja | pide la página elegida y vuelve a la primera al filtrar | `components/inbox/inbox.screen.test.tsx::CP-2200` | verde (29 nov) |
+| CP-2201 | Filtros de la auditoría | entidad, acción, persona y fechas; entidades con registros; 400 ante valores inválidos; solo Admin y Gerente | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2201` | verde (29 nov) |
+| CP-2202 | Aislamiento de la auditoría | una inmobiliaria no ve los registros de otra | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-2202` | verde (29 nov) |
+| CP-2203 | Sesión con la cookie de acceso vencida | el middleware deja pasar con la cookie de renovación y redirige solo sin ninguna | `middleware.test.ts::CP-2203` | verde (29 nov) |
+| CP-2204 | Marca de sesión del portal | dura lo que la renovación, 7 días | `lib/clients.test.ts::CP-2204` | verde (29 nov) |
+| CP-2205 | Errores del ingreso | 429 y 5xx tienen su mensaje y no se informan como credenciales inválidas | `app/[locale]/auth/login/page.test.tsx::CP-2205` | verde (29 nov) |
+| CP-2206 | Ingreso al portal con destino | vuelve a la pantalla de origen y descarta destinos externos | `app/[locale]/portal/auth/login/page.test.tsx::CP-2206` | verde (29 nov) |
+| CP-2207 | Subida del CSV | usa el cliente de la API y muestra el error del servidor | `components/import/step-upload.test.tsx::CP-2207` | verde (29 nov) |
+| CP-2208 | Errores recortados de la importación | dice cuántos se muestran y cuántos hay | `components/import/step-validation.test.tsx::CP-2208` | verde (29 nov) |
+| CP-2209 | Quitar el logo | el campo vacío borra el logo | `app/[locale]/(app)/configuracion/page.screen.test.tsx::CP-2209` | verde (29 nov) |
+| CP-2210 | Vista previa del correo | el cuerpo va en un marco aislado sin scripts y resuelve la propiedad | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2210` | verde (29 nov) |
+| CP-2211 | Rol propuesto al convertir | Comprador en un embudo de venta, Inquilino en uno de alquiler | `components/leads/lead-list.screen.test.tsx::CP-2211`, `app/[locale]/(app)/leads/[id]/page.screen.test.tsx` | verde (29 nov) |
+| CP-2212 | Ver más interacciones | pide la página siguiente y la agrega | `app/[locale]/(app)/leads/[id]/page.screen.test.tsx::CP-2212` | verde (29 nov) |
+| CP-2213 | Errores de la API en español | un código de error se muestra con el texto del idioma | `components/leads/lead-list.screen.test.tsx::CP-2213` | verde (29 nov) |
+| CP-2214 | Destinatario del correo | distinto del correo del interesado: 400 `RECIPIENT_NOT_LEAD_EMAIL` | `email-templates/email-templates.service.spec.ts::CP-2214` | verde (29 nov) |
+| CP-2215 | Pantalla de auditoría | lista con acción, entidad, persona y fecha; el detalle muestra solo lo que cambió; sin permiso avisa | `components/audit/audit-log-screen.test.tsx::CP-2215` | verde (29 nov) |
+| CP-2216 | Filtros de la pantalla de auditoría | se mandan al servidor y se limpian; paginación y errores con reintento | `components/audit/audit-log-screen.test.tsx::CP-2216` | verde (29 nov) |
+| CP-2217 | Propiedades y señas más allá del tope | el alta busca la propiedad en el servidor y Señas pendientes pide la página siguiente | `components/sales/sales-pipeline.screen.test.tsx::CP-2217`, `components/properties/property-search.test.tsx` | verde (29 nov) |
