@@ -822,6 +822,7 @@ export {
   UpdateFollowUpSchema,
   ToggleFollowUpTaskSchema,
   OralExtensionSchema,
+  HandoverSchema,
   RenewalRuleSchema,
   RenewContractSchema,
 } from './schemas/follow-up.schema';

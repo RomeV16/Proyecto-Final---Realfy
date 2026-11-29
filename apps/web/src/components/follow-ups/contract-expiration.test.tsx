@@ -318,3 +318,48 @@ describe('Renovar', () => {
     expect(writes()).toHaveLength(0);
   });
 });
+
+describe('Registrar entrega y deshacer la prórroga (CP-2588, CP-2589)', () => {
+  it('CP-2588 — registra la entrega con su fecha, explica cuándo usar cada cierre y recarga el contrato', async () => {
+    const user = userEvent.setup();
+    const { onChanged } = setup();
+    expect(await screen.findByText(/Registrar entrega: el inquilino se fue y devolvió la propiedad/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Registrar entrega' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    // Sin fecha no se envía.
+    await user.click(dialog.getByRole('button', { name: 'Registrar entrega' }));
+    expect(await dialog.findByText('Elegí la fecha de entrega.')).toBeInTheDocument();
+    expect(writes()).toHaveLength(0);
+
+    await user.type(dialog.getByLabelText(/Fecha de entrega/), '2026-11-15');
+    await user.click(dialog.getByRole('button', { name: 'Registrar entrega' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toBe('/contracts/c1/handover');
+    expect(JSON.parse(writes()[0][1].body)).toEqual({ deliveredAt: '2026-11-15' });
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(toastSuccess).toHaveBeenCalledWith('Entrega registrada');
+  });
+
+  it('CP-2588 — la entrega es solo de un contrato activo y de gerencia', async () => {
+    setup({ status: 'Vencido' });
+    await screen.findByRole('button', { name: 'Renovar' });
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+  });
+
+  it('CP-2589 — deshacer la prórroga pide confirmación y llama a su acción; sin prórroga no se ofrece', async () => {
+    const user = userEvent.setup();
+    const { onChanged } = setup({ actualEndDate: '2027-03-31T00:00:00.000Z' }, { followUps: [], periods: [PERIODS[0]] });
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la prórroga' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer prórroga' }));
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][0]).toBe('/contracts/c1/oral-extension/undo');
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(toastSuccess).toHaveBeenCalledWith('Prórroga deshecha');
+  });
+
+  it('CP-2589 — sin prórroga cargada no hay nada que deshacer', async () => {
+    setup();
+    await screen.findByRole('button', { name: 'Renovar' });
+    expect(screen.queryByRole('button', { name: 'Deshacer la prórroga' })).not.toBeInTheDocument();
+  });
+});

@@ -442,8 +442,8 @@ describe('Boletas de servicios y reglas de traslado (e2e)', () => {
     const token = tokens[UserRole.Admin];
     const run = async (onEnd?: string) => {
       const contract = await createContract(token);
-      // El fin real ya no se carga por PATCH: se parte de un contrato que lo trae.
-      await prisma.baseClient.contract.update({ where: { id: contract.id }, data: { actualEndDate: new Date('2026-03-31T00:00:00.000Z') } });
+      // El fin real se carga con «Registrar entrega»: el contrato queda Vencido con esa fecha como fin real.
+      await post(token, `/contracts/${contract.id}/handover`, { deliveredAt: '2026-03-31' }).expect(201);
       const tax = await createService(token, contract.propertyId, { serviceType: 'Municipal', hasAnnualOption: true });
       await addRule(token, contract, tax.id, {
         paymentPlan: 'Anual',

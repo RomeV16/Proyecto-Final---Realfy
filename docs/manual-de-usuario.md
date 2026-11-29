@@ -527,7 +527,7 @@ misma pantalla, y produce el resumen de cierre. Si el contrato rescindido era el
 último alquiler activo de la propiedad, la operación de alquiler vuelve a
 *Disponible*; si queda otro contrato activo sobre la propiedad, o si alguien ya
 había movido la operación a otro estado, no se toca. Lo mismo pasa cuando un
-contrato activo se marca como vencido o renovado.
+contrato activo pasa a vencido con la entrega de la propiedad (ver *Registrar entrega* más abajo).
 
 ### Plantillas de contrato
 
@@ -616,9 +616,18 @@ anteriores: crea una versión nueva desde su fecha, y el contrato sigue mostrand
 que corresponde a cada día.
 
 Si un contrato venció el día pactado y nadie lo cerró, sigue activo y se sigue
-liquidando hasta que se registre su fin real o se rescinda; la prórroga de palabra
-se registra con la acción *Prórroga de palabra* de la tarjeta *Vencimiento* (ver más
-abajo).
+liquidando hasta que se registre la entrega de la propiedad, se prorrogue o se renueve (no
+pasa solo a vencido); la prórroga de palabra se registra con la acción *Prórroga de palabra* de la
+tarjeta *Vencimiento* (ver más abajo).
+
+**Registrar entrega o rescindir.** Son dos cierres distintos. *Registrar entrega* (Admin y Gerente) es el cierre
+normal cuando el inquilino se fue y devolvió la propiedad: se elige la fecha de entrega (no puede ser futura ni
+anterior al fin del último período liquidado), esa fecha queda como fin real, el último mes se liquida
+prorrateado hasta ella, el contrato pasa a *Vencido* con su fecha de cierre y el resumen de cierre, los seguimientos
+abiertos se cierran como devueltos y la propiedad queda libre. Si hay liquidaciones en borrador posteriores a la
+fecha, hay que borrarlas antes. *Rescindir* es terminar antes de plazo por una decisión de las partes, con su
+motivo. Una prórroga de palabra cargada por error se deshace con *Deshacer la prórroga* (solo si no hay
+liquidaciones más allá del fin anterior).
 
 ### Seguir los vencimientos, prorrogar de palabra y renovar un contrato
 
@@ -1081,9 +1090,9 @@ recalculan solas con el alquiler nuevo y conservan los renglones agregados a man
 Cada liquidación se arma con las reglas de ese mes y no con las de hoy: el
 alquiler es el que regía entonces, vence el día de vencimiento del contrato, y si
 el contrato empieza después del día 1 o termina antes del último día del mes (con
-fin real cargado), el alquiler de ese mes se prorratea por días y se aclara en la
+entrega registrada), el alquiler de ese mes se prorratea por días y se aclara en la
 descripción. Un contrato activo sigue liquidando aunque haya pasado su fin pactado
-hasta que se cargue el fin real. Las bonificaciones del contrato aparecen como un
+hasta que se registre la entrega, se prorrogue o se renueve. Las bonificaciones del contrato aparecen como un
 descuento.
 
 Cuatro detalles de ese cálculo se pactan con cada inquilino y locador, y por eso

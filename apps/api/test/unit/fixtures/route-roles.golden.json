@@ -492,6 +492,14 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.undoExtension": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.handover": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.renew": [
     "Admin",
     "Gerente"

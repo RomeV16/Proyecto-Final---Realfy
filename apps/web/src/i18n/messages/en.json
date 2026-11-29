@@ -8168,7 +8168,9 @@
    "outcomeHint": "Any outcome other than pending closes the follow-up; going back to pending reopens it.",
    "outcomeSaved": "Outcome saved",
    "openContract": "View contract",
-   "moveOut": "Move-out settlement"
+   "moveOut": "Move-out settlement",
+   "handoverOffer": "If the tenant already returned the property, register the handover to close the contract.",
+   "actionsTitle": "Expiration actions"
   },
   "tasks": {
    "Renovacion": {
@@ -8199,7 +8201,29 @@
    "addendum": "Addendum (PDF)",
    "addendumFailed": "The addendum could not be downloaded",
    "oralExtension": "Verbal extension",
-   "renew": "Renew"
+   "renew": "Renew",
+   "handover": "Register handover",
+   "undoExtension": "Undo the extension",
+   "undoTitle": "Undo the oral extension",
+   "undoBody": "The actual end goes back to the previous one and the extension agreement is cancelled. Not possible if there are settlements after the previous end.",
+   "undoConfirm": "Undo extension",
+   "undoDone": "Extension undone",
+   "undoFailed": "The extension could not be undone",
+   "handoverVsTerminate": "Register handover: the tenant left and returned the property; the last month is settled up to that date. Terminate: the contract ends early, with its reason."
+  },
+  "handover": {
+   "title": "Register the handover of the property",
+   "intro": "The tenant returned the property. The date becomes the actual end (the last month is prorated up to it), the contract becomes Expired and the property is freed.",
+   "versusTerminate": "If the contract ends early by decision of the parties, use Terminate instead.",
+   "deliveredAt": "Handover date",
+   "deliveredAtHint": "It cannot be in the future or before the end of the last settled period.",
+   "dateRequired": "Choose the handover date.",
+   "dateFuture": "The handover cannot be in the future.",
+   "note": "Notes",
+   "save": "Register handover",
+   "saving": "Saving…",
+   "saved": "Handover registered",
+   "saveError": "The handover could not be registered"
   },
   "oralExtension": {
    "title": "Verbal extension",

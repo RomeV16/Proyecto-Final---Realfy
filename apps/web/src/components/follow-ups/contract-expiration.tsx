@@ -15,6 +15,8 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { FollowUpDrawer } from './follow-up-drawer';
 import { OralExtensionDialog } from './oral-extension-dialog';
 import { RenewDialog, type RenewGuarantor } from './renew-dialog';
+import { HandoverDialog } from './handover-dialog';
+import { useConfirm } from '@/components/ui/confirm-dialog';
 
 interface Period {
   id: string;
@@ -39,7 +41,7 @@ interface Props {
   onChanged: () => void;
 }
 
-type Dialog = '' | 'extension' | 'renew' | 'followUp';
+type Dialog = '' | 'extension' | 'renew' | 'handover' | 'followUp';
 
 /**
  * Vencimiento del contrato: fin pactado y fin real, el seguimiento abierto con su semáforo, la prórroga de palabra,
@@ -48,6 +50,7 @@ type Dialog = '' | 'extension' | 'renew' | 'followUp';
 export function ContractExpiration({ contract, onChanged }: Props) {
   const t = useTranslations('followUps');
   const canAdminister = useCan('expirations.administer');
+  const confirm = useConfirm();
   const [followUp, setFollowUp] = useState<FollowUp | null>(null);
   const [periods, setPeriods] = useState<Period[]>([]);
   const [dialog, setDialog] = useState<Dialog>('');
@@ -78,6 +81,24 @@ export function ContractExpiration({ contract, onChanged }: Props) {
     .filter((p) => p.role === 'Garante')
     .map((p) => ({ personId: p.person.id, name: `${p.person.firstName} ${p.person.lastName}`.trim() }));
   const renewals = periods.filter((p) => p.kind === 'Renovacion');
+
+  /** Deshace la última prórroga de palabra (la cargada por error): el fin real vuelve al anterior. */
+  async function undoExtension() {
+    const ok = await confirm({
+      title: t('card.undoTitle'),
+      body: t('card.undoBody'),
+      confirmLabel: t('card.undoConfirm'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await apiClient(`/contracts/${contract.id}/oral-extension/undo`, { method: 'POST' });
+      toast.success(t('card.undoDone'));
+      changed();
+    } catch {
+      toast.error(t('card.undoFailed'));
+    }
+  }
 
   function changed() {
     void load();
@@ -164,7 +185,20 @@ export function ContractExpiration({ contract, onChanged }: Props) {
           <Button type="button" onClick={() => setDialog('renew')}>
             {t('card.renew')}
           </Button>
+          {contract.status === 'Activo' && (
+            <Button type="button" variant="secondary" onClick={() => setDialog('handover')}>
+              {t('card.handover')}
+            </Button>
+          )}
+          {contract.status === 'Activo' && contract.actualEndDate && (
+            <Button type="button" variant="ghost" onClick={() => void undoExtension()}>
+              {t('card.undoExtension')}
+            </Button>
+          )}
         </div>
+      )}
+      {canAct && canAdminister && contract.status === 'Activo' && (
+        <p className="mt-2 text-xs text-[var(--color-muted)]">{t('card.handoverVsTerminate')}</p>
       )}
 
       {dialog === 'extension' && (
@@ -184,6 +218,9 @@ export function ContractExpiration({ contract, onChanged }: Props) {
           onClose={() => setDialog('')}
           onSaved={changed}
         />
+      )}
+      {dialog === 'handover' && (
+        <HandoverDialog contractId={contract.id} onClose={() => setDialog('')} onSaved={changed} />
       )}
       {dialog === 'followUp' && followUp && (
         <FollowUpDrawer followUp={followUp} onClose={() => setDialog('')} onChanged={setFollowUp} />

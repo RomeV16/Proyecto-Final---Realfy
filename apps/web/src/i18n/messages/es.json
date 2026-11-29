@@ -8168,7 +8168,9 @@
    "outcomeHint": "Con un resultado distinto de pendiente el seguimiento se cierra; volver a pendiente lo reabre.",
    "outcomeSaved": "Resultado guardado",
    "openContract": "Ver el contrato",
-   "moveOut": "Liquidación de egreso"
+   "moveOut": "Liquidación de egreso",
+   "handoverOffer": "Si el inquilino ya entregó la propiedad, registrá la entrega para cerrar el contrato.",
+   "actionsTitle": "Acciones del vencimiento"
   },
   "tasks": {
    "Renovacion": {
@@ -8199,7 +8201,29 @@
    "addendum": "Adenda (PDF)",
    "addendumFailed": "No se pudo descargar la adenda",
    "oralExtension": "Prórroga de palabra",
-   "renew": "Renovar"
+   "renew": "Renovar",
+   "handover": "Registrar entrega",
+   "undoExtension": "Deshacer la prórroga",
+   "undoTitle": "Deshacer la prórroga de palabra",
+   "undoBody": "El fin real vuelve al anterior y se anula el convenio de la prórroga. No se puede si ya hay liquidaciones más allá del fin anterior.",
+   "undoConfirm": "Deshacer prórroga",
+   "undoDone": "Prórroga deshecha",
+   "undoFailed": "No se pudo deshacer la prórroga",
+   "handoverVsTerminate": "Registrar entrega: el inquilino se fue y devolvió la propiedad; el último mes se liquida hasta esa fecha. Rescindir: el contrato termina antes de plazo, con su motivo."
+  },
+  "handover": {
+   "title": "Registrar la entrega de la propiedad",
+   "intro": "El inquilino devolvió la propiedad. La fecha queda como fin real (el último mes se prorratea hasta ella), el contrato pasa a Vencido y la propiedad queda libre.",
+   "versusTerminate": "Si el contrato termina antes de plazo por una decisión de las partes, usá Rescindir en su lugar.",
+   "deliveredAt": "Fecha de entrega",
+   "deliveredAtHint": "No puede ser futura ni anterior al fin del último período liquidado.",
+   "dateRequired": "Elegí la fecha de entrega.",
+   "dateFuture": "La entrega no puede ser futura.",
+   "note": "Notas",
+   "save": "Registrar entrega",
+   "saving": "Guardando…",
+   "saved": "Entrega registrada",
+   "saveError": "No se pudo registrar la entrega"
   },
   "oralExtension": {
    "title": "Prórroga de palabra",

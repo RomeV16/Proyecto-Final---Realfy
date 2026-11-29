@@ -6,6 +6,7 @@ import { ContractExpirationsController, FollowUpsController } from './follow-ups
 import { FollowUpsScheduler } from './follow-ups.scheduler';
 import { FollowUpsService } from './follow-ups.service';
 import { OralExtensionService } from './oral-extension.service';
+import { ContractHandoverService } from './contract-handover.service';
 import { RenewalAddendumPdfService } from './renewal-addendum-pdf.service';
 import { ContractRenewalService } from './contract-renewal.service';
 
@@ -17,6 +18,7 @@ import { ContractRenewalService } from './contract-renewal.service';
     FollowUpsService,
     FollowUpsScheduler,
     OralExtensionService,
+    ContractHandoverService,
     ContractRenewalService,
     RenewalAddendumPdfService,
   ],

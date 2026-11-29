@@ -51,6 +51,14 @@ export const OralExtensionSchema = z
   })
   .strict();
 
+/** Entrega de la propiedad: el inquilino se fue y devolvió las llaves en esa fecha (no puede ser futura). */
+export const HandoverSchema = z
+  .object({
+    deliveredAt: dateOnly,
+    note: z.string().trim().max(1000).optional(),
+  })
+  .strict();
+
 /** Regla de ajuste del período renovado; lo omitido sigue como estaba. */
 export const RenewalRuleSchema = z
   .object({
