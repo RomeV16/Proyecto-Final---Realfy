@@ -63,7 +63,7 @@ describe('downloadFile', () => {
 
   it('con portal usa la sesión del portal', async () => {
     portalApiBlob.mockResolvedValue({ blob: new Blob(['x']), filename: null });
-    await downloadFile('/portal/liquidaciones/1/pdf', 'factura-1.pdf', { portal: true });
+    await downloadFile('/portal/liquidaciones/1/pdf', 'liquidacion-1.pdf', { portal: true });
     expect(portalApiBlob).toHaveBeenCalled();
     expect(apiBlob).not.toHaveBeenCalled();
   });

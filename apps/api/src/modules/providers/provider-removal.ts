@@ -22,6 +22,25 @@ export const IS_PROVIDER = {
 };
 
 /**
+ * Proveedor visible en una ficha o un listado que también muestra lo eliminado: el de perfil vivo, o la persona
+ * eliminada con su perfil (el perfil cae con ella, `softDeletePerson`). Una persona viva con el perfil dado de baja no
+ * entra aunque le hayan vuelto a agregar el rol `Proveedor`. Va junto a `includeDeleted()`.
+ */
+export const IS_PROVIDER_OR_DELETED = {
+  roles: { some: { role: PersonRole.Proveedor } },
+  OR: [
+    { providerProfile: { is: { deletedAt: null } } },
+    { deletedAt: { not: null }, providerProfile: { isNot: null } },
+  ],
+};
+
+/** Rol y perfil en cualquier estado: para decidir el error de una edición (409 si el perfil está dado de baja). */
+export const HAS_PROVIDER_ROLE_AND_PROFILE = {
+  roles: { some: { role: PersonRole.Proveedor } },
+  providerProfile: { isNot: null },
+};
+
+/**
  * Proveedor vigente: persona activa, con el rol, y con un perfil que no está pausado ni eliminado. Es lo
  * que exige asignarle un ticket o pedirle un presupuesto.
  */
@@ -87,7 +106,7 @@ export async function removeProvider(
 
     if (wholePerson) {
       await assertPersonRemovable(tx, personId);
-      await softDeletePerson(tx, personId, ids.userId);
+      await softDeletePerson(tx, personId, ids.userId, audit);
     } else {
       await assertProviderHasNoOpenWork(tx, personId);
       await tx.providerProfile.update({

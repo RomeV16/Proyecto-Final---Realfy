@@ -10,6 +10,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
+import { cascadePersonRemoval } from '../persons/person-removal';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
@@ -109,6 +110,9 @@ export class PersonMergeService {
             notes: [m.notes, note].filter(Boolean).join('\n'),
           },
         });
+        // Lo que no se llevó la conservada (el perfil vivo cuando reactiva el suyo, la credencial del portal) cae con
+        // la unida, igual que en la baja de una persona.
+        await cascadePersonRemoval(tx, m.id, removal, this.audit);
       }
       const after = Object.keys(fill).length
         ? await tx.person.update({ where: { id: keepId }, data: fill })

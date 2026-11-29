@@ -49,7 +49,7 @@ Cómo leer las tablas:
 
 | Concepto | Español | Inglés | Definición | No usar (es) | No usar (en) | Notas |
 |---|---|---|---|---|---|---|
-| Liquidación | liquidación / liquidaciones (f.) | settlement / settlements | Lo que debe el inquilino en un mes: alquiler, ajuste, servicios, cargos y punitorios. Tiene vencimiento y cobros. | | statement, liquidation, rent bill | "Liquidación de egreso" es "move-out settlement". |
+| Liquidación | liquidación / liquidaciones (f.) | settlement / settlements | Lo que debe el inquilino en un mes: alquiler, ajuste, servicios, cargos y punitorios. Tiene vencimiento y cobros. Su PDF es siempre la liquidación (con su número y su estado), nunca un recibo. | | statement, liquidation, rent bill | "Liquidación de egreso" es "move-out settlement". |
 | Rendición | rendición / rendiciones (f.) | remittance / remittances | Rendición histórica por contrato de lo cobrado y transferido al locador. Hoy la reemplazan la cuenta corriente y el estado de cuenta. | | rendition, owner statement, lessor statement, payout | "Transferida" es "Transferred". "Neto al locador" es "Net to lessor". |
 | Estado de cuenta del locador | estado de cuenta / estados de cuenta (m.) | lessor statement / lessor statements | Resumen mensual por locador y moneda: créditos, descuentos, pagos y saldo. Se emite o se anula. | estado de cuenta del propietario | owner statement, account statement | En el portal del inquilino, "Estado de cuenta" es "Account statement": es la cuenta del inquilino, no la del locador. |
 | Cuenta corriente | cuenta corriente (f.) | account; "lessor account" cuando hace falta aclarar | Libro de movimientos del locador con la inmobiliaria. "Debe" y "Haber" son "Debit" y "Credit". | | ledger (en títulos) | |
@@ -73,7 +73,7 @@ Cómo leer las tablas:
 | Boleta | boleta / boletas (f.) | bill / bills | Boleta de un servicio o impuesto (EPEC, Ecogas, rentas) que se carga y se reparte. | factura (para boletas de servicio) | invoice (para boletas), receipt | **No es un comprobante fiscal** emitido por la inmobiliaria. "Boletas del mes" es "Monthly bills"; "Boletas recibidas", "Received bills". |
 | Comprobante fiscal | comprobante / comprobantes (m.) | fiscal document / fiscal documents | Documento electrónico emitido ante ARCA con CAE. Término general para factura, nota de crédito y nota de débito. | | voucher, receipt | "Comprobante en PDF" es "PDF document". |
 | Factura | factura / facturas (f.); Factura A/B/C | invoice / invoices; Invoice A/B/C | Comprobante fiscal de venta. | | bill | "Facturación" es "invoicing". "Nota de crédito" (NC) es "credit note" (CN); "nota de débito" (ND), "debit note" (DN). |
-| Recibo | recibo / recibos (m.) | receipt / receipts | Constancia de un cobro al inquilino. No es fiscal. | | voucher | |
+| Recibo | recibo / recibos (m.) | receipt / receipts | Constancia de un cobro al inquilino. No es fiscal. Cada cobro tiene el suyo, con su propia numeración; la liquidación no es un recibo. | | voucher | |
 | Anular | anular / anulado | void / voided | Anulación contable que no se revierte: liquidaciones, cargos, honorarios, estados de cuenta. La nota de crédito "reverses" un comprobante. | | cancel, annulled | "Cancelar" queda para cerrar una acción o un estado de un proceso (por ejemplo, un ticket cancelado). |
 
 ---

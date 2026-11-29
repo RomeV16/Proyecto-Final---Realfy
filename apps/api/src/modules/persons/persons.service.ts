@@ -271,7 +271,7 @@ export class PersonsService {
     const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'persons', existing.tenantId, id);
       await assertPersonRemovable(tx, id);
-      return softDeletePerson(tx, id, userId);
+      return softDeletePerson(tx, id, userId, this.audit);
     });
 
     this.logger.log(`Person soft-deleted: personId=${id} leadsDeleted=${leadsDeleted}`);

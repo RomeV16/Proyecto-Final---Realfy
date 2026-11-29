@@ -798,7 +798,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       expect(seqs).toEqual([1, 2, 3, 4]);
     });
 
-    it('CP-319 — el PDF lleva número, monto en letras, por cuenta y orden y renglones por destino', async () => {
+    it('CP-319 — el PDF de la liquidación aprobada sin cobros lleva su número, el total en letras, «A cobrar por cuenta y orden» y renglones por destino', async () => {
       const { tokens } = await agency('rec-pdf');
       const token = tokens[UserRole.Admin];
       await createContract(token, {}, 'Marta');
@@ -819,9 +819,12 @@ describe('Generador de liquidaciones (e2e)', () => {
       expect(pdf.headers['content-type']).toContain('application/pdf');
 
       const texts: string[] = docs[0].content.flatMap((c: any) => (typeof c.text === 'string' ? [c.text] : []));
-      expect(texts).toContain('RECIBO Nº 00000001');
-      expect(texts).toContain('Son: Trescientos cinco mil pesos con cincuenta centavos.');
-      expect(texts).toContain('Cobrado por cuenta y orden de Marta Sintética.');
+      expect(texts).toContain('LIQUIDACIÓN');
+      expect(texts).toContain('Liquidación Nº 00000001');
+      expect(texts).toContain('Estado: Aprobada');
+      expect(texts).toContain('Total: Trescientos cinco mil pesos con cincuenta centavos.');
+      expect(texts).toContain('A cobrar por cuenta y orden de Marta Sintética.');
+      expect(texts.some((t) => /RECIBO|^Son:|Cobrado/.test(t))).toBe(false);
       const table = docs[0].content.find((c: any) => c.table?.widths?.length === 3);
       const titles = table.table.body.filter((r: any[]) => r[0]?.colSpan === 3).map((r: any[]) => r[0].text);
       expect(titles).toEqual(['A favor del locador', 'A favor de entes y proveedores', 'A favor de la inmobiliaria']);

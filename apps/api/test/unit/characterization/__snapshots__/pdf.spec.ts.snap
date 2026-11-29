@@ -827,56 +827,93 @@ exports[`Caracterización de PDF liquidación 1`] = `
         5,
       ],
       "style": "subheader",
-      "text": "Pagos registrados",
+      "text": "Cobros registrados",
     },
     {
       "margin": [
         0,
         0,
         0,
-        10,
+        5,
       ],
       "table": {
         "body": [
           [
             {
               "bold": true,
-              "text": "Método",
+              "text": "Fecha",
+            },
+            {
+              "bold": true,
+              "text": "Medio",
             },
             {
               "bold": true,
               "text": "Referencia",
             },
             {
-              "bold": true,
-              "text": "Fecha",
-            },
-            {
               "alignment": "right",
               "bold": true,
-              "text": "Monto",
+              "text": "Importe",
+            },
+            {
+              "bold": true,
+              "text": "Recibo Nº",
             },
           ],
           [
-            "Transferencia",
-            "—",
             {
               "text": "18/03/2025",
             },
+            "Transferencia bancaria",
+            "—",
             {
               "alignment": "right",
               "text": "$ 152.500,00",
             },
+            "—",
           ],
         ],
         "headerRows": 1,
         "widths": [
           "auto",
           "*",
+          "*",
           "auto",
           "auto",
         ],
       },
+    },
+    {
+      "columns": [
+        {
+          "text": "",
+          "width": "*",
+        },
+        {
+          "bold": true,
+          "margin": [
+            0,
+            0,
+            8,
+            0,
+          ],
+          "text": "Saldo pendiente:",
+          "width": "auto",
+        },
+        {
+          "alignment": "right",
+          "bold": true,
+          "text": "$ 0,00",
+          "width": "auto",
+        },
+      ],
+      "margin": [
+        0,
+        0,
+        0,
+        10,
+      ],
     },
   ],
   "defaultStyle": {

@@ -17,7 +17,7 @@ describe('Caracterización de PDF', () => {
   it('liquidación', async () => {
     const service = new PdfService(new PdfRendererService());
     const doc = await captureDocDefinition(() =>
-      service.generateReceipt(
+      service.generateLiquidacion(
         {
           id: 'liq-1',
           period: '2025-03-15T12:00:00.000Z',
@@ -42,7 +42,7 @@ describe('Caracterización de PDF', () => {
   it('liquidación sin CUIT ni pagos', async () => {
     const service = new PdfService(new PdfRendererService());
     const doc = await captureDocDefinition(() =>
-      service.generateReceipt(
+      service.generateLiquidacion(
         {
           id: 'liq-2',
           period: '2025-04-15T12:00:00.000Z',

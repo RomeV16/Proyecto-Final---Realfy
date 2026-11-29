@@ -1,4 +1,4 @@
-import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, UnauthorizedException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PortalAuthService, PORTAL_REFRESH_GRACE_MS } from './portal-auth.service';
 
@@ -62,8 +62,10 @@ describe('PortalAuthService', () => {
       person: { id: 'person-1', email: 'a@b.com' },
     };
 
-    function txWith(claimed: number) {
+    function txWith(claimed: number, deletedInTx: Array<{ id: string }> = []) {
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        person: { findMany: jest.fn().mockResolvedValue(deletedInTx) },
         portalInvitation: { updateMany: jest.fn().mockResolvedValue({ count: claimed }) },
         inquilinoCredential: { upsert: jest.fn().mockResolvedValue({ id: 'cred-1' }) },
       };
@@ -88,6 +90,29 @@ describe('PortalAuthService', () => {
         data: { acceptedAt: expect.any(Date) },
       });
       expect(tx.inquilinoCredential.upsert).not.toHaveBeenCalled();
+    });
+
+    it('CP-2864 (DEF-525) — si la persona se eliminó mientras se aceptaba la invitación, la transacción lo ve y no deja una credencial activa', async () => {
+      const tx = txWith(1, [{ id: 'person-1' }]);
+
+      const err = await service.setPassword('token', 'Password123!').catch((e) => e);
+
+      expect(err).toBeInstanceOf(ConflictException);
+      expect(err.getResponse()).toMatchObject({ error: 'PERSON_INACTIVE' });
+      expect(tx.inquilinoCredential.upsert).not.toHaveBeenCalled();
+      expect(prisma.baseClient.portalRefreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('CP-2864 (DEF-525) — la persona se bloquea y se mira dentro de la transacción antes de tocar la invitación y la credencial', async () => {
+      const tx = txWith(1);
+      jwtService.sign.mockReturnValue('signed.jwt.token');
+
+      await service.setPassword('token', 'Password123!').catch(() => undefined);
+
+      const order = (m: jest.Mock) => m.mock.invocationCallOrder[0];
+      expect(tx.$queryRaw.mock.calls[0][0].sql ?? String(tx.$queryRaw.mock.calls[0][0])).toMatch(/FOR SHARE/);
+      expect(order(tx.person.findMany)).toBeLessThan(order(tx.portalInvitation.updateMany));
+      expect(order(tx.portalInvitation.updateMany)).toBeLessThan(order(tx.inquilinoCredential.upsert));
     });
 
     it('si la reclama, crea la credencial', async () => {

@@ -125,11 +125,11 @@ describe('Facturas del portal del inquilino', () => {
     await waitFor(() => expect(document.body.textContent).toContain(es.portal.common.error));
   });
 
-  it('descarga el PDF por la ruta del portal y avisa si falla', async () => {
+  it('CP-2841 (DEF-523) — descarga el PDF por la ruta del portal como liquidacion-<id>.pdf y avisa si falla', async () => {
     mockInvoices([invoice('i-1')]);
     const user = mount();
     await user.click(await screen.findByRole('button', { name: /PDF/ }));
-    expect(downloadFile).toHaveBeenCalledWith('/portal/liquidaciones/i-1/pdf', 'factura-i-1.pdf', { portal: true });
+    expect(downloadFile).toHaveBeenCalledWith('/portal/liquidaciones/i-1/pdf', 'liquidacion-i-1.pdf', { portal: true });
 
     downloadFile.mockRejectedValueOnce(new Error('x'));
     await user.click(screen.getByRole('button', { name: /PDF/ }));

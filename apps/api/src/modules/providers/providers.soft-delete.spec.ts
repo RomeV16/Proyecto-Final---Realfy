@@ -21,7 +21,12 @@ describe('ProvidersService.softDelete', () => {
       },
       lead: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
-      providerProfile: { update: jest.fn().mockResolvedValue({ id: 'prof-1' }) },
+      providerProfile: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'prof-1', isActive: true }),
+        update: jest.fn().mockResolvedValue({ id: 'prof-1' }),
+      },
+      inquilinoCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      portalInvitation: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
       personRoleAssignment: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
       $transaction: jest.fn().mockImplementation((fn: any) => fn(client)),
     };
@@ -40,7 +45,7 @@ describe('ProvidersService.softDelete', () => {
     property: { title: 'Depto Centro' },
   };
 
-  it('CP-1735 — eliminar un proveedor que solo es proveedor es eliminar a su persona; el perfil conserva su pausa', async () => {
+  it('CP-1735 — eliminar un proveedor que solo es proveedor es eliminar a su persona; el perfil cae con ella y conserva su pausa (DEF-524, CP-2848)', async () => {
     const { service, tx } = build();
     await expect(service.softDelete('pv-1')).resolves.toEqual({ deleted: true, scope: 'person' });
     const { where, data } = tx.person.update.mock.calls[0][0];
@@ -48,7 +53,10 @@ describe('ProvidersService.softDelete', () => {
     expect(data).toMatchObject({ deletedById: 'u-1', isActive: false });
     expect(data.deletedAt).toBeInstanceOf(Date);
     expect(tx.lead.updateMany.mock.calls[0][0].data).toMatchObject({ deletedVia: 'pv-1', isActive: false });
-    expect(tx.providerProfile.update).not.toHaveBeenCalled();
+    expect(tx.providerProfile.update).toHaveBeenCalledWith({
+      where: { id: 'prof-1' },
+      data: { deletedAt: data.deletedAt, deletedById: 'u-1' },
+    });
   });
 
   it('CP-1487 — un proveedor parte de un contrato abierto no se elimina', async () => {
@@ -202,5 +210,57 @@ describe('ProvidersService.create: volver a dar de alta a quien ya existe', () =
     });
     const err = await service.create({ firstName: 'Tito', lastName: 'P', cuit: '20-12345678-6', ...profile }).catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PROVIDER_ALREADY_EXISTS' });
+  });
+});
+
+describe('ProvidersService: el perfil de una persona eliminada cae con ella y no oculta al proveedor eliminado', () => {
+  function build() {
+    const client: any = {
+      person: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue({ id: 'pv-1', deletedAt: new Date(), roles: [], providerProfile: { id: 'prof-1' } }),
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1', getUserRole: () => 'Admin' };
+    const service = new ProvidersService({ client } as any, tenantContext as any, { record: jest.fn() } as any);
+    return { service, client };
+  }
+
+  it('CP-2848 — la lista de eliminados no exige el perfil vivo; la vigente sí', async () => {
+    const { service, client } = build();
+    await service.findAll({ deleted: 'only' });
+    expect(client.person.findMany.mock.calls[0][0].where.providerProfile).toEqual({ is: {} });
+    await service.findAll({});
+    expect(client.person.findMany.mock.calls[1][0].where.providerProfile).toEqual({ is: { deletedAt: null } });
+  });
+
+  it('CP-2848 — la ficha del proveedor eliminado se busca por el rol y el perfil, vivo o no', async () => {
+    const { service, client } = build();
+    await service.findOne('pv-1');
+    const where = client.person.findFirst.mock.calls[0][0].where;
+    expect(where.roles).toEqual({ some: { role: 'Proveedor' } });
+    expect(where.OR).toEqual([
+      { providerProfile: { is: { deletedAt: null } } },
+      { deletedAt: { not: null }, providerProfile: { isNot: null } },
+    ]);
+  });
+
+  it('CP-2851 — la lista con `include` suma al perfil vivo la persona eliminada con su perfil', async () => {
+    const { service, client } = build();
+    await service.findAll({ deleted: 'include' });
+    expect(client.person.findMany.mock.calls[0][0].where.AND).toEqual([
+      { OR: [{ providerProfile: { is: { deletedAt: null } } }, { deletedAt: { not: null }, providerProfile: { is: {} } }] },
+    ]);
+  });
+
+  it('CP-2851 — editar con el perfil dado de baja responde 409 PROVIDER_PROFILE_DELETED y no escribe', async () => {
+    const { service, client } = build();
+    client.person.findFirst.mockResolvedValue({ id: 'pv-1', deletedAt: null, providerProfile: { id: 'prof-1', deletedAt: new Date() } });
+    client.person.update = jest.fn();
+    const err = await service.update('pv-1', { notes: 'x' }).catch((e) => e);
+    expect(err.getResponse()).toMatchObject({ error: 'PROVIDER_PROFILE_DELETED' });
+    expect(client.person.update).not.toHaveBeenCalled();
   });
 });

@@ -211,7 +211,7 @@ describe('renglones manuales: destino y comisión por defecto', () => {
   });
 });
 
-describe('recibo: PDF', () => {
+describe('liquidación: PDF', () => {
   let docs: any[];
 
   beforeEach(() => {
@@ -226,16 +226,120 @@ describe('recibo: PDF', () => {
 
   const texts = (def: any): string[] =>
     def.content.flatMap((c: any) => (typeof c.text === 'string' ? [c.text] : []));
+  /** Todo lo que imprime el documento, tablas y columnas incluidas. */
+  const everything = (def: any): string => JSON.stringify(def.content);
 
-  it('lleva el número, el monto en letras y por cuenta y orden de los locadores vigentes', async () => {
-    const { service } = build(liquidacion({ receiptSeq: 42 }));
+  const cobro = (id: string, amount: string, over: Record<string, unknown> = {}) => ({
+    id,
+    method: 'Efectivo',
+    amount,
+    paidAt: d('2026-11-05'),
+    reference: null,
+    voidedAt: null,
+    receipt: { id: `rec-${id}`, series: 'RECIBO_COBRO', number: Number(id.replace(/\D/g, '')) },
+    account: null,
+    ...over,
+  });
+
+  it('CP-2837 (DEF-523) — el documento se titula siempre liquidación, con su número rotulado «Liquidación Nº» y su estado; nunca «Recibo»', async () => {
+    for (const [status, payments] of [
+      ['Enviada', []],
+      ['Vencida', []],
+      ['Aprobada', []],
+      ['Pagada', [cobro('p1', '312000.00')]],
+    ] as const) {
+      docs = [];
+      const { service } = build(liquidacion({ status, receiptSeq: 42, payments }));
+      await service.generatePdf('liq-1');
+      const all = texts(docs[0]);
+      expect(all).toContain('LIQUIDACIÓN');
+      expect(all).toContain('Liquidación Nº 00000042');
+      expect(all).toContain(`Estado: ${status}`);
+      expect(everything(docs[0])).not.toMatch(/RECIBO/);
+      expect(everything(docs[0])).not.toContain('Recibo Nº 00000042');
+    }
+  });
+
+  it('CP-2853 (DEF-523) — sin cobros dice «Total» y «A cobrar por cuenta y orden», sin «Son» ni «Cobrado» ni lista de cobros', async () => {
+    const { service } = build(liquidacion({ status: 'Enviada', receiptSeq: 1 }));
     await service.generatePdf('liq-1');
     const all = texts(docs[0]);
-    expect(all).toContain('RECIBO Nº 00000042');
-    expect(all).toContain('Son: Trescientos doce mil pesos.');
-    expect(all).toContain('Cobrado por cuenta y orden de Ana Pérez y Luis Gómez.');
+    expect(all).toContain('Total: Trescientos doce mil pesos.');
+    expect(all).toContain('A cobrar por cuenta y orden de Ana Pérez y Luis Gómez.');
+    expect(all.some((t) => t.startsWith('Son:') || t.includes('Cobrado'))).toBe(false);
+    expect(everything(docs[0])).not.toContain('Cobros registrados');
+    expect(everything(docs[0])).not.toContain('Saldo pendiente');
     const columns = docs[0].content.find((c: any) => Array.isArray(c.columns));
     expect(columns.columns.map((c: any) => c.text)).toEqual(['Período: noviembre de 2026', 'Vencimiento: 10/11/2026']);
+  });
+
+  it('CP-2854 (DEF-523) — un cobro parcial lista el cobro con su recibo y el saldo pendiente, y todavía dice «A cobrar»', async () => {
+    const { service } = build(liquidacion({ status: 'Enviada', receiptSeq: 1, payments: [cobro('p7', '100000.00')] }));
+    await service.generatePdf('liq-1');
+    const all = texts(docs[0]);
+    expect(all).toContain('Cobros registrados');
+    expect(all).toContain('A cobrar por cuenta y orden de Ana Pérez y Luis Gómez.');
+    expect(all.some((t) => t.includes('Cobrado'))).toBe(false);
+    const flat = everything(docs[0]);
+    expect(flat).toContain('$ 100.000,00');
+    expect(flat).toContain('"00000007"');
+    expect(flat).toContain('Saldo pendiente:');
+    expect(flat).toContain('$ 212.000,00');
+  });
+
+  it('CP-2855 (DEF-523) — dos cobros parciales se listan los dos, cada uno con su recibo, y el saldo es lo que falta', async () => {
+    const payments = [cobro('p7', '100000.00'), cobro('p8', '150000.00', { paidAt: d('2026-11-06'), method: 'Transferencia' })];
+    const { service } = build(liquidacion({ status: 'Enviada', receiptSeq: 1, payments }));
+    await service.generatePdf('liq-1');
+    const flat = everything(docs[0]);
+    expect(flat).toContain('"00000007"');
+    expect(flat).toContain('"00000008"');
+    expect(flat).toContain('Transferencia bancaria');
+    expect(flat).toContain('$ 62.000,00');
+    expect(texts(docs[0]).some((t) => t.includes('Cobrado'))).toBe(false);
+  });
+
+  it('CP-2856 (DEF-523) — saldada por cobros: saldo cero y «Cobrado por cuenta y orden de»', async () => {
+    const payments = [cobro('p7', '100000.00'), cobro('p8', '212000.00')];
+    const { service } = build(liquidacion({ status: 'Pagada', receiptSeq: 1, payments }));
+    await service.generatePdf('liq-1');
+    const all = texts(docs[0]);
+    expect(all).toContain('Cobrado por cuenta y orden de Ana Pérez y Luis Gómez.');
+    expect(all.some((t) => t.startsWith('A cobrar'))).toBe(false);
+    expect(everything(docs[0])).toContain('$ 0,00');
+  });
+
+  it('CP-2838 (DEF-523) — un cobro anulado no cuenta: el documento queda como sin cobros', async () => {
+    const payments = [cobro('p7', '312000.00', { voidedAt: d('2026-11-06') })];
+    const { service } = build(liquidacion({ status: 'Vencida', receiptSeq: 1, payments }));
+    await service.generatePdf('liq-1');
+    const all = texts(docs[0]);
+    expect(all).toContain('A cobrar por cuenta y orden de Ana Pérez y Luis Gómez.');
+    expect(everything(docs[0])).not.toContain('Cobros registrados');
+    expect(everything(docs[0])).not.toContain('"00000007"');
+  });
+
+  it('CP-2839 (DEF-523) — cerrada sin cobro lo dice y no afirma ningún cobro', async () => {
+    const { service } = build(
+      liquidacion({ status: 'Pagada', receiptSeq: 3, total: '0.00', subtotal: '0.00', lineItems: [], closedWithoutPaymentAt: d('2026-11-08') }),
+    );
+    await service.generatePdf('liq-1');
+    const all = texts(docs[0]);
+    expect(all).toContain('Cerrada sin cobro');
+    expect(all).toContain('Estado: Pagada');
+    expect(all.some((t) => t.includes('Cobrado') || t.includes('A cobrar'))).toBe(false);
+    expect(everything(docs[0])).not.toContain('Cobros registrados');
+    expect(everything(docs[0])).not.toMatch(/RECIBO/);
+  });
+
+  it('CP-2857 (DEF-523) — la aplicación del depósito se llama «Aplicación del depósito» y no lleva recibo propio', async () => {
+    const payments = [cobro('p9', '312000.00', { method: 'AplicacionDeposito', receipt: null })];
+    const { service } = build(liquidacion({ status: 'Pagada', receiptSeq: 1, payments }));
+    await service.generatePdf('liq-1');
+    const flat = everything(docs[0]);
+    expect(flat).toContain('Aplicación del depósito');
+    expect(flat).not.toContain('AplicacionDeposito');
+    expect(texts(docs[0])).toContain('Cobrado por cuenta y orden de Ana Pérez y Luis Gómez.');
   });
 
   it('agrupa los renglones por destino con su título', async () => {
@@ -249,7 +353,7 @@ describe('recibo: PDF', () => {
     expect(rows[2][1].text).toBe('Alquiler 11/2026');
   });
 
-  it('sin número todavía se titula liquidación y sin títulos de grupo si todo va al locador', async () => {
+  it('sin número todavía no imprime el rótulo del número y no agrupa si todo va al locador', async () => {
     const simple = liquidacion({
       lineItems: [{ type: 'Alquiler', description: 'Alquiler 11/2026', amount: '300000.00', beneficiary: 'Locador' }],
       total: '300000.00',
@@ -257,11 +361,12 @@ describe('recibo: PDF', () => {
     const { service } = build(simple);
     await service.generatePdf('liq-1');
     expect(texts(docs[0])).toContain('LIQUIDACIÓN');
+    expect(texts(docs[0]).some((t) => t.startsWith('Liquidación Nº'))).toBe(false);
     const table = docs[0].content.find((c: any) => c.table?.widths?.length === 3);
     expect(table.table.body.some((r: any[]) => r[0]?.colSpan === 3)).toBe(false);
   });
 
-  it('un pago a cuenta lo dice en el recibo', async () => {
+  it('un pago a cuenta lo dice en la liquidación', async () => {
     const { service } = build(liquidacion({ isProvisional: true, kind: 'PagoACuenta', receiptSeq: 7 }));
     await service.generatePdf('liq-1');
     expect(texts(docs[0]).some((t) => t.startsWith('PAGO A CUENTA'))).toBe(true);
@@ -270,13 +375,13 @@ describe('recibo: PDF', () => {
   it('con centavos escribe pesos con centavos', async () => {
     const { service } = build(liquidacion({ total: '1234.50', subtotal: '1234.50', receiptSeq: 1 }));
     await service.generatePdf('liq-1');
-    expect(texts(docs[0])).toContain('Son: Mil doscientos treinta y cuatro pesos con cincuenta centavos.');
+    expect(texts(docs[0])).toContain('Total: Mil doscientos treinta y cuatro pesos con cincuenta centavos.');
   });
 
   it('CP-1877 (DEF-277) — el comprobante lista solo los cobros vigentes', async () => {
     const payments = [
-      { method: 'Efectivo', amount: '100000.00', paidAt: d('2026-11-05'), reference: 'vigente', voidedAt: null },
-      { method: 'Transferencia', amount: '212000.00', paidAt: d('2026-11-06'), reference: 'rechazado', voidedAt: d('2026-11-07') },
+      cobro('p1', '100000.00', { reference: 'vigente' }),
+      cobro('p2', '212000.00', { method: 'Transferencia', paidAt: d('2026-11-06'), reference: 'rechazado', voidedAt: d('2026-11-07') }),
     ];
     const { service } = build(liquidacion({ receiptSeq: 9, payments }));
     await service.generatePdf('liq-1');

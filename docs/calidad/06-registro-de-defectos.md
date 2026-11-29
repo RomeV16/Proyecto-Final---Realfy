@@ -4913,3 +4913,70 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Deshacer la entrega, la prórroga, la edición del fin y la renovación toman la propiedad (`lockRentalProperty`) antes de cualquier lectura compartida; `CONTRACT_BUSY` es la contención del contrato y `LOCK_CONFLICT` la de cualquier otro recurso, con una sola conversión.
 - **Prueba de regresión:** CP-2690, CP-2691.
 - **Evidencia:** la causa se confirmó leyendo el orden de bloqueos contra el de la rama de fichas; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
+
+## DEF-523 — El PDF de una liquidación sin cobros se titulaba «RECIBO Nº 00000001» y afirmaba un cobro
+
+- **Requisito afectado:** liquidaciones y cobros (documentos al inquilino).
+- **Origen:** la verificación de la demo y la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2830 a CP-2832, CP-2837 a CP-2842, CP-2853 a CP-2857.
+- **Severidad:** media (un documento sin cobro se presentaba como constancia de cobro).
+- **Resultado obtenido:** una liquidación enviada o vencida sin ningún cobro vigente salía titulada «RECIBO Nº» con el número de la liquidación (que se asigna al aprobar), con «Son: …» y «Cobrado por cuenta y orden de …»; con un cobro parcial seguía siendo «recibo» por el total; la pantalla ofrecía «Imprimir recibo» y bajaba `recibo-<número>.pdf`; el portal bajaba `factura-<id>.pdf`.
+- **Decisión de producto y corrección:** el PDF de la liquidación nunca es un recibo. Se titula siempre «LIQUIDACIÓN», con «Liquidación Nº» (si tiene número) y su estado, y «Total:» con el importe en letras. Sin cobros vigentes dice «A cobrar por cuenta y orden de …»; con cobros vigentes agrega «Cobros registrados» (fecha, medio con su nombre legible —la aplicación de depósito es «Aplicación del depósito»—, importe y número del recibo de cada cobro) y «Saldo pendiente», y dice «Cobrado por cuenta y orden de …» solo con saldo cero; cerrada sin cobro lo dice y no afirma ningún cobro. El único recibo es el de cada cobro (serie propia, sin cambios). La pantalla muestra «Liquidación Nº» y ofrece siempre «Descargar liquidación» (`liquidacion-<id>.pdf`); el portal baja `liquidacion-<id>.pdf`; el texto de confirmar el envío ya no habla de numerar un recibo.
+- **Seguimiento:** el número de la liquidación se asigna al aprobar; las anuladas y las cerradas sin cobro gastan números que no se imprimen como recibo, así que ya no hay saltos en una serie de recibos. La serie conserva el nombre técnico `RECIBO_LIQUIDACION`.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-524 — Al eliminar una persona con rol Proveedor su perfil de proveedor no recibía `deletedAt`
+
+- **Requisito afectado:** eliminación lógica de personas y proveedores (ADR-0020).
+- **Origen:** la verificación de la demo y la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2833, CP-2834, CP-2843, CP-2844, CP-2847, CP-2848, CP-2850, CP-2851, CP-2867, CP-2868 y el ensayo de migraciones CP-2849.
+- **Severidad:** media.
+- **Resultado obtenido:** la persona quedaba eliminada y su perfil seguía vivo (`deletedAt` nulo) colgando de ella.
+- **Corrección:** la baja de la persona marca en la misma transacción su perfil vivo con la misma fecha y el mismo autor, sin tocar la pausa, y lo audita con el antes y el después (`person-delete-cascade`); la auditoría vive en `softDeletePerson`, así que vale para `DELETE /persons/:id` y `DELETE /providers/:id`. Un perfil que ya estaba dado de baja conserva su fecha. La unión de personas aplica la misma cascada a la absorbida (el perfil vivo que deja al reactivar el de la conservada ya no queda colgando). Las lecturas de proveedores muestran al de perfil vivo o a la persona eliminada con su perfil; una persona viva con el perfil dado de baja y el rol vuelto a agregar no figura como proveedor, no se le asigna un ticket ni se le pide un presupuesto (404 `PROVIDER_NOT_FOUND`) y editarla responde 409 `PROVIDER_PROFILE_DELETED`. En esta versión no existe restaurar una persona; la regla queda anotada para cuando exista. La migración `20261129195041_baja_en_cascada_de_perfil_y_credenciales_de_personas_eliminadas` corrige las filas existentes y la reparación del arranque (`repairSoftDeleteCoherence`) las que deje una versión anterior.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-525 — Las credenciales del portal de una persona eliminada quedaban activas
+
+- **Requisito afectado:** acceso al portal de inquilinos y eliminación lógica de personas.
+- **Origen:** la verificación de la demo y la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2835, CP-2836, CP-2845, CP-2846, CP-2847, CP-2864, CP-2866, CP-2867 y CP-2849.
+- **Severidad:** baja (el acceso ya estaba bloqueado; el dato afirmaba lo contrario).
+- **Resultado obtenido:** `InquilinoCredential.isActive` seguía en `true` tras eliminar a la persona.
+- **Corrección:** la baja de la persona deja la credencial inactiva, revoca sus sesiones, vence sus invitaciones pendientes y lo audita (sin la clave ni el token), en la misma transacción; restaurar a la persona no reactiva nada solo (hay que volver a invitarla). Aceptar una invitación bloquea y mira a la persona dentro de su transacción (`assertPersonsActive`), así que una baja simultánea no deja una credencial activa. La misma migración corrige las credenciales y las invitaciones de las personas ya eliminadas.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-526 — Con el perfil dado de baja y el rol vuelto a agregar, la persona figuraba como proveedor
+
+- **Requisito afectado:** proveedores y tickets (asignación y presupuestos).
+- **Origen:** la revisión independiente del PR (una regresión de la primera versión de este cambio, que dejó de exigir el perfil vivo).
+- **Casos que lo detectan:** CP-2463 (ampliado), CP-2850, CP-2851.
+- **Severidad:** alta (se podía asignar un ticket o pedir un presupuesto a quien tenía el perfil dado de baja).
+- **Corrección:** `PROVIDER_ROLE_AND_PROFILE` vuelve a exigir el perfil vivo y activo; la ficha y las listas lo reconocen vivo o como persona eliminada con su perfil; la edición con el perfil dado de baja es un 409 claro.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-527 — Aceptar una invitación del portal en carrera con la baja podía dejar una credencial activa
+
+- **Requisito afectado:** acceso al portal de inquilinos.
+- **Origen:** la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2864.
+- **Severidad:** baja (el acceso seguía bloqueado por la persona eliminada).
+- **Corrección:** ver DEF-525: la persona se bloquea y se mira dentro de la transacción de la invitación.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-528 — Las invitaciones pendientes seguían vigentes y la auditoría de la cascada no cubría la baja de proveedores
+
+- **Requisito afectado:** eliminación lógica de personas y proveedores; auditoría.
+- **Origen:** la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2866, CP-2867, CP-2849.
+- **Severidad:** baja.
+- **Corrección:** la baja vence las invitaciones pendientes (la migración y la reparación del arranque, las de personas ya eliminadas) y la auditoría de la cascada vive en `softDeletePerson`, con el antes y el después.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-529 — La unión de personas dejaba vivo el perfil de proveedor de la persona absorbida; una vuelta atrás de versión dejaba filas incoherentes
+
+- **Requisito afectado:** calidad de datos (unión de personas) y eliminación lógica.
+- **Origen:** la revisión independiente del PR.
+- **Casos que lo detectan:** CP-2868, CP-2869.
+- **Severidad:** baja.
+- **Corrección:** la unión aplica a la absorbida la misma cascada (perfil vivo, credencial, invitaciones y sesiones); `repairSoftDeleteCoherence` repara al arrancar lo que deje una versión anterior.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.

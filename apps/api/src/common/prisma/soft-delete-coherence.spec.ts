@@ -16,10 +16,10 @@ function fakeClient(counts: number[]) {
 
 describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
   it('repara en una transacción las tres tablas y el arrastre, con el criterio de la migración', async () => {
-    const { client, sql } = fakeClient([2, 1, 3, 4]);
+    const { client, sql } = fakeClient([2, 1, 3, 4, 5, 6, 7, 8]);
     const fixed = await repairSoftDeleteCoherence(client as any);
     expect(client.$transaction).toHaveBeenCalledTimes(1);
-    expect(fixed).toEqual({ persons: 2, properties: 1, leads: 3, dragged: 4 });
+    expect(fixed).toEqual({ persons: 2, properties: 1, leads: 3, dragged: 4, profiles: 5, credentials: 6, invitations: 7, sessions: 8 });
     for (const [i, table] of ['persons', 'properties', 'leads'].entries()) {
       expect(sql[i]).toContain(`UPDATE "${table}" SET "deletedAt" = "updatedAt"`);
       expect(sql[i]).toContain(`"isActive" = false AND "deletedAt" IS NULL`);
@@ -30,9 +30,28 @@ describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
     expect(sql[3]).toContain(`l."deletedAt" IS NULL`);
   });
 
+  it('CP-2869 — también repara lo que cae con una persona eliminada: perfil, credencial, invitaciones y sesiones del portal', async () => {
+    const { client, sql: all } = fakeClient([]);
+    await repairSoftDeleteCoherence(client as any);
+    // El perfil toma la baja de su persona solo si seguía vivo.
+    expect(all[4]).toContain(`UPDATE "provider_profiles" pp`);
+    expect(all[4]).toContain(`"deletedAt" = p."deletedAt", "deletedById" = p."deletedById"`);
+    expect(all[4]).toContain(`pp."deletedAt" IS NULL`);
+    // La credencial activa de una persona eliminada se desactiva; las invitaciones pendientes vencen; las sesiones se revocan.
+    expect(all[5]).toContain(`UPDATE "inquilino_credentials" c`);
+    expect(all[5]).toContain(`"isActive" = false`);
+    expect(all[5]).toContain(`c."isActive" = true`);
+    expect(all[6]).toContain(`UPDATE "portal_invitations" i`);
+    expect(all[6]).toContain(`"expiresAt" = now()`);
+    expect(all[6]).toContain(`i."acceptedAt" IS NULL AND i."expiresAt" > now()`);
+    expect(all[7]).toContain(`UPDATE "portal_refresh_tokens" t`);
+    expect(all[7]).toContain(`t."isRevoked" = false`);
+    for (const q of all.slice(4)) expect(q).toContain(`p."deletedAt" IS NOT NULL`);
+  });
+
   it('sin filas incoherentes no escribe nada en el registro', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { client } = fakeClient([0, 0, 0, 0]);
+    const { client } = fakeClient([0, 0, 0, 0, 0, 0, 0, 0]);
     await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -40,9 +59,9 @@ describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
 
   it('con filas reparadas deja solo los conteos, sin datos de personas', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { client } = fakeClient([1, 0, 2, 1]);
+    const { client } = fakeClient([1, 0, 2, 1, 0, 0, 0, 0]);
     await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
-    expect(warn).toHaveBeenCalledWith('Soft delete coherence repaired: persons=1 properties=0 leads=2 draggedLeads=1');
+    expect(warn).toHaveBeenCalledWith('Soft delete coherence repaired: persons=1 properties=0 leads=2 draggedLeads=1 profiles=0 credentials=0 invitations=0 sessions=0');
     warn.mockRestore();
   });
 

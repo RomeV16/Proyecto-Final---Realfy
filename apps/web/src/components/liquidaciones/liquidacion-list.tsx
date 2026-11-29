@@ -269,7 +269,7 @@ export function LiquidacionList() {
     const ids = eligibleFor(action);
     if (ids.length === 0) return;
     const skipped = selectedIds.size - ids.length;
-    // Aprobar y enviar no se deshacen (enviar numera el recibo y le escribe al inquilino): se confirma cuántas.
+    // Aprobar y enviar no se deshacen (enviar le escribe al inquilino): se confirma cuántas.
     const body = [tBulk(`${action}Confirm`, { count: ids.length }), skipped > 0 ? tBulk(`${action}Skipped`, { count: skipped }) : '']
       .filter(Boolean)
       .join(' ');

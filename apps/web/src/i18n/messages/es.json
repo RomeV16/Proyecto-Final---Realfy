@@ -2139,7 +2139,7 @@
    "approveNone": "Ninguna de las seleccionadas está en borrador o en revisión.",
    "sendNone": "Ninguna de las seleccionadas está aprobada.",
    "approveConfirm": "{count, plural, one {Se va a aprobar # liquidación (un borrador pasa por revisión y queda aprobado).} other {Se van a aprobar # liquidaciones (los borradores pasan por revisión y quedan aprobados).}}",
-   "sendConfirm": "{count, plural, one {Se va a enviar # liquidación: se numera su recibo y se le manda por correo al inquilino.} other {Se van a enviar # liquidaciones: se numeran sus recibos y se les mandan por correo a los inquilinos.}}",
+   "sendConfirm": "{count, plural, one {Se va a enviar # liquidación: se le manda por correo al inquilino.} other {Se van a enviar # liquidaciones: se les mandan por correo a los inquilinos.}}",
    "approveSkipped": "{count, plural, one {# de la selección no está en borrador ni en revisión y se omite.} other {# de la selección no están en borrador ni en revisión y se omiten.}}",
    "sendSkipped": "{count, plural, one {# de la selección no está aprobada y se omite.} other {# de la selección no están aprobadas y se omiten.}}"
   },
@@ -2191,11 +2191,6 @@
   "adjustmentPendingHint": "Falta aplicar el ajuste del alquiler del {date}: la liquidación salió con el alquiler anterior y no se puede aprobar. Al aplicarlo (desde Ajustes del mes, o solo cuando se publique el índice) se recalcula sola.",
   "discountExcessHint": "Los descuentos superan el subtotal en {amount}: el total queda en cero y el excedente no se traslada a otro período.",
   "provisionalHint": "El alquiler usa un ajuste provisional; se corrige cuando se publique el índice oficial.",
-  "receipt": {
-   "number": "Recibo Nº {number}",
-   "print": "Imprimir recibo",
-   "pending": "Se numera al aprobar"
-  },
   "adjustmentPendingCount": "{count} con un ajuste pendiente (falta el índice): no se pueden aprobar hasta aplicarlo",
   "outOfRangeCount": "{count} fuera del período del contrato (omitidas)",
   "withWarningsCount": "{count} con avisos (alquiler en cero o boletas sin trasladar)",
@@ -2228,7 +2223,7 @@
    "success": "Estado actualizado correctamente",
    "error": "Error al cambiar estado",
    "confirmAnulada": "¿Anular esta liquidación? No se puede deshacer.",
-   "confirmEnviada": "Enviar la liquidación le numera el recibo (el número no se reasigna) y se la manda por correo al inquilino. ¿Enviarla?",
+   "confirmEnviada": "Al enviarla, se le manda por correo al inquilino. No se puede deshacer. ¿Enviarla?",
    "activePayments": {
     "title": "{count, plural, one {No se puede anular: la liquidación tiene un cobro vigente.} other {No se puede anular: la liquidación tiene # cobros vigentes.}}",
     "item": "Cobro del {date} por {amount}",
@@ -2482,7 +2477,9 @@
    "sent": "Enviada al inquilino",
    "paid": "Pagada",
    "closedWithoutPayment": "Cerrada sin cobro",
-   "pendingStep": "Pendiente"
+   "pendingStep": "Pendiente",
+   "number": "Liquidación Nº {number}",
+   "download": "Descargar liquidación"
   },
   "outcome": {
    "dismiss": "Cerrar",
