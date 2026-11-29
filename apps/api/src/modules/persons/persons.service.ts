@@ -271,7 +271,23 @@ export class PersonsService {
     const { person: deleted, leadsDeleted } = await this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'persons', existing.tenantId, id);
       await assertPersonRemovable(tx, id);
-      return softDeletePerson(tx, id, userId);
+      const result = await softDeletePerson(tx, id, userId);
+      // Lo que cae con la persona deja su propia huella (la baja de la persona la audita la solicitud).
+      for (const [entity, entityId, field] of [
+        ['ProviderProfile', result.providerProfileId, 'deletedAt'],
+        ['InquilinoCredential', result.credentialId, 'isActive'],
+      ] as const) {
+        if (!entityId) continue;
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity,
+          entityId,
+          before: null,
+          after: auditJson({ id: entityId, personId: id, [field]: field === 'isActive' ? false : result.person.deletedAt }),
+          metadata: { operation: 'person-delete-cascade', personId: id },
+        });
+      }
+      return result;
     });
 
     this.logger.log(`Person soft-deleted: personId=${id} leadsDeleted=${leadsDeleted}`);

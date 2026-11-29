@@ -3,6 +3,8 @@ import { PersonsService } from './persons.service';
 import { removalMocks } from '../../common/errors/assert-person-removable.testing';
 
 describe('PersonsService.softDelete', () => {
+  const audit = { record: jest.fn().mockResolvedValue(undefined) };
+
   function build(contracts: any[], person: any = { id: 'p-1' }, sales = 0) {
     const client: any = {
       person: {
@@ -11,6 +13,8 @@ describe('PersonsService.softDelete', () => {
       },
       lead: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
       portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+      providerProfile: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+      inquilinoCredential: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
       ...removalMocks({ contracts, sales }),
     };
     client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
@@ -19,7 +23,7 @@ describe('PersonsService.softDelete', () => {
       { getUserId: () => 'u-1' } as any,
       {} as any,
       {} as any,
-      {} as any,
+      audit as any,
     );
     return { service, client };
   }
@@ -49,6 +53,27 @@ describe('PersonsService.softDelete', () => {
       where: { personId: 'p-1', isRevoked: false },
       data: { isRevoked: true },
     });
+  });
+
+  it('DEF-524/525 — el perfil de proveedor y la credencial del portal que caen con la persona quedan en la auditoría', async () => {
+    audit.record.mockClear();
+    const { service, client } = build([]);
+    client.providerProfile.findFirst.mockResolvedValue({ id: 'pp-1' });
+    client.inquilinoCredential.findFirst.mockResolvedValue({ id: 'cr-1' });
+    await service.softDelete('p-1');
+    expect(client.providerProfile.update).toHaveBeenCalledTimes(1);
+    expect(client.inquilinoCredential.update).toHaveBeenCalledWith({ where: { id: 'cr-1' }, data: { isActive: false } });
+    expect(audit.record.mock.calls.map(([, input]) => [input.entity, input.entityId, input.metadata])).toEqual([
+      ['ProviderProfile', 'pp-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
+      ['InquilinoCredential', 'cr-1', { operation: 'person-delete-cascade', personId: 'p-1' }],
+    ]);
+  });
+
+  it('sin perfil ni credencial vivos la baja no audita nada más', async () => {
+    audit.record.mockClear();
+    const { service } = build([]);
+    await service.softDelete('p-1');
+    expect(audit.record).not.toHaveBeenCalled();
   });
 
   it('busca contratos Activo o en Borrador donde la persona es parte o locadora vigente', async () => {
