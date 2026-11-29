@@ -676,7 +676,8 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       // Nada automático: ni la prueba del mantenimiento ni la generación traen diferencias de esos meses.
       const dry = (await post(w.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
       expect(dry.nextDifferences.filter((d: any) => d.contractId === w.contract.id)).toEqual([]);
-      expect(dry.toReview.filter((r: any) => r.contractId === w.contract.id).map((r: any) => [r.kind, r.period])).toEqual([
+      // (Marzo no se puede prever todavía: le faltan los índices; también figura para revisar.)
+      expect(dry.toReview.filter((r: any) => r.contractId === w.contract.id && r.kind === 'LEGACY_MONTH').map((r: any) => [r.kind, r.period])).toEqual([
         ['LEGACY_MONTH', '2026-12'],
         ['LEGACY_MONTH', '2027-01'],
       ]);
@@ -788,6 +789,27 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       expect(after.find((c) => c.id === late.id).status).toBe('Pendiente');
       // El mes queda como antes de anular: cobrado por los dos cargos, nada pendiente.
       expect(monthIn(await report(base.admin, contract.id), '2026-12')).toBeUndefined();
+    });
+
+    it('CP-2805 — fuera de un tramo, deshacer el saldo de un cargo tardío anulado lo vuelve a cobrar', async () => {
+      const base = await agency('fuera-del-tramo');
+      await ipc(base.tenantId, '2026-09', '2.000000');
+      const contract = await createContract(base.admin);
+      await generate(base.admin, 12, 2026);
+      const dec = await of(base.admin, contract.id, '2026-12');
+      await emitRaw(dec.id, { approvedRentNet: '100000', approvedAt: new Date() });
+      // El ajuste de diciembre, definitivo y tarde: deja su cargo con el mes; no hay provisorio ni tramo.
+      await ipc(base.tenantId, '2026-10', '2.500000');
+      await post(base.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+      const [late] = (await get(base.admin, `/charges?contractId=${contract.id}`).expect(200)).body.items;
+      expect(late).toMatchObject({ amount: String(P - 100000), forPeriod: '2026-12-01T00:00:00.000Z', status: 'Pendiente' });
+      await post(base.tokens[UserRole.Gerente], `/charges/${late.id}/cancel`, { reason: 'Acordado' }).expect(200);
+      expect(await report(base.admin, contract.id)).toEqual([]);
+      await post(base.admin, '/liquidaciones/rent-differences/unsettle', { contractId: contract.id, period: '2026-12', reason: 'Se anuló por error' }).expect(200);
+      const [back] = (await get(base.admin, `/charges?contractId=${contract.id}`).expect(200)).body.items;
+      expect(back).toMatchObject({ id: late.id, status: 'Pendiente', amount: String(P - 100000) });
+      await generate(base.admin, 1, 2027);
+      expect((await of(base.admin, contract.id, '2027-01')).lineItems.some((l: any) => l.amount === String(P - 100000))).toBe(true);
     });
   });
 
