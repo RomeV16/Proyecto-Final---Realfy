@@ -2030,3 +2030,75 @@ Banda CP-1900 a CP-1969 (usados CP-1900 a CP-1969). Origen: DEF-280 a DEF-299. L
 | CP-2781 | Tope acumulado por componente de una nota de crédito | neto, IVA por alícuota, no gravado, exento y cada tributo: lo acreditado no supera lo del original ni sale de un componente que el original no tiene (una nota de «no gravado» 121 sobre base 100 más IVA 21 se rechaza con 422 `CREDIT_NOTE_COMPONENT_EXCEEDS_ORIGINAL`); las secuencias de notas parciales, con no gravado, exento y tributos, siguen en 0 rechazos | `invoices/credit-note-cap.components.spec.ts::CP-2781`, `invoices/credit-note-split.cumulative.spec.ts`, `invoices/credit-note-split.sequences.spec.ts` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 | CP-2782 | Un heredado sin CAE no se adueña del comprobante de otra emisión | solo se registra si ARCA devuelve el mismo documento, total y una fecha cercana y ningún otro intento tiene el número; si no, queda para el Admin con aviso | `invoices/emission.legacy.spec.ts::CP-2782` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 | CP-2783 | Ninguna transacción de facturación o de anulación usa el cliente global | prueba estática: falla si aparece `this.prisma` o `this.attempts` dentro de un callback de `$transaction` en los archivos de facturación y de anulación de cobros (excepciones: ninguna) | `test/unit/transacciones-sin-cliente-global.spec.ts::CP-2783` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+## Corrección de contratos, reportes, panel y avisos (revisión funcional)
+
+Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2035). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-318. El resultado esperado se fijó antes de ejecutar la prueba.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-1970 | Ciclo de ajustes con la forma de la API | calcular deja un ajuste sin `appliedAt` con su detalle de cálculo, aplicarlo mueve el alquiler y el historial lo muestra aplicado, validado contra `ContractAdjustmentViewSchema` | e2e/contratos-correccion.e2e-spec.ts::CP-1970 | verde (29 nov) |
+| CP-1971 | Corrección de un borrador | propiedad, tipo, fechas, alquiler, moneda y ajuste se cambian y el primer período, las reglas, los locadores y el cronograma acompañan | e2e/contratos-correccion.e2e-spec.ts::CP-1971 | verde (29 nov) |
+| CP-1972 | Fin anterior al inicio nuevo | se rechaza con 400 | e2e/contratos-correccion.e2e-spec.ts::CP-1972 | verde (29 nov) |
+| CP-1973 | Activación fallida y corrección | falta el inquilino: la API dice `MISSING_INQUILINO`, se suma el inquilino y activa | e2e/contratos-correccion.e2e-spec.ts::CP-1973 | verde (29 nov) |
+| CP-1974 | Superposición corregida con las fechas | cambiando las fechas del borrador deja de superponerse y activa | e2e/contratos-correccion.e2e-spec.ts::CP-1974 | verde (29 nov) |
+| CP-1975 | Contrato en curso | propiedad, tipo, inicio, alquiler y moneda responden 409 `CONTRACT_NOT_DRAFT`; un valor igual y las notas se aceptan | e2e/contratos-correccion.e2e-spec.ts::CP-1975 | verde (29 nov) |
+| CP-1976 | Inquilino y garantes de un borrador | se suman y quitan con auditoría; el rol faltante da 400 y el duplicado 409 | e2e/contratos-correccion.e2e-spec.ts::CP-1976 | verde (29 nov) |
+| CP-1977 | Partes de un contrato en curso | los garantes se cambian; el inquilino no (409) | e2e/contratos-correccion.e2e-spec.ts::CP-1977 | verde (29 nov) |
+| CP-1978 | Garantías | en un borrador se agregan, corrigen (`null` vacía un dato) y quitan; en curso se cancelan; más de dos decimales da 400 | e2e/contratos-correccion.e2e-spec.ts::CP-1978 | verde (29 nov) |
+| CP-1979 | Contrato cerrado | no se editan partes ni garantías (409 `CONTRACT_CLOSED`) y sin sesión da 401 | e2e/contratos-correccion.e2e-spec.ts::CP-1979 | verde (29 nov) |
+| CP-1980 | Resumen de cierre tras rescindir | lo leído antes del cierre no se cachea: la lectura siguiente ve el contrato cerrado, y un fallo de la generación descarta la caché | e2e/contratos-correccion.e2e-spec.ts::CP-1980, `ai/contract-closure.service.spec.ts::CP-1980` | verde (29 nov) |
+| CP-1981 | Filtro de fin del listado | `endDateFrom` y `endDateTo` cuentan el fin efectivo, con la prórroga de palabra | e2e/contratos-correccion.e2e-spec.ts::CP-1981 | verde (29 nov) |
+| CP-1982 | Envío programado sin el dato que su reporte exige | no se envía, queda `FILTERS_INVALID` y no avanza el cronograma | `reports/report-scheduler.service.spec.ts::CP-1982` | verde (29 nov) |
+| CP-1983 | Envío que no llegó a nadie | no se da por enviado: queda el motivo y `nextRunAt` no avanza | `reports/report-scheduler.service.spec.ts::CP-1983` | verde (29 nov) |
+| CP-1984 | Envío que llegó a algunos | avanza el cronograma y queda parcial con quiénes no lo recibieron | `reports/report-scheduler.service.spec.ts::CP-1984` | verde (29 nov) |
+| CP-1985 | Pestaña Ajustes con la forma de la API | el historial muestra fecha, índice, importes y variación, estado y detalle del cálculo, y un ajuste calculado se aplica desde su fila | `components/contracts/contract-adjustments-tab.test.tsx::CP-1985`, `components/contracts/contract-detail.test.tsx::CP-1970` | verde (29 nov) |
+| CP-1986 | Vista previa solo para quien puede | sin rol de administración no se pide ni se muestra | `components/contracts/contract-adjustments-tab.test.tsx::CP-1986` | verde (29 nov) |
+| CP-1987 | Contrato no activo en Ajustes | dice que no está activo y no pide la vista previa | `components/contracts/contract-adjustments-tab.test.tsx::CP-1987` | verde (29 nov) |
+| CP-1988 | Error de la vista previa | se avisa con reintento y no como «sin configuración» | `components/contracts/contract-adjustments-tab.test.tsx::CP-1988` | verde (29 nov) |
+| CP-1989 | Línea de ajustes | muestra la fecha y el estado de ajustes y períodos pendientes y no repite un período calculado | `components/contracts/adjustment-timeline.test.tsx::CP-1989` | verde (29 nov) |
+| CP-1990 | Propiedad del asistente | queda fijada hasta «Cambiar» y no se puede avanzar con una anterior | `components/contracts/contract-form.test.tsx::CP-1990` | verde (29 nov) |
+| CP-1991 | Error de búsqueda | se avisa y no se muestra como «sin resultados» (propiedades y personas) | `components/contracts/contract-form.test.tsx::CP-1991`, `components/parties/contract-parties.test.tsx::CP-1991` | verde (29 nov) |
+| CP-1992 | Respuestas fuera de orden | una respuesta tardía no pisa la actual | `components/contracts/contract-form.test.tsx::CP-1992` | verde (29 nov) |
+| CP-1993 | Más resultados que los mostrados | se avisa | `components/contracts/contract-form.test.tsx::CP-1993` | verde (29 nov) |
+| CP-1994 | Lo cargado se conserva | al ir y volver de pasos y al salir y regresar al asistente, con «Empezar de cero» | `components/contracts/contract-form.test.tsx::CP-1994` | verde (29 nov) |
+| CP-1995 | Contrato de venta | exige al menos una persona con un mensaje claro | `components/contracts/contract-form.test.tsx::CP-1995` | verde (29 nov) |
+| CP-1996 | Garantías e importes | una garantía con datos sin tipo o con tres decimales se marca; los importes viajan como texto con su moneda; UVA se ofrece | `components/contracts/contract-form.test.tsx::CP-1996` | verde (29 nov) |
+| CP-1997 | Edición de un borrador | manda solo lo que cambió, con los importes como texto decimal | `components/contracts/contract-edit.test.tsx::CP-1997` | verde (29 nov) |
+| CP-1998 | Cambiar la propiedad | se elige con el selector de servidor y se manda por su id | `components/contracts/contract-edit.test.tsx::CP-1998` | verde (29 nov) |
+| CP-1999 | Validación de la edición | fin posterior al inicio y alquiler con dos decimales antes de enviar | `components/contracts/contract-edit.test.tsx::CP-1999` | verde (29 nov) |
+| CP-2000 | Edición sin cambios | no llama a la API | `components/contracts/contract-edit.test.tsx::CP-2000` | verde (29 nov) |
+| CP-2001 | Rechazo de la API en la edición | se muestra | `components/contracts/contract-edit.test.tsx::CP-2001` | verde (29 nov) |
+| CP-2002 | Partes en la edición | se suman y quitan con confirmación y la lista se vuelve a leer | `components/contracts/contract-edit.test.tsx::CP-2002` | verde (29 nov) |
+| CP-2003 | Garantías en la edición | se guardan, se quitan con confirmación y la nueva sin tipo no se guarda | `components/contracts/contract-edit.test.tsx::CP-2003` | verde (29 nov) |
+| CP-2004 | Lectura fallida en la edición | se avisa con reintento y no como «no existe» | `components/contracts/contract-edit.test.tsx::CP-2004` | verde (29 nov) |
+| CP-2005 | Edición de un contrato en curso | propiedad, inicio, alquiler, moneda, tipo e inquilino bloqueados; las notas se guardan | `components/contracts/contract-edit.test.tsx::CP-2005` | verde (29 nov) |
+| CP-2006 | Garantía de un contrato en curso | se cancela con confirmación, no se borra | `components/contracts/contract-edit.test.tsx::CP-2006` | verde (29 nov) |
+| CP-2007 | Contrato cerrado o rol sin permiso | no ven el formulario | `components/contracts/contract-edit.test.tsx::CP-2007` | verde (29 nov) |
+| CP-2008 | Ficha con error de carga | se avisa con reintento; solo el 404 dice que no existe | `components/contracts/contract-detail.test.tsx::CP-2008` | verde (29 nov) |
+| CP-2009 | Refresco de la ficha | tras una acción no se desmonta y, si la lectura falla, se conserva con reintento | `components/contracts/contract-detail.test.tsx::CP-2009` | verde (29 nov) |
+| CP-2010 | Contrato sin comisión | la API responde 200 vacío y la web ofrece cargarla sin aviso de error | `e2e/contratos-correccion.e2e-spec.ts::CP-2010`, `lib/create-api-client.test.ts::CP-2010`, `components/contracts/commission-config.test.tsx::CP-2010` | verde (29 nov) |
+| CP-2011 | Monedas en los reportes | un renglón y un total por moneda, gráfico por moneda y símbolo propio | `reports/reports.service.spec.ts::CP-2011`, `components/reports/reports-page.screen.test.tsx::CP-2011` | verde (29 nov) |
+| CP-2012 | Selectores de los reportes | búsqueda en el servidor, sin tope, y un error se avisa | `components/reports/reports-page.screen.test.tsx::CP-2012`, `components/contracts/contract-picker.test.tsx::CP-2012` | verde (29 nov) |
+| CP-2013 | Descarga del reporte visible | usa los filtros del reporte generado y el idioma de la interfaz | `components/reports/reports-page.screen.test.tsx::CP-2013` | verde (29 nov) |
+| CP-2014 | Fechas cambiadas sin generar | la descarga no cambia y la pantalla lo avisa | `components/reports/reports-page.screen.test.tsx::CP-2014` | verde (29 nov) |
+| CP-2015 | Restablecer filtros | regenera o saca el reporte anterior | `components/reports/reports-page.screen.test.tsx::CP-2015` | verde (29 nov) |
+| CP-2016 | Enlaces de los avisos | cada tipo emitido lleva a su pantalla (liquidación a su ficha, interesado, cobranza, bandeja, mensajería, propiedad del servicio) | `lib/notification-links.test.ts::CP-2016`, `app/[locale]/(app)/notifications/page.screen.test.tsx::CP-2016` | verde (29 nov) |
+| CP-2017 | Filtro «Sin leer» | lo resuelve el servidor | `app/[locale]/(app)/notifications/page.screen.test.tsx::CP-2017` | verde (29 nov) |
+| CP-2018 | Más avisos que una página | el contador sale del servidor y «Ver más avisos» trae el resto, con reintento | `app/[locale]/(app)/notifications/page.screen.test.tsx::CP-2018` | verde (29 nov) |
+| CP-2019 | Totales reales del panel | las agendas traen cinco filas y `agenda.totals` cuenta todo; los tickets abiertos del panel son los de `/tickets?open=true` | `dashboard/dashboard-stats.spec.ts::CP-2019`, `e2e/contratos-correccion.e2e-spec.ts::CP-2019`, `app/[locale]/(app)/dashboard/page.screen.test.tsx::CP-2019` | verde (29 nov) |
+| CP-2020 | Ocupación del panel | se mide sobre la cartera de alquiler, no sobre las propiedades de solo venta | `dashboard/dashboard-stats.spec.ts::CP-2020`, `e2e/contratos-correccion.e2e-spec.ts::CP-2020` | verde (29 nov) |
+| CP-2021 | Enlaces prohibidos | quien no ve morosidad no recibe el enlace | `app/[locale]/(app)/dashboard/page.screen.test.tsx::CP-2021` | verde (29 nov) |
+| CP-2022 | Meses del panel | se escriben desde el período en el idioma de la pantalla | `lib/revenue-trend.test.ts::CP-2022`, `dashboard/dashboard-stats.spec.ts::CP-2022` | verde (29 nov) |
+| CP-2023 | Programar el estado de cuenta | pide el locador y lo manda en los filtros; sin él no se guarda | `components/reports/report-scheduling.test.tsx::CP-2023` | verde (29 nov) |
+| CP-2024 | Rechazo al programar | el motivo real llega al formulario | `components/reports/report-scheduling.test.tsx::CP-2024` | verde (29 nov) |
+| CP-2025 | Resultado del último envío | la lista muestra cuándo, si salió y por qué no | `components/reports/report-scheduling.test.tsx::CP-2025` | verde (29 nov) |
+| CP-2026 | Lista de envíos que no cargó | se avisa con reintento y no como «no hay envíos» | `components/reports/report-scheduling.test.tsx::CP-2026` | verde (29 nov) |
+| CP-2027 | Campana | muestra los avisos sin leer, se actualiza al leer y no inventa un cero si falla | `components/layout/header.notificaciones.test.tsx::CP-2027` | verde (29 nov) |
+| CP-2028 | Hoy en Buenos Aires | de 21:00 a 24:00 la fecha de hoy no es la de UTC | `lib/notification-links.test.ts::CP-2028` | verde (29 nov) |
+| CP-2029 | Carga masiva de índices | una sola transacción: si un renglón falla no queda ninguno | `index-data/index-data.service.spec.ts::CP-2029` | verde (29 nov) |
+| CP-2030 | Acciones de convenios | Admin y Gerente cargan, corrigen y quitan; Ventas solo lee | `components/contracts/contract-agreements.test.tsx::CP-2030` | verde (29 nov) |
+| CP-2031 | Cargar un convenio de reglas | lleva solo lo que cambia, como texto decimal | `components/contracts/contract-agreements.test.tsx::CP-2031` | verde (29 nov) |
+| CP-2032 | Convenio inválido | sin ninguna regla o con valores inválidos no se envía | `components/contracts/contract-agreements.test.tsx::CP-2032` | verde (29 nov) |
+| CP-2033 | Corregir un convenio | solo su fin, documento y notas | `components/contracts/contract-agreements.test.tsx::CP-2033` | verde (29 nov) |
+| CP-2034 | Quitar un convenio | pide confirmación y muestra el rechazo de la API | `components/contracts/contract-agreements.test.tsx::CP-2034` | verde (29 nov) |
+| CP-2035 | Enlaces del panel con filtro | cada indicador y cada «Ver todos» llevan a su pantalla con el filtro con que se contó | `app/[locale]/(app)/dashboard/page.screen.test.tsx::CP-2035` | verde (29 nov) |
