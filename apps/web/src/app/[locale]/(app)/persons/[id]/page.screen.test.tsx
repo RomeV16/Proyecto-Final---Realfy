@@ -480,17 +480,20 @@ describe('PersonDetailPage', () => {
   it('un fallo al subir muestra el mensaje del servidor o el genérico', async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce({ ok: false, statusText: 'Bad', json: async () => ({ message: 'Archivo inválido' }) })
-      .mockRejectedValueOnce(new ApiRequestError(400, 'X', 'Muy grande'));
+      .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad', json: async () => ({ error: 'X', message: 'Archivo inválido' }) })
+      .mockRejectedValueOnce(new ApiRequestError(400, 'X', 'Muy grande'))
+      .mockRejectedValueOnce(new TypeError('network'));
     vi.stubGlobal('fetch', fetchMock);
     mockApi();
     await renderPage();
     const input = document.getElementById('doc-upload') as HTMLInputElement;
     const file = new File(['x'], 'a.pdf', { type: 'application/pdf' });
     fireEvent.change(input, { target: { files: [file] } });
-    expect(await screen.findByText('Error al subir el documento')).toBeInTheDocument();
+    expect(await screen.findByText('Archivo inválido')).toBeInTheDocument();
     fireEvent.change(input, { target: { files: [file] } });
     expect(await screen.findByText('Muy grande')).toBeInTheDocument();
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(await screen.findByText('Error al subir el documento')).toBeInTheDocument();
   });
 
   it('puntúa a una persona sin puntuación', async () => {
