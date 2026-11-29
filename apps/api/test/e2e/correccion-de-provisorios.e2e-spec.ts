@@ -968,6 +968,68 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
     });
   });
 
+  describe('el mes de la entrega', () => {
+    /** Como deja el contrato la entrega registrada (fin real, Vencido, cerrado ahora). */
+    const handover = (contractId: string, day: string) =>
+      rawPrisma().contract.update({ where: { id: contractId }, data: { actualEndDate: new Date(`${day}T00:00:00.000Z`), status: 'Vencido', isActive: false, closedAt: new Date() } as any });
+    const rentOf = (l: any) => Number(l.lineItems.find((x: any) => x.type === 'Alquiler').amount);
+
+    it('CP-2817 — emitido por el mes entero con el provisorio y la entrega registrada después: queda pendiente solo definitivo − provisorio del mes entero', async () => {
+      const w = await provisional('entrega-prov');
+      await send(w.admin, w.dec.id);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(P);
+      await send(w.admin, jan.id);
+      await handover(w.contract.id, '2027-01-10');
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      const r = await report(w.admin, w.contract.id);
+      expect(monthIn(r, '2027-01')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+      expect(monthIn(r, '2026-12')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+    });
+
+    it('CP-2818 — emitido por el mes entero con el definitivo y la entrega registrada después: no queda nada', async () => {
+      const w = await provisional('entrega-def');
+      await send(w.admin, w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(D);
+      await send(w.admin, jan.id);
+      await handover(w.contract.id, '2027-01-10');
+      expect(monthIn(await report(w.admin, w.contract.id), '2027-01')).toBeUndefined();
+    });
+
+    it('CP-2819 — con la entrega registrada antes de emitir, el borrador sale prorrateado y la diferencia es la prorrateada', async () => {
+      const w = await provisional('entrega-antes');
+      await send(w.admin, w.dec.id);
+      await handover(w.contract.id, '2027-01-10');
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      const prorated = rentOf(jan);
+      expect(prorated).toBeLessThan(P);
+      await send(w.admin, jan.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      const month = monthIn(await report(w.admin, w.contract.id), '2027-01');
+      expect(month.status).toBe('pending');
+      expect(Number(month.delta)).toBeGreaterThan(0);
+      expect(Math.abs(Number(month.delta) - ((D - P) * prorated) / P)).toBeLessThan(1);
+    });
+
+    it('CP-2820 — un mes anterior al cambio emitido por el mes entero y entregado después sugiere la diferencia del mes entero', async () => {
+      const w = await provisional('entrega-legado');
+      await rawPrisma().liquidacion.update({ where: { id: w.dec.id }, data: { status: 'Enviada', sentAt: new Date(), approvedRentNet: null, approvedAt: null } as any });
+      await handover(w.contract.id, '2026-12-10');
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      const r = (await get(w.admin, `/liquidaciones/rent-differences/review?contractId=${w.contract.id}`).expect(200)).body as any[];
+      expect(r).toEqual([expect.objectContaining({ period: '2026-12', generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', suggested: String(D - P) + '.00' })]);
+    });
+  });
+
   describe('lo que no es una diferencia por resolver', () => {
     it('CP-2735 — el mantenimiento no lista como no conforme un mes del provisorio que resuelve la corrección', async () => {
       const w = await provisional('enc');
