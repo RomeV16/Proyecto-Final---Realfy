@@ -2032,7 +2032,7 @@ Banda CP-1900 a CP-1969 (usados CP-1900 a CP-1969). Origen: DEF-280 a DEF-299. L
 | CP-2783 | Ninguna transacción de facturación o de anulación usa el cliente global | prueba estática: falla si aparece `this.prisma` o `this.attempts` dentro de un callback de `$transaction` en los archivos de facturación y de anulación de cobros (excepciones: ninguna) | `test/unit/transacciones-sin-cliente-global.spec.ts::CP-2783` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
 ## Corrección de contratos, reportes, panel y avisos (revisión funcional)
 
-Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068, CP-2350 a CP-2376 y CP-2570 a CP-2590). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-329 y DEF-410 a DEF-419 (segunda revisión) y DEF-450 a DEF-456 (tercera). El resultado esperado se fijó antes de ejecutar la prueba.
+Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068, CP-2350 a CP-2376 y CP-2570 a CP-2592). Origen: la revisión funcional de contratos, reportes, panel, vencimientos y avisos; DEF-300 a DEF-329 y DEF-410 a DEF-419 (segunda revisión) y DEF-450 a DEF-456 (tercera). El resultado esperado se fijó antes de ejecutar la prueba.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2182,6 +2182,8 @@ Banda CP-1970 a CP-2069 (usados CP-1970 a CP-2068, CP-2350 a CP-2376 y CP-2570 a
 | CP-2588 | Pantalla: registrar la entrega | pide la fecha (no futura), explica cuándo usar entrega y cuándo rescindir, llama a la acción y recarga; solo en un contrato activo y para gerencia | `components/follow-ups/contract-expiration.test.tsx::CP-2588` | verde (29 nov) |
 | CP-2589 | Pantalla: deshacer la prórroga | pide confirmación y llama a su acción; sin prórroga cargada no se ofrece | `components/follow-ups/contract-expiration.test.tsx::CP-2589` | verde (29 nov) |
 | CP-2590 | Pantalla: seguimiento de devolución | el resultado Devuelto ofrece registrar la entrega y las tres acciones del vencimiento están a mano | `components/follow-ups/follow-up-drawer.move-out.test.tsx::CP-2590` | verde (29 nov) |
+| CP-2591 | Operaciones sobre lo existente con lo eliminado | registrar la entrega, rescindir, archivar y deshacer una prórroga funcionan sobre un contrato cuyo inquilino, locador y propiedad se eliminaron después (ADR-0020) | `e2e/contratos-entrega.e2e-spec.ts::CP-2591` | verde (29 nov) |
+| CP-2592 | Baja de persona y bloqueo del contrato | una baja que retiene la fila de la persona y el alta de un locador con ella no se interbloquean: el alta espera con el contrato bloqueado, responde 409 `PERSON_INACTIVE` y el contrato sigue editable | `e2e/contratos-entrega.e2e-spec.ts::CP-2592` | verde (29 nov) |
 
 Sobre los cruces CP-2577 a CP-2585 (CP-2586 y CP-2573 pasan también sin el bloqueo: comprueban el resultado y el 409, no el bloqueo por sí solo; CP-2577 a CP-2585 fallan sin él): una transacción abierta toma el `FOR UPDATE` del contrato, ESCRIBE lo que haría la otra operación y recién al liberar la confirma; el pedido lanzado tiene que esperar (la prueba lo comprueba) y su resultado depende de haber tomado el bloqueo como primer paso. La corrida de comprobación sin el `FOR UPDATE` de `lockContract` dejó su log en la carpeta de trabajo de la corrida.
 | CP-2375 | Envío programado sin correo configurado | queda retenido: no se genera el archivo y el cronograma avanza | `modules/reports/report-scheduler.service.spec.ts::CP-2375` | verde (29 nov) |

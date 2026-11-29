@@ -589,24 +589,27 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c1.id } })).status).toBe('Vencido');
       await post(ctx, `contracts/${c2.id}/terminate`, { reason: 'Mutuo acuerdo', terminationDate: '2026-11-15' }).expect(201);
       expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c2.id } })).status).toBe('Rescindido');
-      await patch(ctx, c3.id, { status: ContractStatus.Archivado }).expect(200);
-      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c3.id } })).status).toBe('Archivado');
+      // Archivar: el contrato rescindido pasa a archivado aunque su propiedad y sus partes estén eliminadas.
+      await patch(ctx, c2.id, { status: ContractStatus.Archivado }).expect(200);
+      expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c2.id } })).status).toBe('Archivado');
+      await post(ctx, `contracts/${c3.id}/handover`, { deliveredAt: '2026-11-20' }).expect(201);
       await post(ctx, `contracts/${c4.id}/oral-extension/undo`).expect(201);
       expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c4.id } })).actualEndDate).toBeNull();
     });
 
-    it('CP-2592 — una baja de persona que retiene su fila y la activación de un contrato que la usa no se interbloquean: la activación espera y responde 409, nunca 500', async () => {
+    it('CP-2592 — una baja de persona que retiene su fila y el alta de un locador con esa persona no se interbloquean: el alta espera con el contrato bloqueado, responde 409 y nunca 500', async () => {
       const ctx = await context('baja-cruzada');
       const draft = await create(ctx);
-      const tenantId = ctx.tenant.id as string;
+      const extra = await ctx.mkPerson('Nuevo', PersonRole.Propietario);
       let release!: () => void;
       const released = new Promise<void>((resolve) => (release = resolve));
       let locked!: () => void;
       const gotLock = new Promise<void>((resolve) => (locked = resolve));
+      // Como la baja de la API: la fila de la persona con FOR UPDATE y la baja escrita, sin confirmar todavía.
       const remover = prisma.baseClient.$transaction(
         async (tx: any) => {
-          await tx.$queryRaw`SELECT id FROM persons WHERE id = ${tenantId} FOR UPDATE`;
-          await tx.$executeRaw`UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = ${tenantId}`;
+          await tx.$queryRaw`SELECT id FROM persons WHERE id = ${extra.id} FOR UPDATE`;
+          await tx.$executeRaw`UPDATE persons SET "deletedAt" = now(), "isActive" = false WHERE id = ${extra.id}`;
           locked();
           await released;
         },
@@ -615,14 +618,16 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
       await gotLock;
       let res: request.Response;
       try {
-        res = await mustWait(release, post(ctx, `contracts/${draft.id}/activate`));
+        const lessor = http().post(`/api/contracts/${draft.id}/lessors`).set(ctx.auth).send({ personId: extra.id, capacity: 'Propietario', payoutPct: '10.00' });
+        res = await mustWait(release, lessor);
       } finally {
         release();
         await remover;
       }
       expect(res.status).toBe(409);
-      expect(res.status).not.toBe(500);
-      expect(JSON.stringify(res.body)).toMatch(/PARTY_INACTIVE|PERSON_INACTIVE|CONTRACT_BUSY/);
+      expect(JSON.stringify(res.body)).toMatch(/PERSON_INACTIVE|CONTRACT_BUSY/);
+      // La baja no necesita el bloqueo del contrato: otra escritura del mismo contrato no queda trabada detrás.
+      await patch(ctx, draft.id, { notes: 'sigue editable' }).expect(200);
     });
   });
 });
