@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import es from '@/i18n/messages/es.json';
@@ -439,52 +439,40 @@ describe('LiquidacionDetail', () => {
       expect(screen.getByText('Servicio')).toBeInTheDocument();
     });
 
-    it('muestra el número de recibo, el pago a cuenta y la marca de provisional', async () => {
+    it('muestra el número de la liquidación, el pago a cuenta y la marca de provisional', async () => {
       mockApi(() =>
-        liquidacion({ status: 'Aprobada', kind: 'PagoACuenta', isProvisional: true, receiptNumber: '00000042', payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null }] }),
+        liquidacion({ status: 'Aprobada', kind: 'PagoACuenta', isProvisional: true, receiptNumber: '00000042' }),
       );
       await mount();
-      expect(screen.getByText('Recibo Nº 00000042')).toBeInTheDocument();
+      expect(screen.getByText('Liquidación Nº 00000042')).toBeInTheDocument();
       expect(screen.getByText('Pago a cuenta')).toBeInTheDocument();
       expect(screen.getByText('Provisional')).toBeInTheDocument();
     });
 
-    it('CP-2840 (DEF-523) — sin cobros no muestra número de recibo aunque la liquidación ya tenga uno', async () => {
-      mockApi(() => liquidacion({ status: 'Vencida', receiptNumber: '00000001' }));
+    it.each([
+      ['sin cobros', {}],
+      ['con un cobro vigente', { payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null }] }],
+      ['con el cobro anulado', { payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null, voidedAt: '2026-11-06T12:00:00.000Z' }] }],
+    ])('CP-2840 (DEF-523) — %s: el documento es siempre la liquidación, con su número y sin «Recibo Nº» ni «Imprimir recibo»', async (_caso, extra) => {
+      mockApi(() => liquidacion({ status: 'Vencida', receiptNumber: '00000001', ...extra }));
       await mount();
+      expect(screen.getByText('Liquidación Nº 00000001')).toBeInTheDocument();
       expect(screen.queryByText(/Recibo Nº/)).not.toBeInTheDocument();
       expect(screen.queryByText('Se numera al aprobar')).not.toBeInTheDocument();
-      expect(screen.queryByText('Provisional')).not.toBeInTheDocument();
-    });
-
-    it('CP-2841 (DEF-523) — con el cobro anulado tampoco es un recibo', async () => {
-      mockApi(() =>
-        liquidacion({
-          status: 'Vencida',
-          receiptNumber: '00000001',
-          payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null, voidedAt: '2026-11-06T12:00:00.000Z' }],
-        }),
-      );
-      await mount();
-      expect(screen.queryByText(/Recibo Nº/)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Imprimir recibo' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Descargar liquidación' })).toBeInTheDocument();
     });
 
-    it('CP-2840 (DEF-523) — sin cobros se descarga como liquidación, no como recibo', async () => {
-      mockApi(() => liquidacion({ status: 'Enviada', receiptNumber: '00000001' }));
-      vi.mocked(downloadFile).mockResolvedValue(undefined as never);
-      const user = await mount();
-      expect(screen.queryByRole('button', { name: 'Imprimir recibo' })).not.toBeInTheDocument();
-      await user.click(screen.getByRole('button', { name: 'Descargar liquidación' }));
-      expect(downloadFile).toHaveBeenCalledWith('/liquidaciones/l-1/pdf', 'liquidacion-l-1.pdf');
-    });
-
-    it('CP-2842 (DEF-523) — Imprimir recibo descarga el PDF de la liquidación cobrada', async () => {
-      mockApi(() => liquidacion({ status: 'Aprobada', receiptNumber: '00000042', payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null }] }));
-      vi.mocked(downloadFile).mockResolvedValue(undefined as never);
-      const user = await mount();
-      await user.click(screen.getByRole('button', { name: 'Imprimir recibo' }));
-      expect(downloadFile).toHaveBeenCalledWith('/liquidaciones/l-1/pdf', 'recibo-00000042.pdf');
+    it('CP-2842 (DEF-523) — Descargar liquidación baja liquidacion-<id>.pdf, con o sin cobros', async () => {
+      for (const extra of [{}, { payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null }] }]) {
+        vi.mocked(downloadFile).mockClear();
+        mockApi(() => liquidacion({ status: 'Aprobada', receiptNumber: '00000042', ...extra }));
+        vi.mocked(downloadFile).mockResolvedValue(undefined as never);
+        const user = await mount();
+        await user.click(screen.getByRole('button', { name: 'Descargar liquidación' }));
+        expect(downloadFile).toHaveBeenCalledWith('/liquidaciones/l-1/pdf', 'liquidacion-l-1.pdf');
+        cleanup();
+      }
     });
 
     it('una liquidación anulada no ofrece imprimir', async () => {

@@ -170,7 +170,6 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const tTypes = useTranslations('liquidaciones.lineItemTypes');
   const tBeneficiary = useTranslations('liquidaciones.beneficiary');
   const tKinds = useTranslations('liquidaciones.kinds');
-  const tReceipt = useTranslations('liquidaciones.receipt');
   const tCash = useTranslations('cash');
   const tMonths = useTranslations('liquidaciones.months');
   const tErrors = useTranslations('liquidaciones.errors');
@@ -238,8 +237,6 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   // Computed: importes exactos (decimal), nunca en coma flotante. El saldo lo calcula la API.
   const totalAmount = data ? subtractAmounts(data.totalAmount || data.total || data.subtotal || 0, 0) : '0.00';
   const activePayments = (data?.payments ?? []).filter((p) => !p.voidedAt);
-  // Solo una liquidación con cobros vigentes tiene recibo; sin ellos el documento es la liquidación.
-  const receiptNumber = activePayments.length > 0 ? (data?.receiptNumber ?? null) : null;
   // Solo el último cobro vigente se anula: el reparto de cada cobro sale de los anteriores. El
   // último es el de creación más reciente y, a igualdad, el de id mayor (el mismo orden que la API).
   const lastActiveId = [...activePayments]
@@ -269,7 +266,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       if (!(await confirm({ body: tTransitions('confirmAnulada'), tone: 'danger' }))) return;
     }
     if (targetStatus === LiquidacionStatus.Enviada) {
-      // Enviar numera el recibo (no se reasigna) y le escribe al inquilino: se confirma.
+      // Enviar le escribe al inquilino y no se deshace: se confirma.
       if (!(await confirm({ body: tTransitions('confirmEnviada') }))) return;
     }
     if (targetStatus === LiquidacionStatus.Aprobada && data?.discountExcess) {
@@ -465,16 +462,13 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             variant="secondary"
             size="sm"
             onClick={() =>
-              downloadFile(
-                `/liquidaciones/${liquidacionId}/pdf`,
-                receiptNumber ? `recibo-${receiptNumber}.pdf` : `liquidacion-${liquidacionId}.pdf`,
-              ).catch(() =>
+              downloadFile(`/liquidaciones/${liquidacionId}/pdf`, `liquidacion-${liquidacionId}.pdf`).catch(() =>
                 toast.error(tCommon('downloadFailed')),
               )
             }
           >
             <Icon name="download" className="h-4 w-4" strokeWidth={2} />
-            {receiptNumber ? tReceipt('print') : tReceipt('download')}
+            {tDoc('download')}
           </Button>
         )}
       </div>
@@ -524,8 +518,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             </div>
           </div>
           <div className="sm:text-right">
-            {receiptNumber && (
-              <p className="font-mono text-xs tabular-nums text-[var(--color-muted)]">{tReceipt('number', { number: receiptNumber })}</p>
+            {data.receiptNumber && (
+              <p className="font-mono text-xs tabular-nums text-[var(--color-muted)]">{tDoc('number', { number: data.receiptNumber })}</p>
             )}
             <p className="mt-2 text-[11px] uppercase tracking-wider text-[var(--color-muted)]">{tTotals('total')}</p>
             <p className="font-mono text-2xl font-semibold tabular-nums text-[var(--color-text)]">{money(totalAmount)}</p>

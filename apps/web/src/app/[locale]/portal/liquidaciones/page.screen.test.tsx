@@ -129,7 +129,7 @@ describe('Facturas del portal del inquilino', () => {
     mockInvoices([invoice('i-1')]);
     const user = mount();
     await user.click(await screen.findByRole('button', { name: /PDF/ }));
-    expect(downloadFile).toHaveBeenCalledWith('/portal/liquidaciones/i-1/pdf', 'factura-i-1.pdf', { portal: true });
+    expect(downloadFile).toHaveBeenCalledWith('/portal/liquidaciones/i-1/pdf', 'liquidacion-i-1.pdf', { portal: true });
 
     downloadFile.mockRejectedValueOnce(new Error('x'));
     await user.click(screen.getByRole('button', { name: /PDF/ }));

@@ -2191,11 +2191,6 @@
   "adjustmentPendingHint": "The rent adjustment effective {date} has not been applied yet: the settlement was issued with the previous rent and cannot be approved. Once you apply it (from Monthly adjustments, or automatically when the index is published), the settlement is recalculated.",
   "discountExcessHint": "Discounts exceed the subtotal by {amount}: the total stays at zero and the excess is not carried over to another period.",
   "provisionalHint": "The rent uses a provisional adjustment; it is corrected when the official index is published.",
-  "receipt": {
-   "number": "Receipt No. {number}",
-   "print": "Print receipt",
-   "download": "Download settlement"
-  },
   "adjustmentPendingCount": "{count} with a pending adjustment (index missing): they cannot be approved until it is applied",
   "outOfRangeCount": "{count} outside the contract period (skipped)",
   "withWarningsCount": "{count} with warnings (zero rent or bills not passed on)",
@@ -2228,7 +2223,7 @@
    "success": "Status updated",
    "error": "Could not change the status",
    "confirmAnulada": "Void this settlement? This cannot be undone.",
-   "confirmEnviada": "Sending the settlement emails it to the tenant. Send it?",
+   "confirmEnviada": "Once sent, it is emailed to the tenant. This cannot be undone. Send it?",
    "activePayments": {
     "title": "{count, plural, one {It cannot be voided: the settlement has an active payment.} other {It cannot be voided: the settlement has # active payments.}}",
     "item": "Payment of {date} for {amount}",
@@ -2482,7 +2477,9 @@
    "sent": "Sent to the tenant",
    "paid": "Paid",
    "closedWithoutPayment": "Closed without payment",
-   "pendingStep": "Pending"
+   "pendingStep": "Pending",
+   "number": "Settlement No. {number}",
+   "download": "Download settlement"
   },
   "outcome": {
    "dismiss": "Close",

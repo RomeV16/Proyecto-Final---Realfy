@@ -163,7 +163,7 @@ describe('LiquidacionDetail: cobros coherentes', () => {
   it('CP-1825 (DEF-269) — enviar pide confirmación: le escribe al inquilino', async () => {
     const user = await mount(() => liquidacion({ status: 'Aprobada', payments: [], paidAmount: '0.00', balance: '250000.30' }));
     await user.click(screen.getByRole('button', { name: 'Enviar' }));
-    expect(await screen.findByText(/se la manda por correo al inquilino/)).toBeInTheDocument();
+    expect(await screen.findByText(/Al enviarla, se le manda por correo al inquilino/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(apiClient.mock.calls.some(([, init]) => init?.method)).toBe(false);
   });

@@ -44,7 +44,7 @@ export default function PortalInvoicesPage() {
   const handleDownload = async (invoice: PortalInvoice) => {
     setDownloadingId(invoice.id);
     try {
-      await downloadFile(`/portal/liquidaciones/${invoice.id}/pdf`, `factura-${invoice.id}.pdf`, { portal: true });
+      await downloadFile(`/portal/liquidaciones/${invoice.id}/pdf`, `liquidacion-${invoice.id}.pdf`, { portal: true });
     } catch {
       toast.error(t('common.downloadFailed'));
     } finally {
