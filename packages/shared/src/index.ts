@@ -195,8 +195,16 @@ export { LiquidationConventionsSchema } from './schemas/contract-rules.schema';
 export type { LiquidationConventions } from './schemas/contract-rules.schema';
 export type { TermsPatch, CreateContractAgreementInput } from './schemas/contract-rules.schema';
 
-export { ActiveFilterSchema } from './schemas/active-filter.schema';
-export type { ActiveFilter } from './schemas/active-filter.schema';
+export {
+  DELETED_FILTERS,
+  DeletedFilterSchema,
+  LegacyActiveFilterSchema,
+  deletedFromLegacy,
+  deletedFilterFields,
+  resolveDeletedFilter,
+  withDeletedParam,
+} from './schemas/deleted-filter.schema';
+export type { DeletedFilter } from './schemas/deleted-filter.schema';
 
 // Schemas — propiedades
 export {

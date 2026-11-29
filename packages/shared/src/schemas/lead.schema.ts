@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ActiveFilterSchema } from './active-filter.schema';
+import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
 import { LeadSource, LeadStatus, Currency, PersonRole } from '../enums';
 
 // ─── Lead CRUD ──────────────────────────────────────────
@@ -70,11 +70,11 @@ export const LeadFilterSchema = z.object({
   source: z.nativeEnum(LeadSource).optional(),
   status: z.nativeEnum(LeadStatus).optional(),
   search: z.string().max(200).optional(),
-  isActive: ActiveFilterSchema,
+  ...deletedFilterFields,
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(500).default(20),
   sortBy: z
     .enum(['createdAt', 'updatedAt', 'status', 'source'])
     .default('createdAt'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
-});
+}).transform(resolveDeletedFilter);
