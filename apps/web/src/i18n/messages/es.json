@@ -203,6 +203,8 @@
    "PERSON_HAS_OPEN_SALES": "No se puede eliminar: la persona es parte de una operación de venta abierta. Cerrala o cancelala primero.",
    "PROPERTY_HAS_ACTIVE_CONTRACTS": "No se puede eliminar: la propiedad tiene contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "PROPERTY_HAS_OPEN_SALES": "No se puede eliminar: la propiedad tiene una operación de venta abierta. Cerrala o cancelala primero.",
+   "FILE_TYPE_NOT_ALLOWED": "El archivo no es de un tipo permitido. Subí una imagen (JPG, PNG o WebP) o, donde se admite, un PDF.",
+   "INVALID_IMAGE": "No se pudo leer la imagen. Probá con otra foto en JPG, PNG o WebP.",
    "REFERENCE_INACTIVE": "La persona o la propiedad de la referencia está eliminada y no se puede usar.",
    "PERSON_INACTIVE": "La persona está dada de baja: no se puede usar en contratos, ventas, interesados ni titularidades.",
    "PROPERTY_INACTIVE": "La propiedad está dada de baja: no se puede usar en contratos, ventas, tickets, interesados ni cargos.",

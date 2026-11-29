@@ -422,7 +422,7 @@ function DocumentsSection({
 
       if (!rawRes.ok) {
         const body = await rawRes.json().catch(() => ({ message: rawRes.statusText }));
-        throw new Error(body.message || rawRes.statusText);
+        throw new ApiRequestError(rawRes.status, String(body.error ?? ''), String(body.message || rawRes.statusText), body);
       }
 
       const res = await rawRes.json() as PersonDocument;
