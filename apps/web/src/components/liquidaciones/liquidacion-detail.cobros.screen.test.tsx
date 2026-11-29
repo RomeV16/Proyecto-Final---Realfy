@@ -220,7 +220,8 @@ describe('LiquidacionDetail: cobros coherentes', () => {
           return Promise.reject(
             new ApiRequestError(409, 'LESSOR_SHARE_ALREADY_DELIVERED', 'ya entregada', {
               error: 'LESSOR_SHARE_ALREADY_DELIVERED',
-              delivered: [{ personId: 'a', name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody' }],
+              delivered: [{ personId: 'a', name: 'Ana Locadora', currency: 'ARS', amount: '46500.00', via: 'custody', balanceAfter: '-46500.00' }],
+              coverAccounts: [{ currency: 'ARS', id: 'caja', name: 'Caja ARS' }],
             }),
           );
         }
@@ -232,7 +233,11 @@ describe('LiquidacionDetail: cobros coherentes', () => {
     await user.type(within(dialog).getByLabelText(/Motivo/), 'cheque rechazado');
     await user.click(within(dialog).getByRole('button', { name: 'Anular cobro' }));
     const warning = await within(dialog).findByText(/ya se le entregó/);
-    expect(nb((warning.closest('[role="alert"]') as HTMLElement).textContent)).toContain('Ana Locadora: $ 46.500,00');
+    const alert = nb((warning.closest('[role="alert"]') as HTMLElement).textContent);
+    expect(alert).toContain('Ana Locadora: $ 46.500,00');
+    // La cuenta que pone lo entregado y el saldo con el que queda el locador (tercera revisión).
+    expect(alert).toMatch(/Su cuenta corriente queda en .*46\.500,00/);
+    expect(alert).toContain('la cuenta Caja ARS (ARS)');
     await user.click(within(dialog).getByRole('button', { name: 'Anular y dejar al locador debiendo' }));
     await waitFor(() => expect(bodies).toEqual([{ reason: 'cheque rechazado' }, { reason: 'cheque rechazado', acknowledgeLessorDebt: true }]));
   });

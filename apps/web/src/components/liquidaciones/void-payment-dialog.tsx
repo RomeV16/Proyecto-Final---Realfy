@@ -36,11 +36,21 @@ interface DeliveredShare {
   currency: string;
   amount: string;
   via: 'custody' | 'payout';
+  /** Saldo de su cuenta corriente después de anular (negativo: lo debe). */
+  balanceAfter?: string;
 }
 
-function deliveredOf(err: unknown): DeliveredShare[] | null {
+/** Cuenta de la inmobiliaria que pone lo que ya salió de la custodia, por moneda. */
+interface CoverAccount {
+  currency: string;
+  id: string | null;
+  name: string | null;
+}
+
+function deliveredOf(err: unknown): { shares: DeliveredShare[]; covers: CoverAccount[] } | null {
   if (!(err instanceof ApiRequestError) || err.errorCode !== 'LESSOR_SHARE_ALREADY_DELIVERED') return null;
-  return ((err.details as { delivered?: DeliveredShare[] }).delivered ?? []) as DeliveredShare[];
+  const details = (err.details ?? {}) as { delivered?: DeliveredShare[]; coverAccounts?: CoverAccount[] };
+  return { shares: details.delivered ?? [], covers: details.coverAccounts ?? [] };
 }
 
 /**
@@ -57,6 +67,7 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
   const [submitting, setSubmitting] = useState(false);
   // La parte del locador ya entregada: hay que confirmar que queda debiéndola (DEF-273).
   const [delivered, setDelivered] = useState<DeliveredShare[] | null>(null);
+  const [covers, setCovers] = useState<CoverAccount[]>([]);
   const sending = useRef(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -78,7 +89,10 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
       onVoided();
     } catch (err) {
       const shares = deliveredOf(err);
-      if (shares) setDelivered(shares);
+      if (shares) {
+        setDelivered(shares.shares);
+        setCovers(shares.covers);
+      }
       else setError(err);
     } finally {
       sending.current = false;
@@ -112,9 +126,17 @@ export function VoidPaymentDialog({ liquidacionId, payment, currency = 'ARS', on
                       name: d.name,
                       amount: formatMoneyFixed(d.amount, d.currency),
                     })}
+                    {d.balanceAfter != null && (
+                      <> {t('deliveredBalanceAfter', { balance: formatMoneyFixed(d.balanceAfter, d.currency) })}</>
+                    )}
                   </li>
                 ))}
               </ul>
+              {covers.map((c) => (
+                <p key={c.currency}>
+                  {c.name ? t('deliveredCover', { account: c.name, currency: c.currency }) : t('deliveredNoCover', { currency: c.currency })}
+                </p>
+              ))}
               <p>{t('deliveredHint')}</p>
             </div>
           )}

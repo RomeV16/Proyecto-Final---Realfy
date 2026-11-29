@@ -412,6 +412,8 @@
    "RECEIPT_VOIDED": "The receipt is voided: its payment was voided.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Only a sent or overdue settlement can be closed without payment: send an approved one first.",
    "LIQUIDACION_HAS_BALANCE": "The settlement has an amount to collect: it is settled by recording the payment.",
+   "NO_INVOICING_CLAIM": "The payment has no marked comprobante emission.",
+   "BULK_DISCOUNT_EXCESS": "Discounts exceed the subtotal: approve it from the detail page, which asks you to confirm that the excess is lost.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "With a zero total the settlement still accrues an amount for the agency or utilities that nobody would pay: fix the line items or the commission, or void it.",
    "AGENCY_ACCOUNT_REQUIRED": "The custody share already handed over is covered by the agency, but it has no cash account in that currency: create it and void again."
   },
@@ -2005,6 +2007,7 @@
    "externalRef": "External reference",
    "externalRefPlaceholder": "Number from the previous system or the bank",
    "externalRefExists": "There is already a payment with that external reference.",
+   "previousVoided": "The payment recorded with this form was voided: record it again so it counts.",
    "receiptIssued": "Receipt No. {number} was issued.",
    "printReceipt": "Print receipt",
    "done": "Done",
@@ -2027,6 +2030,9 @@
     "deliveredCustody": "{name}: {amount} delivered from custody (the agency covers it).",
     "deliveredPayout": "{name}: {amount} already collected another way (lessor statement, transfer or cash handover).",
     "deliveredHint": "If you confirm, the lessor owes that amount and it goes into their next lessor statement.",
+    "deliveredBalanceAfter": "Their lessor account ends at {balance}.",
+    "deliveredCover": "What already left custody is covered by the {account} account ({currency}).",
+    "deliveredNoCover": "The agency has no cash account in {currency} to cover what already left custody: create it before voiding.",
     "confirmWithDebt": "Void and leave the lessor owing"
    },
    "voidNotLast": "To void this payment, first void the later payments: each payment is split based on the earlier ones."

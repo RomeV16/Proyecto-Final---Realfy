@@ -412,6 +412,8 @@
    "RECEIPT_VOIDED": "El recibo está anulado: su cobro se anuló.",
    "CANNOT_CLOSE_WITHOUT_PAYMENT": "Solo se cierra sin cobro una liquidación enviada o vencida: una aprobada se envía primero.",
    "LIQUIDACION_HAS_BALANCE": "La liquidación tiene un total a cobrar: se salda registrando el cobro.",
+   "NO_INVOICING_CLAIM": "El cobro no tiene ninguna emisión de comprobante marcada.",
+   "BULK_DISCOUNT_EXCESS": "Los descuentos superan el subtotal: aprobala desde el detalle, que pide confirmar que el excedente se pierde.",
    "CLOSE_WITHOUT_PAYMENT_HAS_CHARGES": "Con total cero la liquidación igual devenga algo para la inmobiliaria o los entes, que nadie pagaría: corregí los renglones o la comisión, o anulala.",
    "AGENCY_ACCOUNT_REQUIRED": "La parte en custodia ya entregada la cubre la inmobiliaria, pero no tiene una caja en esa moneda: creala y volvé a anular."
   },
@@ -2005,6 +2007,7 @@
    "externalRef": "Referencia externa",
    "externalRefPlaceholder": "Nro. del sistema anterior o del banco",
    "externalRefExists": "Ya hay un pago con esa referencia externa.",
+   "previousVoided": "El cobro que se registró con este formulario se anuló: volvé a registrarlo para que cuente.",
    "receiptIssued": "Se emitió el recibo Nº {number}.",
    "printReceipt": "Imprimir recibo",
    "done": "Listo",
@@ -2027,6 +2030,9 @@
     "deliveredCustody": "{name}: {amount} entregados desde la custodia (los cubre la inmobiliaria).",
     "deliveredPayout": "{name}: {amount} que ya cobró por otra vía (estado de cuenta, transferencia o entrega).",
     "deliveredHint": "Si confirmás, el locador queda debiendo ese importe y entra en su próximo estado de cuenta.",
+    "deliveredBalanceAfter": "Su cuenta corriente queda en {balance}.",
+    "deliveredCover": "Lo que ya salió de la custodia lo pone la cuenta {account} ({currency}).",
+    "deliveredNoCover": "La inmobiliaria no tiene una caja en {currency} para cubrir lo que ya salió de la custodia: creala antes de anular.",
     "confirmWithDebt": "Anular y dejar al locador debiendo"
    },
    "voidNotLast": "Para anular este cobro, anulá primero los cobros posteriores: el reparto de cada cobro depende de los anteriores."
