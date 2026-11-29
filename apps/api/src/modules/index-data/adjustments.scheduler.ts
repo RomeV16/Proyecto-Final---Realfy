@@ -19,6 +19,8 @@ export interface AdjustmentsRunSummary {
   trueUps: TrueUpApplied[];
   /** Provisorios que siguen esperando algún valor oficial. */
   trueUpsWaiting: TrueUpWaiting[];
+  /** Meses aprobados antes del cambio que las correcciones dejaron para revisar a mano (también se avisan). */
+  legacyToReview: { count: number; contracts: { contractId: string; periods: string[] }[] };
 }
 
 /**
@@ -57,6 +59,7 @@ export class AdjustmentsScheduler extends CronBaseService {
       skipped: [],
       trueUps: [],
       trueUpsWaiting: [],
+      legacyToReview: { count: 0, contracts: [] },
     };
 
     const tenants = await this.tenantCron.forEachActiveTenant('adjustments-daily', async (tenantId) => {
@@ -66,6 +69,10 @@ export class AdjustmentsScheduler extends CronBaseService {
       summary.skipped.push(...due.skipped);
       summary.trueUps.push(...corrected.corrected);
       summary.trueUpsWaiting.push(...corrected.waiting);
+      if (corrected.legacyToReview) {
+        summary.legacyToReview.count += corrected.legacyToReview.count;
+        summary.legacyToReview.contracts.push(...corrected.legacyToReview.contracts);
+      }
 
       if (due.skipped.length > 0) {
         this.logger.warn(

@@ -306,9 +306,11 @@ describe('AdjustmentTrueUpService', () => {
             params: { type: AdjustmentType.FixedPercent, percentage: new Decimal('4.856'), baseRent: new Decimal(100000) },
           })),
       buildIndexValues: jest.fn(() => ({ ok: true })),
+      legacyLeftToReview: jest.fn(async () => ({ count: 0, contracts: [] })),
     };
     const audit: any = { record: jest.fn() };
-    return { service: new AdjustmentTrueUpService(prisma, adjustments, audit), tx, adjustments, audit };
+    const notifications: any = { createNotification: jest.fn() };
+    return { service: new AdjustmentTrueUpService(prisma, adjustments, audit, notifications), tx, adjustments, audit };
   }
 
   it('CP-295: sin provisorios no hace nada', async () => {
