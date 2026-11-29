@@ -1628,6 +1628,7 @@ model PaymentInvoicingClaim {
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 
+  @@index([tenantId])
   @@index([paymentId])
   @@map("payment_invoicing_claims")
 }

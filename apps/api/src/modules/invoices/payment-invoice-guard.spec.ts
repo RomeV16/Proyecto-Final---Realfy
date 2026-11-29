@@ -1,4 +1,11 @@
-import { beginPaymentInvoicing, endPaymentInvoicing, hasInvoicingInProgress, INVOICING_CLAIM_TTL_MS } from './payment-invoice-guard';
+import { Logger } from '@nestjs/common';
+import {
+  beginPaymentInvoicing,
+  endPaymentInvoicing,
+  hasInvoicingInProgress,
+  INVOICING_CLAIM_TTL_MS,
+  markPaymentInvoicingAuthorized,
+} from './payment-invoice-guard';
 
 /** DEF-274 (CP-1872, CP-1882): ningún comprobante sobre un cobro anulado; una marca por emisión. */
 function db(voidedAt: Date | null | undefined) {
@@ -10,6 +17,7 @@ function db(voidedAt: Date | null | undefined) {
       update: jest.fn(async () => ({})),
       count: jest.fn(async () => 0),
     },
+    comprobante: { count: jest.fn(async () => 0) },
   };
   client.$transaction = jest.fn((fn: any) => fn(client));
   return client;
@@ -39,19 +47,32 @@ describe('comprobante sobre un cobro (CP-1872, CP-1882)', () => {
     expect(missing.getResponse()).toMatchObject({ error: 'PAYMENT_NOT_FOUND' });
   });
 
-  it('en curso: una marca reciente o una autorizada sin guardar; quitar la marca nunca hace fallar la emisión', async () => {
+  it('en curso: una marca reciente sin autorizar; una autorizada bloquea hasta que el cobro tenga su comprobante (R3)', async () => {
     const client = db(null);
     const now = new Date('2026-11-29T12:00:00Z');
     client.paymentInvoicingClaim.count.mockResolvedValueOnce(1);
     expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(true);
     expect(client.paymentInvoicingClaim.count).toHaveBeenCalledWith({
-      where: {
-        paymentId: 'pay-1',
-        OR: [{ startedAt: { gt: new Date(now.getTime() - INVOICING_CLAIM_TTL_MS) } }, { authorizedAt: { not: null } }],
-      },
+      where: { paymentId: 'pay-1', authorizedAt: null, startedAt: { gt: new Date(now.getTime() - INVOICING_CLAIM_TTL_MS) } },
     });
+    // Autorizada sin comprobante: bloquea; con el comprobante guardado o recuperado, ya no.
+    client.paymentInvoicingClaim.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(true);
+    client.paymentInvoicingClaim.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    client.comprobante.count.mockResolvedValueOnce(1);
     expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(false);
+    expect(await hasInvoicingInProgress(client, 'pay-1', now)).toBe(false);
+  });
+
+  it('los errores al marcar o quitar la marca se registran, no se tragan en silencio, y no hacen fallar la emisión', async () => {
+    const logged = jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const client = db(null);
     client.paymentInvoicingClaim.delete.mockRejectedValue(new Error('gone'));
     await expect(endPaymentInvoicing(client, 'claim-1')).resolves.toBeUndefined();
+    client.paymentInvoicingClaim.update.mockRejectedValue(new Error('db down'));
+    await expect(markPaymentInvoicingAuthorized(client, 'claim-1', { cae: '123' })).resolves.toBeUndefined();
+    expect(logged).toHaveBeenCalledTimes(2);
+    expect(logged.mock.calls[1][1]).toMatchObject({ claimId: 'claim-1', cae: '123', error: 'db down' });
+    logged.mockRestore();
   });
 });

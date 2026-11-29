@@ -21,7 +21,7 @@ import type {
   EmitNotaCreditoDto,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
-import { beginPaymentInvoicing, endPaymentInvoicing } from './payment-invoice-guard';
+import { beginPaymentInvoicing, endPaymentInvoicing, markPaymentInvoicingAuthorized } from './payment-invoice-guard';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -344,6 +344,9 @@ export class InvoicesService {
         cbtesAsoc: dto.cbtesAsoc ?? null,
       };
       authorizedNotStored = true;
+      if (claimId) {
+        await markPaymentInvoicingAuthorized(this.prisma.client, claimId, { paymentId: dto.paymentId, cae: result.cae, numero: result.numero });
+      }
       const comprobante = await this.persistAuthorized(comprobanteData, result);
       authorizedNotStored = false;
 

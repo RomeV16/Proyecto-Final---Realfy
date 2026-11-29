@@ -1,12 +1,15 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 
 type Db = any;
 
+const logger = new Logger('PaymentInvoiceGuard');
+
 /**
- * Una emisión abandonada (el proceso se cayó a mitad) deja de bloquear la anulación pasado este
- * tiempo. Una emisión real tarda a lo sumo unos 150 s: el ticket de acceso de WSAA (30 s de
- * espera), el último número autorizado y la solicitud del CAE (60 s cada una), sin reintentos.
+ * Una emisión abandonada (el proceso se cayó a mitad, antes de que ARCA respondiera) deja de
+ * bloquear la anulación pasado este tiempo. Una emisión real tarda a lo sumo unos 150 s: el ticket
+ * de acceso de WSAA (30 s de espera), el último número autorizado y la solicitud del CAE (60 s cada
+ * una), sin reintentos.
  */
 export const INVOICING_CLAIM_TTL_MS = 15 * 60_000;
 
@@ -29,22 +32,57 @@ export async function beginPaymentInvoicing(db: Db, tenantId: string, paymentId:
 }
 
 /**
- * Fin de la emisión. Sin CAE (ARCA rechazó o falló) o con el comprobante ya guardado, la marca se
- * quita. Si ARCA autorizó y el comprobante no se pudo guardar, la marca queda con `authorizedAt` y
- * sigue bloqueando la anulación sin vencer: hay un CAE real que nadie registró.
+ * ARCA autorizó: la marca pasa a autorizada antes de guardar el comprobante, así que si guardarlo
+ * falla, la marca ya no vence sola (hay un CAE real que nadie registró). Si ni siquiera esto se
+ * puede escribir, se registra como error con el CAE para resolverlo a mano.
  */
-export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { authorizedNotStored?: boolean } = {}): Promise<void> {
-  const done = outcome.authorizedNotStored
-    ? db.paymentInvoicingClaim.update({ where: { id: claimId }, data: { authorizedAt: new Date() } })
-    : db.paymentInvoicingClaim.delete({ where: { id: claimId } });
-  await done.catch(() => undefined);
+export async function markPaymentInvoicingAuthorized(db: Db, claimId: string, detail: Record<string, unknown> = {}): Promise<void> {
+  try {
+    await db.paymentInvoicingClaim.update({ where: { id: claimId }, data: { authorizedAt: new Date() } });
+  } catch (error) {
+    logger.error('No se pudo marcar como autorizada la emisión de un comprobante sobre un cobro', {
+      claimId,
+      ...detail,
+      error: (error as Error).message,
+    });
+  }
 }
 
-/** Hay una emisión en curso sobre el cobro (vigente) o un CAE autorizado que no se guardó. */
+/**
+ * Fin de la emisión. Sin CAE (ARCA rechazó o falló) o con el comprobante ya guardado, la marca se
+ * quita. Si ARCA autorizó y el comprobante no se pudo guardar, la marca queda autorizada y sigue
+ * bloqueando la anulación hasta que exista el comprobante o un Admin la libere. Un error al
+ * quitarla se registra: no se traga.
+ */
+export async function endPaymentInvoicing(db: Db, claimId: string, outcome: { authorizedNotStored?: boolean } = {}): Promise<void> {
+  if (outcome.authorizedNotStored) {
+    logger.error('ARCA autorizó un comprobante sobre un cobro que no se pudo guardar: la anulación del cobro queda bloqueada', {
+      claimId,
+    });
+    await markPaymentInvoicingAuthorized(db, claimId);
+    return;
+  }
+  try {
+    await db.paymentInvoicingClaim.delete({ where: { id: claimId } });
+  } catch (error) {
+    logger.error('No se pudo quitar la marca de emisión de un comprobante sobre un cobro (vence sola)', {
+      claimId,
+      error: (error as Error).message,
+    });
+  }
+}
+
+/**
+ * Hay una emisión en curso sobre el cobro (una marca reciente sin autorizar) o un CAE autorizado
+ * que no se guardó. Una marca autorizada deja de contar si el cobro ya tiene su comprobante
+ * (guardado al final o recuperado a mano).
+ */
 export async function hasInvoicingInProgress(db: Db, paymentId: string, now = new Date()): Promise<boolean> {
   const since = new Date(now.getTime() - INVOICING_CLAIM_TTL_MS);
-  const count = await db.paymentInvoicingClaim.count({
-    where: { paymentId, OR: [{ startedAt: { gt: since } }, { authorizedAt: { not: null } }] },
-  });
-  return count > 0;
+  const running = await db.paymentInvoicingClaim.count({ where: { paymentId, authorizedAt: null, startedAt: { gt: since } } });
+  if (running > 0) return true;
+  const authorized = await db.paymentInvoicingClaim.count({ where: { paymentId, authorizedAt: { not: null } } });
+  if (authorized === 0) return false;
+  const stored = await db.comprobante.count({ where: { paymentId } });
+  return stored === 0;
 }

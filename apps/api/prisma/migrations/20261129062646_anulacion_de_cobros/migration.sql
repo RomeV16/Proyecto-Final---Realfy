@@ -31,6 +31,9 @@ CREATE TABLE "payment_invoicing_claims" (
 );
 
 -- CreateIndex
+CREATE INDEX "payment_invoicing_claims_tenantId_idx" ON "payment_invoicing_claims"("tenantId");
+
+-- CreateIndex
 CREATE INDEX "payment_invoicing_claims_paymentId_idx" ON "payment_invoicing_claims"("paymentId");
 
 -- CreateIndex
