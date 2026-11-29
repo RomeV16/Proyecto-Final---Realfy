@@ -61,13 +61,15 @@ function uploadWithProgress(
           reject(new Error('Invalid response'));
         }
       } else {
-        let message = xhr.statusText;
+        let body: Record<string, unknown> = {};
         try {
-          message = JSON.parse(xhr.responseText)?.message || message;
+          body = JSON.parse(xhr.responseText) ?? {};
         } catch {
           /* ignore parse errors, fall back to statusText */
         }
-        reject(new Error(message));
+        reject(
+          new ApiRequestError(xhr.status, String(body.error ?? ''), String(body.message || xhr.statusText), body),
+        );
       }
     };
     xhr.onerror = () => reject(new Error('Network error'));
@@ -84,6 +86,7 @@ export function PropertyMediaUpload({
   readOnly = false,
 }: PropertyMediaUploadProps) {
   const t = useTranslations('properties.media');
+  const tErrors = useTranslations('errors');
   const confirm = useConfirm();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<UploadingFile[]>([]);
@@ -115,13 +118,17 @@ export function PropertyMediaUpload({
       URL.revokeObjectURL(preview);
       onMediaChange([...media, newMedia]);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('uploadError');
+      // El texto sale del código de error de la API (en el idioma activo), no del mensaje en inglés
+      const message =
+        err instanceof ApiRequestError && err.errorCode && tErrors.has(`codes.${err.errorCode}`)
+          ? tErrors(`codes.${err.errorCode}`)
+          : t('uploadError');
       setUploading((prev) =>
         prev.map((u) => (u.id === tempId ? { ...u, error: message, progress: 0 } : u))
       );
       console.error(`[PropertyMediaUpload] Upload failed for ${file.name}:`, message);
     }
-  }, [propertyId, media, onMediaChange, t]);
+  }, [propertyId, media, onMediaChange, t, tErrors]);
 
   function handleFiles(files: FileList | null) {
     if (!files) return;

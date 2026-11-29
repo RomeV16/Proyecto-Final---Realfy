@@ -42,4 +42,26 @@ describe('PropertyMediaUpload', () => {
     );
     await waitFor(() => expect(onMediaChange).toHaveBeenCalledWith([media[1]]));
   });
+
+  it('CP-1633 — un error de la API al subir se muestra traducido por su código, no con el mensaje en inglés', async () => {
+    class FakeXhr {
+      status = 400;
+      statusText = 'Bad Request';
+      responseText = JSON.stringify({ error: 'HEIC_NOT_SUPPORTED', message: 'HEIC photos are not supported' });
+      withCredentials = false;
+      upload: { onprogress?: unknown } = {};
+      onload?: () => void;
+      onerror?: () => void;
+      open = vi.fn();
+      send = () => this.onload?.();
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    URL.createObjectURL = vi.fn(() => 'blob:vista');
+    URL.revokeObjectURL = vi.fn();
+    const { container } = renderEs(<PropertyMediaUpload propertyId="p-1" media={[]} onMediaChange={vi.fn()} />);
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    await userEvent.setup().upload(input, new File(['x'], 'iphone.heic', { type: 'image/heic' }));
+    expect(await screen.findByText(/Las fotos HEIC \(iPhone\) no se pueden subir/)).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
 });

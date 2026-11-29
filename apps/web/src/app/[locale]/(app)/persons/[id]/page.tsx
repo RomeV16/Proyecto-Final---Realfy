@@ -529,7 +529,7 @@ function DocumentsSection({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
+            accept=".pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff"
             onChange={handleFileChange}
             className="hidden"
             id="doc-upload"
