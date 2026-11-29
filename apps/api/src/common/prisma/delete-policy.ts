@@ -121,6 +121,8 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /fees/:id/staff-commissions/:commissionId': 'StaffCommission',
     'DELETE /liquidaciones/:id/line-items/:lineItemId': 'LiquidacionLineItem',
     'DELETE /contracts/:id/lessors/:lessorId': 'ContractLessor',
+    'DELETE /contracts/:id/persons/:contractPersonId': 'ContractPerson',
+    'DELETE /contracts/:id/guarantees/:guaranteeId': 'ContractGuarantee',
     'DELETE /contracts/:id/agreements/:agreementId': 'ContractAgreement',
     'DELETE /contracts/:contractId/commission': 'ContractCommission',
   }),
@@ -169,10 +171,6 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
   OwnerLedgerEntry: {
     kind: 'derived',
     reason: 'Los asientos de un origen que no entraron en un estado emitido se quitan y se vuelven a postear (ledger-posting).',
-  },
-  ContractPerson: {
-    kind: 'internal',
-    reason: 'Las partes de un contrato se reemplazan como conjunto (contract.importer) y la unión de personas descarta duplicados.',
   },
   SalesParty: {
     kind: 'internal',

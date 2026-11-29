@@ -11,6 +11,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { ContractsService } from '../contracts/contracts.service';
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import { FollowUpsService } from './follow-ups.service';
 
@@ -34,23 +35,34 @@ export class OralExtensionService {
 
   async extend(contractId: string, data: unknown) {
     const input = parseOrThrow(OralExtensionSchema, data, 'Invalid extension data');
-    const contract = await this.prisma.client.contract.findFirst({ where: { id: contractId } });
-    if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-    const wasExpired = contract.status === ContractStatus.Vencido;
-    if (contract.status !== ContractStatus.Activo && !wasExpired) {
-      throw conflict('CONTRACT_NOT_ACTIVE', 'Only an active or expired contract can be extended');
-    }
-
-    const until = dayStart(input.until);
-    const currentEnd = getEffectiveEndDate(contract);
-    if (until.getTime() <= currentEnd.getTime()) {
-      throw badRequest('EXTENSION_NOT_AFTER_END', 'The extension must end after the current effective end');
-    }
-
     const tenantId = this.tenantContext.getTenantId()!;
-    const agreement = await this.prisma.client.$transaction(async (tx: any) => {
-      // Un contrato vencido que vuelve a correr ocupa la propiedad: su bloqueo va antes que cualquier otra lectura.
-      if (wasExpired) await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+    const until = dayStart(input.until);
+
+    // El contrato se bloquea primero y el estado se revalida sobre esa lectura: una rescisión a la vez no se pisa.
+    const agreement = await runLocked(this.prisma, async (tx: any) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      const wasExpired = contract.status === ContractStatus.Vencido;
+      if (contract.status !== ContractStatus.Activo && !wasExpired) {
+        throw conflict('CONTRACT_NOT_ACTIVE', 'Only an active or expired contract can be extended');
+      }
+      const currentEnd = getEffectiveEndDate(contract);
+      if (until.getTime() <= currentEnd.getTime()) {
+        throw badRequest('EXTENSION_NOT_AFTER_END', 'The extension must end after the current effective end');
+      }
+      // Orden de bloqueos: contrato (ya tomado) → propiedad → control de superposición.
+      await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+      // Otro alquiler de la propiedad no se pisa, tampoco el de un contrato vencido que vuelve a correr.
+      if (!wasExpired) {
+        await this.contracts.assertNoOverlap(tx, {
+          id: contractId,
+          propertyId: contract.propertyId,
+          contractType: contract.contractType,
+          startDate: contract.startDate,
+          endDate: until,
+        });
+      }
+
       const created = await tx.contractAgreement.create({
         data: {
           tenantId,
@@ -64,7 +76,9 @@ export class OralExtensionService {
       });
       if (wasExpired) await this.contracts.reactivateExpired(tx, contract, until);
       await tx.contract.update({ where: { id: contractId }, data: { actualEndDate: until } });
-      const closed = await this.followUps.closeOpenForContract(tx, contractId, FollowUpOutcome.Prorrogado);
+      const closedIds = await this.followUps.closeOpenIds(tx, contractId, FollowUpOutcome.Prorrogado);
+      // El cronograma de ajustes llega hasta el fin efectivo.
+      await this.contracts.rebuildPendingSchedule(contractId, tx);
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'Contract',
@@ -79,15 +93,15 @@ export class OralExtensionService {
           operation: 'oral-extension',
           agreementId: created.id,
           note: input.note,
-          followUpsClosed: closed,
+          followUpsClosed: closedIds.length,
+          // Para deshacer la prórroga: los seguimientos que cerró y, si reactivó un vencido, cómo estaba.
+          followUpIds: closedIds,
           reactivated: wasExpired,
+          previous: auditJson({ status: contract.status, isActive: contract.isActive, closedAt: contract.closedAt }),
         },
       });
       return created;
     });
-
-    // El cronograma de ajustes llega hasta el fin efectivo.
-    await this.contracts.rebuildPendingSchedule(contractId);
 
     this.logger.log('Oral extension recorded', { contractId, tenantId, until: input.until });
     return { agreement, contract: await this.contracts.findOne(contractId) };

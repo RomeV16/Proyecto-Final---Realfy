@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
 import { includeDeleted } from '../../common/prisma/soft-delete';
@@ -123,7 +124,7 @@ export class ChargesService {
   async create(data: unknown): Promise<{ items: any[] }> {
     const input = parseOrThrow(CreatePendingChargeSchema, data, 'Invalid charge data');
     await this.assertScopeActive(input);
-    const items = await this.prisma.client.$transaction((tx: Db) => this.createIn(tx, input));
+    const items = await runLocked(this.prisma, (tx: Db) => this.createIn(tx, input));
     return { items };
   }
 
@@ -136,6 +137,9 @@ export class ChargesService {
    */
   async createIn(tx: Db, input: CreatePendingChargeInput, opts: { settled?: boolean } = {}): Promise<any[]> {
     const tenantId = this.tenantContext.getTenantId()!;
+    // El contrato se bloquea antes de escribir el cargo: un PATCH de propiedad o de moneda a la vez ve el cargo o espera.
+    // (Un cargo a un contrato cerrado sigue valiendo: un daño se detecta después de la entrega.)
+    if (input.contractId) await lockContract(tx, tenantId, input.contractId);
     const { propertyId, contract } = await this.resolveScope(input);
     if (input.lessorPersonId) {
       // Con contrato, o derivado de un registro que ya existe (la imputación de una reparación), el

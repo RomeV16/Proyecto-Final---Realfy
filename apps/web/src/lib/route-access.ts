@@ -6,6 +6,8 @@ import { can, type Action } from '@/lib/permissions';
  * Los permisos son los de `ACTION_ROLES`, que siguen los `@Roles` de la API.
  */
 const EXTRA_ROUTES: readonly { href: string; action: Action }[] = [
+  // El alta de contratos pide los mismos roles que `POST /contracts`; la edición (`/contracts/:id/edit`) lo comprueba en su pantalla.
+  { href: '/contracts/new', action: 'contracts.manage' },
   { href: '/configuracion/valores-por-defecto', action: 'operationalDefaults.manage' },
   { href: '/configuracion/indices', action: 'settings.manage' },
   { href: '/configuracion/plantillas', action: 'settings.manage' },
@@ -28,6 +30,8 @@ export const ROUTE_ACTIONS: readonly { href: string; action: Action }[] = [
 
 /** La acción que exige la ruta (la entrada más específica que la contiene), o null si es libre para el personal. */
 export function requiredAction(pathname: string): Action | null {
+  // La edición de un contrato lleva su id en la ruta: pide lo mismo que `PATCH /contracts/:id`.
+  if (/^\/contracts\/[^/]+\/edit\/?$/.test(pathname)) return 'contracts.manage';
   let best: { href: string; action: Action } | null = null;
   for (const route of ROUTE_ACTIONS) {
     const matches = pathname === route.href || pathname.startsWith(`${route.href}/`);

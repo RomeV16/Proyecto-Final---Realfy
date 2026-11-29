@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   FollowUpFilterSchema,
@@ -191,16 +192,31 @@ export class FollowUpsService {
       const dueDate = dateOnly(getEffectiveEndDate(contract));
       if (seen.has(`${contract.id}|${dueDate.toISOString().slice(0, 10)}`)) continue;
       try {
-        await this.prisma.client.contractFollowUp.create({
-          data: {
-            tenantId,
-            contractId: contract.id,
-            kind: FollowUpKind.Renovacion,
-            dueDate,
-            tasks: { create: this.taskRows(tenantId, FollowUpKind.Renovacion) },
-          },
+        const opened = await runLocked(this.prisma, async (tx: any) => {
+          // Con el contrato bloqueado se relee: si una entrega, una rescisión o una prórroga ganó el bloqueo, ya no corresponde.
+          const locked = await lockContract(tx, tenantId, contract.id);
+          if (
+            !locked ||
+            !['Activo', 'Vencido'].includes(locked.status) ||
+            // Una entrega que ganó el bloqueo deja el contrato inactivo y con fecha de cierre: no se sigue.
+            !locked.isActive ||
+            locked.closedAt ||
+            dateOnly(getEffectiveEndDate(locked)).getTime() !== dueDate.getTime()
+          ) {
+            return false;
+          }
+          await tx.contractFollowUp.create({
+            data: {
+              tenantId,
+              contractId: contract.id,
+              kind: FollowUpKind.Renovacion,
+              dueDate,
+              tasks: { create: this.taskRows(tenantId, FollowUpKind.Renovacion) },
+            },
+          });
+          return true;
         });
-        created++;
+        if (opened) created++;
       } catch (err) {
         // Otro proceso lo abrió entre la lectura y el alta: la clave única lo frena.
         if ((err as { code?: string }).code !== 'P2002') throw err;
@@ -262,7 +278,14 @@ export class FollowUpsService {
     }
 
     try {
-      await this.prisma.client.$transaction(async (tx: any) => {
+      await runLocked(this.prisma, async (tx: any) => {
+        // El contrato se bloquea primero y el seguimiento se relee: otra acción sobre el contrato a la vez se ve o espera.
+        await lockContract(tx, tenantId, current.contractId);
+        const fresh = await tx.contractFollowUp.findUnique({ where: { id }, select: { status: true } });
+        if (!fresh) throw notFound('FOLLOW_UP_NOT_FOUND', 'Follow-up not found');
+        if (switchingKind && fresh.status === FollowUpStatus.Cerrado) {
+          throw conflict('FOLLOW_UP_CLOSED', 'A closed follow-up cannot change its kind');
+        }
         let tasksBefore: unknown[] | undefined;
         let tasksAfter: unknown[] | undefined;
         if (switchingKind) {
@@ -336,6 +359,31 @@ export class FollowUpsService {
     const result = await tx.contractFollowUp.updateMany({
       where: { contractId, status: FollowUpStatus.Abierto },
       data: { status: FollowUpStatus.Cerrado, outcome, closedAt: new Date() },
+    });
+    return result.count;
+  }
+
+  /** Como `closeOpenForContract`, pero devuelve los ids cerrados (quien los cierra puede tener que reabrirlos). */
+  async closeOpenIds(tx: any, contractId: string, outcome: FollowUpOutcome): Promise<string[]> {
+    const open: { id: string }[] = await tx.contractFollowUp.findMany({
+      where: { contractId, status: FollowUpStatus.Abierto },
+      select: { id: true },
+    });
+    if (open.length === 0) return [];
+    const ids = open.map((f) => f.id);
+    await tx.contractFollowUp.updateMany({
+      where: { id: { in: ids } },
+      data: { status: FollowUpStatus.Cerrado, outcome, closedAt: new Date() },
+    });
+    return ids;
+  }
+
+  /** Reabre seguimientos cerrados por una acción que se deshace; solo los que siguen cerrados por ella. */
+  async reopen(tx: any, ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    const result = await tx.contractFollowUp.updateMany({
+      where: { id: { in: ids }, status: FollowUpStatus.Cerrado },
+      data: { status: FollowUpStatus.Abierto, outcome: FollowUpOutcome.Pendiente, closedAt: null },
     });
     return result.count;
   }

@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import {
   Injectable,
   Logger,
@@ -210,6 +211,14 @@ export interface GenerationSummary {
   adjustments: { applied: AdjustmentApplied[]; pending: AdjustmentSkipped[] };
 }
 
+/** Lo que la generación lee de cada contrato (también cuando lo relee por un cambio a la vez). */
+const GENERATION_INCLUDE = {
+  property: true,
+  lessors: { include: { person: true } },
+  termsVersions: { orderBy: { validFrom: 'asc' } },
+  adjustments: { where: { appliedAt: { not: null } }, orderBy: { adjustmentDate: 'asc' } },
+} as const;
+
 @Injectable()
 export class LiquidacionesService implements OnModuleInit {
   private readonly logger = new Logger(LiquidacionesService.name);
@@ -273,17 +282,16 @@ export class LiquidacionesService implements OnModuleInit {
     // contrato que ya no está Activo solo liquida hasta su fin real).
     const contracts = await this.prisma.client.contract.findMany({
       where: {
-        isActive: true,
         status: { not: ContractStatus.Borrador },
         startDate: { lte: monthEnd },
-        OR: [{ status: ContractStatus.Activo }, { actualEndDate: { gte: period } }],
+        OR: [
+          { isActive: true, status: ContractStatus.Activo },
+          { isActive: true, actualEndDate: { gte: period } },
+          // Con la entrega registrada el contrato queda Vencido e inactivo, pero su último mes se liquida hasta la entrega.
+          { status: ContractStatus.Vencido, actualEndDate: { gte: period } },
+        ],
       },
-      include: {
-        property: true,
-        lessors: { include: { person: true } },
-        termsVersions: { orderBy: { validFrom: 'asc' } },
-        adjustments: { where: { appliedAt: { not: null } }, orderBy: { adjustmentDate: 'asc' } },
-      },
+      include: GENERATION_INCLUDE,
     });
 
     const results: GenerationResult[] = [];
@@ -351,6 +359,7 @@ export class LiquidacionesService implements OnModuleInit {
     contract: any,
     period: Date,
     defaults: OperationalDefaults,
+    reread = true,
   ): Promise<GenerationResult> {
     const existing = await this.prisma.client.liquidacion.findFirst({
       where: { contractId: contract.id, period },
@@ -419,7 +428,20 @@ export class LiquidacionesService implements OnModuleInit {
     const warningDetails = await this.generationWarnings(contract, period, String(rentPart.rent.monthlyAmount));
 
     try {
-      const created = await this.prisma.client.$transaction(async (tx: any) => {
+      const created = await runLocked(this.prisma, async (tx: any) => {
+        // El contrato se bloquea primero y se relee: una entrega o una rescisión que ganó el bloqueo se respeta.
+        const locked = await lockContract(tx, tenantId, contract.id);
+        if (
+          !locked ||
+          [ContractStatus.Rescindido, ContractStatus.Renovado, ContractStatus.Archivado].includes(locked.status) ||
+          (locked.actualEndDate && locked.actualEndDate.getTime() < period.getTime())
+        ) {
+          return null;
+        }
+        // Si el fin real o el estado cambiaron entre la lectura y el bloqueo (una entrega o una prórroga que ganó),
+        // lo armado arriba (prorrateo, alquiler) ya no vale: se vuelve a leer el contrato y se arma de nuevo.
+        const endOf = (c: { actualEndDate?: Date | null }) => c.actualEndDate?.getTime() ?? null;
+        if (reread && (locked.status !== contract.status || endOf(locked) !== endOf(contract))) return 'stale' as const;
         const row = await tx.liquidacion.create({
         data: {
           tenantId,
@@ -471,6 +493,12 @@ export class LiquidacionesService implements OnModuleInit {
         );
         return row;
       });
+      if (created === 'stale') {
+        const fresh = await this.prisma.client.contract.findFirst({ where: { id: contract.id }, include: GENERATION_INCLUDE });
+        if (!fresh) return { contractId: contract.id, status: 'out_of_range', reason: 'AfterEnd' };
+        return this.generateForContract(tenantId, fresh, period, defaults, false);
+      }
+      if (!created) return { contractId: contract.id, status: 'out_of_range', reason: 'AfterEnd' };
       return { contractId: contract.id, status: 'created', liquidacionId: created?.id, warningDetails };
     } catch (error) {
       // Dos generaciones simultáneas: la otra ganó el unique (contrato, período).
@@ -628,7 +656,7 @@ export class LiquidacionesService implements OnModuleInit {
     const filters: any = parseOrThrow(LiquidacionFilterSchema, query, 'Invalid filter parameters');
 
     const where: any = {};
-    if (filters.status) where.status = filters.status;
+    if (filters.status) where.status = { in: filters.status };
     if (filters.contractId) where.contractId = filters.contractId;
     if (filters.month || filters.year) {
       // Filter by period month/year
@@ -1801,6 +1829,91 @@ export class LiquidacionesService implements OnModuleInit {
       refreshed,
     });
     return refreshed;
+  }
+
+  /**
+   * Recalcula, dentro de la transacción de quien llama, el alquiler de las liquidaciones editables (Borrador o
+   * Revisión) del contrato desde `fromPeriod`, con el contrato tal como quedó en esa transacción: la entrega
+   * registrada acorta el último mes y el prorrateo se aplica al borrador que ya estaba generado. Un borrador cuyo
+   * alquiler se cargó a mano no se toca y se informa. Devuelve los períodos recalculados y los que quedaron como estaban.
+   */
+  async recalculateDraftRent(
+    tx: any,
+    tenantId: string,
+    contractId: string,
+    fromPeriod: Date,
+    operation: string,
+  ): Promise<{ recalculated: string[]; kept: string[] }> {
+    const drafts = await tx.liquidacion.findMany({
+      where: {
+        contractId,
+        period: { gte: fromPeriod },
+        status: { in: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision] },
+      },
+      include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
+      orderBy: { period: 'asc' },
+    });
+    const out = { recalculated: [] as string[], kept: [] as string[] };
+    if (drafts.length === 0) return out;
+    const contract = await tx.contract.findFirst({ where: { id: contractId }, include: GENERATION_INCLUDE });
+    if (!contract) return out;
+    const defaults = await this.operationalDefaults.get(tenantId);
+    for (const draft of drafts) {
+      // Orden de bloqueos: contrato (ya tomado por quien llama) y después la liquidación; si otra operación la pasó de
+      // estado mientras tanto, ya no se edita.
+      await this.lockLiquidacion(tx, tenantId, draft.id);
+      // Los renglones se leen DESPUÉS del bloqueo: uno agregado a la vez no queda duplicado ni se pierde.
+      const current = await tx.liquidacion.findFirst({
+        where: { id: draft.id },
+        select: { status: true, total: true, lineItems: { orderBy: { sortOrder: 'asc' } } },
+      });
+      if (!current || ![LiquidacionStatus.Borrador, LiquidacionStatus.Revision].includes(current.status)) {
+        out.kept.push(periodKey(draft.period));
+        continue;
+      }
+      draft.lineItems = current.lineItems ?? draft.lineItems;
+      draft.total = current.total ?? draft.total;
+      const built = buildLiquidation(await this.rentInput(contract, draft.period, defaults));
+      const manualRent = draft.lineItems.some((l: any) => l.type === LineItemType.Alquiler && l.sourceType === MANUAL_SOURCE);
+      if (built.skipped || manualRent) {
+        out.kept.push(periodKey(draft.period));
+        continue;
+      }
+      const kept = draft.lineItems.filter((l: any) => !isRentDependentLine(l));
+      const before = draft.lineItems.filter((l: any) => isRentDependentLine(l));
+      await tx.liquidacionLineItem.deleteMany({ where: { liquidacionId: draft.id, id: { in: before.map((l: any) => l.id) } } });
+      await tx.liquidacionLineItem.createMany({
+        data: built.lines.map((l) => ({
+          tenantId,
+          liquidacionId: draft.id,
+          type: l.type,
+          description: l.description,
+          amount: l.amount,
+          currency: draft.currency,
+          sortOrder: l.sortOrder,
+          commissionable: l.commissionable,
+          beneficiary: l.beneficiary,
+          sourceType: l.sourceType,
+          sourceId: l.sourceId,
+        })),
+      });
+      for (const [i, line] of kept.entries()) {
+        await tx.liquidacionLineItem.update({ where: { id: line.id }, data: { sortOrder: built.lines.length + i } });
+      }
+      await tx.liquidacion.update({ where: { id: draft.id }, data: { kind: built.kind, isProvisional: built.isProvisional } });
+      const totals = await this.recalculateTotals(draft.id, tx);
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Liquidacion',
+        entityId: draft.id,
+        tenantId,
+        before: { total: draft.total.toString(), lineItems: auditJson(before) },
+        after: { total: totals.total.toString() },
+        metadata: { operation, period: periodKey(draft.period) },
+      });
+      out.recalculated.push(periodKey(draft.period));
+    }
+    return out;
   }
 
   /**

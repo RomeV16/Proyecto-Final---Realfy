@@ -21,6 +21,8 @@ export interface XlsxSheet {
   total?: { values: TabularRow; formatNumeric?: boolean };
   /** Leyenda en una fila al pie, debajo de los totales. */
   footnote?: string;
+  /** Varias filas de totales (por ejemplo, una por moneda), cada una resaltada. */
+  totals?: Array<{ values: TabularRow; formatNumeric?: boolean }>;
 }
 
 const HEADER_FILL = 'FF4472C4';
@@ -84,11 +86,11 @@ export async function buildXlsx(sheets: XlsxSheet[]): Promise<Buffer> {
       formatNumericCells(excelRow, spec.columns);
     }
 
-    if (spec.total) {
-      const totalRow = sheet.addRow(spec.total.values);
+    for (const total of [...(spec.total ? [spec.total] : []), ...(spec.totals ?? [])]) {
+      const totalRow = sheet.addRow(total.values);
       totalRow.font = { bold: true, size: 11 };
       totalRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL_FILL } };
-      if (spec.total.formatNumeric) formatNumericCells(totalRow, spec.columns);
+      if (total.formatNumeric) formatNumericCells(totalRow, spec.columns);
     }
 
     if (spec.footnote) {

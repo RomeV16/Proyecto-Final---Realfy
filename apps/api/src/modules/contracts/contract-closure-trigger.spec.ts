@@ -3,6 +3,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ContractClosureService } from '../ai/contract-closure.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
@@ -26,6 +27,10 @@ function buildMocks() {
       findFirst: jest.fn().mockResolvedValue(ACTIVE_CONTRACT),
       update: jest.fn().mockResolvedValue(ACTIVE_CONTRACT),
     },
+    contractFollowUp: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]), update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    contractPeriod: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn() },
+    contractAdjustment: { findFirst: jest.fn().mockResolvedValue(null), deleteMany: jest.fn() },
+    liquidacion: { findFirst: jest.fn().mockResolvedValue(null) },
     adjustmentSchedule: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -34,9 +39,10 @@ function buildMocks() {
     },
   };
   // El cambio de estado corre en una transacción; el doble la ejecuta en línea.
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const prisma = { client };
-  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined) };
+  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined), bust: jest.fn() };
   return { prisma, closureSummaries };
 }
 
@@ -52,6 +58,7 @@ async function buildService(mocks: ReturnType<typeof buildMocks>) {
       { provide: ContractClosureService, useValue: mocks.closureSummaries },
       // El cierre de contratos no lee índices: alcanza con un doble vacío.
       { provide: ContractAdjustmentService, useValue: { loadParams: jest.fn() } },
+      { provide: AuditService, useValue: { record: jest.fn() } },
       {
         provide: OperationalDefaultsService,
         useValue: { get: jest.fn().mockResolvedValue(DEFAULT_OPERATIONAL_DEFAULTS) },
@@ -86,17 +93,6 @@ describe('ContractsService — disparo del resumen de cierre', () => {
       module = built.module;
 
       await expect(built.service.terminate(CONTRACT_ID)).resolves.toBeDefined();
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
-    });
-
-    it('cierra el contrato por update sin esperar el resumen', async () => {
-      const mocks = withHangingGeneration();
-      const built = await buildService(mocks);
-      module = built.module;
-
-      await expect(
-        built.service.update(CONTRACT_ID, { status: 'Vencido' }),
-      ).resolves.toBeDefined();
       expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
     });
 
@@ -145,39 +141,45 @@ describe('ContractsService — disparo del resumen de cierre', () => {
   });
 
   describe('update', () => {
-    it('resume la gestion cuando el contrato pasa a Vencido', async () => {
+    it('archivar un borrador no pide el resumen de cierre: no hay gestión que resumir', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ ...ACTIVE_CONTRACT, status: 'Borrador' });
       const built = await buildService(mocks);
       module = built.module;
 
-      await built.service.update(CONTRACT_ID, { status: 'Vencido' });
+      await built.service.update(CONTRACT_ID, { status: 'Archivado' });
 
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalledWith(
-        TENANT_ID,
-        CONTRACT_ID,
-      );
+      expect(mocks.closureSummaries.generateOnClosure).not.toHaveBeenCalled();
     });
 
-    it('resume la gestion cuando el contrato se renueva', async () => {
+    it('el PATCH no cierra a mano: Vencido y Renovado se rechazan, y rescindir va por terminate', async () => {
       const mocks = buildMocks();
       const built = await buildService(mocks);
       module = built.module;
 
-      await built.service.update(CONTRACT_ID, { status: 'Renovado' });
-
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
+      for (const [status, error] of [
+        ['Vencido', 'STATUS_CHANGE_NOT_ALLOWED'],
+        ['Renovado', 'STATUS_CHANGE_NOT_ALLOWED'],
+        ['Rescindido', 'USE_TERMINATE'],
+      ]) {
+        const err: any = await built.service.update(CONTRACT_ID, { status }).catch((e) => e);
+        expect(err.getResponse().error).toBe(error);
+      }
+      expect(mocks.prisma.client.contract.update).not.toHaveBeenCalled();
+      expect(mocks.closureSummaries.generateOnClosure).not.toHaveBeenCalled();
     });
 
-    it('registra la fecha de cierre al pasar a un estado cerrado', async () => {
+    it('registra la fecha de cierre al archivar y deja el contrato inactivo', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ ...ACTIVE_CONTRACT, status: 'Borrador' });
       const built = await buildService(mocks);
       module = built.module;
 
-      await built.service.update(CONTRACT_ID, { status: 'Vencido' });
+      await built.service.update(CONTRACT_ID, { status: 'Archivado' });
 
       expect(mocks.prisma.client.contract.update).toHaveBeenCalledWith({
         where: { id: CONTRACT_ID },
-        data: { status: 'Vencido', closedAt: expect.any(Date) },
+        data: { status: 'Archivado', isActive: false, closedAt: expect.any(Date) },
       });
     });
 
@@ -199,6 +201,7 @@ describe('ContractsService — disparo del resumen de cierre', () => {
       mocks.prisma.client.contract.findFirst.mockResolvedValue({
         ...ACTIVE_CONTRACT,
         status: 'Vencido',
+        closedAt: new Date('2026-01-01T00:00:00.000Z'),
       });
       const built = await buildService(mocks);
       module = built.module;
@@ -207,7 +210,7 @@ describe('ContractsService — disparo del resumen de cierre', () => {
 
       expect(mocks.prisma.client.contract.update).toHaveBeenCalledWith({
         where: { id: CONTRACT_ID },
-        data: { status: 'Archivado' },
+        data: { status: 'Archivado', isActive: false },
       });
     });
 

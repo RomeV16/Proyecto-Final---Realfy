@@ -57,6 +57,7 @@ function build(overrides: { terms?: any; contract?: any } = {}) {
     },
     contractPeriod: { findMany: jest.fn().mockResolvedValue([]) },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const prisma: any = { client };
   const tenantContext: any = {
@@ -124,7 +125,7 @@ describe('ContractRulesService — convenios', () => {
       data: { adjustmentType: 'FixedPercent', adjustmentPeriod: 'Anual', customAdjustmentPct: '12' },
     });
     // Cambió la periodicidad: se rehace el cronograma pendiente.
-    expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith(CONTRACT_ID);
+    expect(contracts.rebuildPendingSchedule).toHaveBeenCalledWith(CONTRACT_ID, expect.anything());
   });
 
   it('si la versión vigente hoy no cambia las columnas (convenio futuro), el contrato no se toca', async () => {

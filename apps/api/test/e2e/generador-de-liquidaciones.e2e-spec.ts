@@ -132,19 +132,15 @@ describe('Generador de liquidaciones (e2e)', () => {
       const token = tokens[UserRole.Admin];
       const future = await createContract(token, { startDate: '2026-12-01T00:00:00.000Z' });
       const ended = await createContract(token);
-      await http()
-        .patch(`/api/contracts/${ended.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-10-31T00:00:00.000Z' })
-        .expect(200);
+      await post(token, `/contracts/${ended.id}/handover`, { deliveredAt: '2026-10-31' }).expect(201);
       const ok = await createContract(token);
 
       const res = await generate(token, 11, 2026);
-      expect(res.body).toMatchObject({ created: 1, outOfRange: 1, failed: 0, total: 2 });
+      // El contrato entregado antes del mes (Vencido, con su fin real) ya no se consulta, como el que empieza después.
+      expect(res.body).toMatchObject({ created: 1, failed: 0, total: 1 });
       const byContract = Object.fromEntries(res.body.results.map((r: any) => [r.contractId, r]));
-      // Un contrato que empieza después del mes ni se consulta.
       expect(byContract[future.id]).toBeUndefined();
-      expect(byContract[ended.id]).toMatchObject({ status: 'out_of_range', reason: 'AfterEnd' });
+      expect(byContract[ended.id]).toBeUndefined();
       expect(byContract[ok.id]).toMatchObject({ status: 'created' });
       expect(await liquidaciones(token)).toHaveLength(1);
     });
@@ -153,11 +149,7 @@ describe('Generador de liquidaciones (e2e)', () => {
       const { tokens } = await agency('gen-3');
       const token = tokens[UserRole.Admin];
       const contract = await createContract(token);
-      await http()
-        .patch(`/api/contracts/${contract.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-11-15T00:00:00.000Z' })
-        .expect(200);
+      await post(token, `/contracts/${contract.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
       await generate(token, 11, 2026);
       const [liq] = await liquidaciones(token);
       expect(liq.total).toBe('150000');
@@ -441,10 +433,11 @@ describe('Generador de liquidaciones (e2e)', () => {
       expect(await termsOf(token, contract.id)).toMatchObject(FACTORY);
     });
 
-    it('CP-325 — se corrigen en la versión inicial y, con convenios, solo por convenio', async () => {
+    it('CP-325 — se corrigen en la versión inicial del borrador y, con convenios, solo por convenio', async () => {
       const { tokens } = await agency('conv-3');
       const token = tokens[UserRole.Admin];
-      const contract = await createContract(token);
+      // Con el contrato en curso las convenciones solo cambian por convenio; la corrección directa es del borrador.
+      const contract = await createContract(token, { status: ContractStatus.Borrador });
 
       const patched = await http()
         .patch(`/api/contracts/${contract.id}`)
@@ -503,16 +496,12 @@ describe('Generador de liquidaciones (e2e)', () => {
       });
       await post(token, `/contracts/${contract.id}/agreements`, {
         kind: 'CambioRegla',
-        effectiveFrom: '2026-12-01T00:00:00.000Z',
+        effectiveFrom: '2026-10-01T00:00:00.000Z',
         termsPatch: { prorationMode: 'DiasReales' },
       }).expect(201);
-      await http()
-        .patch(`/api/contracts/${contract.id}`)
-        .set(auth(token))
-        .send({ actualEndDate: '2026-12-20T00:00:00.000Z' })
-        .expect(200);
-      await generate(token, 12, 2026);
-      // Diciembre rige la versión nueva: 20 de 31 días reales.
+      await post(token, `/contracts/${contract.id}/handover`, { deliveredAt: '2026-10-20' }).expect(201);
+      await generate(token, 10, 2026);
+      // Octubre rige la versión nueva: 20 de 31 días reales.
       expect((await liquidaciones(token))[0].total).toBe('193548.39');
     });
 

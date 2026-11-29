@@ -206,7 +206,7 @@ pantallas de liquidaciones lo tratan como solo lectura.
 ## El panel
 
 `/dashboard` es la pantalla de entrada. Arriba hay cuatro indicadores: *Ocupación*
-(cuántas propiedades están ocupadas sobre el total), *Cobrado en* el mes en curso
+(cuántas propiedades de alquiler están ocupadas sobre la cartera de alquiler; no cuenta las que solo se venden), *Cobrado en* el mes en curso
 (con el porcentaje sobre lo liquidado), *Saldo vencido* (de todos los períodos) y
 *Tickets abiertos* (con los de prioridad alta).
 
@@ -218,14 +218,19 @@ meses y marca el mes actual como «en curso».
 
 La parte que más se usa en el día a día es la *Agenda* de los próximos 90 días:
 contratos por vencer, liquidaciones sin cobrar y tickets prioritarios, cada uno con
-un botón que lleva al registro (*Renovar*, *Cobrar*, *Atender*). *Estado de la
+un botón que lleva al registro (*Renovar*, *Cobrar*, *Atender*). La agenda muestra
+las primeras filas de cada grupo; *Ver todos (N)* cuenta todo lo que hay y abre el
+listado con el mismo filtro con que se contó (contratos activos que vencen en los
+próximos 90 días, liquidaciones por cobrar, tickets abiertos). Lo mismo vale para
+los cuatro indicadores de arriba: cada uno lleva a su listado ya filtrado. Quien no
+tiene acceso a *Morosidad* ve el saldo vencido sin enlace. *Estado de la
 cobranza* separa lo cobrado y lo que falta cobrar del mes de lo vencido acumulado.
 Completa el panel *Propiedades por tipo*. Admin y Gerente ven además *Prioridades
 del día*, *Ocupación con contrato vigente* de los últimos doce meses e *Ingresos y
 gastos por propiedad*.
 
-**Notificaciones** (`/notifications`, y la campana de la barra superior) lista los
-avisos del sistema agrupados por día, con dos pestañas, *Todas* y *Sin leer*. Cada
+**Notificaciones** (`/notifications`, y la campana de la barra superior, que muestra la cantidad de avisos sin leer) lista los
+avisos del sistema agrupados por día, con dos pestañas, *Todas* y *Sin leer*; con más de cincuenta avisos, *Ver más avisos* trae el resto (sigue al último aviso visto, así que marcar avisos como leídos mientras tanto no salta ninguno), y el contador cuenta todos los no leídos, no solo los que ya se cargaron. Cada aviso lleva a su registro (ticket, liquidación, contrato, propiedad, persona, interesado, caso de cobranza, bandeja o mensajería). Cada
 aviso se marca como leído por separado o todos juntos con *Marcar todas como
 leídas*; los que se refieren a un registro tienen un botón *Ver* que lo abre.
 
@@ -430,8 +435,7 @@ el monto inicial, las partes con su rol en el contrato, las garantías y el
 esquema de ajuste.
 
 El ajuste se define por tipo y por periodicidad. Los tipos disponibles son IPC,
-ICL, CCP, porcentaje fijo y personalizado (UVA y escalonado no se ofrecen al
-crear un contrato: su cálculo todavía no está resuelto); la periodicidad va de
+ICL, UVA, CCP, porcentaje fijo y personalizado (el escalonado no se ofrece: necesita cargar sus escalones); la periodicidad va de
 mensual a anual. Con eso el sistema arma el cronograma de ajustes del contrato.
 
 El último paso del formulario ofrece dos salidas. *Guardar como borrador* deja el
@@ -441,6 +445,8 @@ crea directamente activo. Si al activarlo algo no está en regla, el sistema no
 guarda nada y muestra en el mismo formulario, en una lista, qué hay que corregir;
 se puede corregir y volver a intentar, o guardarlo como borrador y activarlo
 después.
+
+La propiedad y las personas se buscan por nombre en el servidor: no hay un tope de cien opciones. La propiedad elegida queda fijada hasta que se la cambia con *Cambiar*, un error de la búsqueda se avisa como tal (no como «sin resultados») y, si hay más resultados que los que entran en la lista, se avisa para que se escriba más. Lo que se cargó se conserva al ir y volver entre pasos y también si se sale a cargar una propiedad o una persona: al volver el asistente lo recupera, con *Empezar de cero* para descartarlo. Los importes se escriben con hasta dos decimales y una garantía con datos pero sin tipo se marca en lugar de descartarse. En un contrato de venta alcanza con una persona (vendedor como locador o comprador como inquilino).
 
 Un contrato en borrador se activa desde su detalle con *Activar contrato*, que
 pide confirmación antes de hacer el cambio. Activar es una operación de Admin,
@@ -459,7 +465,7 @@ contrato se pueda activar:
 - si es un alquiler y la operación de alquiler de la propiedad está archivada, hay
   que reactivarla antes.
 
-Si falla más de una condición, el aviso las lista todas juntas. Activar un
+Si falla más de una condición, el aviso las lista todas juntas y cada una lleva con *Corregir* a la sección de *Editar* que la resuelve (partes, fechas, locadores o la propiedad). Activar un
 contrato de alquiler deja la operación de alquiler de la propiedad en
 *Alquilado*, en el mismo paso: si la propiedad no tenía operación de alquiler, la
 crea; si estaba disponible, reservada o suspendida, la lleva a alquilada
@@ -473,7 +479,37 @@ acción de activar, que es la que hace las verificaciones.
 En el detalle (`/contracts/[id]`) se ven las partes, las garantías, la línea de
 tiempo de ajustes y la comisión pactada. Desde ahí se calcula el próximo ajuste
 (Admin, Gerente y Ventas) y se lo aplica, que es una operación de Admin o
-Gerente. La comisión del contrato es la que después
+Gerente y pide confirmación (muestra de qué alquiler a cuál pasa). La pestaña
+*Ajustes* lista cada ajuste con su fecha, su índice, el alquiler anterior y el
+nuevo, la variación y su estado (calculado o aplicado); *Ver cálculo* abre el
+detalle (meses considerados, rezago y valores de índice usados, con los estimados
+marcados) y un ajuste calculado se aplica desde su fila. La proyección del próximo
+ajuste es de Admin y Gerente y solo se calcula con el contrato activo. Después de
+cada acción la ficha se refresca sin recargarse, y si una lectura falla se avisa y
+se puede reintentar.
+
+**Editar un contrato** (*Editar* en el detalle, de Admin, Gerente y Ventas). En un
+*borrador* se corrige todo: propiedad, tipo, fechas, alquiler, moneda, ajuste,
+notas, inquilino, garantes, locadores y garantías; las fechas nuevas rehacen el
+cronograma de ajustes y llevan consigo las cuotas del depósito, y la moneda nueva
+la del depósito y la comisión. Cambiar la propiedad no se puede si el borrador ya
+tiene reglas de cargos de los servicios de la propiedad actual (quitalas primero)
+ni si ya tiene honorarios, cuotas de depósito cobradas o cargos. Con el contrato
+*en curso* solo se corrige lo que no mueve liquidaciones ya emitidas: las notas, el
+fin pactado, los garantes y las garantías (una garantía de un contrato en curso se
+cancela, no se borra). El fin pactado no se puede adelantar antes de hoy, del último
+período liquidado ni del último ajuste: para terminar antes se rescinde el contrato.
+El alquiler, el inicio, la moneda, el tipo, la propiedad, el inquilino, la referencia externa y la modalidad
+de ajuste se cambian por las vías formales: el ajuste, un convenio (la pantalla de
+edición enlaza a cargarlo), la prórroga (también tiene su enlace) o la renovación. La prórroga de palabra la
+registra solo gerencia desde el vencimiento del contrato. Rescindir es la acción *Rescindir* (solo
+gerencia); desde la edición solo se puede archivar. Un contrato cerrado solo admite notas. Con honorarios cargados sobre el contrato
+no se cambian el alquiler ni las fechas de un borrador (primero se corrigen los honorarios); si hay liquidaciones en
+borrador posteriores al fin nuevo, hay que borrarlas antes de acortarlo. Si dos personas editan el mismo contrato a la vez, o se edita mientras
+se lo activa, el sistema atiende primero a una y después a la otra. El depósito se
+corrige en su propia sección.
+
+La comisión del contrato es la que después
 determina qué se le descuenta al locador en su cuenta corriente, así que conviene
 cargarla junto con el contrato. En la misma comisión se puede pactar un honorario
 por gestión de reparaciones (un porcentaje): cada reparación a cargo del locador
@@ -491,7 +527,7 @@ misma pantalla, y produce el resumen de cierre. Si el contrato rescindido era el
 último alquiler activo de la propiedad, la operación de alquiler vuelve a
 *Disponible*; si queda otro contrato activo sobre la propiedad, o si alguien ya
 había movido la operación a otro estado, no se toca. Lo mismo pasa cuando un
-contrato activo se marca como vencido o renovado.
+contrato activo pasa a vencido con la entrega de la propiedad (ver *Registrar entrega* más abajo).
 
 ### Plantillas de contrato
 
@@ -570,16 +606,41 @@ directamente (todo lo ajeno, o solo lo de la inmobiliaria si él paga los entes)
 sin pactar rige lo que eligió la inmobiliaria en *Caja y cobros*. Se pacta al crear
 el contrato o con un convenio de cambio de reglas. Debajo, *Acuerdos* lista los convenios
 registrados (renegociación, rebaja, bonificación, cambio de reglas, de reparto o de
-cargo) con su vigencia, sus notas y un enlace al documento. Ambas secciones son de
-solo lectura: los acuerdos todavía se cargan por la API (`POST
-/contracts/:id/agreements`, Admin y Gerente). Un acuerdo no pisa las reglas
+cargo) con su vigencia, sus notas y un enlace al documento. Admin y Gerente cargan
+un convenio con *Cargar convenio* (tipo, desde cuándo rige, hasta cuándo, documento
+y notas; los que cambian reglas llevan solo lo que cambia: lo que se deja en blanco
+sigue como estaba), corrigen su fin, su documento y sus notas con *Corregir* y lo
+quitan con *Quitar*, que pide confirmación y se rechaza si un convenio posterior
+depende de él. Un acuerdo no pisa las reglas
 anteriores: crea una versión nueva desde su fecha, y el contrato sigue mostrando la
 que corresponde a cada día.
 
 Si un contrato venció el día pactado y nadie lo cerró, sigue activo y se sigue
-liquidando hasta que se registre su fin real o se rescinda; la prórroga de palabra
-se registra con la acción *Prórroga de palabra* de la tarjeta *Vencimiento* (ver más
-abajo).
+liquidando hasta que se registre la entrega de la propiedad, se prorrogue o se renueve (no
+pasa solo a vencido); la prórroga de palabra se registra con la acción *Prórroga de palabra* de la
+tarjeta *Vencimiento* (ver más abajo).
+
+**Registrar entrega o rescindir.** Son dos cierres distintos. *Registrar entrega* (Admin y Gerente) es el cierre
+normal cuando el inquilino se fue y devolvió la propiedad: se elige la fecha real de entrega (no puede ser futura ni
+anterior al comienzo del último período emitido), esa fecha queda como fin real, el contrato pasa a *Vencido* con su
+fecha de cierre y el resumen de cierre, los seguimientos abiertos se cierran como devueltos y la propiedad queda libre.
+El último mes se liquida prorrateado hasta la fecha: si ya hay una liquidación en borrador de ese mes, la entrega la
+recalcula en el momento; si hay borradores de meses posteriores, hay que borrarlos antes. Si la liquidación del mes
+de la entrega ya se emitió por el mes completo, la entrega se registra igual y esa liquidación no se toca: la pantalla
+lo avisa y, si corresponde devolver días, se registra el crédito en el egreso del depósito o se anula y se vuelve a
+emitir esa liquidación. Si el contrato tiene un depósito por devolver, la pantalla lo recuerda con un enlace al
+depósito, donde se hace el egreso. La entrega vale desde un contrato activo y también desde un *Vencido sin
+decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un Vencido que ya tiene su fecha de cierre
+no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
+contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
+ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
+*Rescindir* es terminar antes de plazo por una decisión de las partes, con su motivo. Una prórroga de palabra
+cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
+si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de
+cierre, la propiedad queda libre y el seguimiento que cerró se reabre. Un contrato que pasó su fin pactado sigue
+*Activo* y se sigue liquidando hasta que se registre la entrega, se prorrogue o se renueve. Cuando el contrato ya
+está cerrado, el inquilino lo sigue viendo en el portal mientras tenga liquidaciones sin pagar o emitidas en los
+últimos 60 días, para ver y pagar el último mes.
 
 ### Seguir los vencimientos, prorrogar de palabra y renovar un contrato
 
@@ -1042,9 +1103,9 @@ recalculan solas con el alquiler nuevo y conservan los renglones agregados a man
 Cada liquidación se arma con las reglas de ese mes y no con las de hoy: el
 alquiler es el que regía entonces, vence el día de vencimiento del contrato, y si
 el contrato empieza después del día 1 o termina antes del último día del mes (con
-fin real cargado), el alquiler de ese mes se prorratea por días y se aclara en la
+entrega registrada), el alquiler de ese mes se prorratea por días y se aclara en la
 descripción. Un contrato activo sigue liquidando aunque haya pasado su fin pactado
-hasta que se cargue el fin real. Las bonificaciones del contrato aparecen como un
+hasta que se registre la entrega, se prorrogue o se renueve. Las bonificaciones del contrato aparecen como un
 descuento.
 
 Cuatro detalles de ese cálculo se pactan con cada inquilino y locador, y por eso
@@ -1977,11 +2038,28 @@ Excel está además disponible para Ventas.
 (desde la cuenta corriente, con las rendiciones históricas marcadas como tales),
 rentabilidad por propiedad, flujo de caja mensual, resumen de comisiones, interesados por
 etapa y morosidad. Al elegir uno se genera solo, salvo el estado de cuenta, que
-espera a que se elija el locador. El locador, la propiedad, el contrato o
-el embudo se eligen por nombre de una lista y vuelven a generar el reporte; después
-de cambiar el período se usa *Generar reporte*, y *Restablecer filtros* vuelve a
-los valores iniciales. El resultado muestra los totales del período, un gráfico y la tabla, y se
-descarga con *Descargar Excel* o *Descargar PDF*. La pantalla es de Admin, Gerente y
+espera a que se elija el locador. El locador, la propiedad y el contrato se buscan
+por nombre en el servidor (sin tope de opciones, incluidos los dados de baja) y el
+embudo se elige de una lista; al elegirlos vuelven a generar el reporte. Después
+de cambiar el período se usa *Generar reporte* (mientras tanto la pantalla avisa que
+los filtros cambiaron), y *Restablecer filtros* vuelve a los valores iniciales y
+regenera el reporte. Los importes llevan la moneda de cada fila y nunca se suman
+monedas distintas: los totales y el gráfico son uno por moneda. El resultado muestra
+los totales del período, un gráfico y la tabla, y se
+descarga con *Descargar Excel* o *Descargar PDF*; el archivo es siempre el del
+reporte que se ve en pantalla, en el idioma de la interfaz.
+
+*Envío programado* (Admin y Gerente) manda un reporte por correo a los destinatarios
+con la frecuencia elegida. Cada tipo pide lo que necesita: el estado de cuenta del
+locador exige elegir el locador, y la propiedad, el contrato o el embudo son
+opcionales según el reporte. En la lista, cada envío muestra su último intento: cuándo
+fue, si salió, salió solo a algunos o no salió, y el motivo (por ejemplo, falta un
+dato, el envío de correos está desactivado o el correo fue rechazado). Un envío que
+no llegó a nadie no se da por enviado y se reintenta en la corrida siguiente; si el ambiente tiene
+el envío de correos frenado, el envío queda *retenido*: no se arma el archivo, se avanza a la
+fecha siguiente y el motivo se ve en la lista. Editar un envío conserva los filtros que
+no se muestran en el formulario. Un estado de cuenta falla si el locador ya no existe,
+está dado de baja o dejó de ser propietario. La pantalla es de Admin, Gerente y
 Liquidaciones; programar un envío periódico es de Admin y Gerente.
 
 ## El portal del inquilino
@@ -2338,7 +2416,7 @@ Para cargar o corregir un valor, *Cargar valor* (o el lápiz en una fila del
 historial). El IPC, el CVS y el CER se cargan como variación mensual en
 porcentaje (1,9 para una suba de 1,9 % en el mes), por mes; el ICL y la UVA,
 como el valor del índice publicado ese día. Para cargar varios meses de una
-vez, *Pegar varios*: una línea por período, con el período, una coma, punto y
+vez, *Pegar varios* (todo o nada: si una línea falla no se guarda ninguna): una línea por período, con el período, una coma, punto y
 coma o tabulación, y el valor (`2026-09, 1,9`). Se puede copiar directo de una
 planilla. La pantalla marca las líneas que no entiende y no guarda nada hasta
 que todas estén bien.

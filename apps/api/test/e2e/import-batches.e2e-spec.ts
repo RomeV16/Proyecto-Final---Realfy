@@ -323,8 +323,8 @@ describe('Importación por lotes (e2e)', () => {
     const next = portfolio();
     (next.contracts[0].lessors as any[])[0].payoutPct = 50;
     (next.contracts[0].lessors as any[])[1].payoutPct = 50;
+    // El inquilino de un contrato en curso no cambia por lote (CP-2062); el garante sí.
     (next.contracts[0] as any).guarantors = [];
-    (next.contracts[0] as any).tenants = ['P-INQ-1', 'P-GAR-1'];
     const res = await post({ dryRun: false, ...next }).expect(201);
 
     const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'Contract', entityId: original.id, action: 'UPDATE' } });
@@ -338,7 +338,7 @@ describe('Importación por lotes (e2e)', () => {
     const parties = byOperation['import.contract.parties.replace'];
     expect(parties.batchId).toBe(res.body.id);
     expect(parties.before.map((p: any) => p.role).sort()).toEqual(['Garante', 'Inquilino']);
-    expect(parties.after.map((p: any) => p.role).sort()).toEqual(['Inquilino', 'Inquilino']);
+    expect(parties.after.map((p: any) => p.role).sort()).toEqual(['Inquilino']);
     expect(res.body.id).not.toBe(first.body.id);
 
     // Un ensayo no deja nada: la transacción se deshace con sus filas de auditoría.
@@ -360,18 +360,19 @@ describe('Importación por lotes (e2e)', () => {
     expect(terms.indexLagMonths).toBe(0);
   });
 
-  it('un contrato que deja de estar activo libera la propiedad', async () => {
+  it('un lote no cierra un contrato activo (vencerlo o rescindirlo tiene sus acciones): la fila se rechaza y la propiedad sigue alquilada', async () => {
     await post({ dryRun: false, ...portfolio() }).expect(201);
 
     const next = portfolio();
     next.contracts[0].status = 'Vencido';
     const res = await post({ dryRun: false, ...next }).expect(201);
 
-    expect(rowFor(res, 'C-1').action).toBe('Actualizado');
+    expect(rowFor(res, 'C-1').action).toBe('Error');
+    expect(rowFor(res, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
     const op = await prisma.baseClient.propertyOperation.findFirstOrThrow({
       where: { property: { externalRef: 'U-1' }, operationType: 'Alquiler' },
     });
-    expect(op.state).toBe('Disponible');
+    expect(op.state).toBe('Alquilado');
   });
 
   it('autoadministrado: cobra directo y sólo lleva la comisión inicial', async () => {
@@ -421,6 +422,27 @@ describe('Importación por lotes (e2e)', () => {
 
     expect(rowFor(res, 'C-1').errors[0].code).toBe('LESSOR_SHARES_INVALID');
     expect(res.body.counts.byEntity.Contrato.Error).toBe(1);
+  });
+
+  it('CP-2062 — recargar un contrato que ya no es borrador con otro alquiler, moneda o inquilino es error de esa fila', async () => {
+    await post({ dryRun: false, ...portfolio() }).expect(201);
+
+    const rent = portfolio();
+    rent.contracts[0].rentAmount = 200000;
+    (rent.contracts[0].adjustmentsHistory as any[])[2].newAmount = 200000;
+    const changedRent = await post({ dryRun: false, ...rent }).expect(201);
+    expect(rowFor(changedRent, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
+    expect(['rentAmount', 'adjustmentsHistory']).toContain(rowFor(changedRent, 'C-1').errors[0].field);
+
+    const currency = portfolio();
+    currency.contracts[0].currency = 'USD';
+    const changedCurrency = await post({ dryRun: false, ...currency }).expect(201);
+    expect(rowFor(changedCurrency, 'C-1').errors[0].code).toBe('CONTRACT_NOT_DRAFT');
+
+    // El alquiler que quedó guardado es el de siempre.
+    const stored = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
+    expect(Number(stored.rentAmount)).toBe(180000);
+    expect(stored.rentCurrency).toBe('ARS');
   });
 
   it('un historial que no llega al monto vigente es RENT_MISMATCH y uno cortado es ADJUSTMENT_HISTORY_INVALID', async () => {

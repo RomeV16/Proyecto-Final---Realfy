@@ -93,8 +93,9 @@ export class NotificationSchedulerService extends CronBaseService {
               type: 'ServiceDueReminder',
               title: `Vencimiento de servicio: día ${service.dueDay}`,
               message: `El servicio ${service.serviceType} de ${service.property.title} vence el día ${service.dueDay} del mes.`,
-              entityType: 'Service',
-              entityId: service.id,
+              // El servicio no tiene pantalla propia: el aviso lleva a la ficha de su propiedad.
+              entityType: 'Property',
+              entityId: service.propertyId,
             });
             notificationsCreated++;
           }
@@ -149,7 +150,9 @@ export class NotificationSchedulerService extends CronBaseService {
           const title = contractExpiryTitle(threshold);
 
           for (const user of users) {
-            // Un aviso por usuario, contrato y umbral: si ya salió, no se repite.
+            // Un aviso por usuario, contrato, umbral y fecha de fin: si ya salió no se repite, y con un fin
+            // nuevo (una prórroga o una renovación) vuelve a avisar.
+            const endText = `vence el ${formatDateAR(effectiveEnd)} (`;
             const alreadyNotified = await this.prisma.client.notification.findFirst({
               where: {
                 userId: user.id,
@@ -157,6 +160,7 @@ export class NotificationSchedulerService extends CronBaseService {
                 entityType: 'Contract',
                 entityId: contract.id,
                 title,
+                message: { contains: endText },
               },
               select: { id: true },
             });

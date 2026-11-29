@@ -7,7 +7,10 @@ const input = { start: '2027-01-01', end: '2028-12-31', rent: '200000' };
 function build(over: { contract?: any; last?: any; laterTerms?: number; guarantors?: string[] } = {}) {
   const contract = over.contract === undefined ? { id: 'c1', status: 'Activo', endDate: utc(2026, 12, 31), actualEndDate: null, rentAmount: '100000' } : over.contract;
   const tx = {
-    contractPeriod: { create: jest.fn().mockResolvedValue({ id: 'p2' }) },
+    contractPeriod: {
+      create: jest.fn().mockResolvedValue({ id: 'p2' }),
+      findFirst: jest.fn().mockResolvedValue(over.last === undefined ? { seq: 1, startDate: utc(2025, 1, 1) } : over.last),
+    },
     contract: { update: jest.fn() },
   };
   const prisma = {
@@ -26,7 +29,7 @@ function build(over: { contract?: any; last?: any; laterTerms?: number; guaranto
   };
   const rules = {
     createAgreement: jest.fn(async (_id: string, _data: unknown, hook: any) => {
-      await hook(tx, 'a1');
+      await hook(tx, 'a1', contract);
     }),
     listPeriods: jest.fn().mockResolvedValue([{ seq: 1 }, { seq: 2 }]),
   };
@@ -107,7 +110,7 @@ describe('ContractRenewalService', () => {
       firstDueDate: utc(2027, 1, 1),
     });
     expect(ok.audit.record.mock.calls[0][1].metadata.feeIds).toEqual(['fee-1']);
-    expect(ok.contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1');
+    expect(ok.contracts.rebuildPendingSchedule).toHaveBeenCalledWith('c1', ok.tx);
     expect(res.period).toEqual({ seq: 2 });
   });
 

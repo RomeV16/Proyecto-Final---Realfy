@@ -2,10 +2,12 @@
 
 import { useTranslations } from 'next-intl';
 import { useConfirm } from '@/components/ui/confirm-dialog';
-import { apiClient } from '@/lib/api-client';
+import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { useState, useEffect, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ErrorNotice } from '@/components/ui/error-notice';
+import { REPORT_ENTITY_FILTER, ReportEntityFilter, type EntitySelection } from './report-entity-filter';
 import { EntityRow, Badge } from '@/components/ui/entity-card';
 import { RowList } from '@/components/ui/card-grid';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -25,7 +27,24 @@ interface ReportSchedule {
   isActive: boolean;
   nextRunAt: string | null;
   lastRunAt: string | null;
+  /** Último intento y su resultado: ok, partial (llegó a algunos), held (retenido por el modo del ambiente) o failed. */
+  lastAttemptAt?: string | null;
+  lastStatus?: 'ok' | 'partial' | 'held' | 'failed' | null;
+  lastError?: string | null;
+  filters?: Record<string, string> | null;
 }
+
+/** Código con que la API registra por qué un envío no salió; el resto del texto es el detalle. */
+const KNOWN_ERROR_CODES = new Set([
+  'FILTERS_INVALID',
+  'REPORT_FAILED',
+  'UNKNOWN_REPORT_TYPE',
+  'OWNER_NOT_AVAILABLE',
+  'MESSAGING_OFF',
+  'NOT_IN_ALLOWLIST',
+  'EMAIL_NOT_CONFIGURED',
+  'EMAIL_REJECTED',
+]);
 
 interface ReportSchedulingSectionProps {
   reportTypes: readonly string[];
@@ -60,16 +79,20 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
   const [formRecipients, setFormRecipients] = useState('');
   const [formFormat, setFormFormat] = useState<string>('excel');
   const [formActive, setFormActive] = useState(true);
+  const [formEntity, setFormEntity] = useState<EntitySelection | null>(null);
   const [formError, setFormError] = useState('');
+  const [saveError, setSaveError] = useState<unknown>(null);
+  const [listError, setListError] = useState<unknown>(null);
 
   const fetchSchedules = useCallback(async () => {
     setLoading(true);
+    setListError(null);
     try {
       const data = await apiClient<ReportSchedule[]>('/report-schedules');
       setSchedules(Array.isArray(data) ? data : []);
-    } catch {
-      // Silently handle — section is optional
-      setSchedules([]);
+    } catch (err) {
+      // Un error de carga no es "no hay envíos": se avisa y se puede reintentar.
+      setListError(err);
     } finally {
       setLoading(false);
       setLoaded(true);
@@ -78,7 +101,7 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
 
   useEffect(() => {
     if (isOpen) {
-      fetchSchedules();
+      void fetchSchedules();
     }
   }, [isOpen, fetchSchedules]);
 
@@ -89,7 +112,9 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
     setFormRecipients('');
     setFormFormat('excel');
     setFormActive(true);
+    setFormEntity(null);
     setFormError('');
+    setSaveError(null);
   }
 
   function openCreateForm() {
@@ -104,8 +129,15 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
     setFormRecipients(schedule.recipients.join(', '));
     setFormFormat(schedule.format);
     setFormActive(schedule.isActive);
+    setFormEntity(null);
     setFormError('');
+    setSaveError(null);
     setShowForm(true);
+  }
+
+  /** Id del filtro ya guardado del envío que se edita (no se vuelve a elegir si no cambia). */
+  function editingFilterId(key: string): string | undefined {
+    return schedules.find((s) => s.id === editingId)?.filters?.[key];
   }
 
   async function handleSubmit() {
@@ -120,13 +152,30 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
       return;
     }
 
+    // Lo que el reporte exige se pide acá: sin él, el envío nunca podría generarse.
+    const entityFilter = REPORT_ENTITY_FILTER[formReportType];
+    if (entityFilter?.required && !formEntity && !(editingId && editingFilterId(entityFilter.key))) {
+      setFormError(t('filterRequired'));
+      return;
+    }
+
+    const editing = schedules.find((x) => x.id === editingId);
     setSaving(true);
+    setSaveError(null);
     try {
       const payload: Record<string, unknown> = {
         reportType: formReportType,
         frequency: formFrequency,
         recipients,
         format: formFormat,
+        filters: {
+          // Los filtros guardados que el formulario no muestra (propiedad, contrato…) se conservan
+          // mientras el tipo de reporte no cambie.
+          ...(editing && editing.reportType === formReportType ? editing.filters : {}),
+          ...(entityFilter && (formEntity || editingFilterId(entityFilter.key))
+            ? { [entityFilter.key]: formEntity?.id ?? editingFilterId(entityFilter.key) }
+            : {}),
+        },
       };
       if (editingId) {
         payload.isActive = formActive;
@@ -144,8 +193,9 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
       resetForm();
       await fetchSchedules();
       toast.success(t('saved'));
-    } catch {
-      setFormError(t('saveFailed'));
+    } catch (err) {
+      // El motivo real (un correo inválido, un dato que no existe) llega al formulario.
+      setSaveError(err instanceof ApiRequestError ? err : new Error(t('saveFailed')));
     } finally {
       setSaving(false);
     }
@@ -205,10 +255,14 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {/* Report type */}
                 <div className="flex flex-col gap-1">
-                  <label className="text-[0.8rem] font-medium text-[var(--color-text)]">{t('reportType')}</label>
+                  <label htmlFor="schedule-type" className="text-[0.8rem] font-medium text-[var(--color-text)]">{t('reportType')}</label>
                   <select
+                    id="schedule-type"
                     value={formReportType}
-                    onChange={(e) => setFormReportType(e.target.value)}
+                    onChange={(e) => {
+                      setFormReportType(e.target.value);
+                      setFormEntity(null);
+                    }}
                     className={SELECT_CLASS}
                   >
                     {reportTypes.map((rt) => (
@@ -219,8 +273,9 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
 
                 {/* Frequency */}
                 <div className="flex flex-col gap-1">
-                  <label className="text-[0.8rem] font-medium text-[var(--color-text)]">{t('frequency')}</label>
+                  <label htmlFor="schedule-frequency" className="text-[0.8rem] font-medium text-[var(--color-text)]">{t('frequency')}</label>
                   <select
+                    id="schedule-frequency"
                     value={formFrequency}
                     onChange={(e) => setFormFrequency(e.target.value)}
                     className={SELECT_CLASS}
@@ -251,6 +306,21 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
                   </div>
                 </div>
 
+                {/* Dato propio del reporte */}
+                {REPORT_ENTITY_FILTER[formReportType] && (
+                  <div className="sm:col-span-2">
+                    <ReportEntityFilter
+                      key={formReportType}
+                      filterKey={REPORT_ENTITY_FILTER[formReportType].key}
+                      value={formEntity}
+                      onChange={setFormEntity}
+                    />
+                    {REPORT_ENTITY_FILTER[formReportType].required && !formEntity && editingFilterId(REPORT_ENTITY_FILTER[formReportType].key) && (
+                      <p className="mt-1 text-xs text-[var(--color-muted)]">{t('filterKept')}</p>
+                    )}
+                  </div>
+                )}
+
                 {/* Recipients */}
                 <Input
                   label={t('recipients')}
@@ -277,9 +347,10 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
               </div>
 
               {formError && <p className="text-xs text-[var(--color-danger)]">{formError}</p>}
+              {saveError != null && <ErrorNotice error={saveError} fallback={t('saveFailed')} />}
 
               <div className="flex gap-2">
-                <Button size="sm" onClick={handleSubmit} disabled={saving}>
+                <Button size="sm" onClick={() => void handleSubmit()} disabled={saving}>
                   {editingId ? t('edit') : t('create')}
                 </Button>
                 <Button
@@ -293,7 +364,12 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
             </div>
           )}
 
+          {listError != null && (
+            <ErrorNotice error={listError} fallback={t('loadFailed')} onRetry={() => void fetchSchedules()} />
+          )}
+
           {/* Schedules list */}
+          {listError == null && (
           <RowList
             items={schedules}
             loading={loading && !loaded}
@@ -324,7 +400,10 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
                   title={tTypes(schedule.reportType)}
                   subtitle={`${t(`frequencies.${schedule.frequency}`)} · ${t(`formats.${schedule.format}`)}${nextRunLabel ? ` · ${nextRunLabel}` : ''}`}
                   meta={
-                    <EntityRow.Meta items={[{ icon: 'mail', label: schedule.recipients.join(', ') }]} />
+                    <div className="space-y-1">
+                      <EntityRow.Meta items={[{ icon: 'mail', label: schedule.recipients.join(', ') }]} />
+                      <LastResult schedule={schedule} />
+                    </div>
                   }
                   trailing={
                     <Badge variant={schedule.isActive ? 'success' : 'neutral'} dot>
@@ -349,8 +428,44 @@ export function ReportSchedulingSection({ reportTypes }: ReportSchedulingSection
               );
             }}
           />
+          )}
         </div>
       )}
     </div>
+  );
+}
+
+/** Cómo salió el último envío: lo que llegó, o por qué no. */
+function LastResult({ schedule }: { schedule: ReportSchedule }) {
+  const t = useTranslations('reports.scheduling');
+  if (!schedule.lastStatus) {
+    return <p className="text-xs text-[var(--color-muted)]">{t('neverSent')}</p>;
+  }
+  const attempt = schedule.lastAttemptAt ? formatLocalDate(schedule.lastAttemptAt, 'mediumPadded') : '';
+  const [code, ...rest] = (schedule.lastError ?? '').split(': ');
+  const raw = rest.join(': ');
+  // "2 of 5 recipients" es el dato corto que deja la API: se escribe en el idioma de la pantalla.
+  const counts = /^(\d+) of (\d+) recipients$/.exec(raw);
+  const detail = counts ? t('recipientsOf', { failed: counts[1], total: counts[2] }) : raw;
+  const reason = code
+    ? KNOWN_ERROR_CODES.has(code)
+      ? `${t(`errors.${code}`)}${detail ? ` (${detail})` : ''}`
+      : schedule.lastError
+    : '';
+  return (
+    <p
+      role={schedule.lastStatus === 'ok' ? undefined : 'status'}
+      className={cn(
+        'text-xs',
+        schedule.lastStatus === 'ok'
+          ? 'text-[var(--color-muted)]'
+          : schedule.lastStatus === 'held'
+            ? 'text-[var(--color-warning)]'
+            : 'text-[var(--color-danger)]',
+      )}
+    >
+      {t(`lastStatus.${schedule.lastStatus}`, { date: attempt })}
+      {reason ? ` — ${reason}` : ''}
+    </p>
   );
 }

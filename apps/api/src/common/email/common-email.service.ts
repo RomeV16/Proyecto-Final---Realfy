@@ -63,6 +63,18 @@ export class CommonEmailService {
   }
 
   /**
+   * Por qué un envío directo a esa dirección no saldría, antes de armarlo: el modo del ambiente
+   * (`MESSAGING_OFF`, `NOT_IN_ALLOWLIST`) o el servicio sin configurar. `null` si saldría.
+   */
+  directBlock(to: string): 'MESSAGING_OFF' | 'NOT_IN_ALLOWLIST' | 'EMAIL_NOT_CONFIGURED' | null {
+    const address = normalizeEmail(to) ?? to;
+    if (!this.messaging.allowsAddress(address)) {
+      return this.messaging.mode === 'off' ? 'MESSAGING_OFF' : 'NOT_IN_ALLOWLIST';
+    }
+    return this.resend ? null : 'EMAIL_NOT_CONFIGURED';
+  }
+
+  /**
    * Send an email via Resend and report what happened. Never throws: a missing
    * configuration is `skipped` and a delivery error is `failed`, both logged.
    *

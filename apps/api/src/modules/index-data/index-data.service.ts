@@ -68,6 +68,9 @@ export interface ReplacedEstimate {
   contractIds: string[];
 }
 
+/** Tope de filas de una carga masiva de índices: es una sola transacción. */
+export const MAX_BULK_ROWS = 200;
+
 @Injectable()
 export class IndexDataService {
   private readonly logger = new Logger(IndexDataService.name);
@@ -153,7 +156,9 @@ export class IndexDataService {
 
   // ─── Create (upsert) ───────────────────────────────
 
-  async create(data: unknown) {
+  /** `tx` es la transacción de la carga masiva; sin ella cada alta es una escritura aparte. */
+  async create(data: unknown, tx?: any) {
+    const db: any = tx ?? this.prisma.client;
     const validated: any = parseOrThrow(CreateIndexDataSchema, data, 'Invalid index data');
 
     const tenantId = this.tenantContext.getTenantId()!;
@@ -161,7 +166,7 @@ export class IndexDataService {
     const isEstimate: boolean = validated.isEstimate;
     const estimateSource: string | null = isEstimate ? (validated.estimateSource ?? null) : null;
 
-    const existing = await this.prisma.client.indexData.findFirst({
+    const existing = await db.indexData.findFirst({
       where: { indexType: validated.indexType, period },
     });
     // Un estimado nunca pisa a un valor oficial ya cargado.
@@ -173,7 +178,7 @@ export class IndexDataService {
     }
 
     // Upsert by [tenantId, indexType, period] unique constraint
-    const record = await this.prisma.client.indexData.upsert({
+    const record = await db.indexData.upsert({
       where: {
         tenantId_indexType_period: {
           tenantId,
@@ -201,7 +206,7 @@ export class IndexDataService {
     // El oficial reemplaza al estimado bajo la misma clave: queda registrado
     // qué se había estimado para corregir los ajustes provisionales.
     if (existing?.isEstimate && !isEstimate) {
-      await this.prisma.baseClient.auditLog.create({
+      await (tx ?? this.prisma.baseClient).auditLog.create({
         data: {
           tenantId,
           userId: this.tenantContext.getUserId() ?? null,
@@ -240,10 +245,27 @@ export class IndexDataService {
       });
     }
 
-    const results = [];
-    for (const item of data) {
-      results.push(await this.create(item));
+    // Una carga de cientos de filas dentro de una transacción larga la corta el tiempo de espera.
+    if (data.length > MAX_BULK_ROWS) {
+      throw new BadRequestException({
+        error: 'BULK_TOO_LARGE',
+        message: `A bulk load takes at most ${MAX_BULK_ROWS} rows; split it in several`,
+        max: MAX_BULK_ROWS,
+      });
     }
+
+    // Todo o nada: si un renglón falla (un estimado sobre un oficial, un valor inválido) no queda
+    // guardado ninguno de los anteriores, como promete la pantalla de carga masiva.
+    const results = await this.prisma.client.$transaction(
+      async (tx: any) => {
+        const saved = [];
+        for (const item of data) {
+          saved.push(await this.create(item, tx));
+        }
+        return saved;
+      },
+      { timeout: 30_000 },
+    );
 
     this.logger.log('Bulk created index data', {
       count: results.length,

@@ -67,7 +67,6 @@ interface Props {
   currency?: string;
 }
 
-
 /** Servicios que el contrato puede trasladar: los de su propiedad y los de su edificio. */
 async function loadServices(propertyId: string): Promise<ServiceOption[]> {
   const own = await apiClient<{ items: ServiceOption[] }>(`/services?propertyId=${propertyId}&isActive=true&limit=100`);

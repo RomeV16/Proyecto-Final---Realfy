@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { multiEnum } from './multi-value';
 import {
   LiquidacionStatus,
   PaymentMethod,
@@ -119,7 +120,8 @@ export const PaymentFilterSchema = z
   .passthrough();
 
 export const LiquidacionFilterSchema = z.object({
-  status: z.nativeEnum(LiquidacionStatus).optional(),
+  /** Uno o varios estados (repetido o separado por comas). */
+  status: multiEnum(LiquidacionStatus),
   contractId: z.string().uuid().optional(),
   month: z.coerce.number().int().min(1).max(12).optional(),
   year: z.coerce.number().int().min(2020).max(2100).optional(),

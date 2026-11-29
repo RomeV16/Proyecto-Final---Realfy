@@ -171,7 +171,11 @@ export function createApiClient(config: ApiClientConfig) {
   async function request<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
     const response = await execute(path, options);
     if (response.status === 204) return undefined as T;
-    return response.json();
+    // La API responde 200 sin cuerpo cuando el dato no existe (por ejemplo, un contrato sin
+    // comisión): se lee como "no hay", no como un JSON roto.
+    const text = await response.text();
+    if (text === '') return null as T;
+    return JSON.parse(text) as T;
   }
 
   /** Respuestas binarias (PDF, planillas): mismo manejo de sesión y de errores. */

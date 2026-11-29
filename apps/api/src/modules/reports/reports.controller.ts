@@ -15,6 +15,7 @@ import { BILLING_ROLES } from '../../common/auth/role-groups';
 import { ReadResource } from '../../common/read-policy/read-resource.decorator';
 
 import { REPORT_KEYS, findReport } from './report-registry';
+import { reportLangOf } from './report-labels';
 
 /** Nombre del archivo descargado: prefijo del reporte y fecha del día. */
 function reportFileName(type: string, ext: string): string {
@@ -41,7 +42,7 @@ export class ReportsController {
     @Res() res: Response,
   ) {
     const report = await this.getReportData(type, query);
-    const buffer = await this.excelService.generateExcel(report);
+    const buffer = await this.excelService.generateExcel(report, reportLangOf(query.lang));
     const filename = reportFileName(type, 'xlsx');
 
     res.set({
@@ -64,7 +65,7 @@ export class ReportsController {
     @Res() res: Response,
   ) {
     const report = await this.getReportData(type, query);
-    const buffer = await this.pdfService.generatePdf(report);
+    const buffer = await this.pdfService.generatePdf(report, reportLangOf(query.lang));
     const filename = reportFileName(type, 'pdf');
 
     res.set({

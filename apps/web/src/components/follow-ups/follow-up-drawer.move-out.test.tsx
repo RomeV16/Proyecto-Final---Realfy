@@ -48,3 +48,19 @@ describe('FollowUpDrawer: liquidación de egreso', () => {
     expect(screen.queryByRole('link', { name: 'Liquidación de egreso' })).toBeNull();
   });
 });
+
+describe('FollowUpDrawer: entrega de la propiedad (CP-2590)', () => {
+  it('el resultado Devuelto ofrece registrar la entrega y las acciones del vencimiento están a mano', () => {
+    renderEs(<FollowUpDrawer followUp={{ ...followUp('Devolucion'), outcome: 'Devuelto' } as never} onClose={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.getByText(/Si el inquilino ya entregó la propiedad/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Registrar entrega' }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Renovar' })).toHaveAttribute('href', '/contracts/c1#contract-expiration-title');
+    expect(screen.getByRole('link', { name: 'Prórroga de palabra' })).toBeInTheDocument();
+  });
+
+  it('con otro resultado no ofrece la entrega como siguiente paso, pero sí las tres acciones', () => {
+    renderEs(<FollowUpDrawer followUp={followUp('Devolucion') as never} onClose={vi.fn()} onChanged={vi.fn()} />);
+    expect(screen.queryByText(/Si el inquilino ya entregó la propiedad/)).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Registrar entrega' })).toHaveLength(1);
+  });
+});

@@ -22,6 +22,8 @@ const INITIAL_FILTERS = {
   status: '',
   adjustmentType: '',
   search: '',
+  endDateFrom: '',
+  endDateTo: '',
   sortBy: '',
   sortOrder: '',
 };
@@ -136,6 +138,27 @@ export function ContractList() {
             value={parseMulti(filters.status)}
             onChange={(next) => list.setFilter('status', joinMulti(next))}
           />
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-xs text-[var(--color-muted)]">
+              {tFilters('endDateFrom')}
+              <input
+                type="date"
+                value={filters.endDateFrom}
+                onChange={(e) => list.setFilter('endDateFrom', e.target.value)}
+                className={inputStyles({ className: 'h-9 w-40' })}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs text-[var(--color-muted)]">
+              {tFilters('endDateTo')}
+              <input
+                type="date"
+                min={filters.endDateFrom || undefined}
+                value={filters.endDateTo}
+                onChange={(e) => list.setFilter('endDateTo', e.target.value)}
+                className={inputStyles({ className: 'h-9 w-40' })}
+              />
+            </label>
+          </div>
           <MultiSelectFilter
             label={tFilters('adjustmentType')}
             options={Object.values(AdjustmentType).map((at) => ({ value: at, label: t(`adjustmentTypes.${at}`) }))}

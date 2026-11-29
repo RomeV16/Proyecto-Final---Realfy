@@ -344,10 +344,12 @@ describe('Reports (e2e)', () => {
         .expect(200);
 
       expect(res.body.type).toBe('ownerStatement');
-      expect(res.body.title).toBe('Estado de Cuenta del Propietario');
+      expect(res.body.title).toBe('Estado de Cuenta del Locador');
       expect(res.body.rows.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.columns).toContain('Cobrado');
-      expect(res.body.summary).toBeDefined();
+      expect(res.body.columns).toEqual(expect.arrayContaining(['Cobrado', 'Moneda']));
+      // CP-2011: los importes se totalizan por moneda y cada fila lleva la suya.
+      expect(res.body.totals).toEqual([expect.objectContaining({ moneda: 'ARS', values: expect.objectContaining({ cobrado: expect.any(String) }) })]);
+      expect(res.body.rows.every((r: { moneda: string }) => r.moneda === 'ARS')).toBe(true);
       expect(res.body.generatedAt).toBeDefined();
       // Un renglón de la cuenta corriente y otro de la rendición histórica.
       expect(res.body.rows).toEqual(
@@ -384,7 +386,7 @@ describe('Reports (e2e)', () => {
 
       expect(res.body.type).toBe('propertyProfitability');
       expect(res.body.rows.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.summary).toBeDefined();
+      expect(res.body.totals).toEqual([expect.objectContaining({ moneda: 'ARS' })]);
     });
   });
 
@@ -402,9 +404,9 @@ describe('Reports (e2e)', () => {
 
       expect(res.body.type).toBe('cashFlow');
       expect(res.body.rows.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.summary).toBeDefined();
+      expect(res.body.rows[0]).toMatchObject({ moneda: 'ARS', mesKey: '2026-03' });
       // Egresos: la transferencia al locador (142500) más la rendición histórica depositada (137500).
-      expect(res.body.summary.egresos).toBe('280000.00');
+      expect(res.body.totals).toEqual([expect.objectContaining({ moneda: 'ARS', values: expect.objectContaining({ egresos: '280000.00' }) })]);
     });
   });
 
@@ -421,7 +423,7 @@ describe('Reports (e2e)', () => {
 
       expect(res.body.type).toBe('commissionSummary');
       expect(res.body.rows.length).toBeGreaterThanOrEqual(1);
-      expect(res.body.summary).toBeDefined();
+      expect(res.body.totals).toEqual([expect.objectContaining({ moneda: 'ARS' })]);
       expect(res.body.rows).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ periodo: expect.stringMatching(/^0?3\/2026$/), propietario: expect.any(String), comision: '7500.00', honorarios: '0.00' }),
@@ -685,7 +687,7 @@ describe('Reports (e2e)', () => {
       expect(res.body.type).toBe('pipelineAnalytics');
       expect(res.body.title).toBe('Analítica de Pipeline');
       expect(res.body.columns).toEqual(
-        expect.arrayContaining(['Etapa', 'Leads Actuales', 'Convertidos', 'Perdidos', 'Tasa Conversión']),
+        expect.arrayContaining(['Etapa', 'Interesados Actuales', 'Convertidos', 'Perdidos', 'Tasa Conversión']),
       );
       expect(Array.isArray(res.body.rows)).toBe(true);
       expect(res.body.rows.length).toBeGreaterThanOrEqual(3);
@@ -816,9 +818,8 @@ describe('Reports (e2e)', () => {
       );
       expect(Array.isArray(res.body.rows)).toBe(true);
       expect(res.body.rows.length).toBeGreaterThanOrEqual(2);
-      expect(res.body.summary).toBeDefined();
-      expect(res.body.summary.totalVencido).toBeDefined();
       expect(res.body.summary.cantidadVencidas).toBeDefined();
+      expect(res.body.totals).toEqual([expect.objectContaining({ moneda: 'ARS', values: { monto: expect.any(String) } })]);
       expect(res.body.generatedAt).toBeDefined();
     });
 
@@ -840,8 +841,9 @@ describe('Reports (e2e)', () => {
         expect(row.inquilino).toBeTruthy();
       }
 
-      // Summary totalVencido should be sum of montos
-      expect(Number(res.body.summary.totalVencido)).toBeGreaterThan(0);
+      // El total vencido de cada moneda es la suma de los montos de esa moneda.
+      const sum = res.body.rows.reduce((acc: number, row: { monto: string }) => acc + Number(row.monto), 0);
+      expect(Number(res.body.totals[0].values.monto)).toBeCloseTo(sum, 2);
       expect(Number(res.body.summary.cantidadVencidas)).toBeGreaterThanOrEqual(2);
     });
 

@@ -4,6 +4,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ContractClosureService } from '../ai/contract-closure.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
@@ -71,6 +72,8 @@ function buildMocks() {
       findMany: jest.fn().mockResolvedValue([FULL_LESSOR]),
       create: jest.fn().mockResolvedValue({}),
     },
+    propertyOwnership: { findMany: jest.fn().mockResolvedValue([]) },
+    contractFollowUp: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     personRoleAssignment: { upsert: jest.fn().mockResolvedValue({}) },
     contractGuarantee: { create: jest.fn().mockResolvedValue({}) },
     contractPeriod: { create: jest.fn().mockResolvedValue({}) },
@@ -81,10 +84,11 @@ function buildMocks() {
     },
   };
   // La transacción corre sobre el mismo doble: lo que importa es qué escribe.
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
 
   const prisma = { client };
-  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined) };
+  const closureSummaries = { generateOnClosure: jest.fn().mockResolvedValue(undefined), bust: jest.fn() };
   return { prisma, client, closureSummaries };
 }
 
@@ -99,6 +103,7 @@ async function buildService(mocks: ReturnType<typeof buildMocks>) {
       },
       { provide: ContractClosureService, useValue: mocks.closureSummaries },
       { provide: ContractAdjustmentService, useValue: { loadParams: jest.fn() } },
+      { provide: AuditService, useValue: { record: jest.fn() } },
       {
         provide: OperationalDefaultsService,
         useValue: { get: jest.fn().mockResolvedValue(DEFAULT_OPERATIONAL_DEFAULTS) },
@@ -754,13 +759,22 @@ describe('ContractsService — activación del contrato', () => {
       expect(body.error).toBe('INVALID_TRANSITION');
     });
 
-    it('un vencimiento cargado a mano también libera la propiedad', async () => {
-      await service.update(CONTRACT_ID, { status: 'Vencido' });
+    it('rescindir deja el contrato inactivo, sin cronograma pendiente y sin seguimientos abiertos', async () => {
+      await service.terminate(CONTRACT_ID);
 
+      expect(mocks.client.contract.update).toHaveBeenCalledWith({
+        where: { id: CONTRACT_ID },
+        data: { status: 'Rescindido', isActive: false, closedAt: expect.any(Date) },
+      });
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
         where: { id: OPERATION_ID, state: 'Alquilado' },
         data: { state: 'Disponible' },
       });
+      expect(mocks.client.adjustmentSchedule.updateMany).toHaveBeenCalledWith({
+        where: { contractId: CONTRACT_ID, status: 'Pending' },
+        data: { status: 'Skipped' },
+      });
+      expect(mocks.client.contractFollowUp.updateMany).toHaveBeenCalled();
     });
   });
 
@@ -772,11 +786,17 @@ describe('ContractsService — activación del contrato', () => {
       expect(mocks.client.contract.update).not.toHaveBeenCalled();
     });
 
-    it('rechaza transiciones inválidas por edición', async () => {
-      const body = await rejection(service.update(CONTRACT_ID, { status: 'Vencido' }));
+    it('rechaza cerrar a mano: Vencido no tiene cierre manual y Rescindido va por terminate', async () => {
+      const vencido: any = await service.update(CONTRACT_ID, { status: 'Vencido' }).catch((e) => e);
+      expect(vencido.getResponse().error).toBe('STATUS_CHANGE_NOT_ALLOWED');
+      const rescindido: any = await service.update(CONTRACT_ID, { status: 'Rescindido' }).catch((e) => e);
+      expect(rescindido.getResponse().error).toBe('USE_TERMINATE');
+    });
 
+    it('archivar un contrato activo no lo permite la máquina de estados', async () => {
+      mocks.client.contract.findFirst.mockResolvedValue({ ...DRAFT, status: 'Activo' });
+      const body = await rejection(service.update(CONTRACT_ID, { status: 'Archivado' }));
       expect(body.error).toBe('INVALID_TRANSITION');
-      expect(body.validTransitions).toEqual(['Activo', 'Rescindido', 'Archivado']);
     });
 
     it('extender un contrato activo no puede pisar a otro alquiler activo', async () => {

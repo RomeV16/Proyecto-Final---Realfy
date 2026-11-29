@@ -23,6 +23,9 @@ interface BulkPasteDialogProps {
  * texto mientras se escribe y no se envía nada hasta que todas las líneas
  * son válidas, así no queda una carga a medias.
  */
+/** Tope de filas por carga: lo mismo que acepta la API (una sola transacción). */
+const MAX_BULK_ROWS = 200;
+
 export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPasteDialogProps) {
   const t = useTranslations('indexData');
   const tCommon = useTranslations('common');
@@ -38,7 +41,8 @@ export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPas
   }, [open, initialType]);
 
   const parsed = useMemo(() => parseBulk(text, indexType), [text, indexType]);
-  const canSubmit = parsed.rows.length > 0 && parsed.errors.length === 0 && !saving;
+  const tooMany = parsed.rows.length > MAX_BULK_ROWS;
+  const canSubmit = parsed.rows.length > 0 && parsed.errors.length === 0 && !tooMany && !saving;
   const monthly = granularityOf(indexType) === 'month';
 
   async function handleSubmit() {
@@ -109,6 +113,11 @@ export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPas
               {parsed.errors.length > 0 && (
                 <Badge variant="danger" dot>
                   {t('bulk.invalid', { count: parsed.errors.length })}
+                </Badge>
+              )}
+              {tooMany && (
+                <Badge variant="danger" dot>
+                  {t('bulk.tooMany', { max: MAX_BULK_ROWS })}
                 </Badge>
               )}
             </div>

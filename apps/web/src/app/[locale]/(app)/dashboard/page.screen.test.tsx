@@ -126,6 +126,36 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Departamento')).toBeInTheDocument();
   });
 
+  it('CP-2059 — los importes en otra moneda van en su propio bloque y la agenda muestra la moneda de cada deuda', async () => {
+    mockApi(
+      stats({
+        byCurrency: [
+          {
+            currency: 'USD',
+            monthlyRentRoll: 1800,
+            activeContracts: 2,
+            collections: { total: 2000, pagada: 1000, pendiente: 600, vencida: 400, rate: 50 },
+            delinquency: { overdueAmount: 400 },
+          },
+        ],
+        agenda: {
+          expiring: [],
+          collections: [
+            { id: 'p9', property: 'Depto Dólares', period: '2026-11-01T00:00:00.000Z', amount: 900, currency: 'USD', status: 'Pendiente' },
+          ],
+          tickets: [],
+        },
+      }),
+    );
+    renderEs(<DashboardPage />);
+    const block = await screen.findByTestId('currency-USD');
+    expect(norm(block.textContent)).toContain('US$ 1.800');
+    expect(screen.getByText('Otras monedas')).toBeInTheDocument();
+    expect(norm(document.body.textContent)).toContain('US$ 900');
+    // Los pesos de arriba no incluyen los dólares.
+    expect(norm(document.body.textContent)).toContain('$ 1.250.000');
+  });
+
   it('saluda sin género y cada indicador dice su unidad y su período', async () => {
     mockApi(stats());
     renderEs(<DashboardPage />);
@@ -197,23 +227,55 @@ describe('DashboardPage', () => {
     expect(screen.getByText('Cobranza de octubre')).toBeInTheDocument();
   });
 
-  it('limita la agenda a tres filas y ofrece Ver todos con prefijo de idioma', async () => {
-    mockApi(stats());
+  it('CP-2019 — limita la agenda a tres filas y "Ver todos" cuenta el total real, no las cinco filas que trae la agenda', async () => {
+    mockApi(
+      stats({
+        agenda: {
+          ...stats().agenda,
+          totals: { expiring: 12, collections: 9, tickets: 7 },
+        },
+      }),
+    );
     renderEs(<DashboardPage />);
-    const link = await screen.findByRole('link', { name: 'Ver todos (4)' });
-    expect(link.getAttribute('href')).toBe('/es/contracts');
+    const link = await screen.findByRole('link', { name: 'Ver todos (12)' });
+    // El enlace lleva a los contratos activos que vencen en la misma ventana que se contó.
+    const href = link.getAttribute('href')!;
+    expect(href).toMatch(/^\/es\/contracts\?status=Activo&endDateFrom=\d{4}-\d{2}-\d{2}&endDateTo=\d{4}-\d{2}-\d{2}$/);
     expect(screen.queryByText('Casa Cuatro')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver todos (9)' }).getAttribute('href')).toBe(
+      '/es/liquidaciones?status=Aprobada,Enviada,Pendiente,Vencida',
+    );
+    expect(screen.getByRole('link', { name: 'Ver todos (7)' }).getAttribute('href')).toBe('/es/tickets?status=open');
   });
 
-  it('enlaza las filas a sus detalles con /es/', async () => {
+  it('CP-2035 — cada indicador lleva a su pantalla con el filtro con que se contó', async () => {
+    mockApi(
+      stats({
+        collections: { total: 1000000, pagada: 600000, pendiente: 250000, vencida: 150000, rate: 60, period: '2026-11', count: 3 },
+        agenda: { ...stats().agenda, totals: { expiring: 4, collections: 2, tickets: 6 } },
+      }),
+    );
+    renderEs(<DashboardPage />);
+    await screen.findByRole('heading', { level: 1 });
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
+    expect(hrefs).toContain('/es/properties?operationType=Alquiler');
+    expect(hrefs).toContain('/es/liquidaciones?status=Pagada&month=11&year=2026');
+    expect(hrefs).toContain('/es/tickets?status=open');
+    expect(hrefs).toContain('/es/contracts?status=Activo');
+    // La agenda de tickets cuenta los abiertos (seis), no las filas que muestra.
+    expect(screen.getByRole('link', { name: 'Ver todos (6)' }).getAttribute('href')).toBe('/es/tickets?status=open');
+    // Una liquidación de la agenda lleva a su ficha, no al listado.
+    expect(hrefs).toContain('/es/liquidaciones/p1');
+  });
+
+  it('CP-2021 — quien no puede ver morosidad no recibe un enlace a una pantalla prohibida', async () => {
+    auth.role = 'Ventas';
     mockApi(stats());
     renderEs(<DashboardPage />);
-    await screen.findByText('Pérdida de agua');
+    await screen.findByRole('heading', { level: 1 });
     const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href'));
-    expect(hrefs).toContain('/es/contracts/c1');
-    expect(hrefs).toContain('/es/tickets/t1');
-    expect(hrefs).toContain('/es/delinquency');
-    for (const h of hrefs) expect(h).toMatch(/^\/es(\/|$)|^#|^http/);
+    expect(hrefs).not.toContain('/es/delinquency');
+    expect(screen.getByText('Saldo vencido')).toBeInTheDocument();
   });
 
   it.each(['Admin', 'Gerente'])('%s ve prioridades y analítica de cartera', async (role) => {
@@ -243,6 +305,7 @@ describe('DashboardPage', () => {
         collections: { total: 0, pagada: 0, pendiente: 0, vencida: 0, rate: 0 },
         delinquency: { overdueAmount: 0, rate: 0 },
         tickets: { open: 0, urgent: 0 },
+        pendingLiquidaciones: 0,
         agenda: { expiring: [], collections: [], tickets: [] },
       }),
       true,

@@ -442,7 +442,8 @@ describe('Boletas de servicios y reglas de traslado (e2e)', () => {
     const token = tokens[UserRole.Admin];
     const run = async (onEnd?: string) => {
       const contract = await createContract(token);
-      await patch(token, `/contracts/${contract.id}`, { actualEndDate: '2026-03-31T00:00:00.000Z' }).expect(200);
+      // El fin real se carga con «Registrar entrega»: el contrato queda Vencido con esa fecha como fin real.
+      await post(token, `/contracts/${contract.id}/handover`, { deliveredAt: '2026-03-31' }).expect(201);
       const tax = await createService(token, contract.propertyId, { serviceType: 'Municipal', hasAnnualOption: true });
       await addRule(token, contract, tax.id, {
         paymentPlan: 'Anual',

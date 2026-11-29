@@ -22,6 +22,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { CashService } from '../cash/cash.service';
 import { getParty } from '../contracts/contract-parties';
+import { assertContractOpen, lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 
 type Db = any;
@@ -75,8 +76,11 @@ export class DepositsService {
     const input = parseOrThrow(UpsertDepositSchema, data, 'Invalid deposit');
     const tenantId = this.tenantContext.getTenantId()!;
     const { deposits } = await this.defaults.get(tenantId);
-    return this.prisma.client.$transaction(async (tx: Db) => {
-      const contract = await this.findContract(tx, contractId);
+    return runLocked(this.prisma, async (tx: Db) => {
+      // Primero el contrato (bloqueado), después el depósito y sus cuotas: el mismo orden que la edición.
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
       if (input.heldByPersonId) {
         const person = await tx.person.findFirst({ where: { id: input.heldByPersonId, ...includeDeleted() }, select: { id: true } });
         if (!person) throw badRequest('HOLDER_NOT_FOUND', 'The person who holds the deposit does not exist');
@@ -159,7 +163,9 @@ export class DepositsService {
   async collectInstallment(contractId: string, number: number, data: unknown) {
     const input = parseOrThrow(CollectDepositInstallmentSchema, data, 'Invalid installment collection');
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.$transaction(async (tx: Db) => {
+    return runLocked(this.prisma, async (tx: Db) => {
+      const locked = await lockContract(tx, tenantId, contractId);
+      if (!locked) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
       const contract = await this.findContract(tx, contractId, true);
       const deposit = await tx.contractDeposit.findFirst({ where: { contractId }, include: { installmentRows: true } });
       if (!deposit) throw notFound('DEPOSIT_NOT_FOUND', 'The contract has no deposit');

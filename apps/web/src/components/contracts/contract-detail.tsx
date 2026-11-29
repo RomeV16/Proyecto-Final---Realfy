@@ -1,12 +1,11 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import type { AdjustmentScheduleView, ContractAdjustmentView } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/empty-state';
-import { Skeleton } from '@/components/ui/skeleton';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from '@/i18n/navigation';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -15,6 +14,7 @@ import { EntityCard, EntityRow } from '@/components/ui/entity-card';
 import { Avatar } from '@/components/ui/avatar';
 import { GuaranteeBadge } from './guarantee-badge';
 import { AdjustmentTimeline } from './adjustment-timeline';
+import { ContractAdjustmentsTab } from './contract-adjustments-tab';
 import { ContractRules } from './contract-rules';
 import { ContractChargeRules } from './contract-charge-rules';
 import { ContractPenalties } from './contract-penalties';
@@ -52,28 +52,11 @@ interface ContractGuarantee {
   type: string;
   description?: string;
   amount?: string | number;
+  currency?: string | null;
   issuer?: string;
   policyNumber?: string;
   startDate?: string;
   endDate?: string;
-}
-
-interface ContractAdjustment {
-  id: string;
-  periodNumber: number;
-  scheduledDate: string;
-  previousAmount?: string | number | null;
-  newAmount?: string | number | null;
-  percentageChange?: string | number | null;
-  adjustmentType: string;
-  status: string;
-}
-
-interface AdjustmentSchedule {
-  id: string;
-  periodNumber: number;
-  scheduledDate: string;
-  status: string;
 }
 
 interface ContractDetail {
@@ -104,314 +87,13 @@ interface ContractDetail {
   /** Poderes vigentes que aplican al contrato (propios y generales de cada locador). */
   apoderados?: PowerOfAttorney[];
   guarantees: ContractGuarantee[];
-  adjustments: ContractAdjustment[];
-  schedules: AdjustmentSchedule[];
+  adjustments: ContractAdjustmentView[];
+  schedules: AdjustmentScheduleView[];
 }
 
 interface ContractDetailProps {
   contractId: string;
 }
-
-/* ──────────── Ajustes Tab Types ──────────── */
-
-interface PreviewAdjustment {
-  period: string;
-  indexType: string;
-  factor: number;
-  currentRent: number;
-  projectedRent: number;
-  projectedDelta: number;
-}
-
-/* ──────────── Ajustes Tab Component ──────────── */
-
-function AjustesTab({
-  contractId,
-  adjustments,
-  currency,
-}: {
-  contractId: string;
-  adjustments: ContractAdjustment[];
-  currency?: string;
-}) {
-  const t = useTranslations('contracts.adjustments');
-  const tTypes = useTranslations('contracts.adjustmentTypes');
-  const tCommon = useTranslations('common');
-
-  const [preview, setPreview] = useState<PreviewAdjustment | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(true);
-  const [previewError, setPreviewError] = useState('');
-  const [noAdjustmentConfig, setNoAdjustmentConfig] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setPreviewLoading(true);
-    setPreviewError('');
-    setNoAdjustmentConfig(false);
-
-    apiClient<PreviewAdjustment>(`/contracts/${contractId}/preview-adjustment`, {
-      method: 'POST',
-    })
-      .then((data) => {
-        if (!cancelled) setPreview(data);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (
-          err instanceof ApiRequestError &&
-          (err.statusCode === 404 || err.statusCode === 422)
-        ) {
-          setNoAdjustmentConfig(true);
-        } else {
-          setPreviewError(
-            err instanceof ApiRequestError ? err.message : tCommon('error'),
-          );
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setPreviewLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [contractId, tCommon]);
-
-
-
-  const appliedAdjustments = (adjustments || []).filter(
-    (a) => a.status === 'Applied',
-  );
-
-  return (
-    <div className="space-y-6">
-      {/* ── Próximo ajuste proyectado ── */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6">
-        <h2 className="text-sm font-semibold text-slate-900 mb-4">
-          {t('nextProjected')}
-        </h2>
-
-        {previewLoading && (
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              {[...Array(6)].map((_, i) => (
-                <div key={i} className="space-y-1">
-                  <Skeleton width="80px" height="12px" />
-                  <Skeleton width="100px" height="18px" />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {!previewLoading && noAdjustmentConfig && (
-          <EmptyState
-            title={t('noConfig')}
-            subtitle={t('noConfigHint')}
-          />
-        )}
-
-        {!previewLoading && previewError && (
-          <EmptyState title={tCommon('error')} subtitle={previewError} />
-        )}
-
-        {!previewLoading && preview && (
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">{t('period')}</p>
-              <p className="text-sm font-semibold text-slate-900">
-                {preview.period}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">{t('indexType')}</p>
-              <p className="text-sm font-semibold text-slate-900">
-                {preview.indexType}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">{t('factor')}</p>
-              <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                {Number(preview.factor).toFixed(4)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">{t('currentRent')}</p>
-              <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                {formatMoneyFixed(preview.currentRent)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">
-                {t('projectedRent')}
-              </p>
-              <p className="text-sm font-bold text-slate-900 tabular-nums">
-                {formatMoneyFixed(preview.projectedRent)}
-              </p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500 mb-0.5">
-                {t('projectedDelta')}
-              </p>
-              <p
-                className={`text-sm font-semibold tabular-nums ${
-                  preview.projectedDelta >= 0 ? 'text-red-600' : 'text-emerald-600'
-                }`}
-              >
-                {preview.projectedDelta >= 0 ? '+' : ''}
-                {formatMoneyFixed(preview.projectedDelta)}
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* ── Historial de ajustes ── */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6">
-        <h2 className="text-sm font-semibold text-slate-900 mb-4">
-          {t('history')}
-        </h2>
-
-        {appliedAdjustments.length === 0 ? (
-          <EmptyState
-            title={t('historyEmpty')}
-            subtitle={t('historyEmptyHint')}
-          />
-        ) : (
-          <>
-            {/* Table ≥ md */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200">
-                    <th className="text-left pb-2 pr-4 text-xs font-medium text-slate-500">
-                      {t('col.period')}
-                    </th>
-                    <th className="text-left pb-2 pr-4 text-xs font-medium text-slate-500">
-                      {t('col.type')}
-                    </th>
-                    <th className="text-right pb-2 pr-4 text-xs font-medium text-slate-500">
-                      {t('col.prevRent')}
-                    </th>
-                    <th className="text-right pb-2 pr-4 text-xs font-medium text-slate-500">
-                      {t('col.newRent')}
-                    </th>
-                    <th className="text-right pb-2 text-xs font-medium text-slate-500">
-                      {t('col.change')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {appliedAdjustments.map((adj) => {
-                    const pct =
-                      adj.percentageChange != null
-                        ? Number(adj.percentageChange)
-                        : null;
-                    return (
-                      <tr
-                        key={adj.id}
-                        className="hover:bg-slate-50/50 transition-colors"
-                      >
-                        <td className="py-2.5 pr-4 text-slate-700">
-                          {formatDate(adj.scheduledDate, 'medium')}
-                        </td>
-                        <td className="py-2.5 pr-4">
-                          <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-                            {tTypes(adj.adjustmentType)}
-                          </span>
-                        </td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums text-slate-600">
-                          {formatMoneyFixed(adj.previousAmount)}
-                        </td>
-                        <td className="py-2.5 pr-4 text-right tabular-nums font-semibold text-slate-900">
-                          {formatMoneyFixed(adj.newAmount)}
-                        </td>
-                        <td className="py-2.5 text-right tabular-nums">
-                          {pct != null ? (
-                            <span
-                              className={`text-xs font-medium ${
-                                pct >= 0 ? 'text-red-600' : 'text-emerald-600'
-                              }`}
-                            >
-                              {pct >= 0 ? '+' : ''}
-                              {pct.toFixed(1)}%
-                            </span>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Cards < md */}
-            <div className="md:hidden space-y-3">
-              {appliedAdjustments.map((adj) => {
-                const pct =
-                  adj.percentageChange != null
-                    ? Number(adj.percentageChange)
-                    : null;
-                return (
-                  <div
-                    key={adj.id}
-                    className="bg-slate-50 rounded-lg p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs text-slate-500">
-                        {formatDate(adj.scheduledDate, 'medium')}
-                      </span>
-                      <span className="text-xs px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-medium">
-                        {tTypes(adj.adjustmentType)}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2 text-sm">
-                      <span className="text-slate-500 tabular-nums">
-                        {formatMoneyFixed(adj.previousAmount)}
-                      </span>
-                      <svg
-                        className="w-3.5 h-3.5 text-slate-400"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                        strokeWidth={2}
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"
-                        />
-                      </svg>
-                      <span className="font-semibold text-slate-900 tabular-nums">
-                        {formatMoneyFixed(adj.newAmount)}
-                      </span>
-                      {pct != null && (
-                        <span
-                          className={`text-xs font-medium ${
-                            pct >= 0 ? 'text-red-600' : 'text-emerald-600'
-                          }`}
-                        >
-                          {pct >= 0 ? '+' : ''}
-                          {pct.toFixed(1)}%
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/* ──────────── Helpers ──────────── */
-
-
 
 /* ──────────── Main Component ──────────── */
 
@@ -425,6 +107,8 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
 
   const [contract, setContract] = useState<ContractDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [notFound, setNotFound] = useState(false);
   const [actionLoading, setActionLoading] = useState('');
   const [actionError, setActionError] = useState<unknown>(null);
   const [actionSuccess, setActionSuccess] = useState('');
@@ -438,20 +122,37 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const isAdmin = useCan('contracts.administer');
   const canManage = useCan('contracts.manage');
 
+  /**
+   * Vuelve a leer el contrato sin desmontar la ficha: las tarjetas, los diálogos
+   * abiertos y el lugar de la pantalla se conservan. Solo la primera carga muestra
+   * el indicador; si falla una lectura posterior se avisa y se conserva lo que había.
+   */
   const fetchContract = useCallback(async () => {
-    setLoading(true);
     try {
       const res = await apiClient<ContractDetail>(`/contracts/${contractId}`);
       setContract(res);
-    } catch {
-      setContract(null);
+      setLoadError(null);
+      setNotFound(false);
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.statusCode === 404) {
+        setContract(null);
+        setNotFound(true);
+      } else {
+        setLoadError(err);
+      }
     } finally {
       setLoading(false);
     }
   }, [contractId]);
 
   useEffect(() => {
-    fetchContract();
+    setLoading(true);
+    void fetchContract();
+  }, [fetchContract]);
+
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    void fetchContract();
   }, [fetchContract]);
 
   async function handleCalculateAdjustment() {
@@ -467,7 +168,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         body: JSON.stringify({ scheduleId: nextSchedule.id }),
       });
       setActionSuccess(t('calculateSuccess'));
-      fetchContract();
+      await fetchContract();
     } catch (err) {
       setActionError(err instanceof ApiRequestError ? err : t('calculateError'));
     } finally {
@@ -477,6 +178,16 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
 
   async function handleApplyAdjustment(adjId: string) {
     if (!contract) return;
+    const adjustment = contract.adjustments.find((a) => a.id === adjId);
+    const ok = await confirm({
+      title: t('applyConfirmTitle'),
+      body: t('applyConfirmBody', {
+        previous: formatMoneyFixed(adjustment?.previousAmount, adjustment?.currency),
+        next: formatMoneyFixed(adjustment?.newAmount, adjustment?.currency),
+      }),
+      confirmLabel: t('applyAdjustment'),
+    });
+    if (!ok) return;
     setActionLoading('apply');
     setActionError(null);
     setActionSuccess('');
@@ -485,7 +196,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         method: 'POST',
       });
       setActionSuccess(t('applySuccess'));
-      fetchContract();
+      await fetchContract();
     } catch (err) {
       setActionError(err instanceof ApiRequestError ? err : t('applyError'));
     } finally {
@@ -502,7 +213,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
     try {
       await apiClient(`/contracts/${contract.id}/activate`, { method: 'POST' });
       setActionSuccess(t('activateSuccess'));
-      fetchContract();
+      await fetchContract();
     } catch (err) {
       const problems = activationProblemsOf(err);
       if (problems) {
@@ -533,7 +244,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
     try {
       await apiClient(`/contracts/${contract.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'Archivado' }) });
       setActionSuccess(t('discardSuccess'));
-      fetchContract();
+      await fetchContract();
     } catch (err) {
       setActionError(err instanceof ApiRequestError ? err : t('discardError'));
     } finally {
@@ -550,7 +261,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
     try {
       await apiClient(`/contracts/${contract.id}/terminate`, { method: 'POST' });
       setActionSuccess(t('terminateSuccess'));
-      fetchContract();
+      await fetchContract();
     } catch (err) {
       setActionError(err instanceof ApiRequestError ? err : t('terminateError'));
     } finally {
@@ -569,12 +280,13 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
 
   if (!contract) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <h2 className="text-lg font-semibold text-slate-900">{tCommon('error')}</h2>
-        <Link
-          href={'/contracts'}
-          className="mt-4 text-sm text-brand-600 hover:text-brand-700"
-        >
+      <div className="mx-auto flex max-w-xl flex-col items-center gap-4 py-16 text-center">
+        {notFound ? (
+          <h2 className="text-lg font-semibold text-slate-900">{t('notFound')}</h2>
+        ) : (
+          <ErrorNotice error={loadError} fallback={t('loadError')} onRetry={retryLoad} className="w-full text-left" />
+        )}
+        <Link href={'/contracts'} className="text-sm text-brand-600 hover:text-brand-700">
           ← {tCommon('back')}
         </Link>
       </div>
@@ -596,9 +308,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const nextPendingSchedule = (contract.schedules || []).find(
     (s) => s.status === 'Pending',
   );
-  const calculatedAdj = (contract.adjustments || []).find(
-    (a) => a.status === 'Calculated',
-  );
+  const calculatedAdj = (contract.adjustments || []).find((a) => !a.appliedAt);
 
   const tabs = [
     { id: 'resumen' as const, label: tAdjustments('tabResumen') },
@@ -669,7 +379,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
             {contract.status === 'Activo' && canManage && nextPendingSchedule && (
               <Button
                 variant="primary"
-                onClick={handleCalculateAdjustment}
+                onClick={() => void handleCalculateAdjustment()}
                 disabled={actionLoading === 'calculate'}
               >
                 {actionLoading === 'calculate' && <Spinner className="w-4 h-4 text-white" />}
@@ -679,12 +389,20 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
             {contract.status === 'Activo' && isAdmin && calculatedAdj && (
               <Button
                 variant="accent"
-                onClick={() => handleApplyAdjustment(calculatedAdj.id)}
+                onClick={() => void handleApplyAdjustment(calculatedAdj.id)}
                 disabled={actionLoading === 'apply'}
               >
                 {actionLoading === 'apply' && <Spinner className="w-4 h-4 text-white" />}
                 {t('applyAdjustment')}
               </Button>
+            )}
+            {canManage && (contract.status === 'Borrador' || contract.status === 'Activo') && (
+              <Link
+                href={`/contracts/${contract.id}/edit`}
+                className="inline-flex h-11 items-center justify-center rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-5 text-sm font-medium text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-sunken)]"
+              >
+                {t('edit')}
+              </Link>
             )}
             {canManage && (
               <Button variant="secondary" onClick={() => setGenerateDocOpen(true)}>
@@ -725,10 +443,18 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         {/* Feedback messages */}
         {activationProblems && (
           <div className="mt-3">
-            <ActivationProblems problems={activationProblems} sectionLinks />
+            <ActivationProblems
+              problems={activationProblems}
+              sectionLinks
+              contractId={contract.id}
+              propertyId={contract.propertyId ?? contract.property?.id}
+            />
           </div>
         )}
         {actionError != null && <ErrorNotice error={actionError} className="mt-3" />}
+        {loadError != null && (
+          <ErrorNotice error={loadError} fallback={t('loadError')} onRetry={retryLoad} className="mt-3" />
+        )}
         {actionSuccess && (
           <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
             <p className="text-sm text-emerald-700">{actionSuccess}</p>
@@ -958,7 +684,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
                     </EntityCard.Body>
                     {g.amount != null && (
                       <EntityCard.Footer>
-                        <EntityCard.Amount value={formatMoneyFixed(g.amount, contractCurrency)} />
+                        <EntityCard.Amount value={formatMoneyFixed(g.amount, g.currency || contractCurrency)} />
                       </EntityCard.Footer>
                     )}
                   </EntityCard>
@@ -975,6 +701,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
             <AdjustmentTimeline
               adjustments={contract.adjustments || []}
               schedules={contract.schedules || []}
+              currency={contractCurrency}
             />
           </div>
 
@@ -998,10 +725,14 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
 
       {/* ── Tab: Ajustes ── */}
       {activeTab === 'ajustes' && (
-        <AjustesTab
+        <ContractAdjustmentsTab
           contractId={contract.id}
+          contractStatus={contract.status}
           adjustments={contract.adjustments || []}
           currency={contractCurrency}
+          canAdminister={isAdmin}
+          applying={actionLoading === 'apply'}
+          onApply={(adjId) => void handleApplyAdjustment(adjId)}
         />
       )}
 

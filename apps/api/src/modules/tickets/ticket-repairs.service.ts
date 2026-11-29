@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   CashCategory,
@@ -177,7 +178,9 @@ export class TicketRepairsService {
       throw badRequest('FEE_SET_BY_CONTRACT', `The contract sets the management fee (${contractFeePct} %); the lessor statement applies it`);
     }
 
-    return this.prisma.client.$transaction(async (tx: Db) => {
+    // El contrato primero (un solo orden de bloqueos) y con el envoltorio común: una contención sale como 409 CONTRACT_BUSY.
+    return runLocked(this.prisma, async (tx: Db) => {
+      if (contract) await lockContract(tx, tenantId, contract.id);
       // Se reclama el ticket primero: una segunda imputación espera acá y ve imputedAt.
       const claimed = await tx.ticket.updateMany({
         where: { id: ticketId, imputedAt: null },

@@ -16,6 +16,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Textarea } from '@/components/ui/textarea';
+import { HandoverDialog } from './handover-dialog';
 
 interface StaffOption {
   id: string;
@@ -53,6 +54,8 @@ export function FollowUpDrawer({ followUp, onClose, onChanged }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const closed = current.status === 'Cerrado';
+  const [handover, setHandover] = useState(false);
+  const canAdminister = useCan('expirations.administer');
 
   useEffect(() => {
     if (!canListUsers) return;
@@ -206,6 +209,28 @@ export function FollowUpDrawer({ followUp, onClose, onChanged }: Props) {
             </Select>
           )}
         </FormField>
+        {current.outcome === 'Devuelto' && canAdminister && (
+          <div className="rounded-lg border border-[var(--color-border)] p-3 text-sm">
+            <p className="text-[var(--color-muted)]">{t('drawer.handoverOffer')}</p>
+            <Button type="button" size="sm" className="mt-2" onClick={() => setHandover(true)}>
+              {t('card.handover')}
+            </Button>
+          </div>
+        )}
+        {!closed && canAdminister && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <span className="text-xs text-[var(--color-muted)]">{t('drawer.actionsTitle')}</span>
+            <Link href={`/contracts/${current.contractId}#contract-expiration-title`} className="font-medium text-[var(--color-brand)] hover:underline">
+              {t('card.oralExtension')}
+            </Link>
+            <Link href={`/contracts/${current.contractId}#contract-expiration-title`} className="font-medium text-[var(--color-brand)] hover:underline">
+              {t('card.renew')}
+            </Link>
+            <button type="button" className="font-medium text-[var(--color-brand)] hover:underline" onClick={() => setHandover(true)}>
+              {t('card.handover')}
+            </button>
+          </div>
+        )}
       </DialogBody>
       <DialogFooter>
         <Link href={`/contracts/${current.contractId}`} className="mr-auto text-sm font-medium text-[var(--color-brand)] hover:underline">
@@ -220,6 +245,16 @@ export function FollowUpDrawer({ followUp, onClose, onChanged }: Props) {
           {tCommon('close')}
         </Button>
       </DialogFooter>
+      {handover && (
+        <HandoverDialog
+          contractId={current.contractId}
+          onClose={() => setHandover(false)}
+          onSaved={() => {
+            setHandover(false);
+            onClose();
+          }}
+        />
+      )}
     </Dialog>
   );
 }

@@ -29,6 +29,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { CashService } from '../cash/cash.service';
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { getParty } from '../contracts/contract-parties';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { PenaltiesService } from '../penalties/penalties.service';
@@ -88,7 +89,9 @@ export class MoveOutService {
     const input = parseOrThrow(CreateMoveOutSchema, data, 'Invalid move-out');
     const tenantId = this.tenantContext.getTenantId()!;
     const date = dayStart(input.date);
-    return this.prisma.client.$transaction(async (tx: Db) => {
+    // El contrato se bloquea primero: el alta o el cambio del depósito y los cargos a la vez esperan, y al revés.
+    return runLocked(this.prisma, async (tx: Db) => {
+      await lockContract(tx, tenantId, contractId);
       const base = await this.basis(tx, contractId, date);
       const existing = await tx.moveOutSettlement.findFirst({ where: { contractId } });
       if (existing?.status === MoveOutStatus.Confirmada) {
@@ -146,7 +149,11 @@ export class MoveOutService {
     const tenantId = this.tenantContext.getTenantId()!;
     const userId = this.tenantContext.getUserId() ?? null;
     const { deposits: depositDefaults } = await this.defaults.get(tenantId);
-    return this.prisma.client.$transaction(async (tx: Db) => {
+    // El contrato de la liquidación se bloquea antes de leerla de nuevo: así se confirma con el depósito y los cargos que hay.
+    const head = await this.prisma.client.moveOutSettlement.findFirst({ where: { id }, select: { contractId: true } });
+    if (!head) throw notFound('MOVE_OUT_NOT_FOUND', 'Move-out settlement not found');
+    return runLocked(this.prisma, async (tx: Db) => {
+      await lockContract(tx, tenantId, head.contractId);
       const settlement = await tx.moveOutSettlement.findFirst({ where: { id } });
       if (!settlement) throw notFound('MOVE_OUT_NOT_FOUND', 'Move-out settlement not found');
       if (settlement.status === MoveOutStatus.Confirmada) {

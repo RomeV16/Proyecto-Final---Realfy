@@ -168,7 +168,8 @@
    "pending": "Pendientes",
    "creditNote": "Nota de crédito",
    "new": "Nuevo"
-  }
+  },
+  "unreadCount": "{count, plural, one {# aviso sin leer} other {# avisos sin leer}}"
  },
  "dataTable": {
   "pagination": {
@@ -209,6 +210,51 @@
   "retry": "Reintentar",
   "copied": "Copiada",
   "codes": {
+   "ACTIVATION_REQUIRED": "Para activar un contrato usá la acción Activar: el estado no se cambia desde la edición.",
+   "ADJUSTMENT_ALREADY_APPLIED": "Ese ajuste ya está aplicado.",
+   "ADJUSTMENT_NOT_FOUND": "No se encontró el ajuste.",
+   "AGREEMENT_BEFORE_START": "El convenio no puede regir antes del inicio del contrato.",
+   "AGREEMENT_HAS_LATER_VERSIONS": "Hay convenios posteriores a este: no se puede cambiar ni anular.",
+   "AGREEMENT_NOT_FOUND": "No se encontró el convenio.",
+   "CONTRACT_BUSY": "El contrato lo está cambiando otra persona o proceso en este momento. Esperá unos segundos y volvé a intentar.",
+   "CONTRACT_HAS_DRAFT_SETTLEMENTS": "Hay liquidaciones en borrador posteriores a esa fecha. Eliminalas primero y volvé a intentar.",
+   "CONTRACT_NOT_ACTIVATABLE": "El contrato todavía no se puede activar: corregí lo que se indica.",
+   "CONTRACT_PERSON_DUPLICATE": "Esa persona ya figura en el contrato con ese rol.",
+   "CONTRACT_PERSON_NOT_FOUND": "La persona no figura en el contrato.",
+   "DEPOSIT_HAS_PAYMENTS": "El depósito ya tiene cuotas cobradas: no se puede cambiar ni quitar.",
+   "DEPOSIT_NOT_FOUND": "El contrato no tiene depósito.",
+   "DEPOSIT_REFUNDED": "El depósito ya se devolvió.",
+   "EXTENSION_HAS_SETTLEMENTS": "Hay liquidaciones posteriores al fin anterior, así que la prórroga no se puede deshacer. Anulá o eliminá esas liquidaciones primero.",
+   "FIXED_INITIAL_PERIOD": "El primer período del contrato no se cambia desde acá.",
+   "GUARANTEE_NOT_FOUND": "No se encontró la garantía.",
+   "HANDOVER_BEFORE_START": "La entrega no puede ser anterior al inicio del contrato.",
+   "HANDOVER_HAS_SETTLEMENTS": "Hay liquidaciones generadas después de la entrega: no se puede deshacer.",
+   "HANDOVER_IN_FUTURE": "La fecha de entrega no puede ser futura.",
+   "HANDOVER_TOO_EARLY": "La entrega no puede ser anterior al comienzo del último período emitido. Elegí una fecha posterior a la que se indica o anulá esa liquidación.",
+   "HOLDER_NOT_FOUND": "No se encontró a quien guarda el depósito.",
+   "INSTALLMENT_ALREADY_COLLECTED": "Esa cuota ya está cobrada.",
+   "INSTALLMENT_NOT_FOUND": "No se encontró la cuota.",
+   "INVALID_PERSON_ROLE": "La persona no tiene el rol que pide el contrato.",
+   "LESSOR_NOT_FOUND": "No se encontró el locador.",
+   "LIQUIDACION_CURRENCY_MISMATCH": "La liquidación está en otra moneda que el contrato.",
+   "LIQUIDACION_NOT_PAYABLE": "Esa liquidación no se puede cobrar en su estado actual.",
+   "MISSING_ADJUSTMENT_PCT": "Falta el porcentaje de ajuste.",
+   "MISSING_ADJUSTMENT_STEPS": "Faltan los tramos del ajuste personalizado.",
+   "MOVE_OUT_ALREADY_CONFIRMED": "La liquidación de egreso ya está confirmada.",
+   "MOVE_OUT_CONFIRMED": "La liquidación de egreso ya está confirmada: no se puede cambiar.",
+   "MOVE_OUT_NOT_FOUND": "No se encontró la liquidación de egreso.",
+   "NO_EXTENSION": "El contrato no tiene una prórroga de palabra para deshacer.",
+   "NO_HANDOVER": "El contrato no tiene una entrega para deshacer: lo último que le pasó a su fin no es una entrega.",
+   "OWNER_NOT_AVAILABLE": "El locador del reporte ya no está disponible: el envío se desactivó.",
+   "PERSON_NOT_FOUND": "No se encontró la persona.",
+   "RATE_REQUIRED": "Falta la cotización para convertir los importes en otra moneda.",
+   "REPORT_FILTERS_INVALID": "Faltan filtros del reporte o alguno no es válido (por ejemplo, un locador eliminado).",
+   "SCHEDULE_NOT_FOUND": "No se encontró el período de ajuste.",
+   "SCHEDULE_NOT_PENDING": "Ese período de ajuste ya no está pendiente.",
+   "STATUS_CHANGE_NOT_ALLOWED": "Ese cambio de estado no se hace desde la edición: usá la acción que corresponde.",
+   "TRANSACTION_UNAVAILABLE": "No se pudo empezar la operación a tiempo. Volvé a intentar en un momento.",
+   "UNKNOWN_ADJUSTMENT_TYPE": "El tipo de ajuste no es válido.",
+   "USE_TERMINATE": "Para rescindir un contrato usá la acción Rescindir.",
    "PERSON_HAS_OPEN_CONTRACTS": "No se puede eliminar: la persona es parte o cobradora de contratos abiertos (Activo, Vencido o Borrador). Resolvelos primero.",
    "FISCAL_ISSUER_DATA_MISSING": "El emisor del comprobante necesita razón social y un CUIT válido para imprimir (el domicilio es opcional): completalos antes de generar el PDF.",
    "SLUG_RESERVED": "Ese identificador está reservado por la plataforma: elegí otro.",
@@ -252,6 +298,8 @@
    "OPERATION_NOT_FOUND": "La operación ya no existe. Actualizá la pantalla.",
    "MEDIA_NOT_FOUND": "La foto ya no existe. Actualizá la pantalla.",
    "PROVIDER_NOT_FOUND": "El proveedor ya no existe. Actualizá la pantalla.",
+   "RENTAL_OPERATION_ARCHIVED": "La operación de alquiler de la propiedad está archivada: no se puede volver a ocupar.",
+   "HANDOVER_MONTH_SETTLED": "No se puede deshacer la entrega: la liquidación del mes de la entrega quedó prorrateada y ya se emitió. Anulala (y volvé a emitirla) o registrá la diferencia antes de deshacer.",
    "LOCK_CONFLICT": "Otra operación está modificando lo mismo en este momento. Esperá unos segundos e intentá de nuevo.",
    "LAST_ROLE_USE_PERSON_REMOVAL": "Proveedor es el único rol de la persona: para quitarlo, eliminá a la persona desde su ficha o al proveedor desde Proveedores.",
    "BANK_FIELDS_NOT_ON_UPDATE": "El banco, el CBU y el alias se cargan solo al crear; para cambiarlos usá la sección Cuentas bancarias.",
@@ -312,6 +360,13 @@
    "FOLLOW_UP_TASK_NOT_FOUND": "El paso de la lista no existe.",
    "ASSIGNEE_NOT_FOUND": "El responsable no es un usuario activo de la inmobiliaria.",
    "RENEWAL_BEFORE_PERIOD_START": "La renovación tiene que empezar después del inicio del período actual.",
+   "CONTRACT_NOT_DRAFT": "Ese dato solo se corrige mientras el contrato es un borrador: con el contrato en curso usá un ajuste, un convenio, una prórroga o una renovación.",
+   "CONTRACT_CLOSED": "El contrato está cerrado: solo se pueden cambiar sus notas.",
+   "CONTRACT_HAS_CHARGE_RULES": "Quitá primero las reglas de cargos de los servicios de la propiedad actual.",
+   "CONTRACT_HAS_MOVEMENTS": "El borrador ya tiene honorarios, cuotas de depósito cobradas o cargos: no se puede cambiar la propiedad ni la moneda.",
+   "END_DATE_TOO_EARLY": "El fin pactado no puede ser anterior a hoy, al último período liquidado ni al último ajuste. Para terminar antes, rescindí el contrato.",
+   "BULK_TOO_LARGE": "La carga tiene demasiadas filas: dividila en varias.",
+   "RULES_CHANGE_REQUIRES_AGREEMENT": "Este contrato tiene versiones de reglas: cambialas con un convenio.",
    "TERMS_VERSION_EXISTS": "Ya hay reglas vigentes desde esa fecha o una posterior.",
    "GUARANTOR_NOT_IN_CONTRACT": "Alguno de los garantes elegidos no es garante de este contrato.",
    "PERIOD_NOT_FOUND": "El período no existe.",
@@ -641,6 +696,7 @@
    "occupancyNote": "Cuenta solo las propiedades con contrato vigente al cierre de cada mes. El indicador Ocupación de arriba toma el estado cargado en cada propiedad, tenga o no contrato.",
    "occupancyEmpty": "Todavía no hay ocupación para graficar",
    "occupancyEmptyHint": "Cargá contratos de alquiler para ver cómo evoluciona la cartera.",
+   "profitabilityCurrency": "Importes en {currency}",
    "profitabilityTitle": "Ingresos y gastos por propiedad",
    "profitabilityEmpty": "Todavía no hay rentabilidad para graficar",
    "profitabilityEmptyHint": "Registrá cobranzas del período para comparar ingresos y gastos.",
@@ -698,6 +754,14 @@
     "ticketsHint": "{count, plural, =0 {Ninguno urgente} other {# de prioridad alta}}"
    },
    "rentRoll": "Alquileres de la cartera",
+   "otherCurrencies": {
+    "title": "Otras monedas",
+    "hint": "Los importes en otra moneda no se suman a los de pesos: cada una va por separado.",
+    "rentRoll": "{count, plural, one {# contrato activo} other {# contratos activos}} · alquiler por mes",
+    "collected": "Cobrado",
+    "pending": "Por cobrar",
+    "overdue": "Vencido"
+   },
    "rentRollHint": "Por mes, sumando los contratos activos",
    "activeContracts": "Contratos activos",
    "avgRent": "Alquiler promedio",
@@ -950,7 +1014,8 @@
    "noResults": "No hay propiedades que coincidan.",
    "results": "Propiedades encontradas",
    "change": "Cambiar la propiedad {name}",
-   "changeShort": "Cambiar"
+   "changeShort": "Cambiar",
+   "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda."
   },
   "createTitle": "Crear propiedad",
   "editTitle": "Editar propiedad",
@@ -1482,7 +1547,9 @@
    "personPlaceholder": "Buscar persona…",
    "adjustmentType": "Tipo de ajuste",
    "adjustmentTypePlaceholder": "Todos los ajustes",
-   "clear": "Limpiar filtros"
+   "clear": "Limpiar filtros",
+   "endDateFrom": "Vence desde",
+   "endDateTo": "Vence hasta"
   },
   "card": {
    "dateRange": "{start} — {end}",
@@ -1578,7 +1645,8 @@
     "propertyHint": "Escribí al menos dos letras del nombre o la dirección.",
     "propertyNoResults": "No hay propiedades con ese nombre o dirección.",
     "propertyCreate": "Cargar una propiedad",
-    "endDateHint": "El plazo define el cronograma de ajustes y los avisos de vencimiento."
+    "endDateHint": "El plazo define el cronograma de ajustes y los avisos de vencimiento.",
+    "draftKept": "Lo que cargaste hasta acá se conserva cuando volvés."
    },
    "step2": {
     "title": "Partes del contrato",
@@ -1598,7 +1666,11 @@
     "searchLabel": "Buscar persona",
     "noResults": "No encontramos a nadie con ese nombre o CUIT.",
     "createPerson": "Cargar una persona",
-    "roleHint": "Cualquier persona puede ser locadora. Para sumarla como inquilino o garante tiene que tener ese rol en su ficha."
+    "roleHint": "Cualquier persona puede ser locadora. Para sumarla como inquilino o garante tiene que tener ese rol en su ficha.",
+    "missingPerson": "¿La persona no está cargada?",
+    "venta": {
+     "partyRequired": "Sumá al menos una persona al contrato (vendedor como locador o comprador como inquilino)."
+    }
    },
    "step3": {
     "title": "Alquiler y ajuste",
@@ -1623,7 +1695,8 @@
     "short": "Alquiler y ajuste",
     "conventionsShow": "Ver y cambiar",
     "conventionsHide": "Ocultar",
-    "conventionsHint": "Opcional: si no tocás nada, rigen las de la inmobiliaria."
+    "conventionsHint": "Opcional: si no tocás nada, rigen las de la inmobiliaria.",
+    "summaryUVA": "El alquiler se ajusta por la Unidad de Valor Adquisitivo (UVA) del BCRA."
    },
    "step4": {
     "title": "Garantías",
@@ -1644,7 +1717,11 @@
     "removeGuarantee": "Quitar garantía",
     "noGuarantees": "Todavía no agregaste garantías.",
     "expiryPreview": "Vista previa de vencimientos",
-    "short": "Garantías"
+    "short": "Garantías",
+    "currency": "Moneda",
+    "typeRequired": "Elegí el tipo de garantía o borrá los datos cargados.",
+    "amountInvalid": "Escribí un importe con hasta dos decimales.",
+    "fixGuarantees": "Corregí las garantías marcadas antes de guardar."
    },
    "back": "Anterior",
    "next": "Siguiente",
@@ -1666,8 +1743,11 @@
     "rentAmount": "Ingresá el alquiler mensual, mayor que cero.",
     "adjustmentType": "Elegí cómo se ajusta el alquiler.",
     "adjustmentPeriod": "Elegí cada cuánto se ajusta.",
-    "customPct": "Ingresá el porcentaje de ajuste."
-   }
+    "customPct": "Ingresá el porcentaje de ajuste.",
+    "amountDecimals": "Escribí un importe con hasta dos decimales."
+   },
+   "draftRestored": "Recuperamos lo que habías cargado en este contrato.",
+   "draftDiscard": "Empezar de cero"
   },
   "detail": {
    "title": "Detalle del contrato",
@@ -1726,7 +1806,11 @@
    "activateSuccess": "Contrato activado",
    "activateError": "No se pudo activar el contrato",
    "draftHint": "Este contrato es un borrador: no genera liquidaciones ni ajustes hasta que lo actives.",
-   "terminateConfirmTitle": "Rescindir contrato"
+   "terminateConfirmTitle": "Rescindir contrato",
+   "notFound": "Este contrato no existe o ya no está disponible.",
+   "loadError": "No se pudo cargar el contrato.",
+   "applyConfirmTitle": "Aplicar el ajuste",
+   "applyConfirmBody": "El alquiler pasa de {previous} a {next} y las liquidaciones en borrador toman el importe nuevo. No se puede deshacer."
   },
   "timeline": {
    "title": "Línea de ajustes",
@@ -1810,7 +1894,10 @@
     "type": "Tipo",
     "prevRent": "Alquiler anterior",
     "newRent": "Alquiler nuevo",
-    "change": "Variación"
+    "change": "Variación",
+    "date": "Fecha",
+    "status": "Estado",
+    "actions": "Acciones"
    },
    "period": "Período",
    "indexType": "Índice",
@@ -1820,7 +1907,30 @@
    "projectedDelta": "Variación",
    "noConfigHint": "Configurá un ajuste por IPC, UVA o porcentaje en el contrato para ver las proyecciones.",
    "historyEmpty": "Todavía no se aplicaron ajustes",
-   "historyEmptyHint": "Cuando apliques un ajuste vas a ver el historial acá."
+   "historyEmptyHint": "Cuando apliques un ajuste vas a ver el historial acá.",
+   "notActive": "El contrato no está activo.",
+   "notActiveHint": "La proyección del próximo ajuste se calcula solo para contratos activos.",
+   "status": {
+    "Applied": "Aplicado",
+    "Calculated": "Calculado"
+   },
+   "provisionalBadge": "A cuenta",
+   "showDetail": "Ver cálculo",
+   "hideDetail": "Ocultar cálculo",
+   "apply": "Aplicar",
+   "detail": {
+    "method": "Modalidad",
+    "window": "Meses considerados",
+    "lag": "Rezago del índice",
+    "months": "{count, plural, one {# mes} other {# meses}}",
+    "calculatedAt": "Calculado el",
+    "provisional": "Calculado con índices estimados: se corrige cuando se publique el oficial.",
+    "observationIndex": "Índice",
+    "observationPeriod": "Período",
+    "observationValue": "Valor",
+    "estimate": "estimado",
+    "noObservations": "Este ajuste no usa un índice publicado."
+   }
   },
   "closure": {
    "title": "Resumen de gestión al cierre",
@@ -1867,6 +1977,7 @@
    "problems": {
     "PROPERTY_NOT_FOUND": "La propiedad del contrato no existe.",
     "PROPERTY_INACTIVE": "La propiedad del contrato está eliminada.",
+    "LESSOR_NOT_TITULAR": "Algún locador no figura como titular de la propiedad: corregí los locadores o los titulares de la propiedad.",
     "MISSING_INQUILINO": "Falta cargar al menos un inquilino.",
     "LESSOR_SHARES_INVALID": "Los locadores tienen que sumar exactamente 100 % del cobro en cada fecha del contrato.",
     "INVALID_DATES": "La fecha de fin tiene que ser posterior a la de inicio.",
@@ -1875,7 +1986,8 @@
     "PARTY_INACTIVE": "Hay inquilinos o garantes eliminados: reemplazalos antes de activar el contrato.",
     "LESSOR_INACTIVE": "Hay locadores vigentes o cobradores eliminados: reemplazalos antes de activar el contrato.",
     "UNKNOWN": "El contrato no cumple las condiciones para activarse."
-   }
+   },
+   "fix": "Corregir"
   },
   "list": {
    "searchLabel": "Buscar contratos",
@@ -1908,12 +2020,50 @@
    "noAdjustment": "Sin ajuste",
    "noMoreAdjustments": "No quedan"
   },
+  "edit": {
+   "title": "Editar contrato",
+   "draftIntro": "Es un borrador: podés corregir todos sus datos, sus partes y sus garantías antes de activarlo.",
+   "activeIntro": "El contrato está en curso. Se pueden corregir las notas, el fin pactado, los garantes y las garantías. Para cambiar el alquiler, el inicio o el inquilino usá un ajuste, un convenio, una prórroga o una renovación.",
+   "lockedHint": "El inicio, el alquiler, la moneda, el tipo y la propiedad no se cambian con el contrato en curso porque moverían liquidaciones ya emitidas.",
+   "extensionHint": "Para que el inquilino siga más allá del fin pactado sin papeles se registra una prórroga de palabra: no se cambia desde acá.",
+    "extensionLink": "Registrar una prórroga",
+    "adjustmentViaAgreement": "La modalidad de ajuste de un contrato en curso se cambia con un convenio: así queda la historia de las reglas y no se mueven liquidaciones emitidas.",
+    "adjustmentViaAgreementLink": "Cargar un convenio",
+    "depositHint": "El depósito en garantía se corrige en la sección Depósito de la ficha del contrato.",
+   "generalTitle": "Datos generales y fechas",
+   "partiesTitle": "Inquilino y garantes",
+   "tenantLocked": "El inquilino de un contrato en curso se cambia con una renovación.",
+   "save": "Guardar cambios",
+   "saved": "Cambios guardados",
+   "nothingToSave": "No hay cambios para guardar.",
+   "backToContract": "Volver al contrato",
+   "notFound": "Este contrato no existe o ya no está disponible.",
+   "loadError": "No se pudo cargar el contrato.",
+   "closed": "Un contrato cerrado no se edita.",
+   "forbidden": "Tu rol no puede editar contratos.",
+   "personAdded": "Persona agregada",
+   "personRemoved": "Persona quitada",
+   "removePersonTitle": "Quitar del contrato",
+   "removePersonBody": "{name} deja de figurar en este contrato. La persona no se elimina.",
+   "remove": "Quitar",
+   "addGuarantee": "Agregar garantía",
+   "saveGuarantee": "Guardar garantía",
+   "guaranteeSaved": "Garantía guardada",
+   "guaranteeRemoved": "Garantía quitada",
+   "guaranteeCancelled": "Garantía cancelada",
+   "removeGuaranteeTitle": "Quitar la garantía",
+   "removeGuaranteeBody": "La garantía se borra del borrador. Queda registrada en la auditoría.",
+   "cancelGuaranteeTitle": "Cancelar la garantía",
+   "cancelGuaranteeBody": "La garantía de un contrato en curso no se borra: pasa a Cancelada y queda en el historial.",
+   "cancelGuarantee": "Cancelar garantía"
+  },
   "picker": {
    "hint": "Escribí al menos 2 letras del inquilino, el locador o la dirección.",
    "placeholder": "Buscar contrato",
    "searching": "Buscando…",
    "searchError": "No se pudo buscar contratos. Volvé a intentar.",
    "noResults": "No hay contratos que coincidan.",
+   "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda.",
    "results": "Contratos encontrados",
    "change": "Cambiar el contrato {name}",
    "changeShort": "Cambiar"
@@ -1946,7 +2096,8 @@
    "year": "Año",
    "yearPlaceholder": "Todos los años",
    "clear": "Limpiar filtros",
-   "search": "Buscar"
+   "search": "Buscar",
+   "receivable": "Por cobrar"
   },
   "months": {
    "1": "Enero",
@@ -2554,7 +2705,10 @@
    "view": "Ver",
    "emptyTitle": "No tenés notificaciones",
    "emptySubtitle": "Acá vas a ver los vencimientos, las deudas y los cambios en tus contratos.",
-   "loadError": "No pudimos cargar las notificaciones."
+   "loadError": "No pudimos cargar las notificaciones.",
+   "loadMore": "Ver más avisos ({shown} de {total})",
+   "loadingMore": "Cargando…",
+   "loadMoreError": "No se pudieron cargar más avisos. Intentá de nuevo."
   }
  },
  "pipeline": {
@@ -4124,21 +4278,24 @@
     "comision": "Comisión",
     "honorarios": "Honorarios",
     "deducciones": "Deducciones",
-    "depositoNeto": "Neto al locador"
+    "depositoNeto": "Neto al locador",
+    "moneda": "Moneda"
    },
    "propertyProfitability": {
     "propiedad": "Propiedad",
     "cobrado": "Cobrado",
     "facturado": "Facturado",
     "comisiones": "Comisiones",
-    "ingresoNeto": "Ingreso neto"
+    "ingresoNeto": "Ingreso neto",
+    "moneda": "Moneda"
    },
    "cashFlow": {
     "mes": "Mes",
     "ingresos": "Ingresos",
     "egresos": "Egresos",
     "facturado": "Facturado",
-    "saldoNeto": "Saldo neto"
+    "saldoNeto": "Saldo neto",
+    "moneda": "Moneda"
    },
    "commissionSummary": {
     "propiedad": "Propiedad",
@@ -4147,7 +4304,8 @@
     "tipoComision": "Tipo de comisión",
     "comision": "Comisión",
     "honorarios": "Honorarios",
-    "total": "Total"
+    "total": "Total",
+    "moneda": "Moneda"
    },
    "pipelineAnalytics": {
     "etapa": "Etapa",
@@ -4216,7 +4374,28 @@
    "recipientsRequired": "Ingresá al menos un destinatario",
    "saveFailed": "No se pudo guardar la programación",
    "deleteFailed": "No se pudo eliminar la programación",
-   "recipientsPlaceholder": "cobranzas@inmobiliaria.com, gerencia@inmobiliaria.com"
+   "recipientsPlaceholder": "cobranzas@inmobiliaria.com, gerencia@inmobiliaria.com",
+   "filterRequired": "Elegí el locador: sin él el estado de cuenta no se puede generar.",
+   "filterKept": "Se conserva el locador ya elegido; elegí otro para cambiarlo.",
+   "recipientsOf": "{failed} de {total} destinatarios",
+   "neverSent": "Todavía no se envió.",
+   "loadFailed": "No se pudieron cargar los envíos programados.",
+   "lastStatus": {
+    "ok": "Último envío {date}: enviado",
+    "partial": "Último envío {date}: no llegó a todos",
+    "held": "Último envío {date}: retenido, no se envió",
+    "failed": "Último intento {date}: no se envió"
+   },
+   "errors": {
+    "FILTERS_INVALID": "Falta un dato que el reporte exige",
+    "REPORT_FAILED": "No se pudo generar el reporte",
+    "OWNER_NOT_AVAILABLE": "El locador ya no está disponible: fue dado de baja o dejó de ser locador",
+    "UNKNOWN_REPORT_TYPE": "El tipo de reporte ya no existe",
+    "MESSAGING_OFF": "El envío de correos está desactivado en este ambiente",
+    "NOT_IN_ALLOWLIST": "El destinatario no está en la lista permitida",
+    "EMAIL_NOT_CONFIGURED": "El servicio de correo no está configurado",
+    "EMAIL_REJECTED": "El correo fue rechazado"
+   }
   },
   "forbidden": "No tenés acceso a los reportes",
   "forbiddenHint": "Pedí a un administrador el rol de Gerencia o Liquidaciones para generar reportes.",
@@ -4233,9 +4412,10 @@
    "Mixed": "Porcentaje y monto fijo"
   },
   "chart": {
-   "money": "En pesos, para el período elegido",
+   "money": "Importes en {currency}, para el período elegido",
    "count": "Cantidad de interesados, para el período elegido"
-  }
+  },
+  "filtersChanged": "Cambiaste los filtros: generá el reporte de nuevo. Las descargas son del reporte que ves."
  },
  "tickets": {
   "title": "Tickets",
@@ -4256,7 +4436,8 @@
    "mine": "Mis tickets",
    "property": "Propiedad",
    "propertyPlaceholder": "Todas las propiedades",
-   "clear": "Limpiar filtros"
+   "clear": "Limpiar filtros",
+   "statusOpen": "Abiertos (sin resolver)"
   },
   "statuses": {
    "Abierto": "Abierto",
@@ -5523,6 +5704,7 @@
    "instructionsDay": "Fecha (2026-10-30 o 30/10/2026), una coma, punto y coma o tabulación, y el valor del índice. Se puede copiar directo de una planilla.",
    "ready": "{count, plural, one {# valor listo} other {# valores listos}}",
    "invalid": "{count, plural, one {# línea con error} other {# líneas con error}}",
+   "tooMany": "Hasta {max} valores por carga: dividila en varias",
    "errorLine": "Línea {line}: {reason}",
    "reasons": {
     "format": "no se reconoce período y valor",
@@ -5943,7 +6125,8 @@
    "placeholder": "Buscar persona…",
    "searching": "Buscando…",
    "noResults": "No hay personas con ese dato",
-   "results": "Resultados de la búsqueda"
+   "results": "Resultados de la búsqueda",
+   "moreResults": "Hay más resultados: escribí más letras para acotar la búsqueda."
   },
   "capacity": {
    "Propietario": "Titular",
@@ -6810,6 +6993,38 @@
    "saving": "Guardando…",
    "saved": "Regla actualizada.",
    "saveError": "No se pudo cambiar la regla.",
+   "cancel": "Cancelar"
+  },
+  "addAgreement": "Cargar convenio",
+  "editAgreement": "Corregir",
+  "remove": "Quitar",
+  "removeTitle": "Quitar el convenio",
+  "removeBody": "Se quita el convenio de {kind} y las reglas vuelven a las de antes. Solo se puede si ningún convenio posterior depende de él.",
+  "removed": "Convenio quitado",
+  "agreementForm": {
+   "title": "Cargar convenio",
+   "editTitle": "Corregir convenio",
+   "kind": "Tipo de convenio",
+   "effectiveFrom": "Rige desde",
+   "effectiveTo": "Rige hasta",
+   "effectiveToHint": "Opcional: sin fecha rige hasta el fin del contrato.",
+   "documentUrl": "Documento (dirección web)",
+   "notes": "Notas",
+   "changes": "Qué cambia",
+   "changesHint": "Completá solo lo que el convenio cambia; lo que dejes en blanco sigue como está.",
+   "unchanged": "Sin cambios",
+   "fromRequired": "Indicá desde cuándo rige.",
+   "toAfterFrom": "La fecha de fin tiene que ser posterior a la de inicio.",
+   "urlInvalid": "Escribí una dirección web que empiece con http:// o https://.",
+   "patchRequired": "Este tipo de convenio tiene que cambiar al menos una regla.",
+   "decimalInvalid": "Escribí un número con hasta dos decimales.",
+   "dueDayInvalid": "El día de vencimiento va del 1 al 28.",
+   "lagInvalid": "El rezago va de 0 a 12 meses.",
+   "created": "Convenio cargado",
+   "updated": "Convenio corregido",
+   "saveError": "No se pudo guardar el convenio.",
+   "save": "Guardar",
+   "saving": "Guardando…",
    "cancel": "Cancelar"
   }
  },
@@ -7999,7 +8214,9 @@
    "outcomeHint": "Con un resultado distinto de pendiente el seguimiento se cierra; volver a pendiente lo reabre.",
    "outcomeSaved": "Resultado guardado",
    "openContract": "Ver el contrato",
-   "moveOut": "Liquidación de egreso"
+   "moveOut": "Liquidación de egreso",
+   "handoverOffer": "Si el inquilino ya entregó la propiedad, registrá la entrega para cerrar el contrato.",
+   "actionsTitle": "Acciones del vencimiento"
   },
   "tasks": {
    "Renovacion": {
@@ -8030,7 +8247,44 @@
    "addendum": "Adenda (PDF)",
    "addendumFailed": "No se pudo descargar la adenda",
    "oralExtension": "Prórroga de palabra",
-   "renew": "Renovar"
+   "renew": "Renovar",
+   "handover": "Registrar entrega",
+   "undoExtension": "Deshacer la prórroga",
+   "undoTitle": "Deshacer la prórroga de palabra",
+   "undoBody": "El fin real vuelve al anterior y se anula el convenio de la prórroga. No se puede si ya hay liquidaciones más allá del fin anterior.",
+   "undoConfirm": "Deshacer prórroga",
+   "undoDone": "Prórroga deshecha",
+   "undoFailed": "No se pudo deshacer la prórroga",
+   "undoHandover": "Deshacer la entrega",
+   "undoHandoverTitle": "Deshacer la entrega",
+   "undoHandoverBody": "El contrato vuelve a como estaba antes de la entrega: estado, fin real, cronograma de ajustes, seguimiento y propiedad ocupada. No se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.",
+   "undoHandoverConfirm": "Deshacer entrega",
+   "undoHandoverDone": "Entrega deshecha",
+   "undoHandoverFailed": "No se pudo deshacer la entrega",
+   "handoverVsTerminate": "Registrar entrega: el inquilino se fue y devolvió la propiedad; el último mes se liquida hasta esa fecha. Rescindir: el contrato termina antes de plazo, con su motivo."
+  },
+  "handover": {
+   "title": "Registrar la entrega de la propiedad",
+   "intro": "El inquilino devolvió la propiedad. La fecha queda como fin real (el último mes se prorratea hasta ella), el contrato pasa a Vencido y la propiedad queda libre.",
+   "versusTerminate": "Si el contrato termina antes de plazo por una decisión de las partes, usá Rescindir en su lugar.",
+   "deliveredAt": "Fecha de entrega",
+   "deliveredAtHint": "No puede ser futura ni anterior al fin del último período liquidado.",
+   "dateRequired": "Elegí la fecha de entrega.",
+   "dateFuture": "La entrega no puede ser futura.",
+   "note": "Notas",
+   "save": "Registrar entrega",
+   "saving": "Guardando…",
+   "saved": "Entrega registrada",
+   "saveError": "No se pudo registrar la entrega",
+   "resultTitle": "Entrega registrada",
+   "resultIntro": "El contrato quedó Vencido con la fecha de entrega como fin real.",
+   "settledMonth": "La liquidación de {period} ya se emitió por el mes completo y no se modificó. Si corresponde devolver días, registrá el crédito en el egreso del depósito o anulá y volvé a emitir esa liquidación.",
+   "recalculated": "La liquidación en borrador de {periods} se recalculó hasta la fecha de entrega.",
+   "keptDrafts": "El alquiler de la liquidación en borrador de {periods} se cargó a mano: revisalo, no se recalculó.",
+   "deposit": "Hay un depósito por devolver ({amount}). Se liquida en el egreso.",
+   "depositLink": "Ir al depósito",
+   "viewSettlement": "Ver la liquidación que fija el mínimo",
+   "close": "Entendido"
   },
   "oralExtension": {
    "title": "Prórroga de palabra",

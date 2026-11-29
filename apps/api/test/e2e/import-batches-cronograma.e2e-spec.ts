@@ -192,7 +192,8 @@ describe('Importación: cronograma de ajustes (e2e)', () => {
 
     it('CP-1251 — con otro período de ajuste se reconstruyen los pendientes con las fechas nuevas', async () => {
       const start = first(-1);
-      await importar(contractRow({ startDate: start, terms: { adjustmentType: 'IPC', adjustmentPeriod: 'Cuatrimestral', dueDay: 10 } }));
+      // La modalidad y el inicio de un contrato en curso no cambian por lote: se parte de un borrador que el lote activa.
+      await importar(contractRow({ status: 'Borrador', startDate: start, terms: { adjustmentType: 'IPC', adjustmentPeriod: 'Cuatrimestral', dueDay: 10 } }));
 
       const res = await importar(contractRow({ startDate: start }));
 
@@ -207,7 +208,8 @@ describe('Importación: cronograma de ajustes (e2e)', () => {
       const start = first(-8);
       const semestral = { adjustmentType: 'IPC', adjustmentPeriod: 'Semestral', dueDay: 10 };
       const applied = history([first(-2)]);
-      await importar(contractRow({ startDate: start, terms: semestral, adjustmentsHistory: applied }));
+      // La modalidad de un contrato en curso no cambia por lote: se parte de un borrador que el lote activa.
+      await importar(contractRow({ status: 'Borrador', startDate: start, terms: semestral, adjustmentsHistory: applied }));
 
       await importar(contractRow({ startDate: start, adjustmentsHistory: applied }));
 

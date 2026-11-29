@@ -73,3 +73,13 @@ describe('CommissionConfig — honorario por gestión de reparaciones (CP-479)',
     await waitFor(() => expect(fee).toHaveValue(null));
   });
 });
+
+describe('CommissionConfig — contrato sin comisión (CP-2010)', () => {
+  it('la API responde sin cuerpo cuando no hay comisión: se ofrece cargarla, sin aviso de error', async () => {
+    serve(null);
+    renderEs(<CommissionConfig contractId="c-1" />);
+    await screen.findByLabelText(/Tipo/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No se pudo cargar/)).not.toBeInTheDocument();
+  });
+});

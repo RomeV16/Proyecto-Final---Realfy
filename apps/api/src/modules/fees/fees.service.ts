@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   CancelFeeSchema,
@@ -160,7 +161,7 @@ export class FeesService {
   async create(data: unknown) {
     const input = parseOrThrow(CreateFeeSchema, data, 'Invalid fee data');
     const tenantId = this.tenantContext.getTenantId()!;
-    const ids = await this.prisma.client.$transaction((tx: Db) => this.createInTx(tx, tenantId, input));
+    const ids = await runLocked(this.prisma, (tx: Db) => this.createInTx(tx, tenantId, input));
     const rows = await this.prisma.client.fee.findMany({ where: { id: { in: ids } }, include: FEE_INCLUDE, orderBy: { createdAt: 'asc' } });
     const ordered = ids.map((id) => rows.find((r: any) => r.id === id)).filter(Boolean);
     return { items: await this.present(this.prisma.client, ordered) };
@@ -335,8 +336,10 @@ export class FeesService {
       contractId = period.contractId;
     }
     if (contractId) {
-      const contract = await tx.contract.findFirst({ where: { id: contractId }, select: { id: true, propertyId: true } });
+      // El contrato se bloquea antes de escribir el honorario: un PATCH de alquiler o de plazo a la vez ve el honorario o espera.
+      const contract = await lockContract(tx, this.tenantContext.getTenantId()!, contractId);
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      // Un contrato cerrado sigue admitiendo honorarios (el de un contrato rescindido se cobra igual): solo se bloquea.
       propertyId = propertyId ?? contract.propertyId;
     } else if (RENTAL_KINDS.includes(input.kind)) {
       throw badRequest('CONTRACT_REQUIRED', 'A rental fee needs a contract');

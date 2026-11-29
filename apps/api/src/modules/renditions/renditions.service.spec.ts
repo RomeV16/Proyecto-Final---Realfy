@@ -14,7 +14,8 @@ const CONTRACT_ID = 'c0000000-0000-0000-0000-000000000001';
 
 function build() {
   const client: any = {
-    contract: { findFirst: jest.fn().mockResolvedValue({ id: CONTRACT_ID, rentCurrency: 'ARS' }) },
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    contract: { findFirst: jest.fn().mockResolvedValue({ id: CONTRACT_ID, rentCurrency: 'ARS', status: 'Activo' }) },
     contractCommission: {
       upsert: jest.fn().mockImplementation(async ({ create }: any) => ({ id: 'com-1', ...create })),
       findFirst: jest.fn(),
@@ -23,6 +24,7 @@ function build() {
     tenant: { findFirst: jest.fn().mockResolvedValue({ name: 'Inmobiliaria', cuit: null }) },
   };
   const pdf = { generateRenditionPdf: jest.fn().mockResolvedValue(Buffer.from('pdf')) };
+  client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const service = new RenditionsService(
     { client } as unknown as PrismaService,
     { getTenantId: jest.fn().mockReturnValue('tenant-1') } as unknown as TenantContextService,

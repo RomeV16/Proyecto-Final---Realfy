@@ -132,6 +132,18 @@ describe('pantallas por rol frente a los @Roles de la API', () => {
     expect(canOpenRoute('Lectura', '/providers/9c3f')).toBe(true);
   });
 
+  it('CP-2693 — el alta y la edición de contratos solo se abren para quien la API deja crear y corregir', () => {
+    const create = apiRoles('contracts/contracts.controller.ts#ContractsController.create');
+    const update = apiRoles('contracts/contracts.controller.ts#ContractsController.update');
+    expect(requiredAction('/contracts/new')).toBe('contracts.manage');
+    expect(requiredAction('/contracts/9c3f/edit')).toBe('contracts.manage');
+    expect(requiredAction('/contracts/9c3f')).toBeNull();
+    expect(webRoles('/contracts/new')).toEqual(ROLES.filter((r) => create.includes(r)));
+    expect(webRoles('/contracts/9c3f/edit')).toEqual(ROLES.filter((r) => update.includes(r)));
+    expect(canOpenRoute('Lectura', '/contracts/9c3f/edit')).toBe(false);
+    expect(canOpenRoute('Lectura', '/contracts/9c3f')).toBe(true);
+  });
+
   it('el asistente de importación solo se abre para quien la API deja cargar archivos', () => {
     expect(webRoles('/import')).toEqual(ROLES.filter((r) => apiRoles(SCREEN_API['/import']).includes(r)));
   });

@@ -1,8 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { LiquidacionStatus } from '@realfy/shared';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { RECEIVABLE_STATUSES, LiquidacionStatus } from '@realfy/shared';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -170,7 +170,11 @@ export function LiquidacionList() {
   const canBulkAct = useCan('liquidaciones.bulk');
   const isReadOnly = useCan('liquidaciones.readOnlyNotice');
 
+  // Una respuesta que llega después de otra más nueva (el filtro cambió) se descarta.
+  const latestRequest = useRef(0);
+
   const fetchData = useCallback(async (f: Filters) => {
+    const mine = ++latestRequest.current;
     setLoading(true);
     try {
       const params = new URLSearchParams();
@@ -181,22 +185,31 @@ export function LiquidacionList() {
       if (f.year) params.set('year', f.year);
 
       const res = await apiClient<PaginatedResponse>(`/liquidaciones?${params.toString()}`);
+      if (mine !== latestRequest.current) return;
       setData(res);
       setLoadFailed(false);
     } catch (err) {
+      if (mine !== latestRequest.current) return;
       if (err instanceof ApiRequestError) {
         console.error(`[LiquidacionList] fetch error: ${err.statusCode} ${err.errorCode}`);
       }
       setData(null);
       setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === latestRequest.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void fetchData(filters);
   }, [filters, fetchData]);
+
+  // Los enlaces del panel llegan con el filtro con que contaron (`?status=Pagada&month=11&year=2026`).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const fromUrl = { status: params.get('status') ?? '', month: params.get('month') ?? '', year: params.get('year') ?? '' };
+    if (fromUrl.status || fromUrl.month || fromUrl.year) setFilters((prev) => ({ ...prev, ...fromUrl, page: 1 }));
+  }, []);
 
   function updateFilter(key: keyof Filters, value: string | number) {
     setSelectedIds(new Set());
@@ -343,6 +356,7 @@ export function LiquidacionList() {
             className={SELECT_CLASS}
           >
             <option value="">{tFilters('statusPlaceholder')}</option>
+            <option value={RECEIVABLE_STATUSES.join(',')}>{tFilters('receivable')}</option>
             {Object.values(LiquidacionStatus).map((s) => (
               <option key={s} value={s}>{t(`statuses.${s}`)}</option>
             ))}

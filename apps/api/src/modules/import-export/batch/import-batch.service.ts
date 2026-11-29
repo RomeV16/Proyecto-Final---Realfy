@@ -1,3 +1,4 @@
+import { byId } from '../../../common/compare';
 import { ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import {
   ImportBatchRequestSchema,
@@ -14,6 +15,8 @@ import { TenantContextService } from '../../../common/tenant/tenant-context.serv
 import { parseOrThrow } from '../../../common/validation/zod';
 import { OperationalDefaultsService } from '../../tenants/operational-defaults.service';
 import { ServiceBillsService } from '../../services/service-bills.service';
+import { lockContract } from '../../contracts/contract-editable-fields';
+import { lockPropertyRow } from '../../properties/property-lock';
 import { contractImporter } from './contract.importer';
 import { personImporter } from './person.importer';
 import { propertyImporter } from './property.importer';
@@ -180,6 +183,7 @@ export class ImportBatchService {
     const ctx: ImportContext = {
       tenantId,
       batchId: batch.id,
+      dryRun: request.dryRun,
       audit: this.audit,
       defaults,
       reallocateService: (db, serviceId, from) => this.bills.reallocateService(db, serviceId, from),
@@ -263,6 +267,40 @@ export class ImportBatchService {
   }
 
   /**
+   * En una sola transacción el lote retiene lo que toca hasta el final: para no cruzarse con otras operaciones (una
+   * prórroga, una entrega, un PATCH) toma desde el principio, en el orden único del módulo, TODOS los contratos que ya
+   * existen (ordenados por id) y después las propiedades que nombra (ordenadas por id). Así no retiene la propiedad
+   * de una fila mientras espera el contrato de la siguiente.
+   */
+  private async lockBatchTargets(tx: Db, tenantId: string, items: WorkItem[]): Promise<void> {
+    const contractRefs = new Set<string>();
+    const propertyRefs = new Set<string>();
+    for (const item of items) {
+      const raw = (item.raw ?? {}) as { externalRef?: unknown; propertyExternalRef?: unknown };
+      if (item.importer.entity === ImportEntity.Contrato) {
+        if (typeof raw.externalRef === 'string') contractRefs.add(raw.externalRef);
+        if (typeof raw.propertyExternalRef === 'string') propertyRefs.add(raw.propertyExternalRef);
+      } else if (item.importer.entity === ImportEntity.Propiedad && typeof raw.externalRef === 'string') {
+        propertyRefs.add(raw.externalRef);
+      }
+    }
+    if (contractRefs.size > 0) {
+      const contracts: { id: string }[] = await tx.contract.findMany({
+        where: { tenantId, externalRef: { in: [...contractRefs] } },
+        select: { id: true },
+      });
+      for (const c of contracts.sort(byId)) await lockContract(tx, tenantId, c.id);
+    }
+    if (propertyRefs.size > 0) {
+      const properties: { id: string }[] = await tx.property.findMany({
+        where: { tenantId, externalRef: { in: [...propertyRefs] } },
+        select: { id: true },
+      });
+      for (const p of properties.sort(byId)) await lockPropertyRow(tx, p.id);
+    }
+  }
+
+  /**
    * Todo en una transacción, con un punto de guarda por fila para seguir tras un
    * error. Se deshace entera en el ensayo y cuando, siendo todo-o-nada, alguna fila falla.
    */
@@ -270,6 +308,8 @@ export class ImportBatchService {
     const results: RowResult[] = [];
     try {
       await this.prisma.client.$transaction(async (tx: Db) => {
+        // Un ensayo no retiene nada (se deshace al final) ni puede esperar un bloqueo: solo el lote real toma los contratos.
+        if (!dryRun) await this.lockBatchTargets(tx, ctx.tenantId, items);
         const seen = new Set<string>();
         for (const item of items) {
           await tx.$executeRawUnsafe('SAVEPOINT import_row');

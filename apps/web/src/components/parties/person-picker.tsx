@@ -6,6 +6,7 @@ import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
+import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { personName, type PartyPerson } from './parties';
 
 interface PersonPickerProps {
@@ -18,11 +19,15 @@ interface PersonPickerProps {
   excludeIds?: string[];
   /** Si se da, solo se ofrecen personas con ese rol (por ejemplo `Propietario`). */
   role?: string;
+  /** También ofrece las personas eliminadas, marcadas (para sacar sus históricos, por ejemplo en un reporte). */
+  includeInactive?: boolean;
 }
 
 /** Selector de persona con búsqueda: escribe, elige un resultado y queda fijada hasta que se cambia. */
-export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [], role }: PersonPickerProps) {
+export function PersonPicker({ label, value, onChange, error, disabled, excludeIds = [], role, includeInactive }: PersonPickerProps) {
   const t = useTranslations('parties.picker');
+  const deletedLabel = useDeletedLabel();
+  const named = (p: PartyPerson) => deletedLabel(personName(p), p.deletedAt);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<PartyPerson[] | null>(null);
   const [searching, setSearching] = useState(false);
@@ -41,7 +46,7 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
     setSearching(true);
     try {
       const res = await apiClient<{ items: PartyPerson[] }>(
-        `/persons?search=${encodeURIComponent(text.trim())}&limit=8${role ? `&role=${encodeURIComponent(role)}` : ''}`,
+        `/persons?search=${encodeURIComponent(text.trim())}&limit=8${role ? `&role=${encodeURIComponent(role)}` : ''}${includeInactive ? '&deleted=include' : ''}`,
       );
       if (current === request.current) setResults(res.items ?? []);
     } catch {
@@ -59,9 +64,9 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium text-[var(--color-text)]">{label}</span>
         <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] px-3.5 py-2 text-sm">
-          <span className="font-medium text-[var(--color-text)]">{personName(value)}</span>
+          <span className="font-medium text-[var(--color-text)]">{named(value)}</span>
           {!disabled && (
-            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={t('change', { name: personName(value) })}>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)} aria-label={t('change', { name: named(value) })}>
               {t('changeShort')}
             </Button>
           )}
@@ -108,7 +113,7 @@ export function PersonPicker({ label, value, onChange, error, disabled, excludeI
                 }}
                 className="w-full px-3 py-2 text-left text-sm hover:bg-[var(--color-surface-sunken)] focus-visible:outline-2 focus-visible:outline-brand-500"
               >
-                <span className="font-medium text-[var(--color-text)]">{personName(p)}</span>
+                <span className="font-medium text-[var(--color-text)]">{named(p)}</span>
                 {(p.cuit || p.dni) && <span className="ml-2 text-xs text-[var(--color-muted)]">{p.cuit || p.dni}</span>}
               </button>
             </li>

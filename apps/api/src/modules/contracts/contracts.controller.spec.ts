@@ -12,6 +12,7 @@ import { ContractsController } from './contracts.controller';
 import { ContractsService } from './contracts.service';
 import { ContractRulesService } from './contract-rules.service';
 import { ContractLessorsService } from './contract-lessors.service';
+import { ContractMembersService } from './contract-members.service';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -94,6 +95,7 @@ describe('ContractsController', () => {
         { provide: ContractsService, useValue: mocks.contractsService },
         { provide: ContractAdjustmentService, useValue: mocks.contractAdjustmentService },
         { provide: ContractLessorsService, useValue: mocks.lessors },
+        { provide: ContractMembersService, useValue: {} },
         { provide: ContractRulesService, useValue: mocks.rules },
       ],
     })

@@ -139,7 +139,7 @@ describe('PersonConsents', () => {
     await screen.findByText('Sin registrar');
     await user.click(screen.getAllByRole('button', { name: 'Registrar alta' })[0]);
     await user.click(lastDialog().getByRole('button', { name: 'Registrar' }));
-    expect(await lastDialog().findByRole('alert')).toHaveTextContent('La persona no existe.');
+    expect(await lastDialog().findByRole('alert')).toHaveTextContent('No se encontró la persona.');
     await user.click(lastDialog().getByRole('button', { name: 'Cancelar' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

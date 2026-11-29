@@ -15,6 +15,7 @@ const body = (over: Record<string, unknown> = {}) => ({
 
 function build(over: { existing?: any; contract?: any; person?: any } = {}) {
   const tx: any = {
+    $queryRaw: jest.fn().mockResolvedValue([]),
     contract: {
       findFirst: jest.fn().mockResolvedValue(
         over.contract === undefined

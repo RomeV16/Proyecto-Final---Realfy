@@ -273,15 +273,18 @@ describe('AdjustmentTrueUpService', () => {
 
   function build(opts: { provisionals: any[]; corrected?: string[]; later?: unknown; rent?: string; loadError?: Error }) {
     const tx: any = {
+      $queryRaw: jest.fn(async () => []),
       contract: {
         findUnique: jest.fn(async () => contract({ rentAmount: opts.rent ?? '104550.00' })),
+        findFirst: jest.fn(async () => contract({ rentAmount: opts.rent ?? '104550.00' })),
         update: jest.fn(),
       },
       adjustmentSchedule: { findFirst: jest.fn(async () => null) },
       contractTermsVersion: { findFirst: jest.fn(async () => null) },
       contractAdjustment: {
         create: jest.fn(async ({ data }: any) => ({ id: 'adj-f', ...data })),
-        findFirst: jest.fn(async () => opts.later ?? null),
+        // `trueUpOfId`: la consulta de si el provisorio ya tiene su corrección; el resto, el ajuste posterior.
+        findFirst: jest.fn(async (args: any) => (args?.where?.trueUpOfId ? null : (opts.later ?? null))),
       },
     };
     const prisma: any = {

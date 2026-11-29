@@ -42,7 +42,7 @@ const MAX_LABEL = 28;
 /** `enero de 2026` → `ene 26`; el resto se corta para que entre en el eje. */
 export function shortCategory(value: string): string {
   const month = /^([a-záéíóúñ]+) de (\d{4})$/i.exec(value);
-  if (month) return `${month[1].slice(0, 3)} ${month[2].slice(2)}`;
+  if (month) return `${month[1].slice(0, 3).toLowerCase()} ${month[2].slice(2)}`;
   return value.length > MAX_LABEL ? `${value.slice(0, MAX_LABEL - 1)}…` : value;
 }
 
@@ -57,6 +57,7 @@ export function ReportChart({
   category,
   series,
   unit,
+  currency = 'ARS',
   horizontal = false,
 }: {
   title: string;
@@ -65,6 +66,8 @@ export function ReportChart({
   category: string;
   series: ReportChartSeries[];
   unit: 'money' | 'count';
+  /** Moneda de los importes del gráfico (un gráfico nunca mezcla monedas). */
+  currency?: string;
   horizontal?: boolean;
 }) {
   const data = rows.map((row) => {
@@ -80,9 +83,9 @@ export function ReportChart({
   if (!hasValues) return null;
 
   const formatAxis = (value: number) =>
-    unit === 'money' ? formatMoneyCompact(value) : formatNumber(value, { decimals: 0 });
+    unit === 'money' ? formatMoneyCompact(value, undefined, currency) : formatNumber(value, { decimals: 0 });
   const formatValue = (value: number) =>
-    unit === 'money' ? formatMoneyRounded(value) : formatNumber(value, { decimals: 0 });
+    unit === 'money' ? formatMoneyRounded(value, currency) : formatNumber(value, { decimals: 0 });
   const labelOf = (key: string) => series.find((s) => s.key === key)?.label ?? key;
   const height = horizontal ? Math.max(180, data.length * (series.length > 1 ? 44 : 32) + 40) : 260;
 

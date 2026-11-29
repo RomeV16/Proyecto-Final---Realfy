@@ -14,23 +14,12 @@ import {
 import type { Request, Response } from 'express';
 import { ClsService } from 'nestjs-cls';
 import { VALIDATION_MESSAGE } from '../validation/zod';
+import { isLockConflict } from '../errors/lock-errors';
 
 /** Prisma error codes we handle explicitly. */
 const PRISMA_UNIQUE_VIOLATION = 'P2002';
 const PRISMA_NOT_FOUND = 'P2025';
 const PRISMA_FOREIGN_KEY_VIOLATION = 'P2003';
-const PRISMA_WRITE_CONFLICT = 'P2034';
-
-/**
- * Interbloqueo (40P01) o tiempo de espera de un bloqueo (55P03, lock timeout): dos operaciones sobre lo mismo se
- * cruzaron y Postgres abortó una. No es un error del servidor: quien llama puede repetir el pedido.
- */
-function isLockConflict(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false;
-  if ((err as { code?: unknown }).code === PRISMA_WRITE_CONFLICT) return true;
-  const text = String((err as { message?: unknown }).message ?? '');
-  return /40P01|55P03|deadlock detected|could not obtain lock|lock timeout/i.test(text);
-}
 
 /** Shape returned on every error. */
 export interface ErrorResponseBody {

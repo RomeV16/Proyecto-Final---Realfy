@@ -328,6 +328,31 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/contracts/contracts.controller.ts#ContractsController.addPerson": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/contracts/contracts.controller.ts#ContractsController.createGuarantee": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/contracts/contracts.controller.ts#ContractsController.removeGuarantee": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/contracts/contracts.controller.ts#ContractsController.removePerson": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
+  "src/modules/contracts/contracts.controller.ts#ContractsController.updateGuarantee": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/dashboard/dashboard.controller.ts#DashboardController.getStats": null,
   "src/modules/dashboard/dashboard.controller.ts#DashboardController.getOccupancyTrend": [
     "Admin",
@@ -464,6 +489,18 @@
     "Ventas"
   ],
   "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.extend": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.undoExtension": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.handover": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.undoHandover": [
     "Admin",
     "Gerente"
   ],

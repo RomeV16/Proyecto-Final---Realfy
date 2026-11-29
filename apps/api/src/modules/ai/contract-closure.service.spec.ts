@@ -341,6 +341,54 @@ describe('ContractClosureService', () => {
       expect(mocks.prisma.client.contractClosureSummary.create).not.toHaveBeenCalled();
     });
 
+    it('CP-1980 — un contrato abierto no se cachea: al rescindirlo la próxima lectura ya lo ve cerrado', async () => {
+      const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst
+        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Activo', closureSummary: null })
+        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: null });
+      ({ module } = await buildService(mocks));
+      const service = module.get(ContractClosureService);
+
+      expect((await service.get(TENANT_ID, CONTRACT_ID)).closed).toBe(false);
+      const after = await service.get(TENANT_ID, CONTRACT_ID);
+
+      expect(after.closed).toBe(true);
+      expect(mocks.prisma.client.contract.findFirst).toHaveBeenCalledTimes(2);
+    });
+
+    it('un contrato cerrado todavía sin resumen tampoco se cachea: la lectura siguiente ve el resumen apenas se escribe', async () => {
+      const mocks = buildMocks();
+      const stored = {
+        summary: 'Resumen guardado del contrato.',
+        highlights: ['Un punto'],
+        metrics: METRICS,
+        source: 'rules' as const,
+        model: null,
+        generatedAt: new Date('2026-08-17T18:00:00.000Z'),
+      };
+      mocks.prisma.client.contract.findFirst
+        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: null })
+        .mockResolvedValueOnce({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: stored });
+      ({ module } = await buildService(mocks));
+      const service = module.get(ContractClosureService);
+
+      expect((await service.get(TENANT_ID, CONTRACT_ID)).summary).toBeNull();
+      expect((await service.get(TENANT_ID, CONTRACT_ID)).summary).not.toBeNull();
+    });
+
+    it('si la generación a raíz del cierre falla, descarta lo cacheado antes del cierre', async () => {
+      const mocks = buildMocks();
+      ({ module } = await buildService(mocks));
+      const service = module.get(ContractClosureService);
+
+      await service.get(TENANT_ID, CONTRACT_ID);
+      jest.spyOn(service, 'generate').mockRejectedValue(new Error('el modelo no responde'));
+      await service.generateOnClosure(TENANT_ID, CONTRACT_ID);
+      await service.get(TENANT_ID, CONTRACT_ID);
+
+      expect(mocks.prisma.client.contract.findFirst).toHaveBeenCalledTimes(2);
+    });
+
     it('rechaza un contrato que no existe en la inmobiliaria en sesion', async () => {
       const mocks = buildMocks();
       mocks.metrics.compute.mockResolvedValue(null);
@@ -444,8 +492,9 @@ describe('ContractClosureService', () => {
       expect(result.summary).toBeNull();
     });
 
-    it('no vuelve a la base en cada pintada de la ficha', async () => {
+    it('no vuelve a la base en cada pintada de la ficha (un contrato cerrado con su resumen)', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: STORED });
       ({ module } = await buildService(mocks));
       const service = module.get(ContractClosureService);
 
@@ -457,6 +506,7 @@ describe('ContractClosureService', () => {
 
     it('regenerar invalida lo cacheado', async () => {
       const mocks = buildMocks();
+      mocks.prisma.client.contract.findFirst.mockResolvedValue({ id: CONTRACT_ID, status: 'Rescindido', closureSummary: STORED });
       ({ module } = await buildService(mocks));
       const service = module.get(ContractClosureService);
 

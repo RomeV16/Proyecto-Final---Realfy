@@ -63,13 +63,64 @@ export const ReportFilterSchema = BaseReportFilterSchema.extend({
 
 export const ReportScheduleFrequency = z.enum(['daily', 'weekly', 'monthly']);
 
-export const CreateReportScheduleSchema = z.object({
-  reportType: ReportType,
-  frequency: ReportScheduleFrequency,
-  recipients: z.array(z.string().email()).min(1),
-  filters: z.record(z.any()).optional(),
-  format: z.enum(['excel', 'pdf']).default('excel'),
-});
+/**
+ * Filtros de un envío programado, por tipo de reporte. Un envío recurrente no fija
+ * fechas: el reporte toma el rango por defecto cada vez. Lo que cada tipo exige
+ * (el locador del estado de cuenta) se valida al programar, no al enviar.
+ */
+export const ReportScheduleFiltersByType = {
+  ownerStatement: z.object({ ownerId: z.string().uuid() }),
+  propertyProfitability: z.object({ propertyId: z.string().uuid().optional() }),
+  cashFlow: z.object({}),
+  commissionSummary: z.object({ contractId: z.string().uuid().optional() }),
+  pipelineAnalytics: z.object({ pipelineId: z.string().uuid().optional() }),
+  morosidad: z.object({
+    propertyId: z.string().uuid().optional(),
+    contractId: z.string().uuid().optional(),
+  }),
+} as const;
+
+/** Filtro de cada tipo que el envío exige para poder generarse. */
+export const REPORT_SCHEDULE_REQUIRED_FILTER: Partial<Record<z.infer<typeof ReportType>, 'ownerId'>> = {
+  ownerStatement: 'ownerId',
+};
+
+export type ReportScheduleType = z.infer<typeof ReportType>;
+
+/** Valida y limpia los filtros de un envío según su tipo; devuelve los problemas por campo. */
+export function parseReportScheduleFilters(
+  type: ReportScheduleType,
+  filters: unknown,
+): { ok: true; filters: Record<string, string> } | { ok: false; issues: Array<{ path: string; message: string }> } {
+  const result = ReportScheduleFiltersByType[type].safeParse(filters ?? {});
+  if (!result.success) {
+    return {
+      ok: false,
+      issues: result.error.issues.map((issue) => ({
+        path: issue.path.join('.') || 'filters',
+        message: issue.message,
+      })),
+    };
+  }
+  return { ok: true, filters: result.data as Record<string, string> };
+}
+
+export const CreateReportScheduleSchema = z
+  .object({
+    reportType: ReportType,
+    frequency: ReportScheduleFrequency,
+    recipients: z.array(z.string().email()).min(1),
+    filters: z.record(z.any()).optional(),
+    format: z.enum(['excel', 'pdf']).default('excel'),
+  })
+  .superRefine((value, ctx) => {
+    const parsed = parseReportScheduleFilters(value.reportType, value.filters);
+    if (!parsed.ok) {
+      for (const issue of parsed.issues) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['filters', issue.path], message: issue.message });
+      }
+    }
+  });
 
 export const UpdateReportScheduleSchema = z.object({
   reportType: ReportType.optional(),

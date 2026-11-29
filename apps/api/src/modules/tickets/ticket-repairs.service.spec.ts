@@ -40,6 +40,8 @@ interface Opts {
 
 function build(opts: Opts = {}) {
   const client: any = {
+    // El contrato se bloquea primero: `lockContract` lo toma con FOR UPDATE y lo relee.
+    $queryRaw: jest.fn().mockResolvedValue([]),
     ticket: {
       findUnique: jest.fn(async () => (opts.ticket === undefined ? ticket() : opts.ticket)),
       updateMany: jest.fn().mockResolvedValue({ count: opts.claimed ?? 1 }),
@@ -49,7 +51,10 @@ function build(opts: Opts = {}) {
       findMany: jest.fn().mockResolvedValue(opts.payments ?? []),
     },
     contractCommission: { findFirst: jest.fn().mockResolvedValue(opts.commission ?? null) },
-    contract: { findMany: jest.fn().mockResolvedValue(opts.contracts ?? [{ id: CONTRACT_ID }]) },
+    contract: {
+      findMany: jest.fn().mockResolvedValue(opts.contracts ?? [{ id: CONTRACT_ID }]),
+      findFirst: jest.fn().mockResolvedValue({ id: CONTRACT_ID, status: 'Activo' }),
+    },
     contractLessor: { findMany: jest.fn().mockResolvedValue(opts.lessors ?? [{ personId: LESSOR_ID }]) },
   };
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));

@@ -6,25 +6,32 @@ import { Badge } from '@/components/ui/badge';
 import { Icon } from '@/components/ui/icon';
 import { Sparkline, TrendDelta } from '@/components/ui/micro-viz';
 import { formatMoneyFixed, formatDate } from '@/lib/format';
+import {
+  adjustmentStatusOf,
+  type AdjustmentScheduleView,
+  type ContractAdjustmentView,
+} from '@realfy/shared';
 
 /* ──────────── Types ──────────── */
 
-interface AdjustmentEntry {
-  id: string;
-  periodNumber: number;
-  scheduledDate: string;
-  previousAmount?: string | number | null;
-  newAmount?: string | number | null;
-  percentageChange?: string | number | null;
-  adjustmentType: string;
-  status: string;
-}
-
 interface AdjustmentTimelineProps {
-  adjustments: AdjustmentEntry[];
-  schedules?: { id: string; periodNumber: number; scheduledDate: string; status: string }[];
+  adjustments: ContractAdjustmentView[];
+  schedules?: AdjustmentScheduleView[];
   /** Contract currency — defaults to peso formatting when omitted. */
   currency?: string;
+}
+
+interface TimelineItem {
+  id: string;
+  periodNumber: number;
+  /** Fecha del ajuste (la del cronograma). */
+  date: string;
+  previousAmount: string | null;
+  newAmount: string | null;
+  percentage: string | null;
+  adjustmentType: string;
+  status: 'Applied' | 'Calculated' | 'Skipped' | 'Pending';
+  isPending: boolean;
 }
 
 /* ──────────── Helpers ──────────── */
@@ -53,22 +60,32 @@ export function AdjustmentTimeline({ adjustments, schedules, currency }: Adjustm
 
   // Merge adjustments + pending schedules into a unified timeline
   const appliedPeriods = new Set(adjustments.map((a) => a.periodNumber));
-  const pendingSchedules = (schedules || [])
+  const pendingSchedules: TimelineItem[] = (schedules || [])
     .filter((s) => s.status === 'Pending' && !appliedPeriods.has(s.periodNumber))
     .map((s) => ({
       id: s.id,
       periodNumber: s.periodNumber,
-      scheduledDate: s.scheduledDate,
-      previousAmount: null as number | null,
-      newAmount: null as number | null,
-      percentageChange: null as number | null,
+      date: s.nextAdjustmentDate,
+      previousAmount: null,
+      newAmount: null,
+      percentage: null,
       adjustmentType: '',
       status: 'Pending',
       isPending: true,
     }));
 
-  const items = [
-    ...adjustments.map((a) => ({ ...a, isPending: false })),
+  const items: TimelineItem[] = [
+    ...adjustments.map((a): TimelineItem => ({
+      id: a.id,
+      periodNumber: a.periodNumber,
+      date: a.adjustmentDate,
+      previousAmount: a.previousAmount,
+      newAmount: a.newAmount,
+      percentage: a.percentage,
+      adjustmentType: a.indexType ?? '',
+      status: adjustmentStatusOf(a),
+      isPending: false,
+    })),
     ...pendingSchedules,
   ].sort((a, b) => a.periodNumber - b.periodNumber);
 
@@ -85,11 +102,11 @@ export function AdjustmentTimeline({ adjustments, schedules, currency }: Adjustm
 
   // Real series — rent after each applied adjustment, chronologically.
   const appliedChrono = items
-    .filter((i) => !i.isPending && i.newAmount != null)
+    .filter((i) => i.status === 'Applied' && i.newAmount != null)
     .sort((a, b) => a.periodNumber - b.periodNumber);
   const sparkData = appliedChrono.map((i) => Number(i.newAmount));
   const lastApplied = appliedChrono[appliedChrono.length - 1];
-  const lastPct = lastApplied?.percentageChange != null ? Number(lastApplied.percentageChange) : null;
+  const lastPct = lastApplied?.percentage != null ? Number(lastApplied.percentage) : null;
 
   const timeline = [...items].reverse();
 
@@ -117,7 +134,7 @@ export function AdjustmentTimeline({ adjustments, schedules, currency }: Adjustm
         <div className="absolute left-[13px] top-2 bottom-2 w-px bg-[var(--color-border)]" aria-hidden="true" />
         <div className="space-y-3">
           {timeline.map((item) => {
-            const pct = item.percentageChange != null ? Number(item.percentageChange) : null;
+            const pct = item.percentage != null ? Number(item.percentage) : null;
             const tone = item.isPending ? 'warning' : (STATUS_TONE[item.status] ?? 'neutral');
 
             const statusKey =
@@ -156,7 +173,7 @@ export function AdjustmentTimeline({ adjustments, schedules, currency }: Adjustm
                     </div>
                   </div>
 
-                  <p className="mb-2 text-xs text-[var(--color-muted)]">{formatDate(item.scheduledDate, 'monthYear')}</p>
+                  <p className="mb-2 text-xs text-[var(--color-muted)]">{formatDate(item.date, 'monthYear')}</p>
 
                   {!item.isPending && item.previousAmount != null && item.newAmount != null && (
                     <div className="flex flex-wrap items-center gap-2 text-sm">

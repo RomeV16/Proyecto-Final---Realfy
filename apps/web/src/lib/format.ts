@@ -71,17 +71,18 @@ export function formatMoneyRounded(
   return formatMoney(value, currency, { decimals: 0, locale });
 }
 
-/** `$1,5M`, `$250K`: ejes y etiquetas chicas de los gráficos. */
-export function formatMoneyCompact(value: number, locale?: string): string {
+/** `$1,5M`, `$250K`: ejes y etiquetas chicas de los gráficos. Con otra moneda lleva su símbolo (`US$`). */
+export function formatMoneyCompact(value: number, locale?: string, currency: string = 'ARS'): string {
   const decimalSeparator = intlLocale(locale) === 'en-US' ? '.' : ',';
   const sign = value < 0 ? '-' : '';
+  const symbol = currency === 'ARS' ? '$' : currency === 'USD' ? 'US$' : `${currency} `;
   const abs = Math.abs(value);
   // Desde 999.500 el redondeo a miles daría "$1000K": pasa a millones.
   if (Math.round(abs / 1000) >= 1000) {
-    return `${sign}$${(abs / 1_000_000).toFixed(1).replace('.', decimalSeparator)}M`;
+    return `${sign}${symbol}${(abs / 1_000_000).toFixed(1).replace('.', decimalSeparator)}M`;
   }
-  if (abs >= 1_000) return `${sign}$${Math.round(abs / 1000)}K`;
-  return `${sign}$${abs}`;
+  if (abs >= 1_000) return `${sign}${symbol}${Math.round(abs / 1000)}K`;
+  return `${sign}${symbol}${abs}`;
 }
 
 /** Número sin símbolo, con miles y decimales del locale. */

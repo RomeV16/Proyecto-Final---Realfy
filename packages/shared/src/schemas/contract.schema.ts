@@ -49,6 +49,28 @@ export const CreateGuaranteeSchema = z.object({
   policyNumber: z.string().max(100).optional(),
   startDate: dateString.optional(),
   endDate: dateString.optional(),
+}).refine(
+  (g) => !g.startDate || !g.endDate || new Date(g.endDate).getTime() >= new Date(g.startDate).getTime(),
+  { message: 'endDate must not be before startDate', path: ['endDate'] },
+);
+
+/** Campos de una garantía que se corrigen después del alta; `null` vacía el dato. */
+export const UpdateGuaranteeSchema = z.object({
+  type: z.nativeEnum(GuaranteeType).optional(),
+  status: z.nativeEnum(GuaranteeStatus).optional(),
+  description: z.string().max(1000).nullable().optional(),
+  amount: decimalString.nullable().optional(),
+  currency: z.nativeEnum(Currency).nullable().optional(),
+  issuer: z.string().max(200).nullable().optional(),
+  policyNumber: z.string().max(100).nullable().optional(),
+  startDate: dateString.nullable().optional(),
+  endDate: dateString.nullable().optional(),
+});
+
+/** Parte que se suma a un contrato ya creado: los locadores tienen su propia ruta. */
+export const AddContractPersonSchema = z.object({
+  personId: z.string().uuid(),
+  role: z.enum([PersonRole.Inquilino, PersonRole.Garante]),
 });
 
 // ─── Create Contract ────────────────────────────────────
@@ -113,6 +135,13 @@ export const CreateContractSchema = z
 
 export const UpdateContractSchema = z.object({
   status: z.nativeEnum(ContractStatus).optional(),
+  /**
+   * Propiedad, tipo, inicio, alquiler y moneda solo se corrigen en Borrador:
+   * una vez activo, cambiarlos movería las liquidaciones ya emitidas.
+   */
+  propertyId: z.string().uuid().optional(),
+  contractType: z.nativeEnum(ContractType).optional(),
+  startDate: dateString.optional(),
   endDate: dateString.optional(),
   /** Fin real o prórroga de palabra; null la quita. */
   actualEndDate: dateString.optional().nullable(),

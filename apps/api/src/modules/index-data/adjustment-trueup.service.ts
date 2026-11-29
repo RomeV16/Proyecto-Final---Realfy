@@ -1,3 +1,4 @@
+import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { Injectable, Logger } from '@nestjs/common';
 import Decimal from 'decimal.js';
 import { calculateAdjustment, calculateTrueUp, periodKey, todayInAR } from '@realfy/shared';
@@ -95,9 +96,14 @@ export class AdjustmentTrueUpService {
   private async correct(provisional: any, tenantId: string): Promise<TrueUpApplied | null> {
     let outcome: TrueUpApplied | null = null;
 
-    await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
+      // El contrato se bloquea primero y recién después se lee; un contrato cerrado no se corrige, y un provisorio que
+      // otra corrida ya corrigió tampoco.
+      await lockContract(tx, tenantId, provisional.contractId);
       const contract = await tx.contract.findUnique({ where: { id: provisional.contractId } });
-      if (!contract) return;
+      if (!contract || ['Rescindido', 'Renovado', 'Archivado'].includes(contract.status)) return;
+      const alreadyCorrected = await tx.contractAdjustment.findFirst({ where: { trueUpOfId: provisional.id }, select: { id: true } });
+      if (alreadyCorrected) return;
 
       // Con los valores de hoy y el alquiler de antes del provisorio. Si todavía
       // falta algún oficial lanza MissingIndexDataError (allowProvisional: false).

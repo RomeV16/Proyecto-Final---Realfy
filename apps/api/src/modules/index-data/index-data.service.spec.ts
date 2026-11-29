@@ -14,6 +14,7 @@ const mockDelete = jest.fn();
 
 // Escrituras y borrado por el cliente aislado; lecturas por el cliente base
 // con filtro explícito propio + sistema (DEF-01).
+const mockTransaction = jest.fn();
 const mockPrisma = {
   client: {
     indexData: {
@@ -21,6 +22,7 @@ const mockPrisma = {
       findFirst: mockFindFirst,
       delete: mockDelete,
     },
+    $transaction: mockTransaction,
   },
   baseClient: {
     indexData: {
@@ -60,6 +62,10 @@ async function expectValidationError(promise: Promise<unknown>) {
 }
 
 describe('IndexDataService', () => {
+  beforeEach(() => {
+    mockTransaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockPrisma.client));
+  });
+
   let service: IndexDataService;
 
   beforeEach(() => {
@@ -298,6 +304,34 @@ describe('IndexDataService', () => {
         service.createBulk([item('2025-01-01T00:00:00.000Z'), { indexType: 'DOLAR' }]),
       );
       expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-2029: la carga masiva es una sola transacción: si un renglón falla, el error sale de ella y se deshace todo', async () => {
+      const writes: string[] = [];
+      mockTransaction.mockImplementationOnce(async (fn: (tx: unknown) => Promise<unknown>) => {
+        const staged: string[] = [];
+        const tx = {
+          indexData: {
+            findFirst: jest.fn().mockResolvedValue(null),
+            upsert: jest.fn(async (args: any) => {
+              staged.push(args.create.period.toISOString());
+              return { id: 'r' };
+            }),
+          },
+        };
+        // Como la base: lo escrito dentro de la transacción solo se conserva si ésta termina bien.
+        const result = await fn(tx);
+        writes.push(...staged);
+        return result;
+      });
+
+      await expectValidationError(
+        service.createBulk([item('2025-01-01T00:00:00.000Z'), item('2025-01-02T00:00:00.000Z'), { indexType: 'DOLAR' }]),
+      );
+      expect(mockTransaction).toHaveBeenCalledTimes(1);
+      expect(writes).toEqual([]);
+      // Nada se escribió por fuera de la transacción.
+      expect(mockUpsert).not.toHaveBeenCalled();
     });
   });
 

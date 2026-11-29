@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { Link } from '@/i18n/navigation';
 import { Button } from '@/components/ui/button';
@@ -10,6 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/lib/api-client';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatLocalDate } from '@/lib/format';
+import { notificationHref } from '@/lib/notification-links';
+import { NOTIFICATIONS_CHANGED } from '@/hooks/use-unread-notifications';
 
 interface Notification {
   id: string;
@@ -25,6 +27,8 @@ interface Notification {
 interface PaginatedResponse<T> {
   items: T[];
   total: number;
+  /** Hay otra página después del último aviso devuelto. */
+  hasMore?: boolean;
   page: number;
   limit: number;
   totalPages: number;
@@ -57,17 +61,6 @@ const TONE_COLOR: Record<Tone, string> = {
   brand: 'var(--color-brand-500)',
 };
 
-function entityHref(n: Notification): string | undefined {
-  if (!n.entityId) return undefined;
-  const kind = (n.entityType || '').toLowerCase();
-  if (kind.includes('ticket')) return `/tickets/${n.entityId}`;
-  if (kind.includes('liquidacion')) return '/liquidaciones';
-  if (kind.includes('contract') || kind.includes('contrato')) return `/contracts/${n.entityId}`;
-  if (kind.includes('propert') || kind.includes('propiedad')) return `/properties/${n.entityId}`;
-  if (kind.includes('person') || kind.includes('persona')) return `/persons/${n.entityId}`;
-  return undefined;
-}
-
 /** Clave del día en la zona horaria de quien mira, para agrupar el listado. */
 function dayKey(date: Date): string {
   return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
@@ -90,53 +83,115 @@ function FeedSkeleton() {
   );
 }
 
+/** Avisos por página: la API da hasta 100. */
+const PAGE_SIZE = 50;
+
 export default function NotificationsPage() {
   const t = useTranslations('notifications');
   const locale = useLocale();
   const [items, setItems] = useState<Notification[]>([]);
+  const [total, setTotal] = useState(0);
+  const [unreadTotal, setUnreadTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  // Con cursor, hay más mientras la última respuesta llene la página.
+  const [hasMore, setHasMore] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const query = useCallback(
+    (after?: Notification) =>
+      `/notifications?limit=${PAGE_SIZE}${filter === 'unread' ? '&isRead=false' : ''}${
+        after ? `&before=${encodeURIComponent(new Date(after.createdAt).toISOString())}&beforeId=${after.id}` : ''
+      }`,
+    [filter],
+  );
+
+  /** El contador sale de la API: cuenta todos los no leídos, no solo los que ya se cargaron. */
+  const loadUnreadTotal = useCallback(async () => {
     try {
-      const data = await apiClient<PaginatedResponse<Notification>>('/notifications?limit=50');
+      const res = await apiClient<{ count: number }>('/notifications/unread-count');
+      setUnreadTotal(res?.count ?? 0);
+    } catch {
+      /* se conserva el último valor */
+    }
+    window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED));
+  }, []);
+
+  // Cada carga nueva (otro filtro, un reintento) invalida las anteriores: una respuesta tardía no pisa a la actual.
+  const generation = useRef(0);
+
+  const load = useCallback(async () => {
+    const mine = ++generation.current;
+    setLoading(true);
+    setMoreFailed(false);
+    try {
+      const data = await apiClient<PaginatedResponse<Notification>>(query());
+      if (mine !== generation.current) return;
       setItems(data.items ?? []);
+      setHasMore(data.hasMore ?? false);
+      setTotal(data.total ?? 0);
       setFailed(false);
     } catch {
+      if (mine !== generation.current) return;
       setFailed(true);
     } finally {
-      setLoading(false);
+      if (mine === generation.current) setLoading(false);
     }
-  }, []);
+    void loadUnreadTotal();
+  }, [query, loadUnreadTotal]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadMore = useCallback(async () => {
+    const mine = generation.current;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      // El cursor es el último aviso que ya se ve: lo que se marque leído mientras tanto no corre la lista.
+      const data = await apiClient<PaginatedResponse<Notification>>(query(items[items.length - 1]));
+      if (mine !== generation.current) return;
+      // Los avisos nuevos desplazan la paginación: no se repite lo que ya se ve.
+      setItems((prev) => {
+        const seen = new Set(prev.map((n) => n.id));
+        return [...prev, ...(data.items ?? []).filter((n) => !seen.has(n.id))];
+      });
+      setHasMore(data.hasMore ?? false);
+      setTotal(data.total ?? 0);
+    } catch {
+      if (mine === generation.current) setMoreFailed(true);
+    } finally {
+      if (mine === generation.current) setLoadingMore(false);
+    }
+  }, [items, query]);
 
   const markAsRead = useCallback(
     async (id: string) => {
       setItems((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
       try {
         await apiClient(`/notifications/${id}/read`, { method: 'PATCH' });
+        void loadUnreadTotal();
       } catch {
         void load();
       }
     },
-    [load],
+    [load, loadUnreadTotal],
   );
 
   const markAllAsRead = useCallback(async () => {
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
     try {
       await apiClient('/notifications/mark-all-read', { method: 'PATCH' });
+      void loadUnreadTotal();
     } catch {
       void load();
     }
-  }, [load]);
+  }, [load, loadUnreadTotal]);
 
-  const unread = items.filter((n) => !n.isRead).length;
+  const unread = unreadTotal ?? items.filter((n) => !n.isRead).length;
 
   const groups = useMemo(() => {
     const today = new Date();
@@ -212,7 +267,7 @@ export default function NotificationsPage() {
         <EmptyState iconName="bell" title={t('page.emptyTitle')} subtitle={t('page.emptySubtitle')} />
       )}
 
-      {!failed && items.length > 0 && groups.length === 0 && (
+      {!failed && !loading && items.length > 0 && groups.length === 0 && (
         <p className="py-10 text-center text-sm text-[var(--color-muted)]">{t('list.noUnread')}</p>
       )}
 
@@ -226,7 +281,7 @@ export default function NotificationsPage() {
             <ol className="relative ml-4 border-l border-[var(--color-border)]">
               {group.items.map((n) => {
                 const kind = kindOf(n.type);
-                const href = entityHref(n);
+                const href = notificationHref(n.entityType, n.entityId);
                 const color = TONE_COLOR[kind.tone];
                 return (
                   <li key={n.id} className="relative py-3 pl-7 pr-1">
@@ -286,6 +341,19 @@ export default function NotificationsPage() {
             </ol>
           </section>
         ))}
+
+      {!failed && hasMore && (
+        <div className="flex flex-col items-center gap-2 pt-2">
+          <Button variant="secondary" onClick={() => void loadMore()} disabled={loadingMore}>
+            {loadingMore ? t('page.loadingMore') : t('page.loadMore', { shown: items.length, total })}
+          </Button>
+          {moreFailed && (
+            <p role="alert" className="text-xs text-[var(--color-danger)]">
+              {t('page.loadMoreError')}
+            </p>
+          )}
+        </div>
+      )}
     </div>
   );
 }

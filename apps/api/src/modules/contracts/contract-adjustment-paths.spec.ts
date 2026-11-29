@@ -97,9 +97,12 @@ function build(contract: any, series: Series, previous: any = null) {
     $transaction: jest.fn(async (cb: any) => cb(tx)),
   };
   const tx = {
-    contract: { findUnique: jest.fn(async () => contract), update: jest.fn() },
+    // El contrato se bloquea primero (FOR UPDATE) y se relee con el bloqueo tomado.
+    $queryRaw: jest.fn(async () => []),
+    contract: { findUnique: jest.fn(async () => contract), findFirst: jest.fn(async () => contract), update: jest.fn() },
     adjustmentSchedule: {
-      findFirst: jest.fn(async () => previous),
+      findFirst: jest.fn(async (args: any) => (args?.where?.id ? schedule : previous)),
+      findUnique: jest.fn(async () => ({ status: 'Pending' })),
       update: jest.fn(),
     },
     contractAdjustment: {
@@ -124,6 +127,7 @@ function build(contract: any, series: Series, previous: any = null) {
     {} as any,
     adjustments,
     {} as any,
+    audit,
   );
   return { contracts, adjustments, getForPeriod, tx };
 }
@@ -350,8 +354,18 @@ describe('Caminos de cálculo del ajuste (caracterización)', () => {
       });
       const update = jest.fn();
       const txClient = {
-        contractAdjustment: { update: jest.fn() },
-        contract: { update },
+        $queryRaw: jest.fn(async () => []),
+        contractAdjustment: {
+          update: jest.fn(),
+          findFirst: jest.fn(async () => ({
+            id: 'adj-1',
+            periodNumber: 1,
+            newAmount: '110000.00',
+            adjustmentDate: new Date('2026-04-01T00:00:00.000Z'),
+            appliedAt: null,
+          })),
+        },
+        contract: { update, findFirst: jest.fn(async () => contract) },
         adjustmentSchedule: { updateMany: jest.fn() },
       };
       const prisma: any = {
@@ -376,6 +390,7 @@ describe('Caminos de cálculo del ajuste (caracterización)', () => {
         {} as any,
         adjustments as any,
         {} as any,
+        { record: jest.fn() } as any,
       );
       jest.spyOn(service, 'findOne').mockResolvedValue({} as any);
       await service.applyAdjustment('contract-1', 'adj-1');

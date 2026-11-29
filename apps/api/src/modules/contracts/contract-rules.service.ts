@@ -13,6 +13,7 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { ContractsService } from './contracts.service';
 import { denormalizedColumns, getTermsAt } from './contract-terms';
+import { assertContractOpen, lockContract, runLocked } from './contract-editable-fields';
 
 /** Campos de la versión de reglas que se copian de la anterior. */
 const TERMS_FIELDS = [
@@ -121,21 +122,24 @@ export class ContractRulesService {
   async createAgreement(
     contractId: string,
     data: unknown,
-    inTransaction?: (tx: any, agreementId: string) => Promise<void>,
+    inTransaction?: (tx: any, agreementId: string, locked: any) => Promise<void>,
   ) {
     const input = parseOrThrow(CreateContractAgreementSchema, data, 'Invalid agreement data');
-    const contract = await this.requireContract(contractId);
     const tenantId = this.tenantContext.getTenantId()!;
     const effectiveFrom = new Date(input.effectiveFrom);
 
-    if (effectiveFrom.getTime() < contract.startDate.getTime()) {
-      throw new BadRequestException({
-        error: 'AGREEMENT_BEFORE_START',
-        message: 'effectiveFrom must not be before the contract start date',
-      });
-    }
+    // Primero el contrato (bloqueado), después el convenio, la versión y el cronograma, todo en la misma transacción.
+    const agreementId = await runLocked(this.prisma, async (tx: any) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
+      if (effectiveFrom.getTime() < contract.startDate.getTime()) {
+        throw new BadRequestException({
+          error: 'AGREEMENT_BEFORE_START',
+          message: 'effectiveFrom must not be before the contract start date',
+        });
+      }
 
-    const { agreementId, periodChanged } = await this.prisma.client.$transaction(async (tx: any) => {
       const agreement = await tx.contractAgreement.create({
         data: {
           tenantId,
@@ -149,7 +153,7 @@ export class ContractRulesService {
         },
       });
 
-      if (!input.termsPatch) return { agreementId: agreement.id as string, periodChanged: false };
+      if (!input.termsPatch) return agreement.id as string;
 
       const duplicated = await tx.contractTermsVersion.findFirst({
         where: { contractId, validFrom: effectiveFrom },
@@ -181,15 +185,13 @@ export class ContractRulesService {
           ...Object.fromEntries(TERMS_FIELDS.map((f) => [f, toDbValue(f, merged[f])])),
         },
       });
-      if (inTransaction) await inTransaction(tx, agreement.id as string);
+      if (inTransaction) await inTransaction(tx, agreement.id as string, contract);
 
-      return {
-        agreementId: agreement.id as string,
-        periodChanged: await this.syncDenormalized(tx, contract),
-      };
+      const current = await tx.contract.findFirst({ where: { id: contractId } });
+      const periodChanged = await this.syncDenormalized(tx, current);
+      if (periodChanged) await this.contracts.rebuildPendingSchedule(contractId, tx);
+      return agreement.id as string;
     });
-
-    if (periodChanged) await this.contracts.rebuildPendingSchedule(contractId);
 
     this.logger.log('Created agreement', { contractId, tenantId, kind: input.kind });
     return this.findAgreement(contractId, agreementId);
@@ -200,35 +202,47 @@ export class ContractRulesService {
   /** Solo se tocan los datos del convenio, y solo si ninguna versión posterior depende de él. */
   async updateAgreement(contractId: string, agreementId: string, data: unknown) {
     const input = parseOrThrow(UpdateContractAgreementSchema, data, 'Invalid agreement data');
-    const agreement = await this.requireAgreement(contractId, agreementId);
-    await this.assertNoLaterVersions(contractId, agreement);
+    const tenantId = this.tenantContext.getTenantId()!;
 
-    await this.prisma.client.contractAgreement.update({
-      where: { id: agreementId },
-      data: {
-        ...(input.effectiveTo !== undefined && {
-          effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : null,
-        }),
-        ...(input.documentUrl !== undefined && { documentUrl: input.documentUrl }),
-        ...(input.notes !== undefined && { notes: input.notes }),
-      },
+    await runLocked(this.prisma, async (tx: any) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
+      const agreement = await tx.contractAgreement.findFirst({
+        where: { id: agreementId, contractId },
+        include: { versions: true },
+      });
+      if (!agreement) throw notFound('AGREEMENT_NOT_FOUND', 'Agreement not found');
+      await this.assertNoLaterVersions(tx, contractId, agreement);
+      await tx.contractAgreement.update({
+        where: { id: agreementId },
+        data: {
+          ...(input.effectiveTo !== undefined && {
+            effectiveTo: input.effectiveTo ? new Date(input.effectiveTo) : null,
+          }),
+          ...(input.documentUrl !== undefined && { documentUrl: input.documentUrl }),
+          ...(input.notes !== undefined && { notes: input.notes }),
+        },
+      });
     });
     return this.findAgreement(contractId, agreementId);
   }
 
   /** Borra el convenio y su versión de reglas, si no hay versiones posteriores. */
   async removeAgreement(contractId: string, agreementId: string) {
-    const contract = await this.requireContract(contractId);
-    const agreement = await this.requireAgreement(contractId, agreementId);
-    await this.assertNoLaterVersions(contractId, agreement);
+    const tenantId = this.tenantContext.getTenantId()!;
 
-    const periodChanged = await this.prisma.client.$transaction(async (tx: any) => {
+    await runLocked(this.prisma, async (tx: any) => {
+      const contract = await lockContract(tx, tenantId, contractId);
+      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+      assertContractOpen(contract.status);
       // Lo que queda en la auditoría se lee dentro de la transacción, con las versiones que caen con el convenio.
       const current = await tx.contractAgreement.findFirst({
         where: { id: agreementId, contractId },
         include: { versions: true },
       });
       if (!current) throw notFound('AGREEMENT_NOT_FOUND', 'Agreement not found');
+      await this.assertNoLaterVersions(tx, contractId, current);
       await tx.contractTermsVersion.deleteMany({ where: { agreementId } });
       await tx.contractAgreement.delete({ where: { id: agreementId } });
       await this.audit.record(tx, {
@@ -239,24 +253,14 @@ export class ContractRulesService {
         // `before` trae el convenio con todas sus versiones de términos, que caen con él.
         metadata: { operation: 'contract.agreement.remove', parent: { entity: 'Contract', id: contractId } },
       });
-      return this.syncDenormalized(tx, contract);
+      const periodChanged = await this.syncDenormalized(tx, contract);
+      if (periodChanged) await this.contracts.rebuildPendingSchedule(contractId, tx);
     });
-    if (periodChanged) await this.contracts.rebuildPendingSchedule(contractId);
 
     return { deleted: true };
   }
 
   // ─── Helpers ────────────────────────────────────────
-
-  private async requireAgreement(contractId: string, agreementId: string) {
-    await this.requireContract(contractId);
-    const agreement = await this.prisma.client.contractAgreement.findFirst({
-      where: { id: agreementId, contractId },
-      include: { versions: true },
-    });
-    if (!agreement) throw notFound('AGREEMENT_NOT_FOUND', 'Agreement not found');
-    return agreement;
-  }
 
   private findAgreement(contractId: string, agreementId: string) {
     return this.prisma.client.contractAgreement.findFirst({
@@ -266,11 +270,12 @@ export class ContractRulesService {
   }
 
   private async assertNoLaterVersions(
+    tx: any,
     contractId: string,
     agreement: { versions: { validFrom: Date }[] },
   ) {
     for (const version of agreement.versions) {
-      const later = await this.prisma.client.contractTermsVersion.count({
+      const later = await tx.contractTermsVersion.count({
         where: { contractId, validFrom: { gt: version.validFrom } },
       });
       if (later > 0) {

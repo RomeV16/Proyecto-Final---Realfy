@@ -186,6 +186,31 @@ describe('TicketListPage', () => {
     await waitFor(() => expect(apiClient).toHaveBeenLastCalledWith('/tickets?page=1&limit=20'));
   });
 
+  it('CP-2058 — una respuesta sin filtro que llega tarde no pisa a la filtrada', async () => {
+    let releaseSlow: (value: unknown) => void = () => {};
+    const slow = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    apiClient.mockImplementation((path: string) => {
+      if (path === '/tickets/assignable-users') return Promise.resolve(assignable);
+      if (path.startsWith('/properties?')) return Promise.resolve({ items: [] });
+      if (path === '/ticket-categories') return Promise.resolve([]);
+      if (path.startsWith('/tickets?') && path.includes('status=Cerrado')) {
+        return Promise.resolve(list({ data: [data[2]], meta: { total: 1, page: 1, limit: 20, totalPages: 1 } }));
+      }
+      return slow;
+    });
+    renderEs(<TicketListPage />);
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'Estado' }), 'Cerrado');
+    await screen.findByText('Ticket cerrado de prueba');
+
+    releaseSlow(list());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.getByText('Ticket cerrado de prueba')).toBeInTheDocument();
+    expect(screen.queryByText('Pérdida de agua de prueba')).not.toBeInTheDocument();
+  });
+
   it('el vacío sin filtros ofrece crear un ticket', async () => {
     mockList(() => list({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 0 } }));
     renderEs(<TicketListPage />);

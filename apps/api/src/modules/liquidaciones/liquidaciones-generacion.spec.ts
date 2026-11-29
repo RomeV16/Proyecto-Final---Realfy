@@ -41,7 +41,12 @@ function build(
   } = {},
 ) {
   const client: any = {
-    contract: { findMany: jest.fn().mockResolvedValue(contracts) },
+    // El contrato se bloquea primero (FOR UPDATE) y se relee con el bloqueo tomado.
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    contract: {
+      findMany: jest.fn().mockResolvedValue(contracts),
+      findFirst: jest.fn(async ({ where }: any) => contracts.find((c: any) => c.id === where.id) ?? null),
+    },
     liquidacion: {
       findFirst: opts.findFirst ?? jest.fn().mockResolvedValue(opts.existing ?? null),
       create: jest.fn().mockResolvedValue({ id: 'liq-new' }),
@@ -176,7 +181,13 @@ describe('LiquidacionesService.generate: reglas del contrato', () => {
     const where = client.contract.findMany.mock.calls[0][0].where;
     expect(where.startDate).toEqual({ lte: d('2026-11-30') });
     expect(where.status).toEqual({ not: 'Borrador' });
-    expect(where.OR).toEqual([{ status: 'Activo' }, { actualEndDate: { gte: d('2026-11-01') } }]);
+    // Activo, el que sigue activo con fin real, y el Vencido por entrega (inactivo) cuyo último mes todavía se liquida.
+    expect(where.OR).toEqual([
+      { isActive: true, status: 'Activo' },
+      { isActive: true, actualEndDate: { gte: d('2026-11-01') } },
+      { status: 'Vencido', actualEndDate: { gte: d('2026-11-01') } },
+    ]);
+    expect(where.isActive).toBeUndefined();
   });
 
   it('es idempotente: omite el contrato que ya tiene su liquidación', async () => {

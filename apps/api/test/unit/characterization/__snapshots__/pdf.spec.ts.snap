@@ -1689,6 +1689,14 @@ exports[`Caracterización de PDF reporte cashFlow 1`] = `
               "color": "#FFFFFF",
               "fillColor": "#4472C4",
               "fontSize": 9,
+              "text": "Moneda",
+            },
+            {
+              "alignment": "center",
+              "bold": true,
+              "color": "#FFFFFF",
+              "fillColor": "#4472C4",
+              "fontSize": 9,
               "text": "Ingresos",
             },
             {
@@ -1720,7 +1728,12 @@ exports[`Caracterización de PDF reporte cashFlow 1`] = `
             {
               "alignment": "left",
               "fontSize": 8,
-              "text": "marzo 2025",
+              "text": "marzo de 2025",
+            },
+            {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "ARS",
             },
             {
               "alignment": "right",
@@ -1743,10 +1756,53 @@ exports[`Caracterización de PDF reporte cashFlow 1`] = `
               "text": "800,00",
             },
           ],
+          [
+            {
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "TOTAL",
+            },
+            {
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "ARS",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "1.000,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "200,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "900,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "800,00",
+            },
+          ],
         ],
         "headerRows": 1,
         "widths": [
           "auto",
+          "*",
           "*",
           "*",
           "*",
@@ -1796,7 +1852,7 @@ exports[`Caracterización de PDF reporte cashFlow 1`] = `
       },
     ],
   },
-  "pageOrientation": "portrait",
+  "pageOrientation": "landscape",
   "pageSize": "A4",
   "styles": {
     "header": {
@@ -1865,7 +1921,7 @@ exports[`Caracterización de PDF reporte commissionSummary 1`] = `
               "color": "#FFFFFF",
               "fillColor": "#4472C4",
               "fontSize": 9,
-              "text": "Propietario",
+              "text": "Locador",
             },
             {
               "alignment": "center",
@@ -1882,6 +1938,14 @@ exports[`Caracterización de PDF reporte commissionSummary 1`] = `
               "fillColor": "#4472C4",
               "fontSize": 9,
               "text": "Tipo Comisión",
+            },
+            {
+              "alignment": "center",
+              "bold": true,
+              "color": "#FFFFFF",
+              "fillColor": "#4472C4",
+              "fontSize": 9,
+              "text": "Moneda",
             },
             {
               "alignment": "center",
@@ -1920,14 +1984,19 @@ exports[`Caracterización de PDF reporte commissionSummary 1`] = `
               "text": "Ana Pérez",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "03/2025",
             },
             {
               "alignment": "left",
               "fontSize": 8,
               "text": "Porcentaje",
+            },
+            {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "ARS",
             },
             {
               "alignment": "right",
@@ -1949,6 +2018,7 @@ exports[`Caracterización de PDF reporte commissionSummary 1`] = `
         "headerRows": 1,
         "widths": [
           "auto",
+          "*",
           "*",
           "*",
           "*",
@@ -2124,14 +2194,14 @@ exports[`Caracterización de PDF reporte morosidad 1`] = `
               "text": "Juan Gómez",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "03/2025",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "10/03/2025",
             },
             {
               "alignment": "right",
@@ -2235,7 +2305,7 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
         10,
       ],
       "style": "header",
-      "text": "Estado de Cuenta del Propietario",
+      "text": "Estado de Cuenta del Locador",
     },
     {
       "alignment": "center",
@@ -2274,6 +2344,14 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
               "fillColor": "#4472C4",
               "fontSize": 9,
               "text": "Propiedad",
+            },
+            {
+              "alignment": "center",
+              "bold": true,
+              "color": "#FFFFFF",
+              "fillColor": "#4472C4",
+              "fontSize": 9,
+              "text": "Moneda",
             },
             {
               "alignment": "center",
@@ -2328,6 +2406,11 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
               "text": "Depto Centro",
             },
             {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "ARS",
+            },
+            {
               "alignment": "right",
               "fontSize": 8,
               "text": "150.000,00",
@@ -2355,6 +2438,48 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
           ],
           [
             {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "03/2025",
+            },
+            {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "Depto Centro",
+            },
+            {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "USD",
+            },
+            {
+              "alignment": "right",
+              "fontSize": 8,
+              "text": "500,00",
+            },
+            {
+              "alignment": "right",
+              "fontSize": 8,
+              "text": "25,00",
+            },
+            {
+              "alignment": "right",
+              "fontSize": 8,
+              "text": "0,00",
+            },
+            {
+              "alignment": "right",
+              "fontSize": 8,
+              "text": "0,00",
+            },
+            {
+              "alignment": "right",
+              "fontSize": 8,
+              "text": "475,00",
+            },
+          ],
+          [
+            {
               "bold": true,
               "fillColor": "#E2EFDA",
               "fontSize": 9,
@@ -2366,6 +2491,12 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
               "fillColor": "#E2EFDA",
               "fontSize": 9,
               "text": "",
+            },
+            {
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "ARS",
             },
             {
               "alignment": "right",
@@ -2403,10 +2534,67 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
               "text": "141.500,00",
             },
           ],
+          [
+            {
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "TOTAL",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "",
+            },
+            {
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "USD",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "500,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "25,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "0,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "0,00",
+            },
+            {
+              "alignment": "right",
+              "bold": true,
+              "fillColor": "#E2EFDA",
+              "fontSize": 9,
+              "text": "475,00",
+            },
+          ],
         ],
         "headerRows": 1,
         "widths": [
           "auto",
+          "*",
           "*",
           "*",
           "*",
@@ -2425,7 +2613,7 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
         0,
         0,
       ],
-      "text": "1 registro(s)",
+      "text": "2 registro(s)",
     },
   ],
   "defaultStyle": {
@@ -2442,7 +2630,7 @@ exports[`Caracterización de PDF reporte ownerStatement 1`] = `
           0,
           0,
         ],
-        "text": "Estado de Cuenta del Propietario",
+        "text": "Estado de Cuenta del Locador",
       },
       {
         "alignment": "right",
@@ -2527,7 +2715,7 @@ exports[`Caracterización de PDF reporte pipelineAnalytics 1`] = `
               "color": "#FFFFFF",
               "fillColor": "#4472C4",
               "fontSize": 9,
-              "text": "Leads Actuales",
+              "text": "Interesados Actuales",
             },
             {
               "alignment": "center",
@@ -2584,9 +2772,9 @@ exports[`Caracterización de PDF reporte pipelineAnalytics 1`] = `
               "text": "0,00",
             },
             {
-              "alignment": "right",
+              "alignment": "left",
               "fontSize": 8,
-              "text": "NaN",
+              "text": "25%",
             },
             {
               "alignment": "right",
@@ -2717,6 +2905,14 @@ exports[`Caracterización de PDF reporte propertyProfitability 1`] = `
               "color": "#FFFFFF",
               "fillColor": "#4472C4",
               "fontSize": 9,
+              "text": "Moneda",
+            },
+            {
+              "alignment": "center",
+              "bold": true,
+              "color": "#FFFFFF",
+              "fillColor": "#4472C4",
+              "fontSize": 9,
               "text": "Cobrado",
             },
             {
@@ -2751,6 +2947,11 @@ exports[`Caracterización de PDF reporte propertyProfitability 1`] = `
               "text": "Depto Centro",
             },
             {
+              "alignment": "left",
+              "fontSize": 8,
+              "text": "ARS",
+            },
+            {
               "alignment": "right",
               "fontSize": 8,
               "text": "100,00",
@@ -2775,6 +2976,7 @@ exports[`Caracterización de PDF reporte propertyProfitability 1`] = `
         "headerRows": 1,
         "widths": [
           "auto",
+          "*",
           "*",
           "*",
           "*",
@@ -2824,7 +3026,7 @@ exports[`Caracterización de PDF reporte propertyProfitability 1`] = `
       },
     ],
   },
-  "pageOrientation": "portrait",
+  "pageOrientation": "landscape",
   "pageSize": "A4",
   "styles": {
     "header": {

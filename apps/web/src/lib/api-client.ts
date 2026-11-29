@@ -1,3 +1,4 @@
+import { WIZARD_DRAFT_PREFIX } from './wizard-draft';
 import { createApiClient, ApiRequestError, type BlobResult } from './create-api-client';
 
 export { ApiRequestError };
@@ -65,6 +66,14 @@ export function setStoredUser(user: { id: string; email: string; firstName: stri
 export function clearStoredUser() {
   if (typeof window !== 'undefined') {
     localStorage.removeItem('user');
+    // Lo que el usuario dejó a medias (borrador del asistente de contratos) no lo ve quien entra después.
+    try {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith(WIZARD_DRAFT_PREFIX)) sessionStorage.removeItem(key);
+      }
+    } catch {
+      /* sin almacenamiento disponible */
+    }
   }
 }
 

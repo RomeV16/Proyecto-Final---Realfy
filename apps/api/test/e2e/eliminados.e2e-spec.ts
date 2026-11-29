@@ -290,6 +290,10 @@ describe('Los registros eliminados no aparecen en los listados (e2e)', () => {
     const vigente = await propiedad(token, 'Vigente');
     const baja = await propiedad(token, 'Eliminada');
     for (const p of [vigente, baja]) {
+      // El panel cuenta la cartera de alquiler: cada propiedad tiene su operación de alquiler.
+      await prisma.baseClient.propertyOperation.create({
+        data: { tenantId: user.user.tenantId, propertyId: p.id, operationType: 'Alquiler', state: 'Disponible' },
+      });
       await http()
         .post('/api/services')
         .set(auth(token))

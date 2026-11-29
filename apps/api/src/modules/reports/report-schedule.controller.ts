@@ -11,9 +11,16 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { Roles } from '../../common/auth/roles.decorator';
-import { CreateReportScheduleSchema, UpdateReportScheduleSchema } from '@realfy/shared';
+import {
+  CreateReportScheduleSchema,
+  UpdateReportScheduleSchema,
+  parseReportScheduleFilters,
+  PersonRole,
+  type ReportScheduleType,
+} from '@realfy/shared';
 import { computeNextRunAt } from './compute-next-run-at';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
@@ -27,16 +34,57 @@ export class ReportScheduleController {
   ) {}
 
   /**
+   * Filtros del envío validados contra lo que su tipo de reporte exige, y con cada id
+   * comprobado contra la inmobiliaria: un envío con un dato que no existe nunca se enviaría.
+   */
+  private async cleanFilters(type: ReportScheduleType, filters: unknown): Promise<Record<string, string>> {
+    const parsed = parseReportScheduleFilters(type, filters);
+    if (!parsed.ok) {
+      throw new BadRequestException({
+        error: 'REPORT_FILTERS_INVALID',
+        message: `The ${type} report needs: ${parsed.issues.map((issue) => issue.path).join(', ')}`,
+        fields: parsed.issues.map((issue) => issue.path),
+      });
+    }
+    const checks: Array<[string, () => Promise<unknown>]> = [
+      // El locador de un envío periódico tiene que seguir vivo: un envío a quien ya no existe fallaría siempre. La
+      // propiedad puede estar eliminada (su historia sigue siendo un reporte válido).
+      ['ownerId', () => this.prisma.client.person.findFirst({
+          where: { id: parsed.filters.ownerId, roles: { some: { role: PersonRole.Propietario } } },
+        })],
+      ['propertyId', () => this.prisma.client.property.findFirst({ where: { id: parsed.filters.propertyId, ...includeDeleted() } })],
+      ['contractId', () => this.prisma.client.contract.findFirst({ where: { id: parsed.filters.contractId } })],
+      ['pipelineId', () => this.prisma.client.pipeline.findFirst({ where: { id: parsed.filters.pipelineId } })],
+    ];
+    for (const [field, lookup] of checks) {
+      if (parsed.filters[field] && !(await lookup())) {
+        throw new BadRequestException({
+          error: 'REPORT_FILTERS_INVALID',
+          message: `${field} does not exist or is not available`,
+          fields: [field],
+        });
+      }
+    }
+    return parsed.filters;
+  }
+
+  /**
    * GET /report-schedules — list all schedules for the current tenant.
    */
   @Roles(...MANAGEMENT_ROLES)
   @Get()
   async findAll() {
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.reportSchedule.findMany({
+    const rows = await this.prisma.client.reportSchedule.findMany({
       where: { tenantId },
       orderBy: { createdAt: 'desc' },
     });
+    // Los envíos viejos guardaron las direcciones en el motivo: no se muestran, solo el código.
+    return rows.map((row: any) =>
+      typeof row.lastError === 'string' && row.lastError.includes('@')
+        ? { ...row, lastError: row.lastError.split(':')[0] }
+        : row,
+    );
   }
 
   /**
@@ -58,6 +106,7 @@ export class ReportScheduleController {
 
     const tenantId = this.tenantContext.getTenantId()!;
     const nextRunAt = computeNextRunAt(data.frequency);
+    const filters = await this.cleanFilters(data.reportType, data.filters);
 
     const schedule = await this.prisma.client.reportSchedule.create({
       data: {
@@ -65,7 +114,7 @@ export class ReportScheduleController {
         reportType: data.reportType,
         frequency: data.frequency,
         recipients: data.recipients,
-        filters: data.filters ?? {},
+        filters,
         format: data.format,
         nextRunAt,
       },
@@ -109,6 +158,12 @@ export class ReportScheduleController {
     }
 
     const updateData: any = { ...data };
+
+    // El tipo o los filtros cambian juntos: lo que queda tiene que ser válido para el tipo resultante.
+    if (data.reportType || data.filters) {
+      const type = (data.reportType ?? existing.reportType) as ReportScheduleType;
+      updateData.filters = await this.cleanFilters(type, data.filters ?? existing.filters);
+    }
 
     // Recompute nextRunAt if frequency changed
     if (data.frequency && data.frequency !== existing.frequency) {

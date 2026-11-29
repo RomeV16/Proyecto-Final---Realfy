@@ -5,6 +5,7 @@ import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 import { FollowUpsService } from './follow-ups.service';
 import { ContractRenewalService } from './contract-renewal.service';
 import { OralExtensionService } from './oral-extension.service';
+import { ContractHandoverService } from './contract-handover.service';
 import { RenewalAddendumPdfService } from './renewal-addendum-pdf.service';
 
 /** Seguimiento de los vencimientos de contratos: semáforo y checklist. */
@@ -48,6 +49,7 @@ export class FollowUpsController {
 export class ContractExpirationsController {
   constructor(
     private readonly oralExtension: OralExtensionService,
+    private readonly handoverService: ContractHandoverService,
     private readonly renewal: ContractRenewalService,
     private readonly addendum: RenewalAddendumPdfService,
   ) {}
@@ -60,6 +62,36 @@ export class ContractExpirationsController {
   @Post(':id/oral-extension')
   async extend(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.oralExtension.extend(id, body);
+  }
+
+  /**
+   * POST /contracts/:id/oral-extension/undo — deshace la última prórroga de palabra cargada por error:
+   * vuelve el fin real al anterior y anula su convenio. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/oral-extension/undo')
+  async undoExtension(@Param('id') id: string) {
+    return this.handoverService.undoExtension(id);
+  }
+
+  /**
+   * POST /contracts/:id/handover — entrega de la propiedad: la fecha queda como fin real, el contrato
+   * pasa a Vencido y deja de ocupar la propiedad. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/handover')
+  async handover(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.handoverService.register(id, body);
+  }
+
+  /**
+   * POST /contracts/:id/handover/undo — deshace una entrega cargada por error: el contrato vuelve a como estaba,
+   * con su cronograma, sus seguimientos y la ocupación de la propiedad. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/handover/undo')
+  async undoHandover(@Param('id') id: string) {
+    return this.handoverService.undoHandover(id);
   }
 
   /**

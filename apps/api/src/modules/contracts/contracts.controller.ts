@@ -13,6 +13,7 @@ import {
 import { ContractAgreementKind } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
 import { ContractLessorsService } from './contract-lessors.service';
+import { ContractMembersService } from './contract-members.service';
 import { ContractRulesService } from './contract-rules.service';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
@@ -25,6 +26,7 @@ export class ContractsController {
   constructor(
     private readonly contractsService: ContractsService,
     private readonly lessors: ContractLessorsService,
+    private readonly members: ContractMembersService,
     private readonly rules: ContractRulesService,
     // NOTE: ContractAdjustmentService is provided by IndexDataModule (exported)
     // and imported into ContractsModule so RBAC + tenant scoping stay consistent.
@@ -176,6 +178,64 @@ export class ContractsController {
       projectedRent: preview.projectedRent.toFixed(2),
       projectedDelta: preview.projectedDelta.toFixed(2),
     };
+  }
+
+  // ─── Inquilinos, garantes y garantías ──────────────
+
+  /**
+   * POST /contracts/:id/persons — Suma un inquilino (solo en Borrador) o un garante.
+   * Ventas+ roles (Admin, Gerente, Ventas).
+   */
+  @Roles(...SALES_ROLES)
+  @Post(':id/persons')
+  async addPerson(@Param('id') id: string, @Body() body: Record<string, any>) {
+    return this.members.addPerson(id, body);
+  }
+
+  /**
+   * DELETE /contracts/:id/persons/:contractPersonId — Quita un inquilino (solo en
+   * Borrador) o un garante.
+   * Ventas+ roles (Admin, Gerente, Ventas).
+   */
+  @Roles(...SALES_ROLES)
+  @Delete(':id/persons/:contractPersonId')
+  async removePerson(@Param('id') id: string, @Param('contractPersonId') contractPersonId: string) {
+    return this.members.removePerson(id, contractPersonId);
+  }
+
+  /**
+   * POST /contracts/:id/guarantees — Agrega una garantía (Borrador o Activo).
+   * Ventas+ roles (Admin, Gerente, Ventas).
+   */
+  @Roles(...SALES_ROLES)
+  @Post(':id/guarantees')
+  async createGuarantee(@Param('id') id: string, @Body() body: Record<string, any>) {
+    return this.members.createGuarantee(id, body);
+  }
+
+  /**
+   * PATCH /contracts/:id/guarantees/:guaranteeId — Corrige una garantía (Borrador o Activo).
+   * Ventas+ roles (Admin, Gerente, Ventas).
+   */
+  @Roles(...SALES_ROLES)
+  @Patch(':id/guarantees/:guaranteeId')
+  async updateGuarantee(
+    @Param('id') id: string,
+    @Param('guaranteeId') guaranteeId: string,
+    @Body() body: Record<string, any>,
+  ) {
+    return this.members.updateGuarantee(id, guaranteeId, body);
+  }
+
+  /**
+   * DELETE /contracts/:id/guarantees/:guaranteeId — Quita una garantía de un Borrador;
+   * en un contrato activo se cancela con PATCH.
+   * Ventas+ roles (Admin, Gerente, Ventas).
+   */
+  @Roles(...SALES_ROLES)
+  @Delete(':id/guarantees/:guaranteeId')
+  async removeGuarantee(@Param('id') id: string, @Param('guaranteeId') guaranteeId: string) {
+    return this.members.removeGuarantee(id, guaranteeId);
   }
 
   // ─── Locadores ─────────────────────────────────────

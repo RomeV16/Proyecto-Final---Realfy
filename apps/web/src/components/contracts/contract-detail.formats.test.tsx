@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
@@ -182,14 +182,14 @@ describe('ContractDetailView — formatos y secciones', () => {
   });
 
   it('si el contrato no existe muestra error y enlace de vuelta', async () => {
-    apiClient.mockRejectedValue(new Error('404'));
+    apiClient.mockRejectedValue(new ApiRequestError(404, 'CONTRACT_NOT_FOUND', 'no existe'));
     renderEs(<ContractDetailView contractId="c-1" />);
-    await screen.findByRole('heading', { level: 2 });
+    await screen.findByRole('heading', { level: 2, name: 'Este contrato no existe o ya no está disponible.' });
     expect(screen.getByRole('link').getAttribute('href')).toBe('/es/contracts');
   });
 
   it('calcula el ajuste pendiente y avisa del éxito', async () => {
-    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, scheduledDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
+    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, nextAdjustmentDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
     handlers['POST /contracts/c-1/adjustments/calculate'] = () => Promise.resolve({});
     const { user } = await renderDetail();
     await user.click(screen.getByRole('button', { name: /Calcular ajuste/i }));
@@ -203,7 +203,7 @@ describe('ContractDetailView — formatos y secciones', () => {
   });
 
   it('si calcular falla muestra el mensaje de la API', async () => {
-    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, scheduledDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
+    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, nextAdjustmentDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
     handlers['POST /contracts/c-1/adjustments/calculate'] = () =>
       Promise.reject(new ApiRequestError(400, 'X', 'Sin índice cargado'));
     const { user } = await renderDetail();
@@ -213,27 +213,36 @@ describe('ContractDetailView — formatos y secciones', () => {
 
   it('solo el rol con permiso de gestión calcula; Lectura no ve acciones', async () => {
     auth.role = 'Lectura';
-    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, scheduledDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
+    current = contract({ schedules: [{ id: 's-1', periodNumber: 1, nextAdjustmentDate: '2026-04-01T00:00:00.000Z', status: 'Pending' }] });
     await renderDetail();
     expect(screen.queryByRole('button', { name: /Calcular ajuste/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Generar/i })).not.toBeInTheDocument();
   });
 
-  it('aplica un ajuste calculado (solo Admin y Gerente)', async () => {
+  it('aplica un ajuste calculado (solo Admin y Gerente), tras confirmarlo', async () => {
     current = contract({
       adjustments: [
         {
           id: 'a-1',
+          contractId: 'c-1',
           periodNumber: 1,
-          scheduledDate: '2026-04-01T00:00:00.000Z',
-          adjustmentType: 'IPC',
-          status: 'Calculated',
+          adjustmentDate: '2026-04-01T00:00:00.000Z',
+          previousAmount: '100000',
+          newAmount: '110000',
+          percentage: '10',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: null,
+          isProvisional: false,
         },
       ],
     });
     handlers['POST /contracts/c-1/adjustments/a-1/apply'] = () => Promise.resolve({});
     const { user } = await renderDetail();
     await user.click(screen.getByRole('button', { name: /Aplicar ajuste/i }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Aplicar ajuste/i }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/contracts/c-1/adjustments/a-1/apply', { method: 'POST' }),
     );
@@ -242,12 +251,27 @@ describe('ContractDetailView — formatos y secciones', () => {
   it('si aplicar falla sin mensaje de la API usa el genérico', async () => {
     current = contract({
       adjustments: [
-        { id: 'a-1', periodNumber: 1, scheduledDate: '2026-04-01T00:00:00.000Z', adjustmentType: 'IPC', status: 'Calculated' },
+        {
+          id: 'a-1',
+          contractId: 'c-1',
+          periodNumber: 1,
+          adjustmentDate: '2026-04-01T00:00:00.000Z',
+          previousAmount: '100000',
+          newAmount: '110000',
+          percentage: '10',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: null,
+          isProvisional: false,
+        },
       ],
     });
     handlers['POST /contracts/c-1/adjustments/a-1/apply'] = () => Promise.reject(new Error('caído'));
     const { user } = await renderDetail();
     await user.click(screen.getByRole('button', { name: /Aplicar ajuste/i }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Aplicar ajuste/i }));
     await waitFor(() =>
       expect(document.body.textContent).toMatch(/No se pudo|Error/i),
     );
@@ -257,7 +281,21 @@ describe('ContractDetailView — formatos y secciones', () => {
     auth.role = 'Ventas';
     current = contract({
       adjustments: [
-        { id: 'a-1', periodNumber: 1, scheduledDate: '2026-04-01T00:00:00.000Z', adjustmentType: 'IPC', status: 'Calculated' },
+        {
+          id: 'a-1',
+          contractId: 'c-1',
+          periodNumber: 1,
+          adjustmentDate: '2026-04-01T00:00:00.000Z',
+          previousAmount: '100000',
+          newAmount: '110000',
+          percentage: '10',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: null,
+          isProvisional: false,
+        },
       ],
     });
     await renderDetail();
@@ -275,32 +313,48 @@ describe('ContractDetailView — formatos y secciones', () => {
       adjustments: [
         {
           id: 'a-1',
+          contractId: 'c-1',
           periodNumber: 1,
-          scheduledDate: '2026-04-01T00:00:00.000Z',
+          adjustmentDate: '2026-04-01T00:00:00.000Z',
           previousAmount: '100000',
           newAmount: '110000',
-          percentageChange: '10',
-          adjustmentType: 'IPC',
-          status: 'Applied',
+          percentage: '10',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: '2026-04-01T09:00:00.000Z',
+          isProvisional: false,
         },
         {
           id: 'a-2',
+          contractId: 'c-1',
           periodNumber: 2,
-          scheduledDate: '2026-07-01T00:00:00.000Z',
+          adjustmentDate: '2026-07-01T00:00:00.000Z',
           previousAmount: '110000',
           newAmount: '105000',
-          percentageChange: '-4.5',
-          adjustmentType: 'IPC',
-          status: 'Applied',
+          percentage: '-4.5',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: '2026-04-01T09:00:00.000Z',
+          isProvisional: false,
         },
         {
           id: 'a-3',
+          contractId: 'c-1',
           periodNumber: 3,
-          scheduledDate: '2026-10-01T00:00:00.000Z',
+          adjustmentDate: '2026-10-01T00:00:00.000Z',
           previousAmount: '105000',
           newAmount: '105000',
-          adjustmentType: 'IPC',
-          status: 'Applied',
+          percentage: '0',
+          currency: 'ARS',
+          indexType: 'IPC',
+          notes: null,
+          calculatedAt: '2026-03-20T00:00:00.000Z',
+          appliedAt: '2026-04-01T09:00:00.000Z',
+          isProvisional: false,
         },
       ],
     });
@@ -308,19 +362,19 @@ describe('ContractDetailView — formatos y secciones', () => {
       Promise.resolve({
         period: '2026-10',
         indexType: 'IPC',
-        factor: 1.0523,
-        currentRent: 100000,
-        projectedRent: 105230,
-        projectedDelta: 5230,
+        factor: '1.052300',
+        currentRent: '100000.00',
+        projectedRent: '105230.00',
+        projectedDelta: '5230.00',
       });
     const { user, container } = await renderDetail();
     await user.click(screen.getByRole('button', { name: /Ajustes/i }));
-    await waitFor(() => expect(container.textContent).toContain('1.0523'));
+    await waitFor(() => expect(norm(container.textContent)).toContain('1,0523'));
     const text = norm(container.textContent);
     expect(text).toContain('$ 105.230,00');
     expect(text).toContain('+$ 5.230,00');
-    expect(text).toContain('+10.0%');
-    expect(text).toContain('-4.5%');
+    expect(text).toContain('+10 %');
+    expect(text).toContain('-4,5 %');
     expect(text).toContain('$ 110.000,00');
   });
 
@@ -329,14 +383,14 @@ describe('ContractDetailView — formatos y secciones', () => {
       Promise.resolve({
         period: '2026-10',
         indexType: 'IPC',
-        factor: 0.98,
-        currentRent: 100000,
-        projectedRent: 98000,
-        projectedDelta: -2000,
+        factor: '0.980000',
+        currentRent: '100000.00',
+        projectedRent: '98000.00',
+        projectedDelta: '-2000.00',
       });
     const { user, container } = await renderDetail();
     await user.click(screen.getByRole('button', { name: /Ajustes/i }));
-    await waitFor(() => expect(container.textContent).toContain('0.9800'));
+    await waitFor(() => expect(norm(container.textContent)).toContain('0,9800'));
     expect(norm(container.textContent)).not.toContain('+$ 2.000,00');
   });
 

@@ -157,7 +157,8 @@ describe('Lectores de deuda: escenario con pago parcial y liquidación vencida',
     const report = await new ReportsService(prisma, tenantContext).getMorosidad({});
 
     expect(report.rows.map((r: any) => r.monto)).toEqual(['150000.00', '50000.25']);
-    expect(report.summary).toEqual({ totalVencido: '200000.25', cantidadVencidas: '2' });
+    expect(report.summary).toEqual({ cantidadVencidas: '2' });
+    expect(report.totals).toEqual([{ moneda: 'ARS', values: { monto: '200000.25' } }]);
   });
 
   it('morosos de punitorios (PenaltiesController.getDelinquentTenants)', async () => {

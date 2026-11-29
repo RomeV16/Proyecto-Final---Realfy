@@ -41,6 +41,7 @@ function build(opts: { contract?: any; charge?: any; liquidacion?: any; updated?
       updateMany: jest.fn().mockResolvedValue({ count: opts.updated ?? 1 }),
     },
   };
+  client.$queryRaw = jest.fn().mockResolvedValue([]);
   client.$transaction = jest.fn((fn: (tx: any) => unknown) => fn(client));
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const defaults = { get: jest.fn().mockResolvedValue({ commissionPct: 7, upfrontThresholdFees: 2, upfrontBasis: 'ComisionPactada' }) };
