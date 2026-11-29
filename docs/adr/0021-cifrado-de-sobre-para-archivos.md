@@ -160,12 +160,18 @@ desarrollo no abre con la clave de desarrollo.
 1. Se agrega `DATA_MASTER_KEY_V2` y se pone `DATA_MASTER_KEY_ACTIVE=2`. Al
    arrancar se crea el testigo de la 2; lo nuevo se envuelve con la 2 y la 1
    sigue abriendo lo anterior.
-2. `rewrapEnvelope` vuelve a envolver cada clave de datos con la versión activa
-   (o la pedida), sin tocar el objeto del almacenamiento. Antes de devolver el
-   sobre nuevo lo abre para comprobarlo. El recorrido por lotes de los archivos
-   guardados llega con el almacén.
+2. `rewrapEnvelope` vuelve a envolver cada clave de datos, desde la versión que
+   dice su sobre hacia la activa, sin tocar el objeto del almacenamiento. Antes
+   de devolver el sobre nuevo lo abre para comprobarlo. El recorrido por lotes de
+   los archivos guardados llega con el almacén.
 3. Cuando ningún sobre usa la 1, se quita `DATA_MASTER_KEY_V1`. Su testigo queda
    en la tabla y ya no se exige.
+
+Se envuelve siempre con la versión activa, nunca con otra elegida al llamar,
+porque la activa es la única cuyo testigo se crea al arrancar. Así toda versión
+que alguna vez envolvió una clave tiene su testigo, y una clave equivocada para
+cualquiera de ellas se detecta al arrancar y no al leer un archivo. Para volver a
+una versión anterior, se la activa.
 
 ### Tamaño
 

@@ -34,7 +34,7 @@ export class FileCryptoService {
   }
 
   /**
-   * Vuelve a envolver la clave de datos con la versión activa (o la pedida) o
+   * Vuelve a envolver la clave de datos con la versión activa, y opcionalmente
    * para un dueño nuevo, sin recifrar el objeto. Para la rotación de la clave
    * maestra y para la fusión de personas.
    */

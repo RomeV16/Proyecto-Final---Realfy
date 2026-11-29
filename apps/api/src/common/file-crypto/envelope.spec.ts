@@ -248,12 +248,13 @@ describe('cifrado de sobre de archivos', () => {
       expect(openFile(original.object, original.envelope, ctxA, v1v2Active2)).toEqual(plaintext);
     });
 
-    it('con una versión de destino explícita, y nunca hacia una que no está configurada', () => {
+    it('el destino es siempre la versión activa: para volver a la 1 se activa la 1', () => {
       const original = sealFile(Buffer.from('x'), ctxA, v1v2Active2);
-      const back = rewrapEnvelope(original.envelope, ctxA, v1v2Active2, { toVersion: 1 });
+      const back = rewrapEnvelope(original.envelope, ctxA, v1v2Active1);
       expect(back.keyVersion).toBe(1);
       expect(openFile(original.object, back.envelope, ctxA, v1)).toEqual(Buffer.from('x'));
-      expect(() => rewrapEnvelope(original.envelope, ctxA, v1v2Active2, { toVersion: 3 })).toThrow(FileKeyUnavailableError);
+      // Sin la versión del sobre configurada no hay nada que volver a envolver.
+      expect(() => rewrapEnvelope(original.envelope, ctxA, v1)).toThrow(FileKeyUnavailableError);
     });
 
     it('cada sobre nuevo tiene su propio nonce', () => {

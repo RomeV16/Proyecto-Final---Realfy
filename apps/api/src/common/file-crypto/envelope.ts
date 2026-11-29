@@ -135,16 +135,20 @@ export function openFile(object: Buffer, envelope: Buffer, ctx: FileCryptoContex
 }
 
 export interface RewrapOptions {
-  /** Versión de destino; por defecto, la activa. */
-  toVersion?: number;
   /** Dueño nuevo; por defecto, el mismo del contexto. */
   owner?: FileOwner;
 }
 
 /**
- * Vuelve a envolver la clave de datos de un objeto, con otra versión de la
- * clave maestra o para otro dueño, sin tocar el objeto cifrado. Antes de
- * devolver el sobre nuevo lo abre y comprueba que da la misma clave de datos.
+ * Vuelve a envolver la clave de datos de un objeto con la versión activa de la
+ * clave maestra, desde la versión que diga su sobre, y opcionalmente para otro
+ * dueño, sin tocar el objeto cifrado. Antes de devolver el sobre nuevo lo abre
+ * para comprobarlo.
+ *
+ * El destino es siempre la versión activa, porque es la única cuyo testigo se
+ * crea al arrancar: así toda versión que alguna vez envolvió una clave tiene su
+ * testigo y una clave equivocada para ella se detecta al arrancar. Para volver
+ * a una versión anterior, se la activa.
  */
 export function rewrapEnvelope(
   envelope: Buffer,
@@ -157,7 +161,7 @@ export function rewrapEnvelope(
   const { owner } = options;
   const target: FileCryptoContext = owner ? { ...ctx, ownerType: owner.ownerType, ownerId: owner.ownerId } : ctx;
   assertContext(target);
-  const keyVersion = options.toVersion ?? keys.activeVersion();
+  const keyVersion = keys.activeVersion();
   const dataKey = unwrapDataKey(keys, envelope, ctx);
   try {
     const rewrapped = wrapDataKey(keys, keyVersion, dataKey, target);
