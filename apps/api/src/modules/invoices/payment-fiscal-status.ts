@@ -123,11 +123,16 @@ type VoucherWithNotes = VoucherLike & { creditNotes?: VoucherLike[] };
 export function netInvoicedByCurrency(vouchers: VoucherWithNotes[], fallbackCurrency: string): Map<string, Decimal> {
   const seen = new Map<string, VoucherLike & { currency: string }>();
   const emitted = (v: VoucherLike) => v.status === undefined || v.status === 'Emitido';
-  for (const v of vouchers) {
+  // Cada comprobante se cuenta una vez por su id (uno sin id, por su posición).
+  const keyOf = (v: VoucherLike, where: string) => v.id ?? where;
+  vouchers.forEach((v, i) => {
     const currency = v.currency ?? fallbackCurrency;
-    if (emitted(v)) seen.set(v.id, { ...v, currency });
-    for (const n of v.creditNotes ?? []) if (emitted(n) && !seen.has(n.id)) seen.set(n.id, { ...n, currency: n.currency ?? currency });
-  }
+    if (emitted(v)) seen.set(keyOf(v, `#${i}`), { ...v, currency });
+    (v.creditNotes ?? []).forEach((n, j) => {
+      const key = keyOf(n, `#${i}.${j}`);
+      if (emitted(n) && !seen.has(key)) seen.set(key, { ...n, currency: n.currency ?? currency });
+    });
+  });
   const out = new Map<string, Decimal>();
   for (const v of seen.values()) out.set(v.currency, (out.get(v.currency) ?? new Decimal(0)).plus(signedTotal(v)));
   return out;
