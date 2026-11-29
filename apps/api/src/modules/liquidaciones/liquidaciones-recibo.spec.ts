@@ -239,7 +239,7 @@ describe('recibo: PDF', () => {
   });
 
   it.each(['Enviada', 'Vencida', 'Aprobada'])(
-    'una liquidación %s sin cobros se titula liquidación y no lleva número de recibo (DEF-523)',
+    'CP-2837 (DEF-523) — una liquidación %s sin cobros se titula liquidación y no lleva número de recibo',
     async (status) => {
       const { service } = build(liquidacion({ status, receiptSeq: 1 }));
       await service.generatePdf('liq-1');
@@ -250,7 +250,7 @@ describe('recibo: PDF', () => {
     },
   );
 
-  it('un cobro anulado no vuelve recibo a la liquidación (DEF-523)', async () => {
+  it('CP-2838 (DEF-523) — un cobro anulado no vuelve recibo a la liquidación', async () => {
     const voided = { id: 'p-1', method: 'Efectivo', amount: '312000.00', paidAt: d('2026-11-05'), reference: null, voidedAt: d('2026-11-06') };
     const { service } = build(liquidacion({ status: 'Vencida', receiptSeq: 1, payments: [voided] }));
     await service.generatePdf('liq-1');
@@ -259,7 +259,7 @@ describe('recibo: PDF', () => {
     expect(all.some((t) => /RECIBO/i.test(t))).toBe(false);
   });
 
-  it('una liquidación cerrada sin cobro no es un recibo (DEF-523)', async () => {
+  it('CP-2839 (DEF-523) — una liquidación cerrada sin cobro no es un recibo', async () => {
     const { service } = build(liquidacion({ status: 'Pagada', receiptSeq: 3, total: '0.00', subtotal: '0.00', lineItems: [] }));
     await service.generatePdf('liq-1');
     expect(texts(docs[0]).some((t) => /RECIBO/i.test(t))).toBe(false);

@@ -364,7 +364,10 @@ proveedor: la persona sigue activa y sus contratos no lo impiden. Quitar el rol 
 de la persona es la misma baja, con los mismos bloqueos, y toda baja queda en la auditoría; si
 Proveedor es el único rol de la persona no se elimina a la persona sin avisar: el sistema explica que
 para eso hay que eliminar a la persona desde su ficha o al proveedor desde Proveedores. Un rol Proveedor
-suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. La ficha de persona no
+suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. Eliminar a una persona
+que es proveedor también da de baja su perfil de proveedor, con la misma fecha y el mismo autor, y si
+tenía acceso al portal su credencial queda inactiva y sus sesiones se cierran; ninguna de las dos se
+reactiva sola, y para devolverle el acceso al portal hay que volver a invitarla. La ficha de persona no
 ofrece asignar Proveedor: enlaza a *Nuevo proveedor*, que crea el perfil (rubros y zonas). Un proveedor
 dado de baja, sin el rol o pausado no se ofrece ni se acepta para asignarle un ticket o pedirle un
 presupuesto. El alta de proveedor tiene el campo CUIT (se valida el dígito verificador): si se vuelve a dar
@@ -1157,8 +1160,7 @@ Pagada; puede quedar Vencida o Anulada. En el detalle (`/liquidaciones/[id]`) se
 ven los conceptos (alquiler, ajuste, extras, descuentos, punitorios) con el subtotal y
 el total, los pagos con el saldo pendiente y el seguimiento (generada, enviada al
 inquilino, pagada); antes de aprobar se agregan, editan o quitan los conceptos que
-hagan falta. *Enviar* pide confirmación: numera el recibo y le manda la liquidación
-por correo al inquilino.
+hagan falta. *Enviar* pide confirmación y le manda la liquidación por correo al inquilino.
 
 **Pagada no se marca a mano.** No hay un botón para marcarla: una liquidación
 queda Pagada sola cuando los cobros registrados cubren el total, con la fecha del
@@ -1188,9 +1190,13 @@ el alquiler usa un ajuste provisional, la liquidación se marca *Provisional* y 
 como *Pago a cuenta*.
 
 Al aprobar la liquidación se le asigna un número de recibo, correlativo dentro de
-la inmobiliaria; no cambia al enviarla. *Imprimir recibo* descarga el PDF con el
-número, el monto en letras, la leyenda «Cobrado por cuenta y orden de» los
-locadores del contrato y los renglones agrupados según a quién corresponden.
+la inmobiliaria; no cambia al enviarla. El número solo se ve y se imprime cuando la
+liquidación tiene al menos un cobro vigente: *Imprimir recibo* descarga entonces el
+PDF titulado «Recibo Nº», con el número, el monto en letras, la leyenda «Cobrado por
+cuenta y orden de» los locadores del contrato y los renglones agrupados según a quién
+corresponden. Mientras no haya cobros (enviada, vencida, con el cobro anulado o cerrada
+sin cobro) el documento es la liquidación: el botón dice *Descargar liquidación*, el
+PDF se titula «Liquidación» y no lleva número de recibo ni se muestra en la pantalla.
 
 La liquidación tiene su comprobante en PDF, descargable desde el listado y desde
 el detalle. Es el documento que el inquilino ve en su portal. El archivo se baja

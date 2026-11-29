@@ -2218,3 +2218,30 @@ Sobre los cruces CP-2577 a CP-2585 (CP-2586 y CP-2573 pasan también sin el bloq
 | CP-2375 | Envío programado sin correo configurado | queda retenido: no se genera el archivo y el cronograma avanza | `modules/reports/report-scheduler.service.spec.ts::CP-2375` | verde (29 nov) |
 
 Sobre CP-2356 a CP-2359 y CP-2702 a CP-2704: cada prueba retiene el `FOR UPDATE` del contrato desde otra conexión, lanza los pedidos, comprueba que ninguno termina mientras el bloqueo sigue retenido y recién entonces lo libera. Quitando el `FOR UPDATE` de `lockContract` (corrida de comprobación del 29 nov), CP-2357, CP-2358, CP-2360 y CP-2361 fallan; CP-2356, CP-2359 y CP-2362 siguen pasando porque la primera escritura de cada pedido ya espera la fila: prueban la espera y la ausencia de errores 500, no el bloqueo por sí solo.
+
+## Recibo solo con cobros y bajas en cascada de la persona (verificación de la demo)
+
+Banda CP-2830 a CP-2849 (usados CP-2830 a CP-2849). Origen: DEF-523 a DEF-525. El resultado esperado se fijó antes de corregir.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2830 | PDF de una liquidación enviada sin cobros | se titula «LIQUIDACIÓN» y no lleva «RECIBO» ni el número de recibo | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2830` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2831 | PDF con un cobro vigente y con el cobro anulado | con el cobro se titula «RECIBO Nº 00000001»; anulado el cobro vuelve a «LIQUIDACIÓN» sin número | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2831` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2832 | PDF de una liquidación cerrada sin cobro | se titula «LIQUIDACIÓN» y no lleva número de recibo | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2832` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2833 | Eliminar una persona con rol Proveedor | el perfil queda con la misma `deletedAt` y `deletedById` que la persona, conserva su pausa y deja el registro de auditoría `person-delete-cascade` | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2833` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2834 | Eliminar al proveedor desde Proveedores | el perfil queda con la baja de su persona | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2834` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2835 | Eliminar una persona con portal | la credencial queda inactiva, las sesiones revocadas y el ingreso y la renovación responden 401 | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2835` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2836 | Eliminar a una persona no toca a otra con portal | la credencial de la otra sigue activa y ella ingresa | `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2836` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2837 | Título del PDF de una liquidación enviada, vencida o aprobada sin cobros | «LIQUIDACIÓN», sin «RECIBO» ni número | `liquidaciones/liquidaciones-recibo.spec.ts::CP-2837` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2838 | Un cobro anulado no vuelve recibo a la liquidación | «LIQUIDACIÓN», sin «RECIBO» | `liquidaciones/liquidaciones-recibo.spec.ts::CP-2838` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2839 | Una liquidación cerrada sin cobro no es un recibo | «LIQUIDACIÓN», sin «RECIBO» | `liquidaciones/liquidaciones-recibo.spec.ts::CP-2839` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2840 | Pantalla de una liquidación sin cobros | no muestra «Recibo Nº» ni «Se numera al aprobar»; ofrece «Descargar liquidación» y baja `liquidacion-<id>.pdf` | `liquidacion-detail.screen.test.tsx::CP-2840` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2841 | Pantalla con el cobro anulado | no muestra el número ni ofrece «Imprimir recibo» | `liquidacion-detail.screen.test.tsx::CP-2841` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2842 | Pantalla con un cobro vigente | muestra «Recibo Nº» y «Imprimir recibo» baja `recibo-<número>.pdf` | `liquidacion-detail.screen.test.tsx::CP-2842` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2843 | La baja de la persona marca el perfil de proveedor vivo | misma fecha y autor que la persona, en la misma transacción | `persons/person-removal.spec.ts::CP-2843` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2844 | Sin perfil vivo no se toca ninguno | no se escribe sobre un perfil ya dado de baja | `persons/person-removal.spec.ts::CP-2844` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2845 | La baja de la persona desactiva su credencial del portal | `isActive = false` y sesiones revocadas | `persons/person-removal.spec.ts::CP-2845` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2846 | Sin credencial activa no se escribe nada | ninguna actualización | `persons/person-removal.spec.ts::CP-2846` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2847 | Auditoría de lo que cae con la persona | un registro `person-delete-cascade` por el perfil y otro por la credencial; ninguno si no había | `persons/persons.soft-delete.spec.ts::CP-2847` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2848 | Eliminar al proveedor que solo es proveedor | el perfil cae con la persona y conserva su pausa | `providers/providers.soft-delete.spec.ts::CP-1735 (actualizado)` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |
+| CP-2849 | Ensayo de la migración de datos | los perfiles y credenciales de personas eliminadas quedan dados de baja, con sus sesiones revocadas; los de personas vivas, la pausa y los conteos no cambian; reaplicar no cambia nada | `test/migration-data/checks/49_baja_en_cascada_de_perfil_y_credenciales.sql` | ejecutado en local el 29 nov, sin CI sobre esta rama todavía |

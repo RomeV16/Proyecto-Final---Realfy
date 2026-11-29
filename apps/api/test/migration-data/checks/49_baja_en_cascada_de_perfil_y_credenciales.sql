@@ -1,5 +1,5 @@
 -- migracion: 20261129195041_baja_en_cascada_de_perfil_y_credenciales_de_personas_eliminadas
--- Los perfiles de proveedor y las credenciales del portal de personas eliminadas caen con ellas; las de personas
+-- CP-2849. Los perfiles de proveedor y las credenciales del portal de personas eliminadas caen con ellas; las de personas
 -- vivas no se tocan. Devuelve filas SOLO si algo salió mal.
 
 SELECT 'perfil de persona eliminada sin la baja de su persona' AS problema, pp."id" AS detalle

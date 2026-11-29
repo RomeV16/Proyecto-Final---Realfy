@@ -22,6 +22,16 @@ export const IS_PROVIDER = {
 };
 
 /**
+ * Lo mismo sin exigir el perfil vivo: para leer la ficha de un proveedor eliminado junto con su persona (el perfil cae
+ * con ella, `softDeletePerson`). Quien dejó de ser proveedor y sigue con otros roles ya no tiene el rol `Proveedor`, así
+ * que no entra. Va junto a `includeDeleted()`.
+ */
+export const IS_PROVIDER_OR_DELETED = {
+  providerProfile: { isNot: null },
+  roles: { some: { role: PersonRole.Proveedor } },
+};
+
+/**
  * Proveedor vigente: persona activa, con el rol, y con un perfil que no está pausado ni eliminado. Es lo
  * que exige asignarle un ticket o pedirle un presupuesto.
  */
@@ -34,12 +44,13 @@ export const CURRENT_PROVIDER = {
  * Lo mismo sin mirar a la persona: para distinguir una persona eliminada (409 `PERSON_INACTIVE`) de un
  * proveedor que no existe o está pausado (404). Va junto a `includeDeleted()`.
  */
-export const PROVIDER_ROLE_AND_PROFILE = providerRoleAndProfile();
+export const PROVIDER_ROLE_AND_PROFILE = providerRoleAndProfile(true);
 
-function providerRoleAndProfile() {
+/** `withDeletedProfile`: el perfil de una persona eliminada también está eliminado y no se descarta por eso. */
+function providerRoleAndProfile(withDeletedProfile = false) {
   return {
     roles: { some: { role: PersonRole.Proveedor } },
-    providerProfile: { is: { isActive: true, deletedAt: null } },
+    providerProfile: { is: withDeletedProfile ? { isActive: true } : { isActive: true, deletedAt: null } },
   };
 }
 

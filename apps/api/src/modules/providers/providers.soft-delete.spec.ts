@@ -44,7 +44,7 @@ describe('ProvidersService.softDelete', () => {
     property: { title: 'Depto Centro' },
   };
 
-  it('CP-1735 — eliminar un proveedor que solo es proveedor es eliminar a su persona; el perfil cae con ella y conserva su pausa (DEF-524)', async () => {
+  it('CP-1735 — eliminar un proveedor que solo es proveedor es eliminar a su persona; el perfil cae con ella y conserva su pausa (DEF-524, CP-2848)', async () => {
     const { service, tx } = build();
     await expect(service.softDelete('pv-1')).resolves.toEqual({ deleted: true, scope: 'person' });
     const { where, data } = tx.person.update.mock.calls[0][0];
@@ -209,5 +209,37 @@ describe('ProvidersService.create: volver a dar de alta a quien ya existe', () =
     });
     const err = await service.create({ firstName: 'Tito', lastName: 'P', cuit: '20-12345678-6', ...profile }).catch((e) => e);
     expect(err.getResponse()).toMatchObject({ error: 'PROVIDER_ALREADY_EXISTS' });
+  });
+});
+
+describe('ProvidersService: el perfil de una persona eliminada cae con ella y no oculta al proveedor eliminado', () => {
+  function build() {
+    const client: any = {
+      person: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+        findFirst: jest.fn().mockResolvedValue({ id: 'pv-1', deletedAt: new Date(), roles: [], providerProfile: { id: 'prof-1' } }),
+      },
+      user: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const tenantContext = { getTenantId: () => 't1', getUserId: () => 'u-1', getUserRole: () => 'Admin' };
+    const service = new ProvidersService({ client } as any, tenantContext as any, { record: jest.fn() } as any);
+    return { service, client };
+  }
+
+  it('CP-2848 — la lista de eliminados no exige el perfil vivo; la vigente sí', async () => {
+    const { service, client } = build();
+    await service.findAll({ deleted: 'only' });
+    expect(client.person.findMany.mock.calls[0][0].where.providerProfile).toEqual({ is: {} });
+    await service.findAll({});
+    expect(client.person.findMany.mock.calls[1][0].where.providerProfile).toEqual({ is: { deletedAt: null } });
+  });
+
+  it('CP-2848 — la ficha del proveedor eliminado se busca por el rol y el perfil, vivo o no', async () => {
+    const { service, client } = build();
+    await service.findOne('pv-1');
+    const where = client.person.findFirst.mock.calls[0][0].where;
+    expect(where.providerProfile).toEqual({ isNot: null });
+    expect(where.roles).toEqual({ some: { role: 'Proveedor' } });
   });
 });

@@ -4913,3 +4913,33 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Deshacer la entrega, la prórroga, la edición del fin y la renovación toman la propiedad (`lockRentalProperty`) antes de cualquier lectura compartida; `CONTRACT_BUSY` es la contención del contrato y `LOCK_CONFLICT` la de cualquier otro recurso, con una sola conversión.
 - **Prueba de regresión:** CP-2690, CP-2691.
 - **Evidencia:** la causa se confirmó leyendo el orden de bloqueos contra el de la rama de fichas; el estado de cada caso (verde o pendiente de CI) figura en 05-casos-de-prueba.md.
+
+## DEF-523 — El PDF de una liquidación sin cobros se titulaba «RECIBO Nº 00000001»
+
+- **Requisito afectado:** liquidaciones y cobros (documentos al inquilino).
+- **Origen:** la verificación de la demo.
+- **Casos que lo detectan:** CP-2830 a CP-2832, CP-2837 a CP-2842.
+- **Severidad:** media (un documento sin cobro se presentaba como constancia de cobro).
+- **Resultado obtenido:** una liquidación enviada o vencida sin ningún cobro vigente salía con título y número de recibo (el número de la liquidación se asigna al aprobar), y la pantalla mostraba «Recibo Nº» y ofrecía «Imprimir recibo» y `recibo-<número>.pdf`.
+- **Corrección:** el título «RECIBO Nº» y su número solo salen con al menos un cobro vigente; sin cobros (también con los cobros anulados o cerrada sin cobro) el PDF se titula «LIQUIDACIÓN» y no lleva número. La pantalla oculta el número, ofrece «Descargar liquidación» y baja `liquidacion-<id>.pdf`; los textos de confirmar el envío ya no dicen que numera un recibo. El recibo de un cobro y su numeración no cambian; el asunto, el cuerpo y el archivo adjunto de la notificación ya se llamaban «liquidación».
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-524 — Al eliminar una persona con rol Proveedor su perfil de proveedor no recibía `deletedAt`
+
+- **Requisito afectado:** eliminación lógica de personas y proveedores (ADR-0020).
+- **Origen:** la verificación de la demo.
+- **Casos que lo detectan:** CP-2833, CP-2834, CP-2843, CP-2844, CP-2847, CP-2848 y el ensayo de migraciones CP-2849.
+- **Severidad:** media.
+- **Resultado obtenido:** la persona quedaba eliminada y su perfil seguía vivo (`deletedAt` nulo) colgando de ella.
+- **Corrección:** la baja de la persona marca en la misma transacción su perfil vivo con la misma fecha y el mismo autor, sin tocar la pausa, y deja un registro de auditoría (`person-delete-cascade`); vale para `DELETE /persons/:id` y `DELETE /providers/:id`. Un perfil que ya estaba dado de baja conserva su fecha. En esta versión no existe restaurar una persona; la regla queda anotada para cuando exista (vuelven los perfiles con la fecha de la persona). La migración `20261129195041_baja_en_cascada_de_perfil_y_credenciales_de_personas_eliminadas` corrige las filas existentes y es idempotente.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.
+
+## DEF-525 — Las credenciales del portal de una persona eliminada quedaban activas
+
+- **Requisito afectado:** acceso al portal de inquilinos y eliminación lógica de personas.
+- **Origen:** la verificación de la demo.
+- **Casos que lo detectan:** CP-2835, CP-2836, CP-2845, CP-2846, CP-2847 y CP-2849.
+- **Severidad:** baja (el acceso ya estaba bloqueado; el dato afirmaba lo contrario).
+- **Resultado obtenido:** `InquilinoCredential.isActive` seguía en `true` tras eliminar a la persona.
+- **Corrección:** la baja de la persona deja la credencial inactiva, revoca sus sesiones y lo audita, en la misma transacción; restaurar a la persona no la reactiva sola (hay que volver a invitarla). La misma migración corrige las credenciales de las personas ya eliminadas y revoca sus sesiones abiertas.
+- **Evidencia rojo/verde:** casos nuevos; ejecutados en local el 29 nov, sin CI sobre esta rama todavía.

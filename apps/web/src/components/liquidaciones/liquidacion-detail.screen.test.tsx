@@ -449,7 +449,7 @@ describe('LiquidacionDetail', () => {
       expect(screen.getByText('Provisional')).toBeInTheDocument();
     });
 
-    it('sin cobros no muestra número de recibo aunque la liquidación ya tenga uno (DEF-523)', async () => {
+    it('CP-2840 (DEF-523) — sin cobros no muestra número de recibo aunque la liquidación ya tenga uno', async () => {
       mockApi(() => liquidacion({ status: 'Vencida', receiptNumber: '00000001' }));
       await mount();
       expect(screen.queryByText(/Recibo Nº/)).not.toBeInTheDocument();
@@ -457,7 +457,7 @@ describe('LiquidacionDetail', () => {
       expect(screen.queryByText('Provisional')).not.toBeInTheDocument();
     });
 
-    it('con el cobro anulado tampoco es un recibo (DEF-523)', async () => {
+    it('CP-2841 (DEF-523) — con el cobro anulado tampoco es un recibo', async () => {
       mockApi(() =>
         liquidacion({
           status: 'Vencida',
@@ -470,7 +470,7 @@ describe('LiquidacionDetail', () => {
       expect(screen.queryByRole('button', { name: 'Imprimir recibo' })).not.toBeInTheDocument();
     });
 
-    it('sin cobros se descarga como liquidación, no como recibo (DEF-523)', async () => {
+    it('CP-2840 (DEF-523) — sin cobros se descarga como liquidación, no como recibo', async () => {
       mockApi(() => liquidacion({ status: 'Enviada', receiptNumber: '00000001' }));
       vi.mocked(downloadFile).mockResolvedValue(undefined as never);
       const user = await mount();
@@ -479,7 +479,7 @@ describe('LiquidacionDetail', () => {
       expect(downloadFile).toHaveBeenCalledWith('/liquidaciones/l-1/pdf', 'liquidacion-l-1.pdf');
     });
 
-    it('Imprimir recibo descarga el PDF de la liquidación cobrada', async () => {
+    it('CP-2842 (DEF-523) — Imprimir recibo descarga el PDF de la liquidación cobrada', async () => {
       mockApi(() => liquidacion({ status: 'Aprobada', receiptNumber: '00000042', payments: [{ id: 'p-1', amount: '110000', paidAt: '2026-11-05T12:00:00.000Z', method: 'Efectivo', receipt: null }] }));
       vi.mocked(downloadFile).mockResolvedValue(undefined as never);
       const user = await mount();

@@ -25,7 +25,7 @@ import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../c
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { AuditService } from '../../common/audit/audit.service';
 import { auditJson } from '../cash/cash.errors';
-import { CURRENT_PROVIDER, IS_PROVIDER, removeProvider } from './provider-removal';
+import { CURRENT_PROVIDER, IS_PROVIDER_OR_DELETED, removeProvider } from './provider-removal';
 
 /** La referencia externa de una persona eliminada: 409 con su id (ADR-0020). */
 const DELETED_OWNER_CODES = { externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED' } as const;
@@ -180,7 +180,8 @@ export class ProvidersService {
     assertDeletedFilterAllowed(deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
 
     // Build where clause: persons that have a providerProfile
-    const profileWhere: any = { deletedAt: null };
+    // El perfil de una persona eliminada cae con ella: solo la lista vigente exige el perfil vivo.
+    const profileWhere: any = deleted === 'exclude' ? { deletedAt: null } : {};
 
     // Filter by rubros (Prisma `has` on String[])
     if (where.rubro) {
@@ -243,7 +244,7 @@ export class ProvidersService {
   /** La ficha también existe para un proveedor eliminado; `deletedAt` y `deletedBy` lo marcan. */
   async findOne(id: string) {
     const person = await this.prisma.client.person.findFirst({
-      where: { id, ...IS_PROVIDER, ...includeDeleted() },
+      where: { id, ...IS_PROVIDER_OR_DELETED, ...includeDeleted() },
       include: {
         providerProfile: true,
         roles: true,
@@ -268,7 +269,7 @@ export class ProvidersService {
 
     // Find provider (person with providerProfile)
     const existing = await this.prisma.client.person.findFirst({
-      where: { id, ...IS_PROVIDER, ...includeDeleted() },
+      where: { id, ...IS_PROVIDER_OR_DELETED, ...includeDeleted() },
       include: { providerProfile: true },
     });
 

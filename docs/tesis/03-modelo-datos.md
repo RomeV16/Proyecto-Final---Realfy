@@ -94,7 +94,8 @@ Documentación adjunta (DNI, recibos de sueldo, escrituras).
 
 Perfil específico cuando la persona es proveedor de servicios.
 
-- `id`, `tenantId`, `personId`, `rubros`, `coverageZones`, `isActive`, `notes`.
+- `id`, `tenantId`, `personId`, `rubros`, `coverageZones`, `isActive`, `notes`, `deletedAt`, `deletedById`.
+- `deletedAt` marca la baja del perfil (eliminación lógica, ADR-0020): la de dejar de ser proveedor y la de eliminar a la persona, que usa la misma fecha y el mismo autor que la persona. `isActive` sigue siendo solo la pausa.
 - `rubros` y `coverageZones` son arreglos, y son los dos criterios con los que se ofrecen proveedores habilitados para un ticket.
 
 ## Propiedades
@@ -885,6 +886,7 @@ Credenciales del inquilino para el portal de autogestión.
 
 - `id`, `tenantId`, `personId`, `passwordHash`, `isActive`, `lastLoginAt`.
 - No guarda un correo propio: el inquilino ingresa con el correo de su `Person`, de modo que no hay dos direcciones que puedan divergir.
+- Al eliminar a la persona `isActive` pasa a `false` en la misma transacción y sus sesiones (`PortalRefreshToken`) se revocan. Restaurar a la persona no la reactiva: hay que volver a invitarla.
 
 ### PortalRefreshToken
 

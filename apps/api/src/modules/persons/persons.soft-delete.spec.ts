@@ -55,7 +55,7 @@ describe('PersonsService.softDelete', () => {
     });
   });
 
-  it('DEF-524/525 — el perfil de proveedor y la credencial del portal que caen con la persona quedan en la auditoría', async () => {
+  it('CP-2847 (DEF-524, DEF-525) — el perfil de proveedor y la credencial del portal que caen con la persona quedan en la auditoría', async () => {
     audit.record.mockClear();
     const { service, client } = build([]);
     client.providerProfile.findFirst.mockResolvedValue({ id: 'pp-1' });
