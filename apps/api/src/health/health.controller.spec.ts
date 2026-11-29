@@ -20,25 +20,29 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
     expect(res.status).not.toHaveBeenCalled();
   });
 
-  it.each(['key-missing', 'key-invalid', 'key-mismatch'] as const)('clave en %s: 503 y degraded, sin datos de la clave', async (files) => {
-    const { health, res } = controller(true, files);
-    const body = await health.check(res);
-    expect(res.status).toHaveBeenCalledWith(503);
-    expect(body).toMatchObject({ status: 'degraded', db: 'connected', files });
-    expect(Object.keys(body).sort()).toEqual(['db', 'files', 'status', 'timestamp']);
-  });
+  it.each(['key-missing', 'key-invalid', 'key-mismatch', 'unverified'] as const)(
+    'clave en %s: 503, degraded y solo "unavailable" hacia afuera',
+    async (state) => {
+      const { health, res } = controller(true, state);
+      const body = await health.check(res);
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(body).toMatchObject({ status: 'degraded', db: 'connected', files: 'unavailable' });
+      expect(Object.keys(body).sort()).toEqual(['db', 'files', 'status', 'timestamp']);
+      expect(JSON.stringify(body)).not.toContain(state);
+    },
+  );
 
-  it('base caída: degraded con 200, como antes, y la clave sin verificar', async () => {
+  it('base caída antes de la primera verificación: 503, sin dar el servicio por sano', async () => {
     const { health, res, keyring } = controller(false, 'unverified');
     const body = await health.check(res);
-    expect(body).toMatchObject({ status: 'degraded', db: 'disconnected', files: 'unverified' });
-    expect(res.status).not.toHaveBeenCalled();
+    expect(body).toMatchObject({ status: 'degraded', db: 'disconnected', files: 'unavailable' });
+    expect(res.status).toHaveBeenCalledWith(503);
     expect(keyring.verify).toHaveBeenCalled();
   });
 
-  it('base arriba pero clave todavía sin verificar: degraded con 200', async () => {
-    const { health, res } = controller(true, 'unverified');
-    expect(await health.check(res)).toMatchObject({ status: 'degraded', files: 'unverified' });
+  it('base caída con la clave ya verificada: 200 y degraded, como antes', async () => {
+    const { health, res } = controller(false, 'ready');
+    expect(await health.check(res)).toMatchObject({ status: 'degraded', db: 'disconnected', files: 'ready' });
     expect(res.status).not.toHaveBeenCalled();
   });
 });
