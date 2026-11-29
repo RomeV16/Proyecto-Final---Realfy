@@ -36,7 +36,7 @@ WHERE c."items" IS NOT NULL
 
 UNION ALL
 SELECT 'tabla nueva con filas', 'emission_attempts: ' || n.hay
-FROM (SELECT count(*) AS hay FROM "emission_attempts") n
+FROM (SELECT count(*) AS hay FROM "emission_attempts" WHERE "requestHash" <> 'marca-heredada') n
 WHERE n.hay <> 0
 
 UNION ALL

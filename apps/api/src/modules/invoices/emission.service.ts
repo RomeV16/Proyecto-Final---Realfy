@@ -67,6 +67,9 @@ const UNRESOLVED = ['EnCurso', 'SinGuardar'] as const;
  * respeta en la numeración) y su CAE guardado: no frena la emisión de los demás.
  */
 const BLOCKING = ['EnCurso'] as const;
+/** Los intentos que vienen de una marca de emisión retirada: bloquean su cobro, no la serie. */
+export const LEGACY_HASH = 'marca-heredada';
+const notLegacy = { NOT: { requestHash: LEGACY_HASH } };
 /** Cuánto tiempo, como máximo, recorre un pedido de sincronización de la numeración. */
 export const SYNC_BUDGET_MS = 20_000;
 /** Un aviso por intento sin guardar y, después, como mucho un resumen por día. */
@@ -194,7 +197,8 @@ const digitsNoZeros = (value: string) => value.replace(/\D/g, '').replace(/^0+/,
  * fecha tienen que coincidir; si no, el número lo usó otro comprobante (externo) y no se toma como propio.
  */
 export function voucherMatchesAttempt(attempt: AttemptRow, found: WsfevAuthorizedVoucher): boolean {
-  const dto = attempt.payload.dto;
+  const dto = attempt.payload?.dto;
+  if (!dto) return false; // un intento heredado no tiene pedido: no hay con qué comparar
   const expectedDoc = dto.receptor.docTipo === 99 ? '0' : digitsNoZeros(dto.receptor.docNro);
   return (
     found.PtoVta === attempt.puntoDeVenta &&
@@ -396,9 +400,7 @@ export class EmissionService {
       if (!fresh) return { kind: 'failed', reason: 'the attempt does not exist' };
       // Un intento que viene de una marca de emisión vieja no tiene los datos del comprobante: no hay nada que consultar ni
       // guardar; un Admin lo resuelve a mano después de verificar en ARCA.
-      if (!fresh.payload?.dto) {
-        return { kind: 'failed', reason: 'legacy attempt without voucher data: verify in ARCA and release it from the fiscal settings' };
-      }
+      if (!fresh.payload?.dto) return await this.resolveLegacy(fresh, options.force === true);
       if (fresh.status === 'Autorizado') {
         return { kind: 'authorized', comprobante: await this.loadComprobante(fresh.tenantId, fresh.environment, fresh.clientRequestId) };
       }
@@ -417,6 +419,138 @@ export class EmissionService {
       // Solo se libera el arrendamiento propio: si venció y otra instancia tomó uno nuevo, no se le toca.
       await this.attempts.updateMany({ where: { id: attempt.id, claimedUntil: token }, data: { claimedUntil: null } });
     }
+  }
+
+  /**
+   * Un intento que viene de una marca de emisión retirada no tiene el pedido, pero conoce serie y número. Se consulta en ARCA:
+   * si el comprobante existe (y, si la marca ya tenía CAE, es el mismo) se registra por el camino protegido con lo que devuelve
+   * la consulta; si ARCA confirma DOS veces, separadas por el margen, que no existe, se cierra. Uno con CAE conocido nunca se
+   * libera solo. Lo simulado no tiene contra qué consultarse: se cierra, con constancia en la auditoría.
+   */
+  private async resolveLegacy(attempt: AttemptRow, force: boolean): Promise<ResolveOutcome> {
+    const legacy = (attempt.payload as { legacy?: { numero?: number } } | null)?.legacy;
+    const numero = attempt.numero ?? legacy?.numero ?? null;
+    if (numero == null) return { kind: 'failed', reason: 'legacy attempt without a series number: verify in ARCA and release it from the fiscal settings' };
+    if (!force && !this.due(attempt)) return { kind: 'pending', reason: 'waiting the margin after the last request' };
+    if (attempt.environment === 'simulado') {
+      const closed = await this.release(attempt.id, 'legacy simulated mark closed: the simulator has nothing to query');
+      if (closed) {
+        await this.audit.record(this.prisma.client, {
+          action: 'UPDATE',
+          entity: attempt.paymentId ? 'Payment' : 'EmissionAttempt',
+          entityId: attempt.paymentId ?? attempt.id,
+          tenantId: attempt.tenantId,
+          metadata: { operation: 'emission-attempt-legacy-simulated-closed', attemptId: attempt.id, numero, cae: attempt.cae },
+        });
+      }
+      return closed ? { kind: 'released' } : { kind: 'pending', reason: 'the attempt changed state' };
+    }
+    let found: WsfevAuthorizedVoucher | null;
+    try {
+      found = await this.arca.getVoucher(attempt.tenantId, attempt.issuerId, attempt.puntoDeVenta, attempt.cbteTipo, numero, attempt.environment);
+    } catch (err) {
+      const reason = describe(err);
+      await this.attempts.updateMany({ where: { id: attempt.id, status: { in: [...UNRESOLVED] } }, data: { lastError: reason } });
+      return { kind: 'pending', reason };
+    }
+    if (found) {
+      if (attempt.cae && attempt.cae !== found.CAE) {
+        return { kind: 'failed', reason: `ARCA has the voucher ${numero} with another CAE (${found.CAE}) than the mark (${attempt.cae}): verify it in ARCA` };
+      }
+      return { kind: 'authorized', comprobante: await this.registerLegacy(attempt, found, 'reconciliation') };
+    }
+    if (attempt.cae) {
+      return { kind: 'failed', reason: 'the mark had a CAE but ARCA has no voucher with that number: verify it in ARCA before releasing it' };
+    }
+    const now = new Date();
+    if (!attempt.firstNotFoundAt) {
+      await this.attempts.updateMany({ where: { id: attempt.id, status: 'EnCurso' }, data: { firstNotFoundAt: now } });
+      return { kind: 'pending', reason: 'first "not found" answer from ARCA: one more is needed before closing the legacy mark' };
+    }
+    if (now.getTime() - attempt.firstNotFoundAt.getTime() < reconcileMarginMs()) {
+      return { kind: 'pending', reason: 'waiting the margin between the two "not found" answers' };
+    }
+    const released = await this.release(attempt.id, 'ARCA has no voucher with the number of the legacy mark (two answers)');
+    return released ? { kind: 'released' } : { kind: 'pending', reason: 'the attempt changed state' };
+  }
+
+  /**
+   * Registra por el camino protegido el comprobante de un intento heredado con lo que devuelve ARCA (nada inventado): el
+   * candado de la serie, el cobro bloqueado y releído (si se anuló queda «requiere nota de crédito», con aviso), y la
+   * auditoría dice que viene de una marca heredada.
+   */
+  async registerLegacy(attempt: AttemptRow, found: WsfevAuthorizedVoucher, source: 'reconciliation' | 'numbering-sync') {
+    const issuerRow = await this.prisma.client.arcaIssuer.findFirst({ where: { id: attempt.issuerId, tenantId: attempt.tenantId } });
+    if (!issuerRow) throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: 'Issuer not found' });
+    const issuer: IssuerSnapshot = {
+      cuit: issuerRow.cuit,
+      businessName: issuerRow.businessName,
+      fiscalCondition: issuerRow.fiscalCondition,
+      businessAddress: issuerRow.businessAddress ?? null,
+      ingresosBrutos: issuerRow.ingresosBrutos ?? null,
+    };
+    const series: SeriesRef = {
+      tenantId: attempt.tenantId,
+      issuerId: attempt.issuerId,
+      puntoDeVenta: attempt.puntoDeVenta,
+      cbteTipo: attempt.cbteTipo,
+      environment: attempt.environment,
+    };
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await tx.$queryRaw(LOCAL_TIMEOUTS);
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${seriesKey(series)}))::text AS locked`);
+      const fresh = (await tx.emissionAttempt.findFirst({ where: { id: attempt.id } })) as AttemptRow | null;
+      if (!fresh || !(UNRESOLVED as readonly string[]).includes(fresh.status)) {
+        throw new ConflictException({ error: 'ATTEMPT_ALREADY_RESOLVED', message: 'The attempt was already resolved' });
+      }
+      const include = { payment: true, originalComprobante: true, creditNotes: true };
+      const existing = await tx.comprobante.findFirst({ where: { ...series, numero: found.CbteDesde }, include });
+      if (existing) throw new ConflictException({ error: 'NUMBER_TAKEN', message: 'The number already belongs to another voucher' });
+      const voidedAt = attempt.paymentId ? (await lockPayment(tx, attempt.tenantId, attempt.paymentId))?.voidedAt ?? null : null;
+      const reason = 'ARCA lo autorizó sobre un cobro que se anuló mientras se emitía: hay que emitir su nota de crédito.';
+      const comprobante = await tx.comprobante.create({
+        data: {
+          ...this.externalVoucherData(series, issuer, found),
+          origin: 'plataforma',
+          paymentId: attempt.paymentId ?? null,
+          clientRequestId: attempt.clientRequestId,
+          ...(voidedAt ? { requiresCreditNote: true, requiresCreditNoteReason: reason } : {}),
+        },
+        include,
+      });
+      await this.audit.record(tx, {
+        action: 'CREATE',
+        entity: 'Comprobante',
+        entityId: comprobante.id,
+        tenantId: attempt.tenantId,
+        metadata: {
+          operation: 'comprobante.registered-from-legacy-claim',
+          source,
+          attemptId: attempt.id,
+          legacyClaim: (attempt.payload as { legacyClaim?: string } | null)?.legacyClaim ?? null,
+          paymentId: attempt.paymentId,
+          cae: found.CAE,
+          cbteTipo: attempt.cbteTipo,
+          puntoDeVenta: attempt.puntoDeVenta,
+          numero: found.CbteDesde,
+          requiresCreditNote: Boolean(voidedAt),
+        },
+      });
+      if (voidedAt) {
+        await notifyManagers(tx, attempt.tenantId, {
+          title: 'Comprobante sobre un cobro anulado',
+          message: `ARCA autorizó el comprobante ${attempt.puntoDeVenta}-${found.CbteDesde} (CAE ${found.CAE}) sobre un cobro que se anuló mientras se emitía. Quedó registrado y marcado «requiere nota de crédito»: emití su nota de crédito.`,
+          entityType: 'Comprobante',
+          entityId: comprobante.id,
+        });
+      }
+      const closed = await tx.emissionAttempt.updateMany({
+        where: { id: attempt.id, status: { in: [...UNRESOLVED] } },
+        data: { status: 'Autorizado', comprobanteId: comprobante.id, numero: found.CbteDesde, cae: found.CAE, caeFchVto: found.CAEFchVto, lastError: null, claimedUntil: null },
+      });
+      if (closed.count !== 1) throw new Error('the attempt changed state while the voucher was being registered');
+      return comprobante;
+    }, TX_OPTIONS);
   }
 
   /** Pregunta a ARCA por el número reservado. "No existe" exige dos 602 separados por el margen para liberar. */
@@ -533,7 +667,7 @@ export class EmissionService {
   async expectedNumber(series: SeriesRef): Promise<number> {
     // Un intento sin resolver (de otro pedido, o que no se pudo conciliar) cuenta en la numeración del sistema pero
     // ARCA aún no lo autorizó (o no se sabe): no es un desfase, hay que esperar a que se resuelva.
-    const unresolved = await this.attempts.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] } } });
+    const unresolved = await this.attempts.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } });
     if (unresolved > 0) {
       throw new ConflictException({
         error: 'EMISSION_IN_PROGRESS',
@@ -622,7 +756,7 @@ export class EmissionService {
         where: {
           ...this.seriesWhere(series),
           status: { in: [...BLOCKING] },
-          ...(byKey ? { NOT: { id: byKey.id } } : {}),
+          NOT: [{ requestHash: LEGACY_HASH }, ...(byKey ? [{ id: byKey.id }] : [])],
         },
       });
       if (inFlight > 0) return { kind: 'busy', reason: 'series' };
@@ -1192,7 +1326,7 @@ export class EmissionService {
    * comprobante de origen "externo", solo con lo que devuelve ARCA, sin cobros ni cuenta corriente.
    */
   async syncNumbering(series: SeriesRef, issuer: IssuerSnapshot): Promise<{ recovered: number; external: number; remaining: number; arcaLast: number }> {
-    if ((await this.attempts.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] } } })) > 0) {
+    if ((await this.attempts.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } })) > 0) {
       throw new ConflictException({
         error: 'UNRESOLVED_ATTEMPTS',
         message: 'Resolve the pending attempts of this series before syncing its numbering',
@@ -1213,6 +1347,13 @@ export class EmissionService {
       if (Date.now() - startedAt > SYNC_BUDGET_MS) break;
       const found = await this.arca.getVoucher(series.tenantId, series.issuerId, series.puntoDeVenta, series.cbteTipo, numero, series.environment);
       if (!found) throw new ConflictException({ error: 'ARCA_NUMBER_MISSING', message: `ARCA has no voucher number ${numero} below its last one: it cannot be synced automatically` });
+      const legacyOwn = await this.findLegacyAttemptFor(series, found);
+      if (legacyOwn) {
+        await this.registerLegacy(legacyOwn, found, 'numbering-sync');
+        recovered++;
+        done = numero;
+        continue;
+      }
       const own = await this.findOwnAttemptFor(series, found);
       if (own) {
         // La recuperación de un intento propio se guarda con su propio candado de la serie (persistFromAttempt).
@@ -1233,6 +1374,20 @@ export class EmissionService {
     return { recovered, external, remaining: Math.max(0, remote - done), arcaLast: remote };
   }
 
+  /** Un intento heredado sin resolver de la serie que conoce este número (y, si ya tenía CAE, el mismo). */
+  private async findLegacyAttemptFor(series: SeriesRef, found: WsfevAuthorizedVoucher): Promise<AttemptRow | null> {
+    const candidates = (await this.attempts.findMany({
+      where: { ...this.seriesWhere(series), status: { in: [...UNRESOLVED] }, requestHash: LEGACY_HASH },
+      orderBy: { createdAt: 'asc' },
+    })) as unknown as AttemptRow[];
+    return (
+      candidates.find((a) => {
+        const known = a.numero ?? (a.payload as { legacy?: { numero?: number } } | null)?.legacy?.numero;
+        return known === found.CbteDesde && (!a.cae || a.cae === found.CAE);
+      }) ?? null
+    );
+  }
+
   /**
    * Un intento propio liberado o sin resolver de la serie que coincide con el comprobante de ARCA: por serie, total,
    * documento y fecha, sin ventana (no depende de cuántos rechazos tuvo la serie).
@@ -1243,6 +1398,48 @@ export class EmissionService {
       orderBy: { createdAt: 'asc' },
     })) as unknown as AttemptRow[];
     return candidates.find((a) => voucherMatchesAttempt({ ...a, numero: found.CbteDesde }, found)) ?? null;
+  }
+
+
+  /** Los datos de un comprobante que ARCA autorizó, solo con lo que devuelve la consulta (nada inventado). */
+  private externalVoucherData(series: SeriesRef, issuer: IssuerSnapshot, found: WsfevAuthorizedVoucher) {
+    return {
+      tenantId: series.tenantId,
+      issuerId: series.issuerId,
+      type: TYPE_BY_CBTE_TIPO[series.cbteTipo] ?? ComprobanteType.FacturaB,
+      status: ComprobanteStatus.Emitido,
+      origin: 'externo',
+      cbteTipo: series.cbteTipo,
+      puntoDeVenta: series.puntoDeVenta,
+      numero: found.CbteDesde,
+      environment: series.environment,
+      cbteFch: new Date(`${found.CbteFch}T00:00:00Z`),
+      concepto: found.Concepto,
+      docTipo: found.DocTipo,
+      docNro: found.DocNro,
+      // ARCA no devuelve el nombre ni la condición del receptor: quedan sin dato, nunca inventados.
+      receptorName: null,
+      receptorFiscalCondition: null,
+      impTotal: found.ImpTotal,
+      impNeto: found.ImpNeto,
+      impIva: found.ImpIVA,
+      impExento: '0.00',
+      impTotConc: found.ImpTotConc,
+      impOpEx: found.ImpOpEx,
+      impTrib: found.ImpTrib,
+      monId: found.MonId,
+      monCotiz: found.MonCotiz,
+      currency: CURRENCY_BY_MON_ID[found.MonId] ?? 'ARS',
+      ivaArray: found.Iva ? found.Iva.map((l) => ({ Id: l.Id, BaseImp: Number(l.BaseImp), Importe: Number(l.Importe) })) : Prisma.JsonNull,
+      cae: found.CAE,
+      caeFchVto: new Date(`${found.CAEFchVto}T00:00:00Z`),
+      emittedAt: new Date(),
+      issuerCuit: issuer.cuit,
+      issuerName: issuer.businessName,
+      issuerFiscalCondition: issuer.fiscalCondition as any,
+      issuerAddress: issuer.businessAddress,
+      issuerIibb: issuer.ingresosBrutos,
+    };
   }
 
   /**
@@ -1256,46 +1453,8 @@ export class EmissionService {
       await tx.$queryRaw(LOCAL_TIMEOUTS);
       await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${seriesKey(series)}))::text AS locked`);
       if ((await this.localLast(series, tx)) !== found.CbteDesde - 1) return false;
-      if ((await tx.emissionAttempt.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] } } })) > 0) return false;
-      await tx.comprobante.create({
-        data: {
-          tenantId: series.tenantId,
-          issuerId: series.issuerId,
-          type: TYPE_BY_CBTE_TIPO[series.cbteTipo] ?? ComprobanteType.FacturaB,
-          status: ComprobanteStatus.Emitido,
-          origin: 'externo',
-          cbteTipo: series.cbteTipo,
-          puntoDeVenta: series.puntoDeVenta,
-          numero: found.CbteDesde,
-          environment: series.environment,
-          cbteFch: new Date(`${found.CbteFch}T00:00:00Z`),
-          concepto: found.Concepto,
-          docTipo: found.DocTipo,
-          docNro: found.DocNro,
-          // ARCA no devuelve el nombre ni la condición del receptor: quedan sin dato, nunca inventados.
-          receptorName: null,
-          receptorFiscalCondition: null,
-          impTotal: found.ImpTotal,
-          impNeto: found.ImpNeto,
-          impIva: found.ImpIVA,
-          impExento: '0.00',
-          impTotConc: found.ImpTotConc,
-          impOpEx: found.ImpOpEx,
-          impTrib: found.ImpTrib,
-          monId: found.MonId,
-          monCotiz: found.MonCotiz,
-          currency: CURRENCY_BY_MON_ID[found.MonId] ?? 'ARS',
-          ivaArray: found.Iva ? found.Iva.map((l) => ({ Id: l.Id, BaseImp: Number(l.BaseImp), Importe: Number(l.Importe) })) : Prisma.JsonNull,
-          cae: found.CAE,
-          caeFchVto: new Date(`${found.CAEFchVto}T00:00:00Z`),
-          emittedAt: new Date(),
-          issuerCuit: issuer.cuit,
-          issuerName: issuer.businessName,
-          issuerFiscalCondition: issuer.fiscalCondition as any,
-          issuerAddress: issuer.businessAddress,
-          issuerIibb: issuer.ingresosBrutos,
-        },
-      });
+      if ((await tx.emissionAttempt.count({ where: { ...this.seriesWhere(series), status: { in: [...BLOCKING] }, ...notLegacy } })) > 0) return false;
+      await tx.comprobante.create({ data: this.externalVoucherData(series, issuer, found) });
       return true;
     }, TX_OPTIONS);
   }
