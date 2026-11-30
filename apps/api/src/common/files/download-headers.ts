@@ -32,8 +32,14 @@ const encodeExtValue = (value: string): string =>
 
 /** `Content-Disposition` con un nombre ASCII de respaldo y el nombre completo en `filename*` (RFC 6266). */
 export function contentDisposition(type: 'attachment' | 'inline', name: string): string {
-  const fallback = name.replace(/[^\x20-\x7e]|["\\]/g, '_');
-  return `${type}; filename="${fallback}"; filename*=UTF-8''${encodeExtValue(name)}`;
+  const safe = wellFormed(name);
+  const fallback = safe.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `${type}; filename="${fallback}"; filename*=UTF-8''${encodeExtValue(safe)}`;
+}
+
+/** Un sustituto UTF-16 suelto pasa a U+FFFD: `encodeURIComponent` lanza con uno. */
+function wellFormed(value: string): string {
+  return value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD');
 }
 
 /**
