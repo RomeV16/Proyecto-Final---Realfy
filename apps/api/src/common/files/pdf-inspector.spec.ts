@@ -140,8 +140,12 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
   it('CP-3429 — la comparación con pdf.js mira también los diccionarios anidados de las acciones (U1)', async () => {
     // Con la lectura vieja simulada (los símbolos sueltos se saltean), la estructura no ve el Launch; pdf.js sí, y la
     // forma anidada del /OpenAction o del /A del marcador no coincide.
-    for (const place of ['openaction', 'outline'] as const) {
-      const verdict = await inspector.inspect(looseDelimiterPdf(LOOSE_DELIMITER_ACTIONS.brace, place), RULES, { simulate: 'loose-delimiters', withDetail: true });
+    // En el marcador, un SubmitForm: pdf.js no lo informa en getOutline(), así que solo la comparación lo ve.
+    for (const [place, action] of [
+      ['openaction', LOOSE_DELIMITER_ACTIONS.brace],
+      ['outline', LOOSE_DELIMITER_ACTIONS.submit],
+    ] as const) {
+      const verdict = await inspector.inspect(looseDelimiterPdf(action, place), RULES, { simulate: 'loose-delimiters', withDetail: true });
       expect([place, verdict]).toEqual([place, { ok: false, cause: 'unverifiable', detail: expect.stringMatching(/^pdf\.js leyó el objeto \d+ con otra forma/) }]);
     }
   });
@@ -210,8 +214,8 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     // Un enlace con una acción Named escondido como en T1 y en T2: con la lectura vieja simulada, la estructura no lo ve y
     // pdf.js no informa Named; solo la comparación ve que pdf.js leyó el objeto 5 de otra forma.
     const t1 = headerCommentPdf('namedLink', 'annots');
-    // (Con filas de 5 bytes la lectura vieja no tropieza con otra regla: así se mide solo la comparación.)
-    const t2 = decodeParmsByReferencePdf('namedLink', 'annots', 5);
+    // (Con filas de 9 bytes la lectura vieja no tropieza con otra regla: así se mide solo la comparación.)
+    const t2 = decodeParmsByReferencePdf('namedLink', 'annots', 9);
     expect(await inspector.inspect(t1, RULES, { simulate: 'header-regex', withDetail: true })).toEqual({
       ok: false,
       cause: 'unverifiable',

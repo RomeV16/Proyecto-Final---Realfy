@@ -539,7 +539,8 @@ export function shiftedXrefPdf(): Buffer {
  */
 export function observeBufferUse<T>(content: Buffer, fn: () => T): { result: T; searches: number; largestText: number } {
   const proto = Buffer.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
-  const original = { indexOf: proto.indexOf, lastIndexOf: proto.lastIndexOf, toString: proto.toString };
+  type Method = (...args: unknown[]) => unknown;
+  const original: Record<'indexOf' | 'lastIndexOf' | 'toString', Method> = { indexOf: proto.indexOf, lastIndexOf: proto.lastIndexOf, toString: proto.toString };
   let searches = 0;
   let largestText = 0;
   const sameFile = (self: unknown) => (self as Buffer).buffer === content.buffer;
