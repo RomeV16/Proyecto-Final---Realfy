@@ -14,7 +14,6 @@ import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
 import {
   assertCuitAvailable,
-  assertDniNotOfDeleted,
   dropBlindDocumentClears,
   dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
@@ -24,6 +23,7 @@ import {
 } from '../persons/person-write';
 import { lockForRemoval } from '../../common/errors/assert-person-removable';
 import { restorePersonInTx } from '../persons/person-restore';
+import { assertAcknowledged, assertDniAvailable, changedContact, findContactMatches } from '../persons/person-identity';
 import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import {
   CreateProviderSchema,
@@ -78,7 +78,7 @@ export class ProvidersService {
     const validated = parseOrThrow(CreateProviderSchema, body, 'Invalid provider data');
     const tenantId = this.tenantContext.getTenantId()!;
 
-    const { rubros, coverageZones, notes, ...personData } = validated;
+    const { rubros, coverageZones, notes, acknowledgeDuplicates, ...personData } = validated;
     const { rest: personBody, bank } = splitBankShortcut(personData as Record<string, any>);
     const personFields = pickPersonFields(personBody);
 
@@ -92,7 +92,9 @@ export class ProvidersService {
     }
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
-    await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, personFields.dni);
+    // El mismo control de duplicados que el alta de una persona: DNI repetido bloquea, correo o teléfono advierten.
+    await assertDniAvailable(this.prisma.baseClient, tenantId, personFields);
+    assertAcknowledged(await findContactMatches(this.prisma.baseClient, tenantId, personFields), acknowledgeDuplicates);
 
     // Create Person + Proveedor role + ProviderProfile in one transaction
     let result;
@@ -315,7 +317,7 @@ export class ProvidersService {
     }
 
     // Separate profile fields from person fields; both go to Prisma as explicit lists.
-    const { rubros, coverageZones, notes, isActive, ...personData } = validated;
+    const { rubros, coverageZones, notes, isActive, acknowledgeDuplicates, ...personData } = validated;
     const { rest: personBody, bank } = splitBankShortcut(personData as Record<string, any>);
     // El atajo bancario vale solo al crear: las cuentas se editan en /persons/:id/bank-accounts.
     if (bank) {
@@ -332,7 +334,11 @@ export class ProvidersService {
     if (isActive !== undefined) profileData.isActive = isActive;
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
-    await assertDniNotOfDeleted(this.prisma.baseClient, existing.tenantId, wanted.dni, id, existing.dni);
+    await assertDniAvailable(this.prisma.baseClient, existing.tenantId, { ...existing, ...wanted }, id, existing);
+    assertAcknowledged(
+      await findContactMatches(this.prisma.baseClient, existing.tenantId, changedContact(wanted, existing), id),
+      acknowledgeDuplicates,
+    );
     const personFields = withoutUnchangedCuit(wanted, existing.cuit);
 
     // Update person fields and profile in transaction

@@ -103,7 +103,7 @@ describe('Duplicados de personas (e2e)', () => {
         roles: [PersonRole.Inquilino],
       }).expect(201);
 
-      const warned = await createPerson(a.ventas, { firstName: 'Beto', lastName: 'Familia', email: ' casa@ejemplo.test ' });
+      const warned = await createPerson(a.ventas, { firstName: 'Beto', lastName: 'Familia', email: 'CASA@ejemplo.test' });
       expect(warned.status).toBe(409);
       expect(warned.body).toMatchObject({
         error: 'PERSON_POSSIBLE_DUPLICATE',
@@ -184,7 +184,11 @@ describe('Duplicados de personas (e2e)', () => {
         .expect(200);
       await createPerson(a.admin, { firstName: 'Ana', lastName: 'Oculta', cuit: '27-12345678-0', email: 'ana@oculta.test' }).expect(201);
       const res = await http().post('/api/persons/match').set(auth(a.ventas)).send({ cuit: '27123456780', email: 'ana@oculta.test' }).expect(200);
-      expect(res.body.blocking).toEqual([{ personId: null, displayName: null, field: 'cuit', roles: [], deleted: false }]);
+      // El CUIL bloquea por sí mismo y por el DNI que trae: ninguna de las dos dice quién es.
+      expect(res.body.blocking).toEqual([
+        { personId: null, displayName: null, field: 'cuit', roles: [], deleted: false },
+        { personId: null, displayName: null, field: 'dni', roles: [], deleted: false },
+      ]);
       expect(res.body.warnings).toEqual([expect.objectContaining({ displayName: 'Ana Oculta', field: 'email' })]);
     });
   });
@@ -194,7 +198,7 @@ describe('Duplicados de personas (e2e)', () => {
       const a = await agency('prov');
       const ana = await createPerson(a.admin, { firstName: 'Ana', lastName: 'Plomera', dni: '12345678', email: 'plomeria@prov.test' }).expect(201);
       const provider = (body: Record<string, unknown>) =>
-        http().post('/api/providers').set(auth(a.admin)).send({ firstName: 'Ana', lastName: 'Plomera', rubros: ['Plomeria'], ...body });
+        http().post('/api/providers').set(auth(a.admin)).send({ firstName: 'Ana', lastName: 'Plomera', rubros: ['Plomeria'], coverageZones: ['CABA'], ...body });
 
       const dni = await provider({ dni: '12.345.678' });
       expect(dni.status).toBe(409);

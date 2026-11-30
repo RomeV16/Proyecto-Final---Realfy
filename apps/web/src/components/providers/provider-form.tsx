@@ -10,6 +10,7 @@ import { Link } from '@/i18n/navigation';
 import { optionalText, withoutUndefined, type FormMode } from '@/lib/form-body';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DuplicateNotice, acknowledgedIds, duplicateWarningsOf, type PersonMatch } from '@/components/persons/duplicate-notice';
 import { DeletedOwnerNotice, deletedOwnerOf } from '@/components/restore/deleted-owner-notice';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -83,6 +84,9 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
   const [error, setError] = useState<unknown>(null);
   // Un alta con el CUIT de una persona que ya existe reutiliza su ficha: se avisa antes de seguir.
   const [reused, setReused] = useState<{ id: string; ignored: string[] } | null>(null);
+  // Personas con el mismo correo o teléfono que avisó la API: para seguir hay que confirmar que es otra.
+  const [duplicates, setDuplicates] = useState<PersonMatch[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   const rubros = parseList(values.rubros);
   const zones = parseList(values.coverageZones);
@@ -109,7 +113,8 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
     }
     setSubmitting(true);
     try {
-      const body = providerBody(values, mode, canReadDocument);
+      const body: Record<string, unknown> = providerBody(values, mode, canReadDocument);
+      if (acknowledged && duplicates.length > 0) body.acknowledgeDuplicates = acknowledgedIds(duplicates);
       if (mode === 'create') {
         const created = await apiClient<{ id: string; reused?: boolean; ignoredFields?: string[] }>('/providers', {
           method: 'POST',
@@ -126,7 +131,13 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
         onSaved(providerId!);
       }
     } catch (err) {
-      setError(err);
+      const warnings = duplicateWarningsOf(err);
+      if (warnings) {
+        setDuplicates(warnings);
+        setAcknowledged(false);
+      } else {
+        setError(err);
+      }
       setSubmitting(false);
     }
   }
@@ -156,6 +167,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
         ) : (
           <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : tForm('error')} />
         ))}
+      <DuplicateNotice blocking={[]} warnings={duplicates} acknowledged={acknowledged} onAcknowledge={setAcknowledged} />
 
       <div className="card-lux p-6 space-y-5">
         <div>
@@ -262,7 +274,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
       </div>
 
       <div className="flex items-center gap-3">
-        <Button type="submit" variant="primary" disabled={submitting || waitingPolicy}>
+        <Button type="submit" variant="primary" disabled={submitting || waitingPolicy || (duplicates.length > 0 && !acknowledged)}>
           {submitting ? (
             <>
               <Spinner className="h-4 w-4 text-white" />

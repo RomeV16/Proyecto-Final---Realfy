@@ -1784,6 +1784,23 @@
    "payoutMethod": "Payout method",
    "payoutMethodPlaceholder": "Select a method"
   },
+  "identity": {
+   "blockingLive": "There is already a person with that {field}: {name}.",
+   "blockingDeleted": "There is already a deleted person with that {field}: {name}.",
+   "blockingHidden": "Another person already has that {field}. Ask an Admin or a Manager to look them up.",
+   "viewPerson": "View record",
+   "restorePerson": "View record to restore it",
+   "warningsTitle": "Other people have the same email or phone:",
+   "sameField": "same {field}",
+   "usePerson": "Use this person",
+   "acknowledge": "It is a different person: create it anyway",
+   "fields": {
+    "cuit": "CUIT/CUIL",
+    "dni": "DNI",
+    "email": "email",
+    "phone": "phone"
+   }
+  },
   "roles": {
    "namesFailed": "Some names could not be loaded.",
    "retryNames": "Retry",

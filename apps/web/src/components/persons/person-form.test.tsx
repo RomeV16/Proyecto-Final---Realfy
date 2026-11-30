@@ -115,10 +115,9 @@ describe('PersonForm', () => {
     await user.type(screen.getByLabelText(/^Notas/), 'Nota de prueba');
     await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('pe-9'));
-    const [path, options] = apiClient.mock.calls[0];
-    expect(path).toBe('/persons');
-    expect(options.method).toBe('POST');
-    expect(JSON.parse(options.body)).toEqual({
+    // Además del alta, el formulario consulta las coincidencias del CUIT al salir del campo (CP-3650).
+    expect(JSON.parse(apiClient.mock.calls.find(([p]) => p === '/persons/match')![1].body)).toEqual({ cuit: '20-12345678-6' });
+    expect(sentBody(apiClient.mock.calls, '/persons', 'POST')).toEqual({
       firstName: 'Ana',
       lastName: 'Prueba',
       cuit: '20-12345678-6',
@@ -139,8 +138,7 @@ describe('PersonForm', () => {
     await user.type(screen.getByLabelText(/^Apellido/), 'Cambiado');
     await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('pe-1'));
-    expect(apiClient.mock.calls[0][0]).toBe('/persons/pe-1');
-    expect(apiClient.mock.calls[0][1].method).toBe('PATCH');
+    expect(sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH')).toMatchObject({ lastName: 'Cambiado' });
     await user.click(screen.getByRole('button', { name: 'Cancelar' }));
     expect(onCancel).toHaveBeenCalled();
   });
@@ -182,7 +180,7 @@ describe('PersonForm', () => {
     await user.selectOptions(screen.getByLabelText('Forma de cobro'), 'Custodia');
     await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('pe-9'));
-    expect(JSON.parse(apiClient.mock.calls[0][1].body)).toEqual({
+    expect(sentBody(apiClient.mock.calls, '/persons', 'POST')).toEqual({
       firstName: 'Ana',
       lastName: 'Prueba',
       personType: 'Juridica',
@@ -209,8 +207,8 @@ describe('PersonForm', () => {
     expect(screen.getByLabelText('Forma de cobro')).toHaveValue('Efectivo');
     await user.clear(screen.getByLabelText('Domicilio'));
     await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
-    await waitFor(() => expect(apiClient).toHaveBeenCalled());
-    const body = JSON.parse(apiClient.mock.calls[0][1].body);
+    await waitFor(() => expect(apiClient.mock.calls.some(([, o]) => o?.method === 'PATCH')).toBe(true));
+    const body = sentBody(apiClient.mock.calls, /^\/persons\/[^/]+$/, 'PATCH');
     expect(body).toMatchObject({ personType: 'Fisica', dni: '111', address: null, maritalStatus: null, nationality: 'Argentina', payoutMethod: 'Efectivo' });
   });
 
@@ -326,7 +324,7 @@ describe('PersonForm', () => {
     });
 
     it('CP-3650 — si solo advierte, pide marcar «Es otra persona» y manda los ids confirmados', async () => {
-      match({ blocking: [], warnings: [{ personId: 'p-1', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }] });
+      match({ blocking: [], warnings: [{ personId: '2f1b9a58-6d1c-4b43-9a7e-0f3f5d3a1c11', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }] });
       const user = userEvent.setup();
       renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
       await user.type(screen.getByLabelText(/^Nombre/), 'Beto');
@@ -341,7 +339,7 @@ describe('PersonForm', () => {
       await user.click(save);
       await waitFor(() => expect(apiClient.mock.calls.some(([p, o]) => p === '/persons' && o?.method === 'POST')).toBe(true));
       const body = sentBody(apiClient.mock.calls, '/persons', 'POST');
-      expect(body.acknowledgeDuplicates).toEqual(['p-1']);
+      expect(body.acknowledgeDuplicates).toEqual(['2f1b9a58-6d1c-4b43-9a7e-0f3f5d3a1c11']);
       expectValidBody(CreatePersonSchema, body);
     });
 

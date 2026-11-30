@@ -76,8 +76,15 @@ export const PERSON_CREATE_ROLES: readonly PersonRole[] = [
   PersonRole.Apoderado,
 ];
 
+/**
+ * Ids de las personas con el mismo correo o teléfono que quien escribe vio y confirmó que son otras: sin ellos, el
+ * alta o el cambio responde 409 `PERSON_POSSIBLE_DUPLICATE` con las coincidencias.
+ */
+export const AcknowledgeDuplicatesSchema = z.array(z.string().uuid()).max(50).optional();
+
 /** Alta: los datos de la ficha más, opcionalmente, sus roles (sin repetidos). */
 export const CreatePersonSchema = PersonFieldsSchema.extend({
+  acknowledgeDuplicates: AcknowledgeDuplicatesSchema,
   roles: z
     .array(z.nativeEnum(PersonRole))
     .max(Object.values(PersonRole).length)
@@ -86,7 +93,23 @@ export const CreatePersonSchema = PersonFieldsSchema.extend({
 });
 
 /** Edición de la ficha: los roles se cambian en `/persons/:id/roles`, no acá. */
-export const UpdatePersonSchema = PersonFieldsSchema.partial();
+export const UpdatePersonSchema = PersonFieldsSchema.partial().extend({ acknowledgeDuplicates: AcknowledgeDuplicatesSchema });
+
+/**
+ * `POST /persons/match`: los datos de identidad y de contacto de un alta o de un cambio. `excludeId` es la persona que
+ * se edita (no coincide consigo misma).
+ */
+export const MatchPersonSchema = z
+  .object({
+    cuit: z.string().max(20).optional().nullable(),
+    dni: z.string().max(20).optional().nullable(),
+    personType: z.nativeEnum(PersonType).optional().nullable(),
+    email: z.string().max(300).optional().nullable(),
+    phone: z.string().max(50).optional().nullable(),
+    phone2: z.string().max(50).optional().nullable(),
+    excludeId: z.string().uuid().optional(),
+  })
+  .strict();
 
 // ─── Person Filtering ───────────────────────────────────
 

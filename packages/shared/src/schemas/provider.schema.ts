@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PersonFieldsSchema } from './person.schema';
+import { AcknowledgeDuplicatesSchema, PersonFieldsSchema } from './person.schema';
 import { DeletedFilterSchema } from './deleted-filter.schema';
 
 // ─── Provider Profile CRUD ──────────────────────────────
@@ -34,12 +34,14 @@ export const CreateProviderSchema = providerPersonFields
     rubros: z.array(z.string().min(1).max(200)).min(1),
     coverageZones: z.array(z.string().min(1).max(200)).min(1),
     notes: z.string().max(10000).optional().nullable(),
+    acknowledgeDuplicates: AcknowledgeDuplicatesSchema,
   })
   .strict();
 
 export const UpdateProviderSchema = providerPersonFields
   .partial()
   .extend(UpdateProviderProfileSchema.shape)
+  .extend({ acknowledgeDuplicates: AcknowledgeDuplicatesSchema })
   .strict();
 
 // ─── Provider Filtering ─────────────────────────────────

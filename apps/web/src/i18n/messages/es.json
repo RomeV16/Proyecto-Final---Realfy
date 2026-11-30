@@ -1784,6 +1784,23 @@
    "payoutMethod": "Forma de cobro",
    "payoutMethodPlaceholder": "Seleccioná una forma"
   },
+  "identity": {
+   "blockingLive": "Ya hay una persona con ese {field}: {name}.",
+   "blockingDeleted": "Ya hay una persona eliminada con ese {field}: {name}.",
+   "blockingHidden": "Ya hay otra persona con ese {field}. Pedile a un Admin o a un Gerente que la busque.",
+   "viewPerson": "Ver ficha",
+   "restorePerson": "Ver ficha para restaurarla",
+   "warningsTitle": "Hay personas con el mismo correo o teléfono:",
+   "sameField": "mismo {field}",
+   "usePerson": "Usar esta persona",
+   "acknowledge": "Es otra persona: crearla igual",
+   "fields": {
+    "cuit": "CUIT/CUIL",
+    "dni": "DNI",
+    "email": "correo",
+    "phone": "teléfono"
+   }
+  },
   "roles": {
    "namesFailed": "No pudimos cargar algunos nombres.",
    "retryNames": "Reintentar",

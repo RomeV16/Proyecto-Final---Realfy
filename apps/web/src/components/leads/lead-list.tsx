@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { apiClient } from '@/lib/api-client';
 import { readPositiveAmount } from '@/lib/cash';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DuplicateNotice, acknowledgedIds, duplicateWarningsOf, type PersonMatch } from '@/components/persons/duplicate-notice';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
 import { LeadSource } from '@realfy/shared';
 import { useState, useEffect, useCallback, useMemo } from 'react';
@@ -322,7 +323,7 @@ function ListSkeleton() {
 
 /* ──────────── Modals ──────────── */
 
-function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
+export function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
   open: boolean;
   onClose: () => void;
   onCreated: () => void;
@@ -342,6 +343,9 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
   const [property, setProperty] = useState<PropertyRef | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // Personas con el mismo correo o teléfono que avisó la API: se usa una de ellas o se confirma que es otra.
+  const [duplicates, setDuplicates] = useState<PersonMatch[]>([]);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   const selectedPipeline = pipelines.find(p => p.id === form.pipelineId);
   const stages = useMemo(() => selectedPipeline?.stages || [], [selectedPipeline]);
@@ -351,6 +355,8 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
       setForm({ firstName: '', lastName: '', email: '', phone: '', pipelineId: '', currentStageId: '', source: '', assignedToUserId: '', notes: '', budget: '', budgetCurrency: 'ARS' });
       setProperty(null);
       setError(null);
+      setDuplicates([]);
+      setAcknowledged(false);
     }
   }, [open]);
 
@@ -368,6 +374,11 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    await send();
+  }
+
+  /** Crea el interesado; con `personId`, sobre una persona que ya existe (la elegida en el aviso de duplicados). */
+  async function send(personId?: string) {
     setError(null);
 
     if (!form.email && !form.phone) {
@@ -382,13 +393,12 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
 
     setSubmitting(true);
     try {
-      const body: Record<string, unknown> = {
-        firstName: form.firstName,
-        lastName: form.lastName,
-        source: form.source || 'Other',
-      };
-      if (form.email) body.email = form.email;
-      if (form.phone) body.phone = form.phone;
+      const body: Record<string, unknown> = personId
+        ? { personId, source: form.source || 'Other' }
+        : { firstName: form.firstName, lastName: form.lastName, source: form.source || 'Other' };
+      if (!personId && form.email) body.email = form.email;
+      if (!personId && form.phone) body.phone = form.phone;
+      if (!personId && acknowledged && duplicates.length > 0) body.acknowledgeDuplicates = acknowledgedIds(duplicates);
       if (form.pipelineId) body.pipelineId = form.pipelineId;
       if (form.currentStageId) body.currentStageId = form.currentStageId;
       if (property) body.propertyId = property.id;
@@ -407,7 +417,13 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
       onCreated();
       onClose();
     } catch (err) {
-      setError(err);
+      const warnings = duplicateWarningsOf(err);
+      if (warnings) {
+        setDuplicates(warnings);
+        setAcknowledged(false);
+      } else {
+        setError(err);
+      }
     } finally {
       setSubmitting(false);
     }
@@ -423,6 +439,13 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
         </DialogHeader>
         <DialogBody className="space-y-4">
           {error != null && <ErrorNotice error={error} fallback={typeof error === 'string' ? undefined : t('error')} />}
+          <DuplicateNotice
+            blocking={[]}
+            warnings={duplicates}
+            acknowledged={acknowledged}
+            onAcknowledge={setAcknowledged}
+            onUse={(id) => void send(id)}
+          />
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -534,7 +557,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-700 hover:bg-slate-50 transition-colors">
             {tCommon('cancel')}
           </button>
-          <button type="submit" disabled={submitting}
+          <button type="submit" disabled={submitting || (duplicates.length > 0 && !acknowledged)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-brand-500 text-white text-sm font-medium hover:bg-brand-600 active:bg-brand-700 transition-colors shadow-sm disabled:opacity-50">
             {submitting && <Spinner className="w-4 h-4 text-white" />}
             {submitting ? t('creating') : t('submit')}

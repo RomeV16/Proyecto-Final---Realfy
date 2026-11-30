@@ -101,6 +101,7 @@ export async function assertCuitAvailable(
 const DOCUMENT_OWNER_ERRORS: Record<string, string> = {
   PERSON_CUIT_BELONGS_TO_DELETED: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
   PERSON_DNI_BELONGS_TO_DELETED: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
+  PERSON_DNI_EXISTS: 'Ya hay otra persona con ese DNI. Pedile a un Admin o a un Gerente que la busque.',
   PERSON_CUIT_EXISTS: 'Ya hay otra persona con ese CUIT/CUIL. Pedile a un Admin o a un Gerente que la busque.',
   PROVIDER_ALREADY_EXISTS: 'Ya hay un proveedor con ese CUIT. Pedile a un Admin o a un Gerente que lo busque.',
   PERSON_RESTORE_CONFLICT: 'Otra persona activa ya tiene ese CUIT. Pedile a un Admin o a un Gerente que lo resuelva.',

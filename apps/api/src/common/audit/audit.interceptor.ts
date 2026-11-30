@@ -8,7 +8,7 @@ import {
 import { Observable, tap } from 'rxjs';
 import type { Request } from 'express';
 import { Reflector } from '@nestjs/core';
-import { AUDIT_ACTION_KEY, AUDIT_OPERATION_KEY } from './audit-operation.decorator';
+import { AUDIT_ACTION_KEY, AUDIT_OPERATION_KEY, NOT_AUDITED_KEY } from './audit-operation.decorator';
 import { resolveAuditTarget } from './audit-entity';
 import { PrismaService } from '../prisma/prisma.service';
 import { TenantContextService } from '../tenant/tenant-context.service';
@@ -46,6 +46,10 @@ export class AuditInterceptor implements NestInterceptor {
 
     // Only audit mutation methods
     if (!METHOD_TO_ACTION[method]) {
+      return next.handle();
+    }
+    // Una consulta por POST que no escribe nada (declarada con su motivo) no deja fila.
+    if (this.reflector.get<string | undefined>(NOT_AUDITED_KEY, context.getHandler())) {
       return next.handle();
     }
 

@@ -70,6 +70,16 @@ describe('Restauración de eliminados (e2e)', () => {
     return res.body;
   }
 
+  /**
+   * Una ficha cargada antes del control de duplicados (CP-3644), con el DNI o el CUIT de otra: el alta de hoy la
+   * rechazaría, así que el documento se escribe directo en la base, como quedó en los datos de antes.
+   */
+  async function anterior(token: string, firstName: string, documents: { dni?: string; cuit?: string }) {
+    const created = await persona(token, firstName);
+    await prisma.baseClient.person.update({ where: { id: created.id }, data: documents });
+    return created;
+  }
+
   async function propiedad(token: string, title: string, extra: Record<string, unknown> = {}) {
     const res = await http().post('/api/properties').set(auth(token)).send({ title, type: PropertyType.Departamento, ...extra }).expect(201);
     return res.body;
@@ -467,7 +477,7 @@ describe('Restauración de eliminados (e2e)', () => {
     expect((await restoreAudits(entero.id, 'providers.restore'))[0]).toMatchObject({ action: 'UPDATE', entity: 'Person' });
   });
 
-  it('CP-3101 — el alta con el CUIT o el DNI de una persona eliminada se bloquea con su id; el DNI de una viva no', async () => {
+  it('CP-3101 — el alta con el CUIT o el DNI de una persona eliminada se bloquea con su id; el de una viva también (PERSON_DNI_EXISTS, CP-3644)', async () => {
     const user = await admin('cp3101');
     const token = user.accessToken;
     const vieja = await persona(token, 'Vieja', { cuit: '20123456786', dni: '28999888' });
@@ -487,8 +497,9 @@ describe('Restauración de eliminados (e2e)', () => {
     const otra = await persona(token, 'Otra');
     const cambio = await http().patch(`/api/persons/${otra.id}`).set(auth(token)).send({ dni: '28999888' }).expect(409);
     expect(cambio.body.error).toBe('PERSON_DNI_BELONGS_TO_DELETED');
-    // El DNI no es único entre vivas: el alta sigue como antes.
-    await persona(token, 'Repetida', { dni: '27111222' });
+    // Desde el control de duplicados (CP-3644) el DNI de una persona viva también bloquea, con su id.
+    const repetida = await http().post('/api/persons').set(auth(token)).send({ firstName: 'Repetida', lastName: 'Prueba', dni: '27111222' }).expect(409);
+    expect(repetida.body.error).toBe('PERSON_DNI_EXISTS');
 
     // Restaurada, el alta con su CUIT es el conflicto de siempre.
     await http().post(`/api/persons/${vieja.id}/restore`).set(auth(token)).expect(200);
@@ -768,7 +779,7 @@ describe('Restauración de eliminados (e2e)', () => {
     const token = user.accessToken;
     const keep = await persona(token, 'Conservada');
     const dup = await persona(token, 'Duplicada', { dni: '28999888', phone: '351000000' });
-    const otra = await persona(token, 'Otra', { dni: '28999888' });
+    const otra = await anterior(token, 'Otra', { dni: '28999888' });
     await http().delete(`/api/persons/${otra.id}`).set(auth(token)).expect(200);
 
     const res = await http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId: keep.id, mergeIds: [dup.id] }).expect(201);
@@ -912,7 +923,7 @@ describe('Restauración de eliminados (e2e)', () => {
     // El DNI no es único entre vivas: se copia y se informa con quién se comparte. El CUIT sí se saltea si choca.
     const keep = await persona(token, 'Conservada');
     const dup = await persona(token, 'Duplicada', { dni: '30111222' });
-    const viva = await persona(token, 'Viva', { dni: '30111222' });
+    const viva = await anterior(token, 'Viva', { dni: '30111222' });
     const shared = await merge(keep.id, dup.id);
     expect(shared.body.fillSkipped).toEqual([]);
     expect(shared.body.fillShared).toEqual([{ field: 'dni', sharedWithPersonId: viva.id }]);
@@ -957,7 +968,7 @@ describe('Restauración de eliminados (e2e)', () => {
     await http().put('/api/tenants/me/read-policy').set(auth(token)).send({ ...policy, 'persons.document': [UserRole.Admin] }).expect(200);
 
     const p = await persona(token, 'Buscada', { dni: '28999888', cuit: '20123456786' });
-    await persona(token, 'Gemela', { dni: '28999888' });
+    await anterior(token, 'Gemela', { dni: '28999888' });
     const borrada = await persona(token, 'Borrada', { cuit: '20111111112' });
     await http().delete(`/api/persons/${borrada.id}`).set(auth(token)).expect(200);
     const search = (who: string, q: string, extra = '') =>

@@ -241,6 +241,8 @@ export {
   CreatePersonSchema,
   PersonFieldsSchema,
   PERSON_CREATE_ROLES,
+  MatchPersonSchema,
+  AcknowledgeDuplicatesSchema,
   UpdatePersonSchema,
   PersonFilterSchema,
   AssignPersonRoleSchema,

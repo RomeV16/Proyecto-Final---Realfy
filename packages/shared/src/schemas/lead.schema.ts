@@ -32,6 +32,8 @@ export const CreateLeadSchema = z.object({
   notes: z.string().max(5000).optional(),
   budget: budgetInput.optional(),
   budgetCurrency: z.nativeEnum(Currency).optional(),
+  /** Ids de las personas con el mismo correo o teléfono que se confirmó que son otras (ver `POST /persons`). */
+  acknowledgeDuplicates: z.array(z.string().uuid()).max(50).optional(),
 }).refine(
   (data) => data.personId || (data.firstName && data.lastName && (data.email || data.phone)),
   {

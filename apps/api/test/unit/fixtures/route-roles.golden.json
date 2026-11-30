@@ -1283,6 +1283,11 @@
     "Gerente",
     "Ventas"
   ],
+  "src/modules/persons/persons.controller.ts#PersonsController.match": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/persons/persons.controller.ts#PersonsController.update": [
     "Admin",
     "Gerente",
