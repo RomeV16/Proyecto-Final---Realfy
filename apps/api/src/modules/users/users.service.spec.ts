@@ -314,6 +314,8 @@ describe('UsersService', () => {
       // Otro error no se disfraza.
       (client as any).$transaction.mockRejectedValueOnce(new Error('otra cosa'));
       await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toThrow('otra cosa');
+    });
+
     it('CP-3541 — asignar varios roles valida la lista, escribe dentro del cerrojo y audita antes y después en la misma transacción', async () => {
       const { service, client, audit } = build();
       client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
