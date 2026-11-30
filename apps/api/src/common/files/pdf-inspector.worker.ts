@@ -1,6 +1,6 @@
 import { parentPort } from 'node:worker_threads';
 import { getDocumentProxy } from 'unpdf';
-import { inspectPdfStructure, type PdfStructureCause, type PdfStructureRules } from './pdf-structure';
+import { explainPdfStructure, type PdfStructureCause, type PdfStructureRules } from './pdf-structure';
 
 /**
  * Hilo de la revisión de un PDF (ADR-0024). Corre fuera del hilo de los pedidos: el análisis de la estructura
@@ -94,8 +94,8 @@ export async function readerOpinion(bytes: Uint8Array, request: InspectionReques
 export async function inspect(request: InspectionRequest): Promise<InspectionResponse> {
   const content = Buffer.from(request.bytes.buffer, request.bytes.byteOffset, request.bytes.byteLength);
   if (!request.readerOnly) {
-    const structure = inspectPdfStructure(content, request.rules);
-    if (!structure.ok) return { id: request.id, ok: false, cause: structure.cause };
+    const structure = explainPdfStructure(content, request.rules);
+    if (!structure.ok) return { id: request.id, ok: false, cause: structure.cause, detail: structure.detail };
   }
   if (!request.rules.rejectActive) return { id: request.id, ok: true };
   try {

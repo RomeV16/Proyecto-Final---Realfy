@@ -34,7 +34,8 @@ export interface PdfStructureRules {
 }
 
 export type PdfStructureCause = 'encrypted' | 'actions' | 'attachments' | 'xfa' | 'unverifiable';
-export type PdfStructureVerdict = { ok: true } | { ok: false; cause: PdfStructureCause };
+/** `detail` dice qué se encontró (sin nada del contenido): va al registro de la API, no al usuario. */
+export type PdfStructureVerdict = { ok: true } | { ok: false; cause: PdfStructureCause; detail?: string };
 
 const MAX_TOKENS = 4_000_000;
 const MAX_TOKEN_BYTES = 64 * 1024;
@@ -74,7 +75,10 @@ const MULTIMEDIA_ANNOTATIONS = new Set(['3D', 'Movie', 'Sound']);
 
 class Unverifiable extends Error {}
 class Rejected extends Error {
-  constructor(readonly cause: PdfStructureCause) {
+  constructor(
+    readonly cause: PdfStructureCause,
+    readonly detail: string,
+  ) {
     super(cause);
   }
 }
@@ -115,6 +119,14 @@ class Analysis {
   readonly objects = new Map<number, ObjectSummary[]>();
   /** Referencias de `/OpenAction` y `/AA` que se resuelven al terminar, cuando ya se vieron todos los objetos. */
   readonly pendingTriggers: number[] = [];
+  /** Posiciones de `obj` que se leyeron como encabezado de un objeto, y de `xref` y `trailer` del nivel de arriba. */
+  readonly headers = new Set<number>();
+  readonly xrefKeywords = new Set<number>();
+  readonly trailerKeywords = new Set<number>();
+  /** Posiciones a las que pdf.js puede saltar: entradas de las tablas, `startxref`, `/Prev`, `/XRefStm`. */
+  readonly jumps = new Set<number>();
+  /** Bytes que se pueden recorrer para leer posiciones (de la tabla y de los flujos de objetos). */
+  readonly scanBudget = { left: MAX_JUMP_SCAN_BYTES };
 
   constructor(readonly rules: PdfStructureRules) {}
 
@@ -145,6 +157,8 @@ class Parser {
   private objectPending = false;
   /** En un flujo de objetos: posición (relativa a la región) donde empieza cada objeto, según su cabecera. */
   private readonly objectAt: Map<number, number> | null;
+  /** En un flujo de objetos: dónde empieza cada símbolo del nivel de arriba. */
+  readonly valueStarts = new Set<number>();
   private valueStart = -1;
 
   constructor(
@@ -170,7 +184,10 @@ class Parser {
         continue;
       }
       if (++this.a.tokens > MAX_TOKENS) throw new Unverifiable('demasiados símbolos');
-      if (this.stack.length === 0) this.valueStart = this.pos;
+      if (this.stack.length === 0) {
+        this.valueStart = this.pos;
+        if (this.objectAt) this.valueStarts.add(this.pos);
+      }
       if (c === 0x2f) this.emit(this.readName());
       else if (c === 0x28) this.emit({ k: 'str', v: this.readLiteralString() });
       else if (c === 0x3c && buf[this.pos + 1] === 0x3c) {
@@ -315,10 +332,14 @@ class Parser {
   }
 
   private keyword(word: string): void {
+    const topLevel = this.stack.length === 0 && !this.inObjectStream;
     if (NUMBER.test(word)) {
+      const previous = this.recent[this.recent.length - 1];
+      if (topLevel && previous?.k === 'kw' && previous.v === 'startxref') this.a.jumps.add(Number(word));
       this.emit({ k: 'num', v: Number(word) });
       return;
     }
+    if (topLevel) this.landmark(word);
     const open = this.stack[this.stack.length - 1];
     if (word === 'R' && !(open?.type === 'arr' && open.count > open.items.length)) {
       const target = open?.items ?? this.recent;
@@ -350,6 +371,20 @@ class Parser {
     if (this.recent.length > 3) this.recent.shift();
   }
 
+  /**
+   * Lo que pdf.js usa para ubicar los objetos, en el nivel de arriba del archivo: los encabezados `n g obj`, `xref`,
+   * `trailer` y las entradas `posición generación n` de una tabla de referencias.
+   */
+  private landmark(word: string): void {
+    const gen = this.recent[this.recent.length - 1];
+    const num = this.recent[this.recent.length - 2];
+    const afterTwoNumbers = gen?.k === 'num' && num?.k === 'num';
+    if (word === 'obj' && afterTwoNumbers) this.a.headers.add(this.valueStart);
+    else if (word === 'xref') this.a.xrefKeywords.add(this.valueStart);
+    else if (word === 'trailer') this.a.trailerKeywords.add(this.valueStart);
+    else if (word === 'n' && afterTwoNumbers) this.a.jumps.add(num.v);
+  }
+
   /** Un flujo: su diccionario es el último valor; los datos se saltan, salvo los de un flujo de objetos. */
   private stream(): void {
     if (this.inObjectStream) throw new Unverifiable('flujo dentro de un flujo de objetos');
@@ -371,9 +406,10 @@ class Parser {
     }
     if (end < 0) end = buf.indexOf('endstream', start, 'latin1');
     if (end < 0) throw new Unverifiable('flujo sin cierre');
-    const type = last.e.get('Type');
-    const isObjectStream = last.e.has('N') || last.e.has('First') || (type?.k === 'name' && type.v === 'ObjStm');
-    if (isObjectStream) this.objectStream(last.e, buf.subarray(start, end));
+    // pdf.js lee como flujo de objetos todo flujo con `/First` y `/N`, sin mirar `/Type` (un perfil de color ICC tiene
+    // `/N` y no `/First`).
+    if (last.e.has('First')) this.objectStream(last.e, buf.subarray(start, end));
+    if (last.e.has('W')) this.xrefStream(last.e, buf.subarray(start, end));
     this.pos = buf.indexOf('endstream', end, 'latin1') + 9;
     if (this.pos < 9) throw new Unverifiable('flujo sin cierre');
   }
@@ -387,39 +423,72 @@ class Parser {
     }
     const decoded = decodeStream(this.a, dict, data);
     if (first.v > decoded.length || first.v > MAX_TOKEN_BYTES * 16) throw new Unverifiable('cabecera del flujo de objetos fuera de rango');
-    // La cabecera: N pares «número posición»; cada objeto empieza en First + posición.
+    // La cabecera: N pares «número posición»; pdf.js lee cada objeto desde First + posición, salteando espacios y
+    // comentarios. Ese lugar tiene que ser el comienzo de un valor que el analizador leyó: si cae dentro de otro (en un
+    // texto, por ejemplo), pdf.js leería un objeto que el analizador no vio.
     const numbers = [...decoded.toString('latin1', 0, first.v).matchAll(/[+-]?\d+/g)].map((m) => Number(m[0]));
     const objectAt = new Map<number, number>();
-    for (let i = 0; i + 1 < numbers.length && i / 2 < n.v; i += 2) objectAt.set(first.v + numbers[i + 1], numbers[i]);
+    for (let i = 0; i + 1 < numbers.length && i / 2 < n.v; i += 2) {
+      const at = tokenAt(decoded, first.v + numbers[i + 1], this.a.scanBudget);
+      if (at) objectAt.set(at.start, numbers[i]);
+    }
     const body = new Parser(this.a, decoded, true, objectAt);
     body.pos = Math.min(first.v, decoded.length);
     body.run();
+    for (const at of objectAt.keys()) {
+      if (!body.valueStarts.has(at)) throw new Unverifiable('objeto de un flujo de objetos que empieza dentro de otro');
+    }
+  }
+
+  /** Un flujo de referencias (`/W`): las posiciones de sus entradas de tipo 1 son saltos de pdf.js. */
+  private xrefStream(dict: Map<string, Value>, data: Buffer): void {
+    const w = dict.get('W');
+    const widths = w?.k === 'arr' ? w.items.map((v) => (v.k === 'num' && Number.isInteger(v.v) && v.v >= 0 && v.v <= 8 ? v.v : -1)) : [];
+    if (widths.length < 3 || widths.slice(0, 3).some((v) => v < 0)) throw new Unverifiable('flujo de referencias con /W inválido');
+    const [typeWidth, offsetWidth, genWidth] = widths;
+    const row = typeWidth + offsetWidth + genWidth;
+    if (row === 0) throw new Unverifiable('flujo de referencias con /W vacío');
+    const decoded = decodeStream(this.a, dict, data);
+    const read = (at: number, width: number): number => {
+      let value = 0;
+      for (let i = 0; i < width; i++) value = value * 256 + decoded[at + i];
+      return value;
+    };
+    for (let at = 0; at + row <= decoded.length; at += row) {
+      const type = typeWidth === 0 ? 1 : read(at, typeWidth);
+      if (type === 1) this.a.jumps.add(read(at + typeWidth, offsetWidth));
+    }
   }
 }
 
 function checkDictionary(a: Analysis, e: Map<string, Value>): void {
   const { rules } = a;
+  // Las tablas anteriores (`/Prev`) y la de un archivo híbrido (`/XRefStm`) también son saltos de pdf.js.
+  for (const key of ['Prev', 'XRefStm']) {
+    const offset = e.get(key);
+    if (offset?.k === 'num') a.jumps.add(offset.v);
+  }
   if (e.has('Encrypt')) {
-    if (rules.rejectEncrypted) throw new Rejected('encrypted');
+    if (rules.rejectEncrypted) throw new Rejected('encrypted', 'Encrypt');
     a.encrypted = true;
   }
   if (!rules.rejectActive) return;
   // `/OnInstantiate` es el guion de una vista 3D, que un lector de escritorio corre sin pasar por una acción.
-  if (e.has('JS') || e.has('JavaScript') || e.has('OnInstantiate')) throw new Rejected('actions');
-  if (e.has('XFA')) throw new Rejected('xfa');
-  if (e.has('EmbeddedFiles') || e.has('EF') || e.has('RichMediaContent')) throw new Rejected('attachments');
+  for (const key of ['JS', 'JavaScript', 'OnInstantiate']) if (e.has(key)) throw new Rejected('actions', key);
+  if (e.has('XFA')) throw new Rejected('xfa', 'XFA');
+  for (const key of ['EmbeddedFiles', 'EF', 'RichMediaContent']) if (e.has(key)) throw new Rejected('attachments', key);
   const type = e.get('Type');
   const subtype = e.get('Subtype');
-  if (type?.k === 'name' && type.v === 'EmbeddedFile') throw new Rejected('attachments');
-  if (subtype?.k === 'name' && (subtype.v === 'FileAttachment' || subtype.v === 'RichMedia')) throw new Rejected('attachments');
+  if (type?.k === 'name' && type.v === 'EmbeddedFile') throw new Rejected('attachments', 'EmbeddedFile');
+  if (subtype?.k === 'name' && (subtype.v === 'FileAttachment' || subtype.v === 'RichMedia')) throw new Rejected('attachments', subtype.v);
   // Anotaciones multimedia: el lector las reproduce o las corre al activarlas, sin una acción que se pueda revisar.
-  if (subtype?.k === 'name' && MULTIMEDIA_ANNOTATIONS.has(subtype.v)) throw new Rejected('actions');
+  if (subtype?.k === 'name' && MULTIMEDIA_ANNOTATIONS.has(subtype.v)) throw new Rejected('actions', `anotación ${subtype.v}`);
   const s = e.get('S');
   if (s) {
     if (s.k === 'ref') throw new Unverifiable('tipo de acción por referencia');
     if (s.k === 'name' && ACTION_TYPES.has(s.v)) {
       if (s.v === 'URI') checkUri(a, e.get('URI'));
-      else if (s.v !== 'GoTo') throw new Rejected('actions');
+      else if (s.v !== 'GoTo') throw new Rejected('actions', `acción ${s.v}`);
     }
   }
   // Lo que se dispara solo: al abrir el documento o con un evento. Solo un destino interno.
@@ -429,14 +498,16 @@ function checkDictionary(a: Analysis, e: Map<string, Value>): void {
   if (aa) {
     if (aa.k === 'dict') for (const action of aa.e.values()) checkTrigger(a, action);
     else if (aa.k === 'ref') a.pendingTriggers.push(aa.n);
-    else throw new Rejected('actions');
+    else throw new Rejected('actions', 'AA ilegible');
   }
 }
 
 function checkUri(a: Analysis, uri: Value | undefined): void {
-  if (!a.rules.allowWebLinks) throw new Rejected('actions');
+  if (!a.rules.allowWebLinks) throw new Rejected('actions', 'enlace web no admitido');
   if (uri?.k === 'ref') throw new Unverifiable('dirección por referencia');
-  if (uri?.k !== 'str' || uri.v === null || !/^\s*https?:\/\//i.test(uri.v)) throw new Rejected('actions');
+  if (uri?.k !== 'str' || uri.v === null || !/^\s*https?:\/\//i.test(uri.v)) {
+    throw new Rejected('actions', `enlace ${uri?.k === 'str' && uri.v !== null ? (/^\s*([a-z][a-z0-9+.-]{0,15}):/i.exec(uri.v)?.[1] ?? 'relativo') : 'ilegible'}`);
+  }
 }
 
 function checkTrigger(a: Analysis, value: Value): void {
@@ -448,9 +519,9 @@ function checkTrigger(a: Analysis, value: Value): void {
   if (value.k === 'dict') {
     const s = value.e.get('S');
     if (s?.k === 'name' && s.v === 'GoTo') return;
-    throw new Rejected('actions');
+    throw new Rejected('actions', `disparador ${s?.k === 'name' ? s.v : 'ilegible'}`);
   }
-  throw new Rejected('actions');
+  throw new Rejected('actions', 'disparador ilegible');
 }
 
 /** Un `/OpenAction` o un `/AA` por referencia: cada definición del objeto tiene que ser un destino o un `GoTo`. */
@@ -459,7 +530,106 @@ function resolveTriggers(a: Analysis): void {
     const found = a.objects.get(num);
     if (!found || found.length === 0) throw new Unverifiable('disparador que apunta a un objeto que no se encuentra');
     for (const summary of found) {
-      if (summary.kind === 'action' && summary.type !== 'GoTo') throw new Rejected('actions');
+      if (summary.kind === 'action' && summary.type !== 'GoTo') throw new Rejected('actions', `disparador ${summary.type}`);
+    }
+  }
+}
+
+const JS_SPACE = new Set([0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0xa0]);
+const isWordChar = (c: number) => (c >= 0x30 && c <= 0x39) || (c >= 0x41 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) || c === 0x5f;
+const isDigit = (c: number) => c >= 0x30 && c <= 0x39;
+const OBJ = Buffer.from('obj', 'latin1');
+const TRAILER = Buffer.from('trailer', 'latin1');
+const STARTXREF = Buffer.from('startxref', 'latin1');
+const ENDOBJ = Buffer.from('endobj', 'latin1');
+/** Lo que más se recorre hacia atrás desde un `obj`, y en total para leer los saltos. */
+const MAX_HEADER_WALK = 4096;
+const MAX_JUMP_SCAN_BYTES = 32 * 1024 * 1024;
+
+/**
+ * Si antes de `obj` (en `at`) está lo que busca la reparación de pdf.js: `\b\d+\s+\d+\s+obj\b` sobre el texto del
+ * archivo. Un recorrido demasiado largo cuenta como encabezado (y no se puede verificar).
+ */
+function headerBefore(buf: Buffer, at: number): boolean {
+  let i = at - 1;
+  const limit = Math.max(-1, at - MAX_HEADER_WALK);
+  for (const run of [JS_SPACE.has.bind(JS_SPACE), isDigit, JS_SPACE.has.bind(JS_SPACE), isDigit]) {
+    const from = i;
+    while (i > limit && run(buf[i])) i--;
+    if (i === from) return false;
+    if (i === limit && limit >= 0) return true;
+  }
+  return i < 0 || !isWordChar(buf[i]);
+}
+
+/** El símbolo que lee el lector de pdf.js desde `pos` (salteando espacios y comentarios), o `null` al final. */
+function tokenAt(buf: Buffer, pos: number, budget: { left: number }): { start: number; text: string; end: number } | null {
+  let i = pos;
+  for (;;) {
+    if (--budget.left < 0) throw new Unverifiable('demasiado trabajo para leer las posiciones de la tabla');
+    if (i >= buf.length) return null;
+    if (isSpace(buf[i])) i++;
+    else if (buf[i] === 0x25) {
+      while (i < buf.length && buf[i] !== 0x0a && buf[i] !== 0x0d) {
+        i++;
+        budget.left--;
+      }
+    } else break;
+  }
+  const start = i;
+  if (isDelimiter(buf[i])) return { start, text: String.fromCharCode(buf[i]), end: i + 1 };
+  while (i < buf.length && !isSpace(buf[i]) && !isDelimiter(buf[i]) && i - start < 64) i++;
+  budget.left -= i - start;
+  return { start, text: buf.toString('latin1', start, i), end: i };
+}
+
+const isInteger = (text: string) => NUMBER.test(text) && Number.isInteger(Number(text));
+
+/**
+ * Que pdf.js no pueda leer un objeto donde el analizador no lee (los datos de un flujo, un texto, un comentario):
+ * - cada `n g obj` que encontraría la reparación de pdf.js (que busca en todo el texto, y gana el último) tiene que
+ *   ser un encabezado que el analizador leyó; lo mismo cada `trailer`;
+ * - cada posición a la que pdf.js salta (entradas de las tablas y de los flujos de referencias, `startxref`, `/Prev`,
+ *   `/XRefStm`, el lugar de la tabla de un archivo linealizado) tiene que caer en un `xref` o en un encabezado que el
+ *   analizador leyó, o no formar ninguno de los dos (entonces pdf.js repara y vale lo anterior).
+ */
+function checkReachability(buf: Buffer, a: Analysis): void {
+  for (let at = buf.indexOf(OBJ); at >= 0; at = buf.indexOf(OBJ, at + OBJ.length)) {
+    if (at + 3 < buf.length && isWordChar(buf[at + 3])) continue;
+    if (headerBefore(buf, at) && !a.headers.has(at)) throw new Unverifiable('encabezado de objeto fuera de lo que se lee');
+  }
+  for (let at = buf.indexOf(TRAILER); at >= 0; at = buf.indexOf(TRAILER, at + TRAILER.length)) {
+    const next = buf[at + TRAILER.length];
+    if ((next === undefined || isSpace(next) || isDelimiter(next)) && !a.trailerKeywords.has(at)) {
+      throw new Unverifiable('trailer fuera de lo que se lee');
+    }
+  }
+  // pdf.js toma el último `startxref` del archivo, esté donde esté, y en un archivo linealizado, lo que sigue al
+  // primer `endobj`.
+  const lastStartxref = buf.lastIndexOf(STARTXREF);
+  if (lastStartxref >= 0) {
+    let i = lastStartxref + STARTXREF.length;
+    while (i < buf.length && (buf[i] === 0x20 || buf[i] === 0x09 || buf[i] === 0x0a || buf[i] === 0x0d)) i++;
+    const digits = /^\d+/.exec(buf.toString('latin1', i, Math.min(buf.length, i + 20)));
+    if (digits) a.jumps.add(Number(digits[0]));
+  }
+  const firstEndobj = buf.indexOf(ENDOBJ);
+  if (firstEndobj >= 0) a.jumps.add(firstEndobj + ENDOBJ.length);
+  const budget = a.scanBudget;
+  for (const offset of a.jumps) {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= buf.length) continue;
+    const first = tokenAt(buf, offset, budget);
+    if (!first) continue;
+    if (first.text === 'xref') {
+      if (!a.xrefKeywords.has(first.start)) throw new Unverifiable('tabla de referencias fuera de lo que se lee');
+      continue;
+    }
+    if (!isInteger(first.text)) continue;
+    const second = tokenAt(buf, first.end, budget);
+    if (!second || !isInteger(second.text)) continue;
+    const third = tokenAt(buf, second.end, budget);
+    if (third?.text.startsWith('obj') && !(third.text === 'obj' && a.headers.has(third.start))) {
+      throw new Unverifiable('una posición de la tabla apunta fuera de lo que se lee');
     }
   }
 }
@@ -593,18 +763,26 @@ function undoPredictor(data: Buffer, parms: Map<string, Value> | null): Buffer {
 
 /** Revisa la estructura completa del PDF. Nunca lanza: cualquier problema es un veredicto. */
 export function inspectPdfStructure(content: Buffer, rules: PdfStructureRules): PdfStructureVerdict {
+  const verdict = explainPdfStructure(content, rules);
+  return verdict.ok ? verdict : { ok: false, cause: verdict.cause };
+}
+
+/** Lo mismo, con `detail`: qué se encontró, para el registro de la API (nunca nada del contenido). */
+export function explainPdfStructure(content: Buffer, rules: PdfStructureRules): PdfStructureVerdict {
   const analysis = new Analysis(rules);
   try {
     new Parser(analysis, content, false).run();
+    checkReachability(content, analysis);
     if (rules.rejectActive) {
       resolveTriggers(analysis);
       // Admitido el cifrado, lo cifrado no se puede revisar: no se puede afirmar que no tenga contenido activo.
-      if (analysis.encrypted) return { ok: false, cause: 'unverifiable' };
+      if (analysis.encrypted) return { ok: false, cause: 'unverifiable', detail: 'cifrado admitido' };
     }
     return { ok: true };
   } catch (err) {
-    if (err instanceof Rejected) return { ok: false, cause: err.cause };
-    if (err instanceof Unverifiable || err instanceof RangeError) return { ok: false, cause: 'unverifiable' };
+    if (err instanceof Rejected) return { ok: false, cause: err.cause, detail: err.detail };
+    if (err instanceof Unverifiable) return { ok: false, cause: 'unverifiable', detail: err.message };
+    if (err instanceof RangeError) return { ok: false, cause: 'unverifiable', detail: 'RangeError' };
     throw err;
   }
 }

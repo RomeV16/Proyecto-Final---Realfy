@@ -207,7 +207,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
     worker.unref();
     worker.on('message', (response: InspectionResponse) => {
       if (slot.worker !== worker || response.id !== slot.id) return;
-      if (!response.ok && response.detail) this.logger.warn(`PDF no verificable: ${response.detail}`);
+      if (!response.ok && response.detail) this.logger.warn(`PDF rechazado (${response.cause}): ${response.detail}`);
       this.finish(slot, response.ok ? { ok: true } : { ok: false, cause: response.cause });
     });
     const failed = (reason: string) => {
