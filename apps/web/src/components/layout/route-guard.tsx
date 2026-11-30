@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useOptionalAuth } from '@/lib/auth-context';
 import { usePathname } from '@/i18n/navigation';
 import { canOpenRoute } from '@/lib/route-access';
+import { userRoles } from '@/lib/permissions';
 import { EmptyState } from '@/components/ui/empty-state';
 
 /**
@@ -14,10 +15,10 @@ import { EmptyState } from '@/components/ui/empty-state';
  */
 export function RouteGuard({ children }: { children: ReactNode }) {
   const t = useTranslations('routeAccess');
-  const role = useOptionalAuth()?.user?.role;
+  const roles = userRoles(useOptionalAuth()?.user);
   const pathname = usePathname();
 
-  if (!canOpenRoute(role, pathname)) {
+  if (!canOpenRoute(roles, pathname)) {
     return <EmptyState iconName="shield" title={t('forbidden')} subtitle={t('forbiddenHint')} />;
   }
   return <>{children}</>;

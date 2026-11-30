@@ -39,7 +39,7 @@ describe('cliente del personal', () => {
   });
 
   it('si la renovación falla borra el usuario guardado', async () => {
-    setStoredUser({ id: '1', email: 'a@b.c', firstName: 'A', lastName: 'B', role: 'Admin', tenantId: 't' });
+    setStoredUser({ id: '1', email: 'a@b.c', firstName: 'A', lastName: 'B', role: 'Admin', roles: ['Admin'], tenantId: 't' });
     expect(getStoredUser()?.role).toBe('Admin');
     fetchMock.mockResolvedValueOnce(unauthorized()).mockRejectedValueOnce(new Error('red'));
     await apiClient('/x').catch(() => undefined);

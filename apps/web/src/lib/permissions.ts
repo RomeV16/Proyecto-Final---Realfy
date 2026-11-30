@@ -201,16 +201,37 @@ export const ACTION_ROLES = {
 
 export type Action = keyof typeof ACTION_ROLES;
 
-/** `true` si el rol puede realizar la acción. Un rol ausente o desconocido no puede nada. */
-export function can(role: string | null | undefined, action: Action): boolean {
-  if (!role) return false;
-  return (ACTION_ROLES[action] as readonly string[]).includes(role);
+/** Los roles de un usuario: una lista, o un rol suelto (que vale como lista de uno). */
+export type Roles = readonly string[] | string | null | undefined;
+
+function rolesList(roles: Roles): readonly string[] {
+  if (!roles) return [];
+  return typeof roles === 'string' ? [roles] : roles;
 }
 
-/** `can` con el rol del usuario de la sesión. */
+/**
+ * `true` si alguno de los roles puede realizar la acción: con varios roles los permisos se suman (ADR-0025). Sin
+ * roles, o con roles desconocidos, no se puede nada.
+ */
+export function can(roles: Roles, action: Action): boolean {
+  const allowed = ACTION_ROLES[action] as readonly string[];
+  return rolesList(roles).some((role) => allowed.includes(role));
+}
+
+/**
+ * Los roles del usuario de la sesión. Sale de `roles`; un usuario guardado antes de los roles múltiples (solo con
+ * `role`) cuenta con ese rol hasta que `/auth/me` lo actualiza.
+ */
+export function userRoles(session: { roles?: readonly string[]; role?: string } | null | undefined): readonly string[] {
+  if (!session) return [];
+  if (Array.isArray(session.roles)) return session.roles;
+  return session.role ? [session.role] : [];
+}
+
+/** `can` con los roles del usuario de la sesión. */
 export function useCan(action: Action): boolean {
   const user = useOptionalAuth()?.user;
-  return can(user?.role, action);
+  return can(userRoles(user), action);
 }
 
 /**

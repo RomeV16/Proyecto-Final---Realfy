@@ -53,6 +53,11 @@ export interface ApiClientConfig {
   refresh?: () => Promise<boolean>;
   /** Limpia la sesión local cuando la renovación falla. */
   onUnauthorized?: () => void;
+  /**
+   * Avisa de un 403 antes de rechazar el pedido: los permisos pueden haber cambiado (por ejemplo, le quitaron un rol
+   * al usuario) y la sesión del personal lo usa para volver a leerlos.
+   */
+  onForbidden?: (error: ApiRequestError) => void;
   /** Ruta de login (sin locale) a la que se redirige al perder la sesión. */
   loginPath: string;
 }
@@ -108,7 +113,7 @@ async function toError(response: Response): Promise<ApiRequestError> {
 }
 
 export function createApiClient(config: ApiClientConfig) {
-  const { baseUrl, getToken, credentials, refresh, onUnauthorized, loginPath } = config;
+  const { baseUrl, getToken, credentials, refresh, onUnauthorized, onForbidden, loginPath } = config;
   let refreshPromise: Promise<boolean> | null = null;
 
   // Los intentos concurrentes de renovar comparten una sola llamada.
@@ -164,7 +169,11 @@ export function createApiClient(config: ApiClientConfig) {
       }
     }
 
-    if (!response.ok) throw await toError(response);
+    if (!response.ok) {
+      const error = await toError(response);
+      if (response.status === 403) onForbidden?.(error);
+      throw error;
+    }
     return response;
   }
 

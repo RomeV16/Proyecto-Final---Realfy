@@ -6158,6 +6158,7 @@
   "lastName": "Apellido",
   "email": "Correo electrónico",
   "role": "Rol",
+  "roles": "Roles",
   "save": "Guardar cambios",
   "saving": "Guardando...",
   "saved": "Cambios guardados",

@@ -6158,6 +6158,7 @@
   "lastName": "Last name",
   "email": "Email",
   "role": "Role",
+  "roles": "Roles",
   "save": "Save changes",
   "saving": "Saving...",
   "saved": "Changes saved",

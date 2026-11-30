@@ -2816,4 +2816,8 @@ vez ese índice y período lo reemplaza con el valor nuevo.
 ### Perfil
 
 `/perfil` es la pantalla propia de cada usuario, donde edita su nombre y apellido,
-cambia su contraseña y consulta su rol.
+cambia su contraseña y consulta su rol. Quien tiene varios roles los ve todos bajo
+*Roles*, del más amplio al más acotado. El menú, las pantallas y los botones suman
+lo que permite cada uno de sus roles. Si el Admin le cambia los roles, la web lo
+nota sola: al volver a la pestaña (como mucho una vez cada medio minuto) o apenas
+la API rechaza algo por falta de permiso, sin tener que volver a ingresar.

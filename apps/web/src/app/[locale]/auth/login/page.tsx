@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { transition } from '@/lib/transition-store';
+import { userRoles } from '@/lib/permissions';
 import { assignLocation } from '@/lib/hard-navigation';
 
 const API_BASE_URL =
@@ -79,7 +80,7 @@ export default function LoginPage() {
       transition.start({
         firstName: res.user.firstName,
         lastName: res.user.lastName,
-        role: res.user.role,
+        roles: userRoles(res.user),
       });
       setExiting(true);
       router.push('/dashboard');

@@ -17,6 +17,7 @@ import { RepairSection } from '@/components/tickets/repair-section';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import type { RepairTicket } from '@/lib/ticket-repairs';
 import { DeletedMark } from '@/components/ui/deleted-mark';
+import { roleLabels } from '@/lib/user-roles';
 
 /* ──────────── Types ──────────── */
 
@@ -82,6 +83,8 @@ interface UserOption {
   firstName: string;
   lastName: string;
   role: string;
+  /** Todos sus roles (la API los manda desde los roles múltiples). */
+  roles?: string[];
 }
 
 /* ──────────── Helpers ──────────── */
@@ -557,7 +560,7 @@ export default function TicketDetailPage() {
                     .filter((u) => u.id !== ticket.assignedTo?.id)
                     .map((u) => (
                       <option key={u.id} value={u.id}>
-                        {u.firstName} {u.lastName} · {tRoles.has(u.role) ? tRoles(u.role) : u.role}
+                        {u.firstName} {u.lastName} · {roleLabels(u, tRoles).join(', ')}
                       </option>
                     ))}
                 </select>

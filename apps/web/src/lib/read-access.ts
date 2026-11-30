@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react';
 import { READ_RESOURCES, type ReadResource } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useOptionalAuth } from '@/lib/auth-context';
+import { userRoles } from '@/lib/permissions';
 
 export type ReadAccess = Record<ReadResource, boolean>;
 
 interface ReadAccessResponse {
   role: string | null;
+  roles?: string[];
   resources: Partial<Record<ReadResource, boolean>>;
 }
 
@@ -50,13 +52,14 @@ export function invalidateReadAccess(): void {
 }
 
 /**
- * Qué recursos sensibles puede leer el rol del usuario de la sesión, según la
+ * Qué recursos sensibles pueden leer los roles del usuario de la sesión, según la
  * política de su inmobiliaria. Es `null` mientras se consulta. La API es la que
  * impone la política; esto solo decide qué muestra la web.
  */
 export function useReadAccess(): ReadAccess | null {
   const user = useOptionalAuth()?.user;
-  const key = user ? `${user.id}:${user.role}` : null;
+  // La política se lee con todos los roles (unión): otro conjunto de roles es otra consulta; el mismo en otro orden, no.
+  const key = user ? `${user.id}:${[...userRoles(user)].sort((a, b) => a.localeCompare(b)).join(',')}` : null;
   const [state, setState] = useState<{ key: string | null; access: ReadAccess | null }>({
     key: null,
     access: null,
