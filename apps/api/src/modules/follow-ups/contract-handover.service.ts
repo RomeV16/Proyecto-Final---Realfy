@@ -165,10 +165,10 @@ export class ContractHandoverService {
   private async registerAfterTermination(tx: any, tenantId: string, contract: any, deliveredAt: Date, note: string | null): Promise<HandoverReport> {
     const contractId: string = contract.id;
     const currentEnd: Date = contract.actualEndDate ?? contract.terminationDate ?? deliveredAt;
-    const extends_ = deliveredAt.getTime() > currentEnd.getTime();
+    const movesEnd = deliveredAt.getTime() > currentEnd.getTime();
     let drafts = { recalculated: [] as string[], kept: [] as string[] };
     let settledMonth: HandoverReport['settledMonth'] = null;
-    if (extends_) {
+    if (movesEnd) {
       const end = await assessContractEnd(tx, contractId, deliveredAt);
       assertEndAllowed(end, 'HANDOVER_TOO_EARLY', 'handover');
       // El mes de la rescisión ya emitido (prorrateado hasta ella) no se toca: se informa.
@@ -180,9 +180,9 @@ export class ContractHandoverService {
     }
     await tx.contract.update({
       where: { id: contractId },
-      data: { deliveredAt, ...(extends_ ? { actualEndDate: deliveredAt } : {}) },
+      data: { deliveredAt, ...(movesEnd ? { actualEndDate: deliveredAt } : {}) },
     });
-    if (extends_) {
+    if (movesEnd) {
       // Desde el mes de la rescisión: ese borrador vuelve a calcularse hasta la entrega.
       drafts = await this.liquidaciones.recalculateDraftRent(tx, tenantId, contractId, monthStart(currentEnd), 'handover-after-termination');
     }
@@ -192,7 +192,7 @@ export class ContractHandoverService {
       settledMonth,
       deposit: await pendingDeposit(tx, contractId),
     };
-    const actualEndDate = extends_ ? deliveredAt : contract.actualEndDate;
+    const actualEndDate = movesEnd ? deliveredAt : contract.actualEndDate;
     await this.audit.record(tx, {
       action: 'UPDATE',
       entity: 'Contract',
@@ -202,7 +202,7 @@ export class ContractHandoverService {
       metadata: {
         operation: 'handover',
         afterTermination: true,
-        billingEndMoved: extends_,
+        billingEndMoved: movesEnd,
         note,
         followUpIds: [],
         skippedScheduleIds: [],
