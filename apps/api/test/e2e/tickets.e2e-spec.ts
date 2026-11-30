@@ -527,14 +527,14 @@ describe('Tickets (e2e)', () => {
       expect(list.body).toHaveLength(1);
       expect(list.body[0].name).toBe('Keep Active');
 
-      // With activeOnly=false, should see both
+      // Eliminada (ADR-0020): tampoco con activeOnly=false; solo una pausada (PATCH isActive) se sigue viendo (CP-3618).
       const allList = await request(app.getHttpServer())
         .get('/api/ticket-categories')
         .query({ activeOnly: 'false' })
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .expect(200);
 
-      expect(allList.body).toHaveLength(2);
+      expect(allList.body.map((c: any) => c.name)).toEqual(['Keep Active']);
     });
 
     it('rejects duplicate category name within tenant', async () => {
