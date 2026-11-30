@@ -3,6 +3,8 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { RENT_MAINTENANCE_COMMAND } from './operations/rent-maintenance';
+import { rentMaintenanceCli } from './operations/rent-maintenance.cli';
 
 async function bootstrap() {
   // rawBody: los webhooks verifican la firma sobre el cuerpo tal como llegó.
@@ -59,4 +61,17 @@ async function bootstrap() {
   new Logger('Bootstrap').log(`listening on port ${port}`);
 }
 
-bootstrap();
+// `node dist/main mantenimiento-alquileres …` corre el comando de operación (docs/despliegue.md) en lugar del servidor.
+const [command, ...args] = process.argv.slice(2);
+if (command === RENT_MAINTENANCE_COMMAND) {
+  void rentMaintenanceCli(args).then(
+    // Sale después de vaciar la salida: con la salida redirigida a un archivo no se corta el informe.
+    (code) => process.stdout.write('', () => process.exit(code)),
+    (err: Error) => {
+      process.stderr.write(`${err.stack ?? err.message}\n`);
+      process.exit(1);
+    },
+  );
+} else {
+  void bootstrap();
+}
