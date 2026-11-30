@@ -3044,6 +3044,10 @@ model ArcaCertificate {
   kekVersion    Int      @default(1)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+  /// Eliminación lógica (ADR-0020): la fila queda con nombre, vigencia, quién y cuándo, y el material cifrado se
+  /// vacía. Subir otro certificado reutiliza la fila (una por inmobiliaria).
+  deletedAt     DateTime?
+  deletedById   String?
 
   tenant     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   accessLogs ArcaCertificateAccessLog[]
@@ -3083,7 +3087,12 @@ model ArcaIssuer {
   delegationVerifiedAt DateTime?
   delegationLastError  String?
   isSelf               Boolean              @default(false)
+  /// Escritura doble con `deletedAt` mientras dure la transición (ADR-0020): `false` = dado de baja.
   isActive             Boolean              @default(true)
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea. El único de CUIT y el de persona
+  /// siguen completos: dar de alta otra vez el mismo CUIT reactiva la fila, con sus comprobantes.
+  deletedAt            DateTime?
+  deletedById          String?
   /// Locador por cuenta del cual la inmobiliaria factura (delegación ARCA); vacío = emisor propio.
   personId             String?
   /// Qué y cuándo se factura de este locador; vacío = valores de la inmobiliaria.
@@ -3101,6 +3110,7 @@ model ArcaIssuer {
   @@unique([tenantId, cuit])
   @@unique([tenantId, personId])
   @@index([tenantId])
+  @@index([tenantId, deletedAt])
   @@map("arca_issuers")
 }
 
@@ -3115,6 +3125,10 @@ model ArcaPuntoDeVenta {
   lastSyncAt DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020). Los comprobantes guardan el número, no la fila: lo emitido no cambia.
+  /// Darlo de alta otra vez o sincronizarlo con ARCA reactiva la fila (el único por emisor y número sigue completo).
+  deletedAt   DateTime?
+  deletedById String?
 
   issuer ArcaIssuer @relation(fields: [issuerId], references: [id], onDelete: Restrict)
 
