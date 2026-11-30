@@ -62,6 +62,11 @@ describe('ReadPolicyManager', () => {
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeDisabled();
   });
 
+  it('CP-3545 — aclara que con varios roles vale la unión', async () => {
+    renderManager();
+    expect(await screen.findByText(/Con varios roles vale la unión/)).toBeInTheDocument();
+  });
+
   it('un usuario que no es Admin ve el aviso y no consulta la política', () => {
     auth.user = { id: 'x', role: 'Gerente' };
     renderManager();

@@ -366,4 +366,97 @@ describe('Roles múltiples del equipo (e2e)', () => {
       expect(created).toMatchObject({ roles: [Soporte], role: Soporte });
     });
   });
+
+  describe('asignar varios roles (CP-3541)', () => {
+    async function auditRows(tenantId: string, entityId: string) {
+      for (let i = 0; i < 40; i++) {
+        const rows = await prisma.baseClient.auditLog.findMany({ where: { tenantId, entity: 'User', entityId }, orderBy: { createdAt: 'asc' } });
+        if (rows.length) return rows;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return [];
+    }
+
+    it('CP-3541 — el Admin asigna varios roles: rigen desde el pedido siguiente y la auditoría guarda antes y después', async () => {
+      const { tenantId, admin, users } = await agency('asigna', { vendedor: [Ventas] });
+      await get(users.vendedor.token, '/liquidaciones/rent-differences/pending-review').expect(403);
+
+      const res = await http()
+        .patch(`/api/users/${users.vendedor.id}/roles`)
+        .set(auth(admin.accessToken))
+        .send({ roles: [Ventas, Liquidaciones] })
+        .expect(200);
+      expect(res.body).toEqual({ id: users.vendedor.id, email: 'vendedor@asigna.test', roles: [Liquidaciones, Ventas], role: Liquidaciones });
+      await get(users.vendedor.token, '/liquidaciones/rent-differences/pending-review').expect(200);
+
+      const rows = await auditRows(tenantId, users.vendedor.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        action: 'UPDATE',
+        userId: admin.user.id,
+        changes: { operation: 'role-change', before: { roles: [Ventas] }, after: { roles: [Liquidaciones, Ventas] } },
+      });
+
+      // El mismo conjunto en otro orden no es un cambio: responde igual y no deja otra fila.
+      await http().patch(`/api/users/${users.vendedor.id}/roles`).set(auth(admin.accessToken)).send({ roles: [Liquidaciones, Ventas] }).expect(200);
+      expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'User', entityId: users.vendedor.id } })).toBe(1);
+
+      const team = await get(admin.accessToken, '/users').expect(200);
+      expect(team.body.find((m: { id: string }) => m.id === users.vendedor.id)).toMatchObject({ roles: [Liquidaciones, Ventas], role: Liquidaciones });
+    });
+
+    it('CP-3541 — valida la lista (vacía, repetida, desconocida o ausente: 400), solo el Admin la cambia y no deja a la inmobiliaria sin Admin', async () => {
+      const { admin, users } = await agency('valida', { gerente: [Gerente], otro: [Ventas] });
+      const patch = (token: string, id: string, body: unknown) => http().patch(`/api/users/${id}/roles`).set(auth(token)).send(body as object);
+      for (const body of [{ roles: [] }, { roles: [Ventas, Ventas] }, { roles: ['Inquilino'] }, {}, { role: Ventas }]) {
+        const res = await patch(admin.accessToken, users.otro.id, body);
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('VALIDATION_ERROR');
+      }
+      await patch(users.gerente.token, users.otro.id, { roles: [Gerente] }).expect(403);
+
+      const alone = await patch(admin.accessToken, admin.user.id, { roles: [Gerente, Ventas] });
+      expect(alone.status).toBe(409);
+      expect(alone.body.error).toBe('LAST_ADMIN');
+      // Conservar Admin entre otros roles no es quitarlo.
+      await patch(admin.accessToken, admin.user.id, { roles: [Admin, Ventas] }).expect(200);
+
+      const outsider = await agency('ajena', {});
+      const foreign = await patch(outsider.admin.accessToken, users.otro.id, { roles: [Gerente] });
+      expect(foreign.status).toBe(404);
+      expect(foreign.body.error).toBe('USER_NOT_FOUND');
+    });
+
+    it('CP-3541 — el cambio de un solo rol (`PATCH /users/:id`) también queda auditado con antes y después', async () => {
+      const { tenantId, admin, users } = await agency('alias', { vendedor: [Ventas, Soporte] });
+      await http().patch(`/api/users/${users.vendedor.id}`).set(auth(admin.accessToken)).send({ role: Gerente }).expect(200);
+      const rows = await auditRows(tenantId, users.vendedor.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].changes).toMatchObject({ operation: 'role-change', before: { roles: [Ventas, Soporte] }, after: { roles: [Gerente] } });
+    });
+  });
+
+  describe('invitar con varios roles (CP-3542)', () => {
+    it('CP-3542 — la invitación guarda los roles, el equipo los muestra y el usuario los recibe al aceptar', async () => {
+      const { admin } = await agency('invita', {});
+      const invite = await http()
+        .post('/api/users/invite')
+        .set(auth(admin.accessToken))
+        .send({ email: 'doble@invita.test', roles: [Marketing, Soporte] })
+        .expect(201);
+      expect(invite.body).toMatchObject({ roles: [Soporte, Marketing], role: Soporte });
+      const team = await get(admin.accessToken, '/users').expect(200);
+      expect(team.body.find((m: { email: string }) => m.email === 'doble@invita.test')).toMatchObject({ status: 'invited', roles: [Soporte, Marketing] });
+
+      await http()
+        .post('/api/users/accept-invitation')
+        .send({ token: invite.body.token, password: PASSWORD, firstName: 'Doble', lastName: 'Rol' })
+        .expect((res) => expect([200, 201]).toContain(res.status));
+      const login = await http().post('/api/auth/login').send({ email: 'doble@invita.test', password: PASSWORD }).expect(200);
+      expect(login.body.user).toMatchObject({ roles: [Soporte, Marketing], role: Soporte });
+
+      const bad = await http().post('/api/users/invite').set(auth(admin.accessToken)).send({ email: 'x@invita.test', roles: [] });
+      expect(bad.status).toBe(400);
+    });
+  });
 });

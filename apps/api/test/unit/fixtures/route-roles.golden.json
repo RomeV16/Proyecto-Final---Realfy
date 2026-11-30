@@ -1806,6 +1806,9 @@
   "src/modules/users/users.controller.ts#UsersController.update": [
     "Admin"
   ],
+  "src/modules/users/users.controller.ts#UsersController.updateRoles": [
+    "Admin"
+  ],
   "src/modules/users/users.controller.ts#UsersController.deactivate": [
     "Admin"
   ],
