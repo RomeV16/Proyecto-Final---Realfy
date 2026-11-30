@@ -181,6 +181,16 @@ describe('ReadMaskInterceptor', () => {
     ).toBe(body);
   });
 
+  it('CP-3380 — el nombre original de un archivo (persons.files) se enmascara por defecto en cualquier respuesta a quien no abre documentos', async () => {
+    const i = new ReadMaskInterceptor(reflectorFor({}), policies(async () => DEFAULT_READ_POLICY));
+    const files = { id: 'p1', documents: [{ id: 'd1', file: { id: 'f1', mimeType: 'application/pdf', originalName: 'DNI de Fulano.pdf' } }] };
+    const ventas = await firstValueFrom(i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(files)) as never);
+    expect(ventas).toEqual({ id: 'p1', documents: [{ id: 'd1', file: { id: 'f1', mimeType: 'application/pdf', originalName: null } }] });
+    const gerente = await firstValueFrom(i.intercept(ctx({}, { role: UserRole.Gerente, tenantId: 't1' }), handler(files)) as never);
+    expect(gerente).toEqual(files);
+    expect(fieldsToMask(['persons.files'])).toEqual(new Set(['originalName']));
+  });
+
   it('CP-3254 — sin la política cargada, el enmascarado por defecto rechaza con 403 a quien no es Admin (como @MaskReads)', async () => {
     const i = new ReadMaskInterceptor(
       reflectorFor({}),
