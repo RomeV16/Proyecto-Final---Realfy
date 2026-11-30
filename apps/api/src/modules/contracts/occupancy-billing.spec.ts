@@ -125,7 +125,7 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
   function checkAll(rows: Row[], today: Date): number {
     let billedMonths = 0;
     for (const row of rows) {
-      const until = occupiedUntil(row, today);
+      const until = occupiedUntil(row);
       for (const period of months) {
         const last = lastBilledDay(row, period);
         if (!last) continue;
@@ -135,7 +135,7 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
         expect({ ...label, occupied }).toEqual({ ...label, occupied: true });
         // La consulta de superposición dice lo mismo: otro contrato que empieza el último día facturado la pisa.
         const candidate = { id: 'otro', propertyId: 'p1', contractType: 'Alquiler', startDate: last, endDate: d('2031-01-01') };
-        expect({ ...label, where: matches(occupyingRentalsWhere(candidate, today), row) }).toEqual({ ...label, where: true });
+        expect({ ...label, where: matches(occupyingRentalsWhere(candidate), row) }).toEqual({ ...label, where: true });
       }
     }
     return billedMonths;
@@ -160,7 +160,7 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
     expect(checkAll(rows, today)).toBeGreaterThan(0);
     // Un activo sin fin real ocupa sin fin, siempre; con el fin real fijado, hasta ese día y la facturación termina ahí.
     for (const row of rows) {
-      expect(occupiedUntil(row, today)).toEqual(row.actualEndDate ?? null);
+      expect(occupiedUntil(row)).toEqual(row.actualEndDate ?? null);
     }
   });
 });
@@ -171,23 +171,20 @@ describe('CP-3324 — la excepción documentada: el vencido sin decisión ocupa 
     expect(undecided.length).toBeGreaterThan(0);
     for (const row of undecided) {
       for (let y = 2026; y <= 2028; y += 1) for (let m = 0; m < 12; m += 1) expect(lastBilledDay(row, new Date(Date.UTC(y, m, 1)))).toBeNull();
-      expect(occupiedUntil(row, d('2026-11-30'))).toBeNull();
+      expect(occupiedUntil(row)).toBeNull();
     }
   });
 });
 
-describe('CP-3325 — «ya pasó» es contra el día de Buenos Aires', () => {
-  afterEach(() => jest.useRealTimers());
-  const active = { status: 'Activo', endDate: d('2026-10-31'), actualEndDate: null, deliveredAt: null, terminationDate: null };
-
-  it('el 31/10 a las 22:30 en Buenos Aires (01:30 del 1/11 en UTC) el fin pactado del 31/10 todavía no pasó; a las 00:30 del 1/11, sí', () => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }).setSystemTime(new Date('2026-11-01T01:30:00Z'));
-    expect(occupiedUntil(active)).toEqual(d('2026-10-31'));
+describe('CP-3325 — el día de cierre de un rescindido de antes es el de Buenos Aires', () => {
+  it('cerrado el 31/10 a las 22:30 en Buenos Aires (01:30 del 1/11 en UTC) ocupa hasta el 31/10; a las 00:30 del 1/11, hasta el 1/11', () => {
+    const legacy = (closedAt: string) => ({ id: 'c1', propertyId: 'p1', contractType: 'Alquiler', status: 'Rescindido', startDate: d('2026-01-01'), endDate: d('2028-10-31'), actualEndDate: null, terminationDate: null, deliveredAt: null, closedAt: new Date(closedAt) });
     const candidate = { id: 'c2', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-01'), endDate: d('2028-10-31') };
-    const row = { ...active, id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-01-01') };
-    expect(matches(occupyingRentalsWhere(candidate), row)).toBe(false);
-    jest.setSystemTime(new Date('2026-11-01T03:30:00Z'));
-    expect(occupiedUntil(active)).toBeNull();
-    expect(matches(occupyingRentalsWhere(candidate), row)).toBe(true);
+    const night = legacy('2026-11-01T01:30:00Z');
+    expect(occupiedUntil(night)).toEqual(d('2026-10-31'));
+    expect(matches(occupyingRentalsWhere(candidate), night)).toBe(false);
+    const morning = legacy('2026-11-01T03:30:00Z');
+    expect(occupiedUntil(morning)).toEqual(d('2026-11-01'));
+    expect(matches(occupyingRentalsWhere(candidate), morning)).toBe(true);
   });
 });

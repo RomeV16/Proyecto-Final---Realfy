@@ -13,7 +13,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { ContractsService } from '../contracts/contracts.service';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
-import { activeOccupancyEnd, nextDay } from '../contracts/contract-end';
+import { lastAgreedDay, nextDay } from '../contracts/contract-end';
 import { FollowUpsService } from './follow-ups.service';
 
 /**
@@ -60,7 +60,7 @@ export class OralExtensionService {
           id: contractId,
           propertyId: contract.propertyId,
           contractType: contract.contractType,
-          startDate: nextDay(activeOccupancyEnd(contract.endDate, contract.actualEndDate)),
+          startDate: nextDay(lastAgreedDay(contract.endDate, contract.actualEndDate)),
           endDate: until,
           actualEndDate: until,
         });

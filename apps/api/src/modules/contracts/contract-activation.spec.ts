@@ -8,7 +8,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
-import { occupyingRentalsWhere } from './contract-end';
+import { OPEN_END, occupyingRentalsWhere } from './contract-end';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -378,9 +378,9 @@ describe('ContractsService — activación del contrato', () => {
           contractId: OTHER.id,
           startDate: OTHER.startDate,
           endDate: OTHER.endDate,
-          // Hasta cuándo lo ocupa el otro, inclusive, y desde cuándo puede empezar uno nuevo.
-          occupiedUntil: '2027-06-01',
-          availableFrom: '2027-06-02',
+          // Un activo sin fin real ocupa sin fin: no hay día desde el que pueda empezar otro.
+          occupiedUntil: null,
+          availableFrom: null,
         },
       ]);
       expect(mocks.client.propertyOperation.update).not.toHaveBeenCalled();
@@ -391,8 +391,9 @@ describe('ContractsService — activación del contrato', () => {
 
       expect(mocks.client.contract.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          // La regla de ocupación de `contract-end.ts` (los dos extremos incluidos), sin contarse a sí mismo.
-          where: occupyingRentalsWhere({ id: CONTRACT_ID, propertyId: PROPERTY_ID, contractType: 'Alquiler', startDate: DRAFT.startDate, endDate: DRAFT.endDate }),
+          // La regla de ocupación de `contract-end.ts` (los dos extremos incluidos), sin contarse a sí mismo; el borrador
+          // sin fin real ocupará sin fin.
+          where: occupyingRentalsWhere({ id: CONTRACT_ID, propertyId: PROPERTY_ID, contractType: 'Alquiler', startDate: DRAFT.startDate, endDate: OPEN_END }),
         }),
       );
     });

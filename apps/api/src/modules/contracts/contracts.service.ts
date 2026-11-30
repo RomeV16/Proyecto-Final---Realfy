@@ -71,6 +71,8 @@ import {
   deducedDelivery,
   isUndecidedExpired,
   activeOccupancyEnd,
+  isOpenActive,
+  lastAgreedDay,
   closedBillingEnd,
   dayIso,
   monthStart,
@@ -145,7 +147,10 @@ type OverlapCandidate = Pick<ActivationCandidate, 'id' | 'propertyId' | 'contrac
 /** Cerrar el vencido sin decisión de la propiedad al crear o activar el contrato siguiente (`closePrevious`). */
 interface ClosePrevious {
   contractId: string;
-  deliveredOn: Date;
+  /** La entrega de un vencido sin decisión. */
+  deliveredOn?: Date;
+  /** El fin real de un activo sin fin real. */
+  endsOn?: Date;
 }
 
 /**
@@ -335,6 +340,12 @@ export class ContractsService {
     const { closePrevious: rawClose, ...rest } = (data ?? {}) as Record<string, unknown>;
     const validated: any = parseOrThrow(CreateContractSchema, rest, 'Invalid contract data');
     const close = this.parseClosePrevious(rawClose);
+    if (close && validated.status !== ContractStatus.Activo) {
+      throw new BadRequestException({
+        error: 'CLOSE_PREVIOUS_ONLY_ACTIVE',
+        message: 'closePrevious only applies when the contract is created active (or when it is activated)',
+      });
+    }
 
     const tenantId = this.tenantContext.getTenantId()!;
 
@@ -617,7 +628,11 @@ export class ContractsService {
       }
 
       return created;
-    }).catch((err: unknown) => rethrowExternalRefConflict(err, 'contract'));
+      // El mismo tiempo y la misma conversión de errores de bloqueo que «Registrar entrega»: con `closePrevious` la
+      // transacción también registra la entrega del anterior.
+    }, { timeout: 30_000 })
+      .catch((err: unknown) => rethrowExternalRefConflict(err, 'contract'))
+      .catch(rethrowLockContention);
     if (closedPreviousId) this.summarizeClosure(tenantId, closedPreviousId);
 
     // Fetch full contract with relations
@@ -811,7 +826,7 @@ export class ContractsService {
         id,
         propertyId: existing.propertyId,
         contractType: existing.contractType,
-        startDate: nextDay(activeOccupancyEnd(existing.endDate, existing.actualEndDate)),
+        startDate: nextDay(lastAgreedDay(existing.endDate, existing.actualEndDate)),
         endDate: newEnd,
         actualEndDate: existing.actualEndDate,
       });
@@ -1446,8 +1461,8 @@ export class ContractsService {
    * termine el mismo día en que empieza el siguiente no es pisarse.
    */
   private async overlapProblems(tx: any, candidate: OverlapCandidate): Promise<ActivationProblem[]> {
-    // Hasta cuándo ocuparía el candidato: un fin pactado ya pasado sin fin real es sin fin (se sigue liquidando).
-    const end = activeOccupancyEnd(candidate.endDate, candidate.actualEndDate ?? null);
+    // Hasta cuándo ocuparía el candidato: sin fin real, sin fin (se lo liquida hasta que alguien decide su final).
+    const end = activeOccupancyEnd(candidate.actualEndDate ?? null);
     if (candidate.startDate.getTime() > end.getTime()) return [];
     const overlapping = await tx.contract.findMany({
       // Lo que ocupa la propiedad algún día de ese período, los dos extremos incluidos (la misma regla que el importador).
@@ -1487,14 +1502,18 @@ export class ContractsService {
         message: 'Only a role that can register a handover can close the previous contract',
       });
     }
-    return { contractId: parsed.contractId, deliveredOn: new Date(`${parsed.deliveredOn}T00:00:00.000Z`) };
+    const day = (v?: string) => (v ? new Date(`${v}T00:00:00.000Z`) : undefined);
+    return { contractId: parsed.contractId, deliveredOn: day(parsed.deliveredOn), endsOn: day(parsed.endsOn) };
   }
 
   /**
-   * Activa el candidato sobre una propiedad que puede tener un vencido sin decisión anterior a él (ocupa sin fin). Sin
-   * `closePrevious`, 409 `PREVIOUS_CONTRACT_UNDECIDED` con ese contrato, sus inquilinos y la entrega sugerida (el menor
-   * entre su fin pactado y el día anterior al inicio del candidato); con él, valida el resto de la activación sin contar
-   * a ese vencido y registra su entrega en esta misma transacción. Devuelve el id del contrato cerrado.
+   * Activa el candidato sobre una propiedad que puede tener un contrato anterior sin final decidido, que la ocupa sin fin:
+   * un vencido sin decisión o un activo sin fin real (el generador lo sigue liquidando). Sin `closePrevious`, 409 con
+   * ese contrato, sus inquilinos y la fecha sugerida (el menor entre su fin pactado y el día anterior al inicio del
+   * candidato): `PREVIOUS_CONTRACT_UNDECIDED` con `suggestedDeliveredOn` para el vencido, `PREVIOUS_CONTRACT_OPEN` con
+   * `suggestedEndsOn` para el activo. Con él, valida el resto de la activación sin contar a ese contrato y, en esta misma
+   * transacción, registra la entrega del vencido (`deliveredOn`, con el código de «Registrar entrega») o fija el fin
+   * real del activo (`endsOn`). Devuelve el id del contrato cerrado.
    */
   private async activateOverPrevious(tx: any, tenantId: string, candidate: ActivationCandidate, close: ClosePrevious | null): Promise<string | null> {
     const found = occupiesRentalOperation(candidate.contractType)
@@ -1503,7 +1522,7 @@ export class ContractsService {
             propertyId: candidate.propertyId,
             contractType: candidate.contractType,
             ...(candidate.id ? { id: { not: candidate.id } } : {}),
-            ...UNDECIDED_EXPIRED,
+            OR: [UNDECIDED_EXPIRED, { status: ContractStatus.Activo, actualEndDate: null }],
             startDate: { lt: candidate.startDate },
           },
           select: {
@@ -1520,38 +1539,105 @@ export class ContractsService {
           orderBy: [{ startDate: 'desc' }, { id: 'asc' }],
         })
       : null;
-    const previous = found && isUndecidedExpired(found) ? found : null;
+    const previous = found && (isUndecidedExpired(found) || isOpenActive(found)) ? found : null;
+    const open = previous ? isOpenActive(previous) : false;
     if (!close) {
       if (previous) {
+        const suggested = dayIso(deducedDelivery(previous.endDate, candidate.startDate));
         throw new ConflictException({
-          error: 'PREVIOUS_CONTRACT_UNDECIDED',
-          message: 'The previous contract of this property is expired without a handover: register it in the same request (closePrevious)',
+          error: open ? 'PREVIOUS_CONTRACT_OPEN' : 'PREVIOUS_CONTRACT_UNDECIDED',
+          message: open
+            ? 'The current contract of this property has no real end and is still billed: set its end in the same request (closePrevious.endsOn)'
+            : 'The previous contract of this property is expired without a handover: register it in the same request (closePrevious.deliveredOn)',
           previous: {
             id: previous.id,
             startDate: dayIso(previous.startDate),
             endDate: dayIso(previous.endDate),
             tenants: previous.persons.map((p: { person: { firstName: string; lastName: string } }) => `${p.person.firstName} ${p.person.lastName}`),
           },
-          suggestedDeliveredOn: dayIso(deducedDelivery(previous.endDate, candidate.startDate)),
+          ...(open ? { suggestedEndsOn: suggested } : { suggestedDeliveredOn: suggested }),
         });
       }
       await this.assertActivatable(tx, candidate);
       return null;
     }
-    if (!previous || previous.id !== close.contractId || !this.previousCloser) {
+    if (!previous || previous.id !== close.contractId) {
       throw new ConflictException({
         error: 'PREVIOUS_CONTRACT_MISMATCH',
-        message: 'That contract is not the undecided expired contract of this property (it may have been closed already)',
+        message: 'That contract is not the previous contract without a decided end of this property (it may have been closed already)',
+      });
+    }
+    if (open ? !close.endsOn : !close.deliveredOn) {
+      throw new BadRequestException({
+        error: 'CLOSE_PREVIOUS_WRONG_FIELD',
+        message: open ? 'The previous contract is active: send closePrevious.endsOn to set its end' : 'The previous contract is expired: send closePrevious.deliveredOn to register its handover',
       });
     }
     await this.assertActivatable(tx, { ...candidate, closingPreviousId: previous.id });
-    await this.previousCloser(tx, tenantId, previous.id, close.deliveredOn, {
-      id: candidate.id ?? null,
-      startDate: candidate.startDate,
-      propertyId: candidate.propertyId,
-      contractType: candidate.contractType,
-    });
+    const next = { id: candidate.id ?? null, startDate: candidate.startDate, propertyId: candidate.propertyId, contractType: candidate.contractType };
+    if (open) {
+      await this.fixPreviousEnd(tx, tenantId, previous.id, close.endsOn!, next);
+    } else {
+      if (!this.previousCloser) throw new Error('The handover of the previous contract is not available');
+      await this.previousCloser(tx, tenantId, previous.id, close.deliveredOn!, next);
+    }
     return previous.id;
+  }
+
+  /**
+   * Fija el fin real de un activo sin fin real en el mismo paso en que se carga el contrato siguiente: desde el día
+   * siguiente deja de facturarse y de ocupar la propiedad. La fecha no es anterior a su inicio y es anterior al inicio
+   * del siguiente; si alguna liquidación suya (en borrador o emitida) cubre días posteriores, se rechaza con la lista y
+   * no se tocan. Con auditoría y el cronograma de ajustes rehecho hasta ese fin.
+   */
+  private async fixPreviousEnd(
+    tx: any,
+    tenantId: string,
+    previousId: string,
+    endsOn: Date,
+    next: { id: string | null; startDate: Date; propertyId: string; contractType: string },
+  ): Promise<void> {
+    const previous = await lockContract(tx, tenantId, previousId);
+    if (!previous || !isOpenActive(previous) || previous.propertyId !== next.propertyId || previous.contractType !== next.contractType) {
+      throw new ConflictException({
+        error: 'PREVIOUS_CONTRACT_MISMATCH',
+        message: 'That contract is not the previous contract without a decided end of this property (it may have been closed already)',
+      });
+    }
+    if (endsOn.getTime() < new Date(previous.startDate).getTime()) {
+      throw new BadRequestException({ error: 'PREVIOUS_END_BEFORE_START', message: 'The end of the previous contract cannot be before it starts' });
+    }
+    if (endsOn.getTime() >= next.startDate.getTime()) {
+      throw new BadRequestException({ error: 'PREVIOUS_END_NOT_BEFORE_START', message: 'The end of the previous contract must be before the new contract starts' });
+    }
+    const month = monthStart(endsOn);
+    const lastDayOfMonth = new Date(Date.UTC(endsOn.getUTCFullYear(), endsOn.getUTCMonth() + 1, 0));
+    const later: Array<{ id: string; period: Date; status: string }> = await tx.liquidacion.findMany({
+      where: {
+        contractId: previousId,
+        status: { not: 'Anulada' },
+        OR: [{ period: { gt: month } }, ...(endsOn.getTime() < lastDayOfMonth.getTime() ? [{ period: month }] : [])],
+      },
+      select: { id: true, period: true, status: true },
+      orderBy: [{ period: 'asc' }, { id: 'asc' }],
+    });
+    if (later.length > 0) {
+      throw new ConflictException({
+        error: 'PREVIOUS_HAS_LATER_SETTLEMENTS',
+        message: 'The previous contract has settlements covering days after that end: void them first or pick a later end',
+        settlements: later.map((l) => ({ id: l.id, period: dayIso(new Date(l.period)), status: l.status })),
+      });
+    }
+    await tx.contract.update({ where: { id: previousId }, data: { actualEndDate: endsOn } });
+    await this.rebuildPendingSchedule(previousId, tx);
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: previousId,
+      before: auditJson({ actualEndDate: null }),
+      after: auditJson({ actualEndDate: endsOn }),
+      metadata: { operation: 'end-fixed-for-next-contract', nextContractId: next.id, nextStart: dayIso(next.startDate), endDate: dayIso(new Date(previous.endDate)) },
+    });
   }
 
   private throwNotActivatable(problems: ActivationProblem[]): never {

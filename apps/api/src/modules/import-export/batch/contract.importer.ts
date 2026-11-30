@@ -1,7 +1,9 @@
 import { byCode } from '../../../common/compare';
 import {
   UNDECIDED_EXPIRED,
+  OCCUPYING_STATUSES,
   activeOccupancyEnd,
+  isOpenActive,
   dayIso as dayOnly,
   deducedDelivery,
   nextDay,
@@ -178,8 +180,8 @@ async function assertNoOverlap(
         propertyId,
         contractType: ContractType.Alquiler,
         startDate: new Date(row.startDate),
-        // Un activo con el fin pactado ya pasado y sin fin real se sigue liquidando: ocupa sin fin.
-        endDate: activeOccupancyEnd(new Date(row.endDate), row.actualEndDate ? new Date(row.actualEndDate) : null),
+        // Un activo sin fin real se sigue liquidando hasta que alguien decide su final: ocupa sin fin.
+        endDate: activeOccupancyEnd(row.actualEndDate ? new Date(row.actualEndDate) : null),
       }),
     },
     select: { externalRef: true, status: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true, closedAt: true, isActive: true },
@@ -187,9 +189,13 @@ async function assertNoOverlap(
   });
   if (clash) {
     const until = occupiedUntil(clash);
-    const when = until
-      ? `: the other contract occupies it until ${dayOnly(until)} inclusive: this one can start on ${dayOnly(nextDay(until))}`
-      : ': the other contract occupies it with no end until it is closed (handover or termination)';
+    const ref = clash.externalRef ?? 'the other contract';
+    // Del final de un activo no se deduce nada: lo decide la inmobiliaria (fin real, entrega o rescisión).
+    const when = isOpenActive(clash)
+      ? `: ${ref} is active with no real end date, so it is still billed every month: set its real end (or register its handover) before importing a later contract`
+      : until
+        ? `: the other contract occupies it until ${dayOnly(until)} inclusive: this one can start on ${dayOnly(nextDay(until))}`
+        : ': the other contract occupies it with no end until it is closed (handover or termination)';
     throw new ImportRowError(
       'OVERLAPPING_ACTIVE_CONTRACT',
       `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}${when}`,
@@ -653,7 +659,8 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
             propertyId,
             contractType: row.contractType,
             id: { not: contractId },
-            status: { not: ContractStatus.Borrador },
+            // Un posterior que estuvo vigente: nunca un borrador ni un archivado (un borrador descartado).
+            status: { in: OCCUPYING_STATUSES },
             startDate: { gt: undecided.startDate },
           },
           select: { externalRef: true, startDate: true },

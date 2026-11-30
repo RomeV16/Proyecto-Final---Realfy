@@ -257,9 +257,9 @@ const AR_DAY_START_MS = 3 * 3_600_000;
  * días que el sistema le puede facturar** (los dos extremos incluidos, como la facturación), con la misma forma que
  * {@link occupyingRentalsWhere}. `null` es sin fin; `undefined`, que no la ocupa.
  *
- * - Activo: hasta su fin real (la prórroga de palabra) si lo tiene; si no, hasta su fin pactado mientras no pasó y,
- *   pasado (contra el día de Buenos Aires) sin cerrarse, sin fin: se sigue liquidando todos los meses hasta que se
- *   registre la entrega o se rescinda.
+ * - Activo: hasta su fin real si lo tiene (la prórroga de palabra o el fin que se fijó al cargar el contrato
+ *   siguiente); sin fin real, sin fin, siempre: el generador lo sigue liquidando todos los meses hasta que alguien decide
+ *   su final (fijar el fin real, registrar la entrega o rescindir), aunque su fin pactado no haya llegado.
  * - Rescindido con la rescisión nueva: sin fin mientras no hay entrega; entregado, hasta la posterior entre su fin
  *   real (la fecha de la rescisión) y la entrega.
  * - Rescindido de antes, sin fecha de rescisión: hasta el fin que se le factura ({@link billingEndDate}: el menor
@@ -280,17 +280,13 @@ export function occupiedUntil(
     closedAt?: Date | null;
     isActive?: boolean | null;
   },
-  today: Date = todayInAR(),
 ): Date | null | undefined {
   const delivered = contract.deliveredAt ? new Date(contract.deliveredAt) : null;
   const actual = contract.actualEndDate ? new Date(contract.actualEndDate) : null;
   const later = (a: Date | null, b: Date | null) => (a && b ? (a.getTime() >= b.getTime() ? a : b) : (a ?? b));
   switch (contract.status) {
-    case ContractStatus.Activo: {
-      if (actual) return actual;
-      const end = new Date(contract.endDate);
-      return end.getTime() < today.getTime() ? null : end;
-    }
+    case ContractStatus.Activo:
+      return actual ?? null;
     case ContractStatus.Rescindido:
       if (!contract.terminationDate) return billingEndDate(contract) ?? undefined;
       return delivered ? later(actual, delivered) : null;
@@ -303,12 +299,32 @@ export function occupiedUntil(
 }
 
 /**
- * Hasta qué día ocuparía la propiedad un contrato que pasa a Activo con ese fin pactado y ese fin real (el candidato de
- * crear, activar, extender, prorrogar, renovar o reactivar), con la regla de {@link occupiedUntil}: un fin pactado ya
- * pasado sin fin real es sin fin ({@link OPEN_END}).
+ * Hasta qué día ocuparía la propiedad un contrato que pasa a Activo con ese fin real (el candidato de crear, activar,
+ * extender, prorrogar, renovar o reactivar), con la regla de {@link occupiedUntil}: sin fin real es sin fin
+ * ({@link OPEN_END}).
  */
-export function activeOccupancyEnd(endDate: Date, actualEndDate?: Date | null, today: Date = todayInAR()): Date {
-  return occupiedUntil({ status: ContractStatus.Activo, endDate, actualEndDate }, today) ?? OPEN_END;
+export function activeOccupancyEnd(actualEndDate?: Date | null): Date {
+  return actualEndDate ? new Date(actualEndDate) : OPEN_END;
+}
+
+/**
+ * El último día que un contrato activo tenía acordado antes de extenderlo, prorrogarlo o renovarlo: su fin real si lo
+ * tiene y si no su fin pactado. Extender controla la superposición desde el día siguiente (los días que agrega); nunca
+ * desde un fin abierto, que no cubre nada.
+ */
+export function lastAgreedDay(endDate: Date, actualEndDate?: Date | null): Date {
+  return new Date(actualEndDate ?? endDate);
+}
+
+/**
+ * Los estados de un contrato que estuvo vigente y por eso cuenta como «contrato posterior» para deducir la entrega de un
+ * vencido sin decisión: nunca un borrador ni un archivado (la web descarta un borrador archivándolo).
+ */
+export const OCCUPYING_STATUSES = [ContractStatus.Activo, ContractStatus.Vencido, ContractStatus.Rescindido, ContractStatus.Renovado];
+
+/** Un activo sin fin real: ocupa sin fin hasta que alguien decide su final. */
+export function isOpenActive(contract: { status?: string | null; actualEndDate?: Date | null }): boolean {
+  return contract.status === ContractStatus.Activo && !contract.actualEndDate;
 }
 
 /**
@@ -317,10 +333,7 @@ export function activeOccupancyEnd(endDate: Date, actualEndDate?: Date | null, t
  * comparten crear activo, activar, reactivar, extender por PATCH, prorrogar, renovar, deshacer una entrega, la entrega
  * tardía, el cargo por la ocupación posterior y el importador en lote.
  */
-export function occupyingRentalsWhere(
-  candidate: { id?: string | null; propertyId: string; contractType: string; startDate: Date; endDate: Date },
-  today: Date = todayInAR(),
-) {
+export function occupyingRentalsWhere(candidate: { id?: string | null; propertyId: string; contractType: string; startDate: Date; endDate: Date }) {
   const from = candidate.startDate;
   const reachesStart = [{ actualEndDate: { gte: from } }, { deliveredAt: { gte: from } }];
   return {
@@ -331,12 +344,8 @@ export function occupyingRentalsWhere(
     OR: [
       {
         status: ContractStatus.Activo,
-        OR: [
-          { actualEndDate: { gte: from } },
-          { actualEndDate: null, endDate: { gte: from } },
-          // Fin pactado ya pasado sin cerrarse: se sigue liquidando, ocupa sin fin.
-          { actualEndDate: null, endDate: { lt: today } },
-        ],
+        // Sin fin real ocupa sin fin: el generador lo sigue liquidando hasta que alguien decide su final.
+        OR: [{ actualEndDate: { gte: from } }, { actualEndDate: null }],
       },
       PENDING_HANDOVER,
       { status: ContractStatus.Rescindido, terminationDate: { not: null }, deliveredAt: { not: null }, OR: reachesStart },
@@ -366,14 +375,10 @@ export async function rentalOccupyingBetween(
   contract: { id: string; propertyId: string; contractType: string },
   from: Date,
   to: Date,
-  today: Date = todayInAR(),
 ): Promise<{ id: string; startDate: Date } | null> {
   if (to.getTime() <= from.getTime()) return null;
   return db.contract.findFirst({
-    where: occupyingRentalsWhere(
-      { id: contract.id, propertyId: contract.propertyId, contractType: contract.contractType, startDate: nextDay(from), endDate: to },
-      today,
-    ),
+    where: occupyingRentalsWhere({ id: contract.id, propertyId: contract.propertyId, contractType: contract.contractType, startDate: nextDay(from), endDate: to }),
     select: { id: true, startDate: true },
     orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
   });

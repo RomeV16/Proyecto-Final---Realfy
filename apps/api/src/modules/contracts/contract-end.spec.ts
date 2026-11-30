@@ -148,21 +148,21 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
     };
 
     it('la tabla de hasta cuándo ocupa según el estado', () => {
-      expect(occupiedUntil(rows.activo, today)).toEqual(d('2028-09-30'));
-      expect(occupiedUntil(rows.activoProrrogado, today)).toEqual(d('2028-12-31'));
-      expect(occupiedUntil(rows.activoVencidoDeHecho, today)).toBeNull();
-      // El día de su fin pactado todavía no pasó.
-      expect(occupiedUntil(rows.activoVencidoDeHecho, d('2026-10-31'))).toEqual(d('2026-10-31'));
-      expect(occupiedUntil(rows.activoProrrogaVencida, today)).toEqual(d('2026-10-31'));
-      expect(occupiedUntil(rows.rescindidoSinLlaves, today)).toBeNull();
-      expect(occupiedUntil(rows.rescindidoEntregaTardia, today)).toEqual(d('2026-11-30'));
-      expect(occupiedUntil(rows.rescindidoEntregaAntes, today)).toEqual(d('2026-11-20'));
-      expect(occupiedUntil(rows.rescindidoDeAntes, today)).toEqual(d('2026-11-20'));
-      expect(occupiedUntil(rows.vencidoEntregado, today)).toEqual(d('2026-11-30'));
+      // Un activo sin fin real ocupa sin fin, siempre (el generador lo sigue liquidando): con el fin pactado por llegar
+      // o ya pasado. Con el fin real fijado, hasta ese día.
+      expect(occupiedUntil(rows.activo)).toBeNull();
+      expect(occupiedUntil(rows.activoVencidoDeHecho)).toBeNull();
+      expect(occupiedUntil(rows.activoProrrogado)).toEqual(d('2028-12-31'));
+      expect(occupiedUntil(rows.activoProrrogaVencida)).toEqual(d('2026-10-31'));
+      expect(occupiedUntil(rows.rescindidoSinLlaves)).toBeNull();
+      expect(occupiedUntil(rows.rescindidoEntregaTardia)).toEqual(d('2026-11-30'));
+      expect(occupiedUntil(rows.rescindidoEntregaAntes)).toEqual(d('2026-11-20'));
+      expect(occupiedUntil(rows.rescindidoDeAntes)).toEqual(d('2026-11-20'));
+      expect(occupiedUntil(rows.vencidoEntregado)).toEqual(d('2026-11-30'));
       // El vencido sin decisión no se factura pero el inquilino puede seguir adentro: ocupa sin fin (CP-3330).
-      expect(occupiedUntil(rows.vencidoSinDecision, today)).toBeNull();
+      expect(occupiedUntil(rows.vencidoSinDecision)).toBeNull();
       for (const key of ['vencidoCerradoSinFechas', 'borrador', 'renovado', 'archivado'] as const) {
-        expect(occupiedUntil(rows[key], today)).toBeUndefined();
+        expect(occupiedUntil(rows[key])).toBeUndefined();
       }
     });
 
@@ -171,17 +171,17 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
       for (const [name, row] of Object.entries(rows)) {
         for (const start of starts) {
           const candidate = { id: 'c2', propertyId: 'p1', contractType: 'Alquiler', startDate: d(start), endDate: d('2030-01-01') };
-          const until = occupiedUntil(row, today);
+          const until = occupiedUntil(row);
           const expected = until === undefined ? false : until === null ? true : until.getTime() >= d(start).getTime();
-          expect({ name, start, occupies: matches(occupyingRentalsWhere(candidate, today), row) }).toEqual({ name, start, occupies: expected });
+          expect({ name, start, occupies: matches(occupyingRentalsWhere(candidate), row) }).toEqual({ name, start, occupies: expected });
         }
       }
       // El contrato no se pisa a sí mismo ni a otra propiedad; uno que termina el día antes de que empiece el otro no lo pisa, y el mismo día sí.
       const self = { id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-25'), endDate: d('2030-01-01') };
-      expect(matches(occupyingRentalsWhere(self, today), rows.rescindidoEntregaTardia)).toBe(false);
-      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', propertyId: 'p2' }, today), rows.rescindidoEntregaTardia)).toBe(false);
-      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-09-30') }, today), rows.activo)).toBe(false);
-      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-10-01') }, today), rows.activo)).toBe(true);
+      expect(matches(occupyingRentalsWhere(self), rows.rescindidoEntregaTardia)).toBe(false);
+      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', propertyId: 'p2' }), rows.rescindidoEntregaTardia)).toBe(false);
+      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-09-30') }), rows.activo)).toBe(false);
+      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-10-01') }), rows.activo)).toBe(true);
     });
 
     it('el vencido sin decisión y la entrega deducida o sugerida (el menor entre su fin pactado y el día anterior al siguiente)', () => {
@@ -200,11 +200,11 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
       const findFirst = jest.fn().mockResolvedValue({ id: 'c2', startDate: d('2026-11-25') });
       const db = { contract: { findFirst } };
       const contract = { id: 'c1', propertyId: 'p1', contractType: 'Alquiler' };
-      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-20'), today)).toBeNull();
+      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-20'))).toBeNull();
       expect(findFirst).not.toHaveBeenCalled();
-      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-30'), today)).toEqual({ id: 'c2', startDate: d('2026-11-25') });
+      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-30'))).toEqual({ id: 'c2', startDate: d('2026-11-25') });
       expect(findFirst.mock.calls[0][0].where).toEqual(
-        occupyingRentalsWhere({ id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-21'), endDate: d('2026-11-30') }, today),
+        occupyingRentalsWhere({ id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-21'), endDate: d('2026-11-30') }),
       );
     });
   });

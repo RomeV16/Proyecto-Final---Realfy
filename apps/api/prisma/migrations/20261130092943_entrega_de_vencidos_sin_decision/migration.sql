@@ -1,6 +1,7 @@
 -- Vencidos «sin decisión»: siguen activos, sin fecha de cierre, sin fin real ni entrega (así entran todos los vencidos
 -- de una cartera importada). Desde este cambio un vencido así ocupa la propiedad sin fin, como un rescindido pendiente de
--- entrega (ADR-0023). Cuando la propiedad ya tiene un contrato posterior que no es borrador, el inquilino de hecho se fue:
+-- entrega (ADR-0023). Cuando la propiedad ya tiene un contrato posterior que estuvo vigente (Activo, Vencido, Rescindido o
+-- Renovado; nunca un borrador ni un archivado, que es un borrador descartado), el inquilino de hecho se fue:
 -- se completa la entrega y el fin real con el menor entre su fin pactado y el día anterior al inicio de ese contrato
 -- (el primero que empieza después de él), sin inventar nada más. No cambia el estado, la fecha de cierre, la ocupación de
 -- la propiedad ni ninguna liquidación. Cada uno deja una fila `expired-delivery-backfill` en la auditoría con el
@@ -13,7 +14,7 @@ WITH candidatos AS (
     SELECT o."id", o."startDate"
     FROM "contracts" o
     WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o."id" <> c."id"
-      AND o."status" <> 'Borrador' AND o."startDate" > c."startDate"
+      AND o."status" IN ('Activo', 'Vencido', 'Rescindido', 'Renovado') AND o."startDate" > c."startDate"
     ORDER BY o."startDate", o."id"
     LIMIT 1
   ) siguiente ON true

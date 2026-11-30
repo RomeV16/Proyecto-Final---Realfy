@@ -17,7 +17,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { ContractRulesService } from '../contracts/contract-rules.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
-import { activeOccupancyEnd, nextDay } from '../contracts/contract-end';
+import { lastAgreedDay, nextDay } from '../contracts/contract-end';
 import { FollowUpsService } from './follow-ups.service';
 import { FeesService } from '../fees/fees.service';
 import { assertPersonsActive } from '../../common/errors/assert-active';
@@ -131,7 +131,7 @@ export class ContractRenewalService {
             id: contractId,
             propertyId: locked.propertyId,
             contractType: locked.contractType,
-            startDate: nextDay(activeOccupancyEnd(locked.endDate, locked.actualEndDate)),
+            startDate: nextDay(lastAgreedDay(locked.endDate, locked.actualEndDate)),
             endDate: end,
             actualEndDate: null,
           });
