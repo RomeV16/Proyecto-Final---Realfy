@@ -5608,10 +5608,10 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Origen:** revisión de las fichas de propiedad, persona y proveedor.
 - **Caso que lo detecta:** CP-2930.
 - **Severidad:** alta.
-- **Resultado obtenido:** en cajas, cuentas de locadores, boletas, depósitos, honorarios y renovaciones «1.500» terminaba como 1,5 y «1.50» como 1,50 sin aviso; el separador de miles no se aceptaba.
+- **Resultado obtenido:** según la familia de formularios. Los índices (formulario y pegado), los honorarios, las partes de locadores y de ventas, los porcentajes de titularidad y los valores por defecto leían «1.500» como 1,5 sin aviso. La caja, las cuentas de locadores, las boletas, los depósitos, las renovaciones y el alquiler de un contrato rechazaban «1.500» (más de 2 decimales), leían «1.50» como 1,5 y no aceptaban separador de miles.
 - **Causa raíz:** `toDecimalString` reemplaza la primera coma por punto y no distingue el idioma.
-- **Corrección:** todos esos formularios usan `readUserNumber` (vía `lib/amount-input`); el envío es siempre un decimal en texto con punto.
-- **Prueba de regresión:** CP-2930, CP-2931, CP-2932, CP-2933, CP-2952.
+- **Corrección:** todos esos formularios usan `readUserNumber` (vía `lib/amount-input`); el envío es siempre un decimal en texto con punto. En los campos que no son dinero un único grupo de tres cifras («25.123» en español) se rechaza por ambiguo, y cada perfil se prueba contra el esquema de la API.
+- **Prueba de regresión:** CP-2930, CP-2931, CP-2932, CP-2933, CP-2952, CP-3032, CP-3033.
 - **Evidencia:** vitest de la web en local.
 
 ## DEF-546 — «65.5» en español se aceptaba como 65,5 en porcentajes y honorarios

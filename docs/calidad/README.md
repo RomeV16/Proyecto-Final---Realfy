@@ -44,6 +44,7 @@ ciclo (`12-piloto.md`).
 |---|---|
 | `01-objetivos-de-calidad.md` | Introducción a la calidad: objetivos medibles, prácticas de proceso, contingencia |
 | `02-plan-de-pruebas.md` | Aseguramiento de la calidad: plan versionado, QA vs QC, plantillas, trazabilidad |
+| `13-inventario-de-importes.md` | Inventario de los campos de importe, porcentaje y cantidad: perfil, esquema de la API y qué hacían antes y hacen ahora con cada entrada, en español e inglés (generado por una prueba) |
 | `03-matriz-iso-25010.md` | Modelos de calidad y niveles de prueba |
 | `04-riesgos.md` | Riesgos por probabilidad × impacto |
 | `05-casos-de-prueba.md` | Pruebas dinámicas: equivalencia, valores límite, tablas de decisión |
