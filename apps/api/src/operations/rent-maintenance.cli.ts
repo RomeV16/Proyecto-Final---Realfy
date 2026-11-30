@@ -22,6 +22,8 @@ import {
   formatTenantList,
   connectionLines,
   parseRentMaintenanceArgs,
+  resultLine,
+  resultName,
   runRentMaintenance,
   RENT_MAINTENANCE_USAGE,
   type ConnectionInfo,
@@ -167,49 +169,58 @@ function rentMaintenanceDeps(app: INestApplicationContext): RentMaintenanceDeps 
  * una con escritura y `--base` con el nombre de la base conectada.
  */
 export async function runRentMaintenanceCommand(app: INestApplicationContext, argv: string[], write: (text: string) => void): Promise<number> {
+  const { code, json } = await executeRentMaintenance(app, argv, write);
+  // El código de salida no atraviesa `railway ssh` (un 2 llega como 1): la última línea de texto lo dice. El JSON es
+  // un solo documento y lleva el resultado en `resultado`.
+  if (!json) write(`${resultLine(code)}\n`);
+  return code;
+}
+
+async function executeRentMaintenance(app: INestApplicationContext, argv: string[], write: (text: string) => void): Promise<{ code: number; json: boolean }> {
   let options;
   try {
     options = parseRentMaintenanceArgs(argv);
   } catch (err) {
     write(`${(err as Error).message}\n\n${RENT_MAINTENANCE_USAGE}\n`);
-    return 2;
+    return { code: 2, json: false };
   }
   if (options.help) {
     write(`${RENT_MAINTENANCE_USAGE}\n`);
-    return 0;
+    return { code: 0, json: false };
   }
   const connection = await connectionOf(app);
   if (options.apply) {
     if (!options.base) {
       write(`${connectionLines(connection).join('\n')}\n\nPara aplicar hay que indicar --base ${connection.database} (el nombre de la base conectada).\n`);
-      return 2;
+      return { code: 2, json: false };
     }
     if (options.base !== connection.database) {
       write(`${connectionLines(connection).join('\n')}\n\n--base ${options.base} no coincide: la base conectada es ${connection.database}. No se aplicó nada.\n`);
-      return 2;
+      return { code: 2, json: false };
     }
     if (connection.readOnly) {
       write('La sesión es de solo lectura: para aplicar, el comando abre la base con escritura.\n');
-      return 2;
+      return { code: 2, json: false };
     }
   } else if (!connection.readOnly) {
     write('La sesión no quedó en solo lectura: la prueba no se corre.\n');
-    return 2;
+    return { code: 2, json: false };
   }
   if (options.list) {
     const all = await app.get(PrismaService).baseClient.tenant.findMany({ select: { id: true, name: true, isActive: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] });
     write(`${connectionLines(connection).join('\n')}\n\n${formatTenantList(all)}`);
-    return 0;
+    return { code: 0, json: false };
   }
   let report;
   try {
     report = { connection, ...(await runRentMaintenance(rentMaintenanceDeps(app), options)) };
   } catch (err) {
     write(`${(err as Error).message}\n`);
-    return 2;
+    return { code: 2, json: false };
   }
-  write(options.json ? `${JSON.stringify(report, null, 2)}\n` : formatRentMaintenanceReport(report));
-  return report.totals.failedTenants > 0 ? 1 : 0;
+  const code = report.totals.failedTenants > 0 ? 1 : 0;
+  write(options.json ? `${JSON.stringify({ ...report, resultado: resultName(code) }, null, 2)}\n` : formatRentMaintenanceReport(report));
+  return { code, json: options.json };
 }
 
 /**
@@ -219,6 +230,7 @@ export async function runRentMaintenanceCommand(app: INestApplicationContext, ar
 export async function rentMaintenanceCli(argv: string[], write: (text: string) => void = (text) => process.stdout.write(text)): Promise<number> {
   if (!process.env.DATABASE_URL) {
     write('Falta DATABASE_URL: el comando usa solo la base de esa variable (no lee ningún .env). Correlo dentro del servicio de la API o exportala antes.\n');
+    write(`${resultLine(2)}\n`);
     return 2;
   }
   let apply = false;

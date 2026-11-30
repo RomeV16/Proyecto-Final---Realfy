@@ -5948,6 +5948,7 @@
    "overrideHint": "If there is already a value for that period, yours takes priority for your agency.",
    "invalidPeriod": "Invalid period for this index",
    "invalidValue": "Invalid number: up to 6 decimals and no thousands separator",
+   "valueOutOfRange": "{type} expects the monthly change in %, for example 2.7 (between {min} and {max}), not the index level.",
    "saved": "Value saved",
    "saveError": "The value could not be saved"
   },
@@ -5966,7 +5967,8 @@
     "format": "period and value not recognized",
     "period": "invalid period for this index",
     "value": "invalid number (up to 6 decimals, no thousands separator)",
-    "duplicate": "repeated period"
+    "duplicate": "repeated period",
+    "range": "out of range: the monthly change in % is expected (between {min} and {max}), not the index level"
    },
    "submit": "{count, plural, =0 {Save} one {Save # value} other {Save # values}}",
    "saved": "{count, plural, one {# value saved} other {# values saved}}",

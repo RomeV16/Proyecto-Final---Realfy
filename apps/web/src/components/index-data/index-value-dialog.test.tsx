@@ -103,6 +103,23 @@ describe('IndexValueDialog', () => {
     expect(apiClient).not.toHaveBeenCalled();
   });
 
+  it('CP-3474 — el nivel de un índice en el campo de la variación se avisa sin llamar a la API', async () => {
+    const { user } = setup({ ...NEW_IPC, period: '2026-09' });
+    const field = screen.getByLabelText('Variación mensual (%)');
+    await user.type(field, '122,25');
+    await user.tab();
+    const aviso = 'Para IPC se espera la variación mensual en %, por ejemplo 2,7 (entre -10 y 60); no el nivel del índice.';
+    expect(screen.getByText(aviso)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(apiClient).not.toHaveBeenCalled();
+
+    await user.clear(field);
+    await user.type(field, '2,7');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    expect(screen.queryByText(aviso)).not.toBeInTheDocument();
+  });
+
   it('muestra el mensaje de la API o el genérico al fallar', async () => {
     apiClient.mockRejectedValueOnce(new ApiRequestError(403, 'Forbidden', 'Sin permiso'));
     const { user, onSaved, onClose } = setup({ ...NEW_IPC, period: '2026-09', value: '1' });

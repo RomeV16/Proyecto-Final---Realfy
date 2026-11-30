@@ -6213,3 +6213,28 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `price` es texto decimal con hasta 13 enteros y 2 decimales, mayor que cero (`operationPriceSchema`); un número JSON se sigue aceptando si su texto cabe en esa forma (clientes de antes) y el que tiene más decimales se rechaza. La web no manda el precio de la operación, así que no cambió. El precio de la propiedad (`price` del alta y la edición) sigue como número: queda fuera de este cambio.
 - **Prueba de regresión:** CP-3303.
 - **Evidencia rojo/verde:** CP-3303 falló contra el código anterior (400 con el texto decimal) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-625 — Varios pasos del procedimiento de despliegue de los alquileres no se podían copiar y pegar
+
+- **Requisito afectado:** operación del despliegue (mantenimiento de alquileres).
+- **Origen:** despliegue de `40912845` en el ambiente de demostración siguiendo `docs/despliegue.md` al pie de la letra.
+- **Casos que lo detectan:** CP-3470, CP-3475.
+- **Severidad:** menor (no cambia datos; hace creer que algo salió bien o mal sin que lo haya hecho).
+- **Resultado obtenido:** (1) `pnpm --filter @realfy/api build` sobre una copia recién instalada fallaba (TS2307, no encuentra `@realfy/shared`) y dejaba un `dist/main.js` a medias; (2) el ensayo esperaba la 40 y la 48 en `ok` y daban `omite`; (3) `railway ssh` no devuelve el código de salida (un 2 llegaba como 1) y el comando no imprimía una línea final de resultado; (4) el primer `jq` sobre el JSON del comando imprimía «nextDifferences vacío» sin mirar nada (la ruta es `.tenants[].result`); (5) el corte de la API se estimaba en 2 minutos y se midieron 72 s; (6) `GET /liquidaciones/rent-differences/pending-review` guarda el conteo en la base sin que el documento lo dijera, y `GET /invoices/environment` responde a un rol sin `invoices` sin estar nombrada como excepción.
+- **Causa raíz:** el documento se escribió y se ensayó sobre una copia ya compilada y con el JSON de `curl`, no sobre una copia nueva ni con el comando por `railway ssh`.
+- **Corrección:** la secuencia del `Dockerfile.api` (`prisma generate`, `shared`, API) en el documento; cómo leer `ok`, `omite` y `FALLA` y qué verificación corresponde a cada migración nueva; el comando termina todo texto con `RESULTADO: …` y el JSON trae `resultado`; los `jq` con la forma real del JSON (y una inmobiliaria sin informe no se da por vacía); la cifra del corte; las dos excepciones en `docs/api.md`.
+- **Prueba de regresión:** CP-3470 (unitaria) y CP-3475 (los comandos del documento, ejecutados).
+- **Evidencia rojo/verde:** CP-3470 no compilaba contra el código anterior (sin `resultLine`) y pasa; CP-3475: el build sin el paso previo dio 373 errores TS2307 y con la secuencia compiló; el `jq` anterior imprimió «vacío» sobre un JSON con una diferencia y los nuevos listan la fila. Ejecutado en local (30 nov).
+
+## DEF-626 — Un índice mensual cargado a mano aceptaba el nivel del índice como si fuera la variación
+
+- **Requisito afectado:** RF-14 (índices) y RF-12 (ajustes de alquiler), dinero.
+- **Origen:** observación del despliegue de `40912845` en demostración: una inmobiliaria tenía el IPC cargado como nivel (117,44 a 155,58) y el mantenimiento llevaba un borrador de 533.000 a 208 291 864,72.
+- **Casos que lo detectan:** CP-3471 a CP-3474.
+- **Severidad:** alta en un ambiente con clientes reales (un ajuste de +2693 % sin aviso); en la demo, con datos sintéticos, media.
+- **Resultado obtenido:** `POST /index-data` y `/index-data/bulk` guardaban cualquier decimal para IPC, CVS y CER, y la pantalla de carga no avisaba nada.
+- **Causa raíz:** `CreateIndexDataSchema` valida el formato (hasta 6 decimales), no la unidad: no había ningún rango razonable por índice.
+- **Corrección:** IPC, CVS y CER (variación mensual en %) se aceptan de -10 a 60 (`indexValueOutOfRange`, ADR-0011, addendum del 30 de noviembre): 400 `INDEX_VALUE_OUT_OF_RANGE` con un mensaje que dice qué se espera, en el servidor y como aviso en el formulario y el pegado masivo. Ni los valores de la fuente oficial ni lo ya guardado se tocan; una consulta de solo lectura en `docs/despliegue.md` lista lo guardado fuera de rango.
+- **Prueba de regresión:** CP-3471 a CP-3474.
+- **Evidencia rojo/verde:** CP-3471 no compilaba (sin la función), CP-3472 y CP-3473 devolvían 201 donde se espera 400 y CP-3474 no mostraba ningún aviso contra el código anterior; pasan con la corrección. Ejecutado en local (30 nov).
+

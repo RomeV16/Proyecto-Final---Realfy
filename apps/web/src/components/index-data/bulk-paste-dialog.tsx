@@ -10,7 +10,7 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
-import { INDEX_TYPES, granularityOf, parseBulk } from '@/lib/index-values';
+import { INDEX_TYPES, VARIATION_RANGE, granularityOf, parseBulk } from '@/lib/index-values';
 
 interface BulkPasteDialogProps {
   open: boolean;
@@ -127,7 +127,7 @@ export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPas
               <ul className="max-h-32 space-y-1 overflow-y-auto text-xs text-[var(--color-danger)]">
                 {parsed.errors.slice(0, 20).map((error) => (
                   <li key={error.line}>
-                    {t('bulk.errorLine', { line: error.line, reason: t(`bulk.reasons.${error.reason}`) })}
+                    {t('bulk.errorLine', { line: error.line, reason: t(`bulk.reasons.${error.reason}`, VARIATION_RANGE) })}
                     <span className="ml-1 font-mono text-[var(--color-muted)]">{error.text.trim()}</span>
                   </li>
                 ))}

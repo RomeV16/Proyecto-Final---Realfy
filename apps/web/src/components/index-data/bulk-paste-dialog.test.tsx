@@ -80,6 +80,18 @@ describe('BulkPasteDialog', () => {
     expect(apiClient).not.toHaveBeenCalled();
   });
 
+  it('CP-3474 — un nivel de índice pegado como variación mensual se marca fuera de rango y no deja guardar', async () => {
+    const { user } = setup();
+    await user.click(screen.getByLabelText('Una línea por período'));
+    await user.paste('2026-01, 2,7\n2026-02, 122,25\n2026-03, 127');
+    expect(screen.getByText('2 líneas con error')).toBeInTheDocument();
+    expect(
+      screen.getByText('Línea 2: fuera de rango: se espera la variación mensual en % (entre -10 y 60), no el nivel del índice'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Guardar 1 valor' })).toBeDisabled();
+    expect(apiClient).not.toHaveBeenCalled();
+  });
+
   it('cambia a fechas diarias con un índice diario', async () => {
     apiClient.mockResolvedValue({});
     const { user } = setup();

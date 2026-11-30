@@ -13,7 +13,9 @@ import { Spinner } from '@/components/ui/spinner';
 import {
   INDEX_TYPES,
   MANUAL_SOURCE,
+  VARIATION_RANGE,
   granularityOf,
+  isOutOfRange,
   isPercent,
   readIndexValue,
   toPeriodIso,
@@ -64,17 +66,27 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
     setIndexType(next);
   }
 
+  /** Qué está mal en el valor escrito (formato o fuera del rango razonable del índice), o nada. */
+  function valueProblem(raw: string, onBlur = false): string | undefined {
+    const decimal = readIndexValue(raw, locale);
+    if (decimal === null) {
+      const issue = amountIssue(raw.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
+      // Al salir del campo solo se avisa lo que el lector sabe explicar; al guardar, siempre.
+      return issue ? tAll(issue) : onBlur ? undefined : t('form.invalidValue');
+    }
+    return isOutOfRange(indexType, decimal) ? t('form.valueOutOfRange', { type: indexType, ...VARIATION_RANGE }) : undefined;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const periodIso = toPeriodIso(period, granularity);
     const decimal = readIndexValue(value, locale);
-    const issue = amountIssue(value.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
     const nextErrors = {
       period: periodIso ? undefined : t('form.invalidPeriod'),
-      value: decimal !== null ? undefined : issue ? tAll(issue) : t('form.invalidValue'),
+      value: valueProblem(value),
     };
     setErrors(nextErrors);
-    if (!periodIso || decimal === null) return;
+    if (!periodIso || decimal === null || nextErrors.value) return;
 
     setSaving(true);
     try {
@@ -140,8 +152,7 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onBlur={() => {
-              const issue = amountIssue(value.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
-              setErrors((prev) => ({ ...prev, value: issue ? tAll(issue) : undefined }));
+              setErrors((prev) => ({ ...prev, value: valueProblem(value, true) }));
             }}
             disabled={saving}
             error={errors.value}

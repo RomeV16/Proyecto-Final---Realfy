@@ -14,6 +14,9 @@ import {
   IndexDataFilterSchema,
   IndexType,
   AdjustmentType,
+  INDEX_VARIATION_MAX,
+  INDEX_VARIATION_MIN,
+  indexValueOutOfRange,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { SYSTEM_TENANT_ID } from '../../common/tenant/system-tenant';
@@ -156,10 +159,31 @@ export class IndexDataService {
 
   // ─── Create (upsert) ───────────────────────────────
 
+  /**
+   * Un IPC, CVS o CER se carga como variación mensual en %: el nivel del índice (122, 127...) en ese campo
+   * multiplicaba el alquiler por decenas. Fuera de [-10, 60] se rechaza diciendo qué se espera (el rango y su
+   * porqué están en `index-value-range.ts`). Solo rige para la carga a mano: la fuente oficial no pasa por acá.
+   */
+  private assertReasonableValue(validated: { indexType: string; period: string; value: string }): void {
+    if (!indexValueOutOfRange(validated.indexType, validated.value)) return;
+    throw new BadRequestException({
+      error: 'INDEX_VALUE_OUT_OF_RANGE',
+      message:
+        `El valor ${validated.value} no es razonable para ${validated.indexType}: se espera la variación mensual en %, ` +
+        `por ejemplo 2,7 (entre ${INDEX_VARIATION_MIN} y ${INDEX_VARIATION_MAX}); no el nivel del índice.`,
+      indexType: validated.indexType,
+      period: new Date(validated.period).toISOString().slice(0, 10),
+      value: validated.value,
+      min: INDEX_VARIATION_MIN,
+      max: INDEX_VARIATION_MAX,
+    });
+  }
+
   /** `tx` es la transacción de la carga masiva; sin ella cada alta es una escritura aparte. */
   async create(data: unknown, tx?: any) {
     const db: any = tx ?? this.prisma.client;
     const validated: any = parseOrThrow(CreateIndexDataSchema, data, 'Invalid index data');
+    this.assertReasonableValue(validated);
 
     const tenantId = this.tenantContext.getTenantId()!;
     const period = new Date(validated.period);

@@ -1,4 +1,4 @@
-import { IndexType } from '@realfy/shared';
+import { IndexType, INDEX_VARIATION_MAX, INDEX_VARIATION_MIN, indexValueOutOfRange } from '@realfy/shared';
 import { INDEX_VALUE, readAmount, type NumberLocale } from './amount-input';
 
 /**
@@ -132,7 +132,18 @@ export function readIndexValue(raw: string, locale: NumberLocale): string | null
   return readAmount(raw.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
 }
 
-export type BulkLineError = 'format' | 'period' | 'value' | 'duplicate';
+/**
+ * Rango que la API acepta para la variación mensual (IPC, CVS, CER): lo que se espera, para el aviso. Un nivel de índice
+ * (122, 127...) cargado ahí multiplicaba el alquiler por decenas.
+ */
+export const VARIATION_RANGE = { min: INDEX_VARIATION_MIN, max: INDEX_VARIATION_MAX } as const;
+
+/** El valor (decimal con punto) está fuera del rango razonable de ese índice: la API lo rechazaría. */
+export function isOutOfRange(type: IndexType, decimal: string): boolean {
+  return indexValueOutOfRange(type, decimal);
+}
+
+export type BulkLineError = 'format' | 'period' | 'value' | 'range' | 'duplicate';
 
 export interface BulkParseResult {
   rows: IndexValueInput[];
@@ -169,6 +180,10 @@ export function parseBulk(text: string, type: IndexType, locale: NumberLocale): 
     const value = readIndexValue(match[2], locale);
     if (value === null) {
       errors.push({ line, text: original, reason: 'value' });
+      return;
+    }
+    if (isOutOfRange(type, value)) {
+      errors.push({ line, text: original, reason: 'range' });
       return;
     }
     if (seen.has(period)) {

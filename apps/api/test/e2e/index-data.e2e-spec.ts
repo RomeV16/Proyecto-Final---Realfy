@@ -87,6 +87,46 @@ describe('IndexData (e2e)', () => {
       expect(res.body.source).toBe('INDEC');
     });
 
+    it('CP-3473 — POST /index-data rechaza el nivel de un IPC cargado como variación (400 INDEX_VALUE_OUT_OF_RANGE) y no guarda nada', async () => {
+      const admin = await registerUser(app, {
+        email: 'admin@indexdata-range.com',
+        password: 'Password123!',
+        firstName: 'Admin',
+        lastName: 'User',
+      });
+      const post = (path: string, body: string | object) =>
+        request(app.getHttpServer()).post(path).set('Authorization', `Bearer ${admin.accessToken}`).send(body);
+
+      for (const value of ['122.25', '127', '155.58']) {
+        const res = await post('/api/index-data', { indexType: IndexType.IPC, period: '2025-04-01T00:00:00.000Z', value, source: 'manual' }).expect(400);
+        expect(res.body).toMatchObject({ error: 'INDEX_VALUE_OUT_OF_RANGE', indexType: 'IPC', period: '2025-04-01', min: '-10', max: '60' });
+        expect(res.body.message).toContain('variación mensual en %');
+        expect(res.body.message).toContain('no el nivel del índice');
+      }
+      const after = await request(app.getHttpServer())
+        .get('/api/index-data?indexType=IPC&limit=100')
+        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .expect(200);
+      expect(after.body.items.filter((r: any) => r.period.startsWith('2025-04'))).toHaveLength(0);
+
+      // Un dato real (también negativo) y el nivel de un ICL no se tocan.
+      await post('/api/index-data', { indexType: IndexType.IPC, period: '2025-04-01T00:00:00.000Z', value: '2.7' }).expect(201);
+      await post('/api/index-data', { indexType: IndexType.IPC, period: '2025-05-01T00:00:00.000Z', value: '-0.5' }).expect(201);
+      await post('/api/index-data', { indexType: IndexType.ICL, period: '2025-04-01T00:00:00.000Z', value: '1250.5' }).expect(201);
+
+      // La carga masiva es todo o nada: un renglón fuera de rango no deja guardado ninguno.
+      const bulk = await post('/api/index-data/bulk', [
+        { indexType: IndexType.IPC, period: '2025-06-01T00:00:00.000Z', value: '2.1' },
+        { indexType: IndexType.IPC, period: '2025-07-01T00:00:00.000Z', value: '117.44' },
+      ]).expect(400);
+      expect(bulk.body).toMatchObject({ error: 'INDEX_VALUE_OUT_OF_RANGE', period: '2025-07-01' });
+      const june = await request(app.getHttpServer())
+        .get('/api/index-data?indexType=IPC&limit=100')
+        .set('Authorization', `Bearer ${admin.accessToken}`)
+        .expect(200);
+      expect(june.body.items.filter((r: any) => r.period.startsWith('2025-06'))).toHaveLength(0);
+    });
+
     it('GET /index-data — lists with type filter', async () => {
       const admin = await registerUser(app, {
         email: 'admin@indexdata-list.com',

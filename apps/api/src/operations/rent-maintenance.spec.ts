@@ -3,12 +3,14 @@ import {
   formatRentMaintenanceReport,
   formatTenantList,
   parseRentMaintenanceArgs,
+  resultLine,
+  resultName,
   runRentMaintenance,
   totalsOf,
   type MaintenanceResult,
   type RentMaintenanceDeps,
 } from './rent-maintenance';
-import { readOnlyUrl, serverOf } from './rent-maintenance.cli';
+import { readOnlyUrl, rentMaintenanceCli, runRentMaintenanceCommand, serverOf } from './rent-maintenance.cli';
 
 const result = (o: Partial<MaintenanceResult> = {}): MaintenanceResult => ({
   dryRun: true,
@@ -198,5 +200,36 @@ describe('mantenimiento de alquileres: el comando de operación', () => {
       'ATENCIÓN: la última migración de la base no es la del código: ¿es la base y la versión que corresponden?',
     ]);
     expect(connectionLines({ ...c, readOnly: false, dbMigration: c.codeMigration, deployment: 'd1', commit: 'abc' })).toHaveLength(3);
+  });
+
+  it('CP-3470 — toda salida en texto termina en una línea RESULTADO que dice cómo terminó, porque railway ssh no devuelve el código', async () => {
+    expect(resultName(0)).toBe('OK');
+    expect(resultName(1)).toBe('CON_FALLAS');
+    expect(resultName(2)).toBe('ERROR');
+    expect(resultLine(0)).toBe('RESULTADO: OK');
+    expect(resultLine(1)).toBe('RESULTADO: CON_FALLAS (alguna inmobiliaria falló: ver su sección)');
+    expect(resultLine(2)).toBe('RESULTADO: ERROR (no se hizo nada)');
+
+    const run = async (...argv: string[]) => {
+      let out = '';
+      const code = await runRentMaintenanceCommand({} as never, argv, (text) => (out += text));
+      return { code, last: out.trimEnd().split('\n').at(-1), out };
+    };
+    // Un error de uso sale con 2 y lo dice en la última línea (un 2 llega como 1 por railway ssh).
+    expect(await run('--opcion-que-no-existe')).toMatchObject({ code: 2, last: 'RESULTADO: ERROR (no se hizo nada)' });
+    expect(await run('--ayuda')).toMatchObject({ code: 0, last: 'RESULTADO: OK' });
+  });
+
+  it('CP-3470 — sin DATABASE_URL el comando sale con 2 y termina en RESULTADO: ERROR', async () => {
+    const saved = process.env.DATABASE_URL;
+    delete process.env.DATABASE_URL;
+    try {
+      let out = '';
+      expect(await rentMaintenanceCli([], (text) => (out += text))).toBe(2);
+      expect(out).toContain('Falta DATABASE_URL');
+      expect(out.trimEnd().split('\n').at(-1)).toBe('RESULTADO: ERROR (no se hizo nada)');
+    } finally {
+      if (saved !== undefined) process.env.DATABASE_URL = saved;
+    }
   });
 });

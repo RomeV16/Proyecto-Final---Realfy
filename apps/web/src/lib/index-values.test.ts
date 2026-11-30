@@ -7,6 +7,8 @@ import {
   isPercent,
   originOf,
   parseBulk,
+  isOutOfRange,
+  VARIATION_RANGE,
   toInputPeriod,
   toPeriodIso,
   SYSTEM_TENANT_ID,
@@ -62,15 +64,33 @@ describe('toPeriodIso', () => {
 
 describe('parseBulk', () => {
   it('CP-2943 — en español lee líneas con distintos separadores y coma decimal', () => {
-    const text = ['2026-06;1,9', '2026-08 2,3%', '2026-09,1,9', '2026-10;1.234,5'].join('\n');
+    const text = ['2026-06;1,9', '2026-08 2,3%', '2026-09,1,9', '2026-10;-0,5'].join('\n');
     const { rows, errors } = parseBulk(text, IndexType.IPC, 'es');
     expect(errors).toEqual([]);
     expect(rows.map((r) => [r.period.slice(0, 7), r.value])).toEqual([
       ['2026-06', '1.9'],
       ['2026-08', '2.3'],
       ['2026-09', '1.9'],
-      ['2026-10', '1234.5'],
+      ['2026-10', '-0.5'],
     ]);
+    // El separador de miles se lee en un índice de nivel (sin rango).
+    expect(parseBulk('2026-10-01;1.234,5', IndexType.UVA, 'es').rows.map((r) => r.value)).toEqual(['1234.5']);
+  });
+
+  it('CP-3474 — una variación mensual fuera de rango (el nivel del índice) se informa con su línea y no entra', () => {
+    const text = ['2026-01;2,7', '2026-02;122,25', '2026-03;127', '2026-04;60', '2026-05;-10,5'].join('\n');
+    const { rows, errors } = parseBulk(text, IndexType.IPC, 'es');
+    expect(rows.map((r) => r.value)).toEqual(['2.7', '60']);
+    expect(errors.map((e) => [e.line, e.reason])).toEqual([
+      [2, 'range'],
+      [3, 'range'],
+      [5, 'range'],
+    ]);
+    // Un ICL o una UVA son niveles: 1250 es normal.
+    expect(parseBulk('2026-10-01;1250,5', IndexType.ICL, 'es').errors).toEqual([]);
+    expect(isOutOfRange(IndexType.CER, '127')).toBe(true);
+    expect(isOutOfRange(IndexType.UVA, '127')).toBe(false);
+    expect(VARIATION_RANGE).toEqual({ min: '-10', max: '60' });
   });
 
   it('CP-2943 — en inglés lee el punto decimal y rechaza la coma decimal', () => {
