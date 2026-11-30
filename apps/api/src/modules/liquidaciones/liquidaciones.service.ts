@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { byCode } from '../../common/compare';
+import { OLD_LATE_CHARGE_MONTH } from '../charges/old-rent-charge';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty, lessorsDateFor } from '../contracts/contract-parties';
@@ -374,8 +375,6 @@ export function coveringFinal(adjustments: any[], terms: any[], period: Date, ap
   return final ? { final, provisional } : null;
 }
 
-/** El mes que dice la descripción de un cargo tardío del mecanismo anterior («… no incluida en la liquidación de AAAA-MM»). */
-const OLD_LATE_CHARGE_MONTH = /no incluida en la liquidaci[oó]n de (\d{4}-(?:0[1-9]|1[0-2]))\b/;
 
 interface OldItem {
   kind: 'line' | 'charge';
