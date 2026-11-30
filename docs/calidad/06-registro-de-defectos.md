@@ -5099,3 +5099,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** Se renombró a `test-cert.pem.txt`; `git ls-files -ci --exclude-standard` ya no lista ningún archivo.
 - **Prueba de regresión:** CP-2898.
 - **Evidencia:** informe del despliegue y la consulta de git.
+
+## DEF-541 — El orden sin comparador y el azar de `Math.random()` solo se detectaban en SonarCloud
+
+- **Requisito afectado:** que un orden no dependa del motor ni del texto de los valores, y que un identificador no salga de un generador predecible.
+- **Origen:** la puerta de calidad de SonarCloud rechazó tres ramas por `typescript:S2871` (`.sort()` o `.toSorted()` sin función de comparación) y una por `typescript:S2245` (`Math.random()` en código de producción).
+- **Caso que lo detecta:** CP-2920 a CP-2929.
+- **Severidad:** baja (defecto de proceso: el aviso llegaba unos 40 minutos después de abrir el PR).
+- **Resultado obtenido:** el lint local y el trabajo «Lint» del CI no decían nada; recién el análisis de SonarCloud rechazaba el cambio.
+- **Causa raíz:** ninguna regla de ESLint de los tres paquetes cubría esos dos patrones.
+- **Corrección:** `no-restricted-syntax` como error en `apps/api`, `packages/shared` y `apps/web` (llamadas a `sort`/`toSorted` sin argumentos y `Math.random`), con mensajes que indican qué usar; sin dependencias nuevas ni lint con información de tipos. Los archivos de prueba quedan fuera. En la web, las cuatro apariciones de `Math.random()` pasaron a `crypto.getRandomValues` (uuid v4 de la clave de idempotencia) y a `newRequestId` (identificador temporal de una subida); la API y el paquete compartido no tenían infracciones.
+- **Prueba de regresión:** CP-2920 a CP-2929.
+- **Evidencia:** ejecutado en local: el lint de cada paquete sale en rojo con una infracción introducida a mano en un archivo real (revertida) y en verde sin ella. Sin CI sobre esta rama todavía.
