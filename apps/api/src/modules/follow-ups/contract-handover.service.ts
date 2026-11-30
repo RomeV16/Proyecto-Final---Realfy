@@ -153,7 +153,11 @@ export class ContractHandoverService {
     await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
     const reported = reportedAt ? await this.reportedHandover(tx, contract, deliveredAt, reportedAt) : null;
     if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, note, reported);
-    if (expired) return this.registerAfterExpiry(tx, contract, deliveredAt, note, reported);
+    // Una entrega anterior al fin real de un vencido por su fin real es la de siempre (prorratea el último mes, con el
+    // mismo piso de lo emitido); en su fin real o después, solo guarda la fecha y lo cierra.
+    if (expired && deliveredAt.getTime() >= contract.actualEndDate.getTime()) {
+      return this.registerAfterExpiry(tx, contract, deliveredAt, note, reported);
+    }
 
     // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
     const end = await assessContractEnd(tx, contractId, deliveredAt);
@@ -529,7 +533,9 @@ export class ContractHandoverService {
     await runLocked(this.prisma, async (tx: any) => {
       const contract = await lockContract(tx, tenantId, contractId);
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-      if (contract.status !== ContractStatus.Activo) {
+      // También la de un vencido al llegar su fin real (inactivo, sin cierre ni entrega): una prórroga cargada por error.
+      const expired = contract.status === ContractStatus.Vencido && contract.isActive === false && !contract.closedAt && !contract.deliveredAt;
+      if (contract.status !== ContractStatus.Activo && !expired) {
         throw conflict('CONTRACT_NOT_ACTIVE', 'Only the extension of an active contract can be undone');
       }
       if (!contract.actualEndDate) throw conflict('NO_EXTENSION', 'The contract has no oral extension to undo');
@@ -625,6 +631,14 @@ export class ContractHandoverService {
         await this.contracts.dropAdjustmentsBeyond(tx, contractId, newEnd);
         await this.contracts.releaseProperty(tx, contract);
         reopened = await this.followUps.reopen(tx, extension?.changes?.followUpIds ?? []);
+      } else if (expired) {
+        // Sigue Vencido, con el fin anterior: lo posterior a ese fin ya no se ajusta.
+        await tx.contract.update({ where: { id: contractId }, data: { actualEndDate: restored } });
+        await this.contracts.dropAdjustmentsBeyond(tx, contractId, newEnd);
+        await tx.adjustmentSchedule.updateMany({
+          where: { contractId, status: ScheduleStatus.Pending, nextAdjustmentDate: { gt: newEnd } },
+          data: { status: ScheduleStatus.Skipped },
+        });
       } else {
         await tx.contract.update({ where: { id: contractId }, data: { actualEndDate: restored } });
         await this.contracts.dropAdjustmentsBeyond(tx, contractId, newEnd);

@@ -661,7 +661,8 @@ describe('Importación por lotes (e2e)', () => {
 
     const overlapping = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-V', actualEndDate: '2025-03-31' }] }).expect(201);
     expect(rowFor(overlapping, 'C-V').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
-    const rescinded = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-R', status: 'Rescindido', actualEndDate: '2024-03-31', deliveredAt: '2025-02-15' }] }).expect(201);
+    // Un rescindido importado (sin fecha de rescisión) ocupa y se factura hasta su fin real, como cualquier rescindido de antes.
+    const rescinded = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-R', status: 'Rescindido', actualEndDate: '2025-03-31' }] }).expect(201);
     expect(rowFor(rescinded, 'C-R').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
     const future = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-F', actualEndDate: '2099-01-31' }] }).expect(201);
     expect(rowFor(future, 'C-F').errors[0].code).toBe('INVALID_DATES');

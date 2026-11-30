@@ -6,6 +6,7 @@ import {
   addMonthsClamped,
   findInvalidShareDates,
   periodToMonths,
+  todayInAR,
 } from '@realfy/shared';
 import type { ImportContractRow } from '@realfy/shared';
 import { ImportRowError, dayIso } from './import-types';
@@ -96,6 +97,16 @@ export function assertContractRow(row: ImportContractRow, today: Date = new Date
   }
   if (row.actualEndDate && new Date(row.actualEndDate).getTime() < start.getTime()) {
     throw new ImportRowError('INVALID_DATES', 'actualEndDate is before startDate', 'actualEndDate');
+  }
+  // Un contrato que ya terminó no tiene un fin real ni una entrega futuros (lo dejarían ocupando y facturando).
+  if (row.status === ContractStatus.Vencido || row.status === ContractStatus.Rescindido) {
+    const now = todayInAR().getTime();
+    for (const field of ['actualEndDate', 'deliveredAt'] as const) {
+      const value = row[field];
+      if (value && new Date(value).getTime() > now) {
+        throw new ImportRowError('INVALID_DATES', `${field} of a ${row.status} contract cannot be in the future`, field);
+      }
+    }
   }
 
   const history = checkAdjustmentHistory(row, today);

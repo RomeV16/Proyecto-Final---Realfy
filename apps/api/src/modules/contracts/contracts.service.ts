@@ -72,6 +72,7 @@ import {
   isUndecidedExpired,
   activeOccupancyEnd,
   isOpenActive,
+  OCCUPYING_STATUSES,
   lastAgreedDay,
   closedBillingEnd,
   dayIso,
@@ -1274,11 +1275,19 @@ export class ContractsService {
   }
 
   /**
-   * Un activo cuyo fin real ya pasó (una prórroga de palabra terminada o el fin fijado al cargar el contrato siguiente)
-   * tiene su final decidido: pasa a Vencido, inactivo y todavía sin fecha de cierre (falta registrar la entrega de las
-   * llaves, que lo cierra). No cambia lo que se factura ni lo que ocupa: los dos llegan hasta su fin real. Lo corre el
-   * proceso diario de vencimientos por inmobiliaria (con la inmobiliaria en el contexto); «pasó» es contra el día de
-   * Buenos Aires. Una prórroga vigente no se toca. Devuelve cuántos pasaron.
+   * Un activo cuyo fin real ya pasó y que tiene en la misma propiedad otro contrato ya vigente que empezó después de ese
+   * fin (su final se fijó para cargar el siguiente, o quedó un posterior activo) tiene su final decidido: pasa a
+   * Vencido, inactivo y todavía sin fecha de cierre (falta registrar la entrega de las llaves, que lo cierra). Una
+   * prórroga vencida sin un posterior ya vigente queda como está (Activa, con todas sus operaciones). No cambia lo que
+   * se factura ni lo que ocupa: los dos llegan hasta su fin real.
+   *
+   * Los ajustes fechados después del fin real se saltean; los de los meses que se facturan (hasta el fin real) no: el
+   * barrido de ajustes y el aviso de ajuste pendiente de las liquidaciones solo miran contratos activos, así que el
+   * contrato espera Activo a que se calculen (cuando llega el índice) y pasa en una corrida siguiente. Sus seguimientos
+   * abiertos se cierran sin resultado, como en la rescisión, y la auditoría guarda cuáles.
+   *
+   * Lo corre el proceso diario de vencimientos por inmobiliaria (con la inmobiliaria en el contexto); «pasó» y «ya
+   * vigente» son contra el día de Buenos Aires. Devuelve cuántos pasaron.
    */
   async expireAtRealEnd(today: Date = todayInAR()): Promise<number> {
     const tenantId = this.tenantContext.getTenantId()!;
@@ -1296,12 +1305,37 @@ export class ContractsService {
             if (!contract || contract.status !== ContractStatus.Activo || !contract.actualEndDate || contract.actualEndDate.getTime() >= today.getTime()) {
               return false;
             }
+            const end: Date = contract.actualEndDate;
+            const later = await tx.contract.findFirst({
+              where: {
+                propertyId: contract.propertyId,
+                contractType: contract.contractType,
+                id: { not: id },
+                status: { in: OCCUPYING_STATUSES },
+                startDate: { gt: end, lte: today },
+              },
+              select: { id: true },
+            });
+            if (!later) return false;
+            // Un ajuste de un mes que se factura todavía sin calcular (o calculado y sin aplicar): espera Activo.
+            const billedPending = await tx.adjustmentSchedule.findFirst({
+              where: { contractId: id, status: { in: [ScheduleStatus.Pending, ScheduleStatus.Calculated] }, nextAdjustmentDate: { lte: end } },
+              select: { id: true },
+            });
+            if (billedPending) return false;
             const skipped: Array<{ id: string }> = await tx.adjustmentSchedule.findMany({
-              where: { contractId: id, status: ScheduleStatus.Pending },
+              where: { contractId: id, status: ScheduleStatus.Pending, nextAdjustmentDate: { gt: end } },
               select: { id: true },
             });
             await tx.contract.update({ where: { id }, data: { status: ContractStatus.Vencido, isActive: false } });
-            await tx.adjustmentSchedule.updateMany({ where: { contractId: id, status: ScheduleStatus.Pending }, data: { status: ScheduleStatus.Skipped } });
+            if (skipped.length > 0) {
+              await tx.adjustmentSchedule.updateMany({ where: { id: { in: skipped.map((s) => s.id) } }, data: { status: ScheduleStatus.Skipped } });
+            }
+            const followUps: Array<{ id: string }> = await tx.contractFollowUp.findMany({
+              where: { contractId: id, status: 'Abierto' },
+              select: { id: true },
+            });
+            await this.closeOpenFollowUps(tx, id);
             await this.audit.record(tx, {
               action: 'UPDATE',
               entity: 'Contract',
@@ -1311,7 +1345,9 @@ export class ContractsService {
               metadata: {
                 operation: 'expired-at-real-end',
                 actualEndDate: dayIso(contract.actualEndDate),
+                laterContractId: later.id,
                 skippedScheduleIds: skipped.map((s) => s.id),
+                followUpIds: followUps.map((f) => f.id),
                 previous: auditJson({ status: contract.status, isActive: contract.isActive, closedAt: contract.closedAt }),
               },
             });

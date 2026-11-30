@@ -153,7 +153,11 @@ async function assertNoOverlap(
   propertyId: string,
   selfId: string | null,
 ): Promise<ImportRowNotice[]> {
-  if (row.status !== ContractStatus.Activo || row.contractType !== ContractType.Alquiler) return [];
+  if (row.contractType !== ContractType.Alquiler) return [];
+  if (row.status !== ContractStatus.Activo) {
+    await assertClosedRowFree(db, ctx, row, propertyId, selfId);
+    return [];
+  }
   // El contrato de esta fila es posterior a los vencidos sin decisión de la propiedad: se deduce su entrega.
   const start = new Date(row.startDate);
   const undecided = await db.contract.findMany({
@@ -203,6 +207,42 @@ async function assertNoOverlap(
     );
   }
   return notices;
+}
+
+/**
+ * Una fila nueva Vencida o Rescindida con fin real o entrega ocupa la propiedad (y se factura) hasta la posterior entre
+ * las dos, con la regla de `occupiedUntil`: pasa por el mismo control que un activo, para no quedar encima de otro
+ * contrato de la base o del lote. Un vencido sin fechas entra sin decisión y lo resuelve la deducción de la entrega.
+ */
+async function assertClosedRowFree(db: Db, ctx: ImportContext, row: ImportContractRow, propertyId: string, selfId: string | null): Promise<void> {
+  if (selfId || (row.status !== ContractStatus.Vencido && row.status !== ContractStatus.Rescindido)) return;
+  if (!row.actualEndDate && !row.deliveredAt) return;
+  const until = occupiedUntil({
+    status: row.status,
+    endDate: new Date(row.endDate),
+    actualEndDate: row.actualEndDate ? new Date(row.actualEndDate) : null,
+    deliveredAt: row.deliveredAt ? new Date(row.deliveredAt) : null,
+    terminationDate: null,
+    // Como entra: un rescindido histórico cerrado; un vencido con fechas, decidido.
+    closedAt: row.status === ContractStatus.Rescindido ? new Date(row.actualEndDate ?? row.endDate) : null,
+    isActive: row.status !== ContractStatus.Rescindido,
+  });
+  if (!until) return;
+  const clash = await db.contract.findFirst({
+    where: {
+      tenantId: ctx.tenantId,
+      ...occupyingRentalsWhere({ id: null, propertyId, contractType: ContractType.Alquiler, startDate: new Date(row.startDate), endDate: until }),
+    },
+    select: { externalRef: true, startDate: true },
+    orderBy: { startDate: 'asc' },
+  });
+  if (clash) {
+    throw new ImportRowError(
+      'OVERLAPPING_ACTIVE_CONTRACT',
+      `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}: this ${row.status} contract occupies it until ${dayOnly(until)} inclusive (its real end or handover, the later): it must end before ${dayOnly(new Date(clash.startDate))}`,
+      row.deliveredAt ? 'deliveredAt' : 'actualEndDate',
+    );
+  }
 }
 
 /** Reemplaza el conjunto de partes o de locadores del contrato si difiere; devuelve si cambió. */
