@@ -505,7 +505,16 @@ corre sobre los datos ya cargados, como en una base real. Una
 verificación es una consulta que devuelve filas solo cuando algo salió mal
 (una persona con datos bancarios viejos sin su cuenta, conteos que cambiaron,
 filas huérfanas); si alguna devuelve filas el paso falla y las imprime. Si el
-cambio no agrega migraciones, el script termina sin hacer nada.
+cambio no agrega migraciones, el script lo dice («NO SE ENSAYÓ NADA») y termina
+bien. Antes de empezar comprueba que corre en una copia del repositorio con git,
+que las dependencias están instaladas y que la base está vacía.
+
+Para el ensayo de un despliegue (`despliegue.md`) se corre con `--despliegue
+<commit que corre hoy en el ambiente>`: ahí no agregar migraciones, o una base
+con migraciones que el árbol no tiene, es casi siempre una base equivocada, y el
+script falla con código 3. Con `REHEARSAL_DB=<nombre>` crea esa base en el
+servidor de `DATABASE_URL` y la borra al terminar, para no chocar con otro
+ensayo en una máquina compartida.
 
 Para correrlo en local hace falta una base vacía y la rama base en el
 repositorio:

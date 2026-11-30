@@ -1323,7 +1323,12 @@ anterior ya los cubrió aparecen juntos, en **Cubiertos por lo cobrado antes del
 saldan en 0 de a varios con un motivo común. Al aplicar ajustes en *Ajustes del mes* o al generar,
 un aviso dice cuántos meses anteriores al cambio quedaron para revisar, con el enlace a cada
 contrato; cuando la corrección automática de un provisorio deja meses así, Admin y Gerente reciben
-una notificación con el mismo enlace. El mes de la entrega que ya se había emitido por el mes entero
+una notificación con el mismo enlace. Mientras queden meses así sin resolver, el diálogo **Generar
+mes** dice cuántos son y en cuántos contratos, con el enlace a la pestaña *Ajustes* de cada uno
+(generar no los incluye: no se cobran solos), y Admin y Gerente reciben una notificación por día,
+*Meses para revisar a mano pendientes*, que abre ese diálogo. Ninguno se cobra por esperar, pero
+tampoco se cobra nunca si nadie lo resuelve, y después del egreso ya no hay dónde cobrarlo: conviene
+resolverlos antes de la última liquidación del contrato. El mes de la entrega que ya se había emitido por el mes entero
 se corrige por el mes entero: la entrega registrada después no lo prorratea. Si el contrato ya no tiene una próxima liquidación y su egreso ya se confirmó, el sistema
 no crea un cargo nuevo (ni reactiva uno anulado): no habría dónde cobrarlo; si el inquilino lo pagó,
 se registra el cobro por fuera y se da por saldado con ese motivo.
