@@ -7,7 +7,10 @@ const PROP = '11111111-1111-4111-8111-111111111111';
 
 function build(opts: { publication?: Record<string, unknown>; published?: Array<{ propertyId: string; operationType: string }> } = {}) {
   const publication = { ...DEFAULT_OPERATIONAL_DEFAULTS.publication, ...(opts.publication ?? {}) };
-  const baseClient = {
+  const baseClient: any = {
+    // El embudo elegido se toma vivo (FOR SHARE) antes de crear el interesado.
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'pl' }]),
+    pipelineStage: { findFirst: jest.fn().mockResolvedValue({ id: 'st' }) },
     tenant: {
       findUnique: jest.fn().mockResolvedValue({ operationalDefaults: { publication } }),
     },
@@ -28,6 +31,7 @@ function build(opts: { publication?: Record<string, unknown>; published?: Array<
     user: { findMany: jest.fn().mockResolvedValue([]) },
     lead: { create: jest.fn().mockResolvedValue({ id: 'lead-1' }), count: jest.fn() },
   };
+  baseClient.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(baseClient));
   const inbox = { receive: jest.fn().mockResolvedValue({ conversationId: 'c-1', created: true, reopened: false }) };
   const service = new PublicService({ baseClient } as never, inbox as never);
   return { service, baseClient, inbox };
@@ -195,6 +199,27 @@ describe('PublicService (micrositio)', () => {
       const { service, inbox } = build();
       inbox.receive.mockRejectedValueOnce(new Error('boom'));
       await expect(service.createInquiry(TENANT, { ...valid, website: '' })).resolves.toEqual({ id: 'lead-1' });
+    });
+
+    it('CP-3597: si el embudo elegido se eliminó mientras esperaba, elige otra vez; sin ninguno vivo, 409 sin crear nada', async () => {
+      const { service, baseClient } = build();
+      baseClient.pipeline.findMany
+        .mockResolvedValueOnce([{ id: 'pl', type: 'Alquiler', stages: [{ id: 'st' }] }])
+        .mockResolvedValueOnce([{ id: 'pl', type: 'Alquiler', stages: [{ id: 'st' }] }])
+        .mockResolvedValueOnce([{ id: 'pl2', type: 'Venta', stages: [{ id: 'st2' }] }]);
+      baseClient.$queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'pl2' }]);
+      await service.createInquiry(TENANT, { ...valid, website: '' });
+      expect(baseClient.lead.create.mock.calls[0][0].data).toMatchObject({ pipelineId: 'pl2', currentStageId: 'st2' });
+
+      const none = build();
+      none.baseClient.pipeline.findMany
+        .mockResolvedValueOnce([{ id: 'pl', type: 'Alquiler', stages: [{ id: 'st' }] }])
+        .mockResolvedValue([]);
+      none.baseClient.$queryRaw.mockResolvedValue([]);
+      await expect(none.service.createInquiry(TENANT, { ...valid, website: '' })).rejects.toMatchObject({
+        response: { error: 'NO_PIPELINE_CONFIGURED' },
+      });
+      expect(none.baseClient.lead.create).not.toHaveBeenCalled();
     });
 
     it('descarta el vínculo con una propiedad que no está publicada', async () => {

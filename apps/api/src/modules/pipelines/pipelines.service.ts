@@ -5,7 +5,6 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -20,7 +19,8 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { AuditService } from '../../common/audit/audit.service';
-import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, onlyDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { lockPipeline } from './pipeline-lock';
 
 /** Cuántos interesados hay por etapa, para que la pantalla avise antes de borrar. */
 const STAGES_WITH_LEAD_COUNT = {
@@ -50,11 +50,6 @@ async function withDeletedLeadCounts(client: any, pipelines: any[]) {
   }));
 }
 
-/** Bloquea el embudo hasta el fin de la transacción: dos cambios de etapas del mismo embudo no se pisan. */
-async function lockPipeline(tx: any, pipelineId: string) {
-  await tx.$queryRaw(Prisma.sql`SELECT id FROM pipelines WHERE id = ${pipelineId} FOR UPDATE`);
-}
-
 function stageHasLeads(count: number) {
   return new ConflictException({
     error: 'STAGE_HAS_LEADS',
@@ -73,8 +68,22 @@ function targetStageNotFound() {
 function pipelineHasLeads(count: number) {
   return new ConflictException({
     error: 'PIPELINE_HAS_LEADS',
-    message: `El embudo tiene ${interesados(count)}, activos o eliminados, y no se puede borrar mientras los tenga. Podés desactivarlo.`,
+    message: `El embudo tiene ${interesados(count)} sin eliminar y no se puede eliminar mientras los tenga. Podés desactivarlo.`,
     count,
+  });
+}
+
+function pipelineNotFound() {
+  return new NotFoundException({
+    error: 'PIPELINE_NOT_FOUND',
+    message: 'Pipeline not found',
+  });
+}
+
+function stageNotFound() {
+  return new NotFoundException({
+    error: 'STAGE_NOT_FOUND',
+    message: 'Pipeline stage not found',
   });
 }
 
@@ -230,39 +239,42 @@ export class PipelinesService {
   // ─── Delete Pipeline ─────────────────────────────────
 
   /**
-   * Un embudo con interesados no se borra: los interesados no se pueden pasar a
-   * otro embudo (cada tipo tiene sus propias etapas), así que primero hay que
-   * eliminarlos o resolverlos. Sin interesados, se borra con sus etapas.
+   * Eliminación lógica de un embudo (ADR-0020). Con interesados vivos no se elimina: no se pueden pasar a otro
+   * embudo (cada tipo tiene sus propias etapas), así que primero hay que eliminarlos o resolverlos. Los eliminados
+   * no lo impiden: quedan en el embudo eliminado y restaurarlos responde 409 `LEAD_PIPELINE_DELETED`. Sus etapas
+   * vivas caen con él (`deletedVia` = el embudo). El tipo queda libre para otro embudo (único parcial).
+   *
+   * Toma el embudo con `FOR UPDATE` antes de contar: un alta o un cambio de etapa que llega a la vez toma el embudo
+   * vivo con `FOR SHARE` (`pipeline-lock.ts`), así que o entra antes y se cuenta, o espera y ve el embudo eliminado.
    */
   async remove(id: string) {
-    const existing = await this.prisma.client.pipeline.findFirst({
-      where: { id },
+    const userId = this.tenantContext.getUserId();
+    await this.prisma.client.$transaction(async (tx: any) => {
+      await lockPipeline(tx, id);
+      const existing = await tx.pipeline.findFirst({ where: { id } });
+      if (!existing) throw pipelineNotFound();
+
+      const leadCount = await tx.lead.count({ where: { pipelineId: id } });
+      if (leadCount > 0) throw pipelineHasLeads(leadCount);
+
+      const stages = await tx.pipelineStage.findMany({ where: { pipelineId: id }, select: { id: true } });
+      const removal = softDeleteData(userId);
+      await tx.pipelineStage.updateMany({ where: { pipelineId: id }, data: { ...removal, deletedVia: id } });
+      await tx.pipeline.update({ where: { id }, data: { deletedAt: removal.deletedAt, deletedById: removal.deletedById } });
+      const deletedLeads = await tx.lead.count({ where: { pipelineId: id, ...onlyDeleted() } });
+
+      await this.audit.record(tx, {
+        action: 'DELETE',
+        entity: 'Pipeline',
+        entityId: id,
+        before: existing,
+        metadata: {
+          operation: 'pipeline.remove',
+          stageIds: stages.map((s: { id: string }) => s.id),
+          deletedLeads,
+        },
+      });
     });
-
-    if (!existing) {
-      throw new NotFoundException({
-        error: 'PIPELINE_NOT_FOUND',
-        message: 'Pipeline not found',
-      });
-    }
-
-    const leadCount = await this.prisma.client.lead.count({ where: { pipelineId: id, ...includeDeleted() } });
-    if (leadCount > 0) throw pipelineHasLeads(leadCount);
-
-    try {
-      await this.prisma.client.$transaction(async (tx: any) => {
-        await tx.pipelineStage.deleteMany({ where: { pipelineId: id } });
-        await tx.pipeline.delete({ where: { id } });
-      });
-    } catch (err: any) {
-      // Un interesado que entró después del conteo: la clave foránea lo frena.
-      if (err?.code === 'P2003') {
-        throw pipelineHasLeads(
-          await this.prisma.client.lead.count({ where: { pipelineId: id, ...includeDeleted() } }),
-        );
-      }
-      throw err;
-    }
 
     this.logger.log(`Deleted pipeline`, {
       pipelineId: id,
@@ -370,9 +382,13 @@ export class PipelinesService {
   // ─── Remove Stage ────────────────────────────────────
 
   /**
-   * Borra una etapa. Si tiene interesados hay que indicar a qué otra etapa del
-   * mismo embudo pasan: se mueven todos, con sus interacciones y visitas, en la
-   * misma transacción que borra la etapa y renumera las que quedan.
+   * Elimina una etapa en forma lógica (ADR-0020). Si tiene interesados (vivos o eliminados) hay que indicar a qué
+   * otra etapa del mismo embudo pasan: se mueven todos, con sus interacciones y visitas, en la misma transacción
+   * que marca la etapa y renumera las vivas (el orden es único solo entre ellas).
+   *
+   * Dentro de la transacción toma el embudo con `FOR UPDATE` y vuelve a mirar la etapa, el destino y los
+   * interesados: un cambio de etapa o un alta que llega a la vez toma el embudo con `FOR SHARE`, así que o entra
+   * antes y se mueve con los demás, o espera y ya no ve la etapa.
    */
   async removeStage(pipelineId: string, stageId: string, data?: unknown) {
     const { moveLeadsTo }: { moveLeadsTo?: string } = parseOrThrow(
@@ -418,6 +434,15 @@ export class PipelinesService {
     try {
       moved = await this.prisma.client.$transaction(async (tx: any) => {
         await lockPipeline(tx, pipelineId);
+        // Lo leído antes del bloqueo puede haber cambiado: se vuelve a mirar con el embudo tomado.
+        if (!(await tx.pipelineStage.findFirst({ where: { id: stageId, pipelineId } }))) throw stageNotFound();
+        if (moveLeadsTo && !(await tx.pipelineStage.findFirst({ where: { id: moveLeadsTo, pipelineId } }))) {
+          throw targetStageNotFound();
+        }
+        if (!moveLeadsTo) {
+          const now = await tx.lead.count({ where: { currentStageId: stageId, ...includeDeleted() } });
+          if (now > 0) throw stageHasLeads(now);
+        }
         let count = 0;
         let leadIds: string[] = [];
         if (moveLeadsTo) {
@@ -433,9 +458,9 @@ export class PipelinesService {
           count = result.count;
         }
 
-        await tx.pipelineStage.delete({ where: { id: stageId } });
+        await tx.pipelineStage.update({ where: { id: stageId }, data: softDeleteData(this.tenantContext.getUserId()) });
 
-        // Re-compact sort orders after deletion
+        // Renumera las vivas (la eliminada conserva su orden: el único es parcial, solo entre las vivas).
         const remaining = await tx.pipelineStage.findMany({
           where: { pipelineId },
           orderBy: { sortOrder: 'asc' },
@@ -466,26 +491,8 @@ export class PipelinesService {
         return count;
       });
     } catch (err: any) {
-      // Un interesado que entró después del conteo: la clave foránea lo frena.
-      if (err?.code === 'P2025') {
-        // Otro pedido borró la etapa entre la lectura y el borrado.
-        throw new NotFoundException({
-          error: 'STAGE_NOT_FOUND',
-          message: 'Pipeline stage not found',
-        });
-      }
-      if (err?.code === 'P2003') {
-        // El destino se borró en paralelo: no es que la etapa tenga interesados sin destino.
-        if (moveLeadsTo) {
-          const target = await this.prisma.client.pipelineStage.findFirst({
-            where: { id: moveLeadsTo, pipelineId },
-          });
-          if (!target) throw targetStageNotFound();
-        }
-        throw stageHasLeads(
-          await this.prisma.client.lead.count({ where: { currentStageId: stageId, ...includeDeleted() } }),
-        );
-      }
+      // Otro pedido eliminó la etapa entre la lectura y la escritura (no debería pasar: el embudo está tomado).
+      if (err?.code === 'P2025') throw stageNotFound();
       throw err;
     }
 
