@@ -1,0 +1,141 @@
+import { DEFAULT_READ_POLICY, UserRole, type ReadPolicy } from '@realfy/shared';
+import { byCode } from '../compare';
+import { FILE_PURPOSES, type FilePurpose } from '../file-crypto/envelope';
+import { checkPortal, checkStaff, type PortalAudience, type PortalFacts } from './file-access.policy';
+import { PURPOSE_RULES } from './file-purposes';
+
+const A = UserRole.Admin;
+const G = UserRole.Gerente;
+const ROLES = Object.values(UserRole);
+
+/** Resultado esperado por propósito y rol con la política por defecto (plan, §4.1). */
+const DEFAULT_MATRIX: Record<FilePurpose, UserRole[]> = {
+  PersonDocument: [A, G],
+  ContractDocument: [A, G],
+  TicketPhoto: ROLES,
+  PropertyPhoto: ROLES,
+  LibroIva: [A, G, UserRole.Liquidaciones, UserRole.Lectura],
+  BillPdf: [A, G, UserRole.Liquidaciones, UserRole.Lectura],
+};
+
+const decide = (role: string | null, purpose: FilePurpose, policy: ReadPolicy | null = DEFAULT_READ_POLICY) =>
+  checkStaff({ role, policy }, { purpose });
+
+describe('CP-3355 — FileAccessPolicy del personal: la tabla del §4.1 completa', () => {
+  it('cada propósito tiene su regla y su clase la fija el código: A para documentos, B para el resto', () => {
+    expect(Object.keys(PURPOSE_RULES).sort(byCode)).toEqual([...FILE_PURPOSES].sort(byCode));
+    expect(PURPOSE_RULES.PersonDocument).toMatchObject({ dataClass: 'Sensible', ownerType: 'Person', thumbnail: false });
+    expect(PURPOSE_RULES.ContractDocument).toMatchObject({ dataClass: 'Sensible', ownerType: 'Contract', thumbnail: false });
+    expect(PURPOSE_RULES.TicketPhoto).toMatchObject({ dataClass: 'Interno', ownerType: 'Ticket', thumbnail: true });
+    expect(PURPOSE_RULES.PropertyPhoto).toMatchObject({ dataClass: 'Interno', ownerType: 'Property', thumbnail: true });
+    expect(PURPOSE_RULES.LibroIva).toMatchObject({ dataClass: 'Interno', ownerType: 'Tenant', thumbnail: false });
+    expect(PURPOSE_RULES.BillPdf).toMatchObject({ dataClass: 'Interno', ownerType: 'BillDocument', kinds: ['pdf'] });
+    // Ningún documento de clase A tiene miniatura.
+    for (const rule of Object.values(PURPOSE_RULES)) if (rule.dataClass === 'Sensible') expect(rule.thumbnail).toBe(false);
+  });
+
+  it('con la política por defecto, cada rol abre exactamente lo de la tabla', () => {
+    const actual = Object.fromEntries(
+      FILE_PURPOSES.map((purpose) => [purpose, ROLES.filter((role) => decide(role, purpose).allowed)]),
+    );
+    expect(actual).toEqual(DEFAULT_MATRIX);
+  });
+
+  it('el motivo del rechazo distingue el rol de la ruta (ROLE) de la política de la inmobiliaria (POLICY)', () => {
+    expect(decide(UserRole.Ventas, 'PersonDocument')).toEqual({ allowed: false, reason: 'POLICY' });
+    expect(decide(UserRole.Marketing, 'ContractDocument')).toEqual({ allowed: false, reason: 'POLICY' });
+    expect(decide(UserRole.Ventas, 'BillPdf')).toEqual({ allowed: false, reason: 'ROLE' });
+    expect(decide(UserRole.Soporte, 'LibroIva')).toEqual({ allowed: false, reason: 'ROLE' });
+    expect(decide(null, 'PropertyPhoto')).toEqual({ allowed: false, reason: 'ROLE' });
+    expect(decide('Inquilino', 'TicketPhoto')).toEqual({ allowed: false, reason: 'ROLE' });
+  });
+
+  it('la política decide los documentos: sumar Ventas lo deja abrir; sacar al Gerente lo deja afuera', () => {
+    const withSales = { ...DEFAULT_READ_POLICY, 'persons.files': [A, G, UserRole.Ventas] };
+    expect(decide(UserRole.Ventas, 'PersonDocument', withSales).allowed).toBe(true);
+    const adminOnly = { ...DEFAULT_READ_POLICY, 'persons.files': [A] };
+    expect(decide(G, 'PersonDocument', adminOnly)).toEqual({ allowed: false, reason: 'POLICY' });
+    expect(decide(G, 'ContractDocument', adminOnly)).toEqual({ allowed: false, reason: 'POLICY' });
+    // persons.document (los números de DNI y CUIT) no gobierna los archivos.
+    const noDocNumbers = { ...DEFAULT_READ_POLICY, 'persons.document': [A] };
+    expect(decide(G, 'PersonDocument', noDocNumbers).allowed).toBe(true);
+  });
+
+  it('el Libro IVA exige además el recurso invoices; la boleta no', () => {
+    const noInvoices = { ...DEFAULT_READ_POLICY, invoices: [A] };
+    expect(decide(UserRole.Liquidaciones, 'LibroIva', noInvoices)).toEqual({ allowed: false, reason: 'POLICY' });
+    expect(decide(UserRole.Liquidaciones, 'BillPdf', noInvoices).allowed).toBe(true);
+  });
+
+  it('sin política cargada (null) falla cerrado salvo para el Admin, que lee todo por esquema', () => {
+    expect(decide(G, 'PersonDocument', null)).toEqual({ allowed: false, reason: 'POLICY' });
+    expect(decide(A, 'PersonDocument', null).allowed).toBe(true);
+    expect(decide(UserRole.Lectura, 'TicketPhoto', null).allowed).toBe(true);
+  });
+});
+
+describe('CP-3356 — FileAccessPolicy del portal: matriz de actor, tipo de dueño y compartido', () => {
+  const file = (purpose: FilePurpose, ownerId: string, sharedWith: PortalAudience[] = []) => ({
+    purpose,
+    ownerType: PURPOSE_RULES[purpose].ownerType,
+    ownerId,
+    sharedWith,
+  });
+  const tenantA = { personId: 'inquilino-a', audience: 'Inquilino' as const };
+  const tenantB = { personId: 'inquilino-b', audience: 'Inquilino' as const };
+  const owner = { personId: 'locador', audience: 'Propietario' as const };
+  const contract: PortalFacts = { contract: { tenants: ['inquilino-a', 'inquilino-b'], lessors: ['locador'] } };
+
+  it('documento de persona: solo su titular y solo si está compartido con su audiencia', () => {
+    expect(checkPortal(tenantA, file('PersonDocument', 'inquilino-a', ['Inquilino']), {})).toEqual({ allowed: true });
+    expect(checkPortal(tenantA, file('PersonDocument', 'inquilino-a'), {})).toEqual({ allowed: false, reason: 'NOT_SHARED' });
+    expect(checkPortal(tenantB, file('PersonDocument', 'inquilino-a', ['Inquilino']), {})).toEqual({
+      allowed: false,
+      reason: 'NOT_OWNER',
+    });
+    // Compartido con el inquilino no es compartido con el propietario, aunque sea la misma persona.
+    expect(checkPortal({ personId: 'inquilino-a', audience: 'Propietario' }, file('PersonDocument', 'inquilino-a', ['Inquilino']), {})).toEqual({
+      allowed: false,
+      reason: 'NOT_SHARED',
+    });
+  });
+
+  it('documento del contrato: las partes de su lado, compartido con esa audiencia; un co-inquilino lo ve si es del contrato', () => {
+    const shared = file('ContractDocument', 'contrato', ['Inquilino']);
+    expect(checkPortal(tenantA, shared, contract).allowed).toBe(true);
+    expect(checkPortal(tenantB, shared, contract).allowed).toBe(true);
+    expect(checkPortal(owner, shared, contract)).toEqual({ allowed: false, reason: 'NOT_SHARED' });
+    expect(checkPortal(owner, file('ContractDocument', 'contrato', ['Propietario']), contract).allowed).toBe(true);
+    expect(checkPortal({ personId: 'otro', audience: 'Inquilino' }, shared, contract)).toEqual({
+      allowed: false,
+      reason: 'NOT_OWNER',
+    });
+    expect(checkPortal(tenantA, shared, {})).toEqual({ allowed: false, reason: 'NOT_OWNER' });
+  });
+
+  it('foto de reclamo: si el reclamo le es visible y el comentario no es nota interna', () => {
+    const photo = file('TicketPhoto', 'ticket');
+    expect(checkPortal(tenantA, photo, { ticket: { visible: true, internalNote: false } }).allowed).toBe(true);
+    expect(checkPortal(tenantA, photo, { ticket: { visible: true, internalNote: true } })).toEqual({
+      allowed: false,
+      reason: 'NOT_OWNER',
+    });
+    expect(checkPortal(tenantA, photo, { ticket: { visible: false, internalNote: false } })).toEqual({
+      allowed: false,
+      reason: 'NOT_OWNER',
+    });
+    expect(checkPortal(owner, photo, { ticket: { visible: true, internalNote: false } })).toEqual({
+      allowed: false,
+      reason: 'NOT_OWNER',
+    });
+  });
+
+  it('fotos de propiedades, Libro IVA y boletas no se abren nunca desde el portal', () => {
+    for (const purpose of ['PropertyPhoto', 'LibroIva', 'BillPdf'] as const) {
+      expect(checkPortal(tenantA, file(purpose, 'x', ['Inquilino', 'Propietario']), contract)).toEqual({
+        allowed: false,
+        reason: 'NOT_OWNER',
+      });
+    }
+  });
+});
