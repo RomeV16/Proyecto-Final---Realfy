@@ -11,7 +11,17 @@ export interface ActivationProblem {
   contractId?: string;
   startDate?: string;
   endDate?: string;
+  /** OVERLAPPING_CONTRACT: último día que el otro ocupa la propiedad, inclusive (`null`: sin fin, hasta que se cierre). */
+  occupiedUntil?: string | null;
+  /** OVERLAPPING_CONTRACT: primer día en que puede empezar otro alquiler. */
+  availableFrom?: string | null;
   personIds?: string[];
+}
+
+/** La clave del mensaje: la superposición dice hasta cuándo ocupa el otro y desde cuándo puede empezar este. */
+function messageKey(p: ActivationProblem): string {
+  if (p.code !== 'OVERLAPPING_CONTRACT' || p.occupiedUntil === undefined) return p.code;
+  return p.occupiedUntil === null ? 'OVERLAPPING_CONTRACT_OPEN' : 'OVERLAPPING_CONTRACT_UNTIL';
 }
 
 /**
@@ -97,9 +107,11 @@ export function ActivationProblems({ problems, sectionLinks = false, contractId,
           return (
             <li key={`${p.code}-${p.contractId ?? i}`} className="text-sm text-red-700">
               {KNOWN_CODES.has(p.code)
-                ? t(`problems.${p.code}`, {
+                ? t(`problems.${messageKey(p)}`, {
                     start: formatDate(p.startDate, 'medium'),
                     end: formatDate(p.endDate, 'medium'),
+                    until: formatDate(p.occupiedUntil ?? undefined, 'medium'),
+                    from: formatDate(p.availableFrom ?? undefined, 'medium'),
                   })
                 : t('problems.UNKNOWN')}
               {p.code === 'OVERLAPPING_CONTRACT' && p.contractId && (

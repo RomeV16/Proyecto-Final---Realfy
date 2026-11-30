@@ -230,6 +230,7 @@
    "HANDOVER_BEFORE_START": "The handover cannot be before the contract starts.",
    "HANDOVER_HAS_SETTLEMENTS": "There are settlements generated after the handover: it cannot be undone.",
    "HANDOVER_IN_FUTURE": "The handover date cannot be in the future.",
+   "REPORTED_HANDOVER_NOT_AFTER": "The reported real date must be after the date the handover is registered with.",
    "HANDOVER_TOO_EARLY": "The handover cannot be before the start of the last issued period. Pick a date after the one shown or void that settlement.",
    "TERMINATION_TOO_EARLY": "The termination cannot be before the start of the last issued period. Pick a date after the one shown or void that settlement.",
    "TERMINATION_IN_FUTURE": "The termination date cannot be in the future.",
@@ -2094,6 +2095,8 @@
     "LESSOR_SHARES_INVALID": "Lessors must add up to exactly 100% of the payout on every date of the contract.",
     "INVALID_DATES": "The end date must be after the start date.",
     "OVERLAPPING_CONTRACT": "The property already has an active rental contract from {start} to {end} that overlaps these dates.",
+    "OVERLAPPING_CONTRACT_UNTIL": "Another rental contract (since {start}) occupies the property until {until} inclusive: this one can start on {from}.",
+    "OVERLAPPING_CONTRACT_OPEN": "Another rental contract (since {start}) occupies the property with no end date: it is still open (pending handover or past its term). Register its handover or terminate it first.",
     "RENTAL_OPERATION_ARCHIVED": "The property rental operation is archived; reactivate it before activating the contract.",
     "PARTY_INACTIVE": "Some tenants or guarantors have been deleted: replace them before activating the contract.",
     "LESSOR_INACTIVE": "Some current lessors or payees have been deleted: replace them before activating the contract.",
@@ -8571,7 +8574,11 @@
    "deposit": "There is a deposit to return ({amount}). It is settled in the move-out.",
    "depositLink": "Go to the deposit",
    "viewSettlement": "View the settlement that sets the minimum",
-   "close": "Got it"
+   "close": "Got it",
+   "overlap": "Another rental occupies the property since {start} (an older record): the handover can be registered on {latest} at the latest. If the keys came back on {real}, register it on {latest} and that real date is kept as reported.",
+   "overlapContract": "View that contract",
+   "overlapSave": "Register the handover on {latest} and keep the real date",
+   "reportedSaved": "The reported real handover date ({date}) was kept in the contract history."
   },
   "oralExtension": {
    "title": "Verbal extension",

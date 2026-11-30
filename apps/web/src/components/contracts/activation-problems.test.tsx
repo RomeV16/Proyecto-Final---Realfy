@@ -65,6 +65,31 @@ describe('ActivationProblems', () => {
     );
   });
 
+  it('CP-3326 — la superposición dice hasta cuándo ocupa el otro, inclusive, y desde cuándo puede empezar este; sin fin, que hay que cerrarlo', () => {
+    const { unmount } = renderEs(
+      <ActivationProblems
+        problems={[
+          {
+            code: 'OVERLAPPING_CONTRACT',
+            contractId: 'c-9',
+            startDate: '2026-01-15T00:00:00.000Z',
+            endDate: '2027-12-31T00:00:00.000Z',
+            occupiedUntil: '2027-12-31',
+            availableFrom: '2028-01-01',
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(/hasta el 31 de dic de 2027 inclusive: este puede empezar el 1 de ene de 2028/);
+    unmount();
+    renderEs(
+      <ActivationProblems
+        problems={[{ code: 'OVERLAPPING_CONTRACT', contractId: 'c-9', startDate: '2026-01-15T00:00:00.000Z', endDate: '2026-10-31T00:00:00.000Z', occupiedUntil: null, availableFrom: null }]}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(/sin fecha de fin: sigue sin cerrarse/);
+  });
+
   it('una superposición sin id de contrato no muestra enlace', () => {
     renderEs(
       <ActivationProblems problems={[{ code: 'OVERLAPPING_CONTRACT' }]} />,

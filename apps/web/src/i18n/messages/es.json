@@ -230,6 +230,7 @@
    "HANDOVER_BEFORE_START": "La entrega no puede ser anterior al inicio del contrato.",
    "HANDOVER_HAS_SETTLEMENTS": "Hay liquidaciones generadas después de la entrega: no se puede deshacer.",
    "HANDOVER_IN_FUTURE": "La fecha de entrega no puede ser futura.",
+   "REPORTED_HANDOVER_NOT_AFTER": "La fecha real informada tiene que ser posterior a la fecha con que se registra la entrega.",
    "HANDOVER_TOO_EARLY": "La entrega no puede ser anterior al comienzo del último período emitido. Elegí una fecha posterior a la que se indica o anulá esa liquidación.",
    "TERMINATION_TOO_EARLY": "La rescisión no puede ser anterior al comienzo del último período emitido. Elegí una fecha posterior a la que se indica o anulá esa liquidación.",
    "TERMINATION_IN_FUTURE": "La fecha de la rescisión no puede ser futura.",
@@ -2094,6 +2095,8 @@
     "LESSOR_SHARES_INVALID": "Los locadores tienen que sumar exactamente 100 % del cobro en cada fecha del contrato.",
     "INVALID_DATES": "La fecha de fin tiene que ser posterior a la de inicio.",
     "OVERLAPPING_CONTRACT": "La propiedad ya tiene un contrato de alquiler activo del {start} al {end}, que se superpone con estas fechas.",
+    "OVERLAPPING_CONTRACT_UNTIL": "Otro contrato de alquiler (desde el {start}) ocupa la propiedad hasta el {until} inclusive: este puede empezar el {from}.",
+    "OVERLAPPING_CONTRACT_OPEN": "Otro contrato de alquiler (desde el {start}) ocupa la propiedad sin fecha de fin: sigue sin cerrarse (pendiente de entrega o con el plazo vencido). Registrá su entrega o rescindilo antes.",
     "RENTAL_OPERATION_ARCHIVED": "La operación de alquiler de la propiedad está archivada; reactivala antes de activar el contrato.",
     "PARTY_INACTIVE": "Hay inquilinos o garantes eliminados: reemplazalos antes de activar el contrato.",
     "LESSOR_INACTIVE": "Hay locadores vigentes o cobradores eliminados: reemplazalos antes de activar el contrato.",
@@ -8571,7 +8574,11 @@
    "deposit": "Hay un depósito por devolver ({amount}). Se liquida en el egreso.",
    "depositLink": "Ir al depósito",
    "viewSettlement": "Ver la liquidación que fija el mínimo",
-   "close": "Entendido"
+   "close": "Entendido",
+   "overlap": "Otro alquiler ocupa la propiedad desde el {start} (un dato de antes): la entrega se puede registrar, como mucho, el {latest}. Si las llaves volvieron el {real}, registrala el {latest} y esa fecha real queda guardada como informada.",
+   "overlapContract": "Ver ese contrato",
+   "overlapSave": "Registrar la entrega el {latest} y guardar la fecha real",
+   "reportedSaved": "La fecha real de entrega informada ({date}) quedó guardada en el historial del contrato."
   },
   "oralExtension": {
    "title": "Prórroga de palabra",
