@@ -6082,6 +6082,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** las columnas llevan el recurso que las protege; las que el rol no lee se quitan del archivo y una línea al pie (CSV) o la hoja «Información» (Excel) dice cuáles, sin valores; con la política sin cargar se omiten; si no quedara ninguna columna, 403. La web avisa antes de descargar.
 - **Prueba de regresión:** CP-3248 a CP-3251, CP-3258, CP-3260, CP-3265.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241, CP-3260; con la corrección, verde (30 nov, local).
+- **Segunda revisión:** la nota al pie del CSV se volvía una fila con error al reimportar el archivo. Ahora es una línea de comentario `# Realfy: …` que el lector de CSV saltea (CP-3275, CP-3279).
 
 
 ## DEF-588 — El alta de un proveedor con el CUIT de otra persona confirmaba de quién era
@@ -6108,6 +6109,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** el ayudante que ya envuelve el alta y el cambio de personas y proveedores para el CUIT o el DNI de una persona eliminada (`hideDocumentOwnerUnlessReadable`) saca también este id del 409 a quien no lee documentos y deja el aviso de pedírselo a un Admin o a un Gerente. El DNI, el correo y el teléfono no identifican a nadie en sus avisos; el CUIT y el DNI de una persona eliminada los resuelve DEF-565 y siguientes (restauración).
 - **Prueba de regresión:** CP-3246, CP-3255, CP-3259.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3246; con la corrección, verde (30 nov, local).
+- **Segunda revisión:** también `PERSON_RESTORE_CONFLICT` (restaurar con el CUIT de otra viva: nombraba a esa persona) y el aviso `dniTwin` de la restauración pasan por el mismo ayudante para un rol sin lectura de documentos, con el aviso de que lo resuelva un Admin o un Gerente (CP-3255, CP-3274, CP-3276).
 
 
 ## DEF-590 — Documentos y cuentas de personas anidados en respuestas sin enmascarar
@@ -6121,6 +6123,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** a toda respuesta JSON del personal se le aplican por defecto `persons.document` y `persons.bankAccounts`; una ruta que los entrega por diseño lo declara con `@UnmaskedReads(motivo)` y la prueba de barrido exige que figure en su lista de excepciones.
 - **Prueba de regresión:** CP-3241, CP-3244, CP-3252 a CP-3254, CP-3261.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241; con la corrección, verde (30 nov, local).
+- **Segunda revisión:** cuatro rutas con `@UnmaskedReads` (emisores, Libro IVA y su descarga, panel fiscal) no tenían `@ReadResource('invoices')`: con documentos y facturas restringidos, un rol seguía leyendo el CUIT de cada locador emisor. Ahora todo lo fiscal, de lectura y de escritura, lleva `@ReadResource('invoices')` y `@UnmaskedReads` (también la configuración de facturación del locador, que la primera corrección tapaba como una pantalla de la persona), y una prueba estática lo exige (CP-3267, CP-3268, CP-3277); eso también quita los falsos positivos de un rol que sí lee facturas (el CUIT del emisor en `null` en los intentos de emisión y en el alta y la edición de un emisor, CP-3264). Además: el Admin no se enmascara ni consulta la política (CP-3269); con la política sin cargar, 403 en lugar de un enmascarado silencioso (CP-3254, CP-3271); un `@MaskReads` se suma a lo de por defecto (CP-3270); el recorrido tiene un límite de profundidad y corta los ciclos (CP-3273). El barrido dice lo que no alcanza (lista congelada de cuatro rutas, CP-3240), cubre las escrituras que devuelven fichas (CP-3272) y controla las excepciones de todos los métodos (CP-3244).
 
 
 ## DEF-591 — El alias de la cuenta del locador salía en el contrato
@@ -6134,6 +6137,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la cuenta elegida (`bankAccount`) sale entera en `null` y `alias` se suma a los campos protegidos; `bankAccountId` sigue. La web la muestra como oculta y no como «Sin cuenta».
 - **Prueba de regresión:** CP-3252, CP-3261, CP-3266.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241; con la corrección, verde (30 nov, local).
+- **Segunda revisión:** `alias` y `holder` ya no se tapan en cualquier lugar: solo dentro de una fila de cuenta bancaria (un objeto con `cbu`), para no tapar el alias de un bloque de plantilla o quién tiene unas llaves (CP-3273).
 
 
 ## DEF-592 — La vista previa del documento del contrato traía los documentos de las partes
