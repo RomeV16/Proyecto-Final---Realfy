@@ -121,6 +121,7 @@ const NON_PRISMA_RECEIVERS: Record<string, string> = {
   storage: 'almacenamiento de objetos del almacén de archivos (ADR-0024): borra el objeto recién escrito cuya fila no se pudo guardar',
   busy: 'registro en memoria (Map) de los 503 FILES_BUSY por usuario (ADR-0024): descarta los vencidos',
   windows: 'ventanas en memoria (Map) del límite de PDF por minuto (ADR-0024): descarta las vencidas',
+  running: 'revisiones de PDF en curso por inmobiliaria (Map, ADR-0024): descarta la que llega a cero',
   indexDataService: 'método del servicio de índices llamado desde su controlador',
 };
 
