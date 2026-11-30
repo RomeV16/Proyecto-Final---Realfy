@@ -6069,3 +6069,107 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** anular un cargo del mecanismo anterior es de Admin o Gerente, con motivo, con el contrato bloqueado. Si un mes que lo cuenta (el que dice su descripción, o los posibles desde el mes de su ajuste) ya se resolvió, responde 409 `OLD_CHARGE_MONTH_RESOLVED` con los meses y qué deshacer. Para que deshacer sea posible, anular el cargo de la diferencia de un mes anterior al cambio deshace la conversión (el mes vuelve a la lista) en lugar de saldarlo. La web pide el motivo y explica el 409; el documento pone los cargos viejos antes de resolver cada mes.
 - **Prueba de regresión:** CP-3230 a CP-3233.
 - **Evidencia:** CP-3230 a CP-3232 en rojo antes de la corrección (la anulación respondía 200 y el mes quedaba corto) y en verde después; en los dos órdenes posibles la cuenta de diciembre termina en 105.060.
+
+
+## DEF-587 — La exportación de personas entregaba CUIT y cuenta bancaria a roles que no pueden leerlos
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3241, CP-3260.
+- **Severidad:** alta.
+- **Resultado obtenido:** `GET /persons/export/csv` y `/excel`, abiertas a Ventas, traían el CUIT y la cuenta predeterminada (banco, CBU, alias) de todas las personas aunque la política de lectura se los ocultara en pantalla.
+- **Causa raíz:** las exportaciones no pasaban por la política: escriben el archivo con `@Res` y el enmascarado solo tocaba respuestas JSON de las rutas con `@MaskReads`.
+- **Corrección:** las columnas llevan el recurso que las protege; las que el rol no lee se quitan del archivo y una línea al pie (CSV) o la hoja «Información» (Excel) dice cuáles, sin valores; con la política sin cargar se omiten; si no quedara ninguna columna, 403. La web avisa antes de descargar.
+- **Prueba de regresión:** CP-3248 a CP-3251, CP-3258, CP-3260, CP-3265.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241, CP-3260; con la corrección, verde (30 nov, local).
+
+
+## DEF-588 — El alta de un proveedor con el CUIT de otra persona confirmaba de quién era
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3245.
+- **Severidad:** alta.
+- **Resultado obtenido:** con un CUIT supuesto, un rol sin lectura de documentos recibía 201 con la ficha completa de quien lo tenía (nombre, DNI, CUIT, contacto) y la persona quedaba como proveedor.
+- **Causa raíz:** la reutilización por CUIT devolvía la persona sin mirar la política de lectura.
+- **Corrección:** para un rol que no lee documentos no se reutiliza: el control del CUIT responde 409 sin identificar a nadie; quien sí lee sigue reutilizando.
+- **Prueba de regresión:** CP-3245, CP-3255, CP-3259.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3245; con la corrección, verde (30 nov, local).
+
+
+## DEF-589 — El 409 por el CUIT de otra persona viva traía su id a cualquier rol
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3246.
+- **Severidad:** media.
+- **Resultado obtenido:** `PERSON_CUIT_EXISTS` (alta y edición de personas y proveedores) llevaba el `personId` de la otra persona y `PROVIDER_ALREADY_EXISTS` el `providerId`: con el listado, alcanzaban para saber de quién era el CUIT.
+- **Causa raíz:** los errores de duplicado no pasaban por la política de lectura.
+- **Corrección:** el interceptor de la política saca ese id del 409 a quien no lee documentos y deja el aviso de pedírselo a un Admin o a un Gerente. El DNI, el correo y el teléfono no identifican a nadie en sus avisos; el CUIT y el DNI de una persona eliminada los resuelve DEF-565 y siguientes (restauración).
+- **Prueba de regresión:** CP-3246, CP-3255, CP-3259.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3246; con la corrección, verde (30 nov, local).
+
+
+## DEF-590 — Documentos y cuentas de personas anidados en respuestas sin enmascarar
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3241.
+- **Severidad:** alta.
+- **Resultado obtenido:** interesados, liquidación, rendiciones, poderes, titularidades de una propiedad, proveedores (también los de un ticket) y la configuración de facturación del locador devolvían el DNI y el CUIT de las personas anidadas a los roles sin lectura.
+- **Causa raíz:** el enmascarado se pedía ruta por ruta con `@MaskReads` y solo lo tenían personas y contratos.
+- **Corrección:** a toda respuesta JSON del personal se le aplican por defecto `persons.document` y `persons.bankAccounts`; una ruta que los entrega por diseño lo declara con `@UnmaskedReads(motivo)` y la prueba de barrido exige que figure en su lista de excepciones.
+- **Prueba de regresión:** CP-3241, CP-3244, CP-3252 a CP-3254, CP-3261.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241; con la corrección, verde (30 nov, local).
+
+
+## DEF-591 — El alias de la cuenta del locador salía en el contrato
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3241.
+- **Severidad:** media.
+- **Resultado obtenido:** en `GET /contracts/:id` y `/contracts/:id/lessors`, con `@MaskReads`, la cuenta elegida del locador perdía el CBU y el banco pero conservaba el alias y el titular.
+- **Causa raíz:** los campos protegidos por `persons.bankAccounts` eran los nombres de la ficha de la persona (`bankAlias`), no los de la fila de la cuenta (`alias`, `holder`).
+- **Corrección:** la cuenta elegida (`bankAccount`) sale entera en `null` y `alias` se suma a los campos protegidos; `bankAccountId` sigue. La web la muestra como oculta y no como «Sin cuenta».
+- **Prueba de regresión:** CP-3252, CP-3261, CP-3266.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241; con la corrección, verde (30 nov, local).
+
+
+## DEF-592 — La vista previa del documento del contrato traía los documentos de las partes
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3241.
+- **Severidad:** media.
+- **Resultado obtenido:** `GET /contracts/:id/template-variables` (Ventas) devolvía el CUIT y el DNI de inquilinos, locadores y garantes, también dentro de los textos de las listas.
+- **Causa raíz:** las variables se arman como texto plano, fuera del enmascarado por nombre de campo.
+- **Corrección:** para un rol que no lee documentos ni cuentas las variables se arman con esos datos vacíos. El documento generado sí los lleva (legítimo por diseño, ver `docs/api.md`).
+- **Prueba de regresión:** CP-3262.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3241; con la corrección, verde (30 nov, local).
+
+
+## DEF-593 — El PDF del estado de cuenta del locador traía su CUIT a roles sin lectura de documentos
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3263.
+- **Severidad:** media.
+- **Resultado obtenido:** Lectura y Liquidaciones, con la política que les oculta los documentos, veían en la pantalla y en el PDF del estado de cuenta el CUIT o el DNI del locador.
+- **Causa raíz:** el PDF no pasaba por la política.
+- **Corrección:** la pantalla sale enmascarada por defecto y el PDF que descarga el personal se arma sin lo que el rol no lee; el que se adjunta al mensaje para el propio locador no cambia.
+- **Prueba de regresión:** CP-3263.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3263; con la corrección, verde (30 nov, local).
+
+
+## DEF-594 — Los hallazgos de calidad de datos traían el DNI o el CBU repetido a un Gerente restringido
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** revisión de la restauración de eliminados (pedido #277) y barrido de todas las rutas de la API.
+- **Caso que lo detecta:** CP-3247.
+- **Severidad:** media.
+- **Resultado obtenido:** con documentos y cuentas solo para Admin, `GET /data-quality/duplicate-dni` y `duplicate-cbu` mostraban al Gerente el valor repetido en `details.value` y en el `id` del hallazgo.
+- **Causa raíz:** el hallazgo guarda el valor como texto, fuera de los campos que se enmascaran por nombre.
+- **Corrección:** la corrige la restauración de eliminados (pedido #277), que quita el valor del hallazgo para el rol que no lo lee; la prueba de barrido la vigila.
+- **Prueba de regresión:** CP-3247.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3247; con la corrección, rojo hasta que entre el pedido #277.
