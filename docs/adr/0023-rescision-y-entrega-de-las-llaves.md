@@ -66,6 +66,7 @@ esa regla (DEF-556):
    | Rescindido con la rescisión nueva, entregado | la posterior entre su fin real (la fecha de la rescisión) y la entrega |
    | Rescindido con la rescisión anterior, sin fecha de rescisión | el fin que se le factura: el menor entre su fin real y el día de su cierre |
    | Vencido cerrado por la entrega, o con fin real | la posterior entre su fin real y su entrega; la entrega deja el fin real en ese día |
+   | Vencido al llegar su fin real (un activo con el fin real ya pasado; el proceso diario lo pasa, todavía sin la entrega) | su fin real: no se factura más; «Registrar entrega» propone ese día y lo cierra |
    | Vencido «sin decisión» (sigue activo, sin cierre, sin fin real ni entrega; así entran los vencidos importados) | sin fin, hasta «Registrar entrega», la prórroga o la renovación: el inquilino puede seguir adentro |
 
    La equivalencia vale en un sentido, sin excepciones: nunca hay un día facturable sin ocupar. Se ocupa de más en un
@@ -109,6 +110,25 @@ esa regla (DEF-556):
      mismo tiempo de transacción y la misma conversión de los errores de bloqueo que «Registrar entrega». Orden de bloqueos:
      contrato nuevo (si existe) → contrato anterior → propiedad → personas → liquidación del mes de la entrega. La
      pantalla lo pide con la fecha sugerida editable y una casilla de confirmación.
+   **Ninguna operación agranda la ocupación de un contrato encima de otro.** Cada operación que puede agrandar lo que un
+   contrato ocupa o se le factura pasa por el mismo control (`occupyingRentalsWhere` o `rentalOccupyingBetween`), con
+   una prueba por operación:
+
+   | Operación | Control | Prueba |
+   |---|---|---|
+   | Crear un contrato activo o activar un borrador | superposición con la regla de ocupación; el anterior sin final decidido, 409 con la fecha sugerida y `closePrevious` | CP-3290, CP-3310, CP-3311, CP-3338, CP-3340, CP-3450 |
+   | Extender el fin por PATCH, prorrogar, renovar | los días que agrega, desde el día siguiente al último día acordado | CP-3293 a CP-3295, CP-3312 a CP-3314, CP-3342 |
+   | Reactivar un vencido (prórroga o renovación) | todo su período nuevo | CP-3451 |
+   | Deshacer una prórroga | con un contrato posterior, el fin real vuelve al fin pactado (nunca nulo) o 409 | CP-3347 |
+   | Rescindir | lo que agrega la fecha y, sin las llaves, la ocupación sin fin: 409 `TERMINATION_OVERLAPS_CONTRACT` | CP-3346 |
+   | Registrar la entrega (también la de un rescindido o de un vencido por su fin real) | los días que agrega: 409 `HANDOVER_OVERLAPS_CONTRACT` con la última fecha posible | CP-3298, CP-3315, CP-3348 |
+   | Deshacer una entrega | vuelve a ocupar: superposición (409 `PROPERTY_TAKEN` o 400) | CP-3002, CP-3452 |
+   | Cargo por la ocupación posterior | sus días, con la propiedad bloqueada | CP-3299, CP-3316, CP-3322 |
+   | Fijar el fin del anterior (`closePrevious.endsOn`) | solo achica; liquidaciones posteriores, 409; quita los ajustes posteriores | CP-3339, CP-3349 |
+   | Paso a Vencido al llegar el fin real | no cambia lo que se factura ni lo que ocupa | CP-3348 |
+   | Importador (alta y actualización) | la misma regla; nunca deduce el final de un activo | CP-3296, CP-3323, CP-3343, CP-3453 |
+   | Cambiar la propiedad, restaurar un eliminado | solo en borrador (la activación controla); los contratos no tienen baja lógica | — |
+
 5. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
    real y el día de su cierre en Buenos Aires (la rescisión anterior no tocaba el fin real de una prórroga de
    palabra). La migración los fecha solo si la auditoría del pedido lo respalda y ninguna liquidación lo
@@ -122,6 +142,9 @@ esa regla (DEF-556):
   pierde en silencio (se informan y se ofrecen como cargo).
 - Un contrato activo sin fin real bloquea la propiedad hasta que se decide su final: para cargar al inquilino
   siguiente, el mismo pedido fija su fin real (o registra la entrega del vencido sin decisión).
+- Un activo cuyo fin real ya pasó (una prórroga terminada o el fin fijado al cargar el siguiente) pasa a Vencido en el
+  proceso diario de vencimientos: su final está decidido, no se factura ni ocupa más allá, ya no se rescinde y falta
+  registrar la entrega, que propone su fin real.
 - Una rescisión nunca deja una liquidación aprobable posterior al fin real: con borradores posteriores no
   termina, la generación relee el fin con el contrato bloqueado y una liquidación posterior al fin de un contrato
   cerrado no pasa a revisión, aprobada ni enviada.

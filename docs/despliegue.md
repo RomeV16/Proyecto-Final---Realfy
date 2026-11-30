@@ -739,6 +739,21 @@ WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDat
 ORDER BY a."tenantId", a."propertyId", b."startDate";
 ```
 
+**Activos con el fin real ya pasado** (sin migración). Desde este cambio el proceso diario de vencimientos (05:30 de Buenos
+Aires) pasa a `Vencido` a cada activo cuyo fin real ya pasó (una prórroga de palabra terminada o el fin fijado al cargar
+el contrato siguiente), inactivo y todavía sin fecha de cierre: no cambia lo que se factura ni lo que ocupa, deja una fila
+`expired-at-real-end` en la auditoría y la entrega queda por registrar. La primera corrida después de desplegar los pasa
+a todos. Consulta de solo lectura para saber cuántos son por inmobiliaria (y avisarle que van a aparecer como vencidos
+con la entrega pendiente):
+
+```sql
+SELECT c."tenantId", count(*) AS activos_con_fin_real_pasado
+FROM contracts c
+WHERE c.status = 'Activo' AND c."actualEndDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+GROUP BY c."tenantId"
+ORDER BY c."tenantId";
+```
+
 **Vencidos sin decisión** (migración `20261130092943_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
 activo, sin fecha de cierre, sin fin real ni entrega; así entran todos los vencidos de una cartera importada) ocupa la
 propiedad sin fin desde este cambio. La migración le completa la entrega y el fin real al que tiene un contrato posterior

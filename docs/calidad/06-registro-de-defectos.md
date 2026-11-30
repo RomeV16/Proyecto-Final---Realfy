@@ -6538,3 +6538,49 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la entrega acepta `reportedDeliveredAt` (posterior a la registrada y no futura), lo devuelve con el contrato que obligó a adelantarla y lo guarda en la auditoría; el diálogo explica el caso, enlaza al otro contrato y ofrece «Registrar la entrega el ... y guardar la fecha real».
 - **Prueba de regresión:** CP-3321, CP-3327.
 - **Evidencia rojo/verde:** CP-3321 falló contra el código anterior (la entrega adelantada no aceptaba la fecha real y `latestHandover` era el día de inicio del otro) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-620 — Rescindir el anterior después de su fin fijado lo volvía a hacer ocupar y facturar encima del siguiente
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** segunda revisión independiente de la ocupación (DEF-599).
+- **Casos que lo detectan:** CP-3346.
+- **Severidad:** alta (los días del siguiente se le volvían a facturar al anterior y quedaba ocupando sin fin).
+- **Resultado obtenido:** con C1 con el fin fijado el 31/10 al cargar C2 desde el 01/11, rescindir C1 con la fecha por defecto (hoy) se aceptaba: C1 quedaba pendiente de entrega (sin fin) encima de C2, y su último mes se facturaba hasta hoy.
+- **Causa raíz:** la rescisión no controlaba a otros alquileres cuando su fecha, su entrega o quedar pendiente de entrega agrandaba lo que el contrato ocupaba; la entrega sí.
+- **Corrección:** la rescisión toma el bloqueo de la propiedad y responde 409 `TERMINATION_OVERLAPS_CONTRACT` (con el contrato, `latestDate` y `needsDelivery`) si la ocupación que resulta pasa de la que ya tenía y pisa a otro contrato; la pantalla propone el fin real ya decidido y pasado, no hoy.
+- **Prueba de regresión:** CP-3346, CP-3455.
+- **Evidencia rojo/verde:** CP-3346 falló contra el código anterior (201 donde se espera 409) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-621 — Deshacer la prórroga del anterior lo dejaba sin fin real encima del siguiente
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3347.
+- **Severidad:** media.
+- **Resultado obtenido:** deshacer la primera prórroga dejaba el fin real nulo, que con la regla de ocupación es «sin fin», aunque la propiedad ya tuviera un contrato posterior.
+- **Causa raíz:** el fin real nulo antes significaba «hasta el fin pactado».
+- **Corrección:** con un contrato posterior en la propiedad, el fin real vuelve al fin pactado (nunca nulo) y, si eso también pisa al posterior, 409 `EXTENSION_UNDO_OVERLAPS_CONTRACT`.
+- **Prueba de regresión:** CP-3347.
+- **Evidencia rojo/verde:** CP-3347 falló contra el código anterior (el fin real quedaba nulo) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-622 — Un activo con el fin real pasado seguía activo para siempre
+
+- **Requisito afectado:** vencimientos y cierre del contrato.
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3348, CP-3451.
+- **Severidad:** media (producto: quedaba «abierto» a la vista y la acción natural, rescindir, llevaba a DEF-620).
+- **Resultado obtenido:** ningún proceso pasaba a Vencido a un activo cuyo fin real (una prórroga terminada o el fin fijado) ya había pasado.
+- **Corrección:** el proceso diario de vencimientos lo pasa a Vencido, inactivo y sin fecha de cierre (su final está decidido), sin cambiar lo que se factura ni lo que ocupa, con auditoría; una prórroga vigente no cambia. Ya no se rescinde; «Registrar entrega» propone su fin real, guarda la entrega y lo cierra sin mover el fin ni tocar liquidaciones, y una entrega posterior al inicio del siguiente se registra en ese fin con la fecha real informada.
+- **Prueba de regresión:** CP-3348, CP-3451, CP-3454.
+- **Evidencia rojo/verde:** CP-3348 y CP-3451 fallaron contra el código anterior (el contrato seguía Activo) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-623 — Fijar el fin del anterior dejaba sus ajustes posteriores
+
+- **Requisito afectado:** ajustes del alquiler.
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3349.
+- **Severidad:** baja (sin efecto en la facturación: ya no hay meses).
+- **Resultado obtenido:** un ajuste calculado con fecha posterior al fin fijado quedaba aplicable.
+- **Corrección:** al fijar el fin se quitan los ajustes calculados y programados posteriores (el mismo criterio que acortar el fin), y la auditoría guarda cuáles.
+- **Prueba de regresión:** CP-3349.
+- **Evidencia rojo/verde:** CP-3349 falló contra el código anterior (el ajuste seguía) y pasa con la corrección. Ejecutado en local (30 nov).
