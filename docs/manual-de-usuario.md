@@ -652,9 +652,16 @@ uno cerrado, hasta el día de la entrega de las llaves. Si las llaves volvieron 
 puede activar otro alquiler que empiece el 30 o antes (esos días se le cobran al inquilino
 anterior); desde el día siguiente, sí. Lo mismo entre dos contratos seguidos: si uno termina
 el 31/12, el siguiente empieza, como mínimo, el 1/1, y el aviso dice hasta qué día ocupa el
-otro y desde cuándo puede empezar este. Un contrato activo cuyo plazo ya terminó y que nadie
-cerró se sigue liquidando todos los meses, así que sigue ocupando la propiedad: para cargar al
-inquilino siguiente, primero se registra la entrega del anterior (o se lo rescinde). Con el
+otro y desde cuándo puede empezar este. Un contrato activo sin fin real se sigue liquidando todos
+los meses hasta que alguien decide su final (aunque su plazo no haya terminado), así que ocupa la
+propiedad sin fin. Para cargar con anticipación al inquilino siguiente, al crear el contrato nuevo
+ya activo (o al activarlo) la pantalla avisa «El contrato vigente de esta propiedad termina el ...
+y no tiene decidido su final: confirmá que termina ese día para cargar el siguiente», con la fecha
+sugerida (su fin pactado, o el día anterior al inicio del nuevo) que se puede cambiar; con la
+casilla de confirmación fija ese fin y crea o activa el nuevo en el mismo paso (Admin y Gerente).
+Desde el día siguiente el contrato anterior deja de liquidarse, y su entrega se registra después
+como siempre. Si ya tiene liquidaciones que cubren días posteriores a esa fecha, la pantalla dice
+cuáles: hay que anularlas antes o elegir un fin posterior. Con el
 mismo criterio, el cargo por la ocupación posterior no se crea si otro alquiler ya ocupa la
 propiedad en esos días.
 Un contrato rescindido antes de que la rescisión pidiera la fecha factura hasta el día de su

@@ -698,10 +698,11 @@ ORDER BY c."tenantId", c."terminationDate";
 
 **Ocupación de lo que se factura** (sin migración: los datos no se tocan). Un contrato ocupa la propiedad todos los días
 que se le pueden facturar, los dos extremos incluidos (ADR-0023): otro alquiler empieza, como mínimo, el día siguiente al
-último día ocupado, y un activo con el fin pactado ya pasado que nadie cerró ocupa sin fin. Los pares de antes que no
-cumplen la regla quedan como están: el sistema los lee, se pueden editar, prorrogar el segundo y cerrar el primero (si su
-entrega real pisa al otro, se registra el día anterior al inicio del otro y la fecha real queda informada); solo no se
-crean pares nuevos. Consultas de solo lectura, para revisar con la inmobiliaria antes o después de desplegar:
+último día ocupado, y un activo sin fin real ocupa sin fin (se lo liquida hasta que alguien decide su final; para cargar
+al siguiente con anticipación, el alta o la activación fija su fin real en el mismo paso). Los pares de antes que no
+cumplen la regla quedan como están: el sistema los lee, se pueden editar y cerrar el primero (si su entrega real pisa al
+otro, se registra el día anterior al inicio del otro y la fecha real queda informada); cerrado el primero, se prorroga o
+renueva el segundo. Solo no se crean pares nuevos. Consultas de solo lectura, para revisar con la inmobiliaria antes o después de desplegar:
 
 Pares de contratos de una misma propiedad que comparten el último día (el siguiente empieza el día en que termina el
 anterior; ese día se factura a los dos):
@@ -721,27 +722,28 @@ JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."co
 ORDER BY a."tenantId", a."propertyId", a.ultimo_dia;
 ```
 
-Propiedades con un contrato sin cerrar que ocupa (o, para el vencido «sin decisión», que podría ocupar) sin fin y otro
-contrato posterior: un activo con el fin pactado ya pasado y sin fin real (se sigue liquidando: los dos se facturan en los
-mismos meses) y un vencido sin fin real ni entrega. Se resuelven registrando la entrega del anterior:
+Propiedades con un contrato sin final decidido, que ocupa sin fin, y otro contrato posterior vigente: un activo sin fin
+real (se lo sigue liquidando todos los meses, aunque su fin pactado no haya llegado: si el posterior ya empezó, los dos se
+facturan en los mismos meses, que son los dobles cobros que ya existan) y un vencido sin fin real ni entrega. Se resuelven
+fijando el fin real del activo o registrando la entrega del anterior:
 
 ```sql
 SELECT a."tenantId", a."propertyId", a.id AS sin_cerrar, a.status, a."endDate" AS fin_pactado,
-  CASE WHEN a.status = 'Activo' THEN 'activo con el fin pactado vencido' ELSE 'vencido sin decisión' END AS caso,
+  CASE WHEN a.status = 'Activo' THEN 'activo sin fin real' ELSE 'vencido sin decisión' END AS caso,
   b.id AS posterior, b.status AS estado_posterior, b."startDate" AS inicio_posterior
 FROM contracts a
 JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."contractType" AND b.id <> a.id
   AND b.status IN ('Activo', 'Vencido', 'Rescindido') AND b."startDate" > a."startDate"
 WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDate" IS NULL AND a."deliveredAt" IS NULL
-  AND ((a.status = 'Activo' AND a."endDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
-    OR (a.status = 'Vencido' AND a."isActive" AND a."closedAt" IS NULL))
+  AND (a.status = 'Activo' OR (a.status = 'Vencido' AND a."isActive" AND a."closedAt" IS NULL))
 ORDER BY a."tenantId", a."propertyId", b."startDate";
 ```
 
 **Vencidos sin decisión** (migración `20261130092943_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
 activo, sin fecha de cierre, sin fin real ni entrega; así entran todos los vencidos de una cartera importada) ocupa la
 propiedad sin fin desde este cambio. La migración le completa la entrega y el fin real al que tiene un contrato posterior
-en la misma propiedad que no es borrador (el menor entre su fin pactado y el día anterior al inicio de ese contrato), con
+en la misma propiedad que estuvo vigente (Activo, Vencido, Rescindido o Renovado; nunca un borrador ni un archivado) (el
+menor entre su fin pactado y el día anterior al inicio de ese contrato), con
 una fila `expired-delivery-backfill` en la auditoría, sin tocar el estado, el cierre, la ocupación ni las liquidaciones;
 se ensaya con la verificación 54 y es idempotente. Los demás quedan sin decisión. Consultas de solo lectura:
 
@@ -756,7 +758,7 @@ FROM contracts c
 LEFT JOIN LATERAL (
   SELECT min(o."startDate") AS inicio FROM contracts o
   WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o.id <> c.id
-    AND o.status <> 'Borrador' AND o."startDate" > c."startDate"
+    AND o.status IN ('Activo', 'Vencido', 'Rescindido', 'Renovado') AND o."startDate" > c."startDate"
 ) siguiente ON true
 WHERE c.status = 'Vencido' AND c."isActive" AND c."closedAt" IS NULL AND c."actualEndDate" IS NULL AND c."deliveredAt" IS NULL
 GROUP BY c."tenantId"
