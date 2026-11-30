@@ -6645,7 +6645,7 @@
    },
    "persons_files": {
     "label": "People's document files",
-    "hint": "Open the ID card image, payslips, guarantees and other files of a person, and see their name. Without access the role sees the type, date and size. By default, only the administrator and the manager."
+    "hint": "Applies to files kept in the encrypted store: opening them and seeing their name (without access the role sees the type, date and size). People's documents already uploaded move to the encrypted store in the next version; until then this permission does not hide them yet. By default, only the administrator and the manager."
    },
    "contracts_commission": {
     "label": "Agency commission",

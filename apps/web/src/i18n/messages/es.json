@@ -6645,7 +6645,7 @@
    },
    "persons_files": {
     "label": "Archivos de documentos de personas",
-    "hint": "Abrir la imagen del DNI, los recibos de sueldo, las garantías y demás archivos de una persona, y ver su nombre. Sin acceso, el rol ve el tipo, la fecha y el tamaño. Por defecto, solo el administrador y el gerente."
+    "hint": "Rige para los archivos guardados en el almacén cifrado: abrirlos y ver su nombre (sin acceso, el rol ve el tipo, la fecha y el tamaño). Los documentos de persona ya cargados pasan al almacén cifrado en la próxima versión; hasta entonces este permiso todavía no los oculta. Por defecto, solo el administrador y el gerente."
    },
    "contracts_commission": {
     "label": "Comisión de la inmobiliaria",
