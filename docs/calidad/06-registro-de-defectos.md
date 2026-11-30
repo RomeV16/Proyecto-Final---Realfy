@@ -6299,7 +6299,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** (a) el escaneo acepta CR, toma el diccionario balanceado, descomprime todo flujo `FlateDecode` que no sea una imagen y deshace el predictor PNG; (b) segunda capa con pdf.js en un hilo aparte, con tiempo y memoria máximos, que rechaza acciones, adjuntos, XFA y lo que no puede abrir. Regla de PDF por propósito y mensaje con la causa. El ADR dice qué no se garantiza (un lector propietario).
 - **Prueba de regresión:** CP-3383 a CP-3386.
 - **Evidencia rojo/verde:** con el arnés del revisor, las cuatro variantes se aceptaban; CP-3386 guardaba la variante de filtros encadenados. Pasan con la corrección. Ejecutado en local (30 nov).
-- **Segunda pasada de la revisión (N1, N2):** (N1) la segunda capa nunca veía adjuntos: `getAttachments()` devuelve un `Map` y se contaba con `Object.keys`. (N2) el escaneo se esquivaba con `/Subtype /Image` en el flujo de objetos o un comentario entre `>>` y `stream`, y con eso pasaban por las dos capas un `Launch`, un `GoToR` o un `SubmitForm` en `/OpenAction`, las acciones de página que no son JavaScript, un botón con `SubmitForm` y los adjuntos: pdf.js no expone esas acciones. Corrección: decide una revisión de la estructura que recorre todos los objetos (también los de los flujos de objetos, sin importar `/Subtype` ni lo que haya antes de `stream`, y los de las actualizaciones) y rechaza toda acción que no sea `GoTo` o un enlace http(s); pdf.js queda como segunda opinión con los tipos verificados ejecutándolos; el escaneo de bytes queda como barrera barata. Después, un hallazgo propio: pdf.js puede leer un objeto escondido en los datos de un flujo, en un comentario, en un texto o dentro de otro objeto de un flujo de objetos (al reparar el archivo o porque una posición de la tabla apunta ahí), y un `Launch` escrito con escapes pasaba las dos capas; la revisión exige que todo lugar desde donde pdf.js lee un objeto sea uno que ella leyó. También se rechazan las anotaciones multimedia. El ADR dice el residual exacto y que la descarga no protege a un lector de escritorio. Casos: CP-3405 a CP-3407, CP-3409, CP-3410, CP-3417, CP-3419. Rojo: con el arnés del revisor sobre el código anterior y con los casos propios, cada uno pasaba. Verde: ninguno pasa; de 80 archivos PDF reales, los 13 rechazados lo son solo por enlaces que no son http(s). Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N1, N2):** (N1) la segunda capa nunca veía adjuntos: `getAttachments()` devuelve un `Map` y se contaba con `Object.keys`. (N2) el escaneo se esquivaba con `/Subtype /Image` en el flujo de objetos o un comentario entre `>>` y `stream`, y con eso pasaban por las dos capas un `Launch`, un `GoToR` o un `SubmitForm` en `/OpenAction`, las acciones de página que no son JavaScript, un botón con `SubmitForm` y los adjuntos: pdf.js no expone esas acciones. Corrección: decide una revisión de la estructura que recorre todos los objetos (también los de los flujos de objetos, sin importar `/Subtype` ni lo que haya antes de `stream`, y los de las actualizaciones) y rechaza toda acción que no sea `GoTo` o un enlace http(s); pdf.js queda como segunda opinión con los tipos verificados ejecutándolos; el escaneo de bytes queda como barrera barata. Después, un hallazgo propio: pdf.js puede leer un objeto escondido en los datos de un flujo, en un comentario, en un texto o dentro de otro objeto de un flujo de objetos (al reparar el archivo o porque una posición de la tabla apunta ahí), y un `Launch` escrito con escapes pasaba las dos capas; la revisión imita las reglas con que pdf.js encuentra los objetos y no verifica lo que cae fuera (la tercera pasada mostró que esa imitación no era completa: DEF-613 y DEF-614). También se rechazan las anotaciones multimedia. El ADR dice el residual exacto y que la descarga no protege a un lector de escritorio. Casos: CP-3405 a CP-3407, CP-3409, CP-3410, CP-3417, CP-3419. Rojo: con el arnés del revisor sobre el código anterior y con los casos propios, cada uno pasaba. Verde: ninguno pasa; de 80 archivos PDF reales, los 13 rechazados lo son solo por enlaces que no son http(s). Ejecutado en local (30 nov).
 
 ## DEF-608 — La memoria de las descargas no estaba acotada y una lectura colgada retenía el semáforo
 
@@ -6358,3 +6358,81 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3398 a CP-3400, CP-3402, CP-3404.
 - **Evidencia rojo/verde:** cada caso falló contra el código anterior y pasa con la corrección; la verificación 55 nueva devolvió filas con restricciones cambiadas a propósito dentro de una transacción. Ejecutado en local (30 nov).
 - **Segunda pasada de la revisión (nota sobre B3):** la restricción de propósito y dueño daba NULL (y pasaba) para un propósito que se sumara al tipo sin su dueño; ahora es falsa. Sin caso nuevo (no se puede sumar un valor al tipo dentro de la verificación); la verificación 55 y el ensayo de migraciones siguen pasando. Ejecutado en local (30 nov).
+
+## DEF-613 — La cabecera de un flujo de objetos se leía distinto que en pdf.js
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión de seguridad del pedido #284 (T1).
+- **Casos que lo detectan:** CP-3420, CP-3425.
+- **Severidad:** alta (cuando un flujo guarde PDF en el almacén; hoy ninguno lo hace).
+- **Resultado obtenido:** la cabecera se leía con una expresión regular que no salteaba comentarios; con `4 0 %5 0\n5 K`, pdf.js leía el objeto 5 desde dentro de un texto, y un `Launch` o un JavaScript de enlace pasaban las dos capas.
+- **Causa raíz:** el analizador imitaba la lectura de pdf.js con otra herramienta, y leía el flujo de corrido en lugar de cada objeto en su tramo.
+- **Corrección:** la cabecera se lee con el mismo análisis léxico, exactamente N pares de enteros con posiciones que no bajan, y cada objeto en su tramo; además, la comparación en ejecución con pdf.js (DEF-617) detecta por sí sola esta diferencia.
+- **Prueba de regresión:** CP-3420, CP-3425.
+- **Evidencia rojo/verde:** con el arnés del revisor y con CP-3420 contra el código anterior, los casos pasaban; ahora no pasan, y con la lectura vieja simulada la comparación los detecta. Ejecutado en local (30 nov).
+
+## DEF-614 — Un /DecodeParms por referencia hacía que el analizador no deshiciera el predictor
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T2).
+- **Casos que lo detectan:** CP-3421, CP-3425.
+- **Severidad:** alta (cuando un flujo guarde PDF en el almacén).
+- **Resultado obtenido:** con el predictor ignorado, el analizador veía un NUL cada 4 bytes y no reconocía `/Launch` ni `/JavaScript`; pdf.js resolvía la referencia y los leía.
+- **Corrección:** el flujo de objetos se lee al terminar el recorrido y se resuelven sus entradas indirectas (`/Length`, `/N`, `/First`, `/Filter`, `/DecodeParms`); lo que no se resuelve sin ambigüedad no se puede verificar; en un flujo de referencias, una entrada indirecta no se puede verificar.
+- **Prueba de regresión:** CP-3421, CP-3425.
+- **Evidencia rojo/verde:** los casos pasaban la estructura; ahora se rechazan, y con la lectura vieja simulada la comparación los detecta. Ejecutado en local (30 nov).
+
+## DEF-615 — Una clave repetida en un diccionario se resolvía como la última
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T3).
+- **Casos que lo detectan:** CP-3422.
+- **Severidad:** media.
+- **Resultado obtenido:** `<< /S /Launch … /S /GoTo … >>` pasaba las dos capas; un lector que se quede con la primera ejecutaría `Launch`.
+- **Corrección:** una clave repetida donde pesa (una acción, una anotación, el catálogo, un flujo o una clave que la revisión mira) no se puede verificar. Un diccionario de nombres a destinos con nombres repetidos se lee como pdf.js, porque Google Docs los genera (5 de los 80 PDF reales).
+- **Prueba de regresión:** CP-3422.
+- **Evidencia rojo/verde:** el caso del revisor pasaba y ahora no se puede verificar; los PDF de Google Docs pasan. Ejecutado en local (30 nov).
+
+## DEF-616 — La lista de acciones no era blanca fuera de los disparadores
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T4).
+- **Casos que lo detectan:** CP-3423.
+- **Severidad:** media.
+- **Resultado obtenido:** un `/S` desconocido (`/Launch#00`, `/Foo`) en un `/A`, en un `/Next` o por referencia se admitía; un disparador por referencia a un diccionario con `/S` desconocido se resumía como «otro» y pasaba.
+- **Corrección:** un nombre con un byte de control no se puede verificar; en todo lugar donde va una acción (`/A`, `/PA`, el `/Next` de una acción, `/Type /Action`, `/OpenAction`, `/AA`), en línea o por referencia, solo `GoTo` y `URI` (este, solo en enlaces); todo diccionario con `/S` se resume como acción.
+- **Prueba de regresión:** CP-3423.
+- **Evidencia rojo/verde:** los casos se admitían y ahora se rechazan; la primera versión rechazaba el `/Next` de los marcadores (51 de los 80 PDF reales), corregido. Ejecutado en local (30 nov).
+
+## DEF-617 — La revisión imitaba a pdf.js sin comprobarlo, y el ADR lo daba por garantizado
+
+- **Requisito afectado:** protección de quien abre un documento guardado; exactitud de la documentación.
+- **Origen:** tercera pasada de la revisión (pedido 1 y recomendación de fondo).
+- **Casos que lo detectan:** CP-3424, CP-3425.
+- **Severidad:** alta.
+- **Resultado obtenido:** la regla «todo lugar desde donde pdf.js lee un objeto es uno que el analizador leyó» era una imitación a mano de las reglas de pdf.js; T1 y T2 mostraron dos diferencias, y el ADR la afirmaba como garantía.
+- **Corrección:** el hilo carga el mismo pdf.js con un enganche en el constructor de su tabla de referencias (si el lugar del enganche no está exactamente una vez, el hilo no arranca y la salud lo dice) y, después de abrir el documento, compara cada objeto de esa tabla con lo que leyó el analizador: mismo lugar y misma forma, o no se puede verificar. El ADR describe la revisión como reducción de riesgo, dice qué compara la comprobación y qué no (los valores) y lista las condiciones previas a conectar una subida (normalizar, lectores de escritorio, prueba diferencial ampliada).
+- **Prueba de regresión:** CP-3424, CP-3425.
+- **Evidencia rojo/verde:** CP-3425 no compilaba (no existía la comparación); pasa, detecta T1 y T2 con la lectura vieja simulada y no da diferencias en 67 PDF reales. Ejecutado en local (30 nov).
+
+## DEF-618 — Dos inmobiliarias podían ocupar todo el grupo de hilos
+
+- **Requisito afectado:** disponibilidad de la API.
+- **Origen:** tercera pasada de la revisión (T5).
+- **Casos que lo detectan:** CP-3426.
+- **Severidad:** baja.
+- **Resultado obtenido:** el grupo de dos hilos era común; con PDF que agotan los 5 s, dos usuarios de dos inmobiliarias dejaban a las demás con 503.
+- **Corrección:** una inmobiliaria no ocupa más que `poolSize - 1` hilos a la vez (uno, con dos) ni más de la mitad de la cola; la cola se reparte salteando a quien ya ocupa su cupo.
+- **Prueba de regresión:** CP-3426.
+- **Evidencia rojo/verde:** CP-3426 no compilaba (no existía el cupo); pasa. Ejecutado en local (30 nov).
+
+## DEF-619 — En producción el grupo podía arrancar el trabajador desde el fuente
+
+- **Requisito afectado:** disponibilidad y memoria de la API.
+- **Origen:** tercera pasada de la revisión (matiz del pedido 4).
+- **Casos que lo detectan:** CP-3427.
+- **Severidad:** baja.
+- **Resultado obtenido:** si faltaba `dist/pdf-inspector.worker.js` pero estaban `src/` y ts-node, el grupo arrancaba con ts-node y 512 MB por hilo y la salud decía `ready`.
+- **Corrección:** con `NODE_ENV=production`, solo el trabajador compilado; sin él, la revisión no está disponible y la salud responde 503.
+- **Prueba de regresión:** CP-3427.
+- **Evidencia rojo/verde:** el arranque con ts-node lo mostró la revisión leyendo el código; CP-3427 no compilaba antes de la corrección y pasa con ella. Ejecutado en local (30 nov).
