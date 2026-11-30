@@ -390,7 +390,11 @@ Proveedor es el único rol de la persona no se elimina a la persona sin avisar: 
 para eso hay que eliminar a la persona desde su ficha o al proveedor desde Proveedores. Un rol Proveedor
 suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. Eliminar a una persona
 que es proveedor también da de baja su perfil de proveedor, con la misma fecha y el mismo autor, y si
-tenía acceso al portal su credencial queda inactiva, sus sesiones se cierran y sus invitaciones pendientes vencen; ninguna de las dos se
+tenía acceso al portal su credencial queda inactiva, sus sesiones se cierran y sus invitaciones pendientes vencen. Un contrato
+ya cerrado (vencido con la entrega registrada, rescindido, renovado o archivado) no impide eliminar a sus personas: la
+persona eliminada sigue a la vista en el contrato. Sí lo impiden un contrato abierto (activo, en borrador o vencido sin
+cerrar), las liquidaciones impagas, el saldo de su cuenta corriente, el depósito sin devolver al inquilino y las llaves en
+su poder; ninguna de las dos se
 reactiva sola, y para devolverle el acceso al portal hay que volver a invitarla. La ficha de persona no
 ofrece asignar Proveedor: enlaza a *Nuevo proveedor*, que crea el perfil (rubros y zonas). Un proveedor
 dado de baja, sin el rol o pausado no se ofrece ni se acepta para asignarle un ticket o pedirle un
@@ -557,11 +561,24 @@ que va en el texto. Las plantillas se administran aparte y son de Admin y Gerent
 (ver «Plantillas de contrato»); para empezar existe una carga de plantillas por
 defecto.
 
-Rescindir un contrato es de Admin o Gerente, también pide confirmación en la
-misma pantalla, y produce el resumen de cierre. Si el contrato rescindido era el
-último alquiler activo de la propiedad, la operación de alquiler vuelve a
-*Disponible*; si queda otro contrato activo sobre la propiedad, o si alguien ya
-había movido la operación a otro estado, no se toca. Lo mismo pasa cuando un
+Rescindir un contrato es de Admin o Gerente y se hace con el diálogo *Rescindir contrato*
+de la ficha: pide la fecha efectiva (hoy por defecto; no puede ser futura ni anterior al
+inicio) y el motivo, y antes de confirmar muestra qué pasa con cada liquidación desde el
+mes de la rescisión: la del mes se recalcula prorrateada hasta la fecha (si tiene el
+alquiler cargado a mano, no se toca); una ya emitida por el mes completo no se toca (si
+corresponde devolver días, se registra en el egreso o se anula y se vuelve a emitir); un
+borrador de un mes posterior hay que anularlo antes, y mientras exista el botón queda
+deshabilitado con el enlace a esa liquidación. Tampoco se puede elegir una fecha anterior
+al comienzo del último período emitido. La fecha queda como fin real, el contrato pasa a
+*Rescindido* y produce el resumen de cierre; la ficha muestra la fecha y el motivo. Si el
+contrato rescindido era el último alquiler activo de la propiedad, la operación de alquiler
+vuelve a *Disponible*; si queda otro contrato activo sobre la propiedad, o si alguien ya
+había movido la operación a otro estado, no se toca. Cuando el inquilino devuelve las
+llaves se registra la entrega desde la tarjeta *Vencimiento* (el contrato sigue rescindido):
+si las devolvió después de la fecha de la rescisión, se liquida hasta la entrega; si las
+devolvió antes, se factura hasta la rescisión. Un contrato rescindido antes de que la
+rescisión pidiera la fecha puede tener borradores de meses posteriores: la ficha los avisa
+con la acción *Anular*, y no se pueden revisar, aprobar ni enviar. Lo mismo pasa cuando un
 contrato activo pasa a vencido con la entrega de la propiedad (ver *Registrar entrega* más abajo).
 
 ### Plantillas de contrato
@@ -669,7 +686,7 @@ decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un
 no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
 contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
 ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
-*Rescindir* es terminar antes de plazo por una decisión de las partes, con su motivo. Una prórroga de palabra
+*Rescindir* es terminar antes de plazo por una decisión de las partes, con su fecha y su motivo, con las mismas reglas del último mes que la entrega (ver más arriba). Una prórroga de palabra
 cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
 si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de
 cierre, la propiedad queda libre y el seguimiento que cerró se reabre. Un contrato que pasó su fin pactado sigue
@@ -2283,7 +2300,9 @@ El inquilino no se registra. La inmobiliaria genera la invitación desde el
 detalle de la persona, el inquilino recibe un enlace con un token y en
 `/portal/auth/set-password` define su contraseña. El enlace es de un solo uso y
 tiene vencimiento: si expiró o ya se usó, la pantalla lo dice y hay que pedir uno
-nuevo. Desde ahí en adelante entra por `/portal/auth/login` con su correo y su
+nuevo. Solo sirve la última invitación: generar otra deja sin efecto las anteriores,
+y al definir la contraseña con una se cierran las demás y las sesiones abiertas antes
+(así también se restablece una contraseña olvidada: se vuelve a invitar). Desde ahí en adelante entra por `/portal/auth/login` con su correo y su
 contraseña.
 
 **Inicio** (`/portal`) muestra el estado de su cuenta, el próximo vencimiento y
@@ -2539,7 +2558,8 @@ según el modo de envío del ambiente (se ve en *Mensajería*). Si no, es el Adm
 quien lo manda a mano, por WhatsApp o el medio que prefiera, con *Copiar enlace*.
 El enlace sirve una sola vez, vence a los 7 días y se muestra en esa ventana una única vez: no queda guardado en claro, así
 que si se pierde hay que usar *Reenviar invitación* en la fila, que genera uno
-nuevo e invalida el anterior. La persona abre el enlace, escribe nombre, apellido
+nuevo e invalida el anterior. Cuando la persona acepta una invitación, las demás
+invitaciones pendientes a ese correo (también las de otra inmobiliaria) dejan de servir. La persona abre el enlace, escribe nombre, apellido
 y una contraseña de al menos 8 caracteres, y entra directamente con el rol que se
 le asignó.
 
