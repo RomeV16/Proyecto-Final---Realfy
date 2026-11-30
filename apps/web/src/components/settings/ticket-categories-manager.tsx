@@ -114,6 +114,25 @@ export function TicketCategoriesManager() {
     if (!ok) return;
     setActionError(null);
     try {
+      // Dar de baja es una pausa: la categoría sigue a la vista y se reactiva. Eliminar es otra acción.
+      await apiClient(`/ticket-categories/${c.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: false }) });
+      if (editingId === c.id) reset();
+      await load();
+    } catch (err) {
+      setActionError(err);
+    }
+  }
+
+  async function remove(c: Category) {
+    const ok = await confirm({
+      title: t('remove.title'),
+      body: t('remove.body', { name: c.name }),
+      confirmLabel: t('remove.confirm'),
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setActionError(null);
+    try {
       await apiClient(`/ticket-categories/${c.id}`, { method: 'DELETE' });
       if (editingId === c.id) reset();
       await load();
@@ -248,6 +267,14 @@ export function TicketCategoriesManager() {
                       {t('reactivateShort')}
                     </Button>
                   )}
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => void remove(c)}
+                    aria-label={t('remove.open', { name: c.name })}
+                  >
+                    {t('remove.short')}
+                  </Button>
                 </span>
               )}
             </li>

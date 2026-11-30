@@ -6335,6 +6335,13 @@
   },
   "reactivate": "Reactivate category {name}",
   "reactivateShort": "Reactivate",
+  "remove": {
+   "title": "Delete category",
+   "body": "The category {name} is no longer shown and cannot be reactivated, and its name becomes available for another one. Tickets that already have it keep showing it. To stop using it for a while, deactivate it.",
+   "confirm": "Delete",
+   "open": "Delete category {name}",
+   "short": "Delete"
+  },
   "actionError": "The action on the category could not be completed.",
   "loadError": "The categories could not be loaded.",
   "retry": "Retry",
@@ -7677,6 +7684,9 @@
   "saveError": "The service could not be saved",
   "actionError": "The action could not be completed",
   "deactivateConfirm": "Deactivate this service? It stops being offered in the rules of new contracts; history and existing rules are kept.",
+  "delete": "Delete",
+  "deleted": "Service deleted",
+  "deleteConfirm": "Delete this service? It is no longer shown and cannot be reactivated; its bills and rules already loaded are kept. To stop using it for a while, deactivate it.",
   "fields": {
    "serviceType": "Service type",
    "providerKey": "Provider",

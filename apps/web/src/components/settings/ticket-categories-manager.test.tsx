@@ -78,14 +78,26 @@ describe('TicketCategoriesManager', () => {
     expect(screen.getByRole('button', { name: 'Crear categoría' })).toBeInTheDocument();
   });
 
-  it('da de baja con confirmación', async () => {
+  it('da de baja (pausa) con confirmación: PATCH isActive en falso', async () => {
     renderEs(<TicketCategoriesManager />);
     await screen.findByText('Plomería');
     await userEvent.click(screen.getByRole('button', { name: 'Dar de baja la categoría Plomería' }));
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Dar de baja' }));
     await vi.waitFor(() =>
-      expect(apiClient).toHaveBeenCalledWith('/ticket-categories/c1', { method: 'DELETE' }),
+      expect(apiClient).toHaveBeenCalledWith('/ticket-categories/c1', { method: 'PATCH', body: JSON.stringify({ isActive: false }) }),
+    );
+  });
+
+  it('CP-3621: eliminar es otra acción, con su confirmación, y llama a DELETE', async () => {
+    renderEs(<TicketCategoriesManager />);
+    await screen.findByText('Electricidad');
+    await userEvent.click(screen.getByRole('button', { name: 'Eliminar la categoría Electricidad' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('su nombre queda libre');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+    await vi.waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/ticket-categories/c2', { method: 'DELETE' }),
     );
   });
 

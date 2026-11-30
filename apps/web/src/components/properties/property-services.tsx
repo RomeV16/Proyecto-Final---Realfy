@@ -25,8 +25,8 @@ const list = (propertyId: string) =>
   apiClient<{ items: PropertyService[] }>(`/services?propertyId=${propertyId}&limit=100`).then((r) => r.items);
 
 /**
- * Servicios e impuestos de una propiedad o de un edificio: lista con los dados de baja, alta, edición, baja lógica y
- * reactivación. La API valida y normaliza la cuenta según el proveedor del catálogo (ADR-0018); acá solo se muestra
+ * Servicios e impuestos de una propiedad o de un edificio: lista con los dados de baja, alta, edición, baja (pausa,
+ * `PATCH isActive: false`), reactivación y eliminación (`DELETE`, sin vuelta atrás desde la pantalla; ADR-0020). La API valida y normaliza la cuenta según el proveedor del catálogo (ADR-0018); acá solo se muestra
  * su error. Los de una unidad incluyen, aparte, los del edificio, que se editan desde su ficha.
  */
 export function PropertyServices({ propertyId, parentPropertyId }: Props) {
@@ -60,8 +60,23 @@ export function PropertyServices({ propertyId, parentPropertyId }: Props) {
     if (!active && !(await confirm({ body: t('deactivateConfirm'), confirmLabel: t('deactivate'), tone: 'danger' }))) return;
     setBusyId(service.id);
     try {
-      await apiClient(`/services/${service.id}`, active ? { method: 'PATCH', body: JSON.stringify({ isActive: true }) } : { method: 'DELETE' });
+      // Dar de baja es una pausa: el servicio sigue a la vista y se reactiva. Eliminar es otra acción.
+      await apiClient(`/services/${service.id}`, { method: 'PATCH', body: JSON.stringify({ isActive: active }) });
       toast.success(active ? t('reactivated') : t('deactivated'));
+      await load();
+    } catch {
+      toast.error(t('actionError'));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function remove(service: PropertyService) {
+    if (!(await confirm({ body: t('deleteConfirm'), confirmLabel: t('delete'), tone: 'danger' }))) return;
+    setBusyId(service.id);
+    try {
+      await apiClient(`/services/${service.id}`, { method: 'DELETE' });
+      toast.success(t('deleted'));
       await load();
     } catch {
       toast.error(t('actionError'));
@@ -113,6 +128,16 @@ export function PropertyServices({ propertyId, parentPropertyId }: Props) {
                 disabled={busyId === service.id}
               >
                 {t('deactivate')}
+              </EntityRow.Action>
+            )}
+            {canDelete && (
+              <EntityRow.Action
+                variant="quiet"
+                className="hover:text-[var(--color-danger)]"
+                onClick={() => void remove(service)}
+                disabled={busyId === service.id}
+              >
+                {t('delete')}
               </EntityRow.Action>
             )}
           </>

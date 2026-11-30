@@ -113,10 +113,12 @@ describe('PropertyServices: lista', () => {
 });
 
 describe('PropertyServices: acciones', () => {
-  it('da de baja con confirmación y reactiva con PATCH isActive', async () => {
+  it('da de baja (pausa) con confirmación y reactiva, las dos con PATCH isActive', async () => {
     const calls: string[] = [];
     serve([svc('s1'), svc('s2', { serviceType: 'Gas', isActive: false })], {
-      'DELETE /services/s1': () => calls.push('baja'),
+      'PATCH /services/s1': (body) => {
+        calls.push(`baja ${JSON.stringify(body)}`);
+      },
       'PATCH /services/s2': (body) => {
         calls.push(`reactivar ${JSON.stringify(body)}`);
       },
@@ -130,11 +132,38 @@ describe('PropertyServices: acciones', () => {
 
     await user.click(screen.getByRole('button', { name: 'Reactivar' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Servicio reactivado'));
-    expect(calls).toEqual(['baja', 'reactivar {"isActive":true}']);
+    expect(calls).toEqual(['baja {"isActive":false}', 'reactivar {"isActive":true}']);
+  });
+
+  it('CP-3621: eliminar es otra acción, con su confirmación, y llama a DELETE', async () => {
+    const calls: string[] = [];
+    serve([svc('s1'), svc('s2', { serviceType: 'Gas', isActive: false })], {
+      'DELETE /services/s2': () => calls.push('eliminar s2'),
+    });
+    renderEs(<PropertyServices propertyId="p-1" />);
+    const user = userEvent.setup();
+
+    // Un botón por servicio propio, activo o dado de baja.
+    const botones = await screen.findAllByRole('button', { name: 'Eliminar' });
+    expect(botones).toHaveLength(2);
+    await user.click(botones[1]);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('no se puede reactivar');
+    await user.click(within(dialog).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Servicio eliminado'));
+    expect(calls).toEqual(['eliminar s2']);
+  });
+
+  it('CP-3621: Ventas no ve Eliminar', async () => {
+    auth.role = 'Ventas';
+    serve([svc('s1')]);
+    renderEs(<PropertyServices propertyId="p-1" />);
+    await screen.findByRole('button', { name: 'Editar' });
+    expect(screen.queryByRole('button', { name: 'Eliminar' })).not.toBeInTheDocument();
   });
 
   it('cancelar la confirmación no da de baja; un error de la API se avisa', async () => {
-    serve([svc('s1')], { 'DELETE /services/s1': () => Promise.reject(new Error('x')) });
+    serve([svc('s1')], { 'PATCH /services/s1': () => Promise.reject(new Error('x')) });
     renderEs(<PropertyServices propertyId="p-1" />);
     const user = userEvent.setup();
 

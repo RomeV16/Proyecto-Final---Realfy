@@ -6335,6 +6335,13 @@
   },
   "reactivate": "Reactivar la categoría {name}",
   "reactivateShort": "Reactivar",
+  "remove": {
+   "title": "Eliminar la categoría",
+   "body": "La categoría {name} deja de verse y no se puede reactivar, y su nombre queda libre para otra. Los tickets que ya la tienen la siguen mostrando. Para dejar de usarla por un tiempo, dala de baja.",
+   "confirm": "Eliminar",
+   "open": "Eliminar la categoría {name}",
+   "short": "Eliminar"
+  },
   "actionError": "No se pudo completar la acción sobre la categoría.",
   "loadError": "No se pudieron cargar las categorías.",
   "retry": "Reintentar",
@@ -7677,6 +7684,9 @@
   "saveError": "No se pudo guardar el servicio",
   "actionError": "No se pudo completar la acción",
   "deactivateConfirm": "¿Dar de baja este servicio? Deja de proponerse en las reglas de los contratos nuevos; el historial y las reglas existentes se conservan.",
+  "delete": "Eliminar",
+  "deleted": "Servicio eliminado",
+  "deleteConfirm": "¿Eliminar este servicio? Deja de verse y no se puede reactivar; sus boletas y reglas ya cargadas se conservan. Para dejar de usarlo por un tiempo, dalo de baja.",
   "fields": {
    "serviceType": "Tipo de servicio",
    "providerKey": "Proveedor",
