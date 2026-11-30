@@ -266,7 +266,8 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       await http()
         .patch(`/api/contracts/${draft.id}`)
         .set(ctx.auth)
-        .send({ startDate: '2028-01-01', endDate: '2029-01-01' })
+        // El activo ocupa hasta el 01/01/2028 inclusive: el borrador empieza, como mínimo, el día siguiente.
+        .send({ startDate: '2028-01-02', endDate: '2029-01-01' })
         .expect(200);
       await http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth).expect(201);
     });
