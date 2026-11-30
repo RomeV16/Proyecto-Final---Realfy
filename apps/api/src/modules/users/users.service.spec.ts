@@ -64,8 +64,9 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
         ? jest.fn().mockRejectedValue(new Error('NO_CONTACT_ADDRESS'))
         : jest.fn().mockResolvedValue({ id: 'm', status: 'Pending', statusReason: null, created: true }),
   };
-  const service = new UsersService(prisma, tenantContext, config, email, outbox);
-  return { service, client, base, email, outbox };
+  const audit: any = { record: jest.fn().mockResolvedValue(undefined) };
+  const service = new UsersService(prisma, tenantContext, config, email, outbox, audit);
+  return { service, client, base, email, outbox, audit };
 }
 
 describe('UsersService', () => {
@@ -313,6 +314,30 @@ describe('UsersService', () => {
       // Otro error no se disfraza.
       (client as any).$transaction.mockRejectedValueOnce(new Error('otra cosa'));
       await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toThrow('otra cosa');
+    it('CP-3541 — asignar varios roles valida la lista, escribe dentro del cerrojo y audita antes y después en la misma transacción', async () => {
+      const { service, client, audit } = build();
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true });
+      const res = await service.updateRoles('v', { roles: ['Ventas', 'Liquidaciones'] });
+      expect(res).toEqual({ id: 'v', email: 'a@example.com', roles: ['Liquidaciones', 'Ventas'], role: 'Liquidaciones' });
+      expect(client.user.update).toHaveBeenCalledWith({ where: { id: 'v' }, data: { roles: ['Liquidaciones', 'Ventas'] } });
+      expect(audit.record).toHaveBeenCalledWith(client, {
+        action: 'UPDATE',
+        entity: 'User',
+        entityId: 'v',
+        before: { roles: ['Ventas'] },
+        after: { roles: ['Liquidaciones', 'Ventas'] },
+        metadata: { operation: 'role-change' },
+      });
+      await expect(service.updateRoles('v', { roles: [] })).rejects.toThrow(BadRequestException);
+      await expect(service.updateRoles('v', { roles: ['Ventas', 'Ventas'] })).rejects.toThrow(BadRequestException);
+    });
+
+    it('CP-3541 — el mismo conjunto de roles no escribe ni audita', async () => {
+      const { service, client, audit } = build();
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Liquidaciones', roles: ['Ventas', 'Liquidaciones'], isActive: true });
+      await expect(service.updateRoles('v', { roles: ['Liquidaciones', 'Ventas'] })).resolves.toMatchObject({ roles: ['Liquidaciones', 'Ventas'] });
+      expect(client.user.update).not.toHaveBeenCalled();
+      expect(audit.record).not.toHaveBeenCalled();
     });
 
     it('promover o repetir el rol no consulta el último Admin', async () => {
