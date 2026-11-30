@@ -67,11 +67,13 @@ esa regla (DEF-556):
    | Rescindido con la rescisión nueva, entregado | la posterior entre su fin real (la fecha de la rescisión) y la entrega |
    | Rescindido con la rescisión anterior, sin fecha de rescisión | el fin que se le factura: el menor entre su fin real y el día de su cierre |
    | Vencido cerrado por la entrega, o con fin real | la posterior entre su fin real y su entrega; la entrega deja el fin real en ese día |
-   | Vencido sin fin real ni entrega («sin decisión», importado así) | no la ocupa: no se factura (queda pendiente, ver abajo) |
+   | Vencido «sin decisión» (sigue activo, sin cierre, sin fin real ni entrega; así entran los vencidos importados) | sin fin, hasta «Registrar entrega», la prórroga o la renovación: el inquilino puede seguir adentro |
 
-   La única excepción a «ocupa lo que se factura» es la del activo con el fin pactado por llegar: los meses
-   posteriores a ese fin se facturarían solo si sigue activo cuando llegan, y desde el día siguiente al fin ya ocupa
-   sin fin. Así se puede cargar antes al inquilino siguiente, desde el día siguiente al fin pactado.
+   La equivalencia vale en un sentido: nunca hay un día facturable sin ocupar. Hay dos excepciones declaradas. El
+   activo con el fin pactado por llegar ocupa hasta ese fin: los meses posteriores se facturarían solo si sigue activo
+   cuando llegan, y desde el día siguiente al fin ya ocupa sin fin (así se puede cargar antes al inquilino siguiente).
+   Y el vencido «sin decisión» no se factura pero ocupa sin fin, por decisión explícita: el inquilino puede seguir
+   adentro y nadie cerró el contrato.
 
    Lo usan todos los caminos que ocupan la propiedad: crear un contrato activo, activar un borrador, reactivar un
    vencido, extender el fin por PATCH, la prórroga de palabra, la renovación (la de un activo no miraba la
@@ -84,10 +86,23 @@ esa regla (DEF-556):
    los otros alquileres con la propiedad bloqueada y no se crea si sus días pisan los de otro contrato: 409
    `POST_TERMINATION_OVERLAPS_CONTRACT`.
 
-   Queda pendiente el vencido «sin decisión»: el inquilino puede seguir adentro, pero todos los vencidos de las
-   carteras importadas entran así (sin fin real ni entrega), también los históricos de propiedades que ya tienen otro
-   contrato. Hacerlo ocupar sin fin rechazaría al reenviar un lote los contratos vigentes de esas propiedades. Se
-   decide aparte, con una regla para los históricos.
+   Para que el vencido «sin decisión» no trabe a la cartera real se cierra donde se puede deducir y, si no, en el mismo
+   paso en que se carga el contrato siguiente:
+
+   - La migración `20261130090352_entrega_de_vencidos_sin_decision` le completa la entrega y el fin real a cada uno
+     cuya propiedad ya tiene un contrato posterior que no es borrador: el menor entre su fin pactado y el día anterior
+     al inicio de ese contrato (el inquilino de hecho se fue). Con auditoría (`expired-delivery-backfill`), idempotente
+     y sin tocar estados, cierres, ocupación ni liquidaciones.
+   - El importador hace la misma deducción: una fila Vencido acepta `actualEndDate` y `deliveredAt`; sin ellas, si el
+     lote o la base tiene un contrato posterior de la misma propiedad, se deduce y la fila lo informa
+     (`EXPIRED_DELIVERY_DEDUCED`). Nunca cierra un vencido que no tiene posterior.
+   - Crear o activar otro contrato sobre una propiedad con un vencido sin decisión responde 409
+     `PREVIOUS_CONTRACT_UNDECIDED` con ese contrato, sus inquilinos y la entrega sugerida (la misma deducción). La misma
+     petición con `closePrevious: { contractId, deliveredOn }` registra la entrega del anterior, con el código de
+     «Registrar entrega» (validaciones, auditoría, seguimientos, recálculo del mes), y después crea o activa el nuevo,
+     en una sola transacción. Lo registra quien puede registrar una entrega (Admin y Gerente). Orden de bloqueos:
+     contrato nuevo (si existe) → contrato anterior → propiedad → personas → liquidación del mes de la entrega. La
+     pantalla lo pide con la fecha sugerida editable y una casilla de confirmación.
 5. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
    real y el día de su cierre en Buenos Aires (la rescisión anterior no tocaba el fin real de una prórroga de
    palabra). La migración los fecha solo si la auditoría del pedido lo respalda y ninguna liquidación lo

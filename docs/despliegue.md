@@ -738,6 +738,47 @@ WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDat
 ORDER BY a."tenantId", a."propertyId", b."startDate";
 ```
 
+**Vencidos sin decisión** (migración `20261130090352_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
+activo, sin fecha de cierre, sin fin real ni entrega; así entran todos los vencidos de una cartera importada) ocupa la
+propiedad sin fin desde este cambio. La migración le completa la entrega y el fin real al que tiene un contrato posterior
+en la misma propiedad que no es borrador (el menor entre su fin pactado y el día anterior al inicio de ese contrato), con
+una fila `expired-delivery-backfill` en la auditoría, sin tocar el estado, el cierre, la ocupación ni las liquidaciones;
+se ensaya con la verificación 54 y es idempotente. Los demás quedan sin decisión. Consultas de solo lectura:
+
+Antes de desplegar (y después, para ver lo que queda): vencidos sin decisión por inmobiliaria, con y sin un contrato
+posterior en la propiedad (los primeros los fecha la migración; los segundos quedan ocupando la propiedad):
+
+```sql
+SELECT c."tenantId",
+  count(*) FILTER (WHERE siguiente.inicio IS NOT NULL) AS con_posterior,
+  count(*) FILTER (WHERE siguiente.inicio IS NULL) AS sin_posterior
+FROM contracts c
+LEFT JOIN LATERAL (
+  SELECT min(o."startDate") AS inicio FROM contracts o
+  WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o.id <> c.id
+    AND o.status <> 'Borrador' AND o."startDate" > c."startDate"
+) siguiente ON true
+WHERE c.status = 'Vencido' AND c."isActive" AND c."closedAt" IS NULL AND c."actualEndDate" IS NULL AND c."deliveredAt" IS NULL
+GROUP BY c."tenantId"
+ORDER BY c."tenantId";
+```
+
+Después de desplegar: los que fechó la migración, con la fecha y el contrato posterior que la dio:
+
+```sql
+SELECT a."tenantId", a."entityId" AS contrato, a."changes" ->> 'deliveredAt' AS entrega,
+  a."changes" ->> 'nextContractId' AS contrato_posterior, a."changes" ->> 'nextContractStart' AS inicio_posterior
+FROM audit_logs a
+WHERE a."changes" ->> 'operation' = 'expired-delivery-backfill'
+ORDER BY a."tenantId", a."changes" ->> 'deliveredAt';
+```
+
+**Aviso a la inmobiliaria** (antes de desplegar, con los números de la primera consulta): «Los contratos vencidos que
+nadie cerró ahora cuentan como que el inquilino sigue en la propiedad. Los que ya tienen un contrato posterior quedan
+cerrados el día anterior a ese contrato (o en su fin pactado). Para los otros, el día que carguen un inquilino nuevo en
+esa propiedad la pantalla les va a pedir confirmar la fecha en que se entregaron las llaves del anterior, en el mismo
+paso; si ya saben que se fue, pueden registrar la entrega antes desde *Vencimientos*.»
+
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
 `POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
 qué campo aparece), sobre todas las inmobiliarias:

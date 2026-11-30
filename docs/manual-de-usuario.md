@@ -767,7 +767,14 @@ lo avisa y, si corresponde devolver días, se registra el crédito en el egreso 
 emitir esa liquidación. Si el contrato tiene un depósito por devolver, la pantalla lo recuerda con un enlace al
 depósito, donde se hace el egreso. La entrega vale desde un contrato activo y también desde un *Vencido sin
 decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un Vencido que ya tiene su fecha de cierre
-no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
+no se entrega otra vez. Un *Vencido sin decisión* sigue ocupando la propiedad (el inquilino puede seguir adentro): para
+cargar al inquilino siguiente no hace falta ir primero a su ficha. Al crear el contrato nuevo ya activo, o al activarlo,
+la pantalla avisa «El contrato anterior de esta propiedad (inquilino ..., vencido el ...) no tiene registrada la
+entrega», propone una fecha (su fin pactado o el día anterior al inicio del nuevo, la que sea anterior) que se puede
+cambiar, y con la casilla de confirmación registra esa entrega y crea o activa el contrato nuevo en el mismo paso (Admin
+y Gerente; Ventas ve el aviso y se lo pide a ellos). Al importar una cartera, un vencido sin fecha de fin ni de entrega
+que tiene un contrato posterior en la misma propiedad queda entregado el día anterior a ese contrato (o en su fin
+pactado, si es antes), y el resultado de la fila lo informa; uno sin contrato posterior queda sin decisión. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
 contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
 ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
 Una entrega tardía (después del fin pactado) no puede caer en el día en que empieza otro alquiler que ya ocupa la

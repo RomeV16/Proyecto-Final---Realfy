@@ -6489,17 +6489,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3310 a CP-3317, CP-3323, CP-3324, CP-3326.
 - **Evidencia rojo/verde:** CP-3310 a CP-3316 y CP-3323 fallaron contra el código anterior (201 o 200 donde se espera 400 o 409); CP-3324 falló en el borde (un contrato que empieza el último día facturado no se superponía). Pasan con la corrección. Ejecutado en local (30 nov).
 
-## DEF-599 — Un activo con el fin pactado vencido se seguía liquidando pero ya no ocupaba la propiedad
+## DEF-599 — Un contrato vencido sin cerrar no ocupaba la propiedad: el activo con el fin pactado vencido (que se sigue liquidando) y el vencido sin decisión
 
 - **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
 - **Origen:** revisión independiente de la ocupación hasta la entrega (DEF-595); ya estaba en `main`.
-- **Casos que lo detectan:** CP-3318, CP-3319, CP-3324, CP-3325.
+- **Casos que lo detectan:** CP-3318, CP-3319, CP-3324, CP-3325, CP-3329 a CP-3336.
 - **Severidad:** media (del 15 al 30/11 se cobraba dos veces y la entrega posterior del primero se rechazaba).
 - **Resultado obtenido:** C1 con fin pactado el 31/10, sin prórroga ni entrega, seguía Activo y se liquidaba en noviembre por el mes entero; se aceptaba un C2 desde el 15/11, que también se liquidaba; después la entrega de C1 el 30/11 respondía `HANDOVER_OVERLAPS_CONTRACT`.
 - **Causa raíz:** la ocupación de un activo terminaba en su fin pactado, mientras que la facturación lo sigue liquidando hasta que se cierre (decisión vigente).
 - **Corrección:** un activo sin fin real cuyo fin pactado ya pasó (contra el día de Buenos Aires) ocupa sin fin hasta que se registre su entrega o se rescinda, también como candidato (`activeOccupancyEnd`). La regla «un contrato ocupa la propiedad todos los días que el sistema le puede facturar» queda en un solo lugar (`occupiedUntil`) y una prueba de propiedades la compara con la facturación real. Las propiedades que hoy tienen un activo así y otro contrato posterior se listan con una consulta de solo lectura de `docs/despliegue.md`; se resuelven registrando la entrega del anterior.
-- **Prueba de regresión:** CP-3318 a CP-3320, CP-3324, CP-3325.
+- **Prueba de regresión:** CP-3318 a CP-3320, CP-3324, CP-3325, CP-3329 a CP-3337.
 - **Evidencia rojo/verde:** CP-3318 y CP-3319 fallaron contra el código anterior (201 donde se espera 400) y CP-3325 también (el fin pactado pasado seguía acotando la ocupación). Pasan con la corrección; CP-3320 (el propio contrato) pasa antes y después. Ejecutado en local (30 nov).
+- **El vencido sin decisión** (sigue activo, sin cierre, sin fin real ni entrega; así entran los vencidos de una cartera importada) tampoco ocupaba la propiedad aunque el inquilino puede seguir adentro, y contaba como contrato abierto para las bajas. Hacerlo ocupar sin fin a secas habría rechazado al reenviar el lote los activos de las propiedades que también tienen un vencido así. **Corrección:** ocupa sin fin; la migración `20261130090352_entrega_de_vencidos_sin_decision` le completa la entrega al que tiene un contrato posterior (el menor entre su fin pactado y el día anterior a ese contrato), con auditoría y sin tocar estados ni liquidaciones; el importador hace la misma deducción y la informa en la fila; y crear o activar otro contrato sobre esa propiedad responde 409 `PREVIOUS_CONTRACT_UNDECIDED` con la entrega sugerida y acepta `closePrevious` para registrarla en la misma transacción con el código de «Registrar entrega», con la confirmación en pantalla. **Evidencia rojo/verde:** CP-3330 a CP-3334 y CP-3336 fallaron contra el código anterior (201 donde se espera 409 o 400; el vencido del lote quedaba sin entrega) y la verificación 54, sin la migración, devolvía los dos vencidos sin deducir; pasan con la corrección. CP-3335 pasa antes y después. Ejecutado en local (30 nov).
 
 ## DEF-600 — Un rescindido de antes facturaba días que no ocupaba
 
