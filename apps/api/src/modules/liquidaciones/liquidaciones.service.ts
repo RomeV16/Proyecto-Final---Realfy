@@ -9,11 +9,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { byCode } from '../../common/compare';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty, lessorsDateFor } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
+  propertyLabel,
   GenerateLiquidacionesSchema,
   CreateLiquidacionLineItemSchema,
   UpdateLiquidacionLineItemSchema,
@@ -79,7 +81,7 @@ import { PdfService } from './pdf.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { auditJson } from '../cash/cash.errors';
-import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { ContractAdjustmentService, type LegacyPending } from '../index-data/contract-adjustment.service';
 import type {
   AdjustmentApplied,
   AdjustmentAppliedEvent,
@@ -231,6 +233,29 @@ function slotOf(line: { type: string; sourceType?: string | null; rentOrigin?: s
 
 /** `refreshed`: rehizo los renglones; `adopted`: anotó la referencia de un borrador anterior sin tocarlo. */
 type RefreshResult = 'refreshed' | 'unchanged' | 'adopted' | 'skipped';
+
+/** Por qué el mantenimiento no trató un borrador. */
+export type RefreshSkipReason = 'NOT_EDITABLE' | 'NOT_BILLED' | 'CURRENCY_MISMATCH';
+
+const REFRESH_SKIP_DETAIL: Record<RefreshSkipReason, string> = {
+  NOT_EDITABLE: 'ya no es un borrador ni está en revisión (cambió de estado o se eliminó mientras corría): no hay nada que recalcular',
+  NOT_BILLED: 'el contrato ya no liquida ese mes (rescindido, vencido o fuera de su vigencia): se anula el borrador o se vuelve a generar a mano',
+  CURRENCY_MISMATCH: 'el contrato cambió de moneda después de generar el borrador: se restablece, se confirma o se vuelve a generar a mano',
+};
+
+/** Un borrador que el mantenimiento no trató, con el motivo. */
+export interface RefreshSkipped {
+  id: string;
+  contractId: string | null;
+  period: string | null;
+  reason: RefreshSkipReason;
+  detail: string;
+}
+
+const skippedDraft = (id: string, reason: RefreshSkipReason, draft?: { contractId: string; period: Date } | null) => ({
+  result: 'skipped' as const,
+  skip: { id, contractId: draft?.contractId ?? null, period: draft ? periodKey(draft.period) : null, reason, detail: REFRESH_SKIP_DETAIL[reason] },
+});
 
 /** Estados en los que una liquidación todavía no se emitió (o ya no vale): su alquiler no cuenta como cobrado. */
 const UNBILLED_STATUSES = new Set<string>([LiquidacionStatus.Borrador, LiquidacionStatus.Revision, LiquidacionStatus.Anulada]);
@@ -497,6 +522,7 @@ export class LiquidacionesService implements OnModuleInit {
     });
     this.adjustments.useRentDifferences((contractId, upTo) => this.rentDifferenceReport(contractId, upTo));
     this.adjustments.useLegacyReview((contractId) => this.rentDifferenceReview(contractId));
+    this.adjustments.useLegacyPending(() => this.pendingLegacyReview());
   }
 
   /** Deja constancia de los borradores o liquidaciones que un proceso no pudo tratar (los demás siguieron). */
@@ -2728,6 +2754,28 @@ export class LiquidacionesService implements OnModuleInit {
     return out;
   }
 
+  /**
+   * `GET /liquidaciones/rent-differences/pending-review`: todos los meses anteriores al cambio que
+   * siguen sin resolver en la inmobiliaria, por contrato y con la dirección de la propiedad (los
+   * mismos `LEGACY_MONTH` de la prueba del mantenimiento). Lo muestran la pantalla de generar y el
+   * aviso diario.
+   */
+  async pendingLegacyReview(): Promise<LegacyPending> {
+    const months = (await this.rentDifferencesToReview()).filter((m) => m.kind === 'LEGACY_MONTH');
+    const periods = new Map<string, string[]>();
+    for (const m of months) periods.set(m.contractId, [...(periods.get(m.contractId) ?? []), m.period]);
+    const rows: { id: string; property: any }[] = periods.size
+      ? await this.prisma.client.contract.findMany({
+          where: { id: { in: [...periods.keys()] } },
+          select: { id: true, property: { select: { title: true, street: true, number: true, floor: true, apartment: true } } },
+        })
+      : [];
+    const label = new Map(rows.map((r) => [r.id, propertyLabel(r.property)]));
+    const contracts = [...periods].map(([contractId, list]) => ({ contractId, property: label.get(contractId) ?? '', periods: [...list].sort(byCode) }));
+    contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
+    return { count: months.length, contracts };
+  }
+
   /** `GET /liquidaciones/rent-differences/review?contractId=`: los meses del contrato para revisar a mano. */
   async rentDifferenceReview(contractId: unknown) {
     const query: { contractId: string } = parseOrThrow(RentDifferenceReviewQuerySchema, { contractId }, 'Invalid review query');
@@ -2812,6 +2860,13 @@ export class LiquidacionesService implements OnModuleInit {
         provisionalRent: cover ? cover.provisional.newAmount.toString() : null,
         officialRent: cover ? cover.final.newAmount.toString() : null,
         adjustmentId: cover ? cover.final.id : (late.at(-1)?.id ?? null),
+        // Para decidir el mes sin cruzar tablas: cuándo se emitió (la fecha con que la revisión la
+        // compara: el envío, o la generación si no tiene fecha de envío) y cuándo se aplicaron el
+        // provisorio y el definitivo que la tocan.
+        issuedAt: at,
+        issuedAtSource: liq.sentAt ? 'sentAt' : 'createdAt',
+        provisionalAppliedAt: cover ? cover.provisional.appliedAt : null,
+        officialAppliedAt: cover ? cover.final.appliedAt : null,
         lateAdjustments: late.map((a: any) => ({ id: a.id, adjustmentDate: a.adjustmentDate, newAmount: a.newAmount.toString(), appliedAt: a.appliedAt })),
         generatedThen: generatedThen.toFixed(2),
         expectedNow: expectedNow.toFixed(2),
@@ -2897,7 +2952,7 @@ export class LiquidacionesService implements OnModuleInit {
     tenantId: string,
     trigger: RefreshTrigger,
     apply = true,
-  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan; skip?: RefreshSkipped }> {
     return this.prisma.client.$transaction((tx: any) => this.refreshDraftIn(tx, draftId, tenantId, trigger, apply));
   }
 
@@ -2908,20 +2963,21 @@ export class LiquidacionesService implements OnModuleInit {
     tenantId: string,
     trigger: RefreshTrigger,
     apply = true,
-  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan; skip?: RefreshSkipped }> {
     {
       await this.lockLiquidacion(tx, tenantId, draftId);
       const draft = await tx.liquidacion.findFirst({
         where: { id: draftId },
         include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
       });
-      if (!draft || !isEditableStatus(draft.status)) return { result: 'skipped' as const };
+      if (!draft || !isEditableStatus(draft.status)) return skippedDraft(draftId, 'NOT_EDITABLE', draft);
       const contract = await this.loadContractForRent(draft.contractId, tx);
       const defaults = await this.operationalDefaults.get(tenantId);
       const { built, state } = await this.rentStateFrom(draft, draft.lineItems, contract, defaults, tx);
       // Un contrato que ya no liquida ese mes, o que cambió de moneda, no se resuelve acá: el borrador
       // queda sin coincidir y se restablece, se confirma o se vuelve a generar a mano.
-      if (!built || state.currencyMismatch) return { result: 'skipped' as const };
+      if (!built) return skippedDraft(draft.id, 'NOT_BILLED', draft);
+      if (state.currencyMismatch) return skippedDraft(draft.id, 'CURRENCY_MISMATCH', draft);
 
       const target = expectedHash(state.expected);
       const annotate = async () => {
@@ -2999,14 +3055,16 @@ export class LiquidacionesService implements OnModuleInit {
       select: { id: true },
       orderBy: [{ period: 'asc' }, { id: 'asc' }],
     });
-    const results: { id: string; result: RefreshResult }[] = [];
+    const results: { id: string; result: RefreshResult; reason?: RefreshSkipReason }[] = [];
     const changes: RefreshPlan[] = [];
+    const skippedDrafts: RefreshSkipped[] = [];
     const failed: { id: string; error: string }[] = [];
     for (const draft of drafts) {
       try {
         const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance' }, !dryRun);
-        results.push({ id: draft.id, result: outcome.result });
+        results.push({ id: draft.id, result: outcome.result, ...(outcome.skip ? { reason: outcome.skip.reason } : {}) });
         if (outcome.plan) changes.push(outcome.plan);
+        if (outcome.skip) skippedDrafts.push(outcome.skip);
       } catch (error) {
         failed.push(this.failureOf(draft.id, error));
       }
@@ -3035,7 +3093,7 @@ export class LiquidacionesService implements OnModuleInit {
       });
     }
     this.logger.log('Drafts recalculated', { ...summary, emittedNotConforming: emittedNotConforming.length });
-    return { ...summary, results, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences, toReview };
+    return { ...summary, results, skippedDrafts, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences, toReview };
   }
 
   /**

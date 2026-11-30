@@ -119,6 +119,17 @@ export class LiquidacionesController {
   }
 
   /**
+   * GET /liquidaciones/rent-differences/pending-review — Cuántos meses anteriores al cambio siguen
+   * sin resolver en la inmobiliaria y en qué contratos (`{ count, contracts: [{ contractId,
+   * property, periods }] }`). Lo muestra la pantalla de generar.
+   */
+  @Roles(...BILLING_READ_ROLES)
+  @Get('rent-differences/pending-review')
+  async pendingLegacyReview() {
+    return this.liquidacionesService.pendingLegacyReview();
+  }
+
+  /**
    * POST /liquidaciones/rent-differences/settle-covered — Saldar en 0, de a varios y con un motivo
    * común, meses a revisar a mano que lo cobrado antes del cambio ya cubre. Devuelve la lista.
    */
