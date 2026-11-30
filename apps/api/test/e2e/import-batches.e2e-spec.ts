@@ -570,7 +570,8 @@ describe('Importación por lotes (e2e)', () => {
     await post({ dryRun: false, ...base }).expect(201);
     const row = (startDate: string) =>
       ({ ...base.contracts[0], externalRef: 'C-3', startDate, endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined }) as any;
-    // C-1 termina el 31/12/2027.
+    // C-1 termina el 31/12/2027, con el fin real decidido (un activo sin fin real ocupa sin fin: CP-3343).
+    await prisma.baseClient.contract.updateMany({ where: { externalRef: 'C-1' }, data: { actualEndDate: new Date('2027-12-31T00:00:00.000Z') } });
     const blocked = await post({ dryRun: false, contracts: [row('2027-12-31')] }).expect(201);
     const error = rowFor(blocked, 'C-3').errors[0];
     expect(error.code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
@@ -619,6 +620,26 @@ describe('Importación por lotes (e2e)', () => {
       expect({ deliveredAt: iso(row.deliveredAt), actualEndDate: iso(row.actualEndDate) }).toEqual({ deliveredAt: '2024-11-30', actualEndDate: '2024-11-30' });
       expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
     });
+  });
+
+  it('CP-3343 — una fila activa sobre una propiedad con otro activo sin fin real (del lote o de la base) se rechaza con el motivo: no se deduce el final de un activo', async () => {
+    const base = portfolio();
+    const later = { ...base.contracts[0], externalRef: 'C-3', startDate: '2028-01-01', endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    const res = await post({ dryRun: false, ...base, contracts: [base.contracts[0], later] }).expect(201);
+    const error = rowFor(res, 'C-3').errors[0];
+    expect(error.code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect(error.message).toContain('C-1 is active with no real end date');
+    expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(0);
+    expect((await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } })).actualEndDate).toBeNull();
+  });
+
+  it('CP-3344 — un Archivado (un borrador descartado) no cuenta como contrato posterior: el vencido sin fechas queda sin decisión', async () => {
+    const base = portfolio();
+    const archived = { ...base.contracts[0], status: 'Archivado', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    const res = await post({ dryRun: false, ...base, contracts: [archived, base.contracts[1]] }).expect(201);
+    expect(res.body.counts.errors).toBe(0);
+    expect(await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-OLD' } })).toMatchObject({ deliveredAt: null, actualEndDate: null });
+    expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
   });
 
   it('consulta de lotes y filas, con filtro por acción', async () => {

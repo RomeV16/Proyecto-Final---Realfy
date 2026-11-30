@@ -17,5 +17,8 @@ INSERT INTO "contracts" ("id", "tenantId", "propertyId", "contractType", "status
   -- Ya tiene fin real: no se toca.
   ('venc-con-fin-real',      'tenant-b', 'prop-b1', 'Alquiler', 'Vencido',  '2025-01-01', '2025-12-31', 80000.00, 'IPC', 'Trimestral', true,  NULL, '2025-12-31', now()),
   -- Cerrado (por una entrega de antes de que se guardara la fecha de entrega): no es «sin decisión».
-  ('venc-cerrado',           'tenant-b', 'prop-b1', 'Alquiler', 'Vencido',  '2024-01-01', '2024-12-31', 80000.00, 'IPC', 'Trimestral', false, '2025-01-05 12:00:00', NULL, now());
+  ('venc-cerrado',           'tenant-b', 'prop-b1', 'Alquiler', 'Vencido',  '2024-01-01', '2024-12-31', 80000.00, 'IPC', 'Trimestral', false, '2025-01-05 12:00:00', NULL, now()),
+  -- En prop-5 lo único posterior es un borrador que se descartó (Archivado): nunca estuvo vigente, queda sin decisión.
+  ('venc-posterior-archivado', 'tenant-a', 'prop-5', 'Alquiler', 'Vencido',  '2025-01-01', '2025-12-31', 80000.00, 'IPC', 'Trimestral', true,  NULL, NULL, now()),
+  ('arch-posterior',         'tenant-a', 'prop-5',  'Alquiler', 'Archivado', '2026-01-01', '2027-12-31', 80000.00, 'IPC', 'Trimestral', false, '2026-02-01 12:00:00', NULL, now());
 COMMIT;

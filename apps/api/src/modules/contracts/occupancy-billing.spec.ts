@@ -121,25 +121,16 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
   const months: Date[] = [];
   for (let y = 2026; y <= 2028; y += 1) for (let m = 0; m < 12; m += 1) months.push(new Date(Date.UTC(y, m, 1)));
 
-  it.each(['2026-05-01', '2026-11-30', '2027-06-01'])('con hoy %s, ningún día facturado queda sin ocupar', (todayIso) => {
-    const today = d(todayIso);
+  /** Cada día facturado (mes por mes, con la facturación real) cae dentro de lo que ocupa; sin excepciones. */
+  function checkAll(rows: Row[], today: Date): number {
     let billedMonths = 0;
-    const rows = combinations();
-    expect(rows).toHaveLength(86);
     for (const row of rows) {
       const until = occupiedUntil(row, today);
       for (const period of months) {
         const last = lastBilledDay(row, period);
         if (!last) continue;
         billedMonths += 1;
-        const label = { id: row.id, status: row.status, endDate: iso(row.endDate), actual: row.actualEndDate && iso(row.actualEndDate), delivered: row.deliveredAt && iso(row.deliveredAt), period: iso(period) };
-        // La única excepción: un activo sin fin real cuyo fin pactado todavía no llegó ocupa hasta ese fin; si sigue
-        // activo, desde el día siguiente ocupa sin fin. Los días que se facturarían después son futuros.
-        const pending = row.status === 'Activo' && !row.actualEndDate && row.endDate.getTime() >= today.getTime() && last.getTime() > row.endDate.getTime();
-        if (pending) {
-          expect({ ...label, future: last.getTime() > today.getTime(), later: occupiedUntil(row, plus(row.endDate, 1)) }).toEqual({ ...label, future: true, later: null });
-          continue;
-        }
+        const label = { id: row.id, status: row.status, endDate: iso(row.endDate), actual: row.actualEndDate && iso(row.actualEndDate), delivered: row.deliveredAt && iso(row.deliveredAt), today: iso(today), period: iso(period) };
         const occupied = until === null || (until !== undefined && last.getTime() <= until.getTime());
         expect({ ...label, occupied }).toEqual({ ...label, occupied: true });
         // La consulta de superposición dice lo mismo: otro contrato que empieza el último día facturado la pisa.
@@ -147,7 +138,30 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
         expect({ ...label, where: matches(occupyingRentalsWhere(candidate, today), row) }).toEqual({ ...label, where: true });
       }
     }
-    expect(billedMonths).toBeGreaterThan(100);
+    return billedMonths;
+  }
+
+  it.each(['2026-05-01', '2026-11-30', '2027-06-01'])('con hoy %s, ningún día facturado queda sin ocupar', (todayIso) => {
+    const rows = combinations();
+    expect(rows).toHaveLength(86);
+    expect(checkAll(rows, d(todayIso))).toBeGreaterThan(100);
+  });
+
+  it.each(['2026-05-01', '2026-11-30', '2027-06-01'])('con hoy %s, un activo con el fin pactado hoy, ayer, mañana o dentro de un mes, con y sin fin real', (todayIso) => {
+    const today = d(todayIso);
+    const rows: Row[] = [];
+    let n = 0;
+    for (const offset of [-1, 0, 1, 31]) {
+      const endDate = plus(today, offset);
+      for (const actual of [null, endDate, plus(endDate, 45)]) {
+        rows.push({ id: `a${++n}`, propertyId: 'p1', contractType: 'Alquiler', status: 'Activo', isActive: true, closedAt: null, startDate: d('2026-01-10'), endDate, actualEndDate: actual, terminationDate: null, deliveredAt: null });
+      }
+    }
+    expect(checkAll(rows, today)).toBeGreaterThan(0);
+    // Un activo sin fin real ocupa sin fin, siempre; con el fin real fijado, hasta ese día y la facturación termina ahí.
+    for (const row of rows) {
+      expect(occupiedUntil(row, today)).toEqual(row.actualEndDate ?? null);
+    }
   });
 });
 
