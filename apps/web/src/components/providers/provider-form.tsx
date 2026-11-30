@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { isValidCuit } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
+import { useCanRead } from '@/lib/permissions';
 import { formatCuitInput } from '@/lib/cuit';
 import { Link } from '@/i18n/navigation';
 import { optionalText, withoutUndefined, type FormMode } from '@/lib/form-body';
@@ -43,13 +44,15 @@ export function parseList(raw: string): string[] {
 }
 
 /** Cuerpo de alta (`POST /providers`) o edición (`PATCH /providers/:id`). Al editar, vaciar un dato lo borra. */
-export function providerBody(values: ProviderFormValues, mode: FormMode) {
+export function providerBody(values: ProviderFormValues, mode: FormMode, canReadDocument = true) {
+  // Sin permiso para ver documentos el CUIT llega oculto: al editar no se manda vacío (borraría el guardado).
+  const hiddenCuit = mode === 'edit' && !canReadDocument && !values.cuit.trim();
   return withoutUndefined({
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
     email: optionalText(values.email, mode),
     phone: optionalText(values.phone, mode),
-    cuit: optionalText(values.cuit, mode),
+    cuit: hiddenCuit ? undefined : optionalText(values.cuit, mode),
     rubros: parseList(values.rubros),
     coverageZones: parseList(values.coverageZones),
     notes: optionalText(values.notes, mode),
@@ -71,6 +74,7 @@ interface ProviderFormProps {
 export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, cancelSlot }: ProviderFormProps) {
   const tForm = useTranslations('providers.form');
   const tCommon = useTranslations('common');
+  const canReadDocument = useCanRead('persons.document');
 
   const [values, setValues] = useState<ProviderFormValues>({ ...EMPTY, ...initial });
   const [submitting, setSubmitting] = useState(false);
@@ -102,7 +106,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
     }
     setSubmitting(true);
     try {
-      const body = providerBody(values, mode);
+      const body = providerBody(values, mode, canReadDocument);
       if (mode === 'create') {
         const created = await apiClient<{ id: string; reused?: boolean; ignoredFields?: string[] }>('/providers', {
           method: 'POST',

@@ -25,6 +25,13 @@ describe('ProviderForm', () => {
     expect(parseList(' Plomería, ,Gas,Plomería ')).toEqual(['Plomería', 'Gas']);
   });
 
+  it('CP-3128 — providerBody no manda vacío al editar el CUIT que la política le oculta al rol; si lo escribe, sí', () => {
+    const values = { firstName: 'A', lastName: 'B', email: '', phone: '', cuit: '', rubros: 'Gas', coverageZones: 'CABA', notes: '' };
+    expect(providerBody(values, 'edit', false)).not.toHaveProperty('cuit');
+    expect(providerBody(values, 'edit', true)).toMatchObject({ cuit: null });
+    expect(providerBody({ ...values, cuit: '20-11111111-2' }, 'edit', false)).toMatchObject({ cuit: '20-11111111-2' });
+  });
+
   it('providerBody omite lo vacío al crear y manda null al editar', () => {
     const values = { firstName: ' Ana ', lastName: 'P', email: '', phone: '', cuit: '', rubros: 'A', coverageZones: 'Z', notes: '' };
     expect(providerBody(values, 'create')).toEqual({ firstName: 'Ana', lastName: 'P', rubros: ['A'], coverageZones: ['Z'] });

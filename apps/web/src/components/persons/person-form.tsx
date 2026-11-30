@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
+import { useCanRead } from '@/lib/permissions';
 import { optionalText, withoutUndefined } from '@/lib/form-body';
 import { formatCuitInput } from '@/lib/cuit';
 
@@ -60,21 +61,25 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     translate: useSchemaMessages(),
   });
 
+  // A quien la política le oculta los documentos, la ficha le llega sin DNI ni CUIT: al editar no se mandan vacíos
+  // (borrarían los guardados); solo se mandan si los escribe.
+  const canReadDocument = useCanRead('persons.document');
   const handleSubmit = submit(async () => {
     const text = (value: string) => optionalText(value, mode);
+    const document = (value: string) => (mode === 'edit' && !canReadDocument && !value.trim() ? undefined : text(value));
     const body: Record<string, unknown> = withoutUndefined({
       firstName: form.firstName,
       lastName: form.lastName,
       email: text(form.email),
       phone: text(form.phone),
       phone2: text(form.phone2),
-      cuit: text(form.cuit),
+      cuit: document(form.cuit),
       fiscalCondition: text(form.fiscalCondition),
       notes: text(form.notes),
       // Datos de la parte: al editar, vaciar un campo lo limpia (null); al crear, se omite.
       // El tipo de persona no se puede quitar: solo se manda si hay uno elegido.
       personType: optionalText(form.personType, 'create'),
-      dni: text(form.dni),
+      dni: document(form.dni ?? ''),
       address: text(form.address),
       maritalStatus: text(form.maritalStatus),
       nationality: text(form.nationality),
