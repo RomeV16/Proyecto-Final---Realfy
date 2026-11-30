@@ -3,6 +3,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { contentDisposition, FILE_RESPONSE_CSP } from '../../common/files/download-headers';
 import { FileAccessService, type FileSummary } from '../../common/files/file-access.service';
+import { FilesBusyError } from '../../common/files/semaphore';
 
 /** Límite propio de las rutas de archivos (el global es de 600 por minuto). */
 const FILES_THROTTLE = { default: { ttl: 60000, limit: 120 } };
@@ -25,7 +26,8 @@ export class FilesController {
 
   /**
    * GET /files/:id — el contenido descifrado. `?variant=thumb` pide la miniatura (solo clase B);
-   * `?disposition=inline` lo muestra en lugar de descargarlo. Sin rangos.
+   * `?disposition=inline` muestra una imagen en lugar de descargarla (un PDF se descarga siempre). Sin rangos.
+   * La memoria que toma la descarga se devuelve cuando la respuesta terminó o el cliente cortó.
    */
   @Get(':id')
   async download(
@@ -33,14 +35,36 @@ export class FilesController {
     @Query('variant') variant: string | undefined,
     @Query('disposition') disposition: string | undefined,
     @Headers('user-agent') userAgent: string | undefined,
+    @Headers('sec-fetch-site') fetchSite: string | undefined,
+    @Headers('referer') referer: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
-    const opened = await this.files.open({
-      fileId: id,
-      variant: oneOf(variant, ['original', 'thumb'] as const, 'original', 'variant'),
-      disposition: oneOf(disposition, ['attachment', 'inline'] as const, 'attachment', 'disposition'),
-      userAgent: userAgent ?? null,
-    });
+    let opened;
+    try {
+      opened = await this.files.open({
+        fileId: id,
+        variant: oneOf(variant, ['original', 'thumb'] as const, 'original', 'variant'),
+        disposition: oneOf(disposition, ['attachment', 'inline'] as const, 'attachment', 'disposition'),
+        userAgent: userAgent ?? null,
+        fetchSite: fetchSite ?? null,
+        referer: referer ?? null,
+      });
+    } catch (err) {
+      if (err instanceof FilesBusyError) res.set('Retry-After', String(err.retryAfterSeconds));
+      throw err;
+    }
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      opened.release();
+    };
+    if (res.destroyed || res.writableFinished) {
+      release();
+    } else {
+      res.once('finish', release);
+      res.once('close', release);
+    }
     res.set({
       'Content-Type': opened.mimeType,
       'Content-Length': String(opened.content.length),
@@ -57,7 +81,7 @@ export class FilesController {
 
   /** GET /files/:id/meta — tipo, tamaño y fecha; el nombre original solo para quien puede abrirlo. */
   @Get(':id/meta')
-  meta(@Param('id') id: string): Promise<FileSummary> {
-    return this.files.describe(id);
+  meta(@Param('id') id: string, @Headers('user-agent') userAgent: string | undefined): Promise<FileSummary> {
+    return this.files.describe(id, userAgent ?? null);
   }
 }

@@ -44,6 +44,30 @@ export function cacheControlFor(dataClass: FileDataClass, mimeType: string): str
   return dataClass === 'Interno' && mimeType.startsWith('image/') ? 'private, max-age=3600, immutable' : 'no-store';
 }
 
+/** Orígenes de la web (los mismos que admite CORS en `main.ts`): `CORS_ORIGINS` o `http://localhost:3000`. */
+export function allowedWebOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
+  return env.CORS_ORIGINS ? env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean) : ['http://localhost:3000'];
+}
+
+/**
+ * Si un pedido de archivo puede venir de donde viene (B8 de la revisión del PR #284). `Cross-Origin-Resource-Policy:
+ * same-site` deja que la web (otro subdominio del mismo sitio) muestre las imágenes, pero también los micrositios
+ * (`*.sitios.realfy.app`), que a estos efectos son de terceros. Se rechaza:
+ * - un pedido que el navegador marca `Sec-Fetch-Site: cross-site`;
+ * - un pedido con `Referer` de una página que no es la web (un micrositio, por ejemplo) o que no se puede leer.
+ * Sin `Referer` se acepta (abrir el enlace a mano, un navegador que no lo manda): una página que lo suprime a
+ * propósito no queda bloqueada por esto, y eso queda dicho en el ADR-0024.
+ */
+export function requestOriginAllowed(fetchSite: string | null | undefined, referer: string | null | undefined, allowed: readonly string[]): boolean {
+  if (fetchSite === 'cross-site') return false;
+  if (!referer) return true;
+  try {
+    return allowed.includes(new URL(referer).origin);
+  } catch {
+    return false;
+  }
+}
+
 export interface VolumeLimits {
   /** Más archivos distintos de clase A que esto en una hora avisa a los Admin. */
   hourlyAlert: number;

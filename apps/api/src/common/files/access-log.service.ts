@@ -3,7 +3,17 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export type AccessActorType = 'Staff' | 'Portal' | 'System' | 'Operator';
-export type AccessAction = 'View' | 'Download' | 'Upload' | 'Share' | 'Unshare' | 'Delete' | 'Rewrap' | 'Purge' | 'Export';
+export type AccessAction =
+  | 'View'
+  | 'Download'
+  | 'Meta'
+  | 'Upload'
+  | 'Share'
+  | 'Unshare'
+  | 'Delete'
+  | 'Rewrap'
+  | 'Purge'
+  | 'Export';
 export type AccessOutcome = 'Granted' | 'Denied';
 export type AccessReason =
   | 'ROLE'
@@ -15,7 +25,9 @@ export type AccessReason =
   | 'VOLUME'
   | 'DECRYPT_FAILED'
   | 'KEY_UNAVAILABLE'
-  | 'STORAGE';
+  | 'STORAGE'
+  | 'ORIGIN'
+  | 'BUSY';
 
 export interface AccessActor {
   type: AccessActorType;
@@ -35,7 +47,18 @@ export interface AccessEntry {
   userAgent?: string | null;
 }
 
+/** Control de volumen de una apertura: tope de documentos distintos desde `since`. */
+export interface VolumeCheck {
+  limit: number;
+  since: Date;
+}
+
 const MAX_USER_AGENT = 255;
+/** Filas `NOT_FOUND` por usuario y hora (B10 de la revisión del PR #284): los siguientes 404 no se registran. */
+export const MAX_NOT_FOUND_ROWS_PER_HOUR = 20;
+const HOUR_MS = 60 * 60 * 1000;
+
+type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'sensitiveAccessLog'>;
 
 /**
  * Registro de accesos a datos sensibles (`sensitive_access_logs`, ADR-0024). Solo inserta: no hay método para
@@ -50,20 +73,26 @@ export class AccessLogService {
 
   /** Escribe la fila o lanza: quien concede un acceso no entrega nada si no quedó registrado. */
   async record(entry: AccessEntry): Promise<void> {
-    await this.prisma.baseClient.sensitiveAccessLog.create({
-      data: {
-        tenantId: entry.tenantId,
-        resource: entry.resource,
-        subjectId: entry.subjectId,
-        actorType: entry.actor.type,
-        actorId: entry.actor.id ?? null,
-        actorRole: entry.actor.role ?? null,
-        action: entry.action,
-        outcome: entry.outcome,
-        reason: entry.reason ?? null,
-        ipAddress: entry.ipAddress ?? null,
-        userAgent: entry.userAgent ? entry.userAgent.slice(0, MAX_USER_AGENT) : null,
-      },
+    await this.insert(this.prisma.baseClient, entry);
+  }
+
+  /**
+   * Concede una apertura: escribe la fila `Granted` o lanza. Con `volume`, en la misma transacción y con un bloqueo
+   * por usuario (`pg_advisory_xact_lock`), primero cuenta los documentos distintos que el usuario abrió desde
+   * `volume.since` (sin contar este): al tope no escribe y devuelve `volume`. Así pedidos simultáneos no pasan el tope.
+   */
+  async grant(entry: AccessEntry, volume?: VolumeCheck): Promise<'granted' | 'volume'> {
+    const actorId = entry.actor.id;
+    if (!volume || !actorId) {
+      await this.record(entry);
+      return 'granted';
+    }
+    return this.prisma.baseClient.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM (SELECT pg_advisory_xact_lock(hashtext(${`files-volume:${entry.tenantId}:${actorId}`}))) AS bloqueo`;
+      const opened = await this.countDistinct(tx, entry.tenantId, actorId, volume.since, entry.subjectId);
+      if (opened >= volume.limit) return 'volume' as const;
+      await this.insert(tx, entry);
+      return 'granted' as const;
     });
   }
 
@@ -79,11 +108,38 @@ export class AccessLogService {
   }
 
   /**
-   * Archivos distintos de clase A que el usuario abrió desde `since`, sin contar `exceptFileId`. Lo usa el control de
-   * volumen (plan de documentos, §4.4).
+   * Un 404 por un id que no existe (o de otra inmobiliaria): se registra hasta `MAX_NOT_FOUND_ROWS_PER_HOUR` por
+   * usuario y hora; los siguientes quedan solo en el registro de la API. La decisión depende solo del conteo del
+   * usuario, no de si el archivo existe en otra inmobiliaria: no agrega un canal de tiempo.
    */
-  async distinctSensitiveOpens(tenantId: string, actorId: string, since: Date, exceptFileId: string | null): Promise<number> {
-    const rows = await this.prisma.baseClient.$queryRaw<Array<{ n: number }>>(Prisma.sql`
+  async recordNotFound(entry: AccessEntry): Promise<void> {
+    const actorId = entry.actor.id;
+    if (actorId) {
+      try {
+        const recent = await this.prisma.baseClient.sensitiveAccessLog.count({
+          where: { tenantId: entry.tenantId, actorId, reason: 'NOT_FOUND', createdAt: { gte: new Date(Date.now() - HOUR_MS) } },
+        });
+        if (recent >= MAX_NOT_FOUND_ROWS_PER_HOUR) {
+          this.logger.warn(`404 de archivos sin registrar: tenant=${entry.tenantId} usuario=${actorId} pasó ${MAX_NOT_FOUND_ROWS_PER_HOUR} por hora`);
+          return;
+        }
+      } catch (err) {
+        this.logger.error(`No se pudo contar los 404 de archivos (tenant=${entry.tenantId}): ${(err as Error).name}`);
+      }
+    }
+    await this.recordQuietly(entry);
+  }
+
+  /**
+   * Archivos distintos de clase A que el usuario abrió desde `since`, sin contar `exceptFileId`. Lo usan el control de
+   * volumen y el aviso por hora (plan de documentos, §4.4).
+   */
+  distinctSensitiveOpens(tenantId: string, actorId: string, since: Date, exceptFileId: string | null): Promise<number> {
+    return this.countDistinct(this.prisma.baseClient, tenantId, actorId, since, exceptFileId);
+  }
+
+  private async countDistinct(db: Db, tenantId: string, actorId: string, since: Date, exceptFileId: string | null): Promise<number> {
+    const rows = await db.$queryRaw<Array<{ n: number }>>(Prisma.sql`
       -- incluye eliminados: lo que el usuario abrió cuenta para el volumen aunque el archivo se haya eliminado después.
       SELECT count(DISTINCT l."subjectId")::int AS n
       FROM "sensitive_access_logs" l
@@ -94,8 +150,26 @@ export class AccessLogService {
         AND l."outcome" = 'Granted'
         AND l."action" IN ('View', 'Download')
         AND l."createdAt" >= ${since}
-        AND f."dataClass" = 'Sensible'
+        AND f."purpose" IN ('PersonDocument', 'ContractDocument')
         AND l."subjectId" <> ${exceptFileId ?? ''}`);
     return rows[0]?.n ?? 0;
+  }
+
+  private async insert(db: Db, entry: AccessEntry): Promise<void> {
+    await db.sensitiveAccessLog.create({
+      data: {
+        tenantId: entry.tenantId,
+        resource: entry.resource,
+        subjectId: entry.subjectId,
+        actorType: entry.actor.type,
+        actorId: entry.actor.id ?? null,
+        actorRole: entry.actor.role ?? null,
+        action: entry.action,
+        outcome: entry.outcome,
+        reason: entry.reason ?? null,
+        ipAddress: entry.ipAddress ?? null,
+        userAgent: entry.userAgent ? entry.userAgent.slice(0, MAX_USER_AGENT) : null,
+      },
+    });
   }
 }
