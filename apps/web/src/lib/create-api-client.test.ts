@@ -194,6 +194,25 @@ describe('createApiClient.request', () => {
   });
 });
 
+describe('createApiClient: aviso de un 403 (CP-3536)', () => {
+  const make = (extra = {}) => createApiClient({ baseUrl: '/api', loginPath: '/auth/login', ...extra });
+
+  it('CP-3536 — un 403 avisa con el error antes de rechazar; otro error no avisa', async () => {
+    const onForbidden = vi.fn();
+    fetchMock.mockResolvedValueOnce(json(403, { statusCode: 403, error: 'FORBIDDEN', message: 'No' }));
+    const err = await rejected(make({ onForbidden }).request('/x'));
+    expect(err.status).toBe(403);
+    expect(onForbidden).toHaveBeenCalledTimes(1);
+    expect(onForbidden.mock.calls[0][0]).toBe(err);
+    fetchMock.mockResolvedValueOnce(json(409, { statusCode: 409, error: 'X', message: 'No' }));
+    await rejected(make({ onForbidden }).request('/x'));
+    expect(onForbidden).toHaveBeenCalledTimes(1);
+    // Sin el aviso configurado, un 403 se rechaza igual.
+    fetchMock.mockResolvedValueOnce(json(403, { statusCode: 403, error: 'READ_FORBIDDEN', message: 'No' }));
+    expect((await rejected(make().request('/x'))).errorCode).toBe('READ_FORBIDDEN');
+  });
+});
+
 describe('createApiClient.blob', () => {
   const make = () => createApiClient({ baseUrl: '/api', loginPath: '/auth/login' });
 

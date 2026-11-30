@@ -5,7 +5,7 @@ import { READ_RESOURCES } from '@realfy/shared';
 
 const { apiClient, auth } = vi.hoisted(() => ({
   apiClient: vi.fn(),
-  auth: { user: null as { id: string; role: string } | null },
+  auth: { user: null as { id: string; role: string; roles?: string[] } | null },
 }));
 
 vi.mock('@/lib/api-client', () => ({ apiClient: (...a: unknown[]) => apiClient(...a) }));
@@ -109,6 +109,22 @@ describe('useReadAccess / useCanRead', () => {
     apiClient.mockResolvedValueOnce(response({ 'persons.bankAccounts': false }));
     act(() => invalidateReadAccess());
     await screen.findByText('bancos:false');
+    expect(apiClient).toHaveBeenCalledTimes(2);
+  });
+
+  it('CP-3537 — un cambio de roles del mismo usuario vuelve a consultar; el mismo conjunto en otro orden no', async () => {
+    auth.user = { id: 'u1', role: 'Ventas', roles: ['Ventas'] };
+    apiClient.mockResolvedValue(response({ 'persons.bankAccounts': false }));
+    const view = render(<Probe />);
+    await screen.findByText('bancos:false');
+    apiClient.mockResolvedValue(response());
+    auth.user = { id: 'u1', role: 'Liquidaciones', roles: ['Liquidaciones', 'Ventas'] };
+    view.rerender(<Probe />);
+    await screen.findByText('bancos:true');
+    expect(apiClient).toHaveBeenCalledTimes(2);
+    auth.user = { id: 'u1', role: 'Liquidaciones', roles: ['Ventas', 'Liquidaciones'] };
+    view.rerender(<Probe />);
+    expect(screen.getByText('bancos:true')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledTimes(2);
   });
 
