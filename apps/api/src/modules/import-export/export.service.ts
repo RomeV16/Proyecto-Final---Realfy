@@ -2,7 +2,16 @@ import { Injectable, Logger } from '@nestjs/common';
 import { todayIsoInAR } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { buildCsv, buildXlsx, type TabularColumn } from '../../common/export/tabular';
+import {
+  columnResources,
+  omittedColumnsSheet,
+  readableColumns,
+  withOmittedColumnsNote,
+  type ExportColumn,
+  type ReadableColumns,
+} from '../../common/export/readable-columns';
 
 const PROPERTY_COLUMNS: TabularColumn[] = [
   { header: 'Título', key: 'title', width: 30 },
@@ -25,17 +34,18 @@ const PROPERTY_COLUMNS: TabularColumn[] = [
   { header: 'Moneda', key: 'currency', width: 10 },
 ];
 
-const PERSON_COLUMNS: TabularColumn[] = [
+/** Columnas de personas. El CUIT y la cuenta bancaria salen solo si la política de lectura del rol los deja leer. */
+export const PERSON_COLUMNS: ExportColumn[] = [
   { header: 'Nombre', key: 'firstName', width: 20 },
   { header: 'Apellido', key: 'lastName', width: 20 },
   { header: 'Email', key: 'email', width: 30 },
   { header: 'Teléfono', key: 'phone', width: 20 },
   { header: 'Teléfono 2', key: 'phone2', width: 20 },
-  { header: 'CUIT/CUIL', key: 'cuit', width: 18 },
+  { header: 'CUIT/CUIL', key: 'cuit', width: 18, resource: 'persons.document' },
   { header: 'Condición Fiscal', key: 'fiscalCondition', width: 20 },
-  { header: 'Banco', key: 'bankName', width: 20 },
-  { header: 'CBU', key: 'cbu', width: 25 },
-  { header: 'Alias Bancario', key: 'bankAlias', width: 20 },
+  { header: 'Banco', key: 'bankName', width: 20, resource: 'persons.bankAccounts' },
+  { header: 'CBU', key: 'cbu', width: 25, resource: 'persons.bankAccounts' },
+  { header: 'Alias Bancario', key: 'bankAlias', width: 20, resource: 'persons.bankAccounts' },
   { header: 'Notas', key: 'notes', width: 30 },
 ];
 
@@ -46,7 +56,18 @@ export class ExportService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly readPolicy: ReadPolicyService,
   ) {}
+
+  /** Columnas de personas que el rol del usuario puede leer, y las que se omiten. */
+  private async personColumns(): Promise<ReadableColumns> {
+    const unreadable = await this.readPolicy.unreadable(
+      this.tenantContext.getTenantId(),
+      this.tenantContext.getUserRole(),
+      columnResources(PERSON_COLUMNS),
+    );
+    return readableColumns(PERSON_COLUMNS, unreadable);
+  }
 
   // ─── Properties Export ──────────────────────────────
 
@@ -73,8 +94,9 @@ export class ExportService {
   // ─── Persons Export ─────────────────────────────────
 
   async exportPersonsCsv(): Promise<{ buffer: Buffer; fileName: string }> {
+    const { columns, omitted } = await this.personColumns();
     const data = await this.fetchPersons();
-    const csv = buildCsv(data, PERSON_COLUMNS);
+    const csv = withOmittedColumnsNote(buildCsv(data, columns), omitted);
     const fileName = `personas-${todayIsoInAR()}.csv`;
 
     this.logger.log(`Persons CSV export: ${data.length} rows`);
@@ -83,8 +105,9 @@ export class ExportService {
   }
 
   async exportPersonsExcel(): Promise<{ buffer: Buffer; fileName: string }> {
+    const { columns, omitted } = await this.personColumns();
     const data = await this.fetchPersons();
-    const buffer = await buildXlsx([{ name: 'Personas', columns: PERSON_COLUMNS, rows: data }]);
+    const buffer = await buildXlsx([{ name: 'Personas', columns, rows: data }, ...omittedColumnsSheet(omitted)]);
     const fileName = `personas-${todayIsoInAR()}.xlsx`;
 
     this.logger.log(`Persons Excel export: ${data.length} rows`);
