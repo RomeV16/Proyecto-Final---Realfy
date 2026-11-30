@@ -11,6 +11,7 @@ import {
   type DataQualitySummary,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { byCode } from '../../common/compare';
 import { parseOrThrow } from '../../common/validation/zod';
 import {
   detectContractEssentials,
@@ -240,7 +241,9 @@ export class DataQualityService {
       resource && !(await this.canRead(resource))
         ? found.map((f) => {
             const { value: _hidden, ...details } = f.details ?? {};
-            return { ...f, id: `${check}:${f.entityId}`, details };
+            // Con todos los ids del grupo: una persona con dos cuentas en dos grupos no repite el id del hallazgo.
+            const memberIds = (f.members ?? []).map((m) => m.id).sort(byCode);
+            return { ...f, id: `${check}:${memberIds.length ? memberIds.join(',') : f.entityId}`, details };
           })
         : found;
     return {
