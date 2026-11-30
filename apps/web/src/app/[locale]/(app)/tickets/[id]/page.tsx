@@ -16,7 +16,7 @@ import { useCan } from '@/lib/permissions';
 import { RepairSection } from '@/components/tickets/repair-section';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import type { RepairTicket } from '@/lib/ticket-repairs';
-import { useDeletedLabel } from '@/components/ui/deleted-mark';
+import { DeletedMark } from '@/components/ui/deleted-mark';
 
 /* ──────────── Types ──────────── */
 
@@ -138,7 +138,6 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 export default function TicketDetailPage() {
   const t = useTranslations('tickets');
-  const deletedLabel = useDeletedLabel();
   const tRoles = useTranslations('users.roles');
   const tErrors = useTranslations('errors');
   const params = useParams();
@@ -412,9 +411,15 @@ export default function TicketDetailPage() {
     );
   }
 
-  const propertyLabel = ticket.property
-    ? [deletedLabel(ticket.property.title, ticket.property.deletedAt), ticket.property.street, ticket.property.city].filter(Boolean).join(' · ')
-    : '—';
+  const propertyLabel = ticket.property ? (
+    <>
+      {ticket.property.title}
+      <DeletedMark deletedAt={ticket.property.deletedAt} href={`/properties/${ticket.property.id}`} />
+      {[ticket.property.street, ticket.property.city].filter(Boolean).map((part) => ` · ${part}`)}
+    </>
+  ) : (
+    '—'
+  );
 
   const isClosed = ([TicketStatus.Resuelto, TicketStatus.Cerrado, TicketStatus.Cancelado] as string[]).includes(
     ticket.status,
@@ -631,7 +636,8 @@ export default function TicketDetailPage() {
           {ticket.provider ? (
             <div className="space-y-1">
               <p className="text-sm font-medium text-[var(--color-text)]">
-                {deletedLabel(partyName(ticket.provider), ticket.provider.deletedAt)}
+                {partyName(ticket.provider)}
+                <DeletedMark deletedAt={ticket.provider.deletedAt} href={`/providers/${ticket.provider.id}`} />
               </p>
               <p className="micro text-[var(--color-muted)]">{t('provider.assigned')}</p>
               {ticket.providerNotes && (

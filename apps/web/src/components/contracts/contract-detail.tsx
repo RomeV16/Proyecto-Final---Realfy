@@ -36,7 +36,7 @@ import {
 import { formatMoneyFixed, formatDate, formatLocalDate } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
 import { LessorsSection } from '@/components/parties/lessors-section';
-import { useDeletedLabel } from '@/components/ui/deleted-mark';
+import { DeletedMark, useDeletedLabel } from '@/components/ui/deleted-mark';
 import { ContractPowersSection } from '@/components/parties/contract-powers-section';
 import { TerminateDialog } from './terminate-dialog';
 import { SettlementsAfterEnd, type SettlementAfterEnd } from './settlements-after-end';
@@ -523,7 +523,8 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm font-medium text-slate-900">
-                    {deletedLabel(contract.property.title, contract.property.deletedAt)}
+                    {contract.property.title}
+                    <DeletedMark deletedAt={contract.property.deletedAt} href={`/properties/${contract.property.id}`} />
                   </p>
                   {contract.property.street && (
                     <p className="text-xs text-slate-500 mt-0.5">

@@ -28,7 +28,7 @@ import { useCan } from '@/lib/permissions';
 import { downloadFile } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { printReceipt } from '@/components/cash/print-receipt';
-import { useDeletedLabel } from '@/components/ui/deleted-mark';
+import { DeletedMark } from '@/components/ui/deleted-mark';
 import { isPositiveAmount, subtractAmounts, sumAmounts } from '@/lib/money';
 import { today } from '@/lib/today';
 import { amountIssue, editableAmount, MONEY, readAmount, type NumberLocale } from '@/lib/amount-input';
@@ -102,7 +102,7 @@ interface LiquidacionData {
   contract?: {
     id: string;
     property?: { id: string; title: string; street?: string; number?: string | null; city?: string; deletedAt?: string | null };
-    persons?: { role: string; person?: { firstName?: string; lastName?: string; deletedAt?: string | null } | null }[];
+    persons?: { role: string; person?: { id?: string; firstName?: string; lastName?: string; deletedAt?: string | null } | null }[];
     lessors?: { personId: string; person?: { firstName: string; lastName: string } | null }[];
   };
   lineItems: LineItem[];
@@ -166,7 +166,6 @@ function blockingPaymentsOf(err: unknown): BlockingPayment[] | null {
 
 export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const t = useTranslations('liquidaciones');
-  const deletedLabel = useDeletedLabel();
   const tDetail = useTranslations('liquidaciones.detail');
   const tDoc = useTranslations('liquidaciones.document');
   const tLineItems = useTranslations('liquidaciones.lineItems');
@@ -438,10 +437,14 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
 
   const property = data.contract?.property;
   const address = property ? [[property.street, property.number].filter(Boolean).join(' '), property.city].filter(Boolean).join(', ') : '';
-  const tenantNames = (data.contract?.persons ?? [])
+  const tenants = (data.contract?.persons ?? [])
     .filter((p) => p.role === 'Inquilino' && p.person)
-    .map((p) => deletedLabel(`${p.person?.firstName ?? ''} ${p.person?.lastName ?? ''}`.trim(), p.person?.deletedAt))
-    .filter(Boolean);
+    .map((p) => ({
+      id: p.person?.id,
+      name: `${p.person?.firstName ?? ''} ${p.person?.lastName ?? ''}`.trim(),
+      deletedAt: p.person?.deletedAt,
+    }))
+    .filter((p) => p.name);
   const money = (value: string | number) => formatMoneyFixed(value, data.currency);
   const lineItems = data.lineItems || [];
   const provenance = provenanceById(data.rentCheck);
@@ -575,7 +578,14 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
         <dl className="grid gap-4 border-b border-[var(--color-border)] px-5 py-4 sm:grid-cols-3 sm:px-8">
           <div className="min-w-0">
             <dt className={LABEL}>{tDetail('property')}</dt>
-            <dd className="mt-0.5 text-sm font-medium text-[var(--color-text)]">{property ? deletedLabel(property.title, property.deletedAt) : t('card.noProperty')}</dd>
+            <dd className="mt-0.5 text-sm font-medium text-[var(--color-text)]">{property ? (
+              <>
+                {property.title}
+                <DeletedMark deletedAt={property.deletedAt} href={property.id ? `/properties/${property.id}` : undefined} />
+              </>
+            ) : (
+              t('card.noProperty')
+            )}</dd>
             {address && <dd className="text-xs text-[var(--color-muted)]">{address}</dd>}
             {data.contract && (
               <dd className="mt-1">
@@ -588,7 +598,15 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
           <div className="min-w-0">
             <dt className={LABEL}>{tDoc('tenant')}</dt>
             <dd className="mt-0.5 text-sm font-medium text-[var(--color-text)]">
-              {tenantNames.length > 0 ? tenantNames.join(', ') : '—'}
+              {tenants.length > 0
+                ? tenants.map((p, i) => (
+                    <span key={p.id ?? `${p.name}-${i}`}>
+                      {i > 0 && ', '}
+                      {p.name}
+                      <DeletedMark deletedAt={p.deletedAt} href={p.id ? `/persons/${p.id}` : undefined} />
+                    </span>
+                  ))
+                : '—'}
             </dd>
           </div>
           <div>
