@@ -772,7 +772,7 @@ propiedad sin fin desde este cambio. La migración le completa la entrega y el f
 en la misma propiedad que estuvo vigente (Activo, Vencido, Rescindido o Renovado; nunca un borrador ni un archivado) (el
 menor entre su fin pactado y el día anterior al inicio de ese contrato), con
 una fila `expired-delivery-backfill` en la auditoría, sin tocar el estado, el cierre, la ocupación ni las liquidaciones;
-se ensaya con la verificación 56 y es idempotente. Los demás quedan sin decisión. Consultas de solo lectura:
+se ensaya con la verificación 60 y es idempotente. Los demás quedan sin decisión. Consultas de solo lectura:
 
 Antes de desplegar (y después, para ver lo que queda): vencidos sin decisión por inmobiliaria, con y sin un contrato
 posterior en la propiedad (los primeros los fecha la migración; los segundos quedan ocupando la propiedad):
