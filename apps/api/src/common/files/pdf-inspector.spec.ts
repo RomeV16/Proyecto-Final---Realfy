@@ -7,6 +7,9 @@ import {
   HIDDEN_OBJECT_PLACES,
   OBJECT_STREAM_MODES,
   hiddenObjectPdf,
+  decodeParmsByReferencePdf,
+  headerCommentPdf,
+  legitimatePdfs,
   PDF_VARIANTS,
   classicPdf,
   objectStreamDocument,
@@ -173,17 +176,87 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     }
   });
 
+  it('CP-3425 — la comparación con pdf.js en el hilo detecta por sí sola T1 y T2 (con la lectura vieja simulada) y lo legítimo pasa', async () => {
+    // Un enlace con una acción Named escondido como en T1 y en T2: con la lectura vieja simulada, la estructura no lo ve y
+    // pdf.js no informa Named; solo la comparación ve que pdf.js leyó el objeto 5 de otra forma.
+    const t1 = headerCommentPdf('namedLink', 'annots');
+    // (Con filas de 5 bytes la lectura vieja no tropieza con otra regla: así se mide solo la comparación.)
+    const t2 = decodeParmsByReferencePdf('namedLink', 'annots', 5);
+    expect(await inspector.inspect(t1, RULES, { simulate: 'header-regex', withDetail: true })).toEqual({
+      ok: false,
+      cause: 'unverifiable',
+      detail: expect.stringMatching(/^pdf\.js leyó el objeto [45] /),
+    });
+    expect(await inspector.inspect(t2, RULES, { simulate: 'decode-parms-ignored', withDetail: true })).toEqual({
+      ok: false,
+      cause: 'unverifiable',
+      detail: expect.stringMatching(/^pdf\.js leyó el objeto [45] /),
+    });
+    // Sin la simulación, la estructura los lee bien y rechaza la acción.
+    expect(await inspector.inspect(t1, RULES)).toEqual({ ok: false, cause: expect.stringMatching(/actions|unverifiable/) });
+    expect(await inspector.inspect(t2, RULES)).toEqual({ ok: false, cause: 'actions' });
+    // Los casos del revisor, simulados, tampoco pasan.
+    for (const payload of ['js', 'launch'] as const) {
+      for (const trigger of ['openaction', 'link'] as const) {
+        expect(await inspector.inspect(headerCommentPdf(payload, trigger), RULES, { simulate: 'header-regex' })).toMatchObject({ ok: false });
+        expect(await inspector.inspect(decodeParmsByReferencePdf(payload, trigger), RULES, { simulate: 'decode-parms-ignored' })).toMatchObject({ ok: false });
+      }
+    }
+    const wrong: string[] = [];
+    for (const [name, pdf] of await legitimatePdfs()) {
+      const verdict = await inspector.inspect(pdf, RULES, { withDetail: true });
+      if (!verdict.ok) wrong.push(`${name}: ${JSON.stringify(verdict)}`);
+    }
+    expect(wrong).toEqual([]);
+  }, 120000);
+
+  it('CP-3426 — una inmobiliaria no ocupa los dos hilos a la vez ni más de la mitad de la cola (T5)', async () => {
+    const pool = new PdfInspector({ poolSize: 2, maxQueue: 4, waitTimeoutMs: 5000 });
+    try {
+      await pool.check();
+      const slow = slowPdf(150, 1000);
+      const a = [0, 1, 2].map(() => pool.inspect(slow, RULES, { tenant: 'a' }));
+      // De «a» corre una y esperan dos (la mitad de la cola); la cuarta recibe 503.
+      expect(pool.runningFor('a')).toBe(1);
+      expect(pool.queuedFor('a')).toBe(2);
+      await expect(pool.inspect(slow, RULES, { tenant: 'a' })).rejects.toBeInstanceOf(FilesBusyError);
+      // Otra inmobiliaria usa el segundo hilo enseguida.
+      const b = pool.inspect(plainPdf(), RULES, { tenant: 'b' });
+      expect(pool.runningFor('b')).toBe(1);
+      expect(await b).toEqual({ ok: true });
+      for (const verdict of await Promise.all(a)) expect(verdict).toEqual({ ok: false, cause: 'unverifiable' });
+    } finally {
+      await pool.onModuleDestroy();
+    }
+  }, 60000);
+
+  it('CP-3427 — en producción no se arranca el trabajador desde el fuente: sin el compilado, no está disponible', async () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    const production = new PdfInspector();
+    try {
+      expect(await production.check()).toBe('unavailable');
+    } finally {
+      process.env.NODE_ENV = previous;
+      await production.onModuleDestroy();
+    }
+  });
+
   it('no bloquea el hilo principal: mientras se revisa, el bucle de eventos sigue atendiendo', async () => {
     let ticks = 0;
     const timer = setInterval(() => {
       ticks++;
     }, 5);
     timer.unref();
+    const started = Date.now();
     try {
-      await Promise.all([inspector.inspect(slowPdf(300, 1000), RULES), inspector.inspect(objectStreamPdf('notype'), RULES)]);
+      // Revisiones seguidas durante al menos 300 ms: el temporizador del hilo principal tiene que seguir corriendo.
+      while (Date.now() - started < 300) {
+        await Promise.all([inspector.inspect(slowPdf(150, 1000), RULES), inspector.inspect(objectStreamPdf('notype'), RULES)]);
+      }
     } finally {
       clearInterval(timer);
     }
-    expect(ticks).toBeGreaterThan(3);
+    expect(ticks).toBeGreaterThan((Date.now() - started) / 5 / 4);
   });
 });

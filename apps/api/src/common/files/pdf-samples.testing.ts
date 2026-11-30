@@ -405,13 +405,22 @@ const REVIEWER_LINK_PAGES = (action: string): Array<[number, string]> => [
 export const REVIEWER_PAYLOADS = {
   js: '<< /S /JavaScript /JS (app.alert\\(1\\)) >>',
   launch: '<< /S /Launch /F (calc.exe) >>',
+  /** Un enlace con una acción `Named`: pdf.js no la informa, así que solo la comparación la puede ver escondida. */
+  namedLink: '<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A << /S /Named /N /NextPage >> >>',
 } as const;
 export type ReviewerPayload = keyof typeof REVIEWER_PAYLOADS;
-/** Dónde se usa el objeto escondido: como `/OpenAction` del catálogo o como `/A` de un enlace. */
-export type ReviewerTrigger = 'openaction' | 'link';
+/** Dónde se usa el objeto escondido: como `/OpenAction` del catálogo, como `/A` de un enlace o como anotación. */
+export type ReviewerTrigger = 'openaction' | 'link' | 'annots';
 
-const reviewerTop = (trigger: ReviewerTrigger): Array<[number, string]> =>
-  trigger === 'openaction' ? [[1, '<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>'], ...REVIEWER_PAGES] : REVIEWER_LINK_PAGES('5 0 R');
+function reviewerTop(trigger: ReviewerTrigger): Array<[number, string]> {
+  if (trigger === 'openaction') return [[1, '<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>'], ...REVIEWER_PAGES];
+  if (trigger === 'link') return REVIEWER_LINK_PAGES('5 0 R');
+  return [
+    [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+    [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+    [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [5 0 R] >>'],
+  ];
+}
 
 /** T1: la cabecera `4 0 %5 0\n5 K` hace que pdf.js lea el objeto 5 desde dentro de un texto del objeto 4. */
 export function headerCommentPdf(payload: ReviewerPayload, trigger: ReviewerTrigger): Buffer {
@@ -421,7 +430,7 @@ export function headerCommentPdf(payload: ReviewerPayload, trigger: ReviewerTrig
 }
 
 /** T2: el flujo de objetos con un predictor cuyo `/DecodeParms` es una referencia. */
-export function decodeParmsByReferencePdf(payload: ReviewerPayload, trigger: ReviewerTrigger): Buffer {
+export function decodeParmsByReferencePdf(payload: ReviewerPayload, trigger: ReviewerTrigger, columns = 4): Buffer {
   return reviewerObjectStreamPdf({
     top: reviewerTop(trigger),
     content: `5 0 ${REVIEWER_PAYLOADS[payload]}`,
@@ -429,6 +438,7 @@ export function decodeParmsByReferencePdf(payload: ReviewerPayload, trigger: Rev
     n: 1,
     entries: [[5, 0]],
     predictorByReference: true,
+    columns,
   });
 }
 
@@ -440,6 +450,82 @@ export function hiddenActionPdf(action: string): Buffer {
 /** Un enlace con la acción dada en línea y un flujo de objetos inocuo. */
 export function linkActionPdf(action: string): Buffer {
   return reviewerObjectStreamPdf({ top: REVIEWER_LINK_PAGES(action), content: '9 0 << >>', first: 4, n: 1, entries: [[9, 0]] });
+}
+
+/**
+ * PDF legítimos generados en la prueba para la comparación con pdf.js: documentos de texto (varias páginas, contenido
+ * comprimido, fuente estándar, enlaces web y `/Info`) y escaneos (una imagen JPEG por página), armados como los arman
+ * los generadores comunes. Los de pdfmake y los reales se prueban con el build (docs/calidad, CP-3425).
+ */
+export async function legitimatePdfs(): Promise<Array<[string, Buffer]>> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const sharp = require('sharp') as typeof import('sharp');
+  const text = (pages: number) => textDocumentPdf(pages);
+  const jpeg = await sharp({ create: { width: 300, height: 420, channels: 3, background: { r: 230, g: 230, b: 230 } } }).jpeg().toBuffer();
+  const scanned = (pages: number) => {
+    const objects = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 3} 0 R`).join(' ')}] /Count ${pages} >>`];
+    const parts: Buffer[] = [];
+    let pdf = Buffer.from('%PDF-1.7\n', 'latin1');
+    const offsets: number[] = [];
+    const add = (body: Buffer | string) => {
+      offsets.push(pdf.length);
+      pdf = Buffer.concat([pdf, Buffer.from(`${offsets.length} 0 obj\n`, 'latin1'), Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1'), Buffer.from('\nendobj\n', 'latin1')]);
+    };
+    for (const o of objects) add(o);
+    for (let i = 0; i < pages; i++) {
+      const page = 3 + i * 3;
+      const draw = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+      add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ${page + 1} 0 R >> >> /Contents ${page + 2} 0 R >>`);
+      add(Buffer.concat([Buffer.from(`<< /Type /XObject /Subtype /Image /Width 300 /Height 420 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.length} >>\nstream\n`, 'latin1'), jpeg, Buffer.from('\nendstream', 'latin1')]));
+      add(`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`);
+    }
+    parts.push(pdf);
+    const xrefAt = pdf.length;
+    const table = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+    parts.push(Buffer.from(`${table}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`, 'latin1'));
+    return Buffer.concat(parts);
+  };
+  return [
+    ['texto de 1 página', text(1)],
+    ['texto de 12 páginas con enlaces', text(12)],
+    ['escaneo de 2 páginas', scanned(2)],
+    ['escaneo de 10 páginas', scanned(10)],
+    ['una página común', plainPdf()],
+    ['tabla corrida unos bytes', shiftedXrefPdf()],
+    ...Object.entries(INERT_CASES).flatMap(([name, objs]) => OBJECT_STREAM_MODES.map((mode): [string, Buffer] => [`${name} (${mode})`, objectStreamDocument(objs, mode)])),
+    ...PDF_VARIANTS.map((variant): [string, Buffer] => [`variante ${variant} sin acción`, objectStreamPdf(variant, { active: false })]),
+  ];
+}
+
+/** Un documento de texto de `pages` páginas con contenido comprimido, fuente estándar, un enlace https por página e `/Info`. */
+export function textDocumentPdf(pages: number): Buffer {
+  const objects: Buffer[] = [];
+  const add = (body: string | Buffer): number => {
+    objects.push(Buffer.isBuffer(body) ? body : Buffer.from(body, 'latin1'));
+    return objects.length;
+  };
+  const catalog = add('');
+  const pagesRef = add('');
+  const font = add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  const info = add('<< /Producer (prueba) /Title (Contrato de locaci\\363n) /CreationDate (D:20261130120000Z) >>');
+  const kids: number[] = [];
+  for (let i = 0; i < pages; i++) {
+    const draw = deflateSync(Buffer.from(`BT /F1 12 Tf 72 720 Td (Cl\\341usula ${i + 1}: texto del contrato.) Tj ET`, 'latin1'));
+    const content = add(Buffer.concat([Buffer.from(`<< /Length ${draw.length} /Filter /FlateDecode >>\nstream\n`, 'latin1'), draw, Buffer.from('\nendstream', 'latin1')]));
+    const link = add(`<< /Type /Annot /Subtype /Link /Rect [72 700 200 712] /Border [0 0 0] /A << /S /URI /URI (https://example.com/${i}) >> >>`);
+    kids.push(add(`<< /Type /Page /Parent ${pagesRef} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 ${font} 0 R >> >> /Contents ${content} 0 R /Annots [${link} 0 R] >>`));
+  }
+  objects[catalog - 1] = Buffer.from(`<< /Type /Catalog /Pages ${pagesRef} 0 R >>`, 'latin1');
+  objects[pagesRef - 1] = Buffer.from(`<< /Type /Pages /Kids [${kids.map((k) => `${k} 0 R`).join(' ')}] /Count ${pages} >>`, 'latin1');
+  let pdf = Buffer.from('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n', 'latin1');
+  const offsets: number[] = [];
+  objects.forEach((body, i) => {
+    offsets.push(pdf.length);
+    pdf = Buffer.concat([pdf, Buffer.from(`${i + 1} 0 obj\n`, 'latin1'), body, Buffer.from('\nendobj\n', 'latin1')]);
+  });
+  const xrefAt = pdf.length;
+  const table = `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  return Buffer.concat([pdf, Buffer.from(`${table}trailer\n<< /Size ${objects.length + 1} /Root ${catalog} 0 R /Info ${info} 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`, 'latin1')]);
 }
 
 /** Un PDF común con las posiciones de la tabla corridas unos bytes (pasa en muchos generadores; pdf.js lo repara). */

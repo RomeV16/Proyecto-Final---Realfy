@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
+import { analyzePdfStructure, compareWithReader, inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
 import {
   ACTIVE_CASES,
   HIDDEN_OBJECT_PLACES,
@@ -204,6 +204,27 @@ describe('CP-3408 — el análisis es lineal y acota tiempo y memoria (N3)', () 
   });
 });
 
+describe('CP-3424 — la comparación con lo que leyó pdf.js', () => {
+  const pdf = plainPdf();
+  const { verdict, definitions } = analyzePdfStructure(pdf, STRICT);
+  const at = (num: number) => pdf.toString('latin1').indexOf(`${num} 0 obj`);
+  const catalog = 'd:Pages,Type|S=|T=Catalog';
+
+  it('el analizador deja de dónde y con qué forma leyó cada objeto', () => {
+    expect(verdict).toEqual({ ok: true });
+    expect(definitions.get(1)).toEqual([{ loc: `at:${at(1)}`, fp: catalog }]);
+  });
+
+  it('lo mismo que leyó pdf.js no es una diferencia; otro lugar, otra forma u otro objeto sí', () => {
+    expect(compareWithReader(pdf, definitions, [{ num: 1, where: { kind: 'at', offset: at(1) }, fp: catalog }])).toBeNull();
+    // pdf.js lee desde la posición y saltea espacios: una posición un poco antes es el mismo lugar.
+    expect(compareWithReader(pdf, definitions, [{ num: 1, where: { kind: 'at', offset: at(1) - 1 }, fp: catalog }])).toBeNull();
+    expect(compareWithReader(pdf, definitions, [{ num: 1, where: { kind: 'at', offset: at(2) }, fp: catalog }])).toMatch(/objeto 1 de un lugar/);
+    expect(compareWithReader(pdf, definitions, [{ num: 1, where: { kind: 'at', offset: at(1) }, fp: 'd:F,S|S=Launch|T=' }])).toMatch(/objeto 1 con otra forma/);
+    expect(compareWithReader(pdf, definitions, [{ num: 9, where: { kind: 'stm', stm: 20, index: 0 }, fp: 'v' }])).toMatch(/objeto 9/);
+  });
+});
+
 const notOk = (content: Buffer) => {
   const verdict = inspectPdfStructure(content, STRICT);
   return verdict.ok ? 'pasa' : verdict.cause;
@@ -275,6 +296,24 @@ describe('CP-3422 — una clave repetida en un diccionario no se puede verificar
     expect(notOk(hiddenActionPdf('<< /S /Launch /F (calc.exe) /S /GoTo /D [3 0 R /Fit] >>'))).toBe('unverifiable');
     expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>'))).toBe('unverifiable');
     expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 /Count 0 >>'))).toBe('unverifiable');
+    expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>', '<< /Length 0 /Length 4 >>\nstream\n\nendstream'))).toBe('unverifiable');
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R] /D [3 0 R /Fit] >>'))).toBe('unverifiable');
+  });
+
+  it('un diccionario de nombres a destinos con un nombre repetido (como los de Google Docs) se lee como pdf.js: el último', () => {
+    const dests = '<< /h.abc [3 0 R /Fit] /h.abc [3 0 R /XYZ 0 0 0] >>';
+    expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R /Dests 3 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>', dests))).toBe('pasa');
+  });
+
+  it('el /Next de un marcador es el hermano siguiente, no una acción', () => {
+    const outline = textPdf(
+      '<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>',
+      '<< /Type /Pages /Kids [] /Count 0 >>',
+      '<< /Type /Outlines /First 4 0 R /Last 5 0 R /Count 2 >>',
+      '<< /Title (a) /Parent 3 0 R /Next 5 0 R /Dest [2 0 R /Fit] >>',
+      '<< /Title (b) /Parent 3 0 R /Prev 4 0 R /A << /S /GoTo /D [2 0 R /Fit] >> >>',
+    );
+    expect(notOk(outline)).toBe('pasa');
   });
 });
 
