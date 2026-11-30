@@ -1142,7 +1142,10 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
         await post(ctx, `contracts/${contract.id}/handover/undo`).expect(201);
         expect((await stateOf(operationType)).state).toBe(busy);
 
+        // Sin las llaves la propiedad sigue ocupada (ADR-0023); con la entrega registrada queda libre.
         await post(ctx, `contracts/${contract.id}/terminate`, { reason: 'Rescisión de prueba' }).expect(201);
+        expect((await stateOf(operationType)).state).toBe(busy);
+        await post(ctx, `contracts/${contract.id}/handover`, { deliveredAt: '2026-11-20' }).expect(201);
         expect((await stateOf(operationType)).state).toBe('Disponible');
         await manual(op.id, 'Suspendido').expect(200);
         await manual(op.id, 'Disponible').expect(200);

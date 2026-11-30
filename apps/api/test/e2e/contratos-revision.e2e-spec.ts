@@ -194,7 +194,8 @@ describe('Contratos: segunda revisión (e2e)', () => {
       const ventas = await asRole(ctx, UserRole.Ventas, 'ventas-rescindir@revision.test');
       await http().post(`/api/contracts/${active.id}/terminate`).set(ventas).expect(403);
 
-      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
+      // Con las llaves devueltas en el mismo pedido la propiedad queda libre (sin ellas sigue ocupada: ADR-0023).
+      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba', terminationDate: '2026-11-15', deliveredAt: '2026-11-15' }).expect(201);
       const row = await prisma.baseClient.contract.findUnique({ where: { id: active.id } });
       expect(row).toMatchObject({ status: 'Rescindido', isActive: false });
       expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: active.id, status: 'Pending' } })).toBe(0);

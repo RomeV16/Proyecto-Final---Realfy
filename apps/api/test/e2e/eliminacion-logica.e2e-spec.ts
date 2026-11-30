@@ -329,8 +329,8 @@ describe('Eliminación lógica de personas, propiedades, interesados y proveedor
     await http().delete(`/api/persons/${p.id}`).set(auth(token)).expect(200);
 
     await http().post('/api/portal/auth/refresh').send({ refreshToken: tokens.refreshToken }).expect(401);
-    // Aunque el token no se hubiera revocado, la persona eliminada no renueva la sesión.
-    await rawPrisma().portalRefreshToken.updateMany({ where: { personId: p.id }, data: { isRevoked: false } });
+    // Aunque el token no se hubiera revocado ni vencido (la baja ahora también lo vence), la persona eliminada no renueva la sesión.
+    await rawPrisma().portalRefreshToken.updateMany({ where: { personId: p.id }, data: { isRevoked: false, expiresAt: new Date(Date.now() + 86_400_000) } });
     const renovar = await http().post('/api/portal/auth/refresh').send({ refreshToken: tokens.refreshToken }).expect(401);
     expect(renovar.body.error).toBe('PERSON_INACTIVE');
     await http().post('/api/portal/auth/login').send({ email: 'portal@cp1747.test', password: 'PortalPass123!' }).expect(401);
