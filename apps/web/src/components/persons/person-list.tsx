@@ -16,6 +16,9 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { PaginationBar } from '@/components/ui/pagination';
 import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-select-filter';
 import { cn } from '@/lib/cn';
+import { useQueryClient } from '@tanstack/react-query';
+import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
+import { DeletedRowInfo } from '@/components/restore/deleted-row-info';
 
 /* ──────────── Types ──────────── */
 
@@ -35,12 +38,15 @@ interface PersonItem {
   roles: PersonRoleAssignment[];
   isActive: boolean;
   createdAt: string;
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
+  mergedInto?: { id: string; name: string } | null;
 }
 
 /* ──────────── Filters ──────────── */
 
 /** Orden alfabético por apellido hasta que se elija otro; `role` guarda los elegidos separados por comas. */
-const INITIAL_FILTERS = { search: '', role: '', sortBy: 'lastName', sortOrder: 'asc' };
+const INITIAL_FILTERS = { search: '', role: '', sortBy: 'lastName', sortOrder: 'asc', deleted: '' };
 const SEARCH_FILTERS = ['search'] as const;
 
 const LIMIT = 20;
@@ -52,7 +58,7 @@ const CONTACT_LINK =
 
 /* ──────────── Row ──────────── */
 
-function PersonRow({ person }: { person: PersonItem }) {
+function PersonRow({ person, onRestored }: { person: PersonItem; onRestored?: () => void }) {
   const t = useTranslations('persons');
   const fullName = `${person.firstName} ${person.lastName}`.trim();
   const document = person.cuit
@@ -81,6 +87,16 @@ function PersonRow({ person }: { person: PersonItem }) {
             {fullName}
           </Link>
           {document && <p className="truncate text-xs tabular-nums text-[var(--color-muted)]">{document}</p>}
+          <DeletedRowInfo
+            kind="person"
+            id={person.id}
+            name={fullName}
+            deletedAt={person.deletedAt}
+            deletedBy={person.deletedBy}
+            mergedInto={person.mergedInto}
+            onRestored={onRestored}
+            className="mt-1"
+          />
         </div>
       </div>
 
@@ -158,6 +174,10 @@ export function PersonList() {
   const { filters, isDirty: hasFilters, items } = list;
 
   const canCreate = useCan('persons.manage');
+  const canSeeDeleted = useCan('persons.restore');
+  const queryClient = useQueryClient();
+  const view: DeletedView = filters.deleted === 'only' ? 'deleted' : 'active';
+  const onRestored = () => void queryClient.invalidateQueries({ queryKey: ['persons'] });
   const surface =
     'overflow-hidden rounded-[var(--radius-xl)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm';
 
@@ -202,6 +222,9 @@ export function PersonList() {
           />
         </div>
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
+          {canSeeDeleted && (
+            <DeletedViewToggle value={view} onChange={(next) => list.setFilter('deleted', next === 'deleted' ? 'only' : '')} />
+          )}
           <MultiSelectFilter
             label={tFilters('role')}
             options={Object.values(PersonRole).map((role) => ({ value: role, label: t(`roles.${role}`) }))}
@@ -291,7 +314,7 @@ export function PersonList() {
             )}
           >
             {items.map((person) => (
-              <PersonRow key={person.id} person={person} />
+              <PersonRow key={person.id} person={person} onRestored={onRestored} />
             ))}
           </ul>
           <p className="border-t border-[var(--color-border)] px-5 py-2.5 text-xs text-[var(--color-muted)]">

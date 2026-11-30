@@ -21,6 +21,9 @@ import { MultiSelectFilter, joinMulti, parseMulti } from '@/components/ui/multi-
 import { ExportButtons } from '../import/export-buttons';
 import { formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { useQueryClient } from '@tanstack/react-query';
+import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
+import { DeletedRowInfo } from '@/components/restore/deleted-row-info';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
 
 /* ──────────── Types ──────────── */
@@ -60,6 +63,8 @@ interface PropertyItem {
   media: PropertyMedia[];
   isActive: boolean;
   createdAt: string;
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
 }
 
 /* ──────────── Filters ──────────── */
@@ -71,6 +76,8 @@ const INITIAL_FILTERS = {
   operationType: '',
   state: '',
   city: '',
+  /** `only`: la vista de eliminados. */
+  deleted: '',
 };
 
 const TEXT_FILTERS = ['search', 'city'] as const;
@@ -100,10 +107,12 @@ function PropertyCard({
   property,
   operationTypes,
   states,
+  onRestored,
 }: {
   property: PropertyItem;
   operationTypes: readonly string[];
   states: readonly string[];
+  onRestored?: () => void;
 }) {
   const t = useTranslations('properties');
   const primaryOp = pickOperation(property.operations, operationTypes, states);
@@ -178,7 +187,16 @@ function PropertyCard({
 
         <EntityCard.Meta items={specs.length ? specs : [{ icon: 'mapPin', label: address || t('card.noAddress') }]} />
 
-        {blocker && (
+        <DeletedRowInfo
+          kind="property"
+          id={property.id}
+          name={property.title}
+          deletedAt={property.deletedAt}
+          deletedBy={property.deletedBy}
+          onRestored={onRestored}
+        />
+
+        {blocker && !property.deletedAt && (
           <EntityCard.Alert tone={blocker.tone} icon={blocker.icon}>
             {blocker.text}
           </EntityCard.Alert>
@@ -219,6 +237,10 @@ export function PropertyList() {
   const states = parseMulti(filters.state);
 
   const canCreate = useCan('properties.manage');
+  const canSeeDeleted = useCan('properties.restore');
+  const queryClient = useQueryClient();
+  const view: DeletedView = filters.deleted === 'only' ? 'deleted' : 'active';
+  const onRestored = () => void queryClient.invalidateQueries({ queryKey: ['properties'] });
 
   return (
     <div className="space-y-6">
@@ -288,6 +310,9 @@ export function PropertyList() {
           )}
         </div>
         <div className="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:gap-x-8">
+          {canSeeDeleted && (
+            <DeletedViewToggle value={view} onChange={(next) => list.setFilter('deleted', next === 'deleted' ? 'only' : '')} />
+          )}
           <MultiSelectFilter
             label={tFilters('type')}
             options={Object.values(PropertyType).map((pt) => ({ value: pt, label: t(`types.${pt}`) }))}
@@ -321,7 +346,7 @@ export function PropertyList() {
           skeletonCount={8}
           keyOf={(p) => p.id}
           renderItem={(property) => (
-            <PropertyCard property={property} operationTypes={operationTypes} states={states} />
+            <PropertyCard property={property} operationTypes={operationTypes} states={states} onRestored={onRestored} />
           )}
           empty={
             hasFilters ? (
