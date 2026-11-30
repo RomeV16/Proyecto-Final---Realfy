@@ -1,5 +1,13 @@
 import { ConflictException } from '@nestjs/common';
-import { assertCuitAvailable, isCuitConflict, pickPersonFields, PERSON_WRITABLE_FIELDS, rethrowPersonConflict } from './person-write';
+import { NotFoundException } from '@nestjs/common';
+import {
+  assertCuitAvailable,
+  hideDocumentOwnerUnlessReadable,
+  isCuitConflict,
+  pickPersonFields,
+  PERSON_WRITABLE_FIELDS,
+  rethrowPersonConflict,
+} from './person-write';
 
 describe('pickPersonFields (CP-1668)', () => {
   it('pasa solo las columnas permitidas y descarta relaciones y campos ajenos', () => {
@@ -81,5 +89,31 @@ describe('rethrowPersonConflict', () => {
     }
     const other = new Error('otra cosa');
     expect(() => rethrowPersonConflict(other, 'person')).toThrow(other);
+  });
+});
+
+describe('hideDocumentOwnerUnlessReadable (CP-3255)', () => {
+  const failWith = (err: Error) => async () => {
+    throw err;
+  };
+  const responseOf = async (err: Error, readable: boolean) =>
+    hideDocumentOwnerUnlessReadable(failWith(err), async () => readable).catch((e) => (e as ConflictException).getResponse());
+
+  it('CP-3255 — el 409 por el CUIT de otra persona viva o de un proveedor pierde el id para quien no lee documentos', async () => {
+    const taken = new ConflictException({ error: 'PERSON_CUIT_EXISTS', message: 'Another person in your organization already has that CUIT/CUIL', personId: 'p9' });
+    const hidden = await responseOf(taken, false);
+    expect(hidden).toEqual({ error: 'PERSON_CUIT_EXISTS', message: expect.stringContaining('Admin o a un Gerente') });
+    expect(JSON.stringify(hidden)).not.toContain('p9');
+    expect(await responseOf(taken, true)).toMatchObject({ personId: 'p9' });
+
+    const provider = new ConflictException({ error: 'PROVIDER_ALREADY_EXISTS', message: 'Ya hay un proveedor con ese CUIT.', providerId: 'p9' });
+    expect(await responseOf(provider, false)).toEqual({ error: 'PROVIDER_ALREADY_EXISTS', message: expect.stringContaining('lo busque') });
+
+    const deleted = new ConflictException({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: 'x', personId: 'p9' });
+    expect(await responseOf(deleted, false)).toEqual({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: expect.stringContaining('restaure') });
+
+    const other = new NotFoundException({ error: 'PERSON_NOT_FOUND', personId: 'p9' });
+    await expect(hideDocumentOwnerUnlessReadable(failWith(other), async () => false)).rejects.toBe(other);
+    await expect(hideDocumentOwnerUnlessReadable(async () => 'ok', async () => false)).resolves.toBe('ok');
   });
 });

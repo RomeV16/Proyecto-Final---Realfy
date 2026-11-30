@@ -49,7 +49,7 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
-  hideDeletedOwnerUnlessReadable,
+  hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
   withoutUnchangedCuit,
@@ -203,7 +203,7 @@ export class PersonsService {
 
   /** Alta de una persona. El 409 por un dato de una persona eliminada no trae su id a quien no puede leer documentos. */
   async create(data: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
   }
 
   private async createPerson(data: unknown) {
@@ -251,7 +251,7 @@ export class PersonsService {
 
   /** Edición de una persona; el 409 por un dato de una eliminada sigue la misma regla que el alta. */
   async update(id: string, data: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
   }
 
   private async updatePerson(id: string, data: unknown) {

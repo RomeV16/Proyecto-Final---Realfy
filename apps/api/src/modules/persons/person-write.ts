@@ -93,24 +93,31 @@ export async function assertCuitAvailable(
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
-/** Rechazos de un alta o un cambio porque el dato es de una persona eliminada: traen su id para ofrecer restaurarla. */
-const DELETED_OWNER_ERRORS = new Set(['PERSON_CUIT_BELONGS_TO_DELETED', 'PERSON_DNI_BELONGS_TO_DELETED']);
+/**
+ * Rechazos de un alta o un cambio que identifican a otra persona por un documento del pedido, con el aviso que recibe
+ * en su lugar quien no puede leer documentos: los de una persona eliminada (traen su id para ofrecer restaurarla), el
+ * CUIT de otra persona viva y el de un proveedor que ya existe.
+ */
+const DOCUMENT_OWNER_ERRORS: Record<string, string> = {
+  PERSON_CUIT_BELONGS_TO_DELETED: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
+  PERSON_DNI_BELONGS_TO_DELETED: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
+  PERSON_CUIT_EXISTS: 'Ya hay otra persona con ese CUIT/CUIL. Pedile a un Admin o a un Gerente que la busque.',
+  PROVIDER_ALREADY_EXISTS: 'Ya hay un proveedor con ese CUIT. Pedile a un Admin o a un Gerente que lo busque.',
+};
 
 /**
- * Corre el alta o el cambio y, si se rechaza porque el CUIT o el DNI es de una persona eliminada, a quien no puede
- * leer documentos según la política de lectura de la inmobiliaria le saca el id de esa persona: el 409 solo le dice
- * que se lo pida a un Admin o a un Gerente. Así el alta no sirve para confirmar de quién es un documento.
+ * Corre el alta o el cambio y, si se rechaza porque el CUIT o el DNI es de otra persona (viva o eliminada), a quien
+ * no puede leer documentos según la política de lectura de la inmobiliaria le saca el id de esa persona: el 409 solo
+ * le dice que se lo pida a un Admin o a un Gerente. Así el alta no sirve para confirmar de quién es un documento.
  */
-export async function hideDeletedOwnerUnlessReadable<T>(run: () => Promise<T>, canReadDocuments: () => Promise<boolean>): Promise<T> {
+export async function hideDocumentOwnerUnlessReadable<T>(run: () => Promise<T>, canReadDocuments: () => Promise<boolean>): Promise<T> {
   try {
     return await run();
   } catch (err) {
     const body = (err as { response?: { error?: string } })?.response;
-    if (err instanceof ConflictException && body?.error && DELETED_OWNER_ERRORS.has(body.error) && !(await canReadDocuments())) {
-      throw new ConflictException({
-        error: body.error,
-        message: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
-      });
+    const message = body?.error ? DOCUMENT_OWNER_ERRORS[body.error] : undefined;
+    if (err instanceof ConflictException && message && !(await canReadDocuments())) {
+      throw new ConflictException({ error: body!.error, message });
     }
     throw err;
   }

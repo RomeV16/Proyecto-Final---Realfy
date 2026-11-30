@@ -1,7 +1,7 @@
-import { ConflictException, ExecutionContext, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DEFAULT_READ_POLICY, UserRole } from '@realfy/shared';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 import { MASK_READS_KEY, READ_RESOURCE_KEY, UNMASKED_READS_KEY } from './read-resource.decorator';
 import { ReadPolicyGuard } from './read-policy.guard';
 import { ReadMaskInterceptor } from './read-mask.interceptor';
@@ -182,32 +182,6 @@ describe('ReadMaskInterceptor', () => {
       i.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never,
     );
     expect(out).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null });
-  });
-
-  it('CP-3255 — un 409 que identifica a otra persona por su CUIT pierde el id para quien no lee documentos', async () => {
-    const failing = (response: object) => ({ handle: () => throwError(() => new ConflictException(response)) });
-    const taken = { error: 'PERSON_CUIT_EXISTS', message: 'Another person in your organization already has that CUIT/CUIL', personId: 'p9' };
-    const provider = { error: 'PROVIDER_ALREADY_EXISTS', message: 'Ya hay un proveedor con ese CUIT.', providerId: 'p9' };
-    const run = async (role: UserRole, response: object, meta: Record<string, unknown> = {}) => {
-      const i = new ReadMaskInterceptor(reflectorFor(meta), policies(async () => RESTRICTED));
-      const err = await firstValueFrom(i.intercept(ctx({}, { role, tenantId: 't1' }), failing(response)) as never).catch((e) => e);
-      return (err as ConflictException).getResponse();
-    };
-    const hidden = await run(UserRole.Ventas, taken);
-    expect(hidden).toEqual({ error: 'PERSON_CUIT_EXISTS', message: expect.stringContaining('Admin o a un Gerente') });
-    expect(JSON.stringify(hidden)).not.toContain('p9');
-    expect(await run(UserRole.Ventas, provider, { [MASK_READS_KEY]: ['persons.document'] })).toEqual({
-      error: 'PROVIDER_ALREADY_EXISTS',
-      message: expect.stringContaining('Admin o a un Gerente'),
-    });
-    expect(await run(UserRole.Admin, taken)).toEqual(taken);
-
-    const other = new ReadMaskInterceptor(reflectorFor({}), policies(async () => RESTRICTED));
-    const notFound = new NotFoundException({ error: 'PERSON_NOT_FOUND', personId: 'p9' });
-    const err = await firstValueFrom(
-      other.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), { handle: () => throwError(() => notFound) }) as never,
-    ).catch((e) => e);
-    expect(err).toBe(notFound);
   });
 
   it('falla cerrado si la política no se puede cargar', async () => {

@@ -16,7 +16,7 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
-  hideDeletedOwnerUnlessReadable,
+  hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
   withoutUnchangedCuit,
@@ -70,7 +70,7 @@ export class ProvidersService {
    * (rubros, coverageZones, notes); only an explicit list of fields reaches Prisma.
    */
   async create(body: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.createProvider(body), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.createProvider(body), () => this.canReadDocuments());
   }
 
   private async createProvider(body: unknown) {
@@ -283,7 +283,7 @@ export class ProvidersService {
   // ─── Update ───────────────────────────────────────────
 
   async update(id: string, body: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.updateProvider(id, body), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.updateProvider(id, body), () => this.canReadDocuments());
   }
 
   private async updateProvider(id: string, body: unknown) {
