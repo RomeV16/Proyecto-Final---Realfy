@@ -57,6 +57,26 @@ describe('CP-3405 — toda acción que no sea un destino interno o un enlace web
     const broken = Buffer.from(objectStreamDocument(ACTIVE_CASES.launch_openaction.objs, 'image').toString('latin1').replace(/startxref\n\d+/, 'startxref\n999999'), 'latin1');
     expect(inspectPdfStructure(broken, STRICT)).toEqual({ ok: false, cause: 'actions' });
   });
+
+  it('las anotaciones multimedia que un lector de escritorio corre sin una acción (3D con su guion, película, sonido) también', () => {
+    const catalog = '<< /Type /Catalog /Pages 2 0 R >>';
+    const pages = '<< /Type /Pages /Kids [3 0 R] /Count 1 >>';
+    const page = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>';
+    for (const annot of [
+      '<< /Type /Annot /Subtype /3D /Rect [0 0 10 10] /3DD 5 0 R >>',
+      '<< /Type /Annot /Subtype /Movie /Rect [0 0 10 10] /Movie << /F (a.mov) >> >>',
+      '<< /Type /Annot /Subtype /Sound /Rect [0 0 10 10] /Sound 5 0 R >>',
+      '<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] /X << /OnInstantiate 5 0 R >> >>',
+    ]) {
+      for (const mode of OBJECT_STREAM_MODES) {
+        const verdict = inspectPdfStructure(objectStreamDocument([[1, catalog], [2, pages], [3, page], [4, annot]], mode), STRICT);
+        expect([annot, mode, verdict]).toEqual([annot, mode, { ok: false, cause: 'actions' }]);
+      }
+    }
+    // Una anotación común (un subrayado, un cuadrado) no.
+    const square = '<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] >>';
+    expect(inspectPdfStructure(objectStreamDocument([[1, catalog], [2, pages], [3, page], [4, square]], 'flate'), STRICT)).toEqual({ ok: true });
+  });
 });
 
 describe('CP-3406 — lo inerte pasa: destinos internos, enlaces web si el propósito los admite, estructura etiquetada', () => {
