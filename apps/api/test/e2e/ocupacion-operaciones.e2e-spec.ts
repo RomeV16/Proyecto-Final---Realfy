@@ -87,13 +87,20 @@ describe('Contratos: ninguna operación agranda la ocupación encima de otro (e2
   const post = (ctx: Ctx, path: string, body: Record<string, unknown> = {}) => http().post(`/api/${path}`).set(ctx.auth).send(body);
   const row = (id: string) => prisma.baseClient.contract.findUniqueOrThrow({ where: { id } });
 
-  /** C1 del 01/10/2025 al 31/12/2026 con el fin fijado el 31/10/2026 al cargar C2 desde el 01/11/2026. */
-  async function fixedPair(ctx: Ctx) {
-    const c1 = (await expectStatus(create(ctx, '2025-10-01', '2026-12-31'), 201)).body;
-    const c2 = (await expectStatus(create(ctx, '2026-11-01', '2028-10-31', { closePrevious: { contractId: c1.id, endsOn: '2026-10-31' } }), 201)).body;
+  /**
+   * C1 del 01/11/2025 al 31/12/2026 (ajuste anual: el primero, el 01/11/2026, cae después de su fin) con el fin fijado el
+   * 31/10/2026 al cargar C2 desde el 01/11/2026.
+   */
+  async function fixedPair(ctx: Ctx, nextStart = '2026-11-01') {
+    const c1 = (await expectStatus(create(ctx, '2025-11-01', '2026-12-31', ANNUAL), 201)).body;
+    const c2 = (await expectStatus(create(ctx, nextStart, '2028-10-31', { closePrevious: { contractId: c1.id, endsOn: '2026-10-31' } }), 201)).body;
     expect(iso((await row(c1.id)).actualEndDate)).toBe('2026-10-31');
     return { c1, c2 };
   }
+  const ANNUAL = { adjustmentPeriod: AdjustmentPeriod.Anual };
+  const runDaily = () => app.get(FollowUpsScheduler).openForAllTenants(todayInAR());
+  const liquidacionOf = (contractId: string, period: string) =>
+    prisma.baseClient.liquidacion.findFirst({ where: { contractId, period: new Date(`${period}-01T00:00:00.000Z`), status: { not: 'Anulada' } } });
 
   it('CP-3346 — rescindir el anterior con una fecha posterior a su fin fijado responde 409 con el siguiente y la última fecha posible, con o sin llaves; en su fin fijado y con las llaves, se rescinde', async () => {
     const ctx = await context('rescision');
@@ -137,15 +144,10 @@ describe('Contratos: ninguna operación agranda la ocupación encima de otro (e2
     const other = await ctx.mkProperty('Depto con prórroga vigente');
     const vigente = (await expectStatus(create(ctx, '2025-01-01', '2026-10-31', {}, other.id), 201)).body;
     await post(ctx, `contracts/${vigente.id}/oral-extension`, { until: '2027-03-31', note: 'Sigue' }).expect(201);
-    const third = await ctx.mkProperty('Depto con prórroga vencida');
-    const vencida = (await expectStatus(create(ctx, '2025-01-01', '2026-08-31', {}, third.id), 201)).body;
-    await post(ctx, `contracts/${vencida.id}/oral-extension`, { until: '2026-09-30', note: 'Un mes' }).expect(201);
 
-    await app.get(FollowUpsScheduler).openForAllTenants(todayInAR());
+    await runDaily();
 
-    for (const id of [c1.id, vencida.id]) {
-      expect(await row(id)).toMatchObject({ status: 'Vencido', isActive: false, closedAt: null, deliveredAt: null });
-    }
+    expect(await row(c1.id)).toMatchObject({ status: 'Vencido', isActive: false, closedAt: null, deliveredAt: null });
     expect(iso((await row(c1.id)).actualEndDate)).toBe('2026-10-31');
     expect(await row(vigente.id)).toMatchObject({ status: 'Activo', isActive: true });
     // Sin facturar más: la generación de noviembre no le crea nada a C1.
@@ -178,20 +180,124 @@ describe('Contratos: ninguna operación agranda la ocupación encima de otro (e2
   it('CP-3451 — reactivar un vencido (prórroga o renovación) sobre un contrato posterior responde 400 con ese contrato', async () => {
     const ctx = await context('reactivar');
     const { c1, c2 } = await fixedPair(ctx);
-    await app.get(FollowUpsScheduler).openForAllTenants(todayInAR());
+    await runDaily();
     expect((await row(c1.id)).status).toBe('Vencido');
     const overlaps = (res: request.Response) => res.body.problems?.some((p: any) => p.code === 'OVERLAPPING_CONTRACT' && p.contractId === c2.id);
     expect(overlaps(await post(ctx, `contracts/${c1.id}/oral-extension`, { until: '2027-06-30', note: 'Vuelve' }).expect(400))).toBe(true);
     expect(overlaps(await post(ctx, `contracts/${c1.id}/renew`, { start: '2026-11-01', end: '2028-10-31', rent: '120000' }).expect(400))).toBe(true);
   });
 
-  it('CP-3452 — deshacer la entrega de un activo que ya tiene un contrato posterior responde 409 (volvería a ocupar sin fin)', async () => {
+  it('CP-3452 — deshacer la entrega de un activo que ya tiene un contrato posterior responde 400 OVERLAPPING_CONTRACT con ese contrato (volvería a ocupar sin fin)', async () => {
     const ctx = await context('deshacer-entrega');
     const c1 = (await expectStatus(create(ctx, '2025-10-01', '2026-10-31'), 201)).body;
     await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-10-31' }).expect(201);
-    await expectStatus(create(ctx, '2026-11-01', '2028-10-31'), 201);
-    const res = await post(ctx, `contracts/${c1.id}/handover/undo`);
-    expect([400, 409]).toContain(res.status);
+    const c2 = (await expectStatus(create(ctx, '2026-11-01', '2028-10-31'), 201)).body;
+    const res = await post(ctx, `contracts/${c1.id}/handover/undo`).expect(400);
+    expect(res.body.problems).toEqual([expect.objectContaining({ code: 'OVERLAPPING_CONTRACT', contractId: c2.id })]);
     expect((await row(c1.id)).status).toBe('Vencido');
+  });
+
+  it('CP-3456 — el proceso diario solo pasa a Vencido al activo con el fin real pasado que tiene un contrato posterior ya vigente: una prórroga vencida sin posterior, o con el posterior todavía por empezar, sigue Activa', async () => {
+    const ctx = await context('alcance');
+    const vencida = (await expectStatus(create(ctx, '2025-11-01', '2026-08-31', ANNUAL), 201)).body;
+    await post(ctx, `contracts/${vencida.id}/oral-extension`, { until: '2026-09-30', note: 'Un mes' }).expect(201);
+    const other = await ctx.mkProperty('Depto con el siguiente por empezar');
+    const first = (await expectStatus(create(ctx, '2025-11-01', '2026-12-31', ANNUAL, other.id), 201)).body;
+    await expectStatus(create(ctx, '2027-01-15', '2029-01-14', { closePrevious: { contractId: first.id, endsOn: '2026-10-31' } }, other.id), 201);
+
+    const summary = await runDaily();
+
+    expect(summary.expired).toBe(0);
+    for (const id of [vencida.id, first.id]) expect(await row(id)).toMatchObject({ status: 'Activo', isActive: true });
+    // La prórroga vencida conserva todas sus operaciones: se puede deshacer.
+    await post(ctx, `contracts/${vencida.id}/oral-extension/undo`).expect(201);
+  });
+
+  it('CP-3457 — el ajuste de un mes ya facturado que espera el índice no se saltea: el contrato sigue Activo hasta que se calcula, la generación recalcula octubre y recién entonces pasa a Vencido', async () => {
+    const ctx = await context('ajuste-pendiente');
+    const c1 = (await expectStatus(create(ctx, '2026-07-01', '2028-06-30', { adjustmentType: AdjustmentType.IPC, adjustmentPeriod: AdjustmentPeriod.Trimestral, customAdjustmentPct: undefined }), 201)).body;
+    await expectStatus(create(ctx, '2026-11-01', '2028-10-31', { closePrevious: { contractId: c1.id, endsOn: '2026-10-31' } }), 201);
+    const { tenantId } = await row(c1.id);
+    const ipc = (month: string, value: string) =>
+      prisma.baseClient.indexData.create({ data: { tenantId, indexType: 'IPC', period: new Date(`${month}-01T00:00:00.000Z`), value, source: 'INDEC' } });
+    const october = () => prisma.baseClient.adjustmentSchedule.findFirstOrThrow({ where: { contractId: c1.id, nextAdjustmentDate: new Date('2026-10-01T00:00:00.000Z') } });
+    // Fijar el fin no quita el ajuste del 01/10: su mes se factura.
+    expect((await october()).status).toBe('Pending');
+    await ipc('2026-07', '2.000000');
+    await post(ctx, 'liquidaciones/generate', { month: 10, year: 2026 }).expect(201);
+    expect(Number((await liquidacionOf(c1.id, '2026-10'))!.total)).toBe(100000);
+
+    await runDaily();
+    expect(await row(c1.id)).toMatchObject({ status: 'Activo', isActive: true });
+    expect((await october()).status).toBe('Pending');
+
+    await ipc('2026-08', '3.000000');
+    await post(ctx, 'liquidaciones/generate', { month: 10, year: 2026 }).expect(201);
+    expect((await october()).status).toBe('Applied');
+    let total = 0;
+    for (let i = 0; i < 20 && total !== 105060; i++) {
+      total = Number((await liquidacionOf(c1.id, '2026-10'))!.total);
+      if (total !== 105060) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(total).toBe(105060);
+
+    await runDaily();
+    expect(await row(c1.id)).toMatchObject({ status: 'Vencido', isActive: false, closedAt: null });
+    expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: c1.id, status: 'Pending' } })).toBe(0);
+  });
+
+  it('CP-3458 — fijar el fin del anterior conserva el ajuste calculado de un mes que todavía se factura', async () => {
+    const ctx = await context('ajuste-que-se-factura');
+    const c1 = (await expectStatus(create(ctx, '2025-12-01', '2027-11-30'), 201)).body;
+    const june = await prisma.baseClient.adjustmentSchedule.findFirstOrThrow({ where: { contractId: c1.id, nextAdjustmentDate: new Date('2026-06-01T00:00:00.000Z') } });
+    await post(ctx, `contracts/${c1.id}/adjustments/calculate`, { scheduleId: june.id }).expect(201);
+    await expectStatus(create(ctx, '2026-12-01', '2028-11-30', { closePrevious: { contractId: c1.id, endsOn: '2026-11-30' } }), 201);
+    expect(await prisma.baseClient.contractAdjustment.count({ where: { contractId: c1.id, adjustmentDate: new Date('2026-06-01T00:00:00.000Z') } })).toBe(1);
+    expect((await prisma.baseClient.adjustmentSchedule.findUniqueOrThrow({ where: { id: june.id } })).status).not.toBe('Skipped');
+  });
+
+  it('CP-3460 — la entrega anterior al fin real de un contrato ya Vencido por su fin real prorratea el último mes (100.000 → 48.387,10) y se deshace', async () => {
+    const ctx = await context('entrega-anterior');
+    const { c1 } = await fixedPair(ctx);
+    await post(ctx, 'liquidaciones/generate', { month: 10, year: 2026 }).expect(201);
+    expect(Number((await liquidacionOf(c1.id, '2026-10'))!.total)).toBe(100000);
+    await runDaily();
+    expect((await row(c1.id)).status).toBe('Vencido');
+
+    const res = await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-10-15' }).expect(201);
+    expect(res.body.handover.recalculatedPeriods).toEqual(['2026-10']);
+    expect(Number((await liquidacionOf(c1.id, '2026-10'))!.total)).toBe(48387.1);
+    const delivered = await row(c1.id);
+    expect({ actualEndDate: iso(delivered.actualEndDate), deliveredAt: iso(delivered.deliveredAt), closed: delivered.closedAt !== null }).toEqual({ actualEndDate: '2026-10-15', deliveredAt: '2026-10-15', closed: true });
+
+    await post(ctx, `contracts/${c1.id}/handover/undo`).expect(201);
+    const undone = await row(c1.id);
+    expect({ status: undone.status, isActive: undone.isActive, closedAt: undone.closedAt, deliveredAt: undone.deliveredAt, actualEndDate: iso(undone.actualEndDate) }).toEqual({ status: 'Vencido', isActive: false, closedAt: null, deliveredAt: null, actualEndDate: '2026-10-31' });
+    expect(Number((await liquidacionOf(c1.id, '2026-10'))!.total)).toBe(100000);
+  });
+
+  it('CP-3461 — la prórroga cargada por error de un contrato ya Vencido por su fin real se deshace: vuelve al fin pactado y sigue Vencido', async () => {
+    const ctx = await context('deshacer-prorroga-vencido');
+    const c1 = (await expectStatus(create(ctx, '2025-11-01', '2026-09-30', ANNUAL), 201)).body;
+    await post(ctx, `contracts/${c1.id}/oral-extension`, { until: '2026-10-31', note: 'Por error' }).expect(201);
+    await expectStatus(create(ctx, '2026-11-01', '2028-10-31'), 201);
+    await runDaily();
+    expect((await row(c1.id)).status).toBe('Vencido');
+
+    await post(ctx, `contracts/${c1.id}/oral-extension/undo`).expect(201);
+    const undone = await row(c1.id);
+    expect({ status: undone.status, isActive: undone.isActive, closedAt: undone.closedAt, actualEndDate: iso(undone.actualEndDate) }).toEqual({ status: 'Vencido', isActive: false, closedAt: null, actualEndDate: '2026-09-30' });
+  });
+
+  it('CP-3462 — al pasar a Vencido por su fin real se cierran sus seguimientos abiertos (sin resultado, como la rescisión) y la auditoría los guarda', async () => {
+    const ctx = await context('seguimientos');
+    const { c1 } = await fixedPair(ctx);
+    const { tenantId } = await row(c1.id);
+    const followUp = await prisma.baseClient.contractFollowUp.create({ data: { tenantId, contractId: c1.id, kind: 'Devolucion', dueDate: new Date('2026-10-31T00:00:00.000Z') } });
+    await runDaily();
+    expect(await prisma.baseClient.contractFollowUp.findUniqueOrThrow({ where: { id: followUp.id } })).toMatchObject({ status: 'Cerrado', outcome: 'Pendiente' });
+    expect(await prisma.baseClient.contractFollowUp.count({ where: { contractId: c1.id, status: 'Abierto' } })).toBe(0);
+    const audit = await prisma.baseClient.auditLog.findFirstOrThrow({ where: { entity: 'Contract', entityId: c1.id, changes: { path: ['operation'], equals: 'expired-at-real-end' } } });
+    expect((audit.changes as any).followUpIds).toContain(followUp.id);
   });
 });

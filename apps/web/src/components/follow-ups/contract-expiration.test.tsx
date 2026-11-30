@@ -403,6 +403,14 @@ describe('Entrega: informe, deshacer y motivos reales (CP-2666, CP-2674)', () =>
     expect(screen.getByText(/Propuesta: el fin real ya decidido del contrato/)).toBeInTheDocument();
   });
 
+  it('CP-3463 — un vencido al llegar su fin real ofrece deshacer la prórroga (cargada por error)', async () => {
+    const user = userEvent.setup();
+    setup({ status: 'Vencido', isActive: false, closedAt: null, deliveredAt: null, actualEndDate: '2026-10-31T00:00:00.000Z' });
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la prórroga' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer prórroga' }));
+    await waitFor(() => expect(writes().map((w: unknown[]) => w[0])).toContain('/contracts/c1/oral-extension/undo'));
+  });
+
   it('CP-2666 — un vencido sin decisión (activo y sin cierre) ofrece la entrega; uno cerrado por entrega ofrece deshacerla', async () => {
     const user = userEvent.setup();
     const { onChanged } = setup({ status: 'Vencido', isActive: true, closedAt: null });
