@@ -458,7 +458,6 @@ export function linkActionPdf(action: string): Buffer {
  * los generadores comunes. Los de pdfmake y los reales se prueban con el build (docs/calidad, CP-3425).
  */
 export async function legitimatePdfs(): Promise<Array<[string, Buffer]>> {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const sharp = require('sharp') as typeof import('sharp');
   const text = (pages: number) => textDocumentPdf(pages);
   const jpeg = await sharp({ create: { width: 300, height: 420, channels: 3, background: { r: 230, g: 230, b: 230 } } }).jpeg().toBuffer();

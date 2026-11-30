@@ -94,7 +94,6 @@ export function loadReader(): Promise<void> {
     const hooked = source.replace(XREF_ANCHOR, `${XREF_ANCHOR}globalThis.__realfyXRef?.(this);`);
     const url = `data:text/javascript;base64,${Buffer.from(hooked).toString('base64')}`;
     // Una importación dinámica nativa: el empaquetador no la toca y el módulo sale de la URL `data:`.
-    // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const nativeImport = new Function('specifier', 'return import(specifier)') as (specifier: string) => Promise<never>;
     await definePDFJSModule(() => nativeImport(url));
   })();
