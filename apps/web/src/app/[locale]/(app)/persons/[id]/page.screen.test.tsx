@@ -332,7 +332,7 @@ describe('PersonDetailPage', () => {
     const user = await renderPage();
     await user.click(screen.getByRole('button', { name: 'Eliminar' }));
     await answerDialog(user, 'Eliminar');
-    expect(await screen.findByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido o Borrador)');
+    expect(await screen.findByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido sin cerrar o Borrador)');
     const link = screen.getByRole('link', { name: /Depto Centro · Borrador/ });
     expect(link.getAttribute('href')).toBe('/es/contracts/c-7');
   });
