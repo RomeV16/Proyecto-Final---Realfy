@@ -642,6 +642,18 @@ describe('Importación por lotes (e2e)', () => {
     expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
   });
 
+  it('CP-3453 — reenviar un contrato activo ya cargado con un fin real que pisa al posterior se rechaza con OVERLAPPING_ACTIVE_CONTRACT y no cambia nada', async () => {
+    const base = portfolio();
+    await post({ dryRun: false, ...base }).expect(201);
+    await prisma.baseClient.contract.updateMany({ where: { externalRef: 'C-1' }, data: { actualEndDate: new Date('2027-12-31T00:00:00.000Z') } });
+    const later = { ...base.contracts[0], externalRef: 'C-3', startDate: '2028-01-01', endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    expect(rowFor(await post({ dryRun: false, contracts: [later] }).expect(201), 'C-3').errors ?? []).toEqual([]);
+
+    const res = await post({ dryRun: false, contracts: [{ ...base.contracts[0], actualEndDate: '2028-06-30' }] }).expect(201);
+    expect(rowFor(res, 'C-1').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect((await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } })).actualEndDate!.toISOString().slice(0, 10)).toBe('2027-12-31');
+  });
+
   it('consulta de lotes y filas, con filtro por acción', async () => {
     const body = portfolio();
     body.contracts[0].tenants = ['P-NO-EXISTE'];

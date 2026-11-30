@@ -255,6 +255,19 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       expect(activated.body.status).toBe(ContractStatus.Activo);
     });
 
+    it('CP-3450 — (el caso original de CP-1974) la superposición con un activo que tiene fin real se corrige cambiando las fechas del borrador', async () => {
+      const ctx = await context('superpone-con-fin');
+      const active = await create(ctx, { status: ContractStatus.Activo });
+      await prisma.baseClient.contract.update({ where: { id: active.id }, data: { actualEndDate: new Date('2028-01-01T00:00:00.000Z') } });
+      const draft = await create(ctx, { startDate: '2026-06-01', endDate: '2027-06-01' });
+
+      const failed = await http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth).expect(400);
+      expect(failed.body.problems[0]).toMatchObject({ code: 'OVERLAPPING_CONTRACT', contractId: active.id, availableFrom: '2028-01-02' });
+
+      await http().patch(`/api/contracts/${draft.id}`).set(ctx.auth).send({ startDate: '2028-01-02', endDate: '2029-01-01' }).expect(200);
+      await http().post(`/api/contracts/${draft.id}/activate`).set(ctx.auth).expect(201);
+    });
+
     it('CP-1974 — la superposición con otro alquiler activo se corrige cambiando las fechas del borrador y decidiendo el fin del activo', async () => {
       const ctx = await context('superpone');
       const active = await create(ctx, { status: ContractStatus.Activo });
