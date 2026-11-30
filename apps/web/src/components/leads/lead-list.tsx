@@ -17,7 +17,7 @@ import { Icon, type IconName } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Link } from '@/i18n/navigation';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
-import { useCan, can } from '@/lib/permissions';
+import { useCan, can, userRoles } from '@/lib/permissions';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ReassignModal, ConvertModal, LoseModal, type UserOption } from './lead-modals';
 import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
@@ -413,7 +413,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
     }
   }
 
-  const ventasUsers = users.filter(u => can(u.role, 'leads.assignable'));
+  const ventasUsers = users.filter(u => can(userRoles(u), 'leads.assignable'));
 
   return (
     <Dialog open={open} onClose={onClose} busy={submitting} size="md">

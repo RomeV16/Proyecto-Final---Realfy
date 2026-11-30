@@ -54,7 +54,7 @@ describe('LoginToPanel', () => {
 
   it('muestra el menú del rol y el saludo, y se levanta cuando el panel ya está en pantalla', () => {
     const { rerender, getByText, getAllByText } = render(ui());
-    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', role: 'Admin' }));
+    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', roles: ['Admin'] }));
     expect(getByText('Hola, Ana')).toBeInTheDocument();
     expect(getByText('AP')).toBeInTheDocument();
     expect(getAllByText('Contratos').length).toBeGreaterThan(0);
@@ -71,7 +71,7 @@ describe('LoginToPanel', () => {
 
   it('si el panel tarda, espera a que llegue en vez de levantarse sobre una pantalla vacía', () => {
     const { rerender } = render(ui());
-    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', role: 'Admin' }));
+    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', roles: ['Admin'] }));
     act(() => void vi.advanceTimersByTime(HOLD_MS + 2000));
     expect(end).not.toHaveBeenCalled();
     nav.path = '/es/dashboard';
@@ -82,7 +82,7 @@ describe('LoginToPanel', () => {
 
   it('nunca queda puesta para siempre', () => {
     render(ui());
-    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', role: 'Admin' }));
+    act(() => transition.start({ firstName: 'Ana', lastName: 'Prueba', roles: ['Admin'] }));
     act(() => void vi.advanceTimersByTime(MAX_WAIT_MS));
     expect(end).toHaveBeenCalledTimes(1);
   });

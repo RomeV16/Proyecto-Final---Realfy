@@ -15,19 +15,44 @@ import {
   setStoredUser,
   clearStoredUser,
   ApiRequestError,
+  STAFF_FORBIDDEN_EVENT,
+  type StoredUser,
 } from './api-client';
 import { localizedPath } from '@/i18n/locale-path';
 import { assignLocation, replaceLocation } from './hard-navigation';
 import { SessionExitCover } from '@/components/transition/session-exit-cover';
-import type { AuthResponse } from '@realfy/shared';
+import type { AuthResponse, SessionUser } from '@realfy/shared';
 
-interface User {
-  id: string;
-  email: string;
-  firstName: string;
-  lastName: string;
-  role: string;
-  tenantId: string;
+/** El usuario de la sesión: `roles` decide los permisos (unión) y `role` es el principal, para mostrar. */
+type User = StoredUser;
+
+/** Al volver el foco a la pestaña, los roles se vuelven a leer como mucho una vez en este plazo. */
+export const FOCUS_REFRESH_INTERVAL_MS = 30_000;
+
+/** El usuario como lo devuelve la API, o `null` si la respuesta no tiene la forma esperada. */
+function toUser(value: unknown): User | null {
+  if (!value || typeof value !== 'object') return null;
+  const u = value as Partial<SessionUser>;
+  if (typeof u.id !== 'string' || !Array.isArray(u.roles)) return null;
+  const roles = u.roles.filter((r): r is string => typeof r === 'string' && r !== '');
+  if (roles.length === 0) return null;
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  return {
+    id: u.id,
+    email: text(u.email),
+    firstName: text(u.firstName),
+    lastName: text(u.lastName),
+    role: typeof u.role === 'string' && u.role !== '' ? u.role : roles[0],
+    roles,
+    tenantId: text(u.tenantId),
+  };
+}
+
+const sameUser = (a: User | null, b: User) => !!a && JSON.stringify(a) === JSON.stringify(b);
+
+/** Respuesta de una API anterior a los roles múltiples (solo `role`): su rol vale como lista de uno. */
+function legacyUser(u: AuthResponse['user']): User {
+  return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, role: u.role, roles: [u.role], tenantId: u.tenantId };
 }
 
 interface AuthContextValue {
@@ -69,6 +94,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const loggingOut = useRef(false);
+  const refreshing = useRef<Promise<void> | null>(null);
+  const lastRefresh = useRef(0);
+
+  /**
+   * Vuelve a leer el usuario de la sesión (`GET /auth/me`): sus roles pueden haber cambiado desde que ingresó. La API
+   * ya decide con los roles vigentes en cada pedido; esto actualiza lo que la web muestra. Un pedido en curso se
+   * comparte, y una respuesta fallida o con otra forma deja el usuario como estaba (un 401 lo resuelve el cliente).
+   */
+  const refreshUser = useCallback((): Promise<void> => {
+    if (loggingOut.current) return Promise.resolve();
+    if (!refreshing.current) {
+      lastRefresh.current = Date.now();
+      refreshing.current = Promise.resolve()
+        .then(() => apiClient<unknown>('/auth/me'))
+        .then((res) => {
+          const next = toUser(res);
+          if (!next || loggingOut.current) return;
+          setUser((prev) => {
+            if (!prev || prev.id !== next.id || sameUser(prev, next)) return prev;
+            setStoredUser(next);
+            return next;
+          });
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          refreshing.current = null;
+        });
+    }
+    return refreshing.current;
+  }, []);
 
   // Hydrate user info from localStorage on mount (user data only, not tokens)
   useEffect(() => {
@@ -76,16 +131,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (persisted) {
       setUser(persisted);
       setIsLoading(false);
+      void refreshUser();
       return;
     }
     // Hay cookie de sesión (el middleware dejó pasar) pero este navegador no
-    // guarda quién es el usuario, y la API no expone el perfil propio: en vez
-    // de dejar el panel sin nombre y cargando para siempre, se pide el ingreso
-    // de nuevo y se vuelve a la pantalla en la que estaba.
+    // guarda quién es el usuario: en vez de dejar el panel sin nombre y
+    // cargando, se pide el ingreso de nuevo y se vuelve a la pantalla en la que
+    // estaba (`/auth/me` solo refresca a un usuario ya conocido).
     clearStoredUser();
     const back = encodeURIComponent(window.location.pathname + window.location.search);
     replaceLocation(`${localizedPath('/auth/login')}?redirect=${back}`);
-  }, []);
+  }, [refreshUser]);
+
+  // Al volver a la pestaña (con un plazo mínimo entre consultas) y después de un 403 de la API (enseguida: puede ser
+  // que le hayan quitado un rol), se vuelven a leer los roles.
+  useEffect(() => {
+    if (!user) return;
+    const onFocus = () => {
+      if (Date.now() - lastRefresh.current >= FOCUS_REFRESH_INTERVAL_MS) void refreshUser();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') onFocus();
+    };
+    const onForbidden = () => void refreshUser();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener(STAFF_FORBIDDEN_EVENT, onForbidden);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener(STAFF_FORBIDDEN_EVENT, onForbidden);
+    };
+  }, [user, refreshUser]);
 
   const login = useCallback(async (email: string, password: string) => {
     // API sets httpOnly cookies automatically
@@ -94,14 +171,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: JSON.stringify({ email, password }),
     });
 
-    const userData: User = {
-      id: res.user.id,
-      email: res.user.email,
-      firstName: res.user.firstName,
-      lastName: res.user.lastName,
-      role: res.user.role,
-      tenantId: res.user.tenantId,
-    };
+    const userData: User = toUser(res.user) ?? legacyUser(res.user);
     setStoredUser(userData);
     setUser(userData);
   }, []);
@@ -118,14 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify(data),
       });
 
-      const userData: User = {
-        id: res.user.id,
-        email: res.user.email,
-        firstName: res.user.firstName,
-        lastName: res.user.lastName,
-        role: res.user.role,
-        tenantId: res.user.tenantId,
-      };
+      const userData: User = toUser(res.user) ?? legacyUser(res.user);
       setStoredUser(userData);
       setUser(userData);
     },

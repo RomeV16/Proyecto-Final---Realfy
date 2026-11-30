@@ -57,7 +57,7 @@ describe('ingreso', () => {
     renderEs(<LoginPage />);
     await signIn();
     await waitFor(() => expect(push).toHaveBeenCalledWith('/dashboard'));
-    expect(start).toHaveBeenCalledWith({ firstName: 'Ana', lastName: 'Prueba', role: 'Gerente' });
+    expect(start).toHaveBeenCalledWith({ firstName: 'Ana', lastName: 'Prueba', roles: ['Gerente'] });
     expect(JSON.parse(localStorage.getItem('user')!).id).toBe('u1');
     expect(assignLocation).not.toHaveBeenCalled();
   });

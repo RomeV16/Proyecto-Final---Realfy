@@ -15,7 +15,32 @@ export interface ApiError {
 
 // ── Auth helpers for UI state (user info only, no tokens) ──
 
-export function getStoredUser(): { id: string; email: string; firstName: string; lastName: string; role: string; tenantId: string } | null {
+/** El usuario del personal que la web guarda para pintar la interfaz (sin tokens). */
+export interface StoredUser {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  /** Rol principal, para mostrar. */
+  role: string;
+  /** Todos los roles: los permisos son la unión. */
+  roles: string[];
+  tenantId: string;
+}
+
+/**
+ * Los roles guardados. Un usuario guardado antes de los roles múltiples trae solo `role`, que vale como lista de uno;
+ * sin roles de texto no hay usuario.
+ */
+function storedRoles(u: Record<string, unknown>): string[] | null {
+  if (Array.isArray(u.roles)) {
+    const roles = u.roles.filter((r): r is string => typeof r === 'string' && r !== '');
+    return roles.length ? roles : null;
+  }
+  return typeof u.role === 'string' && u.role !== '' ? [u.role] : null;
+}
+
+export function getStoredUser(): StoredUser | null {
   if (typeof window === 'undefined') return null;
   try {
     const stored = localStorage.getItem('user');
@@ -23,11 +48,13 @@ export function getStoredUser(): { id: string; email: string; firstName: string;
     if (!parsed || typeof parsed !== 'object') return null;
     const u = parsed as Record<string, unknown>;
     // Un valor a medias (otra versión, edición manual) se trata como si no hubiera usuario.
-    if (typeof u.id !== 'string' || typeof u.role !== 'string') return null;
+    const roles = storedRoles(u);
+    if (typeof u.id !== 'string' || !roles) return null;
     const text = (value: unknown) => (typeof value === 'string' ? value : '');
     return {
       id: u.id,
-      role: u.role,
+      role: typeof u.role === 'string' && u.role !== '' ? u.role : roles[0],
+      roles,
       email: text(u.email),
       firstName: text(u.firstName),
       lastName: text(u.lastName),
@@ -57,7 +84,7 @@ export function safeRedirectTarget(search: string): string | null {
   return target;
 }
 
-export function setStoredUser(user: { id: string; email: string; firstName: string; lastName: string; role: string; tenantId: string }) {
+export function setStoredUser(user: StoredUser) {
   if (typeof window !== 'undefined') {
     localStorage.setItem('user', JSON.stringify(user));
   }
@@ -79,6 +106,14 @@ export function clearStoredUser() {
 
 // ── Cliente del personal: sesión por cookies httpOnly + renovación automática ──
 
+/** Evento de la ventana que avisa de un 403 de la API del personal: la sesión vuelve a leer los roles. */
+export const STAFF_FORBIDDEN_EVENT = 'realfy:staff-forbidden';
+
+function notifyForbidden(error: ApiRequestError) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(STAFF_FORBIDDEN_EVENT, { detail: { code: error.errorCode } }));
+}
+
 const staffClient = createApiClient({
   baseUrl: API_BASE_URL,
   credentials: 'include',
@@ -96,6 +131,7 @@ const staffClient = createApiClient({
     }
   },
   onUnauthorized: clearStoredUser,
+  onForbidden: notifyForbidden,
 });
 
 export function apiClient<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {

@@ -1,5 +1,5 @@
 import { navItems } from '@/components/layout/nav-items';
-import { can, type Action } from '@/lib/permissions';
+import { can, type Action, type Roles } from '@/lib/permissions';
 
 /**
  * Pantallas que no están en el menú pero tienen su propia restricción: las subpáginas de Configuración.
@@ -40,9 +40,11 @@ export function requiredAction(pathname: string): Action | null {
   return best ? best.action : null;
 }
 
-/** `false` si la ruta exige una acción que el rol no tiene. Sin rol (sesión sin cargar) no se bloquea. */
-export function canOpenRoute(role: string | null | undefined, pathname: string): boolean {
-  if (!role) return true;
+/**
+ * `false` si la ruta exige una acción que ninguno de los roles tiene. Sin roles (sesión sin cargar) no se bloquea.
+ */
+export function canOpenRoute(roles: Roles, pathname: string): boolean {
+  if (!roles || roles.length === 0) return true;
   const action = requiredAction(pathname);
-  return action === null || can(role, action);
+  return action === null || can(roles, action);
 }

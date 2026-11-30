@@ -2,9 +2,9 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
-import { UserRole } from '@realfy/shared';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient } from '@/lib/api-client';
+import { roleLabels } from '@/lib/user-roles';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { ChangePasswordForm } from '@/components/auth/change-password-form';
@@ -15,15 +15,9 @@ interface UpdatedUser {
   firstName: string;
   lastName: string;
   role: string;
+  roles: string[];
   tenantId: string;
 }
-
-/**
- * Los rótulos de rol viven en `users.roles`, que es la misma fuente que usa la
- * pantalla de usuarios. Se valida contra el enum antes de traducir para que un
- * valor inesperado se muestre tal cual en lugar de romper la clave.
- */
-const KNOWN_ROLES = Object.values(UserRole) as string[];
 
 export default function PerfilPage() {
   const t = useTranslations('perfil');
@@ -82,11 +76,10 @@ export default function PerfilPage() {
     ? `${user.firstName[0] ?? ''}${user.lastName[0] ?? ''}`.toUpperCase()
     : '';
 
-  const roleLabel = user
-    ? KNOWN_ROLES.includes(user.role)
-      ? tRoles(user.role)
-      : user.role
-    : '';
+  // Los rótulos viven en `users.roles`, la misma fuente que la pantalla del equipo; con varios roles se muestran
+  // todos, en orden de prioridad.
+  const labels = roleLabels(user, tRoles);
+  const roleLabel = labels.join(', ');
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -132,7 +125,7 @@ export default function PerfilPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label={t('email')} value={user?.email ?? ''} disabled readOnly />
-            <Input label={t('role')} value={roleLabel} disabled readOnly />
+            <Input label={labels.length > 1 ? t('roles') : t('role')} value={roleLabel} disabled readOnly />
           </div>
 
           {error && (
