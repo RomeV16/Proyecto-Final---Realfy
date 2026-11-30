@@ -1,5 +1,5 @@
 import { deflateSync } from 'node:zlib';
-import { analyzePdfStructure, compareWithReader, inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
+import { analyzePdfStructure, compareWithReader, explainPdfStructure, inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
 import {
   ACTIVE_CASES,
   HIDDEN_OBJECT_PLACES,
@@ -11,6 +11,10 @@ import {
   hiddenActionPdf,
   linkActionPdf,
   reviewerObjectStreamPdf,
+  manyKeysPdf,
+  observeBufferUse,
+  LOOSE_DELIMITER_ACTIONS,
+  looseDelimiterPdf,
   OBJECT_STREAM_MODES,
   PDF_VARIANTS,
   manyBareStreams,
@@ -25,17 +29,6 @@ const STRICT: PdfStructureRules = { rejectEncrypted: true, rejectActive: true, a
 /** Un PDF de una línea por objeto, en texto, sin tabla de referencias (pdf.js lo repara). */
 function textPdf(...objects: string[]): Buffer {
   return Buffer.from(`%PDF-1.7\n${objects.map((o, i) => `${i + 1} 0 obj\n${o}\nendobj\n`).join('')}trailer\n<< /Root 1 0 R >>\n%%EOF\n`, 'latin1');
-}
-
-/** Tiempo de la mejor de tres corridas (la máquina compartida mete ruido). */
-function bestTime(fn: () => unknown): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3; i++) {
-    const start = process.hrtime.bigint();
-    fn();
-    best = Math.min(best, Number(process.hrtime.bigint() - start) / 1e6);
-  }
-  return best;
 }
 
 /**
@@ -174,33 +167,60 @@ describe('CP-3407 — lo que no se puede interpretar con certeza no se puede ver
   });
 });
 
-describe('CP-3408 — el análisis es lineal y acota tiempo y memoria (N3)', () => {
-  it('15 MB de escapes #41 (el caso del revisor) se resuelven en menos de 1,5 s sin pedir cientos de MB', () => {
+/**
+ * Rendimiento sin reloj: `work` cuenta los pasos que da el analizador (bytes que recorre, búsquedas, bytes que
+ * descomprime, lecturas de posiciones). Se comprueba que crece linealmente con el archivo y que queda bajo un tope por
+ * byte; el reloj queda solo como red muy holgada (decenas de veces lo medido) contra un costo cuadrático.
+ */
+const LOOSE_CLOCK_MS = 10_000;
+const MAX_WORK_PER_BYTE = 6;
+const workOf = (content: Buffer) => analyzePdfStructure(content, STRICT).work;
+const clocked = <T>(fn: () => T): T => {
+  const started = Date.now();
+  const result = fn();
+  expect(Date.now() - started).toBeLessThan(LOOSE_CLOCK_MS);
+  return result;
+};
+
+describe('CP-3408 — el análisis es lineal y acota trabajo y memoria (N3)', () => {
+  it('15 MB de escapes #41 (el caso del revisor): se corta enseguida, sin pasar el archivo a texto', () => {
     const escapes = Buffer.from(`%PDF-1.4\n${'#41'.repeat(Math.floor((15 * 1024 * 1024) / 3) - 4)}`, 'latin1');
-    const rssBefore = process.resourceUsage().maxRSS;
-    const started = Date.now();
-    const verdict = inspectPdfStructure(escapes, STRICT);
-    expect(Date.now() - started).toBeLessThan(1500);
-    expect((process.resourceUsage().maxRSS - rssBefore) / 1024).toBeLessThan(150);
+    const { result, largestText } = observeBufferUse(escapes, () => clocked(() => analyzePdfStructure(escapes, STRICT)));
+    expect(result.verdict.ok).toBe(false);
+    expect(result.work).toBeLessThan(MAX_WORK_PER_BYTE * escapes.length);
+    expect(largestText).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('el archivo de H1 de 2 MB: trabajo lineal y sin verificar', () => {
+    const attack = manyBareStreams(2 * 1024 * 1024);
+    const { verdict, work } = clocked(() => analyzePdfStructure(attack, STRICT));
     expect(verdict.ok).toBe(false);
+    expect(work).toBeLessThan(MAX_WORK_PER_BYTE * attack.length);
   });
 
-  it('el archivo de H1 de 2 MB se resuelve en menos de 1 s', () => {
-    expect(bestTime(() => inspectPdfStructure(manyBareStreams(2 * 1024 * 1024), STRICT))).toBeLessThan(1000);
-  });
-
-  it('el doble de flujos tarda menos del triple y medio; un flujo de 8 MB, menos de 1 s', () => {
-    const t1 = bestTime(() => inspectPdfStructure(manyFlateStreams(1500, 1000), STRICT));
-    const t2 = bestTime(() => inspectPdfStructure(manyFlateStreams(3000, 1000), STRICT));
-    expect(t2).toBeLessThan(2000);
-    expect(t2 / Math.max(t1, 1)).toBeLessThan(3.5);
+  it('el doble de flujos da a lo sumo el doble y medio de trabajo; un flujo de 8 MB, trabajo lineal', () => {
+    const small = manyFlateStreams(1500, 1000);
+    const large = manyFlateStreams(3000, 1000);
+    const w1 = clocked(() => workOf(small));
+    const w2 = clocked(() => workOf(large));
+    expect(w2 / w1).toBeGreaterThan(1.5);
+    expect(w2 / w1).toBeLessThan(2.5);
+    expect(w2).toBeLessThan(MAX_WORK_PER_BYTE * large.length);
     const big = Buffer.concat([
       textPdf('<< /Type /Catalog >>'),
       Buffer.from('4 0 obj\n<< /Length 8388608 >>\nstream\n', 'latin1'),
       Buffer.alloc(8 * 1024 * 1024, 0x41),
       Buffer.from('\nendstream\nendobj\n', 'latin1'),
     ]);
-    expect(bestTime(() => inspectPdfStructure(big, STRICT))).toBeLessThan(1000);
+    const { largestText, result } = observeBufferUse(big, () => clocked(() => workOf(big)));
+    expect(result).toBeLessThan(MAX_WORK_PER_BYTE * big.length);
+    expect(largestText).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('el trabajo cuenta los pasos de verdad: dos archivos del mismo tamaño y distinta forma dan trabajos distintos', () => {
+    const dense = manyKeysPdf(2000, 4);
+    const flat = Buffer.concat([textPdf('<< /Type /Catalog >>'), Buffer.alloc(dense.length, 0x20)]);
+    expect(workOf(dense)).toBeGreaterThan(workOf(flat));
   });
 });
 
@@ -349,5 +369,36 @@ describe('CP-3423 — lista blanca de acciones en todo lugar donde va una acció
       '<< /Type /StructElem /S /Figure /BS << /S /D >> >>',
     );
     expect(notOk(pdf)).toBe('pasa');
+  });
+});
+
+describe('CP-3428 — un símbolo suelto que pdf.js toma como valor no se puede verificar (U1)', () => {
+  it.each(Object.keys(LOOSE_DELIMITER_ACTIONS) as Array<keyof typeof LOOSE_DELIMITER_ACTIONS>)('%s, como /OpenAction y en un marcador', (key) => {
+    for (const place of ['openaction', 'outline'] as const) {
+      expect([key, place, explainPdfStructure(looseDelimiterPdf(LOOSE_DELIMITER_ACTIONS[key], place), STRICT)]).toEqual([
+        key,
+        place,
+        { ok: false, cause: 'unverifiable', detail: expect.stringMatching(/^símbolo suelto|^cierre que no corresponde/) },
+      ]);
+    }
+  });
+
+  it('las llaves de una función PostScript dentro de los datos de un flujo no molestan', () => {
+    const fn = '{ 360 mul sin 2 div exch 360 mul sin 2 div add }';
+    const pdf = textPdf('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>', `<< /FunctionType 4 /Domain [-1 1 -1 1] /Range [-1 1] /Length ${fn.length} >>\nstream\n${fn}\nendstream`);
+    expect(inspectPdfStructure(pdf, STRICT)).toEqual({ ok: true });
+  });
+});
+
+describe('CP-3431 — miles de diccionarios no llevan el hilo al tope de memoria (U3)', () => {
+  it('99 000 objetos de 16 claves (el caso del revisor): no se puede verificar por el tope de claves, con poco trabajo', () => {
+    const pdf = manyKeysPdf(99_000);
+    const { verdict, work } = analyzePdfStructure(pdf, STRICT);
+    expect(verdict).toEqual({ ok: false, cause: 'unverifiable', detail: 'demasiadas claves' });
+    expect(work).toBeLessThan(MAX_WORK_PER_BYTE * pdf.length);
+  });
+
+  it('un documento grande común (5000 objetos de 8 claves) pasa', () => {
+    expect(inspectPdfStructure(manyKeysPdf(5_000, 8), STRICT)).toEqual({ ok: true });
   });
 });

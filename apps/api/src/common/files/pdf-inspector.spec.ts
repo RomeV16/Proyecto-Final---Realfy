@@ -10,6 +10,9 @@ import {
   decodeParmsByReferencePdf,
   headerCommentPdf,
   legitimatePdfs,
+  LOOSE_DELIMITER_ACTIONS,
+  looseDelimiterPdf,
+  manyKeysPdf,
   PDF_VARIANTS,
   classicPdf,
   objectStreamDocument,
@@ -130,10 +133,37 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     expect(await inspector.inspect(inner('<< /S /Lau#6Ech /F (calc.exe) >>'), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
   });
 
-  it('el PDF lento del revisor (páginas que comparten 1000 enlaces) se corta por el tope de anotaciones en segundos', async () => {
-    const started = Date.now();
-    expect(await inspector.inspect(slowPdf(150, 1000), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
-    expect(Date.now() - started).toBeLessThan(4000);
+  it('el PDF lento del revisor (páginas que comparten 1000 enlaces) se corta por el tope de anotaciones, no por el tiempo máximo', async () => {
+    expect(await inspector.inspect(slowPdf(150, 1000), RULES, { withDetail: true })).toEqual({ ok: false, cause: 'unverifiable', detail: 'demasiadas anotaciones' });
+  });
+
+  it('CP-3429 — la comparación con pdf.js mira también los diccionarios anidados de las acciones (U1)', async () => {
+    // Con la lectura vieja simulada (los símbolos sueltos se saltean), la estructura no ve el Launch; pdf.js sí, y la
+    // forma anidada del /OpenAction o del /A del marcador no coincide.
+    for (const place of ['openaction', 'outline'] as const) {
+      const verdict = await inspector.inspect(looseDelimiterPdf(LOOSE_DELIMITER_ACTIONS.brace, place), RULES, { simulate: 'loose-delimiters', withDetail: true });
+      expect([place, verdict]).toEqual([place, { ok: false, cause: 'unverifiable', detail: expect.stringMatching(/^pdf\.js leyó el objeto \d+ con otra forma/) }]);
+    }
+  });
+
+  it('CP-3430 — la opinión de pdf.js revisa los marcadores (U2)', async () => {
+    // Solo pdf.js: el Launch de la llave en un marcador sale en getOutline() como unsafeUrl.
+    expect(await inspector.inspect(looseDelimiterPdf(LOOSE_DELIMITER_ACTIONS.brace, 'outline'), RULES, { readerOnly: true, withDetail: true })).toEqual({
+      ok: false,
+      cause: 'actions',
+      detail: 'marcador con un enlace que no es web',
+    });
+    expect(await inspector.inspect(looseDelimiterPdf('<< /S /Named /N /NextPage >>', 'outline'), RULES, { readerOnly: true, withDetail: true })).toEqual({
+      ok: false,
+      cause: 'actions',
+      detail: 'marcador con una acción',
+    });
+    expect(await inspector.inspect(looseDelimiterPdf('<< /S /GoTo /D [3 0 R /Fit] >>', 'outline'), RULES, { readerOnly: true })).toEqual({ ok: true });
+  });
+
+  it('CP-3431 — el PDF de miles de diccionarios no se puede verificar sin reiniciar el hilo (U3)', async () => {
+    expect(await inspector.inspect(manyKeysPdf(99_000), RULES, { withDetail: true })).toEqual({ ok: false, cause: 'unverifiable', detail: 'demasiadas claves' });
+    expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
   });
 
   it('el tope de páginas es 200 (lo más lento legítimo medido: 150 páginas de texto en 1,3 s, con 5 s de tiempo máximo)', async () => {
@@ -242,21 +272,16 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     }
   });
 
-  it('no bloquea el hilo principal: mientras se revisa, el bucle de eventos sigue atendiendo', async () => {
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks++;
-    }, 5);
-    timer.unref();
-    const started = Date.now();
+  it('no bloquea el hilo principal: el análisis corre en el hilo de revisión, no en el del pedido', async () => {
+    const structure = jest.requireActual<typeof import('./pdf-structure')>('./pdf-structure');
+    const spy = jest.spyOn(structure, 'analyzePdfStructure');
     try {
-      // Revisiones seguidas durante al menos 300 ms: el temporizador del hilo principal tiene que seguir corriendo.
-      while (Date.now() - started < 300) {
-        await Promise.all([inspector.inspect(slowPdf(150, 1000), RULES), inspector.inspect(objectStreamPdf('notype'), RULES)]);
-      }
+      expect(await inspector.inspect(objectStreamPdf('notype'), RULES)).toEqual({ ok: false, cause: 'actions' });
+      expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
+      expect(spy).not.toHaveBeenCalled();
     } finally {
-      clearInterval(timer);
+      spy.mockRestore();
     }
-    expect(ticks).toBeGreaterThan((Date.now() - started) / 5 / 4);
   });
+
 });

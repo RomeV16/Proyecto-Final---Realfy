@@ -1,7 +1,7 @@
 import { deflateSync } from 'node:zlib';
 import { BadRequestException } from '@nestjs/common';
-import { inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
-import { PDF_VARIANTS, manyBareStreams, manyFlateStreams, objectStreamPdf } from './pdf-samples.testing';
+import { analyzePdfStructure, inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
+import { PDF_VARIANTS, manyBareStreams, manyFlateStreams, objectStreamPdf, observeBufferUse } from './pdf-samples.testing';
 import { STRICT_PDF_RULES, findPdfActiveContent, pdfRejection, sniffFile } from './sniff';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
@@ -130,21 +130,31 @@ describe('CP-3354 — PDF con contenido activo o cifrado', () => {
   });
 });
 
-/** Tiempo de la mejor de tres corridas (la máquina compartida mete ruido). */
-function bestTime(fn: () => unknown): number {
-  let best = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 3; i++) {
-    const start = process.hrtime.bigint();
+/**
+ * Rendimiento sin reloj (la barrera hace a lo sumo una búsqueda por nombre y por aparición, y nunca pasa el archivo a
+ * texto; el analizador da a lo sumo `MAX_WORK_PER_BYTE` pasos por byte). El reloj queda como red muy holgada.
+ */
+const LOOSE_CLOCK_MS = 10_000;
+const MAX_WORK_PER_BYTE = 6;
+const BARRIER_SEARCHES = 13; // 11 nombres activos y `/Encrypt`, más la búsqueda que termina cada uno
+function barrierUse(content: Buffer) {
+  const started = Date.now();
+  const use = observeBufferUse(content, () => {
     try {
-      fn();
+      sniffFile(content);
     } catch {
-      // el resultado no importa acá: solo el tiempo
+      // el resultado no importa acá: solo cuánto se usó el archivo
     }
-    best = Math.min(best, Number(process.hrtime.bigint() - start) / 1e6);
-  }
-  return best;
+  });
+  expect(Date.now() - started).toBeLessThan(LOOSE_CLOCK_MS);
+  return use;
 }
-
+const workOf = (content: Buffer) => {
+  const started = Date.now();
+  const { work } = analyzePdfStructure(content, STRICT);
+  expect(Date.now() - started).toBeLessThan(LOOSE_CLOCK_MS);
+  return work;
+};
 function responseOf(fn: () => unknown): { error: string; message: string; cause?: string } {
   try {
     fn();
@@ -155,32 +165,35 @@ function responseOf(fn: () => unknown): { error: string; message: string; cause?
 }
 
 describe('CP-3382 — la revisión de un PDF es lineal (H1: un archivo armado no bloquea el proceso)', () => {
-  it('el archivo del revisor (stream/endstream repetidos sin ningún obj) de 2 MB se resuelve en menos de 1 s y no se puede verificar', () => {
+  it('el archivo del revisor (stream/endstream repetidos sin ningún obj) de 2 MB: barrera y análisis lineales, y no se puede verificar', () => {
     const attack = manyBareStreams(2 * 1024 * 1024);
-    expect(bestTime(() => sniffFile(attack))).toBeLessThan(1000);
-    expect(bestTime(() => structureOf(attack))).toBeLessThan(1000);
+    const barrier = barrierUse(attack);
+    expect(barrier.searches).toBeLessThanOrEqual(2 * BARRIER_SEARCHES);
+    expect(barrier.largestText).toBe(0);
+    expect(workOf(attack)).toBeLessThan(MAX_WORK_PER_BYTE * attack.length);
     expect(structureOf(attack)).toEqual({ ok: false, cause: 'unverifiable' });
   });
 
-  it('el tiempo crece linealmente: el doble de flujos comprimidos tarda menos del triple y medio', () => {
+  it('el trabajo crece linealmente: el doble de flujos comprimidos da entre 1,5 y 2,5 veces el trabajo', () => {
     const small = manyFlateStreams(1500, 1000);
     const large = manyFlateStreams(3000, 1000);
     expect(sniffFile(small).kind).toBe('pdf');
-    const t1 = bestTime(() => structureOf(small));
-    const t2 = bestTime(() => structureOf(large));
-    expect(t2).toBeLessThan(2000);
-    expect(t2 / Math.max(t1, 1)).toBeLessThan(3.5);
+    const ratio = workOf(large) / workOf(small);
+    expect(ratio).toBeGreaterThan(1.5);
+    expect(ratio).toBeLessThan(2.5);
   });
 
-  it('un PDF de 8 MB con un solo flujo grande se resuelve en menos de 1 s', () => {
+  it('un PDF de 8 MB con un solo flujo grande: barrera sin copias y análisis lineal', () => {
     const big = Buffer.concat([
       pdf('<< /Type /Catalog >>'),
       Buffer.from('4 0 obj\n<< /Length 8388608 >>\nstream\n', 'latin1'),
       Buffer.alloc(8 * 1024 * 1024, 0x41),
       Buffer.from('\nendstream\nendobj\n', 'latin1'),
     ]);
-    expect(bestTime(() => sniffFile(big))).toBeLessThan(1000);
-    expect(bestTime(() => structureOf(big))).toBeLessThan(1000);
+    const barrier = barrierUse(big);
+    expect(barrier.searches).toBeLessThanOrEqual(2 * BARRIER_SEARCHES);
+    expect(barrier.largestText).toBe(0);
+    expect(workOf(big)).toBeLessThan(MAX_WORK_PER_BYTE * big.length);
   });
 });
 
@@ -251,18 +264,23 @@ describe('CP-3384 — el rechazo dice la causa y la regla es por propósito (B13
 });
 
 describe('CP-3418 — la primera barrera es barata: sin copias del archivo ni decodificar escapes (N3)', () => {
-  it('15 MB de escapes #41 pasan la primera barrera en menos de 300 ms sin crecer la memoria más de 64 MB', () => {
+  it('15 MB de escapes #41: una búsqueda por nombre y ningún texto sacado del archivo', () => {
     const escapes = Buffer.concat([
       Buffer.from('%PDF-1.7\n1 0 obj\n<< /Title /', 'latin1'),
       Buffer.alloc(15 * 1024 * 1024 - 64, '#41'),
       Buffer.from(' >>\nendobj\n', 'latin1'),
     ]);
-    const before = process.memoryUsage().rss;
-    const started = process.hrtime.bigint();
+    const use = barrierUse(escapes);
     expect(sniffFile(escapes).kind).toBe('pdf');
-    const elapsed = Number(process.hrtime.bigint() - started) / 1e6;
-    const grown = process.memoryUsage().rss - before;
-    expect(elapsed).toBeLessThan(300);
-    expect(grown).toBeLessThan(64 * 1024 * 1024);
+    expect(use.searches).toBeLessThanOrEqual(2 * BARRIER_SEARCHES);
+    expect(use.largestText).toBe(0);
+  });
+
+  it('las búsquedas crecen con las apariciones de los nombres, no con el tamaño del archivo', () => {
+    const names = (count: number) => pdf(`<< ${'/JSX 1 '.repeat(count)}>>`);
+    const few = barrierUse(names(10)).searches;
+    const many = barrierUse(names(1000)).searches;
+    // `/JS` aparece en cada `/JSX` (no es el nombre completo): una búsqueda más por aparición, ni una más.
+    expect(many - few).toBe(990);
   });
 });
