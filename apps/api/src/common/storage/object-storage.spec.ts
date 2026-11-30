@@ -121,4 +121,19 @@ describe('CP-3359 — S3ObjectStorage (S3 compatible: MinIO hoy, R2 después)', 
     send.mockRejectedValueOnce(new Error('AccessDenied'));
     await expect(storage.delete('private', `v1/${T}/${F}`)).rejects.toBeInstanceOf(StorageUnavailableError);
   });
+
+  it('CP-3389 — un proveedor que no responde se corta en el tiempo máximo (S3_TIMEOUT_MS), con la señal de corte al SDK', async () => {
+    const hurried = new S3ObjectStorage(config({ S3_TIMEOUT_MS: '30' }));
+    const hang = jest.fn((_cmd: unknown, options?: { abortSignal?: AbortSignal }) => new Promise((_resolve, reject) => {
+      options?.abortSignal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    }));
+    (hurried as unknown as { client: { send: jest.Mock } }).client = { send: hang };
+    const started = Date.now();
+    await expect(hurried.get('private', `v1/${T}/${F}`)).rejects.toBeInstanceOf(StorageUnavailableError);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(hang.mock.calls[0][1]?.abortSignal).toBeInstanceOf(AbortSignal);
+    // Aunque el cliente no respetara la señal, el corte ocurre igual.
+    (hurried as unknown as { client: { send: jest.Mock } }).client = { send: jest.fn(() => new Promise(() => undefined)) };
+    await expect(hurried.put('private', `v1/${T}/${F}`, Buffer.from('x'), { contentType: 'x' })).rejects.toBeInstanceOf(StorageUnavailableError);
+  });
 });

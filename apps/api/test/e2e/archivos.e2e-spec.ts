@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ClsService } from 'nestjs-cls';
@@ -6,7 +6,10 @@ import sharp from 'sharp';
 import request from 'supertest';
 import { DEFAULT_READ_POLICY, UserRole } from '@realfy/shared';
 import { AppModule } from '../../src/app.module';
+import { AccessLogService } from '../../src/common/files/access-log.service';
+import { FileAccessService } from '../../src/common/files/file-access.service';
 import { FileService, type StoreFileInput } from '../../src/common/files/file.service';
+import { ReadPolicyService } from '../../src/common/read-policy/read-policy.service';
 import { KEY_CHECK_STORE, type KeyCheckStore } from '../../src/common/file-crypto/key-check.store';
 import { KEY_VERSIONS_IN_USE, KeyringService, type KeyVersionsInUse } from '../../src/common/file-crypto/keyring.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
@@ -276,7 +279,10 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
       expect(stable((await meta(tokenB, docId).expect(404)).body)).toEqual(stable((await meta(tokenB, MISSING_ID).expect(404)).body));
       // El rechazo queda en el registro de la inmobiliaria que pidió, nunca en la dueña del archivo.
       const own = await logsOf(tenantB, docId);
-      expect(own.map((l) => [l.outcome, l.reason])).toEqual([['Denied', 'NOT_FOUND']]);
+      expect(own.map((l) => [l.action, l.outcome, l.reason])).toEqual([
+        ['Download', 'Denied', 'NOT_FOUND'],
+        ['Meta', 'Denied', 'NOT_FOUND'],
+      ]);
       expect((await logsOf(tenantA, docId)).some((l) => l.actorId === null || l.tenantId !== tenantA)).toBe(false);
       // Sin sesión, 401 como el resto de la API.
       await download(undefined, docId).expect(401);
@@ -377,8 +383,10 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
         expect((await logsOf(tenantA, files[2])).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'VOLUME' });
         // Volver a abrir uno que ya abrió no suma: sigue pudiendo.
         await download(gerente, files[0]).expect(200);
-        // El tope es por usuario: el Admin no lo comparte.
-        await download(tokens[UserRole.Admin], files[2]).expect(200);
+        // El tope es por usuario: otro Gerente no lo comparte.
+        await createUserDirect(prisma, tenantA, { email: 'gerente-otro@archivos.test', password: PASSWORD, role: UserRole.Gerente });
+        const other = (await loginUser(app, 'gerente-otro@archivos.test', PASSWORD)).accessToken;
+        await download(other, files[2]).expect(200);
       } finally {
         if (previous.hourly === undefined) delete process.env.FILES_A_HOURLY_ALERT;
         else process.env.FILES_A_HOURLY_ALERT = previous.hourly;
@@ -402,6 +410,102 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
           expect([secret, secret in body]).toEqual([secret, false]);
         }
       }
+    });
+
+    it('CP-3395 — los metadatos registran los rechazos y la entrega del nombre de un documento; sin el nombre no dejan fila', async () => {
+      const id = (await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF, originalName: 'garantia.pdf' })).id;
+      const metaRows = async (tenantId: string, subject: string) =>
+        (await logsOf(tenantId, subject)).filter((l) => l.action === 'Meta').map((l) => [l.actorRole, l.outcome, l.reason]);
+      await meta(tokens[UserRole.Admin], id).expect(200);
+      await meta(tokens[UserRole.Ventas], id).expect(200);
+      await meta(tokenB, id).expect(404);
+      expect(await metaRows(tenantA, id)).toEqual([['Admin', 'Granted', null]]);
+      expect(await metaRows(tenantB, id)).toEqual([['Admin', 'Denied', 'NOT_FOUND']]);
+      const bill = await rawPrisma().billDocument.create({ data: { tenantId: tenantA, channel: 'Archivo', sha256: 'archivos-meta' } as never });
+      const billFile = (await store({ purpose: 'BillPdf', ownerId: bill.id, content: PDF })).id;
+      expect((await meta(tokens[UserRole.Ventas], billFile).expect(403)).body.error).toBe('FORBIDDEN');
+      expect(await metaRows(tenantA, billFile)).toEqual([['Ventas', 'Denied', 'ROLE']]);
+    });
+  });
+
+  describe('orden, atomicidad y origen de la apertura (revisión del PR #284)', () => {
+    it('CP-3390 — con ?variant=thumb, la política se decide antes de buscar la miniatura: Ventas recibe 403 POLICY sobre un documento', async () => {
+      const id = (await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF })).id;
+      const res = await download(tokens[UserRole.Ventas], id, '?variant=thumb').expect(403);
+      expect(json(res).error).toBe('READ_FORBIDDEN');
+      expect((await logsOf(tenantA, id)).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'POLICY' });
+    });
+
+    it('CP-3391 — el tope de volumen es atómico: pedidos simultáneos no lo pasan', async () => {
+      const previous = process.env.FILES_A_DAILY_LIMIT;
+      process.env.FILES_A_DAILY_LIMIT = '3';
+      try {
+        const email = 'gerente-carrera@archivos.test';
+        await createUserDirect(prisma, tenantA, { email, password: PASSWORD, role: UserRole.Gerente });
+        const token = (await loginUser(app, email, PASSWORD)).accessToken;
+        const files: string[] = [];
+        for (let i = 0; i < 8; i++) files.push((await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF })).id);
+        const statuses = (await Promise.all(files.map((id) => download(token, id)))).map((r) => r.status).sort((a, b) => a - b);
+        expect(statuses).toEqual([200, 200, 200, 429, 429, 429, 429, 429]);
+      } finally {
+        if (previous === undefined) delete process.env.FILES_A_DAILY_LIMIT;
+        else process.env.FILES_A_DAILY_LIMIT = previous;
+      }
+    });
+
+    it('CP-3392 — si la fila Granted no se puede escribir, no se entrega nada: 503 ACCESS_LOG_UNAVAILABLE sin tocar el almacenamiento', async () => {
+      const id = (await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF })).id;
+      const grant = jest.spyOn(app.get(AccessLogService), 'grant').mockRejectedValueOnce(new Error('base caída'));
+      const get = jest.spyOn(storage, 'get');
+      try {
+        const res = await download(tokens[UserRole.Admin], id).expect(503);
+        expect(json(res)).toMatchObject({ error: 'ACCESS_LOG_UNAVAILABLE' });
+        expect(res.headers['content-type']).toMatch(/json/);
+        expect(get).not.toHaveBeenCalled();
+      } finally {
+        grant.mockRestore();
+        get.mockRestore();
+      }
+      await download(tokens[UserRole.Admin], id).expect(200);
+    });
+
+    it('CP-3393 — con la política sin poder cargarse, el servicio falla cerrado para el Gerente y deja abrir al Admin', async () => {
+      const id = (await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF })).id;
+      const policy = jest.spyOn(app.get(ReadPolicyService), 'getPolicy').mockRejectedValue(new Error('base caída'));
+      try {
+        expect(json(await download(tokens[UserRole.Gerente], id).expect(403)).error).toBe('READ_FORBIDDEN');
+        await download(tokens[UserRole.Admin], id).expect(200);
+      } finally {
+        policy.mockRestore();
+      }
+    });
+
+    it('CP-3396 — un PDF nunca se sirve en línea, y un pedido de otro sitio o desde un micrositio se rechaza', async () => {
+      const id = (await store({ purpose: 'PersonDocument', ownerId: personA, content: PDF })).id;
+      const inline = await download(tokens[UserRole.Admin], id, '?disposition=inline').expect(200);
+      expect(inline.headers['content-disposition']).toMatch(/^attachment; /);
+      const crossSite = await download(tokens[UserRole.Admin], id).set('Sec-Fetch-Site', 'cross-site').expect(403);
+      expect(json(crossSite).error).toBe('FILE_ORIGIN_FORBIDDEN');
+      const microsite = await download(tokens[UserRole.Admin], id).set('Referer', 'https://inmobiliaria.sitios.realfy.app/propiedad/1').expect(403);
+      expect(json(microsite).error).toBe('FILE_ORIGIN_FORBIDDEN');
+      expect((await logsOf(tenantA, id)).at(-1)).toMatchObject({ outcome: 'Denied', reason: 'ORIGIN' });
+      await download(tokens[UserRole.Admin], id).set('Sec-Fetch-Site', 'same-site').set('Referer', 'http://localhost:3000/es/persons/1').expect(200);
+      // La pertenencia va primero: de otra inmobiliaria, el mismo 404 aunque venga de otro sitio.
+      expect(json(await download(tokenB, id).set('Sec-Fetch-Site', 'cross-site').expect(404)).error).toBe('FILE_NOT_FOUND');
+    });
+
+    it('CP-3388 — después de descargas, rechazos, errores de integridad y el volumen, no queda memoria tomada', async () => {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(app.get(FileAccessService).inFlightBytes).toBe(0);
+    });
+
+    it('CP-3397 — los 404 de ids inexistentes no llenan el registro: a lo sumo 20 filas por usuario y hora', async () => {
+      const email = 'curioso@archivos.test';
+      await createUserDirect(prisma, tenantA, { email, password: PASSWORD, role: UserRole.Lectura });
+      const login = await loginUser(app, email, PASSWORD);
+      for (let i = 0; i < 25; i++) await download(login.accessToken, randomUUID()).expect(404);
+      const rows = await rawPrisma().sensitiveAccessLog.count({ where: { tenantId: tenantA, actorId: login.user.id, reason: 'NOT_FOUND' } });
+      expect(rows).toBe(20);
     });
   });
 

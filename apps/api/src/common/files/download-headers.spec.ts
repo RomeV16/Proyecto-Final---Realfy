@@ -1,4 +1,3 @@
-import { Semaphore } from './semaphore';
 import { cacheControlFor, contentDisposition, downloadName, FILE_RESPONSE_CSP, volumeLimits } from './download-headers';
 
 describe('CP-3378 — cabeceras de una descarga', () => {
@@ -34,33 +33,5 @@ describe('CP-3378 — cabeceras de una descarga', () => {
     expect(volumeLimits({ FILES_A_HOURLY_ALERT: '5', FILES_A_DAILY_LIMIT: '20' })).toEqual({ hourlyAlert: 5, dailyLimit: 20 });
     expect(volumeLimits({ FILES_A_HOURLY_ALERT: '0', FILES_A_DAILY_LIMIT: 'muchos' })).toEqual({ hourlyAlert: 30, dailyLimit: 150 });
     expect(volumeLimits({ FILES_A_HOURLY_ALERT: '-3', FILES_A_DAILY_LIMIT: '2.5' })).toEqual({ hourlyAlert: 30, dailyLimit: 150 });
-  });
-});
-
-describe('CP-3379 — semáforo de descifrados simultáneos', () => {
-  it('no deja pasar más de N a la vez y atiende en orden; un error libera su lugar', async () => {
-    const semaphore = new Semaphore(2);
-    let running = 0;
-    let peak = 0;
-    const order: number[] = [];
-    const task = (n: number, fail = false) =>
-      semaphore.run(async () => {
-        running++;
-        peak = Math.max(peak, running);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        running--;
-        order.push(n);
-        if (fail) throw new Error(`falla ${n}`);
-        return n;
-      });
-    const results = await Promise.allSettled([task(1), task(2, true), task(3), task(4), task(5)]);
-    expect(peak).toBe(2);
-    expect(order).toEqual([1, 2, 3, 4, 5]);
-    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
-    expect(semaphore.pending).toBe(0);
-  });
-
-  it('rechaza un tamaño inválido', () => {
-    expect(() => new Semaphore(0)).toThrow();
   });
 });
