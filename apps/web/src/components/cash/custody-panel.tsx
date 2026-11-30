@@ -89,6 +89,7 @@ function DeliverDialog({ account, onClose, onDone }: { account: FinancialAccount
   const locale = useLocale() as NumberLocale;
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: deliverFormSchema,
+    currencyOf: () => account.currency,
     initialValues: { amount: editableAmount(account.balance, locale), date: today(), note: '' } satisfies DeliverFormValues,
     translate: useSchemaMessages(),
   });
@@ -118,7 +119,7 @@ function DeliverDialog({ account, onClose, onDone }: { account: FinancialAccount
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label={t('custody.amount', { currency: account.currency })} hint={t('custody.amountHint')} error={errors.amount}>
-              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={values.amount} onChange={(v) => set('amount', v)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency: account.currency }} value={values.amount} onChange={(v) => set('amount', v)} />}
             </FormField>
             <FormField label={t('custody.date')} error={errors.date} required>
               {(c) => <Input {...c} type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />}

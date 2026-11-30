@@ -1,3 +1,4 @@
+import { intlLocale } from './format';
 import {
   MAX_MONEY_INTEGER_DIGITS,
   formatEditableNumber,
@@ -22,7 +23,7 @@ export type AmountKind = 'money' | 'percent' | 'percentOpen' | 'quantity';
 export type AmountSpec = NumberReadOptions & {
   /** El importe viaja siempre con sus 2 decimales (`1500.00`). */
   pad?: boolean;
-  /** Moneda del campo cuando la conoce (`ARS`, `USD`, `EUR`): decide qué símbolo de moneda se acepta al pegar un importe. */
+  /** Moneda del campo cuando la conoce (`ARS`, `USD`, `EUR`): solo con ella se acepta un símbolo de moneda al pegar un importe, y solo el suyo. */
   currency?: string;
   /** Valor máximo (decimal en texto, inclusive). */
   max?: string;
@@ -30,7 +31,7 @@ export type AmountSpec = NumberReadOptions & {
 };
 
 /** Motivo de rechazo: los del lector compartido más el símbolo de otra moneda. */
-export type AmountReadError = Extract<NumberReadResult, { ok: false }>['reason'] | 'currencyMismatch';
+export type AmountReadError = Extract<NumberReadResult, { ok: false }>['reason'] | 'currencyMismatch' | 'currencySymbol';
 export type AmountReadResult = { ok: true; value: string } | { ok: false; reason: AmountReadError } | { ok: 'empty' };
 
 /** Dinero: sin signo, hasta 2 decimales y lo que entra en `Decimal(15, 2)`. */
@@ -77,25 +78,31 @@ export function compareDecimals(a: string, b: string): number {
   return x === y ? 0 : x < y ? -1 : 1;
 }
 
-/** Símbolos y códigos de moneda que se aceptan al pegar un importe, por moneda. */
-const SYMBOLS: Record<string, string[]> = { ARS: ['$', 'ARS'], USD: ['US$', 'USD', 'U$S'], EUR: ['€', 'EUR'] };
-/** Lo que produce el formateador de la app para cada idioma (cuando el campo no conoce su moneda). */
-const FORMATTER_SYMBOLS: Record<NumberLocale, string[]> = { es: ['$', 'US$', 'EUR'], en: ['ARS', '$', '€'] };
-const CURRENCY_PREFIX = /^\s*(-?)\s*(US\$|U\$S|USD|ARS|EUR|\$|€)[\s\u00a0\u202f]*(?=\d)/;
+/**
+ * El símbolo (o código) de una moneda tal como lo escribe el formateador de la app en ese idioma («$» para pesos en
+ * español, «US$» para dólares; «ARS» y «$» en inglés). Sale del propio `Intl` que usa `formatMoney`: así lo que muestra
+ * la pantalla y lo que se acepta al pegar no pueden divergir.
+ */
+export function currencySymbol(currency: string, locale: NumberLocale): string {
+  const parts = new Intl.NumberFormat(intlLocale(locale), { style: 'currency', currency }).formatToParts(0);
+  return parts.find((part) => part.type === 'currency')?.value ?? currency;
+}
+
+/** Un símbolo o código antes del número (con el signo menos antes o después de él), con el espacio que lo separa. */
+const CURRENCY_PREFIX = /^\s*(-?)\s*([^\d\s\-.,()]+)[\s\u00a0\u202f]*(?=\d)/;
 
 /**
  * Quita el símbolo de moneda que está ANTES del número (con el espacio normal, U+00A0 o U+202F que lo separa), solo en
- * campos de dinero. Con la moneda del campo conocida solo vale el símbolo de esa moneda; sin ella, el que produce el
- * formateador de la app en ese idioma. Cualquier otro texto, y cualquier símbolo en un campo que no es dinero, queda
- * y se rechaza.
+ * campos de dinero que conocen su moneda y solo si es exactamente el que el formateador produce para esa moneda en el
+ * idioma activo. Un campo que no conoce su moneda rechaza todo símbolo (como siempre); en un campo que no es dinero el
+ * texto queda y el lector lo rechaza.
  */
-function withoutCurrency(raw: string, locale: NumberLocale, spec: AmountSpec): { text: string } | { mismatch: true } {
+function withoutCurrency(raw: string, locale: NumberLocale, spec: AmountSpec): { text: string } | { reason: 'currencyMismatch' | 'currencySymbol' } {
   if (spec.kind !== 'money') return { text: raw };
   const match = CURRENCY_PREFIX.exec(raw);
   if (!match) return { text: raw };
-  const token = match[2];
-  const own = spec.currency ? [...(SYMBOLS[spec.currency] ?? []), ...(spec.currency === 'USD' && locale === 'en' ? ['$'] : [])] : FORMATTER_SYMBOLS[locale];
-  if (!own.includes(token)) return { mismatch: true };
+  if (!spec.currency) return { reason: 'currencySymbol' };
+  if (match[2] !== currencySymbol(spec.currency, locale)) return { reason: 'currencyMismatch' };
   return { text: raw.replace(CURRENCY_PREFIX, '$1') };
 }
 
@@ -105,7 +112,7 @@ function withoutCurrency(raw: string, locale: NumberLocale, spec: AmountSpec): {
  */
 export function readAmountResult(raw: string | null | undefined, locale: NumberLocale, spec: AmountSpec): AmountReadResult {
   const stripped = withoutCurrency(raw ?? '', locale, spec);
-  if ('mismatch' in stripped) return { ok: false, reason: 'currencyMismatch' };
+  if ('reason' in stripped) return { ok: false, reason: stripped.reason };
   const result = readUserNumber(stripped.text, locale, spec) as AmountReadResult;
   if (result.ok !== true) return result;
   if (spec.max !== undefined && compareDecimals(result.value, spec.max) > 0) return { ok: false, reason: 'tooLarge' };
@@ -122,6 +129,8 @@ export function amountMessageKey(result: AmountReadResult, spec?: AmountSpec): s
       return 'validation.numberGroupAmbiguous';
     case 'currencyMismatch':
       return 'validation.numberCurrencyMismatch';
+    case 'currencySymbol':
+      return 'validation.numberNoSymbol';
     case 'tooManyDecimals':
       return 'validation.numberTooManyDecimals';
     case 'tooLarge':
@@ -169,6 +178,16 @@ export function editableAmount(stored: string | number | null | undefined, local
 /** El texto decimal canónico es cero (`0`, `-0.00`). */
 export function isZeroAmount(value: string): boolean {
   return /^-?0+(\.0*)?$/.test(value);
+}
+
+/** El perfil con la moneda del campo (solo los de dinero la usan). */
+export function withCurrency(spec: AmountSpec, currency: string | undefined): AmountSpec {
+  return spec.kind === 'money' && currency ? { ...spec, currency } : spec;
+}
+
+/** La moneda del campo que `useZodForm` le pasa a un esquema de formulario (si el formulario la conoce). */
+export function currencyOfContext(context: object | undefined): string | undefined {
+  return (context as { currency?: string } | undefined)?.currency;
 }
 
 /** El idioma que `useZodForm` le pasa a un esquema de formulario (`es` si quien lo llama no lo informa). */

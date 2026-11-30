@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { amountIssue, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, withCurrency, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import { toast } from '@/lib/toast';
 import { Dialog, DialogBody, DialogHeader } from './dialog';
 import { ErrorNotice } from './error-notice';
@@ -25,6 +25,10 @@ export interface FieldDef {
    */
   kind?: 'text' | 'textarea' | 'date' | 'amount' | 'number' | 'select';
   spec?: AmountSpec;
+  /** Moneda del importe (`ARS`, `USD`...): con ella se acepta pegar su símbolo; sin ella, ninguno. */
+  currency?: string;
+  /** Nombre de otro campo del diálogo que elige la moneda del importe. */
+  currencyField?: string;
   options?: ReadonlyArray<{ value: string; label: string }>;
   required?: boolean;
   hint?: string;
@@ -58,15 +62,18 @@ interface Props {
  * (cambiar de etapa, recibir o devolver una seña, sacar o devolver unas llaves), que solo difieren en los campos y
  * en el pedido.
  */
-const specOf = (f: FieldDef): AmountSpec | null =>
-  f.kind === 'amount' ? (f.spec ?? MONEY_POSITIVE) : f.kind === 'number' ? (f.spec ?? { ...WHOLE, positive: true }) : null;
+const specOf = (f: FieldDef, values: FieldValues): AmountSpec | null => {
+  if (f.kind === 'number') return f.spec ?? { ...WHOLE, positive: true };
+  if (f.kind !== 'amount') return null;
+  return withCurrency(f.spec ?? MONEY_POSITIVE, f.currency ?? (f.currencyField ? values[f.currencyField] : undefined));
+};
 
 export function FieldsDialog({ title, description, fields, initial = {}, submitLabel, successMessage, errorFallback, extra, precheck, request, onClose, onDone }: Props) {
   const t = useTranslations('fieldsDialog');
   const tAll = useTranslations();
   const locale = useLocale() as NumberLocale;
   const [values, setValues] = useState<FieldValues>(() =>
-    Object.fromEntries(fields.map((f) => [f.name, specOf(f) ? editableAmount(initial[f.name], locale) : (initial[f.name] ?? '')])),
+    Object.fromEntries(fields.map((f) => [f.name, specOf(f, initial) ? editableAmount(initial[f.name], locale) : (initial[f.name] ?? '')])),
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
@@ -81,8 +88,8 @@ export function FieldsDialog({ title, description, fields, initial = {}, submitL
       const value = (values[f.name] ?? '').trim();
       if (!value) {
         if (f.required) found[f.name] = t('required');
-      } else if (specOf(f) && amountIssue(value, locale, specOf(f)!)) {
-        found[f.name] = tAll(amountIssue(value, locale, specOf(f)!)!);
+      } else if (specOf(f, values) && amountIssue(value, locale, specOf(f, values)!)) {
+        found[f.name] = tAll(amountIssue(value, locale, specOf(f, values)!)!);
       } else {
         const custom = f.validate?.(value) ?? null;
         if (custom) found[f.name] = custom;
@@ -104,7 +111,7 @@ export function FieldsDialog({ title, description, fields, initial = {}, submitL
       const clean = Object.fromEntries(
         shown.map((f) => {
           const text = (values[f.name] ?? '').trim();
-          const spec = specOf(f);
+          const spec = specOf(f, values);
           return [f.name, spec && text ? (readAmount(text, locale, spec) ?? text) : text];
         }),
       );
@@ -150,7 +157,7 @@ export function FieldsDialog({ title, description, fields, initial = {}, submitL
                   );
                 }
                 if (f.kind === 'textarea') return <Textarea {...c} value={value} onChange={(e) => set(e.target.value)} />;
-                const spec = specOf(f);
+                const spec = specOf(f, values);
                 if (spec) return <AmountInput {...c} spec={spec} value={value} onChange={set} />;
                 return <Input {...c} type={f.kind === 'date' ? 'date' : 'text'} value={value} onChange={(e) => set(e.target.value)} />;
               }}

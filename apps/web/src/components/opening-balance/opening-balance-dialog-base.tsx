@@ -52,13 +52,14 @@ export function OpeningBalanceDialogBase({ namespace, schema, initialValues, end
   const confirm = useConfirm();
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema,
+    currencyOf: (v) => currency ?? v.currency,
     initialValues,
     translate: useSchemaMessages(),
   });
   const code = currency ?? values.currency ?? '';
 
   const save = submit(async (body) => {
-    const amount = formatMoney(parseSignedAmount(values.amount, locale) ?? '0', code, { decimals: 2 });
+    const amount = formatMoney(parseSignedAmount(values.amount, locale, code) ?? '0', code, { decimals: 2 });
     const ok = await confirm({
       title: t('confirmTitle'),
       body: (
@@ -88,7 +89,7 @@ export function OpeningBalanceDialogBase({ namespace, schema, initialValues, end
           <div className={`grid grid-cols-1 gap-3 ${currencyField ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             {currencyField?.(values as OpeningFormValues, set as (f: string, v: string) => void, errors.currency)}
             <FormField label={t('amount', { currency: code })} hint={t('amountHint')} error={errors.amount} required>
-              {(c) => <AmountInput {...c} spec={MONEY_SIGNED} value={values.amount} onChange={(v) => set('amount', v)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_SIGNED, currency: code }} value={values.amount} onChange={(v) => set('amount', v)} />}
             </FormField>
             <FormField label={t('date')} hint={t('dateHint')} error={errors.date}>
               {(c) => <Input {...c} type="date" value={values.date} onChange={(e) => set('date', e.target.value)} />}

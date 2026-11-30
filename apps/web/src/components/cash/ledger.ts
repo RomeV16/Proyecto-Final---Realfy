@@ -1,5 +1,5 @@
-import { CashDirection, readUserNumber, type NumberLocale } from '@realfy/shared';
-import { MONEY } from '@/lib/amount-input';
+import { CashDirection, type NumberLocale } from '@realfy/shared';
+import { MONEY, readAmountResult, withCurrency } from '@/lib/amount-input';
 import type { CashMovementRow } from '@/lib/cash';
 
 /** Centavos de un importe de la API: los saldos se arrastran en enteros. */
@@ -67,8 +67,8 @@ export function ledgerTotals(rows: readonly Pick<CashMovementRow, 'direction' | 
 export type CountResult = { state: 'empty' } | { state: 'invalid' } | { state: 'match' | 'over' | 'short'; difference: string };
 
 /** Arqueo: compara lo contado (escrito como en el idioma de la interfaz) con el saldo del sistema. */
-export function compareCount(counted: string, systemBalance: string, locale: NumberLocale): CountResult {
-  const read = readUserNumber(counted, locale, MONEY);
+export function compareCount(counted: string, systemBalance: string, locale: NumberLocale, currency?: string): CountResult {
+  const read = readAmountResult(counted, locale, withCurrency(MONEY, currency));
   if (read.ok === 'empty') return { state: 'empty' };
   if (read.ok !== true) return { state: 'invalid' };
   const normalized = read.value;

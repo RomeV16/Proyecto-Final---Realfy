@@ -49,6 +49,7 @@ export function MovementForm({ accounts, onClose, onSaved }: Props) {
   const [counterparty, setCounterparty] = useState<PartyPerson | null>(null);
   const { values, set, setValues, errors, formError, submitting, submit } = useZodForm({
     schema: movementFormSchema,
+    currencyOf: (v) => options.find((a) => a.id === v.accountId)?.currency,
     initialValues: {
       accountId: options[0]?.id ?? '',
       date: today(),
@@ -132,7 +133,7 @@ export function MovementForm({ accounts, onClose, onSaved }: Props) {
               required
             >
               {(c) => (
-                <AmountInput {...c} placeholder={locale === 'es' ? '15000,50' : '15000.50'} spec={MONEY_POSITIVE} value={values.amount} onChange={(v) => set('amount', v)} />
+                <AmountInput {...c} placeholder={locale === 'es' ? '15000,50' : '15000.50'} spec={{ ...MONEY_POSITIVE, currency }} value={values.amount} onChange={(v) => set('amount', v)} />
               )}
             </FormField>
           </div>

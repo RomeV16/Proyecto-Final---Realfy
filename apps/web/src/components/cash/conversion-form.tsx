@@ -38,6 +38,7 @@ export function ConversionForm({ accounts, onClose, onSaved }: Props) {
   const options = agencyAccounts(accounts);
   const { values, set, setValues, errors, formError, submitting, submit } = useZodForm({
     schema: conversionFormSchema,
+    currencyOf: (v) => options.find((a) => a.id === v.fromAccountId)?.currency,
     initialValues: {
       fromAccountId: options[0]?.id ?? '',
       toAccountId: '',
@@ -53,7 +54,7 @@ export function ConversionForm({ accounts, onClose, onSaved }: Props) {
   // Solo se convierte a una cuenta de otra moneda.
   const targets = options.filter((a) => a.currency !== source?.currency);
   const target = targets.find((a) => a.id === values.toAccountId);
-  const result = convertedAmount(values.amount, values.rate, locale);
+  const result = convertedAmount(values.amount, values.rate, locale, source?.currency);
 
   const save = submit(async (body) => {
     await apiClient('/cash-movements/conversion', { method: 'POST', body: JSON.stringify(body) });
@@ -103,7 +104,7 @@ export function ConversionForm({ accounts, onClose, onSaved }: Props) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label={t('conversion.amount', { currency: source?.currency ?? '' })} error={errors.amount} required>
               {(c) => (
-                <AmountInput {...c} spec={MONEY_POSITIVE} value={values.amount} onChange={(v) => set('amount', v)} />
+                <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency: source?.currency }} value={values.amount} onChange={(v) => set('amount', v)} />
               )}
             </FormField>
             <FormField label={t('conversion.rate')} hint={t('conversion.rateHint')} error={errors.rate} required>

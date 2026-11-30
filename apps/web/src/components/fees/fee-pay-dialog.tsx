@@ -66,6 +66,7 @@ export function FeePayDialog({ target, onClose, onDone }: Props) {
   const options = agencyAccounts(accounts.data?.items ?? [], target.currency);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: payInstallmentFormSchema,
+    currencyOf: () => target.currency,
     initialValues: initialValues(editableAmount(target.dueAmount, locale)),
     translate: useSchemaMessages(),
   });
@@ -118,6 +119,7 @@ export function FeePayDialog({ target, onClose, onDone }: Props) {
             )}
           </FormField>
           <PaymentFields
+            currency={target.currency}
             values={values}
             errors={errors}
             onField={(field, value) => set(field, value)}

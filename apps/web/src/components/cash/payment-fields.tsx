@@ -31,13 +31,15 @@ interface Props {
   methods?: readonly { value: string; label: string }[];
   /** Algo que va entre los campos y la nota (un aviso, por ejemplo). */
   children?: ReactNode;
+  /** Moneda del importe: con ella se acepta pegar su símbolo; sin ella, ninguno. */
+  currency?: string;
 }
 
 /**
  * Campos de un pago o un cobro desde o hacia una cuenta de la inmobiliaria: cuenta, medio, importe, fecha y nota.
  * Los usan los diálogos de pago al locador, de cobro de un honorario y de pago de una comisión.
  */
-export function PaymentFields({ values, errors, onField, labels, accounts, accountRequired, methods, children }: Props) {
+export function PaymentFields({ values, errors, onField, labels, accounts, accountRequired, methods, children, currency }: Props) {
   return (
     <>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -70,7 +72,7 @@ export function PaymentFields({ values, errors, onField, labels, accounts, accou
         )}
         {labels.amount && (
           <FormField label={labels.amount} error={errors.amount} required>
-            {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={values.amount ?? ''} onChange={(v) => onField('amount', v)} />}
+            {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={values.amount ?? ''} onChange={(v) => onField('amount', v)} />}
           </FormField>
         )}
         <FormField label={labels.date} error={errors.date} required>

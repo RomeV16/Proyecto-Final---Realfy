@@ -35,6 +35,7 @@ export function PayoutDialog({ personId, personName, currency, suggested, onClos
   const options = agencyAccounts(accounts.data?.items ?? [], currency);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: payoutFormSchema,
+    currencyOf: () => currency,
     initialValues: { accountId: '', method: PAYOUT_METHODS[0], amount: editableAmount(suggested, locale), date: today(), note: '' } satisfies PayoutFormValues,
     translate: useSchemaMessages(),
   });
@@ -59,6 +60,7 @@ export function PayoutDialog({ personId, personName, currency, suggested, onClos
           {formError != null && <ErrorNotice error={formError} fallback={t('error')} />}
           <p className="text-sm text-[var(--color-muted)]">{t('explain', { currency })}</p>
           <PaymentFields
+            currency={currency}
             values={values}
             errors={errors}
             onField={(field, value) => set(field as keyof PayoutFormValues, value)}

@@ -77,7 +77,7 @@ export function PropertyServiceDialog({ propertyId, service, onClose, onDone }: 
       visible: (v) => !v.providerKey || v.providerKey === 'generico',
     },
     { name: 'accountNumber', label: t('fields.accountNumber'), hint: t('fields.accountNumberHint') },
-    { name: 'amount', label: t('fields.amount'), kind: 'amount', required: true },
+    { name: 'amount', label: t('fields.amount'), kind: 'amount', required: true, currencyField: 'currency' },
     {
       name: 'currency',
       label: t('fields.currency'),

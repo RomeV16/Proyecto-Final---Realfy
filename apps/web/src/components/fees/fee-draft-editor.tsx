@@ -88,7 +88,7 @@ export function FeeDraftEditor({ draft, onChange, users }: Props) {
           )}
         </FormField>
         <FormField label={draft.basis === FeeBasis.MontoFijo ? t('fixedAmount') : t('baseAmount')}>
-          {(c) => <AmountInput {...c} spec={MONEY} value={draft.baseAmount} onChange={(baseAmount) => onChange({ baseAmount })} />}
+          {(c) => <AmountInput {...c} spec={{ ...MONEY, currency: draft.currency }} value={draft.baseAmount} onChange={(baseAmount) => onChange({ baseAmount })} />}
         </FormField>
         {draft.basis !== FeeBasis.MontoFijo && (
           <FormField label={t('pct')}>

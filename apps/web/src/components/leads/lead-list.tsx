@@ -346,7 +346,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
       setError(t('contactRequired'));
       return;
     }
-    const budget = form.budget.trim() ? readPositiveAmount(form.budget, locale) : null;
+    const budget = form.budget.trim() ? readPositiveAmount(form.budget, locale, form.budgetCurrency) : null;
     if (form.budget.trim() && !budget) {
       setError(t('budgetInvalid'));
       return;
@@ -480,7 +480,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="lead-budget" className="block text-xs font-medium text-slate-500 mb-1">{t('budget')}</label>
-              <AmountInput id="lead-budget" spec={MONEY_POSITIVE} value={form.budget} onChange={budget => setForm(f => ({ ...f, budget }))}
+              <AmountInput id="lead-budget" spec={{ ...MONEY_POSITIVE, currency: form.budgetCurrency }} value={form.budget} onChange={budget => setForm(f => ({ ...f, budget }))}
                 placeholder={t('budgetPlaceholder')}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
             </div>

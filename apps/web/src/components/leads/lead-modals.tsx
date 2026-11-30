@@ -254,7 +254,7 @@ export function EditLeadModal({ open, lead, onClose, onDone }: {
     e.preventDefault();
     if (!lead) return;
     const budgetText = form.budget.trim();
-    const budget = budgetText ? readPositiveAmount(budgetText, locale) : null;
+    const budget = budgetText ? readPositiveAmount(budgetText, locale, form.budgetCurrency) : null;
     if (budgetText && !budget) {
       setError(tForm('budgetInvalid'));
       return;
@@ -292,7 +292,7 @@ export function EditLeadModal({ open, lead, onClose, onDone }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="edit-lead-budget" className="block text-xs font-medium text-slate-500 mb-1">{tForm('budget')}</label>
-              <AmountInput id="edit-lead-budget" spec={MONEY_POSITIVE} value={form.budget}
+              <AmountInput id="edit-lead-budget" spec={{ ...MONEY_POSITIVE, currency: form.budgetCurrency }} value={form.budget}
                 onChange={budget => setForm(f => ({ ...f, budget }))}
                 placeholder={tForm('budgetPlaceholder')}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />

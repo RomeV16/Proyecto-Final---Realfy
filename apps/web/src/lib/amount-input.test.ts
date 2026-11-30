@@ -84,55 +84,57 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
   const VALUES = ['0', '1500', '1500.5', '1234.56', '65.5', '1000000', '9999999999999.99', '0.01'];
   const CURRENCIES = ['ARS', 'USD', 'EUR'];
 
-  it.each(['es', 'en'] as const)('%s: formatMoney (con símbolo y espacio) se lee de vuelta al mismo valor', (locale) => {
+  it.each(['es', 'en'] as const)('%s: formatMoney (con símbolo y espacio) se lee de vuelta al mismo valor, con la moneda del campo', (locale) => {
     for (const currency of CURRENCIES) {
       for (const value of VALUES) {
         const shown = formatMoney(value, currency, { decimals: 2, locale });
-        const read = readAmount(shown, locale, MONEY);
+        const read = readAmount(shown, locale, { ...MONEY, currency });
         expect(read, `${shown} (${locale})`).not.toBeNull();
         // Sin coma flotante: las cifras salen tal cual, con 2 decimales.
         const [int, frac = ''] = value.split('.');
         expect(read).toBe(`${int}.${frac.padEnd(2, '0')}`);
+        // Sin moneda conocida lo que trae símbolo se rechaza (como en main).
+        expect(readAmount(shown, locale, MONEY), `${shown} sin moneda`).toBeNull();
       }
     }
   });
 
-  it('con la moneda del campo conocida solo vale el símbolo de esa moneda', () => {
-    const ars = { ...MONEY, currency: 'ARS' };
-    const usd = { ...MONEY, currency: 'USD' };
-    const eur = { ...MONEY, currency: 'EUR' };
-    expect(readAmount('$ 1.500,00', 'es', ars)).toBe('1500.00');
-    expect(readAmount('ARS 1.500,00', 'es', ars)).toBe('1500.00');
-    expect(readAmount('US$ 1.500,00', 'es', usd)).toBe('1500.00');
-    expect(readAmount('USD 1,500.00', 'en', usd)).toBe('1500.00');
-    expect(readAmount('$1,500.00', 'en', usd)).toBe('1500.00');
-    expect(readAmount('€ 1.500,00', 'es', eur)).toBe('1500.00');
-    expect(readAmount('EUR 1.500,00', 'es', eur)).toBe('1500.00');
-    // Un símbolo de otra moneda se rechaza con su propio motivo.
-    for (const [text, spec] of [
-      ['US$ 1.500,00', ars],
-      ['$ 1.500,00', usd],
-      ['€ 1.500,00', ars],
-      ['USD 1.500,00', eur],
-    ] as const) {
-      expect(readAmountResult(text, 'es', spec), text).toEqual({ ok: false, reason: 'currencyMismatch' });
-      expect(amountIssue(text, 'es', spec)).toBe('validation.numberCurrencyMismatch');
+  // El símbolo que produce el formateador de la app para cada moneda en cada idioma (es-AR / en-US).
+  const SYMBOL = {
+    es: { ARS: '$', USD: 'US$', EUR: 'EUR' },
+    en: { ARS: 'ARS', USD: '$', EUR: '€' },
+  } as const;
+  const TEXTS = ['$ N', 'US$ N', 'EUR N', 'ARS N', '$N', '€N', 'N'] as const;
+
+  it('el formateador de la app produce los símbolos de la tabla (no divergen)', () => {
+    for (const locale of ['es', 'en'] as const) {
+      for (const currency of ['ARS', 'USD', 'EUR'] as const) {
+        expect(formatMoney('1500', currency, { decimals: 2, locale }).startsWith(SYMBOL[locale][currency]), `${locale} ${currency}`).toBe(true);
+      }
     }
   });
 
-  it('sin moneda conocida solo vale lo que produce el formateador; nada de «tres mayúsculas cualesquiera»', () => {
-    expect(readAmount('$ 1.500,00', 'es', MONEY)).toBe('1500.00');
-    expect(readAmount('US$ 1.500,00', 'es', MONEY)).toBe('1500.00');
-    expect(readAmount('EUR 1.500,00', 'es', MONEY)).toBe('1500.00');
-    expect(readAmount('€ 1.500,00', 'es', MONEY)).toBeNull();
-    expect(readAmount('€ 1,500.00', 'en', MONEY)).toBe('1500.00');
-    expect(readAmount('ARS 1,500.00', 'en', MONEY)).toBe('1500.00');
-    expect(readAmount('ABC 25,5', 'es', MONEY)).toBeNull();
-    expect(readAmount('IPC 1,9', 'es', MONEY)).toBeNull();
-    expect(readAmount('£ 1.500,00', 'es', MONEY)).toBeNull();
-    // En español el formateador no produce «ARS» ni en inglés «US$»: no se aceptan sin moneda conocida.
-    expect(readAmount('ARS 1.500,00', 'es', MONEY)).toBeNull();
-    expect(readAmount('US$ 1,500.00', 'en', MONEY)).toBeNull();
+  it.each(['es', 'en'] as const)('%s: tabla de símbolos por moneda del campo (ARS, USD, EUR y sin moneda)', (locale) => {
+    const number = locale === 'es' ? '1.500,00' : '1,500.00';
+    for (const currency of ['ARS', 'USD', 'EUR', undefined] as const) {
+      for (const template of TEXTS) {
+        const text = template.replace('N', number);
+        const symbol = template === 'N' ? null : template.replace(' N', '').replace('N', '');
+        const result = readAmountResult(text, locale, { ...MONEY, currency });
+        const label = `${locale} · campo ${currency ?? 'sin moneda'} · «${text}»`;
+        if (symbol === null) expect(result, label).toEqual({ ok: true, value: '1500.00' });
+        else if (currency === undefined) expect(result, label).toEqual({ ok: false, reason: 'currencySymbol' });
+        else if (SYMBOL[locale][currency] === symbol) expect(result, label).toEqual({ ok: true, value: '1500.00' });
+        else expect(result, label).toEqual({ ok: false, reason: 'currencyMismatch' });
+      }
+    }
+  });
+
+  it('los motivos tienen su mensaje: otra moneda y «escribí solo el número»', () => {
+    expect(amountIssue('US$ 1.500,00', 'es', { ...MONEY, currency: 'ARS' })).toBe('validation.numberCurrencyMismatch');
+    expect(amountIssue('$1,500', 'en', { ...MONEY, currency: 'ARS' })).toBe('validation.numberCurrencyMismatch');
+    expect(amountIssue('US$ 1.500,00', 'es', MONEY)).toBe('validation.numberNoSymbol');
+    expect(amountIssue('EUR 1.500', 'es', MONEY)).toBe('validation.numberNoSymbol');
   });
 
   it('ningún símbolo en porcentajes, índices, tasas ni cantidades', () => {
@@ -145,8 +147,8 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
   });
 
   it('el símbolo y el espacio (normal, U+00A0 o U+202F) se aceptan solo antes del número', () => {
-    expect(readAmount('$\u00a01.500,00', 'es', MONEY)).toBe('1500.00');
-    expect(readAmount('US$\u202f1,500.00', 'en', { ...MONEY, currency: 'USD' })).toBe('1500.00');
+    expect(readAmount('$\u00a01.500,00', 'es', { ...MONEY, currency: 'ARS' })).toBe('1500.00');
+    expect(readAmount('$\u202f1,500.00', 'en', { ...MONEY, currency: 'USD' })).toBe('1500.00');
     expect(readAmount('1.500,00 $', 'es', MONEY)).toBeNull();
     expect(readAmount('1.500,00\u00a0$', 'es', MONEY)).toBeNull();
     expect(readAmount('1 500', 'es', MONEY)).toBeNull();
@@ -156,7 +158,7 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
   });
 
   it('el importe negativo que muestra la pantalla también se lee', () => {
-    expect(readAmount(formatMoney('-1500', 'ARS', { decimals: 2, locale: 'es' }), 'es', MONEY_SIGNED)).toBe('-1500.00');
-    expect(readAmount(formatMoney('-1500', 'USD', { decimals: 2, locale: 'en' }), 'en', MONEY_SIGNED)).toBe('-1500.00');
+    expect(readAmount(formatMoney('-1500', 'ARS', { decimals: 2, locale: 'es' }), 'es', { ...MONEY_SIGNED, currency: 'ARS' })).toBe('-1500.00');
+    expect(readAmount(formatMoney('-1500', 'USD', { decimals: 2, locale: 'en' }), 'en', { ...MONEY_SIGNED, currency: 'USD' })).toBe('-1500.00');
   });
 });

@@ -11,7 +11,7 @@ import {
   QUOTING_STATUSES,
 } from '@realfy/shared';
 import type { FormSchema } from '@/hooks/use-zod-form';
-import { amountIssue, localeOfContext, MONEY_POSITIVE, PERCENT, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { amountIssue, currencyOfContext, localeOfContext, MONEY_POSITIVE, PERCENT, readAmount, withCurrency, type AmountSpec, type NumberLocale } from './amount-input';
 
 /** Persona (proveedor, locador, aprobador) como la devuelve la API. */
 export interface RepairPerson {
@@ -94,7 +94,7 @@ type Issue = { path: PropertyKey[]; message: string };
 
 /** Valida el cuerpo con un esquema compartido; cada error queda en su campo con la clave `tickets.repair.errors.<campo>`. */
 function schemaFor(
-  build: (values: Record<string, string>, locale: NumberLocale) => unknown,
+  build: (values: Record<string, string>, locale: NumberLocale, currency?: string) => unknown,
   schema: { safeParse(input: unknown): { success: boolean; data?: unknown; error?: { issues: { path: PropertyKey[] }[] } } },
   fallbackField: string,
   /** Campos que son números escritos: si no se entienden en el idioma, el error dice por qué y con qué ejemplo. */
@@ -103,11 +103,12 @@ function schemaFor(
   return {
     safeParse(input, context) {
       const locale = localeOfContext(context);
+      const currency = currencyOfContext(context);
       const unreadable = Object.entries(numbers).flatMap(([field, spec]) => {
-        const key = amountIssue((input as Record<string, string>)[field], locale, spec);
+        const key = amountIssue((input as Record<string, string>)[field], locale, withCurrency(spec, currency));
         return key ? [{ path: [field] as PropertyKey[], message: key }] : [];
       });
-      const result = schema.safeParse(build(input as Record<string, string>, locale));
+      const result = schema.safeParse(build(input as Record<string, string>, locale, currency));
       if (result.success && unreadable.length === 0) return { success: true, data: result.data as Record<string, unknown> };
       const named = new Set(unreadable.map((i) => String(i.path[0])));
       const others: Issue[] = (result.success ? [] : (result.error?.issues ?? []))
@@ -124,24 +125,24 @@ function schemaFor(
 /** Texto sin espacios sobrantes o `undefined` si quedó vacío (no viaja en el cuerpo). */
 const orNull = (value: string | undefined): string | undefined => ((value ?? '').trim() === '' ? undefined : (value ?? '').trim());
 /** Importe positivo con hasta dos decimales, escrito como en el idioma, o '' (que el esquema rechaza). */
-const money = (raw: string | undefined, locale: NumberLocale): string => readAmount(raw, locale, MONEY_POSITIVE) ?? '';
+const money = (raw: string | undefined, locale: NumberLocale, currency?: string): string => readAmount(raw, locale, withCurrency(MONEY_POSITIVE, currency)) ?? '';
 
 export const estimateFormSchema = schemaFor(
-  (v, locale) => ({ amount: money(v.amount, locale), currency: v.currency || undefined }),
+  (v, locale, currency) => ({ amount: money(v.amount, locale, currency), currency: v.currency || undefined }),
   EstimateTicketSchema,
   'amount',
   { amount: MONEY_POSITIVE },
 );
 
 export const preauthorizeFormSchema = schemaFor(
-  (v, locale) => ({ amount: money(v.amount, locale), approvedByPersonId: v.approvedByPersonId, channel: v.channel, note: orNull(v.note) }),
+  (v, locale, currency) => ({ amount: money(v.amount, locale, currency), approvedByPersonId: v.approvedByPersonId, channel: v.channel, note: orNull(v.note) }),
   PreauthorizeTicketSchema,
   'amount',
   { amount: MONEY_POSITIVE },
 );
 
 export const quoteFormSchema = schemaFor(
-  (v, locale) => ({ providerId: v.providerId, amount: money(v.amount, locale), currency: v.currency || undefined, notes: orNull(v.notes) }),
+  (v, locale, currency) => ({ providerId: v.providerId, amount: money(v.amount, locale, currency), currency: v.currency || undefined, notes: orNull(v.notes) }),
   CreateTicketQuoteSchema,
   'amount',
   { amount: MONEY_POSITIVE },
@@ -154,7 +155,7 @@ export const approveFormSchema = schemaFor(
 );
 
 export const paymentFormSchema = schemaFor(
-  (v, locale) => ({ accountId: v.accountId, amount: money(v.amount, locale), date: orNull(v.date), note: orNull(v.note) }),
+  (v, locale, currency) => ({ accountId: v.accountId, amount: money(v.amount, locale, currency), date: orNull(v.date), note: orNull(v.note) }),
   RegisterProviderPaymentSchema,
   'amount',
   { amount: MONEY_POSITIVE },
@@ -167,7 +168,7 @@ const pct = (raw: string | undefined, locale: NumberLocale): number | undefined 
 };
 
 const imputeBase = schemaFor(
-  (v, locale) => ({
+  (v, locale, currency) => ({
     chargedTo: v.chargedTo || undefined,
     managementFee:
       v.chargedTo === 'Inmobiliaria' || v.feeMode === 'None'
@@ -175,7 +176,7 @@ const imputeBase = schemaFor(
         : {
             mode: v.feeMode,
             pct: v.feeMode === 'Percent' ? pct(v.feePct, locale) : undefined,
-            amount: v.feeMode === 'Fixed' ? money(v.feeAmount, locale) : undefined,
+            amount: v.feeMode === 'Fixed' ? money(v.feeAmount, locale, currency) : undefined,
           },
   }),
   ImputeTicketSchema,
@@ -183,11 +184,11 @@ const imputeBase = schemaFor(
 );
 
 /** Honorario de gestión escrito: si no se lee en el idioma de la interfaz, el error va al campo con su motivo. */
-function feeIssues(values: Record<string, string>, locale: NumberLocale) {
+function feeIssues(values: Record<string, string>, locale: NumberLocale, currency?: string) {
   if (values.chargedTo === 'Inmobiliaria') return [];
   const spec = values.feeMode === 'Percent' ? PERCENT : values.feeMode === 'Fixed' ? MONEY_POSITIVE : null;
   const field = values.feeMode === 'Percent' ? 'feePct' : 'feeAmount';
-  const key = spec ? amountIssue(values[field], locale, spec) : null;
+  const key = spec ? amountIssue(values[field], locale, withCurrency(spec, currency)) : null;
   return key ? [{ path: [field] as PropertyKey[], message: key }] : [];
 }
 
@@ -197,7 +198,7 @@ export const imputeFormSchema: FormSchema<Record<string, unknown>> = {
     if (!(input as Record<string, string>).chargedTo) {
       return { success: false, error: { issues: [{ path: ['chargedTo'], message: 'tickets.repair.errors.chargedTo' }] } };
     }
-    const unreadable = feeIssues(input as Record<string, string>, localeOfContext(context));
+    const unreadable = feeIssues(input as Record<string, string>, localeOfContext(context), currencyOfContext(context));
     if (unreadable.length > 0) return { success: false, error: { issues: unreadable } };
     const result = imputeBase.safeParse(input, context);
     if (result.success) return result;

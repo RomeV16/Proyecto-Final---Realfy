@@ -21,7 +21,7 @@ export function SalesCreateDialog({ property: initialProperty, onClose, onDone }
 
   const fields: FieldDef[] = [
     { name: 'status', label: t('create.status'), kind: 'select', required: true, options: ['Captacion', 'Publicada'].map((s) => ({ value: s, label: t(`statuses.${s}`) })) },
-    { name: 'price', label: t('create.price'), kind: 'amount' },
+    { name: 'price', label: t('create.price'), kind: 'amount', currencyField: 'currency' },
     { name: 'currency', label: t('create.currency'), kind: 'select', required: true, options: CURRENCIES.map((c) => ({ value: c, label: c })) },
     {
       name: 'exclusive',

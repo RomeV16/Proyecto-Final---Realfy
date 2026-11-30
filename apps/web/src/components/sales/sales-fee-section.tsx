@@ -68,7 +68,7 @@ export function SalesFeeSection({ op, canManage, onChanged }: Props) {
           })}
           fields={[
             { name: 'pct', label: t('dialog.pct'), kind: 'amount', spec: { ...PERCENT_4, positive: true }, required: true },
-            { name: 'baseAmount', label: t('dialog.base', { currency: proposal.data.currency }), kind: 'amount', required: true },
+            { name: 'baseAmount', label: t('dialog.base', { currency: proposal.data.currency }), kind: 'amount', required: true, currency: proposal.data.currency },
             { name: 'installments', label: t('dialog.installments'), kind: 'number', required: true },
             { name: 'firstDueDate', label: t('dialog.firstDue'), kind: 'date', required: true },
           ]}

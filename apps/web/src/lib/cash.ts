@@ -14,7 +14,7 @@ import {
 } from '@realfy/shared';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
 import { toDecimalString } from './index-values';
-import { MONEY_POSITIVE, MONEY_SIGNED, RATE, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { MONEY_POSITIVE, MONEY_SIGNED, RATE, readAmount, withCurrency, type AmountSpec, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -141,8 +141,8 @@ export function signedAmount(row: Pick<CashMovementRow, 'direction' | 'amount'>)
 }
 
 /** Importe positivo con hasta 2 decimales, leído como se escribe en el idioma (`1.500,25` en español), o null. */
-export function readPositiveAmount(raw: string, locale: NumberLocale): string | null {
-  return readAmount(raw, locale, MONEY_POSITIVE);
+export function readPositiveAmount(raw: string, locale: NumberLocale, currency?: string): string | null {
+  return readAmount(raw, locale, withCurrency(MONEY_POSITIVE, currency));
 }
 
 /**
@@ -166,8 +166,8 @@ export function parseRate(raw: string, locale?: NumberLocale): string | null {
 }
 
 /** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos (`locale` como en `parseRate`). */
-export function convertedAmount(amount: string, rate: string, locale?: NumberLocale): string | null {
-  const a = locale ? readPositiveAmount(amount, locale) : parsePositiveAmount(amount);
+export function convertedAmount(amount: string, rate: string, locale?: NumberLocale, currency?: string): string | null {
+  const a = locale ? readPositiveAmount(amount, locale, currency) : parsePositiveAmount(amount);
   const r = parseRate(rate, locale);
   if (a === null || r === null) return null;
   return convertAmount(a, r).toFixed(2);
@@ -178,7 +178,7 @@ const orNull = (value: string | undefined): string | null => (value ?? '').trim(
 /** Esquema de formulario a partir de uno compartido: cada error va a su campo con la clave `cash.errors.<campo>`. */
 const formSchema = (
   shared: SharedSchema,
-  body: (values: Record<string, string>, locale: NumberLocale) => Record<string, unknown>,
+  body: (values: Record<string, string>, locale: NumberLocale, currency?: string) => Record<string, unknown>,
   fallbackField: string,
   numbers: Record<string, AmountSpec> = {},
 ) => sharedFormSchema('cash', shared, body, fallbackField, {}, numbers);
@@ -216,11 +216,11 @@ export interface MovementFormValues {
 
 export const movementFormSchema = formSchema(
   CreateCashMovementSchema,
-  (v, locale) => ({
+  (v, locale, currency) => ({
     accountId: v.accountId,
     date: v.date,
     direction: v.direction,
-    amount: readPositiveAmount(v.amount, locale) ?? '',
+    amount: readPositiveAmount(v.amount, locale, currency) ?? '',
     category: v.category,
     counterpartyId: orNull(v.counterpartyId),
     contractId: orNull(v.contractId),
@@ -241,11 +241,11 @@ export interface ConversionFormValues {
 
 export const conversionFormSchema = formSchema(
   CreateConversionSchema,
-  (v, locale) => ({
+  (v, locale, currency) => ({
     fromAccountId: v.fromAccountId,
     toAccountId: v.toAccountId,
     date: v.date,
-    amount: readPositiveAmount(v.amount, locale) ?? '',
+    amount: readPositiveAmount(v.amount, locale, currency) ?? '',
     rate: parseRate(v.rate, locale) ?? '',
     note: orNull(v.note),
   }),
@@ -263,8 +263,8 @@ export interface AccountOpeningFormValues {
 export const accountOpeningFormSchema = sharedFormSchema(
   'cash.opening',
   AccountOpeningBalanceSchema,
-  (v, locale) => ({
-    amount: readAmount(v.amount, locale, MONEY_SIGNED) ?? (v.amount || 'x'),
+  (v, locale, currency) => ({
+    amount: readAmount(v.amount, locale, withCurrency(MONEY_SIGNED, currency)) ?? (v.amount || 'x'),
     ...((v.date ?? '').trim() ? { date: v.date } : {}),
     reason: (v.reason ?? '').trim(),
   }),
@@ -281,9 +281,9 @@ export interface DeliverFormValues {
 
 export const deliverFormSchema = formSchema(
   DeliverCustodySchema,
-  (v, locale) => ({
+  (v, locale, currency) => ({
     // Vacío entrega todo el saldo; un texto inválido se manda tal cual para que el esquema lo marque.
-    ...((v.amount ?? '').trim() === '' ? {} : { amount: readPositiveAmount(v.amount, locale) ?? v.amount }),
+    ...((v.amount ?? '').trim() === '' ? {} : { amount: readPositiveAmount(v.amount, locale, currency) ?? v.amount }),
     date: v.date,
     note: orNull(v.note),
   }),

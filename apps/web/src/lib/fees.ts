@@ -22,7 +22,7 @@ import {
 } from '@realfy/shared';
 import { readPositiveAmount } from './cash';
 import { sharedFormSchema } from './form-schema';
-import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT_4, readAmount, type NumberLocale } from './amount-input';
+import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT_4, readAmount, withCurrency, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -315,7 +315,7 @@ const splitsShares = (draft: Pick<FeeDraft, 'payerMode' | 'payers'>): boolean =>
 
 /** Cuerpo de `POST /fees` con los valores del formulario. */
 export function feeBody(draft: FeeDraft, locale: NumberLocale): Record<string, unknown> {
-  const money = (raw: string): string => readAmount(raw, locale, MONEY) ?? raw;
+  const money = (raw: string): string => readAmount(raw, locale, { ...MONEY, currency: draft.currency }) ?? raw;
   const decimal = (raw: string): string => readAmount(raw, locale, PERCENT_4) ?? raw;
   const rental = Boolean(draft.contractId || draft.contractPeriodId);
   const split = splitsShares(draft);
@@ -352,7 +352,7 @@ export type DraftCheck = { ok: true; body: CreateFeeInput } | { ok: false; field
 /** Lo que escribió la persona que no se lee como número en el idioma de la interfaz: el primer campo y por qué. */
 function unreadableNumber(draft: FeeDraft, locale: NumberLocale): { field: string; message: string } | null {
   const rows: [string, string, typeof MONEY][] = [
-    ['baseAmount', draft.baseAmount, MONEY],
+    ['baseAmount', draft.baseAmount, { ...MONEY, currency: draft.currency }],
     ...(draft.basis === FeeBasis.MontoFijo ? [] : [['pct', draft.pct, PERCENT_4] as [string, string, typeof MONEY]]),
     ...(draft.vatMode === FeeVatMode.NoAplica ? [] : [['vatPct', draft.vatPct, PERCENT_4] as [string, string, typeof MONEY]]),
     ...(splitsShares(draft) ? draft.payers.map((p) => ['payers', p.sharePct, PERCENT_4] as [string, string, typeof MONEY]) : []),
@@ -388,7 +388,7 @@ export interface DraftEstimate {
 /** Estimación en vivo del honorario; null mientras falte un número o no cierre el reparto. */
 export function draftEstimate(draft: FeeDraft, locale: NumberLocale): DraftEstimate | null {
   const decimal = (raw: string | undefined): string | null => readAmount(raw ?? '', locale, PERCENT_4);
-  const base = readAmount(draft.baseAmount ?? '', locale, MONEY);
+  const base = readAmount(draft.baseAmount ?? '', locale, { ...MONEY, currency: draft.currency });
   const pct = decimal(draft.pct);
   const vat = draft.vatMode === FeeVatMode.NoAplica ? '0' : decimal(draft.vatPct);
   const count = Number(draft.installments);
@@ -435,7 +435,7 @@ export interface PayInstallmentFormValues {
 export const payInstallmentFormSchema = sharedFormSchema(
   'fees',
   PayFeeInstallmentSchema,
-  (v, locale) => {
+  (v, locale, currency) => {
     const toLessor = v.settlement === FeeSettlement.CuentaLocador;
     const amount = (v.amount ?? '').trim();
     return {
@@ -443,7 +443,7 @@ export const payInstallmentFormSchema = sharedFormSchema(
       accountId: toLessor ? null : orNull(v.accountId ?? ''),
       method: v.method,
       date: v.date,
-      ...(amount === '' ? {} : { amount: readPositiveAmount(amount, locale) ?? amount }),
+      ...(amount === '' ? {} : { amount: readPositiveAmount(amount, locale, currency) ?? amount }),
       note: orNull(v.note ?? ''),
     };
   },

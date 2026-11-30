@@ -160,7 +160,7 @@ type T = ReturnType<typeof useTranslations>;
 
 /** Datos que cada cambio de etapa pide. */
 function transitionFields(t: T, to: string, op: SalesOperation): FieldDef[] {
-  const agreedPrice: FieldDef = { name: 'agreedPrice', label: t('transitionDialog.agreedPrice'), kind: 'amount' };
+  const agreedPrice: FieldDef = { name: 'agreedPrice', label: t('transitionDialog.agreedPrice'), kind: 'amount', currency: op.currency };
   if (to === 'Reservada') return [agreedPrice];
   if (to === 'Boleto') {
     const missing = op.docProgress.requiredDone < op.docProgress.requiredTotal;

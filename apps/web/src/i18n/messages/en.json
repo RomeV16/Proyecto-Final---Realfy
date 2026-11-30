@@ -5942,7 +5942,8 @@
   "numberTooLargePercent": "The percentage is too large (up to 100).",
   "numberTooLargeQuantity": "The quantity is too large.",
   "numberCurrencyMismatch": "The amount has the symbol of another currency (for example dollars in a field in pesos). Paste it without the symbol or change the field's currency.",
-  "numberTooLargePercentOpen": "The percentage is too large (up to 9999.99)."
+  "numberTooLargePercentOpen": "The percentage is too large (up to 9999.99).",
+  "numberNoSymbol": "Write only the number, without a currency symbol."
  },
  "payments": {
   "title": "Payments and debt",

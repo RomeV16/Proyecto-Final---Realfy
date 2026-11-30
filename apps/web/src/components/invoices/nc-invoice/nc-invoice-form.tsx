@@ -85,7 +85,9 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const max = parseDecimal(maxAmount);
   const alreadyCredited = original ? (parseDecimal(String(original.impTotal))?.minus(maxAmount) ?? null) : null;
   // Lo escrito se lee según el idioma; el payload lleva el decimal con punto.
-  const canonicalAmount = readAmount(amount, locale, MONEY_POSITIVE);
+  const currency = original?.monId === 'DOL' ? 'USD' : 'ARS';
+  const moneySpec = { ...MONEY_POSITIVE, currency };
+  const canonicalAmount = readAmount(amount, locale, moneySpec);
   const parsedAmount = canonicalAmount === null ? null : parseDecimal(canonicalAmount);
   const amountOk = parsedAmount !== null && max !== null && parsedAmount.greaterThan(0) && parsedAmount.lessThanOrEqualTo(max);
   const isValid = descripcion.trim() !== '' && amountOk;
@@ -234,7 +236,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
             </label>
             <AmountInput
               id="ncAmount"
-              spec={MONEY_POSITIVE}
+              spec={moneySpec}
               value={amount}
               onChange={setAmount}
               required

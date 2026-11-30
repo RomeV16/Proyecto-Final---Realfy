@@ -69,4 +69,18 @@ describe('CP-2930 movimiento de caja: el importe se lee según el idioma', () =>
     await user.tab();
     expect(await screen.findByText(/Usá coma para los decimales y punto para los miles/)).toBeInTheDocument();
   });
+
+  it('CP-3048 — en una cuenta en pesos, pegar «US$ 1.500,00» muestra el error y no envía; «$ 1.500,00» sí', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderLocale(<MovementForm accounts={ACCOUNTS as never} onClose={() => {}} onSaved={() => {}} />, 'es');
+    await user.type(screen.getByLabelText(/^Importe/), 'US$ 1.500,00');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect((await screen.findAllByText(/símbolo de otra moneda/)).length).toBeGreaterThan(0);
+    expect(posts()).toHaveLength(0);
+    await user.clear(screen.getByLabelText(/^Importe/));
+    await user.type(screen.getByLabelText(/^Importe/), '$ 1.500,00');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(JSON.parse((posts()[0][1] as { body: string }).body).amount).toBe('1500.00');
+  });
 });

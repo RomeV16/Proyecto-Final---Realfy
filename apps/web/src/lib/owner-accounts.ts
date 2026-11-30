@@ -7,7 +7,7 @@ import {
   PAYOUT_ENTRY_TYPES,
 } from '@realfy/shared';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
-import { MONEY_POSITIVE, MONEY_SIGNED, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { MONEY_POSITIVE, MONEY_SIGNED, readAmount, withCurrency, type AmountSpec, type NumberLocale } from './amount-input';
 import { readPositiveAmount } from './cash';
 
 /* ──────────── Lo que devuelve la API ──────────── */
@@ -166,8 +166,8 @@ export function periodOf(value: string): string {
 }
 
 /** Importe con signo y hasta 2 decimales (admite cero), escrito como en el idioma de la interfaz, o null. */
-export function parseSignedAmount(raw: string, locale: NumberLocale): string | null {
-  return readAmount(raw, locale, MONEY_SIGNED);
+export function parseSignedAmount(raw: string, locale: NumberLocale, currency?: string): string | null {
+  return readAmount(raw, locale, withCurrency(MONEY_SIGNED, currency));
 }
 
 /* ──────────── Formularios ──────────── */
@@ -175,7 +175,7 @@ export function parseSignedAmount(raw: string, locale: NumberLocale): string | n
 /** Esquema de formulario a partir de uno compartido: cada error va a su campo con la clave `ownerAccounts.errors.<campo>`. */
 const formSchema = (
   shared: SharedSchema,
-  body: (values: Record<string, string>, locale: NumberLocale) => Record<string, unknown>,
+  body: (values: Record<string, string>, locale: NumberLocale, currency?: string) => Record<string, unknown>,
   fallbackField: string,
   numbers: Record<string, AmountSpec> = {},
 ) => sharedFormSchema('ownerAccounts', shared, body, fallbackField, {}, numbers);
@@ -191,9 +191,9 @@ export interface OpeningBalanceFormValues {
 
 export const openingBalanceFormSchema = formSchema(
   OpeningBalanceSchema,
-  (v, locale) => ({
+  (v, locale, currency) => ({
     currency: v.currency,
-    amount: parseSignedAmount(v.amount, locale) ?? (v.amount || 'x'),
+    amount: parseSignedAmount(v.amount, locale, currency) ?? (v.amount || 'x'),
     ...((v.date ?? '').trim() ? { date: v.date } : {}),
     reason: (v.reason ?? '').trim(),
   }),
@@ -211,10 +211,10 @@ export interface PayoutFormValues {
 
 export const payoutFormSchema = formSchema(
   OwnerPayoutSchema,
-  (v, locale) => ({
+  (v, locale, currency) => ({
     accountId: v.accountId,
     method: v.method,
-    amount: readPositiveAmount(v.amount, locale) ?? '',
+    amount: readPositiveAmount(v.amount, locale, currency) ?? '',
     date: v.date,
     note: orNull(v.note),
   }),

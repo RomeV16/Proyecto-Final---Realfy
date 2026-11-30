@@ -177,7 +177,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
           description={t(`dialog.${action.kind}Description`)}
           fields={[
             { name: 'at', label: t('dialog.date'), kind: 'date', required: true },
-            { name: 'amount', label: t('dialog.amountOptional'), kind: 'amount', hint: t('dialog.amountHint') },
+            { name: 'amount', label: t('dialog.amountOptional'), kind: 'amount', hint: t('dialog.amountHint'), currency: action.deposit.currency },
             ...(action.kind === 'refund' ? [methodField(t, action.deposit.holder === 'Inmobiliaria')] : []),
             { name: 'note', label: t(action.kind === 'forfeit' ? 'dialog.reason' : 'dialog.note'), kind: 'textarea', required: action.kind === 'forfeit' },
           ]}
@@ -229,7 +229,7 @@ function methodField(t: T, agencyHolds: boolean): FieldDef {
 function addFields(t: T, buyers: Array<{ value: string; label: string }>): FieldDef[] {
   return [
     { name: 'kind', label: t('dialog.kind'), kind: 'select', required: true, options: DEPOSIT_KINDS.map((k) => ({ value: k, label: t(`kinds.${k}`) })) },
-    { name: 'amount', label: t('dialog.amount'), kind: 'amount', required: true },
+    { name: 'amount', label: t('dialog.amount'), kind: 'amount', required: true, currencyField: 'currency' },
     { name: 'currency', label: t('dialog.currency'), kind: 'select', required: true, options: CURRENCIES.map((c) => ({ value: c, label: c })) },
     { name: 'holder', label: t('dialog.holder'), kind: 'select', required: true, hint: t('dialog.holderHint'), options: DEPOSIT_HOLDERS.map((h) => ({ value: h, label: t(`holders.${h}`) })) },
     { name: 'payerPersonId', label: t('dialog.payer'), kind: 'select', visible: () => buyers.length > 0, options: buyers },

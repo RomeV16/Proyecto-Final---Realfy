@@ -54,6 +54,7 @@ export function RepairQuotes({ ticket, providers, people, canManage, onChanged }
 
   const form = useZodForm({
     schema: quoteFormSchema,
+    currencyOf: (v) => v.currency,
     initialValues: { providerId: '', amount: '', currency: 'ARS', notes: '' },
     translate,
   });
@@ -170,7 +171,7 @@ export function RepairQuotes({ ticket, providers, people, canManage, onChanged }
               )}
             </FormField>
             <FormField label={t('quotes.columns.amount')} error={form.errors.amount} required>
-              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={form.values.amount} onChange={(v) => form.set('amount', v)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency: form.values.currency }} value={form.values.amount} onChange={(v) => form.set('amount', v)} />}
             </FormField>
             <FormField label={t('note')} error={form.errors.notes}>
               {(c) => <Input {...c} value={form.values.notes} onChange={(e) => form.set('notes', e.target.value)} />}

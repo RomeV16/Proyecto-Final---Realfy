@@ -5942,7 +5942,8 @@
   "numberTooLargePercent": "El porcentaje es demasiado grande (hasta 100).",
   "numberTooLargeQuantity": "La cantidad es demasiado grande.",
   "numberCurrencyMismatch": "El importe trae el símbolo de otra moneda (por ejemplo dólares en un campo en pesos). Pegalo sin el símbolo o cambiá la moneda del campo.",
-  "numberTooLargePercentOpen": "El porcentaje es demasiado grande (hasta 9999,99)."
+  "numberTooLargePercentOpen": "El porcentaje es demasiado grande (hasta 9999,99).",
+  "numberNoSymbol": "Escribí solo el número, sin símbolo de moneda."
  },
  "payments": {
   "title": "Pagos y deuda",

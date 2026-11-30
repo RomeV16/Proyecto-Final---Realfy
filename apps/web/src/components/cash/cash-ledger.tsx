@@ -176,7 +176,7 @@ export function CashCount({ account }: { account: FinancialAccount }) {
   const t = useTranslations('cash');
   const [counted, setCounted] = useState('');
   const locale = useLocale() as NumberLocale;
-  const result = compareCount(counted, account.balance, locale);
+  const result = compareCount(counted, account.balance, locale, account.currency);
   const id = `cash-count-${account.id}`;
 
   return (
@@ -198,7 +198,7 @@ export function CashCount({ account }: { account: FinancialAccount }) {
         <dd className="w-28">
           <AmountInput
             id={id}
-            spec={MONEY}
+            spec={{ ...MONEY, currency: account.currency }}
             value={counted}
             onChange={setCounted}
             placeholder={locale === 'es' ? '0,00' : '0.00'}

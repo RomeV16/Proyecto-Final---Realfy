@@ -41,6 +41,7 @@ export function RepairAuthorization({ ticket, people, canManage, onChanged }: Pr
 
   const estimate = useZodForm({
     schema: estimateFormSchema,
+    currencyOf: (v) => v.currency,
     initialValues: { amount: editableAmount(ticket.estimatedAmount, locale), currency: 'ARS' },
     translate,
   });
@@ -118,7 +119,7 @@ export function RepairAuthorization({ ticket, people, canManage, onChanged }: Pr
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <FormField label={t('estimate.amount')} hint={t('estimate.hint')} error={estimate.errors.amount} className="flex-1">
               {(c) => (
-                <AmountInput {...c} spec={MONEY_POSITIVE} value={estimate.values.amount} onChange={(v) => estimate.set('amount', v)} />
+                <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency: estimate.values.currency }} value={estimate.values.amount} onChange={(v) => estimate.set('amount', v)} />
               )}
             </FormField>
             <Button type="submit" variant="secondary" disabled={estimate.submitting}>
