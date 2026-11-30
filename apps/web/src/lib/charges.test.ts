@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chargeActions, chargeAmountIssue, chargeBody, chargeFormSchema, chargeMonth, readChargeAmount } from './charges';
+import { chargeActions, chargeAmountIssue, chargeBody, chargeFormSchema, chargeMonth, readChargeAmount, cancelNeedsReason, isOldRentCharge } from './charges';
 
 describe('readChargeAmount', () => {
   it('lee como se escribe en el idioma, con signo y hasta 2 decimales', () => {
@@ -153,6 +153,22 @@ describe('chargeActions: gasto de la inmobiliaria', () => {
       'agencyExpense',
       'cancel',
     ]);
+  });
+});
+
+describe('cargos del mecanismo anterior (CP-3233)', () => {
+  const old = { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: null, contractId: 'c1' };
+  it('un ajuste retroactivo del sistema sin mes es del mecanismo anterior y su anulación pide motivo', () => {
+    expect(isOldRentCharge(old)).toBe(true);
+    expect(cancelNeedsReason(old)).toBe(true);
+    expect(isOldRentCharge({ ...old, forPeriod: '2026-12-01T00:00:00.000Z' })).toBe(false);
+    expect(isOldRentCharge({ ...old, contractId: null })).toBe(false);
+    expect(cancelNeedsReason({ kind: 'Reparacion', sourceType: null, forPeriod: null, contractId: 'c1' })).toBe(false);
+  });
+  it('sin Admin o Gerente no se ofrece anularlo', () => {
+    const row = { status: 'Pendiente', chargedTo: 'Inquilino', requiresUpfront: false, ...old } as const;
+    expect(chargeActions(row, false)).toEqual(['markPaidUpfront']);
+    expect(chargeActions(row, true)).toEqual(['markPaidUpfront', 'cancel']);
   });
 });
 

@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { PendingChargeStatus } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { chargeActions, chargeMonth, isDifferenceCharge, type ChargeAction, type PendingChargeRow } from '@/lib/charges';
+import { cancelNeedsReason, chargeActions, chargeMonth, isOldRentCharge, type ChargeAction, type PendingChargeRow } from '@/lib/charges';
 import { useCan } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -86,6 +86,7 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
       onChanged();
     } catch (err) {
       if (err instanceof ApiRequestError && err.errorCode === 'MONTH_ALREADY_SETTLED') toast.error(t('confirm.cancelDifference.alreadySettled'));
+      else if (err instanceof ApiRequestError && err.errorCode === 'OLD_CHARGE_MONTH_RESOLVED') toast.error(t('confirm.cancelOldCharge.monthResolved'));
       else toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
     } finally {
       setBusyId(null);
@@ -97,7 +98,7 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
       setExpense(row);
       return;
     }
-    if (action === 'cancel' && isDifferenceCharge(row)) {
+    if (action === 'cancel' && cancelNeedsReason(row)) {
       setReason('');
       setCancelling(row);
       return;
@@ -293,10 +294,12 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
           }}
         >
           <DialogHeader>
-            <h3 className="text-base font-semibold text-[var(--color-text)]">{t('confirm.cancelDifference.title')}</h3>
+            <h3 className="text-base font-semibold text-[var(--color-text)]">{t(cancelling && isOldRentCharge(cancelling) ? 'confirm.cancelOldCharge.title' : 'confirm.cancelDifference.title')}</h3>
           </DialogHeader>
           <DialogBody className="space-y-3">
-            <p className="text-sm text-[var(--color-text)]">{t('confirm.cancelDifference.body', { description: cancelling?.description ?? '' })}</p>
+            <p className="text-sm text-[var(--color-text)]">
+              {t(cancelling && isOldRentCharge(cancelling) ? 'confirm.cancelOldCharge.body' : 'confirm.cancelDifference.body', { description: cancelling?.description ?? '' })}
+            </p>
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('confirm.cancelDifference.reason')}
               <textarea

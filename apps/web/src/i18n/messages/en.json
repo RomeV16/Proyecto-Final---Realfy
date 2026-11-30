@@ -7455,10 +7455,15 @@
     },
     "cancelDifference": {
      "title": "Cancel a rent difference charge",
-     "body": "“{description}” is a month’s rent difference: cancelling it marks that month as settled, with who, when and why, and it can be undone from the contract’s Adjustments tab.",
+     "body": "“{description}” is a month’s rent difference: cancelling it marks that month as settled, with who, when and why, and it can be undone from the contract’s Adjustments tab. For a month before the change, cancelling it undoes the conversion and the month goes back to the review list.",
      "reason": "Reason",
      "alreadySettled": "That month already has a live settlement (another cancelled charge, or it was marked as settled): undo it from the contract’s Adjustments tab before cancelling this charge.",
      "cancel": "Back"
+    },
+    "cancelOldCharge": {
+     "title": "Cancel a charge from the previous mechanism",
+     "body": "“{description}” is a retroactive adjustment from before the change: the review of the earlier months counts it as probably already collected. Cancelling it changes the suggestion for those months; if one was already resolved, undo that resolution first.",
+     "monthResolved": "This charge was counted when a month was resolved (settled or turned into a charge): undo that resolution in the contract’s Adjustments tab, cancel the charge and resolve the month again."
     },
     "markPaidUpfront": {
      "title": "Paid in advance?",

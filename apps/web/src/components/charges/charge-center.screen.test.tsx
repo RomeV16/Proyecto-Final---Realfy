@@ -426,6 +426,37 @@ describe('Centro de carga: alta rápida', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('Ese mes ya tiene un saldo vigente')));
   });
 
+  it('CP-3233 — un cargo del mecanismo anterior se anula con motivo y solo Admin o Gerente; con el mes ya resuelto avisa qué deshacer', async () => {
+    const old = charge('o1', { kind: 'AjusteRetroactivo', sourceType: 'ContractAdjustment', forPeriod: null, description: 'Cargo viejo de diciembre' });
+    for (const role of ['Liquidaciones', 'Gerente']) {
+      auth.role = role;
+      apiClient.mockReset();
+      toastError.mockReset();
+      const view = setup({
+        list: [old],
+        post: () => {
+          throw new ApiRequestError(409, 'OLD_CHARGE_MONTH_RESOLVED', 'resolved');
+        },
+      });
+      const user = userEvent.setup();
+      await screen.findAllByText('Cargo viejo de diciembre');
+      const cancel = screen.queryAllByRole('button', { name: 'Anular' });
+      if (role === 'Liquidaciones') expect(cancel).toHaveLength(0);
+      else {
+        await user.click(cancel[0]);
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText('Anular un cargo del mecanismo anterior')).toBeInTheDocument();
+        expect(within(dialog).getByText(/lo cuenta como probablemente ya cobrado/)).toBeInTheDocument();
+        await user.type(within(dialog).getByLabelText('Motivo'), 'No lo reconoce');
+        await user.click(within(dialog).getByRole('button', { name: 'Anular' }));
+        await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('deshacé esa resolución')));
+        expect(writes()[0][0]).toBe('/charges/o1/cancel');
+        expect(JSON.parse(writes()[0][1].body)).toEqual({ reason: 'No lo reconoce' });
+      }
+      view.unmount();
+    }
+  });
+
   it('CP-2736 — un crédito al inquilino fuera de una devolución: Liquidaciones ve el aviso; Admin carga el motivo', async () => {
     for (const role of ['Liquidaciones', 'Admin']) {
       auth.role = role;
