@@ -64,6 +64,7 @@ type PdfJsDocument = {
   getJSActions(): Promise<unknown>;
   getAttachments(): Promise<unknown>;
   getFieldObjects(): Promise<Record<string, Array<{ actions?: unknown }>> | null>;
+  getOutline(): Promise<OutlineItem[] | null>;
   getPage(n: number): Promise<{
     getJSActions(): Promise<unknown>;
     getAnnotations(): Promise<Array<{ annotationType?: number; attachment?: unknown; actions?: unknown; unsafeUrl?: string }>>;
@@ -106,14 +107,34 @@ const readerName = (value: unknown): string => {
   return typeof name === 'string' && (value as object).constructor?.name === 'Name' ? name : '·';
 };
 
+/** Las claves cuyo diccionario entra en la forma, como en `pdf-structure.ts` (`NESTED_KEYS`, `NESTED_ITEMS`). */
+const NESTED_KEYS = ['A', 'AA', 'Next', 'OpenAction', 'PA'];
+const NESTED_ITEMS = 8;
+
+type ReaderDict = { getKeys(): Iterable<string>; getRaw(key: string): unknown };
+const isReaderDict = (v: unknown): v is ReaderDict =>
+  !!v && typeof v === 'object' && typeof (v as ReaderDict).getKeys === 'function' && typeof (v as ReaderDict).getRaw === 'function';
+
 /** La forma de un objeto según pdf.js, en el mismo formato que `fingerprint` de `pdf-structure.ts`. */
-export function readerFingerprint(value: unknown): string {
+export function readerFingerprint(value: unknown, depth = 2, everyEntry = false): string {
   let v = value as Record<string, unknown> | null | undefined;
   const dict = v?.dict as { getKeys?: unknown } | undefined;
   if (v && typeof v === 'object' && typeof v.getBytes === 'function' && typeof dict?.getKeys === 'function') v = dict as Record<string, unknown>;
-  if (v && typeof v === 'object' && typeof v.getKeys === 'function' && typeof v.getRaw === 'function') {
-    const d = v as unknown as { getKeys(): Iterable<string>; getRaw(key: string): unknown };
-    return `d:${[...d.getKeys()].sort(byCode).join(',')}|S=${readerName(d.getRaw('S'))}|T=${readerName(d.getRaw('Type'))}`;
+  if (isReaderDict(v)) {
+    const keys = [...v.getKeys()].sort(byCode);
+    let out = `d:${keys.join(',')}|S=${readerName(v.getRaw('S'))}|T=${readerName(v.getRaw('Type'))}`;
+    if (depth === 0) return out;
+    for (const key of everyEntry ? keys : NESTED_KEYS) {
+      const nested = v.getRaw(key);
+      if (isReaderDict(nested)) out += `|${key}=(${readerFingerprint(nested, depth - 1, key === 'AA')})`;
+      else if (Array.isArray(nested) && key === 'Next') {
+        out += `|${key}=[${nested
+          .slice(0, NESTED_ITEMS)
+          .map((item) => readerFingerprint(item, isReaderDict(item) ? depth - 1 : 0))
+          .join(';')}]`;
+      }
+    }
+    return out;
   }
   if (Array.isArray(v)) return 'a';
   if (typeof v === 'number') return 'v';
@@ -182,8 +203,8 @@ export async function readerOpinion(
     hooked.__realfyXRef = undefined;
   }
   try {
-    const cause = await exposedContent(pdf, request);
-    if (cause) return { cause };
+    const exposed = await exposedContent(pdf, request);
+    if (exposed) return exposed;
     if (!structure) return null;
     if (!xref) return { cause: 'unverifiable', detail: 'pdf.js no entregó su tabla de referencias' };
     const objects = readerObjects(xref);
@@ -196,29 +217,58 @@ export async function readerOpinion(
   }
 }
 
-async function exposedContent(pdf: PdfJsDocument, request: InspectionRequest): Promise<PdfStructureCause | null> {
-  if (pdf.numPages > request.maxPages) return 'unverifiable';
-  if (pdf.isPureXfa) return 'xfa';
+/** Un marcador tal como lo devuelve pdf.js (`getOutline()`). */
+interface OutlineItem {
+  unsafeUrl?: string;
+  action?: string | null;
+  attachment?: unknown;
+  setOCGState?: unknown;
+  items?: OutlineItem[];
+}
+
+/** Marcadores que se recorren como máximo; con más, el PDF no se puede verificar. */
+const MAX_OUTLINE_ITEMS = 10_000;
+
+/** Los marcadores (U2 de la cuarta pasada): un enlace que no es web, una acción con nombre, un adjunto. */
+function outlineOpinion(items: OutlineItem[] | null, request: InspectionRequest): Opinion | null {
+  const pending = [...(items ?? [])];
+  let seen = 0;
+  while (pending.length > 0) {
+    const item = pending.pop() as OutlineItem;
+    if (++seen > MAX_OUTLINE_ITEMS) return { cause: 'unverifiable', detail: 'demasiados marcadores' };
+    if (item.unsafeUrl && (!request.rules.allowWebLinks || !SAFE_URL.test(item.unsafeUrl))) return { cause: 'actions', detail: 'marcador con un enlace que no es web' };
+    if (item.action || item.setOCGState) return { cause: 'actions', detail: 'marcador con una acción' };
+    if (sizeOf(item.attachment) > 0) return { cause: 'attachments', detail: 'marcador con un adjunto' };
+    pending.push(...(item.items ?? []));
+  }
+  return null;
+}
+
+async function exposedContent(pdf: PdfJsDocument, request: InspectionRequest): Promise<Opinion | null> {
+  if (pdf.numPages > request.maxPages) return { cause: 'unverifiable', detail: 'demasiadas páginas' };
+  if (pdf.isPureXfa) return { cause: 'xfa' };
   const info = (await pdf.getMetadata())?.info ?? {};
-  if (info.IsXFAPresent) return 'xfa';
-  if (info.IsCollectionPresent) return 'attachments';
-  if (sizeOf(await pdf.getJSActions()) > 0) return 'actions';
-  if (sizeOf(await pdf.getAttachments()) > 0) return 'attachments';
+  if (info.IsXFAPresent) return { cause: 'xfa' };
+  if (info.IsCollectionPresent) return { cause: 'attachments' };
+  if (sizeOf(await pdf.getJSActions()) > 0) return { cause: 'actions' };
+  if (sizeOf(await pdf.getAttachments()) > 0) return { cause: 'attachments' };
   const fields = await pdf.getFieldObjects();
   for (const list of Object.values(fields ?? {})) {
-    for (const field of list) if (sizeOf(field.actions) > 0) return 'actions';
+    for (const field of list) if (sizeOf(field.actions) > 0) return { cause: 'actions' };
   }
+  const outline = outlineOpinion(await pdf.getOutline(), request);
+  if (outline) return outline;
   let annotations = 0;
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n);
-    if (sizeOf(await page.getJSActions()) > 0) return 'actions';
+    if (sizeOf(await page.getJSActions()) > 0) return { cause: 'actions' };
     const list = await page.getAnnotations();
     annotations += list.length;
-    if (annotations > request.maxAnnotations) return 'unverifiable';
+    if (annotations > request.maxAnnotations) return { cause: 'unverifiable', detail: 'demasiadas anotaciones' };
     for (const a of list) {
-      if (a.annotationType === FILE_ATTACHMENT || sizeOf(a.attachment) > 0) return 'attachments';
-      if (sizeOf(a.actions) > 0) return 'actions';
-      if (a.unsafeUrl && (!request.rules.allowWebLinks || !SAFE_URL.test(a.unsafeUrl))) return 'actions';
+      if (a.annotationType === FILE_ATTACHMENT || sizeOf(a.attachment) > 0) return { cause: 'attachments' };
+      if (sizeOf(a.actions) > 0) return { cause: 'actions' };
+      if (a.unsafeUrl && (!request.rules.allowWebLinks || !SAFE_URL.test(a.unsafeUrl))) return { cause: 'actions' };
     }
     page.cleanup();
   }

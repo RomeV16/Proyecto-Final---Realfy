@@ -47,10 +47,10 @@ export type PdfStructureVerdict = { ok: true } | { ok: false; cause: PdfStructur
 
 /**
  * Solo para las pruebas: lee como lo hacía la versión revisada en la tercera pasada (la cabecera de un flujo de objetos
- * con una expresión regular, o sin resolver un `/DecodeParms` por referencia), para comprobar que la comparación con
- * pdf.js detecta esas diferencias por sí sola.
+ * con una expresión regular, o sin resolver un `/DecodeParms` por referencia) o la de la cuarta (salteando un `{`, `}`,
+ * `)` o `>` suelto), para comprobar que la comparación con pdf.js detecta esas diferencias por sí sola.
  */
-export type PdfStructureSimulation = 'header-regex' | 'decode-parms-ignored';
+export type PdfStructureSimulation = 'header-regex' | 'decode-parms-ignored' | 'loose-delimiters';
 
 /** De dónde se leyó un objeto y su forma (ver `fingerprint`). */
 export interface ObjectDefinition {
@@ -68,7 +68,13 @@ const MAX_OBJECT_STREAMS = 5_000;
 const MAX_STREAM_INFLATED_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_DECODED_BYTES = 48 * 1024 * 1024;
 /** Valores que se guardan para resolver referencias: solo los chicos (números, nombres, arreglos y diccionarios cortos). */
-const MAX_STORED_ENTRIES = 16;
+const MAX_STORED_ENTRIES = 8;
+/**
+ * Claves de diccionario y objetos en todo el archivo (U3 de la cuarta pasada): un documento real queda muy lejos; uno
+ * armado con miles de diccionarios llegaría al tope de memoria del hilo antes que al de símbolos.
+ */
+const MAX_KEYS = 1_000_000;
+const MAX_DEFINITIONS = 150_000;
 
 /** Tipos de acción del estándar. `GoTo` y `URI` se deciden aparte; cualquier otro es una acción que se rechaza. */
 const ACTION_TYPES = new Set([
@@ -184,6 +190,10 @@ interface PendingObjectStream {
 /** Estado de una revisión: los topes se cuentan sobre todo el archivo, también sobre los flujos descomprimidos. */
 class Analysis {
   tokens = 0;
+  /** Pasos dados: bytes que recorre el cursor, bytes buscados, descomprimidos y leídos por posición (ver `work`). */
+  work = 0;
+  keys = 0;
+  definitionCount = 0;
   streams = 0;
   objectStreams = 0;
   decodedBytes = 0;
@@ -211,6 +221,7 @@ class Analysis {
   ) {}
 
   record(num: number, value: Value, loc: string, topLevel: boolean): void {
+    if (++this.definitionCount > MAX_DEFINITIONS) throw new Unverifiable('demasiados objetos');
     const summaries = this.objects.get(num) ?? [];
     summaries.push(summarize(value));
     this.objects.set(num, summaries);
@@ -248,10 +259,30 @@ const nameOf = (value: Value | undefined): string => (value === undefined ? '' :
  * (`pdf-inspector.worker.ts`, `readerFingerprint`): las claves de un diccionario (o del diccionario de un flujo), su
  * `/S` y su `/Type`; el tipo de los demás valores. Un número y una referencia se confunden a propósito.
  */
-function fingerprint(value: Value): string {
+/** Las claves cuyo diccionario (o arreglo de diccionarios) entra en la forma: donde van las acciones. */
+const NESTED_KEYS = ['A', 'AA', 'Next', 'OpenAction', 'PA'];
+/** Elementos de un arreglo de `/Next` que entran en la forma. */
+const NESTED_ITEMS = 8;
+
+function fingerprint(value: Value, depth = 2, everyEntry = false): string {
   switch (value.k) {
-    case 'dict':
-      return `d:${[...value.e.keys()].sort(byCode).join(',')}|S=${nameOf(value.e.get('S'))}|T=${nameOf(value.e.get('Type'))}`;
+    case 'dict': {
+      let out = `d:${[...value.e.keys()].sort(byCode).join(',')}|S=${nameOf(value.e.get('S'))}|T=${nameOf(value.e.get('Type'))}`;
+      if (depth === 0) return out;
+      // Los diccionarios de acciones anidados (U1 de la cuarta pasada); dentro de `/AA`, todos (son sus eventos).
+      const keys = everyEntry ? [...value.e.keys()].sort(byCode) : NESTED_KEYS;
+      for (const key of keys) {
+        const nested = value.e.get(key);
+        if (nested?.k === 'dict') out += `|${key}=(${fingerprint(nested, depth - 1, key === 'AA')})`;
+        else if (nested?.k === 'arr' && key === 'Next') {
+          out += `|${key}=[${nested.items
+            .slice(0, NESTED_ITEMS)
+            .map((item) => (item.k === 'dict' ? fingerprint(item, depth - 1) : fingerprint(item, 0)))
+            .join(';')}]`;
+        }
+      }
+      return out;
+    }
     case 'arr':
       return 'a';
     case 'num':
@@ -298,12 +329,15 @@ class Parser {
     const { buf } = this;
     while (this.pos < buf.length) {
       const c = buf[this.pos];
+      this.a.work++;
       if (isSpace(c)) {
         this.pos++;
         continue;
       }
       if (c === 0x25) {
+        const from = this.pos;
         while (this.pos < buf.length && buf[this.pos] !== 0x0a && buf[this.pos] !== 0x0d) this.pos++;
+        this.a.work += this.pos - from;
         continue;
       }
       if (++this.a.tokens > MAX_TOKENS) throw new Unverifiable('demasiados símbolos');
@@ -324,6 +358,9 @@ class Parser {
         this.pos++;
         this.pop('arr');
       } else if (c === 0x29 || c === 0x3e || c === 0x7b || c === 0x7d) {
+        // pdf.js toma un `{`, `}`, `)` o `>` suelto como un valor (puede ser el de una clave): leerlo distinto corre las
+        // claves que siguen (U1 de la cuarta pasada). Las llaves de una función PostScript van en los datos de un flujo.
+        if (this.a.simulate !== 'loose-delimiters') throw new Unverifiable('símbolo suelto');
         this.pos++;
       } else {
         this.keyword(this.readRegular());
@@ -337,6 +374,7 @@ class Parser {
       this.pos++;
       if (this.pos - start > MAX_TOKEN_BYTES) throw new Unverifiable('símbolo demasiado largo');
     }
+    this.a.work += this.pos - start;
     return this.buf.toString('latin1', start, this.pos);
   }
 
@@ -358,10 +396,20 @@ class Parser {
       out += String.fromCharCode(code);
       if (this.pos - start > MAX_TOKEN_BYTES) throw new Unverifiable('nombre demasiado largo');
     }
+    this.a.work += this.pos - start;
     return { k: 'name', v: out };
   }
 
   private readLiteralString(): string | null {
+    const from = this.pos;
+    try {
+      return this.literalString();
+    } finally {
+      this.a.work += this.pos - from;
+    }
+  }
+
+  private literalString(): string | null {
     const { buf } = this;
     this.pos++;
     let depth = 1;
@@ -391,6 +439,15 @@ class Parser {
   }
 
   private readHexString(): string | null {
+    const from = this.pos;
+    try {
+      return this.hexString();
+    } finally {
+      this.a.work += this.pos - from;
+    }
+  }
+
+  private hexString(): string | null {
     const { buf } = this;
     this.pos++;
     const bytes: number[] = [];
@@ -417,7 +474,11 @@ class Parser {
 
   private pop(type: Frame['type']): void {
     const frame = this.stack[this.stack.length - 1];
-    if (!frame || frame.type !== type) return; // un cierre suelto: pdf.js lo ignora
+    if (!frame || frame.type !== type) {
+      // pdf.js toma un cierre que no corresponde como un valor, igual que un símbolo suelto.
+      if (this.a.simulate !== 'loose-delimiters') throw new Unverifiable('cierre que no corresponde');
+      return;
+    }
     this.stack.pop();
     if (type === 'arr') {
       this.emit({ k: 'arr', items: frame.items });
@@ -440,6 +501,8 @@ class Parser {
     if (repeated !== null && (WEIGHTY_KEYS.has(repeated) || [...entries.keys()].some((k) => WEIGHTY_KEYS.has(k)))) {
       throw new Unverifiable(`clave repetida ${repeated}`);
     }
+    this.a.keys += entries.size;
+    if (this.a.keys > MAX_KEYS) throw new Unverifiable('demasiadas claves');
     const dict: Value = { k: 'dict', e: entries };
     checkDictionary(this.a, entries);
     this.emit(dict);
@@ -537,7 +600,10 @@ class Parser {
     if (buf[this.pos] === 0x0a) this.pos++;
     const start = this.pos;
     let end = streamEndByLength(buf, start, last.e.get('Length'));
-    if (end < 0) end = buf.indexOf('endstream', start, 'latin1');
+    if (end < 0) {
+      end = buf.indexOf('endstream', start, 'latin1');
+      this.a.work += (end < 0 ? buf.length : end) - start;
+    }
     if (end < 0) throw new Unverifiable('flujo sin cierre');
     // pdf.js lee como flujo de objetos todo flujo con `/First` y `/N`, sin mirar `/Type` (un perfil de color ICC tiene
     // `/N` y no `/First`). Se lee al terminar el recorrido, cuando ya se pueden resolver sus referencias.
@@ -799,12 +865,13 @@ const MAX_JUMP_SCAN_BYTES = 32 * 1024 * 1024;
  * Si antes de `obj` (en `at`) está lo que busca la reparación de pdf.js: `\b\d+\s+\d+\s+obj\b` sobre el texto del
  * archivo. Un recorrido demasiado largo cuenta como encabezado (y no se puede verificar).
  */
-function headerBefore(buf: Buffer, at: number): boolean {
+function headerBefore(buf: Buffer, at: number, a: Analysis): boolean {
   let i = at - 1;
   const limit = Math.max(-1, at - MAX_HEADER_WALK);
   for (const run of [JS_SPACE.has.bind(JS_SPACE), isDigit, JS_SPACE.has.bind(JS_SPACE), isDigit]) {
     const from = i;
     while (i > limit && run(buf[i])) i--;
+    a.work += from - i + 1;
     if (i === from) return false;
     if (i === limit && limit >= 0) return true;
   }
@@ -843,9 +910,11 @@ const isInteger = (text: string) => NUMBER.test(text) && Number.isInteger(Number
  *   analizador leyó, o no formar ninguno de los dos (entonces pdf.js repara y vale lo anterior).
  */
 function checkReachability(buf: Buffer, a: Analysis): void {
+  // Tres búsquedas sobre todo el archivo (`obj`, `trailer`, el último `startxref`).
+  a.work += 3 * buf.length;
   for (let at = buf.indexOf(OBJ); at >= 0; at = buf.indexOf(OBJ, at + OBJ.length)) {
     if (at + 3 < buf.length && isWordChar(buf[at + 3])) continue;
-    if (headerBefore(buf, at) && !a.headers.has(at)) throw new Unverifiable('encabezado de objeto fuera de lo que se lee');
+    if (headerBefore(buf, at, a) && !a.headers.has(at)) throw new Unverifiable('encabezado de objeto fuera de lo que se lee');
   }
   for (let at = buf.indexOf(TRAILER); at >= 0; at = buf.indexOf(TRAILER, at + TRAILER.length)) {
     const next = buf[at + TRAILER.length];
@@ -906,6 +975,7 @@ function decodeStream(a: Analysis, filters: Filter[], data: Buffer): Buffer {
     else if (name === 'ASCII85Decode' || name === 'A85') out = decodeAscii85(out);
     else throw new Unverifiable('filtro no admitido en un flujo de objetos');
     a.decodedBytes += out.length;
+    a.work += out.length;
     if (a.decodedBytes > MAX_TOTAL_DECODED_BYTES) throw new Unverifiable('demasiados bytes descomprimidos');
   }
   return out;
@@ -1018,6 +1088,11 @@ function undoPredictor(data: Buffer, parms: Map<string, Value> | null): Buffer {
 export interface PdfStructureAnalysis {
   verdict: PdfStructureVerdict;
   definitions: ReadonlyMap<number, readonly ObjectDefinition[]>;
+  /**
+   * Pasos que dio el análisis: bytes que recorrió el cursor, bytes buscados y descomprimidos, búsquedas sobre todo el
+   * archivo y lecturas por posición. Mide el trabajo sin el reloj: las pruebas comprueban que crece linealmente.
+   */
+  work: number;
 }
 
 /** Revisa la estructura completa del PDF. Nunca lanza: cualquier problema es un veredicto. */
@@ -1034,7 +1109,7 @@ export function explainPdfStructure(content: Buffer, rules: PdfStructureRules): 
 export function analyzePdfStructure(content: Buffer, rules: PdfStructureRules, simulate: PdfStructureSimulation | null = null): PdfStructureAnalysis {
   const analysis = new Analysis(rules, simulate);
   const verdict = run(content, analysis);
-  return { verdict, definitions: analysis.definitions };
+  return { verdict, definitions: analysis.definitions, work: analysis.work + (MAX_JUMP_SCAN_BYTES - analysis.scanBudget.left) };
 }
 
 function run(content: Buffer, analysis: Analysis): PdfStructureVerdict {
