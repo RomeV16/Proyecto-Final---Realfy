@@ -17,7 +17,6 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import {
   CreateContractSchema,
   ClosePreviousSchema,
-  UserRole,
   UpdateContractSchema,
   ContractFilterSchema,
   AdjustmentType,
@@ -1585,7 +1584,7 @@ export class ContractsService {
   private parseClosePrevious(raw: unknown): ClosePrevious | null {
     if (raw === undefined || raw === null) return null;
     const parsed = parseOrThrow(ClosePreviousSchema, raw, 'Invalid closePrevious');
-    if (!MANAGEMENT_ROLES.includes(this.tenantContext.getUserRole() as UserRole)) {
+    if (!this.tenantContext.hasAnyRole(MANAGEMENT_ROLES)) {
       throw new ForbiddenException({
         error: 'CLOSE_PREVIOUS_FORBIDDEN',
         message: 'Only a role that can register a handover can close the previous contract',
