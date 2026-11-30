@@ -1,12 +1,13 @@
-import { ExecutionContext, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ExecutionContext, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { DEFAULT_READ_POLICY, UserRole } from '@realfy/shared';
-import { firstValueFrom, of } from 'rxjs';
-import { MASK_READS_KEY, READ_RESOURCE_KEY } from './read-resource.decorator';
+import { firstValueFrom, of, throwError } from 'rxjs';
+import { MASK_READS_KEY, READ_RESOURCE_KEY, UNMASKED_READS_KEY } from './read-resource.decorator';
 import { ReadPolicyGuard } from './read-policy.guard';
 import { ReadMaskInterceptor } from './read-mask.interceptor';
 import { ReadPolicyService } from './read-policy.service';
-import { fieldsToMask, maskFields } from './mask';
+import { fieldsToMask, hasMaskedField, maskFields } from './mask';
+import { maskResources, unreadableForCurrentUser } from './current-reader';
 
 const RESTRICTED = {
   ...DEFAULT_READ_POLICY,
@@ -129,12 +130,84 @@ describe('ReadMaskInterceptor', () => {
     expect(out).toEqual(body);
   });
 
-  it('no toca rutas sin @MaskReads', async () => {
+  it('CP-3252 — sin @MaskReads, al personal se le enmascaran por defecto documentos y cuentas que su rol no lee, a cualquier profundidad', async () => {
     const i = new ReadMaskInterceptor(reflectorFor({}), policies(async () => RESTRICTED));
+    const nested = { id: 'l1', contract: { persons: [{ person: body }], lessors: [{ bankAccount: { cbu: 'x', alias: 'a.b' } }] } };
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never,
+      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(nested)) as never,
     );
-    expect(out).toBe(body);
+    expect(out).toEqual({
+      id: 'l1',
+      contract: {
+        persons: [{ person: { ...body, dni: null, cuit: null, cbu: null, bankAccounts: null } }],
+        lessors: [{ bankAccount: null }],
+      },
+    });
+    const liquidaciones = await firstValueFrom(
+      i.intercept(ctx({}, { role: UserRole.Liquidaciones, tenantId: 't1' }), handler(nested)) as never,
+    );
+    expect(liquidaciones).toMatchObject({ contract: { persons: [{ person: { dni: null, cbu: 'x' } }] } });
+  });
+
+  it('CP-3253 — el enmascarado por defecto no toca a quien puede leer, ni las rutas con @UnmaskedReads, ni al portal o lo público, y no consulta la política si no hay nada sensible', async () => {
+    const loaded = policies(async () => RESTRICTED);
+    const plain = new ReadMaskInterceptor(reflectorFor({}), loaded);
+    expect(
+      await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never),
+    ).toEqual(body);
+    const nothing = { id: 'x', items: [{ name: 'A', dni: null }] };
+    expect(
+      await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(nothing)) as never),
+    ).toBe(nothing);
+    expect(
+      await firstValueFrom(plain.intercept(ctx({}, { personId: 'p1', tenantId: 't1' }), handler()) as never),
+    ).toBe(body);
+    expect(await firstValueFrom(plain.intercept(ctx({}), handler()) as never)).toBe(body);
+    expect(loaded.getPolicy).toHaveBeenCalledTimes(1);
+
+    const byDesign = new ReadMaskInterceptor(reflectorFor({ [UNMASKED_READS_KEY]: 'dato fiscal' }), loaded);
+    expect(
+      await firstValueFrom(byDesign.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never),
+    ).toBe(body);
+  });
+
+  it('CP-3254 — si la política no se puede cargar, el enmascarado por defecto tapa todo sin rechazar la respuesta', async () => {
+    const i = new ReadMaskInterceptor(
+      reflectorFor({}),
+      policies(async () => {
+        throw new Error('db caída');
+      }),
+    );
+    const out = await firstValueFrom(
+      i.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never,
+    );
+    expect(out).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null });
+  });
+
+  it('CP-3255 — un 409 que identifica a otra persona por su CUIT pierde el id para quien no lee documentos', async () => {
+    const failing = (response: object) => ({ handle: () => throwError(() => new ConflictException(response)) });
+    const taken = { error: 'PERSON_CUIT_EXISTS', message: 'Another person in your organization already has that CUIT/CUIL', personId: 'p9' };
+    const provider = { error: 'PROVIDER_ALREADY_EXISTS', message: 'Ya hay un proveedor con ese CUIT.', providerId: 'p9' };
+    const run = async (role: UserRole, response: object, meta: Record<string, unknown> = {}) => {
+      const i = new ReadMaskInterceptor(reflectorFor(meta), policies(async () => RESTRICTED));
+      const err = await firstValueFrom(i.intercept(ctx({}, { role, tenantId: 't1' }), failing(response)) as never).catch((e) => e);
+      return (err as ConflictException).getResponse();
+    };
+    const hidden = await run(UserRole.Ventas, taken);
+    expect(hidden).toEqual({ error: 'PERSON_CUIT_EXISTS', message: expect.stringContaining('Admin o a un Gerente') });
+    expect(JSON.stringify(hidden)).not.toContain('p9');
+    expect(await run(UserRole.Ventas, provider, { [MASK_READS_KEY]: ['persons.document'] })).toEqual({
+      error: 'PROVIDER_ALREADY_EXISTS',
+      message: expect.stringContaining('Admin o a un Gerente'),
+    });
+    expect(await run(UserRole.Admin, taken)).toEqual(taken);
+
+    const other = new ReadMaskInterceptor(reflectorFor({}), policies(async () => RESTRICTED));
+    const notFound = new NotFoundException({ error: 'PERSON_NOT_FOUND', personId: 'p9' });
+    const err = await firstValueFrom(
+      other.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), { handle: () => throwError(() => notFound) }) as never,
+    ).catch((e) => e);
+    expect(err).toBe(notFound);
   });
 
   it('falla cerrado si la política no se puede cargar', async () => {
@@ -179,6 +252,25 @@ describe('maskFields', () => {
   });
 });
 
+describe('hasMaskedField y la lectura del usuario actual', () => {
+  it('CP-3256 — hasMaskedField solo ve un campo con valor; unreadableForCurrentUser no oculta nada fuera de un pedido del personal', async () => {
+    const fields = fieldsToMask(['persons.document']);
+    expect(hasMaskedField({ a: [{ b: { dni: '1' } }] }, fields)).toBe(true);
+    expect(hasMaskedField({ a: [{ b: { dni: null } }], cuit: undefined }, fields)).toBe(false);
+    expect(hasMaskedField(new Date(), fields)).toBe(false);
+
+    const service = { unreadable: jest.fn(async () => ['persons.document']) } as unknown as ReadPolicyService;
+    const staff = { getUserRole: () => UserRole.Ventas, getTenantId: () => 't1' } as never;
+    const system = { getUserRole: () => undefined, getTenantId: () => 't1' } as never;
+    expect(await unreadableForCurrentUser(service, staff)).toEqual(['persons.document']);
+    expect(await unreadableForCurrentUser(service, system)).toEqual([]);
+    expect(await unreadableForCurrentUser(undefined, staff)).toEqual([]);
+    expect(maskResources({ dni: '1', name: 'A' }, ['persons.document'])).toEqual({ dni: null, name: 'A' });
+    const same = { dni: '1' };
+    expect(maskResources(same, [])).toBe(same);
+  });
+});
+
 describe('ReadPolicyService', () => {
   const make = (row: unknown) => {
     const prisma = {
@@ -214,5 +306,18 @@ describe('ReadPolicyService', () => {
       where: { id: 't1' },
       data: { readPolicy: RESTRICTED },
     });
+  });
+});
+
+describe('ReadPolicyService.unreadable', () => {
+  it('CP-3257 — devuelve lo que el rol no lee; sin usuario o sin política cargable, todo (falla cerrado)', async () => {
+    const restricted = { ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin] };
+    const ok = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => ({ readPolicy: restricted })) } } } as never);
+    const both = ['persons.document', 'persons.bankAccounts'] as const;
+    expect(await ok.unreadable('t1', UserRole.Ventas, both)).toEqual(['persons.document']);
+    expect(await ok.unreadable('t1', UserRole.Admin, both)).toEqual([]);
+    expect(await ok.unreadable(undefined, UserRole.Admin, both)).toEqual([...both]);
+    const broken = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => { throw new Error('db'); }) } } } as never);
+    expect(await broken.unreadable('t1', UserRole.Admin, both)).toEqual([...both]);
   });
 });

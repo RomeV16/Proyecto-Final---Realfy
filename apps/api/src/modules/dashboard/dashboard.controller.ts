@@ -5,6 +5,8 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { UnmaskedReads } from '../../common/read-policy/read-resource.decorator';
+import { FISCAL_DATA_BY_DESIGN } from '../invoices/fiscal-data';
 import { DashboardService } from './dashboard.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { JwtAuthGuard } from '../../common/auth/jwt-auth.guard';
@@ -131,6 +133,7 @@ export class DashboardController {
    * GET /dashboard/fiscal — Fiscal/AFIP stats widget for the current tenant.
    * Restricted to Admin and Gerente roles.
    */
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('fiscal')
   @Roles(...MANAGEMENT_ROLES)
   async getFiscalStats() {

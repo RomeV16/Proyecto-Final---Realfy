@@ -1,11 +1,21 @@
 import type { ReadResource } from '@realfy/shared';
 
-/** Campos de la respuesta que protege cada recurso enmascarable. */
+/**
+ * Campos de la respuesta que protege cada recurso enmascarable. `bankAccount` es la cuenta elegida de un locador en
+ * el contrato (la fila entera: banco, CBU, alias y titular) y `alias` el alias de una fila de cuenta bancaria.
+ */
 const MASKED_FIELDS: Partial<Record<ReadResource, readonly string[]>> = {
   'persons.document': ['dni', 'cuit'],
-  'persons.bankAccounts': ['cbu', 'bankAlias', 'bankName', 'bankAccounts'],
+  'persons.bankAccounts': ['cbu', 'bankAlias', 'bankName', 'bankAccounts', 'bankAccount', 'alias'],
   'contracts.commission': ['commission'],
 };
+
+/**
+ * Recursos que se enmascaran en TODAS las respuestas del personal, aunque la ruta no lo pida con `@MaskReads`: los
+ * documentos y los datos bancarios de una persona pueden llegar anidados en casi cualquier lectura (un contrato, una
+ * liquidación, un interesado). Una ruta que los entrega por diseño lo declara con `@UnmaskedReads(motivo)`.
+ */
+export const DEFAULT_MASKED_RESOURCES: readonly ReadResource[] = ['persons.document', 'persons.bankAccounts'];
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (v === null || typeof v !== 'object') return false;
@@ -29,6 +39,18 @@ export function maskFields<T>(value: T, fields: ReadonlySet<string>): T {
     return out as T;
   }
   return value;
+}
+
+/** True si la respuesta tiene, a cualquier profundidad, alguno de los campos dados con un valor (no nulo). */
+export function hasMaskedField(value: unknown, fields: ReadonlySet<string>): boolean {
+  if (Array.isArray(value)) return value.some((item) => hasMaskedField(item, fields));
+  if (isPlainObject(value)) {
+    for (const [key, v] of Object.entries(value)) {
+      if (fields.has(key) && v !== null && v !== undefined) return true;
+      if (hasMaskedField(v, fields)) return true;
+    }
+  }
+  return false;
 }
 
 export function fieldsToMask(resources: readonly ReadResource[]): Set<string> {

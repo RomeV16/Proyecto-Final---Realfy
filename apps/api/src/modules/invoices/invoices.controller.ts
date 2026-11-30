@@ -37,7 +37,8 @@ import {
   IssuerUpdateDtoSchema,
   PuntoDeVentaCreateDtoSchema,
 } from '@realfy/shared';
-import { ReadResource } from '../../common/read-policy/read-resource.decorator';
+import { ReadResource, UnmaskedReads } from '../../common/read-policy/read-resource.decorator';
+import { FISCAL_DATA_BY_DESIGN } from './fiscal-data';
 
 
 @Controller('invoices')
@@ -116,6 +117,7 @@ export class InvoicesController {
    */
   @Roles(...BILLING_VIEW_ROLES)
   @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get()
   async findAll(@Query() query: Record<string, any>) {
     return this.invoicesService.findAll(query);
@@ -206,6 +208,7 @@ export class InvoicesController {
 
   /** GET /invoices/libro-iva — los libros generados: uno por emisor, período y ambiente, con todas sus versiones. */
   @Roles(...BILLING_ROLES)
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('libro-iva')
   async listLibroIva() {
     return this.libroIva.list();
@@ -234,6 +237,7 @@ export class InvoicesController {
    * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento.
    */
   @Roles(...BILLING_ROLES)
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('libro-iva/:id/download')
   async downloadLibroIva(@Param('id') id: string, @Res() res: Response) {
     const { buffer, fileName } = await this.libroIva.download(id);
@@ -372,6 +376,7 @@ export class InvoicesController {
    * List issuers for tenant.
    */
   @Roles(...BILLING_VIEW_ROLES)
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('issuers')
   async listIssuers() {
     return this.issuersService.listIssuers();
@@ -482,6 +487,7 @@ export class InvoicesController {
    */
   @Roles(...BILLING_VIEW_ROLES)
   @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get(':id/pdf')
   async getPdf(@Param('id') id: string, @Res() res: Response) {
     const { buffer, filename } = await this.fiscalPdfService.generatePdfForComprobante(id);
@@ -501,6 +507,7 @@ export class InvoicesController {
    */
   @Roles(...BILLING_VIEW_ROLES)
   @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get(':id')
   async findOne(@Param('id') id: string) {
     return this.invoicesService.findOneWithLogs(id);
