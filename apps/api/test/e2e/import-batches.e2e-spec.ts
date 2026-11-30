@@ -579,6 +579,48 @@ describe('Importación por lotes (e2e)', () => {
     expect(rowFor(ok, 'C-3').errors ?? []).toEqual([]);
   });
 
+  describe('CP-3336 — el vencido viejo y el activo de la misma propiedad, como en una cartera real (sin fechas de fin ni de entrega)', () => {
+    const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    const old = () => prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-OLD' } });
+
+    it('entran los dos y el vencido queda entregado con la fecha deducida (el menor entre su fin pactado y el día anterior al activo); la fila lo informa', async () => {
+      const res = await post({ dryRun: false, ...portfolio() }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      const row = await old();
+      expect({ status: row.status, deliveredAt: iso(row.deliveredAt), actualEndDate: iso(row.actualEndDate) }).toEqual({ status: 'Vencido', deliveredAt: '2024-12-31', actualEndDate: '2024-12-31' });
+      expect(rowFor(res, 'C-OLD').notices).toEqual([expect.objectContaining({ code: 'EXPIRED_DELIVERY_DEDUCED' })]);
+    });
+
+    it('con el vencido antes que el activo en el lote, el activo lo cierra por la misma deducción y su fila lo informa', async () => {
+      const body = portfolio();
+      body.contracts = [body.contracts[1], body.contracts[0]];
+      const res = await post({ dryRun: false, ...body }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      expect(iso((await old()).deliveredAt)).toBe('2024-12-31');
+      expect(rowFor(res, 'C-1').notices).toEqual([expect.objectContaining({ code: 'EXPIRED_DELIVERY_DEDUCED' })]);
+    });
+
+    it('sin un contrato posterior en el lote ni en la base, el vencido entra sin decisión; un lote siguiente con el activo lo cierra', async () => {
+      const body = portfolio();
+      await post({ dryRun: false, ...body, contracts: [body.contracts[1]] }).expect(201);
+      expect(await old()).toMatchObject({ status: 'Vencido', isActive: true, closedAt: null, deliveredAt: null, actualEndDate: null });
+      const res = await post({ dryRun: false, contracts: [portfolio().contracts[0]] }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      expect(iso((await old()).deliveredAt)).toBe('2024-12-31');
+    });
+
+    it('con la fecha de entrega en la fila, se usa esa y no se deduce nada', async () => {
+      const body = portfolio();
+      (body.contracts[1] as any).deliveredAt = '2024-11-30';
+      (body.contracts[1] as any).actualEndDate = '2024-11-30';
+      const res = await post({ dryRun: false, ...body }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      const row = await old();
+      expect({ deliveredAt: iso(row.deliveredAt), actualEndDate: iso(row.actualEndDate) }).toEqual({ deliveredAt: '2024-11-30', actualEndDate: '2024-11-30' });
+      expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
+    });
+  });
+
   it('consulta de lotes y filas, con filtro por acción', async () => {
     const body = portfolio();
     body.contracts[0].tenants = ['P-NO-EXISTE'];
