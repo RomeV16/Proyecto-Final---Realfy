@@ -263,3 +263,16 @@ INSERT INTO "portal_invitations" ("id", "personId", "tenantId", "invitedByUserId
   ('inv-12', 'p12', 'tenant-a', 'user-a', 'invitacion-inventada-12', '2099-01-01 00:00:00', NULL),
   ('inv-13', 'p13', 'tenant-a', 'user-a', 'invitacion-inventada-13', '2099-01-01 00:00:00', NULL),
   ('inv-18', 'p18', 'tenant-a', 'user-a', 'invitacion-inventada-18', '2099-01-01 00:00:00', '2026-07-01 10:00:00');
+
+-- Plantillas y envíos programados, para su eliminación lógica (verificación 59): el mismo nombre de plantilla en
+-- las dos inmobiliarias, una plantilla de contrato y una de correo pausadas, y un envío pausado.
+INSERT INTO "contract_templates" ("id", "tenantId", "name", "contractType", "body", "variables", "isDefault", "isActive", "updatedAt") VALUES
+  ('ct-a1', 'tenant-a', 'Locación vivienda', 'Alquiler', 'Texto inventado {{inmobiliaria.nombre}}', ARRAY['inmobiliaria.nombre'], true, true, '2026-07-10 10:00:00'),
+  ('ct-a2', 'tenant-a', 'Comodato', 'Alquiler', 'Texto inventado', ARRAY[]::TEXT[], false, false, '2026-07-11 10:00:00'),
+  ('ct-b1', 'tenant-b', 'Locación vivienda', 'Alquiler', 'Texto inventado', ARRAY[]::TEXT[], true, true, '2026-07-12 10:00:00');
+INSERT INTO "email_templates" ("id", "tenantId", "name", "subject", "body", "variables", "isActive", "updatedAt") VALUES
+  ('et-a1', 'tenant-a', 'Bienvenida', 'Hola {{nombre}}', 'Cuerpo inventado', ARRAY['nombre'], true, '2026-08-10 10:00:00'),
+  ('et-a2', 'tenant-a', 'Seguimiento', 'Asunto inventado', 'Cuerpo inventado', ARRAY[]::TEXT[], false, '2026-08-11 10:00:00');
+INSERT INTO "report_schedules" ("id", "tenantId", "reportType", "frequency", "recipients", "format", "isActive", "nextRunAt", "updatedAt") VALUES
+  ('rs-a1', 'tenant-a', 'cashFlow', 'daily', ARRAY['caja@ficticia.test'], 'excel', true, '2026-09-01 12:00:00', '2026-08-20 10:00:00'),
+  ('rs-a2', 'tenant-a', 'cashFlow', 'weekly', ARRAY['pausa@ficticia.test'], 'pdf', false, '2026-09-07 12:00:00', '2026-08-21 10:00:00');
