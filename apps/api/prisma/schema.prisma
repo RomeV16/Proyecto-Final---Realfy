@@ -395,6 +395,8 @@ model User {
   roles        UserRole[] @default([])
   tenantId     String
   isActive     Boolean    @default(true)
+  /// Idioma de la interfaz que eligió la persona (`es` o `en`): la web la lleva a él al ingresar desde cualquier dispositivo.
+  locale       String     @default("es")
   lastLoginAt  DateTime?
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
@@ -2965,6 +2967,8 @@ model InquilinoCredential {
   tenantId     String
   passwordHash String
   isActive     Boolean   @default(true)
+  /// Idioma de la interfaz que eligió el inquilino en su portal (`es` o `en`).
+  locale       String    @default("es")
   lastLoginAt  DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
