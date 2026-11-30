@@ -72,6 +72,16 @@ export class UsersController {
     return this.usersService.updateRole(id, body);
   }
 
+  /**
+   * PATCH /users/:id/roles — reemplaza los roles del usuario (`{ roles }`, uno a siete, sin repetidos). Admin only.
+   * La fila de auditoría la escribe el servicio, con los roles antes y después.
+   */
+  @Roles(...ADMIN_ONLY)
+  @Patch(':id/roles')
+  async updateRoles(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.usersService.updateRoles(id, body);
+  }
+
   /** POST /users/:id/deactivate — baja del usuario y cierre de sesiones. Admin only. */
   @Roles(...ADMIN_ONLY)
   @AuditOperation('deactivate')

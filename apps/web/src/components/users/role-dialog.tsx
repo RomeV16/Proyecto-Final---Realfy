@@ -7,7 +7,9 @@ import { apiClient } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
-import { RoleSelect } from './role-select';
+import { sortUserRoles } from '@realfy/shared';
+import { userRoles } from '@/lib/permissions';
+import { RoleCheckboxes } from './role-checkboxes';
 import { memberName } from './member-name';
 
 interface RoleDialogProps {
@@ -19,14 +21,18 @@ interface RoleDialogProps {
 export function RoleDialog({ member, onClose, onSaved }: RoleDialogProps) {
   const t = useTranslations('users.roleDialog');
   const tCommon = useTranslations('common');
-  const [role, setRole] = useState('');
+  const [roles, setRoles] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    setRole(member?.role ?? '');
+    setRoles(member ? sortUserRoles(userRoles(member)) : []);
     setError(null);
   }, [member]);
+
+  // El mismo conjunto que ya tiene (en cualquier orden) no es un cambio.
+  const current = member ? sortUserRoles(userRoles(member)).join(',') : '';
+  const unchanged = sortUserRoles(roles).join(',') === current;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -34,7 +40,7 @@ export function RoleDialog({ member, onClose, onSaved }: RoleDialogProps) {
     setSaving(true);
     setError(null);
     try {
-      await apiClient(`/users/${member.id}`, { method: 'PATCH', body: JSON.stringify({ role }) });
+      await apiClient(`/users/${member.id}/roles`, { method: 'PATCH', body: JSON.stringify({ roles }) });
       onSaved();
     } catch (err) {
       setError(err);
@@ -50,10 +56,10 @@ export function RoleDialog({ member, onClose, onSaved }: RoleDialogProps) {
           <h2 className="text-base font-semibold text-[var(--color-text)]">{t('title')}</h2>
         </DialogHeader>
         <DialogBody className="space-y-4">
-          <RoleSelect
-            label={member ? t('body', { name: memberName(member) }) : ''}
-            value={role}
-            onChange={setRole}
+          <RoleCheckboxes
+            legend={member ? t('body', { name: memberName(member) }) : ''}
+            value={roles}
+            onChange={setRoles}
             disabled={saving}
           />
           {error != null && <ErrorNotice error={error} fallback={t('error')} />}
@@ -62,7 +68,7 @@ export function RoleDialog({ member, onClose, onSaved }: RoleDialogProps) {
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             {tCommon('cancel')}
           </Button>
-          <Button type="submit" disabled={saving || !member || role === member.role}>
+          <Button type="submit" disabled={saving || !member || roles.length === 0 || unchanged}>
             {t('submit')}
           </Button>
         </DialogFooter>

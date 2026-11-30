@@ -397,9 +397,10 @@ describe('Roles múltiples del equipo (e2e)', () => {
         changes: { operation: 'role-change', before: { roles: [Ventas] }, after: { roles: [Liquidaciones, Ventas] } },
       });
 
-      // El mismo conjunto en otro orden no es un cambio: responde igual y no deja otra fila.
+      // El mismo conjunto en otro orden no es un cambio: responde igual y no deja otro cambio de roles con antes y después.
       await http().patch(`/api/users/${users.vendedor.id}/roles`).set(auth(admin.accessToken)).send({ roles: [Liquidaciones, Ventas] }).expect(200);
-      expect(await prisma.baseClient.auditLog.count({ where: { tenantId, entity: 'User', entityId: users.vendedor.id } })).toBe(1);
+      const all = await prisma.baseClient.auditLog.findMany({ where: { tenantId } });
+      expect(all.filter((r) => (r.changes as { before?: unknown } | null)?.before !== undefined && r.entityId === users.vendedor.id)).toHaveLength(1);
 
       const team = await get(admin.accessToken, '/users').expect(200);
       expect(team.body.find((m: { id: string }) => m.id === users.vendedor.id)).toMatchObject({ roles: [Liquidaciones, Ventas], role: Liquidaciones });

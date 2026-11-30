@@ -124,6 +124,8 @@ export {
   PasswordResetRequestSchema,
   PasswordResetConfirmSchema,
   InviteUserFormSchema,
+  UserRolesSchema,
+  UpdateUserRolesSchema,
   AcceptInvitationFormSchema,
   ChangePasswordFormSchema,
   PasswordResetFormSchema,
