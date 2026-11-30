@@ -19,7 +19,7 @@ const DEFAULT_MATRIX: Record<FilePurpose, UserRole[]> = {
 };
 
 const decide = (role: string | null, purpose: FilePurpose, policy: ReadPolicy | null = DEFAULT_READ_POLICY) =>
-  checkStaff({ role, policy }, { purpose });
+  checkStaff({ roles: role ? [role] : [], policy }, { purpose });
 
 describe('CP-3355 — FileAccessPolicy del personal: la tabla del §4.1 completa', () => {
   it('cada propósito tiene su regla y su clase la fija el código: A para documentos, B para el resto', () => {
@@ -152,5 +152,30 @@ describe('CP-3356 — FileAccessPolicy del portal: matriz de actor, tipo de due�
         reason: 'NOT_OWNER',
       });
     }
+  });
+});
+
+describe('CP-3533 — FileAccessPolicy con varios roles: vale la unión, como en el resto de la API (ADR-0025)', () => {
+  const both = (roles: string[], purpose: FilePurpose, policy: ReadPolicy | null = DEFAULT_READ_POLICY) =>
+    checkStaff({ roles, policy }, { purpose });
+
+  it('CP-3533 — alcanza con que uno de los roles pase la regla del propósito y uno esté en la política', () => {
+    // La boleta es de facturación (sin Ventas): Ventas con Liquidaciones la abre.
+    expect(both([UserRole.Ventas, UserRole.Liquidaciones], 'BillPdf').allowed).toBe(true);
+    expect(both([UserRole.Ventas, UserRole.Marketing], 'BillPdf')).toEqual({ allowed: false, reason: 'ROLE' });
+    // Los documentos de personas los decide la política: con Gerente entre los roles alcanza.
+    expect(both([UserRole.Lectura, G], 'PersonDocument').allowed).toBe(true);
+    expect(both([UserRole.Lectura, UserRole.Ventas], 'PersonDocument')).toEqual({ allowed: false, reason: 'POLICY' });
+    const withBilling = { ...DEFAULT_READ_POLICY, 'persons.files': [A, UserRole.Liquidaciones] };
+    expect(both([UserRole.Ventas, UserRole.Liquidaciones], 'PersonDocument', withBilling).allowed).toBe(true);
+  });
+
+  it('CP-3533 — con Admin entre otros roles abre todo sin mirar la política, aunque no cargue', () => {
+    for (const purpose of FILE_PURPOSES) expect(both([UserRole.Lectura, A], purpose, null).allowed).toBe(true);
+  });
+
+  it('CP-3533 — sin roles o con valores que no son del equipo, ROLE', () => {
+    expect(both([], 'PropertyPhoto')).toEqual({ allowed: false, reason: 'ROLE' });
+    expect(both(['Inquilino'], 'TicketPhoto')).toEqual({ allowed: false, reason: 'ROLE' });
   });
 });

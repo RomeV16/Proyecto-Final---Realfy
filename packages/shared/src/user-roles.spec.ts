@@ -1,5 +1,5 @@
 import { UserRole } from './enums';
-import { USER_ROLE_PRIORITY, hasAnyUserRole, primaryUserRole, userRolesOf } from './user-roles';
+import { USER_ROLE_PRIORITY, hasAnyUserRole, primaryUserRole, userRolesLabel, userRolesOf } from './user-roles';
 
 const { Admin, Gerente, Ventas, Liquidaciones, Marketing, Soporte, Lectura } = UserRole;
 
@@ -32,5 +32,13 @@ describe('roles de un usuario del equipo (CP-3520)', () => {
     expect(userRolesOf({ roles: 'Admin' } as never)).toEqual([]);
     expect(userRolesOf(undefined)).toEqual([]);
     expect(userRolesOf(null)).toEqual([]);
+  });
+});
+
+describe('roles en un registro de accesos (CP-3533)', () => {
+  it('CP-3533 — se anotan todos, en orden de prioridad y separados por coma; sin roles, null', () => {
+    expect(userRolesLabel([Ventas, Liquidaciones])).toBe('Liquidaciones,Ventas');
+    expect(userRolesLabel([Admin])).toBe('Admin');
+    expect(userRolesLabel([])).toBeNull();
   });
 });
