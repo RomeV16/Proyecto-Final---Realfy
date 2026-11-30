@@ -13,16 +13,27 @@ ALTER TABLE "user_invitations" ADD COLUMN     "roles" "UserRole"[] DEFAULT ARRAY
 UPDATE "users" SET "roles" = ARRAY["role"];
 UPDATE "user_invitations" SET "roles" = ARRAY["role"];
 
--- Al menos un rol (Prisma no describe los CHECK: no aparecen en el diff del esquema).
+-- Una lista de roles válida: al menos uno, sin nulos y sin repetidos. Un CHECK no admite subconsultas, así que la regla
+-- va en una función (no lee tablas ni convierte texto: es IMMUTABLE).
+CREATE OR REPLACE FUNCTION realfy_valid_roles(roles "UserRole"[]) RETURNS boolean
+  LANGUAGE sql IMMUTABLE AS $$
+  SELECT roles IS NOT NULL
+     AND cardinality(roles) >= 1
+     AND array_position(roles, NULL) IS NULL
+     AND cardinality(roles) = (SELECT count(DISTINCT r) FROM unnest(roles) AS r)
+$$;
+
+-- Prisma no describe los CHECK: no aparecen en el diff del esquema.
 ALTER TABLE "users"
-  ADD CONSTRAINT "users_roles_not_empty" CHECK ("roles" IS NOT NULL AND cardinality("roles") >= 1);
+  ADD CONSTRAINT "users_roles_not_empty" CHECK (realfy_valid_roles("roles"));
 ALTER TABLE "user_invitations"
-  ADD CONSTRAINT "user_invitations_roles_not_empty" CHECK ("roles" IS NOT NULL AND cardinality("roles") >= 1);
+  ADD CONSTRAINT "user_invitations_roles_not_empty" CHECK (realfy_valid_roles("roles"));
 
 -- Rol principal: el primero de los roles en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte, Marketing,
--- Lectura (el mismo que `USER_ROLE_PRIORITY` de @realfy/shared). NULL si la lista está vacía.
+-- Lectura (el mismo que `USER_ROLE_PRIORITY` de @realfy/shared). NULL si la lista está vacía. STABLE y no IMMUTABLE:
+-- convierte texto al enum, y la entrada de un enum es STABLE.
 CREATE OR REPLACE FUNCTION realfy_primary_role(roles "UserRole"[]) RETURNS "UserRole"
-  LANGUAGE sql IMMUTABLE AS $$
+  LANGUAGE sql STABLE AS $$
   SELECT r FROM unnest(roles) AS r
   WHERE r IS NOT NULL
   ORDER BY array_position(

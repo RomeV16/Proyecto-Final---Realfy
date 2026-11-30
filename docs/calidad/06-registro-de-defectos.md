@@ -6736,6 +6736,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3530 (unitaria: el cerrojo se toma antes de contar; e2e: dos quitas a la vez dejan un Admin).
 - **Evidencia rojo/verde:** la unitaria falla contra el código anterior (no hay transacción ni cerrojo) y pasa con la corrección. La e2e de la carrera depende del orden en que llegan los pedidos: con el cerrojo pasa siempre; sin él puede pasar por casualidad, así que no se toma como evidencia del rojo. Ejecutado en local (30 nov).
 
+## DEF-638 — Una espera larga del cerrojo de los Admin terminaba en 500
+
+- **Requisito afectado:** gestión del equipo (usuarios y roles).
+- **Origen:** revisión independiente del PR de roles múltiples (m3).
+- **Casos que lo detectan:** CP-3547.
+- **Severidad:** baja: hace falta que otra operación del equipo retenga el cerrojo de la misma inmobiliaria más de 5 segundos.
+- **Resultado obtenido:** la transacción del cerrojo usaba los plazos por defecto de Prisma; una espera larga la vencía (P2028) y la API respondía 500.
+- **Causa raíz:** sin tope para la espera del cerrojo ni traducción del vencimiento a un error de negocio.
+- **Corrección:** `SET LOCAL lock_timeout = '5s'` antes de pedir el cerrojo, plazos explícitos (`maxWait` 5 s, `timeout` 15 s) y 409 `TEAM_CHANGE_BUSY` ante un 55P03 o un P2028 (ADR-0025).
+- **Prueba de regresión:** CP-3547.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del código; la unitaria no puede pasar sin el `SET LOCAL` y los plazos explícitos, y la e2e, sin `lock_timeout`, queda a merced del plazo por defecto de la transacción (P2028, 500). Pasan con la corrección. Ejecutado en local (30 nov).
+
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

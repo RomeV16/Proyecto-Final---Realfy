@@ -39,6 +39,19 @@ FROM (VALUES ('users_sync_roles'), ('user_invitations_sync_roles')) AS n(name)
 WHERE NOT EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgname = n.name AND NOT t.tgisinternal)
 
 UNION ALL
+-- La regla de la lista: al menos uno, sin nulos ni repetidos.
+SELECT 'regla de la lista de roles inesperada', c.caso
+FROM (VALUES
+  ('uno',        realfy_valid_roles(ARRAY['Ventas']::"UserRole"[]),                   true),
+  ('dos',        realfy_valid_roles(ARRAY['Ventas', 'Liquidaciones']::"UserRole"[]),  true),
+  ('vacía',      realfy_valid_roles(ARRAY[]::"UserRole"[]),                           false),
+  ('con nulo',   realfy_valid_roles(ARRAY['Ventas', NULL]::"UserRole"[]),             false),
+  ('repetida',   realfy_valid_roles(ARRAY['Ventas', 'Ventas']::"UserRole"[]),         false),
+  ('nula',       coalesce(realfy_valid_roles(NULL), false),                           false)
+) AS c(caso, obtenido, esperado)
+WHERE c.obtenido IS DISTINCT FROM c.esperado
+
+UNION ALL
 -- El rol principal sigue el orden de prioridad.
 SELECT 'rol principal inesperado', c.caso
 FROM (VALUES

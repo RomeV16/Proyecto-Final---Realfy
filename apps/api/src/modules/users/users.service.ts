@@ -39,6 +39,15 @@ import {
 
 const ACCEPT_PATH = '/auth/accept-invitation';
 
+/** Plazos de la transacción del cerrojo de los Admin: esperar para abrirla y para terminarla (la espera del cerrojo es de 5 s). */
+const ADMINS_LOCK_TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 } as const;
+
+/** La espera del cerrojo se agotó (`lock_timeout`, 55P03) o la transacción venció (P2028). */
+function isLockWaitExhausted(err: unknown): boolean {
+  const e = err as { code?: string; meta?: { code?: string } } | null;
+  return e?.code === 'P2028' || e?.meta?.code === '55P03';
+}
+
 /**
  * Los roles de un usuario o una invitación como los devuelve la API: todos, en orden de prioridad, y el principal
  * en `role` para la web que todavía lee uno solo.
@@ -469,12 +478,28 @@ export class UsersService {
    * demás y escribe dentro de la misma transacción, así dos Admin que se quitan el rol uno al otro a la vez se turnan
    * y el segundo ve que ya no queda otro (en lugar de que los dos cuenten uno y la inmobiliaria quede sin ninguno).
    */
-  private withAdminsLock<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+  private async withAdminsLock<T>(fn: (tx: any) => Promise<T>): Promise<T> {
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.$transaction(async (tx: any) => {
-      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`);
-      return fn(tx);
-    });
+    try {
+      return await this.prisma.client.$transaction(
+        async (tx: any) => {
+          // La espera del cerrojo tiene tope (y queda dentro del plazo de la transacción): si otra operación del
+          // equipo lo retiene más, se responde 409 en lugar de agotar la transacción con un 500.
+          await tx.$executeRaw(Prisma.sql`SET LOCAL lock_timeout = '5s'`);
+          await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`);
+          return fn(tx);
+        },
+        ADMINS_LOCK_TX_OPTIONS,
+      );
+    } catch (err) {
+      if (isLockWaitExhausted(err)) {
+        throw new ConflictException({
+          error: 'TEAM_CHANGE_BUSY',
+          message: 'Another change to the team is in progress; try again in a moment',
+        });
+      }
+      throw err;
+    }
   }
 
   /**

@@ -28,8 +28,8 @@ rutas (`role-groups.ts`) también son listas de permitidos.
 
 ## Decisión
 
-**Modelo.** `users.roles` y `user_invitations.roles` son un arreglo del enum `UserRole`, con un `CHECK` de al menos un
-rol. No se usa una tabla de asignaciones:
+**Modelo.** `users.roles` y `user_invitations.roles` son un arreglo del enum `UserRole`, con un `CHECK`
+(`realfy_valid_roles`) que exige al menos un rol, sin nulos ni repetidos. No se usa una tabla de asignaciones:
 
 - hay siete valores fijos y la asignación no lleva datos propios;
 - la historia la guarda la auditoría;
@@ -77,7 +77,9 @@ accesos anota todos los roles del usuario (`Liquidaciones,Ventas`) en `actorRole
 sus roles. La cuenta y la escritura van en una transacción que primero toma el cerrojo
 `pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))`. Así, dos Admin que se quitan el rol uno al otro a la
 vez se turnan y el segundo recibe 409 `LAST_ADMIN`. Sin el cerrojo, los dos contaban un Admin restante y la
-inmobiliaria quedaba sin ninguno (DEF-637).
+inmobiliaria quedaba sin ninguno (DEF-637). La espera del cerrojo tiene tope (`lock_timeout` de 5 s, dentro de una
+transacción de 15 s): si otra operación del equipo lo retiene más, se responde 409 `TEAM_CHANGE_BUSY` en lugar de un
+500 por la transacción vencida (DEF-638).
 
 **Control de lo que se escapa.** Una prueba recorre la API y falla ante cualquier lectura del rol único:
 `getUserRole()`, `user.role`, una consulta por `role: { in: [...] }` o por `role: UserRole.X`. Su lista de excepciones
