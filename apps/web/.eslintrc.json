@@ -1,6 +1,23 @@
 {
   "extends": "next/core-web-vitals",
   "rules": {
-    "@next/next/no-page-custom-font": "off"
-  }
+    "@next/next/no-page-custom-font": "off",
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "CallExpression[arguments.length=0][callee.type='MemberExpression'][callee.property.name=/^(sort|toSorted)$/]",
+        "message": "sort()/toSorted() sin comparador ordena como texto y depende del motor: pasá un comparador explícito (Intl.Collator o localeCompare con la configuración regional para textos visibles; comparación por código de carácter para ids y claves; (a, b) => a - b para números)."
+      },
+      {
+        "selector": "MemberExpression[object.name='Math'][property.name='random']",
+        "message": "Math.random() no es aleatorio criptográfico: usá crypto.getRandomValues o crypto.randomUUID."
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx", "test/**/*.ts"],
+      "rules": { "no-restricted-syntax": "off" }
+    }
+  ]
 }

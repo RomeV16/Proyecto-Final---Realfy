@@ -2299,3 +2299,29 @@ Banda CP-2880 a CP-2919 (usados CP-2880 a CP-2913). Origen: el despliegue de la 
 | CP-2913 | Estado impreso de una Enviada vencida | con el vencimiento pasado el PDF de la liquidación dice «Estado: Vencida», como la pantalla (`isOverdue`, día de Buenos Aires); con el vencimiento por venir, «Enviada» | `liquidaciones/liquidaciones-recibo.spec.ts::CP-2913`, `e2e/recibo-y-bajas-en-cascada.e2e-spec.ts::CP-2830` | verde (29 nov, local) |
 
 Sobre CP-2888 y CP-2889: la barrera detiene la anulación justo después de leer los comprobantes del cobro, con la liquidación y el cobro bloqueados. La nota de débito lleva el cobro y su reserva lo bloquea (`lockPayment`), así que espera y ve el cobro anulado; la nota de crédito no toma el cobro y termina mientras la anulación está detenida, y lo único que puede hacer es bajar lo pendiente: la anulación responde con lo que leyó (409) y el reintento la ve.
+
+## Lint del orden y del azar (DEF-541)
+
+Banda CP-2920 a CP-2929 (usados todos). Origen: la puerta de calidad de SonarCloud rechazó ramas por `S2871` y `S2245`; ahora el lint local y el trabajo «Lint» del CI las rechazan antes. Las pruebas de lint corren ESLint con la configuración real de cada paquete.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2920 | API: `sort()` sin comparador | error de lint con el mensaje que nombra `byCode` | `test/unit/lint-orden-y-azar.spec.ts::CP-2920` | verde (30 nov, local) |
+| CP-2921 | API: `toSorted()` sin comparador, también partido en líneas | error de lint | `test/unit/lint-orden-y-azar.spec.ts::CP-2921` | verde (30 nov, local) |
+| CP-2922 | API: `sort` y `toSorted` con comparador | sin error | `test/unit/lint-orden-y-azar.spec.ts::CP-2922` | verde (30 nov, local) |
+| CP-2923 | API: `Math.random()` | error en `src`; sin error en `*.spec.ts`, `*.testing.ts` y `test/` | `test/unit/lint-orden-y-azar.spec.ts::CP-2923` | verde (30 nov, local) |
+| CP-2924 | Paquete compartido: orden sin comparador | error de lint; con comparador, sin error | `apps/api/test/unit/lint-orden-y-azar.spec.ts::CP-2924` | verde (30 nov, local) |
+| CP-2925 | Paquete compartido: `Math.random()` | error en `src`; sin error en `*.spec.ts` | `apps/api/test/unit/lint-orden-y-azar.spec.ts::CP-2925` | verde (30 nov, local) |
+| CP-2926 | Web: orden sin comparador | error de lint; con comparador, sin error | `test/lint-orden-y-azar.spec.ts::CP-2926` | verde (30 nov, local) |
+| CP-2927 | Web: `Math.random()` | error en el código de la aplicación; sin error en `*.test.ts(x)` y `test/` | `test/lint-orden-y-azar.spec.ts::CP-2927` | verde (30 nov, local) |
+| CP-2928 | Clave de idempotencia sin `crypto.randomUUID` (contexto no seguro) | uuid v4 válido y distinto cada vez, armado con `crypto.getRandomValues` | `lib/money.test.ts::CP-2928` | verde (30 nov, local) |
+| CP-2929 | El script `lint` de cada paquete falla con la infracción en un archivo real | con un `.sort()` y un `Math.random()` en un archivo de `src` de la API, del paquete compartido y de la web, `pnpm run lint` sale con código 1 y dos errores; se revirtió | manual | ejecutado en local el 30 nov (rojo, revertido); sin CI sobre esta rama todavía |
+
+## «Hoy» de las pruebas en Buenos Aires (DEF-542)
+
+Banda CP-3020 a CP-3029 (usados CP-3020 y CP-3021; la banda CP-2920 a CP-2929 ya estaba completa). Origen: pruebas que dependían de la hora de corrida.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3020 | Entrega: la vista previa pide la fecha de hoy de Buenos Aires | con el reloj en 01/12 01:30 UTC (30/11 en Buenos Aires) pide `date=2026-11-30` y no `2026-12-01` | `components/deposits/move-out-wizard.test.tsx::CP-3020` | verde (30 nov, local) |
+| CP-3021 | Auditoría: filtro por fechas con el día de hoy | `from=hoy&to=hoy` con el día de Buenos Aires devuelve los registros de hoy | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-3021` | verde (30 nov, local) |

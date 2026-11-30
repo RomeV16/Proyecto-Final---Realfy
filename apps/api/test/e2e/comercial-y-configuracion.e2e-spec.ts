@@ -9,7 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
-import { LeadSource, UserRole } from '@realfy/shared';
+import { LeadSource, UserRole, todayIsoInAR } from '@realfy/shared';
 
 const PASSWORD = 'Password123!';
 
@@ -434,7 +434,8 @@ describe('Comercial y configuración (e2e)', () => {
       const nobody = (await get(a.token, `/audit-logs?userId=${a.userIds[UserRole.Ventas]}`).expect(200)).body;
       expect(nobody.total).toBe(0);
 
-      const today = new Date().toISOString().slice(0, 10);
+      // CP-3021 (DEF-542): el filtro `from`/`to` cuenta días de Buenos Aires, no UTC.
+      const today = todayIsoInAR();
       expect((await get(a.token, `/audit-logs?from=${today}&to=${today}`).expect(200)).body.total).toBe(all.total);
       expect((await get(a.token, '/audit-logs?from=2000-01-01&to=2000-01-31').expect(200)).body.total).toBe(0);
 

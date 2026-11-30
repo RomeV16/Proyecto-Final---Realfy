@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
@@ -87,11 +87,18 @@ beforeEach(() => {
   downloadFile.mockResolvedValue(undefined);
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('MoveOutWizard', () => {
-  it('paso 1: pide la fecha y trae la vista previa con los totales', async () => {
+  it('CP-3020 (DEF-542): paso 1: pide la fecha de hoy en Buenos Aires y trae la vista previa con los totales', async () => {
+    // 01/12 01:30 UTC es todavía el 30/11 en Buenos Aires: la fecha pedida es la de la inmobiliaria, no la UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T01:30:00.000Z') });
     setup();
     await toItems();
-    expect(calls('/move-out/preview?date=' + new Date().toISOString().slice(0, 10)).length).toBe(1);
+    expect(calls('/move-out/preview?date=2026-11-30').length).toBe(1);
+    expect(calls('/move-out/preview?date=2026-12-01').length).toBe(0);
     expect(screen.getByText('Liquidación 05/2026')).toBeInTheDocument();
     expect(screen.getByText('Cerradura')).toBeInTheDocument();
     expect(screen.getByText(/Depósito a devolver \(pesos actualizados\)/)).toBeInTheDocument();

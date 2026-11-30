@@ -399,7 +399,11 @@ pruebas unitarias.
 corre el linter sobre todos los paquetes y después el control de tipos
 (`pnpm -r typecheck`), que incluye los archivos de prueba. Los dos pasos previos
 hacen falta porque el linter y `tsc` resuelven tipos que provienen de ahí, y sin
-ellos fallan por tipos inexistentes.
+ellos fallan por tipos inexistentes. El linter también rechaza, en el código que
+no es de prueba, `.sort()` y `.toSorted()` sin comparador (usar `byCode`/`byId`
+de `common/compare.ts` en la API, `Intl.Collator` o una resta en la web) y
+`Math.random()` (usar `node:crypto` o `crypto.getRandomValues`), los avisos
+`S2871` y `S2245` de SonarCloud.
 
 **Build.** Compila el paquete compartido, genera el cliente de Prisma y compila
 la API y la web. Es el trabajo que atrapa los errores de tipos.

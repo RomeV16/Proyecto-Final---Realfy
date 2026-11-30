@@ -1,5 +1,6 @@
 'use client';
 
+import { newRequestId } from '@/lib/money';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/navigation';
 import { useEffect, useRef, useState, useCallback } from 'react';
@@ -16,15 +17,6 @@ import { inputStyles } from '@/components/ui/input';
 import { SimulatedNotice, TestingNotice, useBillingEnvironment } from '../arca-environment';
 import { formatDocNumber, isCreditNote, voucherNumber } from '../voucher';
 import { buildCreditNotePayload, creditableAmount, type OriginalVoucher } from './credit-note-payload';
-
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    const v = c === 'x' ? r : (r & 0x3 | 0x8);
-    return v.toString(16);
-  });
-}
 
 interface NcInvoiceFormProps {
   originalInvoiceId: string;
@@ -48,7 +40,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // La misma clave en cada reintento: si la respuesta se pierde, la API devuelve la nota ya emitida.
-  const [clientRequestId, setClientRequestId] = useState(() => generateId());
+  const [clientRequestId, setClientRequestId] = useState(() => newRequestId());
   const keyUsed = useRef(false);
   const unknownOutcome = useRef(false);
   const [staleNotice, setStaleNotice] = useState(false);
@@ -58,7 +50,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
   useEffect(() => {
     if (keyUsed.current) {
       keyUsed.current = false;
-      setClientRequestId(generateId());
+      setClientRequestId(newRequestId());
       if (unknownOutcome.current) {
         unknownOutcome.current = false;
         setStaleNotice(true);
@@ -120,7 +112,7 @@ export function NcInvoiceForm({ originalInvoiceId }: NcInvoiceFormProps) {
       if (isDefiniteRejection(err)) {
         keyUsed.current = false;
         unknownOutcome.current = false;
-        setClientRequestId(generateId());
+        setClientRequestId(newRequestId());
       } else {
         unknownOutcome.current = true;
       }
