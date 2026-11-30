@@ -2,7 +2,7 @@
 
 Índice de las decisiones de arquitectura (ADR) del proyecto. Cada decisión vive en su propio archivo de esta carpeta, con contexto, decisión y consecuencias. Una decisión aceptada no se reescribe: si cambia, se escribe una nueva que la reemplaza y la anterior pasa a «Reemplazado»; las precisiones posteriores que no la cambian se agregan como addendum fechado al final del mismo archivo.
 
-Índice verificado el 30 de noviembre de 2026 contra los archivos de la carpeta: veinticinco decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020, la 0021, la 0024 y la 0025, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
+Índice verificado el 1 de diciembre de 2026 contra los archivos de la carpeta: veintiséis decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020, la 0021, la 0024, la 0025 y la 0026, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
 
 ## Decisiones
 
@@ -33,6 +33,7 @@
 | [0023](0023-rescision-y-entrega-de-las-llaves.md) | La rescisión fija el fin de la facturación; la entrega de las llaves posterior no lo mueve | Aceptado | 2026-11-30 | Despliegue en el ambiente de demostración y su revisión |
 | [0024](0024-almacen-de-archivos-cifrados.md) | Almacén de archivos cifrados con descarga autenticada | Aceptado; entra el almacén con su descarga y su registro, y cada tipo de archivo se muda en pedidos posteriores | 2026-11-30 | Revisión de la tesis |
 | [0025](0025-roles-multiples-del-equipo.md) | Roles múltiples del equipo: permisos por unión | Aceptado; entran los datos y la lectura, la asignación y el retiro de `role` van en pedidos posteriores | 2026-11-30 | Revisión de la tesis |
+| [0026](0026-duplicados-de-personas.md) | Duplicados en el alta de personas: el CUIT y el DNI bloquean, el correo y el teléfono advierten | Aceptado; entran personas, proveedores e interesados, y quedan el formulario público, las importaciones y los índices únicos | 2026-11-30 | Revisión de la tesis |
 
 La fecha es la de aceptación que figura en cada archivo. El orden de los números no coincide con el de las fechas en el piloto porque los números se reservaron en el plan, antes de implementar, y cada decisión se aceptó en el pedido de incorporación que la implementa.
 

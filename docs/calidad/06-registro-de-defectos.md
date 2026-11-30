@@ -6721,6 +6721,17 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3617 a CP-3622.
 - **Evidencia rojo/verde:** los 3 casos e2e fallaron contra la rama anterior (la fila no tenía las columnas; el borrado físico desde `baseClient` se resolvía) y pasan con la corrección. Ejecutado en local (1 dic).
 ## DEF-656 — La renovación de la sesión del portal no tenía un límite de intentos propio
+## DEF-655 — El alta de un interesado desde el embudo se vinculaba en silencio a otra persona con el mismo correo o teléfono
+
+- **Requisito afectado:** RF-02 (personas) y gestión de interesados; integridad de los datos de clientes.
+- **Origen:** plan de personas y usuarios (§0 y §1.5), a partir de la observación del profesor sobre los duplicados.
+- **Casos que lo detectan:** CP-3648, CP-3651.
+- **Severidad:** media: un familiar que comparte el teléfono quedaba como el interesado de otra persona, sin aviso.
+- **Resultado obtenido:** `POST /leads` sin `personId` buscaba la primera persona con el mismo correo o teléfono exactos (sin normalizar) y le colgaba el interesado.
+- **Causa raíz:** `_findOrCreatePerson` decidía por su cuenta en lugar de preguntar.
+- **Corrección:** el alta usa el control de duplicados (ADR-0026): con coincidencias responde 409 `PERSON_POSSIBLE_DUPLICATE` y la pantalla ofrece *Usar esta persona* (manda `personId`) o *Es otra persona* (manda la confirmación).
+- **Prueba de regresión:** CP-3648, CP-3651.
+- **Evidencia rojo/verde:** las pruebas se escribieron antes del código; la e2e esperaba 409 y la API vinculaba con 201. Pasan con la corrección. Ejecutado en local (30 nov).
 
 - **Requisito afectado:** seguridad del portal del inquilino.
 - **Origen:** plan de personas y usuarios (§0.6).
