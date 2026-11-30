@@ -285,3 +285,10 @@ INSERT INTO "pipeline_stages" ("id", "pipelineId", "name", "sortOrder", "isDefau
   ('st-a2', 'pl-a', 'En visita', 2, false, '2026-07-15 10:00:00'),
   ('st-b1', 'pl-b', 'Nuevo', 0, true, '2026-07-15 10:00:00'),
   ('st-b2', 'pl-b', 'Oferta', 1, false, '2026-07-15 10:00:00');
+
+-- Índices, para su eliminación lógica (verificación 62): un valor del sistema y uno propio de tenant-a para el mismo
+-- período (el propio tapa al del sistema), y uno propio de tenant-b. Ninguno estimado (verificación 05).
+INSERT INTO "index_data" ("id", "tenantId", "indexType", "period", "value", "source") VALUES
+  ('ix-sys', '__system__', 'IPC', '2026-05-01 00:00:00', 2.100000, 'INDEC'),
+  ('ix-a1', 'tenant-a', 'IPC', '2026-05-01 00:00:00', 2.700000, 'Carga manual'),
+  ('ix-b1', 'tenant-b', 'ICL', '2026-05-15 00:00:00', 25.123456, NULL);
