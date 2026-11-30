@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
-import { assertEndAllowed, assessContractEnd, closedBillingEnd, endProblem } from './contract-end';
+import { PENDING_HANDOVER_CONTRACT } from '../../common/errors/assert-person-removable';
+import { PENDING_HANDOVER, assertEndAllowed, assessContractEnd, billingEndDate, closedBillingEnd, endProblem, occupancyAfterEnd } from './contract-end';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
@@ -68,5 +69,28 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
     // 27/11 a las 01:00 UTC es todavía el 26/11 en Buenos Aires.
     expect(closedBillingEnd({ status: 'Rescindido', isActive: false, closedAt: new Date('2026-11-27T01:00:00Z'), actualEndDate: null })).toEqual(d('2026-11-26'));
     expect(closedBillingEnd({ status: 'Archivado', isActive: false, closedAt: new Date(), actualEndDate: null })).toBeNull();
+  });
+  it('R1: un rescindido de antes con prórroga de palabra factura hasta el día de su cierre, no hasta la prórroga; uno con la rescisión nueva, hasta su fecha', () => {
+    const legacy = { status: 'Rescindido', isActive: false, closedAt: new Date('2026-10-15T15:00:00Z'), actualEndDate: d('2027-06-30'), terminationDate: null };
+    expect(billingEndDate(legacy)).toEqual(d('2026-10-15'));
+    expect(closedBillingEnd(legacy)).toEqual(d('2026-10-15'));
+    // Si su fin real ya era anterior al cierre, manda el fin real.
+    expect(billingEndDate({ ...legacy, actualEndDate: d('2026-09-30') })).toEqual(d('2026-09-30'));
+    // Con la rescisión nueva el fin real es la fecha de la rescisión.
+    expect(billingEndDate({ ...legacy, actualEndDate: d('2026-10-10'), terminationDate: d('2026-10-10') })).toEqual(d('2026-10-10'));
+    // Los demás estados: su fin real tal cual.
+    expect(billingEndDate({ status: 'Activo', closedAt: null, actualEndDate: d('2027-06-30') })).toEqual(d('2027-06-30'));
+  });
+
+  it('ocupación posterior al fin: días reales de cada mes y el alquiler vigente prorrateado; sin días, nada', () => {
+    expect(occupancyAfterEnd(d('2026-11-10'), d('2026-11-25'), '90000')).toEqual({ from: '2026-11-11', to: '2026-11-25', days: 15, suggestedAmount: '45000.00' });
+    // Cruza de mes: 20 días de noviembre (de 30) y 5 de diciembre (de 31).
+    expect(occupancyAfterEnd(d('2026-11-10'), d('2026-12-05'), '90000')).toEqual({ from: '2026-11-11', to: '2026-12-05', days: 25, suggestedAmount: '74516.13' });
+    expect(occupancyAfterEnd(d('2026-11-10'), d('2026-11-10'), '90000')).toBeNull();
+    expect(occupancyAfterEnd(d('2026-11-10'), d('2026-11-05'), '90000')).toBeNull();
+  });
+
+  it('el rescindido pendiente de entrega se reconoce igual en los contratos y en la baja de personas', () => {
+    expect(PENDING_HANDOVER_CONTRACT).toEqual(PENDING_HANDOVER);
   });
 });

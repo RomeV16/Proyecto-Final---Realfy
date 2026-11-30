@@ -1,5 +1,5 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
-import { closedBillingEnd } from '../contracts/contract-end';
+import { billingEndDate, closedBillingEnd } from '../contracts/contract-end';
 import {
   Injectable,
   Logger,
@@ -672,7 +672,7 @@ export class LiquidacionesService implements OnModuleInit {
           !locked ||
           [ContractStatus.Renovado, ContractStatus.Archivado].includes(locked.status) ||
           (locked.status === ContractStatus.Rescindido && !locked.actualEndDate) ||
-          (locked.actualEndDate && locked.actualEndDate.getTime() < period.getTime())
+          (billingEndDate(locked) && billingEndDate(locked)!.getTime() < period.getTime())
         ) {
           return null;
         }
@@ -811,7 +811,8 @@ export class LiquidacionesService implements OnModuleInit {
       contract: {
         startDate,
         endDate: contract.endDate,
-        actualEndDate: contract.actualEndDate,
+        // El fin que se factura (en un rescindido de antes, topeado en el día de su cierre).
+        actualEndDate: billingEndDate(contract),
         status: contract.status,
       },
       rent: {
@@ -3808,7 +3809,7 @@ export class LiquidacionesService implements OnModuleInit {
     if (![LiquidacionStatus.Revision, LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada].includes(toStatus)) return;
     const row = await tx.liquidacion.findFirst({
       where: { id: liquidacionId },
-      select: { period: true, contract: { select: { status: true, isActive: true, closedAt: true, actualEndDate: true } } },
+      select: { period: true, contract: { select: { status: true, isActive: true, closedAt: true, actualEndDate: true, terminationDate: true } } },
     });
     const end = row?.contract ? closedBillingEnd(row.contract) : null;
     if (!end || new Date(row.period).getTime() <= monthOf(end).getTime()) return;

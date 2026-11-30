@@ -11,14 +11,24 @@ export interface RemovalBlocker {
 }
 
 /**
- * Un contrato abierto: Activo, en Borrador o Vencido sin cerrar («sin decisión»: sigue activo o sin fecha de
- * cierre). Uno Vencido ya cerrado por la entrega, Rescindido, Renovado o Archivado es historia: lo que queda
+ * Un contrato abierto: Activo, en Borrador, Vencido sin cerrar («sin decisión»: sigue activo o sin fecha de
+ * cierre) o Rescindido pendiente de entrega. Uno Vencido ya cerrado por la entrega, Rescindido con la entrega,
+ * Renovado o Archivado es historia: lo que queda
  * pendiente de él (liquidaciones impagas, saldo, depósito, llaves) se controla aparte.
  */
+/** Rescindido con las llaves sin devolver (el mismo criterio que `PENDING_HANDOVER` de `contracts/contract-end.ts`). */
+export const PENDING_HANDOVER_CONTRACT = {
+  status: ContractStatus.Rescindido,
+  deliveredAt: null,
+  terminationDate: { not: null },
+};
+
 const OPEN_CONTRACT = {
   OR: [
     { status: { in: [ContractStatus.Activo, ContractStatus.Borrador] } },
     { status: ContractStatus.Vencido, OR: [{ isActive: true }, { closedAt: null }] },
+    // Rescindido con las llaves sin devolver: sigue ocupando la propiedad hasta «Registrar entrega».
+    PENDING_HANDOVER_CONTRACT,
   ],
 };
 /** Estados en que un ticket ya no necesita a nadie. */

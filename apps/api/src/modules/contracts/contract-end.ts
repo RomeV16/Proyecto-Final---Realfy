@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import Decimal from 'decimal.js';
 import { ContractStatus, todayInAR } from '@realfy/shared';
 
 /**
@@ -135,17 +136,70 @@ export function assertEndAllowed(assessment: EndAssessment, tooEarlyCode: string
 }
 
 /**
- * Último día que se factura de un contrato cerrado (inactivo y con fecha de cierre): su fin real o, en uno rescindido
- * antes de que la rescisión guardara la fecha, el día de su cierre en Buenos Aires. `null` si sigue abierto o si no
- * tiene fin conocido (un archivado sin fin real).
+ * Último día que se factura de un contrato (su fin real), con la regla de los rescindidos de antes: la rescisión
+ * anterior no guardaba la fecha ni tocaba el fin real, así que un contrato prorrogado de palabra y rescindido con ella
+ * conserva un `actualEndDate` futuro. Para un Rescindido sin `terminationDate` el fin es el menor entre su fin real y
+ * el día de su cierre en Buenos Aires (o ese día, si no tiene fin real). Es la única función que lo decide: la usan la
+ * generación, el recálculo de borradores y el control de las transiciones de una liquidación.
+ */
+export function billingEndDate(contract: {
+  status: string;
+  closedAt?: Date | null;
+  actualEndDate?: Date | null;
+  terminationDate?: Date | null;
+}): Date | null {
+  const actual = contract.actualEndDate ? new Date(contract.actualEndDate) : null;
+  if (contract.status !== ContractStatus.Rescindido || contract.terminationDate || !contract.closedAt) return actual;
+  const closedDay = todayInAR(new Date(contract.closedAt));
+  return actual && actual.getTime() < closedDay.getTime() ? actual : closedDay;
+}
+
+/**
+ * Último día que se factura de un contrato cerrado (inactivo y con fecha de cierre), según {@link billingEndDate}.
+ * `null` si sigue abierto o si no tiene fin conocido (un archivado sin fin real).
  */
 export function closedBillingEnd(contract: {
   status: string;
   isActive?: boolean | null;
   closedAt?: Date | null;
   actualEndDate?: Date | null;
+  terminationDate?: Date | null;
 }): Date | null {
   if (contract.isActive !== false || !contract.closedAt) return null;
-  if (contract.actualEndDate) return new Date(contract.actualEndDate);
-  return contract.status === ContractStatus.Rescindido ? todayInAR(new Date(contract.closedAt)) : null;
+  return billingEndDate(contract);
+}
+
+/**
+ * Un contrato rescindido con la rescisión nueva cuyas llaves todavía no volvieron: sigue ocupando la propiedad (no se
+ * activa otro sobre ella) y cuenta como abierto para la baja de sus personas y de la propiedad, hasta «Registrar
+ * entrega». Un rescindido de antes sin fecha de rescisión ni entrega (la rescisión anterior liberaba la propiedad) no.
+ */
+export const PENDING_HANDOVER = {
+  status: ContractStatus.Rescindido,
+  deliveredAt: null,
+  terminationDate: { not: null },
+};
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Los días que el inquilino ocupó la propiedad después del fin que se factura (la entrega de las llaves posterior a
+ * la rescisión) y el importe sugerido: el alquiler vigente prorrateado por días reales de cada mes. No se cobra solo:
+ * la pantalla lo ofrece como cargo editable.
+ */
+export function occupancyAfterEnd(
+  end: Date,
+  deliveredAt: Date,
+  monthlyRent: unknown,
+): { from: string; to: string; days: number; suggestedAmount: string } | null {
+  if (deliveredAt.getTime() <= end.getTime()) return null;
+  const rent = new Decimal(String(monthlyRent ?? 0));
+  let amount = new Decimal(0);
+  let days = 0;
+  for (let t = end.getTime() + DAY_MS; t <= deliveredAt.getTime(); t += DAY_MS) {
+    const day = new Date(t);
+    amount = amount.plus(rent.div(endOfMonth(day).getUTCDate()));
+    days += 1;
+  }
+  return { from: dayIso(new Date(end.getTime() + DAY_MS)), to: dayIso(deliveredAt), days, suggestedAmount: amount.toFixed(2) };
 }
