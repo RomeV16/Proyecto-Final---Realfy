@@ -41,6 +41,8 @@ const MAIN: Record<string, readonly [string, string, string, string, string]> = 
   numero: ['1,5 (según el navegador)', 'según el navegador', '65,5', 'no se puede escribir', 'no se puede escribir'],
   /** Texto con coma o punto decimal, sin separador de miles. */
   libre: ['1,5', '1,5', '65,5', 'rechazado', 'rechazado'],
+  /** Campo que no existía en `main`: nace con el lector. */
+  nuevo: ['campo nuevo', 'campo nuevo', 'campo nuevo', 'campo nuevo', 'campo nuevo'],
 };
 
 interface Row {
@@ -73,6 +75,7 @@ const ROWS: Row[] = [
   { file: 'contracts/contract-agreements.tsx', field: 'Descuento (%)', profile: 'PERCENT', spec: PERCENT, api: '`discountPct`, 2 decimales', main: 'libre' },
   { file: 'contracts/contract-agreements.tsx', field: 'Alquiler acordado y descuento (importe)', profile: 'MONEY', spec: MONEY, api: '`rentOverride`, `discountAmount`, 2 decimales', main: 'libre' },
   { file: 'contracts/contract-charge-rules.tsx', field: 'Porcentaje que le toca al inquilino', profile: 'PERCENT', spec: PERCENT, api: '`tenantSharePct`, 2 decimales, hasta 100', main: 'libre' },
+  { file: 'contracts/post-termination-charge.tsx', field: 'Cargo por la ocupación posterior a la rescisión', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`amount` positivo, 2 decimales (`PostTerminationChargeSchema`)', main: 'nuevo' },
   { file: 'contracts/contract-charge-rules.tsx', field: 'Importe fijo por boleta', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`fixedAmount`, 2 decimales', main: 'dinero' },
   { file: 'deposits/contract-deposit.tsx', field: 'Importe del depósito', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`amount` positivo, 2 decimales', main: 'dinero' },
   { file: 'deposits/contract-deposit.tsx', field: 'Cuotas y días', profile: 'COUNT / WHOLE', spec: COUNT, api: 'enteros', main: 'numero' },
@@ -119,7 +122,7 @@ function build(): string {
     '',
     'Generado por `apps/web/test/inventario-de-importes.spec.ts` (CP-2965): la columna «ahora» sale de correr el lector con el perfil de cada campo; la de «antes» describe la lectura que usaba `main` según la familia del formulario. Para regenerarlo: `UPDATE_INVENTORY=1 pnpm exec vitest run test/inventario-de-importes.spec.ts`.',
     '',
-    'Familias de `main`: **decimal** (`toDecimalString`: la primera coma pasa a punto, hasta 6 decimales), **dinero** (`toDecimalString` con tope de 2 decimales), **número** (`<input type="number">`, lo interpreta el navegador) y **libre** (texto con coma o punto decimal y sin separador de miles). La columna «antes» está leída del código de `main`, no ejecutada; la de «ahora» sí se ejecuta.',
+    'Familias de `main`: **decimal** (`toDecimalString`: la primera coma pasa a punto, hasta 6 decimales), **dinero** (`toDecimalString` con tope de 2 decimales), **número** (`<input type="number">`, lo interpreta el navegador), **libre** (texto con coma o punto decimal y sin separador de miles) y **nuevo** (campo que no existía en `main`). La columna «antes» está leída del código de `main`, no ejecutada; la de «ahora» sí se ejecuta.',
     '',
     `| Archivo | Campo | Perfil | Esquema de la API | ${INPUTS.map((i) => `«${i}» antes → ahora`).join(' | ')} |`,
     `|---|---|---|---|${INPUTS.map(() => '---').join('|')}|`,

@@ -5,10 +5,11 @@ import { useLocale, useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
+import { amountIssue, editableAmount, MONEY_POSITIVE, readAmount, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 
 /** Los días que el inquilino ocupó la propiedad después de la fecha de la rescisión, con el importe sugerido. */
@@ -32,9 +33,11 @@ interface Props {
  */
 export function PostTerminationCharge({ contractId, occupancy }: Props) {
   const t = useTranslations('contracts.termination.postTermination');
-  const locale = useLocale();
+  const locale = useLocale() as NumberLocale;
+  const tAll = useTranslations();
   const canCharge = useCan('contracts.administer');
-  const [amount, setAmount] = useState(occupancy.suggestedAmount);
+  const spec = { ...MONEY_POSITIVE, currency: occupancy.currency };
+  const [amount, setAmount] = useState(() => editableAmount(occupancy.suggestedAmount, locale));
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState<{ amount?: string; reason?: string }>({});
   const [saving, setSaving] = useState(false);
@@ -43,16 +46,20 @@ export function PostTerminationCharge({ contractId, occupancy }: Props) {
 
   async function create() {
     const next: { amount?: string; reason?: string } = {};
-    if (!/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) next.amount = t('amountInvalid');
+    const parsed = readAmount(amount, locale, spec);
+    if (parsed === null) {
+      const key = amountIssue(amount, locale, spec);
+      next.amount = key ? tAll(key) : t('amountInvalid');
+    }
     if (reason.trim().length < 3) next.reason = t('reasonRequired');
     setErrors(next);
-    if (next.amount || next.reason) return;
+    if (next.amount || next.reason || parsed === null) return;
     setSaving(true);
     setError(null);
     try {
       await apiClient(`/contracts/${contractId}/post-termination-charge`, {
         method: 'POST',
-        body: JSON.stringify({ amount, reason: reason.trim() }),
+        body: JSON.stringify({ amount: parsed, reason: reason.trim() }),
       });
       setDone(true);
     } catch (err) {
@@ -83,7 +90,7 @@ export function PostTerminationCharge({ contractId, occupancy }: Props) {
         <div className="mt-3 space-y-3">
           {error != null && <ErrorNotice error={error} fallback={t('createError')} />}
           <FormField label={t('amount')} hint={t('amountHint')} error={errors.amount} required>
-            {(c) => <Input {...c} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />}
+            {(c) => <AmountInput {...c} spec={spec} value={amount} onChange={setAmount} />}
           </FormField>
           <FormField label={t('reason')} error={errors.reason} required>
             {(c) => <Textarea {...c} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />}
