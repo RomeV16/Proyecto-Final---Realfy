@@ -6,7 +6,10 @@ Aceptado. Entran el almacén (tabla `stored_files`, bucket privado, clave opaca)
 `GET /api/files/:id` con su registro de accesos de solo inserción, el recurso `persons.files` de la política de
 lectura y la detección de tipo por contenido. Ningún flujo del usuario guarda todavía en el almacén: los documentos
 de persona, los del contrato, las fotos de reclamos, las de propiedades (con su copia pública), el Libro IVA y las
-boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones.
+boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Hasta que se muden, los
+documentos de persona ya cargados se siguen leyendo como antes (con su dirección directa, para todo rol que ve la
+ficha): `persons.files` todavía no los oculta.** La revisión de seguridad del pedido (#284) cambió la revisión de los
+PDF, la memoria de las descargas, el registro y varias restricciones; este texto describe el resultado.
 
 ## Fecha
 
@@ -45,21 +48,46 @@ versionada; falta dónde se guardan los objetos, cómo se leen y quién puede.
   A (sensibles); las fotos, el Libro IVA y las boletas, B (internos). Un documento A no tiene miniatura: nadie la
   usaba y sería otra copia del DNI.
 - **Tipo por contenido con lista blanca**: JPEG, PNG, WebP y PDF (`common/files/sniff.ts`, sin dependencias; la
-  firma de PDF tiene que estar en el primer byte). Se rechazan SVG, HTML, GIF, TIFF y todo lo demás, y los PDF
-  cifrados, los que traen `/JavaScript`, `/JS`, `/Launch`, archivos adjuntos, `/RichMedia` o `/XFA` (también dentro
-  de los flujos de objetos comprimidos y escritos con escapes `#xx`) y los que no se pueden verificar. Las imágenes
-  se recodifican siempre a JPEG (sin EXIF ni GPS, con la orientación aplicada). El tipo guardado y el de la
-  respuesta es el detectado.
-- **Topes**: 10 MB para imágenes y 15 MB para PDF, en memoria (el cifrado es de una pasada, ADR-0021). Un semáforo
-  deja a lo sumo 4 descifrados simultáneos para acotar la memoria.
+  firma de PDF tiene que estar en el primer byte). Se rechazan SVG, HTML, GIF, TIFF y todo lo demás. Las imágenes se
+  recodifican siempre a JPEG (sin EXIF ni GPS, con la orientación aplicada). El tipo guardado y el de la respuesta es
+  el detectado.
+- **Un PDF pasa por dos capas**, según la regla de PDF del propósito (`pdf` en `file-purposes.ts`; hoy todos
+  rechazan cifrados y contenido activo):
+  1. **Escaneo de bytes** (`sniff.ts`), de una sola pasada y con topes (20 000 flujos, 16 MB descomprimidos por flujo y
+     48 MB en total; pasarlos es `PDF_UNVERIFIABLE`). Busca, también con escapes `#xx`, los nombres `/JavaScript`,
+     `/JS`, `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/RichMedia`, archivos adjuntos, `/XFA` y
+     `/Encrypt`, en el texto del archivo y dentro de todo flujo `FlateDecode` que no sea una imagen (con o sin
+     `/Type /ObjStm`, con fin de línea CR, LF o CRLF, con el diccionario tomado por `<<…>>` balanceado en una ventana
+     de 4 KB, y con el predictor PNG deshecho; un predictor TIFF no se puede verificar). No descomprime cadenas de
+     filtros ni otros filtros: eso queda para la segunda capa.
+  2. **Revisión estructural con pdf.js** (`pdf-inspector.ts`, la biblioteca `unpdf` que ya lee las boletas), en un
+     hilo aparte (`worker_threads`) con tiempo máximo real de 10 s (al vencer se termina el hilo), 256 MB de memoria del
+     hilo, a lo sumo dos revisiones a la vez, sin ejecutar guiones, sin fuentes del sistema ni de la web y sin XFA.
+     Rechaza JavaScript del documento, de las páginas o de los campos (incluye `/OpenAction` y `/AA` con guion),
+     adjuntos (también como anotación), enlaces que abren un programa u otro archivo (`Launch`, `GoToR`: un destino que
+     no es `http`, `https` ni `mailto`), XFA, más de 300 páginas y todo lo que pdf.js no puede abrir. Corre en un hilo
+     porque pdf.js es síncrono por tramos y no tiene tiempo máximo propio (una revisión dura del orden de 90 ms con el
+     arranque del hilo, pero un archivo armado podría ocuparlo mucho más).
+
+  Los rechazos dicen la causa (`cause`: `encrypted`, `actions`, `attachments`, `xfa`, `unverifiable`) y un mensaje
+  que le dice al usuario qué hacer (quitar la contraseña, imprimirlo de nuevo como PDF). Las boletas (S7), que llegan
+  de empresas de servicios, tendrán que decidir su propia regla: rechazarlas deja la boleta sin cargar.
+- **Topes**: 10 MB para imágenes y 15 MB para PDF, en memoria (el cifrado es de una pasada, ADR-0021).
+- **Memoria de las descargas**: cada apertura toma su tamaño (cifrado más descifrado) de un semáforo por bytes —64 MB
+  para los originales y 16 MB aparte para las miniaturas, que así no esperan detrás de documentos grandes— y lo
+  devuelve cuando la respuesta terminó o el cliente cortó. La cola tiene tope (32 y 64 pedidos) y la espera, 10 s; al
+  pasarlos, 503 `FILES_BUSY` con `Retry-After`. Cada operación del almacenamiento tiene tiempo máximo (`S3_TIMEOUT_MS`,
+  30 s, y 5 s para conectar): una lectura colgada no retiene memoria ni un lugar para siempre.
 
 ### Nombre original cifrado y hash del objeto cifrado
 
 - El nombre que manda el navegador se sanea, toma la extensión del tipo detectado y se guarda **cifrado con la clave
   de datos del archivo**: «DNI de Fulano.jpg» en la base o en una copia ya es un dato. Es una estructura nueva del
   formato (`RFYN`: marca, formato `0x01`, nonce, nombre cifrado, etiqueta; datos asociados `realfy/name/v1` con la
-  cabecera, la inmobiliaria y el archivo), con las mismas primitivas del ADR-0021. El plan la preveía; no cambia las
-  estructuras existentes. Volver a envolver la clave de datos no la toca.
+  cabecera, la inmobiliaria, el archivo, el propósito y la variante), con las mismas primitivas del ADR-0021. El plan
+  la preveía; no cambia las estructuras existentes. Volver a envolver la clave de datos no la toca. El propósito y la
+  variante se sumaron a los datos asociados después de la revisión, antes de que hubiera ningún nombre guardado en
+  ningún ambiente: con escritura en la base, pasar un documento a «foto» ya no deja leer su nombre.
 - `storedSha256` es el hash del **objeto cifrado**: verifica el almacenamiento sin la clave y no deja confirmar si un
   DNI conocido está guardado. La integridad del contenido la da la etiqueta de GCM.
 
@@ -72,23 +100,36 @@ En orden:
    eliminada, pendiente o con un id mal formado es el mismo 404, con la misma consulta (ni el mensaje ni el tiempo
    distinguen «es de otra» de «no existe»).
 2. **Clave maestra lista**; si no, 503 `FILES_KEY_UNAVAILABLE` sin tocar nada (ADR-0021).
-3. **`FileAccessPolicy`**: el rol que alcanza el propósito (403 `FORBIDDEN`) y la política de lectura de la
-   inmobiliaria (403 `READ_FORBIDDEN`). Los documentos se rigen por el recurso nuevo `persons.files`, el Libro IVA
-   además por `invoices`. Las reglas del portal (titular y compartido, partes del contrato, reclamo visible y no
-   nota interna) ya están escritas como función pura; su ruta llega con los documentos compartidos, y al portal
+3. **De dónde viene el pedido**: `Sec-Fetch-Site: cross-site` o un `Referer` que no es la web (`CORS_ORIGINS`) —un
+   micrositio, por ejemplo— es 403 `FILE_ORIGIN_FORBIDDEN`.
+4. **`FileAccessPolicy`** sobre el original: el rol que alcanza el propósito (403 `FORBIDDEN`) y la política de
+   lectura de la inmobiliaria (403 `READ_FORBIDDEN`). Los documentos se rigen por el recurso nuevo `persons.files`, el
+   Libro IVA además por `invoices`. Las reglas del portal (titular y compartido, partes del contrato, reclamo visible
+   y no nota interna) ya están escritas como función pura; su ruta llega con los documentos compartidos, y al portal
    todo rechazo le responderá 404.
-4. **La entidad dueña viva** en la inmobiliaria (404). Cuando cada flujo se mude, se suma la fila de negocio.
-5. **Volumen de documentos** por usuario: más de 150 distintos en 24 horas, 429; más de 30 en una hora, aviso a los
-   Admin y una línea `ALERTA` en el registro. También al Admin.
-6. **El objeto**: hash, descifrado y etiqueta; si no verifica, 500 `FILE_INTEGRITY_ERROR`.
-7. **La fila del registro antes del primer byte**: si no se puede escribir, no se entrega nada.
+5. **La entidad dueña viva** en la inmobiliaria (404). Cuando cada flujo se mude, se suma la fila de negocio. Recién
+   después se busca la miniatura, si se pidió.
+6. **Un lugar en el carril de memoria** (503 `FILES_BUSY`).
+7. **La fila `Granted` antes de leer**: en una transacción con un bloqueo por usuario (`pg_advisory_xact_lock`) que
+   primero cuenta los documentos distintos de las últimas 24 horas; al tope (150), 429 `FILE_VOLUME_LIMIT`, también
+   al Admin, y pedidos simultáneos no lo pasan. Si la fila no se puede escribir, 503 `ACCESS_LOG_UNAVAILABLE` y no se
+   lee nada. Más de 30 en una hora: aviso a los Admin y una línea `ALERTA` en el registro de la API.
+8. **El objeto**: hash, descifrado y etiqueta; si no verifica, 500 `FILE_INTEGRITY_ERROR` y una fila
+   `DECRYPT_FAILED` (la `Granted` ya escrita queda: el acceso fue autorizado).
 
-Cabeceras: el tipo detectado, `nosniff`, `Content-Disposition` (por defecto `attachment`) con el nombre saneado,
-una CSP con `sandbox` que no deja correr nada si un PDF o una imagen se abren en una pestaña, `no-store` para los
-documentos y lo que no es imagen (las imágenes de clase B, caché privada de una hora: el contenido de un archivo no
-cambia), `Cross-Origin-Resource-Policy: same-site` (Helmet manda `same-origin` y la web está en otro subdominio del
-mismo sitio) y `Referrer-Policy: no-referrer`. Sin rangos. La web va a mostrar las imágenes con `<img>` y la cookie de
-sesión que ya usa: sin enlaces firmados que queden en el historial, en el proxy o en el `Referer`.
+La clase de un archivo sale de su propósito en el código (`PURPOSE_RULES`), no de la columna; además la base exige
+que coincidan (restricciones de `stored_files`).
+
+Cabeceras: el tipo detectado, `nosniff`, `Content-Disposition` con el nombre saneado (un PDF va **siempre** como
+`attachment`: el visor de PDF de Chromium no corre bajo una CSP con `sandbox`, un error conocido de ese navegador; una
+imagen puede ir `inline` si se pide), una CSP con `sandbox` que no deja correr nada si el archivo se abre en una
+pestaña, `no-store` para los documentos y lo que no es imagen, `Cross-Origin-Resource-Policy: same-site` (Helmet
+manda `same-origin` y la web está en otro subdominio del mismo sitio) y `Referrer-Policy: no-referrer`. Sin rangos.
+Las imágenes de clase B se guardan una hora en la caché privada del navegador: después de desactivar a un usuario o de
+eliminar la foto, la copia que ya tiene puede seguir viéndose hasta una hora (el portal usará `no-store`, porque ahí
+dejar de compartir sí tiene que regir enseguida). La web va a mostrar las imágenes con `<img>` y la cookie de sesión
+que ya usa: sin enlaces firmados que queden en el historial, en el proxy o en el `Referer`. Lo de los navegadores
+(visor de PDF, `same-site`, `Sec-Fetch-Site`) se decidió con su documentación y **no se verificó en un navegador real**.
 
 ### Política de lectura con valor por defecto por recurso
 
@@ -96,39 +137,61 @@ Se agrega `persons.files` a los recursos de la política, con valor por defecto 
 responsable de producto); el resto de los recursos sigue abierto a todos. El valor por defecto pasa a ser por
 recurso. La lectura de una política guardada ya era tolerante (un recurso que falta rige con su valor por defecto),
 así que las políticas guardadas antes siguen rigiendo y quedan con `persons.files` en Admin y Gerente; al guardar,
-la política se sigue validando completa y estricta. El nombre original (`originalName`) se suma al enmascarado por
-defecto de toda respuesta: aunque una ruta futura lo traiga por error, no le llega a quien no abre documentos.
+la política se sigue validando completa y estricta, salvo `persons.files`: si una web anterior guarda sin él, se
+conserva su valor vigente. El nombre original (`originalName`) se suma al enmascarado por defecto de toda respuesta:
+aunque una ruta futura lo traiga por error, no le llega a quien no abre documentos.
 
 ### Registro de accesos de solo inserción
 
-`sensitive_access_logs` guarda cada acceso concedido y cada rechazo a un documento, los rechazos y las aperturas del
-original de un archivo B, cada subida y cada eliminación: quién, qué archivo, la acción, el resultado y el motivo,
-nunca el nombre ni el contenido. El código solo inserta, y un disparador de la base rechaza `UPDATE`, `DELETE` y
-`TRUNCATE`. La tabla no tiene relaciones: ninguna cascada la borra. Las pruebas no la vacían: sus filas quedan
-separadas por inmobiliaria.
+`sensitive_access_logs` guarda las aperturas concedidas y los rechazos de un documento, los rechazos y las aperturas
+del original de un archivo B, la entrega del nombre de un documento en los metadatos (acción `Meta`) y sus rechazos,
+cada subida y cada eliminación: quién (con la IP de confianza, la que deja el proxy de la plataforma), qué archivo, la
+acción, el resultado y el motivo, nunca el nombre ni el contenido. No todo rechazo deja fila: los 400 de parámetros,
+los 401 y los 429 del limitador no llegan al servicio; un rechazo cuya fila no se pudo escribir sigue siendo un
+rechazo; y de los 404 de ids que no existen se registran a lo sumo 20 por usuario y hora, para que nadie llene la
+tabla. El código solo inserta, y un disparador de la base rechaza `UPDATE`, `DELETE` y `TRUNCATE`. La tabla no tiene
+relaciones: ninguna cascada la borra. Las pruebas no la vacían: sus filas quedan separadas por inmobiliaria.
+
+**Crecimiento y retención:** el disparador impide toda purga, también una por retención (la IP y el navegador del
+personal son datos personales). Con el uso del piloto son pocas filas por día; la retención se planifica con
+particiones mensuales que el dueño de la base pueda quitar (`DETACH` y `DROP`) con su propio procedimiento.
 
 ### Versiones de clave en uso
 
 Un módulo global que depende solo de Prisma provee a `KeyringService` las versiones de clave maestra que todavía
 envuelven algún sobre guardado, leídas de la cabecera de cada sobre (también de los archivos eliminados, que se
-pueden restaurar). Desde ahora la API no queda lista si falta una de esas versiones: retirar una antes de tiempo se
-ve en el chequeo de salud y no deja archivos ilegibles.
+pueden restaurar). Desde ahora la API no queda lista si falta una de esas versiones, ni si una de ellas no tiene
+testigo en la base (una restauración parcial que lo perdió: sin testigo no se sabe si la clave configurada es la que
+envolvió esos archivos). Fuera de pruebas y desarrollo, el proveedor es obligatorio: un contexto que cargue el cifrado
+sin el almacén (un comando de operación) no puede saltear la comprobación.
 
 ## Qué se garantiza y qué no
 
 **Se garantiza, con pruebas**, para lo que pase por el almacén: quien tenga solo la base, solo el bucket privado,
 sus copias o el repositorio no puede leer el contenido ni el nombre de ningún archivo, ni hacer pasar un objeto por
-otro (ADR-0021). Otra inmobiliaria no puede saber si un archivo existe. Ningún rol abre un documento sin
-`persons.files`, y cada apertura y cada rechazo quedan registrados antes de entregar el primer byte.
+otro (ADR-0021). Otra inmobiliaria no puede saber si un archivo existe. Ningún rol abre un archivo del almacén de un
+documento sin `persons.files`, y cada apertura concedida queda registrada antes de leer el objeto. Un PDF armado no
+bloquea el proceso: el escaneo de bytes es lineal y con topes, y pdf.js corre en un hilo aparte con tiempo máximo.
 
-**Solo se mitiga:** el volumen (detecta y frena una descarga masiva con una cuenta robada, no la impide del todo);
-el registro de solo inserción frente al dueño de la base, que puede quitar el disparador (por eso viaja en la copia
-diaria cifrada); y todo lo que puede hacer quien administra el servicio en ejecución o despliega código (ADR-0021 y
-ADR-0014). La CSP con `sandbox` y el rechazo de PDF activos reducen el riesgo de abrir un archivo en una pestaña; no
-dependen del lector de PDF del navegador, pero tampoco lo controlan.
+**Solo se mitiga:**
+- El contenido activo de un PDF. Las dos capas rechazan lo que pdf.js ve como acción, adjunto o XFA y lo que el
+  escaneo encuentra por nombre, pero **no se garantiza lo que haga un lector propietario** (Acrobat u otro de
+  escritorio), que puede interpretar distinto un archivo armado; tampoco se ve una acción no JavaScript en el
+  `/OpenAction` del catálogo si va en un flujo con filtros encadenados (pdf.js no la expone y el escaneo no descomprime
+  esa cadena). La CSP con `sandbox` protege la pestaña del navegador, no a quien descarga el archivo.
+- El volumen: detecta y frena una descarga masiva con una cuenta robada, no la impide del todo.
+- El origen del pedido: un micrositio que suprime el `Referer` a propósito no queda bloqueado (el navegador lo marca
+  `same-site`); su pedido igual queda registrado y cuenta para el volumen, y no puede leer la imagen sin CORS.
+- El registro de solo inserción frente al dueño de la base, que puede quitar el disparador (por eso viaja en la copia
+  diaria cifrada).
+- Todo lo que puede hacer quien administra el servicio en ejecución o despliega código (ADR-0021 y ADR-0014).
 
-**No cubre todavía:** los archivos que siguen en el bucket viejo con dirección directa hasta que su flujo se mude, y
-los datos de la ficha (DNI, CUIT, CBU), que siguen en claro en la base hasta su propio cifrado.
+**No cubre todavía:** los archivos que siguen en el bucket viejo con dirección directa hasta que su flujo se mude
+(entre ellos los documentos de persona ya cargados, que hoy ve todo rol que ve la ficha), y los datos de la ficha
+(DNI, CUIT, CBU), que siguen en claro en la base hasta su propio cifrado. Si el proceso muere entre la escritura del
+objeto y la de su fila, queda un objeto suelto: no se puede abrir (su clave de datos nunca se guardó) y el barrido
+que los limpia queda para la migración de lo existente (S8). La API usa todavía las credenciales generales del
+almacenamiento; el usuario propio limitado a sus buckets queda para el cambio de proveedor (H6).
 
 ## Alternativas descartadas
 
@@ -148,13 +211,21 @@ los datos de la ficha (DNI, CUIT, CBU), que siguen en claro en la base hasta su 
   deja cambiarlo sin tocar el almacén.
 - **Descifrado por partes, en flujo:** con los topes de 10 y 15 MB no hace falta; el byte de formato del ADR-0021
   deja sumarlo.
+- **Solo el escaneo de bytes para los PDF:** la revisión del pedido mostró cuatro formas triviales de esquivarlo; pdf.js
+  ve lo que ve un lector.
+- **pdf.js en el hilo del pedido:** no tiene tiempo máximo propio y bloquearía toda la API mientras trabaja.
+- **Mostrar los PDF en línea:** el visor de Chromium no corre con la CSP `sandbox`, y sacar `sandbox` para los PDF
+  dejaría correr lo que el archivo traiga en un visor que no controlamos.
+- **Un semáforo por cantidad de descifrados:** el búfer vive hasta que la respuesta termina de salir, así que contar
+  descifrados no acota la memoria.
 
 ## Consecuencias
 
 - Cada ambiente necesita los buckets `realfy-files` y `realfy-public` con su política antes del primer flujo que
   guarde en el almacén (`docs/despliegue.md`, «Almacén de archivos cifrados»).
-- Ventas, Lectura, Marketing, Soporte y Liquidaciones no abren documentos de personas salvo que la inmobiliaria lo
-  decida en su política; la pantalla de permisos muestra la fila nueva y su botón vuelve a los valores por defecto.
+- Ventas, Lectura, Marketing, Soporte y Liquidaciones no abren los archivos del almacén de documentos de personas
+  salvo que la inmobiliaria lo decida en su política; la pantalla de permisos muestra la fila nueva, que dice que hoy
+  rige solo para el almacén cifrado, y su botón vuelve a los valores por defecto.
 - La migración solo agrega tablas, tipos, restricciones y disparadores: se aplica antes de que el código nuevo pase
   el chequeo de salud sin afectar al anterior.
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK

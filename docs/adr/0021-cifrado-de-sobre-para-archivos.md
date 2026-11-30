@@ -102,7 +102,7 @@ agrega; cambiar o quitar uno deja ilegible lo que lo usó.
 | Objeto | `realfy/file/v1` | cabecera (5 bytes), inmobiliaria, registro del archivo, propósito, variante |
 | Sobre | `realfy/dek/v1` | cabecera (7 bytes), inmobiliaria, registro del archivo, tipo de dueño, dueño |
 | Testigo | `realfy/key-check/v1` | cabecera (7 bytes) |
-| Nombre original | `realfy/name/v1` | cabecera (5 bytes), inmobiliaria, registro del archivo |
+| Nombre original | `realfy/name/v1` | cabecera (5 bytes), inmobiliaria, registro del archivo, propósito, variante |
 
 Así:
 
