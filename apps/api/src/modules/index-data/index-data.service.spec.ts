@@ -242,7 +242,8 @@ describe('IndexDataService', () => {
       ['no numérico', 'abc', false],
       ['número en vez de texto', 1234.5, true],
     ])('CP-23 (precisión): value %s', async (_label, value, accepted) => {
-      const promise = service.create({ ...valid, value });
+      // Un índice de nivel: el formato se prueba sin el rango de la variación mensual (CP-3472).
+      const promise = service.create({ ...valid, indexType: IndexType.ICL, value });
 
       if (accepted) {
         await expect(promise).resolves.toBeDefined();
@@ -251,6 +252,35 @@ describe('IndexDataService', () => {
         await expectValidationError(promise);
         expect(mockUpsert).not.toHaveBeenCalled();
       }
+    });
+
+    it('CP-3472: el nivel de un índice cargado donde se espera la variación mensual se rechaza con un 400 que dice qué se espera', async () => {
+      for (const value of ['122.25', 122, '117.44', '155.58', '60.000001', '-10.000001']) {
+        const promise = service.create({ ...valid, value });
+        await expect(promise).rejects.toThrow(BadRequestException);
+        const body = await promise.catch((err: BadRequestException) => err.getResponse() as any);
+        expect(body).toMatchObject({ error: 'INDEX_VALUE_OUT_OF_RANGE', indexType: 'IPC', min: '-10', max: '60' });
+        expect(body.message).toContain('variación mensual en %');
+        expect(body.message).toContain('2,7');
+        expect(body.message).toContain('no el nivel del índice');
+      }
+      expect(mockUpsert).not.toHaveBeenCalled();
+    });
+
+    it('CP-3472: los valores reales y los bordes del rango se guardan (IPC, CVS y CER), también como estimado', async () => {
+      for (const value of ['-2.5', '0', '2.7', '25.5', '60', '-10']) {
+        await expect(service.create({ ...valid, value })).resolves.toBeDefined();
+      }
+      await expect(service.create({ ...valid, indexType: IndexType.CVS, value: '3.4' })).resolves.toBeDefined();
+      await expect(service.create({ ...valid, indexType: IndexType.CER, value: '1.9' })).resolves.toBeDefined();
+      await expect(service.create({ ...valid, value: '2.1', isEstimate: true, estimateSource: 'REM' })).resolves.toBeDefined();
+      await expect(service.create({ ...valid, value: '122.25', isEstimate: true, estimateSource: 'REM' })).rejects.toThrow(BadRequestException);
+    });
+
+    it('CP-3472: ICL, UVA y la tasa del BNA son niveles o tasas anuales: no tienen ese tope', async () => {
+      await expect(service.create({ ...valid, indexType: IndexType.ICL, value: '1250.5' })).resolves.toBeDefined();
+      await expect(service.create({ ...valid, indexType: IndexType.UVA, value: '1881.02' })).resolves.toBeDefined();
+      await expect(service.create({ ...valid, indexType: IndexType.TasaActivaBNA, value: '140' })).resolves.toBeDefined();
     });
 
     it('CP-24: un tipo de índice inválido responde VALIDATION_ERROR', async () => {
@@ -304,6 +334,26 @@ describe('IndexDataService', () => {
         service.createBulk([item('2025-01-01T00:00:00.000Z'), { indexType: 'DOLAR' }]),
       );
       expect(mockUpsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-3472: un renglón fuera de rango deshace toda la carga masiva y dice cuál era', async () => {
+      const staged: string[] = [];
+      mockTransaction.mockImplementationOnce(async (fn: (tx: unknown) => Promise<unknown>) => {
+        const tx = {
+          indexData: { findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn(async (a: any) => (staged.push(a.create.value), { id: 'r' })) },
+        };
+        return fn(tx);
+      });
+      const promise = service.createBulk([
+        { indexType: IndexType.IPC, period: '2025-01-01T00:00:00.000Z', value: '2.7' },
+        { indexType: IndexType.IPC, period: '2025-02-01T00:00:00.000Z', value: '122.25' },
+      ]);
+      await expect(promise).rejects.toThrow(BadRequestException);
+      const body = await promise.catch((err: BadRequestException) => err.getResponse() as any);
+      expect(body.error).toBe('INDEX_VALUE_OUT_OF_RANGE');
+      expect(body.period).toBe('2025-02-01');
+      expect(body.value).toBe('122.25');
+      expect(mockUpsert).not.toHaveBeenCalled();
     });
 
     it('CP-2029: la carga masiva es una sola transacción: si un renglón falla, el error sale de ella y se deshace todo', async () => {
