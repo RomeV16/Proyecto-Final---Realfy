@@ -5730,7 +5730,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** alta.
 - **Resultado obtenido:** con la generación nueva de los rescindidos, un contrato prorrogado de palabra hasta 2028 y rescindido con la rescisión anterior (que no tocaba el fin real) generaba cada mes una liquidación por el mes entero, y el control de las transiciones la dejaba aprobar.
 - **Causa raíz:** el fin que se factura de un rescindido sin fecha de rescisión era su fin real, que podía ser una prórroga futura.
-- **Corrección:** una sola función (`billingEndDate`) decide el fin que se factura: para un rescindido sin `terminationDate`, el menor entre su fin real y el día de su cierre en Buenos Aires; la usan la generación, el recálculo y el control de las transiciones. La migración fecha también a estos contratos con la misma evidencia de auditoría, baja el fin real a ese día y guarda el anterior en la auditoría.
+- **Corrección:** una sola función (`billingEndDate`) decide el fin que se factura: para un rescindido sin `terminationDate`, el menor entre su fin real y el día de su cierre en Buenos Aires; la usan la generación, el recálculo, el control de las transiciones y la cuenta de diferencias de alquiler (`endAsApproved`: un mes emitido antes de la rescisión se compara por el mes entero, como el de la entrega; CP-3011, CP-3012). La migración fecha también a estos contratos con la misma evidencia de auditoría, baja el fin real a ese día y guarda el anterior en la auditoría.
 - **Prueba de regresión:** CP-3004, CP-3010, `contract-end.spec.ts`.
 - **Evidencia:** CP-3004 y la verificación 51 fallaron sin la corrección (la generación creaba diciembre y enero; el prorrogado no bajaba su fin).
 
