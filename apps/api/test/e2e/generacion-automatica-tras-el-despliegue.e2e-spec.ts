@@ -591,5 +591,38 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
       await post(a.gerente, '/liquidaciones/rent-differences/settle', { contractId: a.contract.id, period: '2026-12', reason: 'Revisado' }).expect(200);
       expect((await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body).toMatchObject({ count: 0, contracts: [] });
     });
+
+    const pendingNow = async (token: string) => (await get(token, '/liquidaciones/rent-differences/pending-review').expect(200)).body;
+
+    it('CP-3237 — anular desde el centro de carga la conversión de un mes anterior al cambio, o un cargo viejo, no deja lo guardado en 0', async () => {
+      const b = await scenarioB();
+      await officialOctober(b.tenantId);
+      await app.get(AdjustmentsScheduler).run();
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 1 });
+      await post(b.gerente, '/liquidaciones/rent-differences/charge', { contractId: b.contract.id, period: '2026-12', amount: '510', reason: 'Revisado' }).expect(200);
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 0, contracts: [] });
+      // El centro de carga anula la conversión: diciembre vuelve a la lista, y lo guardado tiene que decirlo.
+      const difference = await rawPrisma().pendingCharge.findFirstOrThrow({ where: { contractId: b.contract.id, forPeriod: new Date('2026-12-01T00:00:00.000Z') } });
+      await post(b.gerente, `/charges/${difference.id}/cancel`, { reason: 'Se rehace' }).expect(200);
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 1, contracts: [expect.objectContaining({ contractId: b.contract.id, periods: ['2026-12'] })] });
+      // Saldado en 0 por lo que cubría el cargo viejo y anulado después ese cargo (con el saldo deshecho antes): vuelve a contar.
+      await post(b.gerente, `/charges/${b.oldCharge.id}/cancel`, { reason: 'No lo reconoce' }).expect(200);
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 1 });
+    });
+
+    it('CP-3237 — un ajuste aplicado tarde durante el día (por lote) que deja un mes a revisar no deja lo guardado en 0', async () => {
+      const b = await agency('tarde');
+      await ipc(b.tenantId, '2026-09', '2.000000');
+      const contract = await createContract(b.admin);
+      await generate(b.admin, 12, 2026);
+      await legacy((await of(b.admin, contract.id, '2026-12')).id);
+      // El proceso de la mañana: nada que revisar todavía (falta el índice de octubre).
+      await app.get(AdjustmentsScheduler).run();
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 0 });
+      // Durante el día sale el estimado y se aplica el ajuste de diciembre, tarde: diciembre queda para revisar.
+      await ipc(b.tenantId, '2026-10', '2.500000', true);
+      await post(b.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+      expect(await pendingNow(b.admin)).toMatchObject({ count: 1, contracts: [expect.objectContaining({ contractId: contract.id, periods: ['2026-12'] })] });
+    });
   });
 });
