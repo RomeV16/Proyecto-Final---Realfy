@@ -348,6 +348,8 @@ model Tenant {
   readPolicy          Json?
   /// Valores por defecto de la operación (null: rigen los del código). Ver OperationalDefaultsSchema.
   operationalDefaults Json?
+  /// Meses anteriores al cambio sin resolver, como los contó el proceso diario: { count, contracts, computedAt }.
+  legacyReviewPending Json?
   isActive            Boolean    @default(true)
   createdAt           DateTime   @default(now())
   updatedAt           DateTime   @updatedAt

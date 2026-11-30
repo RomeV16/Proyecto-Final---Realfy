@@ -273,13 +273,13 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     expect(daily.legacyPending).toMatchObject({ count: 2, contracts: 2 });
     expect(daily.legacyPending.tenants).toEqual(
       expect.arrayContaining([
-        { tenantId: a.tenantId, count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] },
-        { tenantId: b.tenantId, count: 1, contracts: [{ contractId: b.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] },
+        { tenantId: a.tenantId, count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }], computedAt: expect.any(String) },
+        { tenantId: b.tenantId, count: 1, contracts: [{ contractId: b.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }], computedAt: expect.any(String) },
       ]),
     );
     // La pantalla de generar: lo mismo, de la inmobiliaria propia; los roles de liquidaciones lo ven, Ventas no.
     const pending = (await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body;
-    expect(pending).toEqual({ count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] });
+    expect(pending).toEqual({ count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }], computedAt: expect.any(String) });
     await get(a.ventas, '/liquidaciones/rent-differences/pending-review').expect(403);
 
     // El aviso llega a Admin y Gerente, una vez: otra corrida el mismo día no lo repite.
@@ -292,7 +292,7 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
 
     // A lo resuelve; al día siguiente solo B recibe el aviso.
     await post(a.gerente, '/liquidaciones/rent-differences/settle', { contractId: a.contract.id, period: '2026-12', reason: 'Revisado con la inmobiliaria' }).expect(200);
-    expect((await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body).toEqual({ count: 0, contracts: [] });
+    expect((await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body).toMatchObject({ count: 0, contracts: [] });
     const tomorrow = new Date(todayInAR().getTime() + 24 * 60 * 60 * 1000);
     const next = await app.get(AdjustmentsScheduler).run(tomorrow);
     expect(next.legacyPending).toMatchObject({ count: 1, contracts: 1, tenants: [expect.objectContaining({ tenantId: b.tenantId })] });

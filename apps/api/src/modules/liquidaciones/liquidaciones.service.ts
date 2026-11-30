@@ -521,7 +521,7 @@ export class LiquidacionesService implements OnModuleInit {
     });
     this.adjustments.useRentDifferences((contractId, upTo) => this.rentDifferenceReport(contractId, upTo));
     this.adjustments.useLegacyReview((contractId) => this.rentDifferenceReview(contractId));
-    this.adjustments.useLegacyPending(() => this.pendingLegacyReview());
+    this.adjustments.useLegacyPending(() => this.refreshLegacyPending());
   }
 
   /** Deja constancia de los borradores o liquidaciones que un proceso no pudo tratar (los demás siguieron). */
@@ -2486,11 +2486,13 @@ export class LiquidacionesService implements OnModuleInit {
       }
     });
     this.logger.log('Covered rent differences settled', { contractId: input.contractId, periods: input.periods.length });
+    await this.patchStoredLegacyPending(input.contractId);
     return this.rentDifferenceReview(input.contractId);
   }
 
   /** El informe completo tras una decisión (no cortado en el mes decidido). */
   private async reportAfter(contractId: string, period: string) {
+    await this.patchStoredLegacyPending(contractId);
     const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
     // El más tardío de los tres meses (`YYYY-MM` se ordena como texto).
     const latest = [periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a), period);
@@ -2738,19 +2740,41 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /** Lo que la prueba del mantenimiento pide revisar a mano: los meses anteriores al cambio de cada contrato. */
-  private async rentDifferencesToReview() {
+  private async rentDifferencesToReview(only?: string[]) {
     const tenantId = this.tenantContext.getTenantId()!;
     const defaults = await this.operationalDefaults.get(tenantId);
-    const legacy: { contractId: string }[] = await this.prisma.client.liquidacion.findMany({
-      where: { approvedRentNet: null, status: { notIn: [...UNBILLED_STATUSES] as LiquidacionStatus[] } },
-      select: { contractId: true },
-    });
     const out = [];
-    for (const contractId of [...new Set(legacy.map((l) => l.contractId))]) {
+    for (const contractId of await this.legacyCandidates(only)) {
       const contract = await this.loadContractForRent(contractId);
       if (contract) out.push(...(await this.legacyReview(contract, defaults)));
     }
     return out;
+  }
+
+  /**
+   * Los contratos que pueden tener un mes anterior al cambio para revisar, en una sola consulta: los que
+   * tienen un mes emitido sin la base y, para ese mes, un definitivo aplicado o un ajuste (de ese mes o
+   * anterior) aplicado después de emitirlo. Son las dos únicas razones por las que `legacyReview` lista
+   * un mes (sin un tramo de un definitivo ni un ajuste tardío, lo del mecanismo anterior no alcanza), así
+   * que el resto del historial, que no cambia nunca, no se vuelve a recorrer.
+   */
+  private async legacyCandidates(only?: string[]): Promise<string[]> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const rows: { contractId: string }[] = await this.prisma.client.$queryRaw(Prisma.sql`
+      SELECT DISTINCT l."contractId"
+      FROM liquidaciones l
+      WHERE l."tenantId" = ${tenantId}
+        AND l."approvedRentNet" IS NULL
+        AND l.status NOT IN ('Borrador', 'Revision', 'Anulada')
+        ${only ? Prisma.sql`AND l."contractId" IN (${Prisma.join(only.length ? only : [''])})` : Prisma.empty}
+        AND EXISTS (
+          SELECT 1 FROM contract_adjustments a
+          WHERE a."contractId" = l."contractId" AND a."tenantId" = ${tenantId} AND a."appliedAt" IS NOT NULL
+            AND (a."trueUpOfId" IS NOT NULL
+                 OR (date_trunc('month', a."adjustmentDate") <= l.period AND a."appliedAt" > COALESCE(l."sentAt", l."createdAt")))
+        )
+      ORDER BY l."contractId"`);
+    return rows.map((r) => r.contractId);
   }
 
   /**
@@ -2759,8 +2783,8 @@ export class LiquidacionesService implements OnModuleInit {
    * mismos `LEGACY_MONTH` de la prueba del mantenimiento). Lo muestran la pantalla de generar y el
    * aviso diario.
    */
-  async pendingLegacyReview(): Promise<LegacyPending> {
-    const months = (await this.rentDifferencesToReview()).filter((m) => m.kind === 'LEGACY_MONTH');
+  async pendingLegacyReview(only?: string[]): Promise<LegacyPending> {
+    const months = (await this.rentDifferencesToReview(only)).filter((m) => m.kind === 'LEGACY_MONTH');
     const periods = new Map<string, string[]>();
     for (const m of months) periods.set(m.contractId, [...(periods.get(m.contractId) ?? []), m.period]);
     const rows: { id: string; property: any }[] = periods.size
@@ -2773,6 +2797,53 @@ export class LiquidacionesService implements OnModuleInit {
     const contracts = [...periods].map(([contractId, list]) => ({ contractId, property: label.get(contractId) ?? '', periods: [...list].sort(byCode) }));
     contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
     return { count: months.length, contracts };
+  }
+
+  /**
+   * `GET /liquidaciones/rent-differences/pending-review[?refresh=true]`: lo que guardó el proceso diario
+   * (con `computedAt`), sin recorrer nada; con `refresh`, o si todavía no hay nada guardado, lo cuenta
+   * ahora y lo guarda.
+   */
+  async storedLegacyPending(refresh: unknown) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    if (refresh !== 'true' && refresh !== '1') {
+      const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: tenantId }, select: { legacyReviewPending: true } });
+      if (tenant?.legacyReviewPending) return tenant.legacyReviewPending as unknown as LegacyPending & { computedAt: string };
+    }
+    return this.refreshLegacyPending();
+  }
+
+  /** Cuenta los meses sin resolver de la inmobiliaria del contexto y lo guarda con la fecha (lo usa el proceso diario). */
+  async refreshLegacyPending(): Promise<LegacyPending & { computedAt: string }> {
+    const stored = { ...(await this.pendingLegacyReview()), computedAt: new Date().toISOString() };
+    await this.saveLegacyPending(stored);
+    return stored;
+  }
+
+  /** Guarda el conteo sin tocar `updatedAt` de la inmobiliaria (no es un cambio de su configuración). */
+  private async saveLegacyPending(stored: LegacyPending & { computedAt: string }) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    await this.prisma.baseClient.$executeRaw(Prisma.sql`UPDATE tenants SET "legacyReviewPending" = ${JSON.stringify(stored)}::jsonb WHERE id = ${tenantId}`);
+  }
+
+  /**
+   * Después de resolver (o deshacer) un mes de un contrato, rehace lo guardado solo para ese contrato,
+   * para que la pantalla de generar no lo siga mostrando hasta el día siguiente. Sin nada guardado no
+   * hace nada (lo cuenta el próximo pedido). Un error acá no deshace la resolución.
+   */
+  private async patchStoredLegacyPending(contractId: string) {
+    try {
+      const tenantId = this.tenantContext.getTenantId()!;
+      const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: tenantId }, select: { legacyReviewPending: true } });
+      const stored = tenant?.legacyReviewPending as unknown as (LegacyPending & { computedAt: string }) | null;
+      if (!stored) return;
+      const fresh = await this.pendingLegacyReview([contractId]);
+      const contracts = [...stored.contracts.filter((c) => c.contractId !== contractId), ...fresh.contracts];
+      contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
+      await this.saveLegacyPending({ count: contracts.reduce((n, c) => n + c.periods.length, 0), contracts, computedAt: stored.computedAt });
+    } catch (err) {
+      this.logger.error('Could not update the stored months left to review', (err as Error).stack);
+    }
   }
 
   /** `GET /liquidaciones/rent-differences/review?contractId=`: los meses del contrato para revisar a mano. */

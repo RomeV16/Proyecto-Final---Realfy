@@ -119,14 +119,15 @@ export class LiquidacionesController {
   }
 
   /**
-   * GET /liquidaciones/rent-differences/pending-review — Cuántos meses anteriores al cambio siguen
-   * sin resolver en la inmobiliaria y en qué contratos (`{ count, contracts: [{ contractId,
-   * property, periods }] }`). Lo muestra la pantalla de generar.
+   * GET /liquidaciones/rent-differences/pending-review[?refresh=true] — Cuántos meses anteriores al
+   * cambio siguen sin resolver en la inmobiliaria y en qué contratos (`{ count, contracts: [{ contractId,
+   * property, periods }], computedAt }`), como los guardó el proceso diario; `refresh` los cuenta ahora.
+   * Lo muestra la pantalla de generar.
    */
   @Roles(...BILLING_READ_ROLES)
   @Get('rent-differences/pending-review')
-  async pendingLegacyReview() {
-    return this.liquidacionesService.pendingLegacyReview();
+  async pendingLegacyReview(@Query('refresh') refresh?: string) {
+    return this.liquidacionesService.storedLegacyPending(refresh);
   }
 
   /**
