@@ -10,6 +10,7 @@ import {
   HttpCode,
 } from '@nestjs/common';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { MaskReads } from '../../common/read-policy/read-resource.decorator';
 import { ProvidersService } from './providers.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES, SUPPORT_ROLES } from '../../common/auth/role-groups';
@@ -32,6 +33,7 @@ export class ProvidersController {
    * GET /providers — List providers with rubro/zone/search/isActive filters + pagination.
    * Any authenticated user can read.
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Get()
   async findAll(@Query() query: Record<string, any>) {
     const coerced = { ...query };
@@ -55,6 +57,7 @@ export class ProvidersController {
    * GET /providers/:id — Provider detail with profile and roles.
    * Any authenticated user can read.
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Get(':id')
   async findOne(@Param('id') id: string) {
     return this.providersService.findOne(id);
@@ -88,6 +91,7 @@ export class ProvidersController {
    * él (con sus interesados arrastrados). Informa si el perfil quedó pausado.
    * Admin and Gerente only (los mismos que eliminan).
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Roles(...MANAGEMENT_ROLES)
   @AuditOperation('providers.restore', 'UPDATE')
   @Post(':id/restore')
