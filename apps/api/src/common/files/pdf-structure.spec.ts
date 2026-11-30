@@ -2,7 +2,10 @@ import { deflateSync } from 'node:zlib';
 import { inspectPdfStructure, type PdfStructureRules } from './pdf-structure';
 import {
   ACTIVE_CASES,
+  HIDDEN_OBJECT_PLACES,
   INERT_CASES,
+  hiddenObjectPdf,
+  shiftedXrefPdf,
   OBJECT_STREAM_MODES,
   PDF_VARIANTS,
   manyBareStreams,
@@ -76,6 +79,37 @@ describe('CP-3405 — toda acción que no sea un destino interno o un enlace web
     // Una anotación común (un subrayado, un cuadrado) no.
     const square = '<< /Type /Annot /Subtype /Square /Rect [0 0 10 10] >>';
     expect(inspectPdfStructure(objectStreamDocument([[1, catalog], [2, pages], [3, page], [4, square]], 'flate'), STRICT)).toEqual({ ok: true });
+  });
+});
+
+describe('CP-3419 — pdf.js no puede leer un objeto donde el analizador no lee (datos de un flujo, comentario, texto)', () => {
+  it.each(HIDDEN_OBJECT_PLACES)('un catálogo con Launch escondido (%s) no se puede verificar', (place) => {
+    expect(inspectPdfStructure(hiddenObjectPdf(place), STRICT)).toEqual({ ok: false, cause: 'unverifiable' });
+  });
+
+  it('lo común pasa: PDF clásico, con flujos de referencias, con actualizaciones y con la tabla corrida unos bytes', () => {
+    expect(inspectPdfStructure(plainPdf(), STRICT)).toEqual({ ok: true });
+    expect(inspectPdfStructure(shiftedXrefPdf(), STRICT)).toEqual({ ok: true });
+    for (const mode of OBJECT_STREAM_MODES) expect([mode, inspectPdfStructure(objectStreamDocument(INERT_CASES.plain, mode), STRICT)]).toEqual([mode, { ok: true }]);
+    for (const variant of PDF_VARIANTS) expect(inspectPdfStructure(objectStreamPdf(variant, { active: false }), STRICT)).toEqual({ ok: true });
+  });
+
+  it('un objeto de un flujo de objetos cuya posición apunta dentro de un texto de otro no se puede verificar', () => {
+    const holder = '(<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Lau#6Ech /F (calc.exe) >> >> 0 0)';
+    for (const mode of OBJECT_STREAM_MODES) {
+      const pdf = objectStreamDocument([[5, holder], ...INERT_CASES.plain.slice(1)], mode, { num: 1, marker: '<< /Type /Catalog' });
+      expect([mode, inspectPdfStructure(pdf, STRICT)]).toEqual([mode, { ok: false, cause: 'unverifiable' }]);
+    }
+  });
+
+  it('un perfil de color ICC (/N sin /First) no es un flujo de objetos', () => {
+    const icc = '<< /N 3 /Alternate /DeviceRGB /Length 4 >>\nstream\nabcd\nendstream';
+    expect(inspectPdfStructure(textPdf('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>', icc), STRICT)).toEqual({ ok: true });
+  });
+
+  it('la palabra obj suelta en un texto o en los datos de una imagen no molesta si no forma un encabezado', () => {
+    const pdf = textPdf('<< /Type /Catalog /Pages 2 0 R /Title (un obj y 12 obj sueltos) >>', '<< /Type /Pages /Kids [] /Count 0 >>');
+    expect(inspectPdfStructure(pdf, STRICT)).toEqual({ ok: true });
   });
 });
 

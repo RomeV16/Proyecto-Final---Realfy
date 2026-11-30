@@ -4,7 +4,9 @@ import { sizeOf } from './pdf-inspector.worker';
 import type { PdfStructureRules } from './pdf-structure';
 import {
   ACTIVE_CASES,
+  HIDDEN_OBJECT_PLACES,
   OBJECT_STREAM_MODES,
+  hiddenObjectPdf,
   PDF_VARIANTS,
   classicPdf,
   objectStreamDocument,
@@ -103,6 +105,26 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     expect(await inspector.inspect(pdfWithLinkAction('<< /S /Launch /F (cmd.exe) >>'), RULES)).toEqual({ ok: false, cause: 'actions' });
     expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
     expect(await inspector.inspect(pdfWithLinkAction('<< /S /URI /URI (https://example.com/) >>'), RULES)).toEqual({ ok: true });
+  });
+
+  it('CP-3419 — un catálogo con Launch escondido donde el analizador no lee: pdf.js solo lo deja pasar; con la estructura, no', async () => {
+    // pdf.js carga el catálogo escondido (lo muestra la variante con JavaScript) pero no expone el Launch.
+    expect(await inspector.inspect(hiddenObjectPdf('stream-repair'), RULES, { readerOnly: true })).toEqual({ ok: true });
+    for (const place of HIDDEN_OBJECT_PLACES) {
+      expect([place, await inspector.inspect(hiddenObjectPdf(place), RULES)]).toEqual([place, { ok: false, cause: 'unverifiable' }]);
+    }
+    const withScript = Buffer.from(hiddenObjectPdf('stream-repair').toString('latin1').replace('/S /Lau#6Ech /F (calc.exe)', '/S /Java#53cript /J#53 (x)'), 'latin1');
+    expect(await inspector.inspect(withScript, RULES, { readerOnly: true })).toEqual({ ok: false, cause: 'actions' });
+    // Lo mismo con un objeto de un flujo de objetos cuya posición apunta dentro de un texto de otro objeto.
+    const pages = [
+      [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+      [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'],
+    ] as Array<[number, string]>;
+    const inner = (action: string) =>
+      objectStreamDocument([[5, `(<< /Type /Catalog /Pages 2 0 R /OpenAction ${action} >> 0 0)`], ...pages], 'flate', { num: 1, marker: '<< /Type /Catalog' });
+    expect(await inspector.inspect(inner('<< /S /Java#53cript /J#53 (x) >>'), RULES, { readerOnly: true })).toEqual({ ok: false, cause: 'actions' });
+    expect(await inspector.inspect(inner('<< /S /Lau#6Ech /F (calc.exe) >>'), RULES, { readerOnly: true })).toEqual({ ok: true });
+    expect(await inspector.inspect(inner('<< /S /Lau#6Ech /F (calc.exe) >>'), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
   });
 
   it('el PDF lento del revisor (páginas que comparten 1000 enlaces) se corta por el tope de anotaciones en segundos', async () => {

@@ -160,18 +160,23 @@ export type ObjectStreamMode = 'flate' | 'image' | 'comment' | 'hexflate' | 'pla
 export const OBJECT_STREAM_MODES: readonly ObjectStreamMode[] = ['flate', 'image', 'comment', 'hexflate', 'plain'];
 
 /** PDF 1.7 con todos los objetos dados dentro de un flujo de objetos (el 100) y tabla de referencias en flujo (el 101). */
-export function objectStreamDocument(objs: Array<[number, string]>, mode: ObjectStreamMode = 'flate'): Buffer {
-  let header = '';
+export function objectStreamDocument(
+  objs: Array<[number, string]>,
+  mode: ObjectStreamMode = 'flate',
+  /** Un objeto más cuya posición en el flujo apunta dentro de otro (donde empieza `marker`). */
+  pointInto?: { num: number; marker: string },
+): Buffer {
   let body = '';
-  const offsets: number[] = [];
-  for (const [, text] of objs) {
-    offsets.push(body.length);
+  const placed: Array<[number, number]> = [];
+  for (const [n, text] of objs) {
+    placed.push([n, body.length]);
     body += `${text}\n`;
   }
-  objs.forEach(([n], i) => {
-    header += `${n} ${offsets[i]} `;
-  });
-  header += '\n';
+  // pdf.js exige posiciones crecientes: el objeto que apunta adentro va justo después del que lo contiene.
+  if (pointInto) placed.push([pointInto.num, body.indexOf(pointInto.marker)]);
+  placed.sort((a, b) => a[1] - b[1]);
+  objs = placed.map(([n]) => [n, '']);
+  const header = `${placed.map(([n, offset]) => `${n} ${offset}`).join(' ')}\n`;
   const raw = Buffer.from(header + body, 'latin1');
   const first = Buffer.byteLength(header, 'latin1');
   const deflated = deflateSync(raw);
@@ -264,3 +269,58 @@ export const INERT_CASES: Record<string, Array<[number, string]>> = {
   link_goto: [[1, '<< /Type /Catalog /Pages 2 0 R >>'], ...pagesWith('4 0 R'), [4, '<< /Type /Annot /Subtype /Link /Rect [0 0 100 100] /A << /S /GoTo /D [3 0 R /Fit] >> >>']],
   tagged: [[1, '<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R /MarkInfo << /Marked true >> >>'], ...pagesWith('', ' /Group << /S /Transparency /CS /DeviceRGB >>'), [5, '<< /Type /StructTreeRoot /K [6 0 R] >>'], [6, '<< /Type /StructElem /S /P /Title (texto con /JavaScript y /Launch escritos) >>']],
 };
+
+/**
+ * Lugares donde el analizador no lee objetos y pdf.js sí puede: los datos de un flujo, un comentario y un texto
+ * literal. pdf.js llega ahí reparando el archivo (busca `N G obj` en todo el texto, y gana el último) o porque una
+ * posición de la tabla o de `startxref` apunta ahí. El catálogo escondido trae un `Launch` escrito con escapes, que ni
+ * la barrera barata ni pdf.js ven.
+ */
+export type HiddenObjectPlace = 'stream-repair' | 'comment-repair' | 'string-repair' | 'xref-into-stream' | 'startxref-into-stream' | 'trailer-in-stream';
+export const HIDDEN_OBJECT_PLACES: readonly HiddenObjectPlace[] = [
+  'stream-repair',
+  'comment-repair',
+  'string-repair',
+  'xref-into-stream',
+  'startxref-into-stream',
+  'trailer-in-stream',
+];
+
+const HIDDEN_CATALOG = '<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /Lau#6Ech /F (calc.exe) >> >>';
+const DECOY = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'];
+
+export function hiddenObjectPdf(place: HiddenObjectPlace): Buffer {
+  const hidden = `1 0 obj\n${HIDDEN_CATALOG}\nendobj\n`;
+  // Con un comentario entre el número de generación y `obj`: la búsqueda de la reparación no lo ve, el lector sí.
+  const commented = `1 0%c\nobj\n${HIDDEN_CATALOG}\nendobj\n`;
+  const objects = [...DECOY];
+  let extra = '';
+  if (place === 'stream-repair') objects.push(`<< /Length ${hidden.length} >>\nstream\n${hidden}endstream`);
+  else if (place === 'trailer-in-stream') {
+    const data = `${hidden}trailer\n<< /Size 5 /Root 1 0 R >>\n`;
+    objects.push(`<< /Length ${data.length} >>\nstream\n${data}endstream`);
+  } else if (place === 'comment-repair') extra = `%x ${hidden.replace(/\n/g, ' ')}\n`;
+  else if (place === 'string-repair') objects.push(`<< /Title (\n${hidden.replace(/[()]/g, '')}) >>`);
+  else objects.push(`<< /Length ${commented.length} >>\nstream\n${commented}endstream`);
+  let pdf = '%PDF-1.7\n';
+  const offsets: number[] = [];
+  objects.forEach((text, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${text}\nendobj\n`;
+  });
+  pdf += extra;
+  if (place === 'xref-into-stream') offsets[0] = pdf.indexOf('1 0%c');
+  const xrefAt = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  let startxref = xrefAt;
+  if (place === 'startxref-into-stream') startxref = pdf.indexOf('1 0%c');
+  else if (place.endsWith('-repair') || place === 'trailer-in-stream') startxref = 999_999;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${startxref}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
+}
+
+/** Un PDF común con las posiciones de la tabla corridas unos bytes (pasa en muchos generadores; pdf.js lo repara). */
+export function shiftedXrefPdf(): Buffer {
+  const text = plainPdf().toString('latin1');
+  return Buffer.from(text.replace(/(\d{10}) 00000 n/g, (_m, off: string) => `${String(Number(off) + 3).padStart(10, '0')} 00000 n`), 'latin1');
+}
