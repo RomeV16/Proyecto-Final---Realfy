@@ -10403,6 +10403,7 @@
   "actionFor": "Restaurar {name}",
   "busy": "Restaurando…",
   "error": "No se pudo restaurar",
+  "conflictHidden": "Otra persona activa ya tiene ese CUIT. Pedile a un Admin o a un Gerente que lo resuelva.",
   "done": {
    "person": "Persona restaurada: {name}",
    "property": "Propiedad restaurada: {name}",
@@ -10439,6 +10440,7 @@
    "parentDeleted": "Su edificio sigue eliminado.",
    "stageChanged": "Su etapa ya no existe: pasó a la etapa por defecto del embudo.",
    "dniTwin": "Otra persona tiene el mismo DNI ({name}): revisá si son la misma y unilas desde Calidad de datos.",
+   "dniTwinHidden": "Otra persona activa tiene el mismo DNI: pedile a un Admin o a un Gerente que revise si son la misma.",
    "roleRestored": "Volvió a ser proveedor: se le devolvieron el perfil y el rol.",
    "dismiss": "Cerrar"
   },

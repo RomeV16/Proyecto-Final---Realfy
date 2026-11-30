@@ -29,7 +29,10 @@ export function restoreSummaryLines(
   }
   if (kind === 'provider' && result.roleRestored) lines.push(t('roleRestored'));
   if (kind === 'provider' && result.profilePaused) lines.push(t('profilePaused'));
-  if ((kind === 'person' || kind === 'provider') && result.dniTwin) lines.push(t('dniTwin', { name: result.dniTwin.name }));
+  if ((kind === 'person' || kind === 'provider') && result.dniTwin) {
+    // Sin nombre: la política de lectura le oculta los documentos al rol y la API no dice quién es.
+    lines.push(result.dniTwin.name ? t('dniTwin', { name: result.dniTwin.name }) : t('dniTwinHidden'));
+  }
   if ((kind === 'person' || kind === 'provider') && result.portalAccess === 'needs-invite') lines.push(t('portalNeedsInvite'));
   if (kind === 'property') {
     const paused = result.listingsPaused?.length ?? 0;

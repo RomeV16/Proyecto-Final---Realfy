@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { apiClient } from '@/lib/api-client';
+import { ApiRequestError, apiClient } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { useErrorText } from '@/lib/use-error-text';
 import { useCan, type Action } from '@/lib/permissions';
@@ -40,7 +40,7 @@ export interface RestoreResult {
   listingsPaused?: Array<{ id: string; portal: string; operationType: string }>;
   parentDeleted?: boolean;
   stageChanged?: boolean;
-  dniTwin?: { id: string; name: string } | null;
+  dniTwin?: { id: string | null; name: string | null } | null;
   roleRestored?: boolean;
   [key: string]: unknown;
 }
@@ -80,7 +80,11 @@ export function RestoreButton({ kind, id, name, onRestored, size = 'sm', variant
       toast.success(t(`done.${kind}`, { name }));
       onRestored?.(result);
     } catch (err) {
-      toast.error(errorText(err, t('error')));
+      // A quien no lee documentos la API no le dice quién tiene el CUIT (sin `conflictingPerson`): el aviso le pide
+      // que lo resuelva un Admin o un Gerente.
+      const hiddenOwner =
+        err instanceof ApiRequestError && err.errorCode === 'PERSON_RESTORE_CONFLICT' && !err.body?.conflictingPerson;
+      toast.error(hiddenOwner ? t('conflictHidden') : errorText(err, t('error')));
     } finally {
       setBusy(false);
     }
