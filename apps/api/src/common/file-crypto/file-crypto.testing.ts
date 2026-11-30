@@ -52,7 +52,7 @@ export async function readyKeyring(
   env: NodeJS.ProcessEnv,
   store: KeyCheckStore = new MemoryKeyCheckStore(),
 ): Promise<KeyringService> {
-  const service = new KeyringService(store, env);
+  const service = new KeyringService(store, env, async () => []);
   const state = await service.verify();
   if (state !== 'ready') throw new Error(`el anillo de prueba quedó en ${state}`);
   return service;

@@ -28,7 +28,7 @@ async function moduleWith(env?: NodeJS.ProcessEnv) {
   if (env) {
     builder = builder
       .overrideProvider(KeyringService)
-      .useFactory({ factory: (store: MemoryKeyCheckStore) => new KeyringService(store, env), inject: [KEY_CHECK_STORE] });
+      .useFactory({ factory: (store: MemoryKeyCheckStore) => new KeyringService(store, env, async () => []), inject: [KEY_CHECK_STORE] });
   }
   const moduleRef = await builder.compile();
   await moduleRef.init();

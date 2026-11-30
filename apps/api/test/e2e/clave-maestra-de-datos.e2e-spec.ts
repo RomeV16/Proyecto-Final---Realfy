@@ -7,7 +7,7 @@ import type { FileRef } from '../../src/common/file-crypto/file-crypto.service';
 import { FileCryptoService } from '../../src/common/file-crypto/file-crypto.service';
 import { KEY_CHECK_STORE, type KeyCheckStore } from '../../src/common/file-crypto/key-check.store';
 import { DEVELOPMENT_MASTER_KEY, Keyring, canaryMatches } from '../../src/common/file-crypto/keyring';
-import { KeyringService } from '../../src/common/file-crypto/keyring.service';
+import { KEY_VERSIONS_IN_USE, KeyringService, type KeyVersionsInUse } from '../../src/common/file-crypto/keyring.service';
 import { setupTestApp, teardownTestApp } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
 
@@ -20,7 +20,10 @@ const testKey = (label: string) => createHash('sha256').update(`realfy/test-key/
 async function otherInstance(env: NodeJS.ProcessEnv): Promise<INestApplication> {
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(KeyringService)
-    .useFactory({ factory: (store: KeyCheckStore) => new KeyringService(store, env), inject: [KEY_CHECK_STORE] })
+    .useFactory({
+      factory: (store: KeyCheckStore, inUse: KeyVersionsInUse) => new KeyringService(store, env, inUse),
+      inject: [KEY_CHECK_STORE, KEY_VERSIONS_IN_USE],
+    })
     .compile();
   const other = moduleRef.createNestApplication();
   other.setGlobalPrefix('api');
