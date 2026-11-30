@@ -1,4 +1,5 @@
-import { INestApplication } from '@nestjs/common';
+import { CallHandler, ExecutionContext, INestApplication } from '@nestjs/common';
+import { tap } from 'rxjs';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { writeFileSync } from 'node:fs';
@@ -21,7 +22,9 @@ import { cleanDatabase, createUserDirect, loginUser, registerUser } from '../hel
 import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleReaches, SweptRoute } from '../helpers/route-sweep';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
+import { S3Service } from '../../src/common/media/s3.service';
 import { REPORT_KEYS } from '../../src/modules/reports/report-registry';
+import { byCode } from '../../src/common/compare';
 
 /**
  * Regresión de datos sensibles: con una inmobiliaria cuya política de lectura le oculta los documentos (DNI, CUIT) y
@@ -35,12 +38,16 @@ const PASSWORD = 'Password123!';
 
 type Kind = 'cuit' | 'dni' | 'cbu' | 'alias' | 'banco';
 
-/** Tres personas con datos inconfundibles y ficticios (prefijo 99, banco 999). */
+/** Personas con datos inconfundibles y ficticios (prefijo 99, banco 999). Las tres primeras son las del barrido; la 4 y
+ * la 5 las cargan los roles restringidos en las pruebas de escritura. */
 const SENTINELS = [
   { n: 1, dni: '99001111', cuit: '27-99001111-2', cbu: '9998880000000000000001', alias: 'CENTINELA.UNO.ALIAS', bank: 'Banco Centinela Uno' },
   { n: 2, dni: '99002222', cuit: '20-99002222-5', cbu: '9998880000000000000002', alias: 'CENTINELA.DOS.ALIAS', bank: 'Banco Centinela Dos' },
   { n: 3, dni: '99003333', cuit: '20-99003333-2', cbu: '9998880000000000000003', alias: 'CENTINELA.TRES.ALIAS', bank: 'Banco Centinela Tres' },
+  { n: 4, dni: '99004444', cuit: '27-99004444-4', cbu: '9998880000000000000004', alias: 'CENTINELA.CUATRO.ALIAS', bank: 'Banco Centinela Cuatro' },
+  { n: 5, dni: '99005555', cuit: '20-99005555-7', cbu: '9998880000000000000005', alias: 'CENTINELA.CINCO.ALIAS', bank: 'Banco Centinela Cinco' },
 ] as const;
+const FIXTURE = SENTINELS.slice(0, 3);
 
 const dotted = (dni: string) => `${dni.slice(0, 2)}.${dni.slice(2, 5)}.${dni.slice(5)}`;
 
@@ -65,7 +72,7 @@ function findSentinels(text: string): string[] {
       }
     }
   }
-  return [...found].sort();
+  return [...found].sort(byCode);
 }
 
 /**
@@ -75,22 +82,108 @@ function findSentinels(text: string): string[] {
  */
 const FISCAL = 'CUIT del emisor y del receptor: datos fiscales del comprobante y del Libro IVA; los gobierna el recurso invoices';
 const AGENCY = 'El CUIT de estas respuestas es el de la inmobiliaria, no el de una persona';
+/** El receptor de un comprobante es un CUIT o, para un consumidor final, un DNI. */
+const FISCAL_KINDS: Kind[] = ['cuit', 'dni'];
 const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
-  'GET /api/invoices': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/invoices/:id': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/invoices/:id/pdf': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/invoices/issuers': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/invoices/libro-iva': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/invoices/libro-iva/:id/download': { kinds: ['cuit'], reason: FISCAL },
-  'GET /api/dashboard/fiscal': { kinds: ['cuit'], reason: FISCAL },
+  'DELETE /api/invoices/issuers/:id': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'DELETE /api/invoices/pdv/:id': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/dashboard/fiscal': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/:id': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/:id/pdf': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/emission-attempts': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/issuers': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/issuers/:id/pdv': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/libro-iva': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/libro-iva/:id/download': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/invoices/pending': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/owner-statements/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/payments/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'GET /api/persons/:id/invoicing-settings': { kinds: FISCAL_KINDS, reason: FISCAL },
   'GET /api/tenants/me': { kinds: ['cuit'], reason: AGENCY },
-  'GET /api/tenants/me/read-policy': { kinds: ['cuit'], reason: AGENCY },
   'GET /api/tenants/me/operational-defaults': { kinds: ['cuit'], reason: AGENCY },
   'GET /api/tenants/me/read-access': { kinds: ['cuit'], reason: AGENCY },
+  'GET /api/tenants/me/read-policy': { kinds: ['cuit'], reason: AGENCY },
+  'PATCH /api/invoices/issuers/:id': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'PATCH /api/tenants/:id': { kinds: ['cuit'], reason: AGENCY },
+  'POST /api/invoices/:id/void': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emission-attempts/:id/close': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emission-attempts/:id/release': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emission-attempts/:id/retry': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emission-attempts/:id/save-without-reference': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emit': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/emit-nc': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/issuers': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/issuers/:id/pdv': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/issuers/:id/sync-pdv': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/issuers/:id/verify-delegation': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/libro-iva/:id/present': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/libro-iva/generate': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/numbering/sync': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/pending/run': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/invoices/preview': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/owner-statements/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/payments/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'POST /api/persons/:id/invoicing-issuer': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'PUT /api/persons/:id/invoicing-settings': { kinds: FISCAL_KINDS, reason: FISCAL },
+  'PUT /api/tenants/me/operational-defaults': { kinds: ['cuit'], reason: AGENCY },
+  'PUT /api/tenants/me/read-policy': { kinds: ['cuit'], reason: AGENCY },
+};
+
+/**
+ * Rutas GET del personal que el barrido NO alcanza: con el token de Admin ninguna combinación de parámetros respondió
+ * 2xx, así que no se sabe qué entregarían. Cada una con su motivo; una ruta nueva que el barrido no sabe recorrer hace
+ * fallar CP-3240 en lugar de pasar como limpia.
+ */
+const UNREACHED: Record<string, string> = {
+  'GET /api/invoices/padron/:cuit': 'consulta del padrón de ARCA: sin certificado de la inmobiliaria ni conexión a ARCA no responde; devuelve el registro público de ARCA, no datos de la base',
+  'GET /api/invoices/param-cache/:type': 'parámetros de ARCA (tipos de comprobante, alícuotas): sin certificado no responde y no lleva datos de personas',
+  'GET /api/public/:slug/properties/:id': 'ficha pública de un aviso publicado en el micrositio; la consulta elige columnas de la propiedad sin relaciones con personas, y CP-3243 recorre el resto del micrositio',
+  'GET /api/webhooks/whatsapp': 'verificación del webhook de Meta: responde 403 sin el token de verificación y nunca devuelve datos',
 };
 
 /** Valores de consulta que se agregan si la ruta rechaza el pedido sin ellos (400/422). */
 const FALLBACK_QUERY = 'from=2026-01-01&to=2026-12-31&period=2026-01&month=1&year=2026&dateFrom=2026-01-01&dateTo=2026-12-31';
+
+/** Un valor que el enmascarado no recorre (instancia de clase, Map, Set, objeto con toJSON) con un dato centinela. */
+interface OpaqueHit {
+  route: string;
+  type: string;
+  found: string[];
+}
+
+const RECORRIDOS_SIN_DATOS = new Set(['Date', 'Decimal', 'Buffer', 'StreamableFile', 'Uint8Array']);
+
+function opaqueText(value: object): string {
+  try {
+    if (value instanceof Map) return JSON.stringify([...value.entries()]);
+    if (value instanceof Set) return JSON.stringify([...value.values()]);
+    return JSON.stringify(value) + JSON.stringify(Object.assign({}, value));
+  } catch {
+    return '';
+  }
+}
+
+/** Recorre lo que devuelve el controlador (antes de serializar) y anota los valores opacos con datos centinela. */
+function findOpaque(value: unknown, route: string, out: OpaqueHit[], seen = new Set<object>()): void {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) findOpaque(item, route, out, seen);
+    return;
+  }
+  const proto = Object.getPrototypeOf(value);
+  const plain = proto === Object.prototype || proto === null;
+  const custom = typeof (value as { toJSON?: unknown }).toJSON === 'function';
+  if (plain && !custom) {
+    for (const v of Object.values(value)) findOpaque(v, route, out, seen);
+    return;
+  }
+  const type = plain ? 'objeto con toJSON' : (proto?.constructor?.name ?? 'sin prototipo');
+  if (RECORRIDOS_SIN_DATOS.has(type)) return;
+  const found = findSentinels(opaqueText(value));
+  if (found.length) out.push({ route, type, found });
+}
 
 interface Hit {
   route: string;
@@ -108,12 +201,24 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
   const ids: Record<string, string[]> = {};
   const people: Array<{ id: string; lastName: string }> = [];
   let portalToken = '';
-  const routes = discoverRoutes().filter((r) => r.method === 'GET');
+  const allRoutes = discoverRoutes();
+  const routes = allRoutes.filter((r) => r.method === 'GET');
 
   /** Los PDF de prueba llevan el texto de su definición: así el barrido ve lo que imprimiría el PDF real. */
   const pdfRenderer = {
     render: async (definition: Record<string, unknown>) =>
       Buffer.from(`%PDF-1.4\n${pdfDefinitionText(definition).join('\n')}`, 'utf8'),
+  };
+
+  /** Almacenamiento en memoria: el Libro IVA y los archivos se guardan y se vuelven a leer sin un bucket. */
+  const stored = new Map<string, Buffer>();
+  const memoryS3 = {
+    onModuleInit: async () => undefined,
+    ensureBucket: async () => undefined,
+    upload: async (key: string, body: Buffer) => void stored.set(key, Buffer.from(body)),
+    getObject: async (key: string) => stored.get(key) ?? Buffer.alloc(0),
+    delete: async (key: string) => void stored.delete(key),
+    getPresignedUrl: async (key: string) => `https://storage.test/${key}`,
   };
 
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
@@ -144,12 +249,15 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     list: SweptRoute[],
     token: string | undefined,
     statuses: Record<string, number> = {},
+    reached: Set<string> = new Set(),
   ): Promise<{ hits: Hit[]; ok: number }> {
     const byParam: Record<string, string[]> = {
       slug: [slug],
       type: [...REPORT_KEYS],
       check: DATA_QUALITY_CHECKS.map((c) => c.id),
-      seq: ['1'],
+      seq: ['1', '2'],
+      actionId: ids.actions,
+      valuationId: ids.valuations,
       cuit: ['20-12345678-6'],
       personId: ids.persons,
       contractId: ids.contracts,
@@ -158,13 +266,25 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       ticketId: ids.tickets,
     };
     const fallback = [...new Set(Object.values(ids).flat())];
+    // Consultas que algunas rutas exigen: el contrato, la persona (el locador), la propiedad y el tipo de honorario.
+    const query = [
+      FALLBACK_QUERY,
+      `contractId=${ids.contracts[0]}`,
+      `personId=${ids.persons[1]}`,
+      `ownerId=${ids.persons[1]}`,
+      `propertyId=${ids.properties[0]}`,
+      'kind=AltaAlquiler',
+    ].join('&');
     const hits: Hit[] = [];
     let ok = 0;
     for (const route of list) {
       for (const path of concretePaths(route.path, byParam, ids, fallback)) {
         let res = await fetchRaw(path, token);
-        if (res.status === 400 || res.status === 422) res = await fetchRaw(`${path}?${FALLBACK_QUERY}`, token);
-        if (res.status >= 200 && res.status < 300) ok++;
+        if (res.status === 400 || res.status === 422) res = await fetchRaw(`${path}?${query}`, token);
+        if (res.status >= 200 && res.status < 300) {
+          ok++;
+          reached.add(`${route.method} ${route.path}`);
+        }
         statuses[path] = res.status;
         const found = findSentinels(responseText(res.body));
         if (found.length) hits.push({ route: `${route.method} ${route.path}`, url: path, status: res.status, found });
@@ -184,6 +304,17 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
   }
 
   const report: Record<string, unknown> = {};
+  const opaque: OpaqueHit[] = [];
+  /** Interceptor de la prueba: mira la respuesta de cada ruta antes de que se serialice. */
+  const probe = {
+    intercept: (context: ExecutionContext, next: CallHandler) => {
+      const req = context.switchToHttp().getRequest() as { method: string; route?: { path?: string } };
+      const route = `${req.method} ${req.route?.path ?? '?'}`;
+      return next.handle().pipe(
+        tap((body: unknown) => findOpaque(body, route, opaque)),
+      );
+    },
+  };
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -191,9 +322,12 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     })
       .overrideProvider(PdfRendererService)
       .useValue(pdfRenderer)
+      .overrideProvider(S3Service)
+      .useValue(memoryS3)
       .compile();
     app = moduleFixture.createNestApplication({ rawBody: true });
     app.setGlobalPrefix('api');
+    app.useGlobalInterceptors(probe);
     await app.init();
     prisma = moduleFixture.get(PrismaService);
     await cleanDatabase(prisma);
@@ -212,7 +346,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
 
     // ── Personas centinela: 1 inquilina, 2 locador y proveedor, 3 garante.
     const names = ['Inquilina', 'Locador', 'Garante'];
-    for (const s of SENTINELS) {
+    for (const s of FIXTURE) {
       const res = await post(A, '/persons', {
         firstName: 'Centinela',
         lastName: `${names[s.n - 1]} Sensible`,
@@ -351,7 +485,91 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     await prisma.baseClient.tenantScore.create({ data: { tenantId, personId: p1, scoredByUserId: admins.id } as never });
 
     await post(A, '/owner-statements/generate?period=2026-01', {}).expect(200);
-    const followUps = await prisma.baseClient.contractFollowUp.findMany({ where: { contractId }, select: { id: true } });
+
+    // ── Lo que hace falta para que el barrido alcance las rutas de detalle (ver UNREACHED).
+    const letter = await prisma.baseClient.collectionAction.create({
+      data: {
+        tenantId,
+        caseId: collection.id,
+        kind: 'CartaDocumento',
+        data: {
+          recipientName: 'Centinela Inquilina Sensible',
+          recipientAddress: 'Calle Ficticia 100',
+          propertyAddress: 'Calle Ficticia 100',
+          periods: '01/2026',
+          amount: '$ 150.000,00',
+          issuedOn: '20/01/2026',
+          termDays: 5,
+          extraText: '',
+        },
+      } as never,
+    });
+    const emailTemplate = await post(A, '/email-templates', { name: 'Plantilla del barrido', subject: 'Hola {{nombre}}', body: '<p>Hola {{nombre}}</p>' }).expect(201);
+    await post(A, '/contract-templates/seed-defaults', {}).expect((r) => expect(r.status).toBeLessThan(300));
+    const contractTemplates = (await get(A, '/contract-templates').expect(200)).body;
+    const service = await post(A, '/services', {
+      propertyId,
+      serviceType: 'Electricidad',
+      providerName: 'EPEC',
+      accountNumber: '123456789',
+      amount: 15000,
+      currency: 'ARS',
+      dueDay: 15,
+    }).expect(201);
+    await post(A, '/service-bills/bulk', [{ serviceId: service.body.id, period: '2026-01', amount: '1500.00' }]).expect(200);
+    const bills = (await get(A, `/service-bills?serviceId=${service.body.id}`).expect(200)).body.items as Array<{ id: string }>;
+    const charges = (
+      await post(A, '/charges', {
+        contractId,
+        chargedTo: 'Inquilino',
+        kind: 'Reparacion',
+        description: 'Canilla de la cocina',
+        amount: '8000.50',
+        incurredAt: '2026-01-20',
+      }).expect(201)
+    ).body.items as Array<{ id: string }>;
+    const fees = (
+      await post(A, '/fees', {
+        kind: 'AltaAlquiler',
+        contractId,
+        basis: 'TotalContrato',
+        baseAmount: '1800000',
+        pct: '5',
+        currency: 'ARS',
+        payers: [{ role: 'Inquilino', personId: p1 }],
+        installments: 1,
+        firstDueDate: '2026-02-01',
+      }).expect(201)
+    ).body.items as Array<{ id: string }>;
+    const valuation = await post(A, `/properties/${propertyId}/valuations`, {
+      valuationDate: '2026-01-15',
+      value: 180000,
+      currency: 'USD',
+      method: 'Comparativo',
+      appraiser: 'Tasador ficticio',
+    }).expect(201);
+    const batch = await post(A, '/import/batches', {
+      dryRun: true,
+      persons: [{ externalRef: 'BARRIDO-1', firstName: 'Lote', lastName: 'Ficticio' }],
+    }).expect((r) => expect(r.status).toBeLessThan(300));
+    const libros = await post(A, '/invoices/libro-iva/generate', { period: '2026-01', environment: 'simulado' }).expect((r) =>
+      expect(r.status).toBeLessThan(300),
+    );
+    await post(A, `/contracts/${contractId}/renew`, { start: '2028-01-02', end: '2029-01-01', rent: '160000' }).expect(201);
+    const followUps = [
+      await prisma.baseClient.contractFollowUp.create({ data: { tenantId, contractId, kind: 'Renovacion', dueDate: new Date('2027-10-01') } as never }),
+    ];
+    const pipelineIds = pipelines.map((pl) => pl.id);
+    const conversation = await prisma.baseClient.conversation.create({
+      data: { tenantId, channel: 'Email', address: 'centinela1@barrido.test', counterpartName: 'Centinela Inquilina', personId: p1, lastMessageAt: new Date('2026-01-21') } as never,
+    });
+    const moveOut = await prisma.baseClient.moveOutSettlement.create({
+      data: { tenantId, contractId, date: new Date('2026-01-25'), currency: 'ARS', items: [], totalOwed: '0', depositAvailable: '0', netAmount: '0' } as never,
+    });
+    stored.set('bills/barrido.pdf', Buffer.from('%PDF-1.4 boleta'));
+    const billDocument = await prisma.baseClient.billDocument.create({
+      data: { tenantId, channel: 'Archivo', sha256: 'barrido-sensible', storageKey: 'bills/barrido.pdf' } as never,
+    });
     const receipts = await prisma.baseClient.receipt.findMany({ where: { tenantId }, select: { id: true } });
     const accounts = await prisma.baseClient.financialAccount.findMany({ where: { tenantId }, select: { id: true } });
     const statements = await prisma.baseClient.ownerStatement.findMany({ where: { tenantId }, select: { id: true } });
@@ -378,6 +596,20 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       'financial-accounts': accounts.map((a) => a.id),
       'owner-statements': statements.map((s) => s.id),
       receipts: receipts.map((r) => r.id),
+      pipelines: pipelineIds,
+      'email-templates': [emailTemplate.body.id],
+      'contract-templates': ((contractTemplates.items ?? contractTemplates) as Array<{ id: string }>).map((t) => t.id).slice(0, 2),
+      services: [service.body.id],
+      'service-bills': bills.map((b) => b.id),
+      charges: charges.map((c) => c.id),
+      fees: fees.map((f) => f.id),
+      valuations: [valuation.body.id],
+      batches: [batch.body.id],
+      'libro-iva': ((libros.body.items ?? libros.body) as Array<{ id: string }>).map((l) => l.id),
+      actions: [letter.id],
+      conversations: [conversation.id],
+      documents: [billDocument.id],
+      'move-outs': [moveOut.id],
     });
 
     // ── Portal de la inquilina (persona 1).
@@ -399,10 +631,17 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
 
   it('CP-3240 — con la política por defecto el Admin ve los centinelas: el barrido no es vacío', async () => {
     const statuses: Record<string, number> = {};
-    const { hits, ok } = await sweep(staffRoutes(), tokens[UserRole.Admin], statuses);
+    const reached = new Set<string>();
+    const { hits, ok } = await sweep(staffRoutes(), tokens[UserRole.Admin], statuses, reached);
     report.admin = hits;
     report.adminStatuses = statuses;
     expect(ok).toBeGreaterThan(100);
+    // Lo que el barrido no alcanzó tiene que estar en la lista congelada, con su motivo, y nada más.
+    const unreached = staffRoutes()
+      .map((r) => `${r.method} ${r.path}`)
+      .filter((key) => !reached.has(key));
+    report.unreached = unreached;
+    expect([...new Set(unreached)].sort(byCode)).toEqual(Object.keys(UNREACHED).sort(byCode));
     const exposing = new Set(hits.map((h) => h.route));
     expect(exposing).toContain('GET /api/persons/:id');
     expect(exposing).toContain('GET /api/persons/export/csv');
@@ -456,6 +695,38 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     }
   }, 900000);
 
+  it('CP-3277 — lo fiscal se rige por invoices: sin documentos ni facturas, Soporte, Liquidaciones y el Gerente reciben 403 en comprobantes, emisores, Libro IVA y panel fiscal', async () => {
+    const roles = [UserRole.Soporte, UserRole.Liquidaciones, UserRole.Gerente];
+    await request(app.getHttpServer())
+      .put('/api/tenants/me/read-policy')
+      .set(auth(tokens[UserRole.Admin]))
+      .send({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin], 'persons.bankAccounts': [UserRole.Admin], invoices: [UserRole.Admin] })
+      .expect(200);
+    try {
+      const fiscal = ['/invoices', `/invoices/${ids.invoices[0]}`, '/invoices/issuers', '/invoices/libro-iva', '/dashboard/fiscal', `/persons/${ids.persons[1]}/invoicing-settings`];
+      const answers: string[] = [];
+      for (const role of roles) {
+        for (const path of fiscal) {
+          const res = await get(tokens[role], path);
+          if (res.status !== 403 || res.body.error === 'FORBIDDEN') {
+            if (res.status !== 403) answers.push(`${role} ${path} → ${res.status} ${findSentinels(JSON.stringify(res.body)).join(',')}`);
+          } else {
+            expect(res.body).toMatchObject({ error: 'READ_FORBIDDEN', resource: 'invoices' });
+          }
+        }
+      }
+      expect(answers).toEqual([]);
+      const admin = await get(tokens[UserRole.Admin], '/invoices/issuers').expect(200);
+      expect(findSentinels(JSON.stringify(admin.body))).toEqual(['cuit:2']);
+    } finally {
+      await restrict();
+    }
+  }, 300000);
+
+  it('CP-3278 — ninguna respuesta del barrido trae un dato centinela en un valor que el enmascarado no recorre (clase, Map, Set, toJSON)', () => {
+    expect(opaque.length === 0 ? [] : [...new Set(opaque.map((o) => `${o.route} · ${o.type} → ${o.found.join(', ')}`))]).toEqual([]);
+  });
+
   it('CP-3242 — el portal de la inquilina no muestra datos sensibles de otras personas', async () => {
     const { hits, ok } = await sweep(routes.filter((r) => r.portal), portalToken);
     report.portal = hits;
@@ -475,8 +746,8 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     expect(hits.map((h) => `${h.route} → ${h.found.join(', ')}`)).toEqual([]);
   }, 300000);
 
-  it('CP-3244 — cada excepción legítima es una ruta GET que la declara con @UnmaskedReads y el mismo motivo, y viceversa', () => {
-    const declared = Object.fromEntries(routes.filter((r) => r.unmaskedReason).map((r) => [`${r.method} ${r.path}`, r.unmaskedReason]));
+  it('CP-3244 — cada excepción legítima es una ruta (de cualquier método) que la declara con @UnmaskedReads y el mismo motivo, y viceversa', () => {
+    const declared = Object.fromEntries(allRoutes.filter((r) => r.unmaskedReason).map((r) => [`${r.method} ${r.path}`, r.unmaskedReason]));
     const listed = Object.fromEntries(Object.entries(BY_DESIGN).map(([route, { reason }]) => [route, reason]));
     expect(listed).toEqual(declared);
     for (const { reason, kinds } of Object.values(BY_DESIGN)) {
@@ -557,6 +828,85 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     });
   });
 
+  describe('escrituras que devuelven fichas, con un rol restringido (CP-3272)', () => {
+    beforeAll(async () => {
+      await restrict();
+    });
+
+    const send = (method: 'post' | 'patch' | 'put', token: string, path: string, body: unknown) =>
+      request(app.getHttpServer())[method](`/api${path}`).set(auth(token)).send(body as object);
+    const s4 = SENTINELS[3];
+    const s5 = SENTINELS[4];
+
+    it('CP-3272 — alta y edición de persona, proveedor, interesado, contrato y locadores: la respuesta a Ventas no trae ningún centinela', async () => {
+      const V = tokens[UserRole.Ventas];
+      const [p1, p2, p3] = people.map((p) => p.id);
+      const answers: Record<string, request.Response> = {};
+      answers['POST /persons'] = await send('post', V, '/persons', {
+        firstName: 'Centinela',
+        lastName: 'Escrita Sensible',
+        dni: s4.dni,
+        cuit: s4.cuit,
+        bankName: s4.bank,
+        cbu: s4.cbu,
+        bankAlias: s4.alias,
+      });
+      answers['PATCH /persons/:id'] = await send('patch', V, `/persons/${p1}`, { notes: 'Nota de Ventas' });
+      answers['POST /providers'] = await send('post', V, '/providers', {
+        firstName: 'Centinela',
+        lastName: 'Proveedora Escrita',
+        dni: s5.dni,
+        cuit: s5.cuit,
+        bankName: s5.bank,
+        cbu: s5.cbu,
+        bankAlias: s5.alias,
+        rubros: ['Gas'],
+        coverageZones: ['CABA'],
+      });
+      answers['PATCH /providers/:id'] = await send('patch', V, `/providers/${p2}`, { notes: 'Nota de Ventas' });
+      const pipelines = (await get(V, '/pipelines').expect(200)).body as Array<{ id: string }>;
+      answers['POST /leads'] = await send('post', V, '/leads', { personId: p1, pipelineId: pipelines[0].id, source: LeadSource.Referral });
+      answers['PATCH /leads/:id'] = await send('patch', V, `/leads/${ids.leads[0]}`, { notes: 'Nota de Ventas' });
+      const property = await send('post', V, '/properties', { title: 'Otra unidad', type: PropertyType.Departamento }).expect(201);
+      answers['POST /contracts'] = await send('post', V, '/contracts', {
+        propertyId: property.body.id,
+        contractType: ContractType.Alquiler,
+        status: ContractStatus.Activo,
+        startDate: '2026-02-01T00:00:00.000Z',
+        endDate: '2028-02-01T00:00:00.000Z',
+        rentAmount: '100000.00',
+        rentCurrency: 'ARS',
+        adjustmentType: AdjustmentType.IPC,
+        adjustmentPeriod: AdjustmentPeriod.Trimestral,
+        persons: [
+          { personId: p2, role: PersonRole.Propietario },
+          { personId: p1, role: PersonRole.Inquilino },
+          { personId: p3, role: PersonRole.Garante },
+        ],
+        guarantees: [],
+      });
+      const contractId = answers['POST /contracts'].body?.id ?? ids.contracts[0];
+      answers['PATCH /contracts/:id'] = await send('patch', V, `/contracts/${contractId}`, { notes: 'Nota de Ventas' });
+      const account = await prisma.baseClient.personBankAccount.findFirstOrThrow({ where: { personId: p2 } });
+      answers['PUT /contracts/:id/lessors'] = await send('put', V, `/contracts/${contractId}/lessors`, {
+        lessors: [{ personId: p2, payoutPct: '100', bankAccountId: account.id, validFrom: '2026-02-01' }],
+      });
+
+      const failed = Object.entries(answers)
+        .filter(([, r]) => r.status >= 300)
+        .map(([k, r]) => `${k} → ${r.status} ${r.body?.error ?? ''} ${JSON.stringify(r.body?.details ?? r.body?.message ?? '')}`);
+      expect(failed).toEqual([]);
+      const found = Object.fromEntries(Object.entries(answers).map(([k, r]) => [k, findSentinels(JSON.stringify(r.body))]));
+      expect(found).toEqual(Object.fromEntries(Object.keys(answers).map((k) => [k, []])));
+
+      // Lo escrito quedó escrito: quien lee documentos y cuentas lo ve.
+      const g = await get(tokens[UserRole.Gerente], `/persons/${answers['POST /persons'].body.id}`).expect(200);
+      expect(findSentinels(JSON.stringify(g.body))).toEqual(['alias:4', 'banco:4', 'cbu:4', 'cuit:4', 'dni:4']);
+      const lessors = await get(tokens[UserRole.Gerente], `/contracts/${contractId}/lessors`).expect(200);
+      expect(findSentinels(JSON.stringify(lessors.body))).toEqual(expect.arrayContaining(['cbu:2', 'alias:2']));
+    });
+  });
+
   describe('cada arreglo, de los dos lados de la política', () => {
     beforeAll(async () => {
       await restrict();
@@ -581,6 +931,27 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       expect(full.split('\r\n')[0]).toContain('CUIT/CUIL');
       expect(full).not.toContain('Columnas omitidas');
       expect(findSentinels(full)).toEqual(expect.arrayContaining(['cuit:1', 'cbu:2', 'alias:3', 'banco:1']));
+    });
+
+    it('CP-3279 — el CSV que exporta Ventas sin columnas protegidas se reimporta sin errores: la nota no es una fila', async () => {
+      const exported = (await fetchRaw('/api/persons/export/csv', tokens[UserRole.Ventas])).body;
+      expect(exported.toString('utf8')).toContain('# Realfy: Columnas omitidas');
+      const upload = await request(app.getHttpServer())
+        .post('/api/import/upload')
+        .set(auth(tokens[UserRole.Admin]))
+        .attach('file', exported, { filename: 'personas.csv', contentType: 'text/csv' })
+        .expect(201);
+      const persons = await prisma.baseClient.person.count({ where: { tenantId, deletedAt: null } });
+      expect(upload.body.rowCount).toBe(persons);
+      const validated = await post(tokens[UserRole.Admin], '/import/validate', {
+        fileId: upload.body.fileId,
+        entityType: 'person',
+        columnMappings: [
+          { sourceColumn: 'Nombre', targetField: 'firstName' },
+          { sourceColumn: 'Apellido', targetField: 'lastName' },
+        ],
+      }).expect((r) => expect(r.status).toBeLessThan(300));
+      expect({ total: validated.body.totalRows, errors: validated.body.errorRows }).toEqual({ total: persons, errors: 0 });
     });
 
     it('CP-3261 — contrato, liquidación e interesado: la cuenta del locador (también su alias) y los documentos de las partes se ocultan a Ventas y no al Gerente', async () => {
@@ -624,11 +995,17 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       expect(admin).toContain(`CUIT ${SENTINELS[1].cuit}`);
     });
 
-    it('CP-3264 — las rutas fiscales siguen mostrando el CUIT del receptor y del emisor a quien la política deja leer facturas', async () => {
+    it('CP-3264 — las rutas fiscales, de lectura y de escritura, siguen mostrando el CUIT del receptor y del emisor a quien la política deja leer facturas', async () => {
       const list = (await get(tokens[UserRole.Ventas], '/invoices').expect(200)).body;
       expect(findSentinels(JSON.stringify(list))).toEqual(['cuit:1']);
       const issuers = (await get(tokens[UserRole.Ventas], '/invoices/issuers').expect(200)).body;
       expect(findSentinels(JSON.stringify(issuers))).toEqual(['cuit:2']);
+      // También en una escritura fiscal: el emisor que edita Liquidaciones vuelve con su CUIT (antes salía en null).
+      const edited = await request(app.getHttpServer())
+        .patch(`/api/invoices/issuers/${ids.issuers[0]}`)
+        .set(auth(tokens[UserRole.Liquidaciones]))
+        .send({ businessName: 'Centinela Locador Sensible' });
+      expect([edited.status, findSentinels(JSON.stringify(edited.body))]).toEqual([200, ['cuit:2']]);
     });
   });
 });
