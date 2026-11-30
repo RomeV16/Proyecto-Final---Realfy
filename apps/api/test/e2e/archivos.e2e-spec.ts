@@ -15,7 +15,15 @@ import { KEY_VERSIONS_IN_USE, KeyringService, type KeyVersionsInUse } from '../.
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { TenantContextService } from '../../src/common/tenant/tenant-context.service';
-import { PDF_VARIANTS, objectStreamPdf, plainPdf } from '../../src/common/files/pdf-samples.testing';
+import {
+  ACTIVE_CASES,
+  OBJECT_STREAM_MODES,
+  PDF_VARIANTS,
+  classicPdf,
+  objectStreamDocument,
+  objectStreamPdf,
+  plainPdf,
+} from '../../src/common/files/pdf-samples.testing';
 import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { cleanDatabase, createUserDirect, loginUser, registerUser } from '../helpers/test-utils';
@@ -214,6 +222,40 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
         objects: before.objects + 1,
       });
     });
+
+    it('CP-3417 — segunda pasada del revisor por el almacén real: cada acción con cada forma de guardar el flujo de objetos, el adjunto válido y el tope de 10 MB de un documento de persona; nada queda guardado', async () => {
+      const before = { rows: await rawPrisma().storedFile.count(), objects: storage.objects.size };
+      const attempt = async (content: Buffer) => {
+        try {
+          await store({ purpose: 'PersonDocument', ownerId: personA, content });
+          return 'guardado';
+        } catch (err) {
+          const body = (err as { getResponse?: () => { error?: string; cause?: string } }).getResponse?.();
+          return body?.cause ?? body?.error ?? (err as Error).name;
+        }
+      };
+      // La causa exacta la fija pdf-structure.spec.ts; acá, que el almacén rechace con una causa de PDF (la barrera
+      // barata puede decir «acciones» antes que la estructura cuando el nombre está en claro).
+      const wrong: string[] = [];
+      for (const [name, { objs, expected }] of Object.entries(ACTIVE_CASES)) {
+        for (const mode of OBJECT_STREAM_MODES) {
+          const got = await attempt(objectStreamDocument(objs, mode));
+          if (got !== expected && !(mode === 'plain' && got === 'actions')) wrong.push(`${name}/${mode}: ${got}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+      const embedded = classicPdf([
+        '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a.exe) 4 0 R] >> >> >>',
+        '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+        '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+        '<< /Type /Filespec /F (a.exe) /EF << /F 5 0 R >> >>',
+        '<< /Length 11 >>\nstream\nMZ-fake-exe\nendstream',
+      ]);
+      expect(await attempt(embedded)).toBe('attachments');
+      const elevenMb = Buffer.concat([PDF, Buffer.alloc(11 * 1024 * 1024, 0x20)]);
+      expect(await attempt(elevenMb)).toBe('FILE_TOO_LARGE');
+      expect({ rows: await rawPrisma().storedFile.count(), objects: storage.objects.size }).toEqual(before);
+    }, 120000);
   });
 
   describe('GET /files/:id', () => {
