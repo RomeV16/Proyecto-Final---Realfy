@@ -120,12 +120,15 @@ describe('IssuersService', () => {
       expect(prisma.client.arcaIssuer.update).not.toHaveBeenCalled();
     });
 
-    it('CP-1923: acepta el dígito verificador 9 de un CUIT cuyo resto es 1', async () => {
+    it('CP-1923, CP-2997: el dígito verificador es el de la regla única; con resto 1 el número no es válido', async () => {
       const prisma = buildPrismaMock();
       const svc = await buildService(prisma);
-      // 20-00000001-9: suma 12 (resto 1) -> el verificador que informa ARCA es 9.
-      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-00000001-9' })).resolves.toBeDefined();
+      // 20-00000001-9: suma 12 (resto 1). La regla única es la estricta: ARCA no emite ese número (cambia el prefijo).
+      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-00000001-9' })).rejects.toThrow(BadRequestException);
       await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-00000001-1' })).rejects.toThrow(BadRequestException);
+      // Con puntos o espacios no: el emisor se guarda y se manda a ARCA con once dígitos, con o sin guiones.
+      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20.12345678.6' })).rejects.toThrow(BadRequestException);
+      await expect(svc.createIssuer({ ...VALID_CREATE, cuit: '20-12345678-6' })).resolves.toBeDefined();
     });
 
     it('auto-flags isSelf=true when CUIT matches tenant.cuit', async () => {

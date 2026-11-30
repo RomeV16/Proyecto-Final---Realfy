@@ -228,7 +228,6 @@ export {
   AssignPersonRoleSchema,
   CreatePersonBankAccountSchema,
   UpdatePersonBankAccountSchema,
-  validateCuit,
   canonicalCuit,
   cuitDigits,
   cuitField,

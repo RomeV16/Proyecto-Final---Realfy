@@ -11,7 +11,7 @@ import { S3Service } from '../../common/media/s3.service';
 
 const PERIOD = periodKey(todayInAR());
 const ISSUER_A = { cuit: '30-00000003-1', businessName: 'Emisor A' };
-const ISSUER_B = { cuit: '30-00000004-9', businessName: 'Emisor B (locador)' };
+const ISSUER_B = { cuit: '30-00000005-8', businessName: 'Emisor B (locador)' };
 
 const voucher = (overrides: Record<string, unknown> = {}) => ({
   id: 'c-1',

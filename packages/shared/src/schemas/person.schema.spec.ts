@@ -1,4 +1,5 @@
-import { canonicalCuit, cuitDigits, CreatePersonSchema, UpdatePersonSchema, validateCuit } from './person.schema';
+import { canonicalCuit, cuitDigits, CreatePersonSchema, UpdatePersonSchema } from './person.schema';
+import { isValidCuit as validateCuit } from '../cuit';
 import { CreateProviderSchema, UpdateProviderSchema } from './provider.schema';
 import { PersonImportRowSchema } from './import-row.schema';
 

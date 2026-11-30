@@ -16,6 +16,9 @@ import type {
 
 // ─── Service ──────────────────────────────────────────────────────────────────
 
+/** Como lo guarda y lo manda a ARCA: once dígitos, con o sin guiones (sin puntos ni espacios). */
+const ISSUER_CUIT_FORMAT = /^\d{2}-?\d{8}-?\d$/;
+
 @Injectable()
 export class IssuersService {
   private readonly logger = new Logger(IssuersService.name);
@@ -41,7 +44,7 @@ export class IssuersService {
     const tenantId = this.tenantContext.getTenantId()!;
 
     // Validate CUIT checksum
-    if (!isValidCuit(data.cuit)) {
+    if (!ISSUER_CUIT_FORMAT.test(data.cuit) || !isValidCuit(data.cuit)) {
       throw new BadRequestException({
         error: 'INVALID_CUIT',
         message: `CUIT ${data.cuit} failed checksum validation`,
@@ -116,7 +119,7 @@ export class IssuersService {
     }
 
     if (data.cuit !== undefined && cuitDigits(data.cuit) !== cuitDigits(issuer.cuit)) {
-      if (!isValidCuit(data.cuit)) {
+      if (!ISSUER_CUIT_FORMAT.test(data.cuit) || !isValidCuit(data.cuit)) {
         throw new BadRequestException({ error: 'INVALID_CUIT', message: `CUIT ${data.cuit} failed checksum validation` });
       }
       // El CUIT identifica al emisor ante ARCA y en cada comprobante emitido: con comprobantes (o intentos de

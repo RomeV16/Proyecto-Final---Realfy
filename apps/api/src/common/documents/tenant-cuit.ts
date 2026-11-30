@@ -1,4 +1,4 @@
-import { validateCuit } from '@realfy/shared';
+import { isValidCuit } from '@realfy/shared';
 
 /**
  * Un CUIT de la inmobiliaria que se puede imprimir en un documento: con el formato `XX-XXXXXXXX-X` y el dígito
@@ -6,7 +6,7 @@ import { validateCuit } from '@realfy/shared';
  */
 export function isPrintableCuit(cuit: string | null | undefined): cuit is string {
   const value = cuit?.trim();
-  return !!value && /^\d{2}-\d{8}-\d$/.test(value) && validateCuit(value);
+  return !!value && /^\d{2}-\d{8}-\d$/.test(value) && isValidCuit(value);
 }
 
 /** El CUIT listo para imprimir, o `null` si falta o no es válido. Es el único camino de todos los documentos. */

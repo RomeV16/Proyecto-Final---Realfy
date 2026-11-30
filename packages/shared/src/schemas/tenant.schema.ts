@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Currency, Province, TenantTier } from '../enums';
 import { AR_TIME_ZONE } from '../date-utils';
-import { validateCuit } from './person.schema';
+import { isValidCuit } from '../cuit';
 
 export const CreateTenantSchema = z.object({
   name: z.string().min(2).max(200),
@@ -51,7 +51,7 @@ const editableCuit = z
   .refine((v) => v === null || /^\d{2}-\d{8}-\d$/.test(v), {
     message: 'CUIT must be in format XX-XXXXXXXX-X',
   })
-  .refine((v) => v === null || validateCuit(v), {
+  .refine((v) => v === null || isValidCuit(v), {
     message: 'Invalid CUIT check digit',
   });
 

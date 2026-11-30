@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { apiClient } from '@/lib/api-client';
-import { FiscalCondition } from '@realfy/shared';
+import { FiscalCondition, isValidCuit } from '@realfy/shared';
 import type { ArcaIssuerDTO } from '@/lib/schemas/invoices';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -27,17 +27,6 @@ function DelegationBadge({ status }: { status: string }) {
   );
 }
 
-/* ── CUIT validation ── */
-
-function validateCuit(raw: string): boolean {
-  const clean = raw.replace(/[-\s]/g, '');
-  if (!/^\d{11}$/.test(clean)) return false;
-  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
-  const sum = weights.reduce((acc, w, i) => acc + w * Number(clean[i]), 0);
-  const rem = sum % 11;
-  const chk = rem === 0 ? 0 : rem === 1 ? 9 : 11 - rem;
-  return chk === Number(clean[10]);
-}
 
 /* ── Add Issuer Modal ── */
 
@@ -86,7 +75,7 @@ function AddIssuerForm({
   }
 
   function handleCuitBlur() {
-    if (cuit && !validateCuit(cuit)) {
+    if (cuit && !isValidCuit(cuit)) {
       setCuitError(t('cuitInvalid'));
     } else {
       setCuitError('');
@@ -95,7 +84,7 @@ function AddIssuerForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!validateCuit(cuit)) {
+    if (!isValidCuit(cuit)) {
       setCuitError(t('cuitInvalid'));
       return;
     }

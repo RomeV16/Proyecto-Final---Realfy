@@ -88,7 +88,7 @@ describe('CP-1942: FiscalPdfService: PDF del comprobante', () => {
   });
 
   it('CP-1947: usa la copia del emisor guardada al emitir aunque después se edite el emisor', async () => {
-    const edited = { ...ISSUER, businessName: 'Razón Social Nueva', cuit: '30-00000004-9', businessAddress: 'Otro domicilio 9' };
+    const edited = { ...ISSUER, businessName: 'Razón Social Nueva', cuit: '30-00000005-8', businessAddress: 'Otro domicilio 9' };
     const { service, render } = build({ row: comprobante({ issuer: edited }) });
     await service.generatePdfForComprobante('c-1');
     const texts = textsOf(render.mock.calls[0][0].content).join(' ');
