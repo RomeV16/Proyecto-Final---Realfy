@@ -49,6 +49,7 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
+  dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
@@ -352,13 +353,18 @@ export class PersonsService {
    */
   async restore(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
-    const summary = await this.prisma.client.$transaction(async (tx: any) =>
-      restorePersonInTx(tx, this.audit, { tenantId, userId: this.tenantContext.getUserId() }, id),
+    // A quien no lee documentos, ni el 409 por el CUIT de otra viva ni el aviso del DNI repetido le dicen quién es.
+    const summary = await hideDocumentOwnerUnlessReadable(
+      () =>
+        this.prisma.client.$transaction(async (tx: any) =>
+          restorePersonInTx(tx, this.audit, { tenantId, userId: this.tenantContext.getUserId() }, id),
+        ),
+      () => this.canReadDocuments(),
     );
     this.logger.log(
       `Person restored: personId=${id} leadsRestored=${summary.leadsRestored.length} profileRestored=${summary.providerProfileRestored}`,
     );
-    return { ...summary, person: await this.findOne(id) };
+    return { ...dniTwinForReader(summary, await this.canReadDocuments()), person: await this.findOne(id) };
   }
 
   // ─── Role Management ───────────────────────────────

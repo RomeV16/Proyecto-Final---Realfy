@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { NotFoundException } from '@nestjs/common';
 import {
   assertCuitAvailable,
+  dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
   isCuitConflict,
   pickPersonFields,
@@ -112,8 +113,23 @@ describe('hideDocumentOwnerUnlessReadable (CP-3255)', () => {
     const deleted = new ConflictException({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: 'x', personId: 'p9' });
     expect(await responseOf(deleted, false)).toEqual({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: expect.stringContaining('restaure') });
 
+    const restore = new ConflictException({ error: 'PERSON_RESTORE_CONFLICT', message: 'Ana Viva ya tiene ese CUIT.', field: 'cuit', conflictingPerson: { id: 'p9', name: 'Ana Viva' } });
+    const restoreHidden = await responseOf(restore, false);
+    expect(restoreHidden).toEqual({ error: 'PERSON_RESTORE_CONFLICT', message: expect.stringContaining('lo resuelva') });
+    expect(JSON.stringify(restoreHidden)).not.toMatch(/p9|Ana Viva/);
+    expect(await responseOf(restore, true)).toMatchObject({ conflictingPerson: { id: 'p9' } });
+
     const other = new NotFoundException({ error: 'PERSON_NOT_FOUND', personId: 'p9' });
     await expect(hideDocumentOwnerUnlessReadable(failWith(other), async () => false)).rejects.toBe(other);
     await expect(hideDocumentOwnerUnlessReadable(async () => 'ok', async () => false)).resolves.toBe('ok');
+  });
+});
+
+describe('dniTwinForReader (CP-3276)', () => {
+  it('CP-3276 — el aviso del DNI repetido al restaurar no dice quién es a quien no lee documentos', () => {
+    const summary = { personId: 'p1', dniTwin: { id: 'p9', name: 'Ana Viva' } };
+    expect(dniTwinForReader(summary, true)).toBe(summary);
+    expect(dniTwinForReader(summary, false)).toEqual({ personId: 'p1', dniTwin: { id: null, name: null } });
+    expect(dniTwinForReader({ personId: 'p1', dniTwin: null }, false)).toEqual({ personId: 'p1', dniTwin: null });
   });
 });

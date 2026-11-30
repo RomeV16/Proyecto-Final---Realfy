@@ -103,7 +103,20 @@ const DOCUMENT_OWNER_ERRORS: Record<string, string> = {
   PERSON_DNI_BELONGS_TO_DELETED: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
   PERSON_CUIT_EXISTS: 'Ya hay otra persona con ese CUIT/CUIL. Pedile a un Admin o a un Gerente que la busque.',
   PROVIDER_ALREADY_EXISTS: 'Ya hay un proveedor con ese CUIT. Pedile a un Admin o a un Gerente que lo busque.',
+  PERSON_RESTORE_CONFLICT: 'Otra persona activa ya tiene ese CUIT. Pedile a un Admin o a un Gerente que lo resuelva.',
 };
+
+/**
+ * La persona viva con el mismo DNI que avisa una restauración (`dniTwin`), sin decir quién es a un rol que no puede
+ * leer documentos: queda el aviso de que hay otra, sin su id ni su nombre.
+ */
+export function dniTwinForReader<T extends { dniTwin: { id: string; name: string } | null }>(
+  summary: T,
+  canReadDocuments: boolean,
+): Omit<T, 'dniTwin'> & { dniTwin: { id: string | null; name: string | null } | null } {
+  if (canReadDocuments || !summary.dniTwin) return summary;
+  return { ...summary, dniTwin: { id: null, name: null } };
+}
 
 /**
  * Corre el alta o el cambio y, si se rechaza porque el CUIT o el DNI es de otra persona (viva o eliminada), a quien

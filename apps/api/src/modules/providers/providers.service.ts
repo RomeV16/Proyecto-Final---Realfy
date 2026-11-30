@@ -16,6 +16,7 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
+  dniTwinForReader,
   hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
@@ -397,7 +398,7 @@ export class ProvidersService {
   async restore(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
     const ids = { tenantId, userId: this.tenantContext.getUserId() };
-    const result = await this.prisma.client.$transaction(async (tx: any) => {
+    const result = await hideDocumentOwnerUnlessReadable(() => this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'persons', tenantId, id);
       const person = await tx.person.findFirst({
         where: { id, providerProfile: { isNot: null }, ...includeDeleted() },
@@ -451,9 +452,11 @@ export class ProvidersService {
         profilePaused: profile.isActive === false,
         roleRestored: !hasRole,
       };
-    });
+    }), () => this.canReadDocuments());
     this.logger.log(`Provider restored: personId=${id} personRestored=${result.personRestored}`);
-    return { ...result, provider: await this.findOne(id) };
+    // El aviso del DNI repetido no dice quién es a quien no lee documentos.
+    const shown = 'dniTwin' in result ? dniTwinForReader(result, await this.canReadDocuments()) : result;
+    return { ...shown, provider: await this.findOne(id) };
   }
 
   // ─── For Ticket (filtered by rubro + zone) ────────────
