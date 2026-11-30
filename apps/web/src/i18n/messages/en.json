@@ -1138,7 +1138,7 @@
    "title": "Invite a new user",
    "email": "Email",
    "emailPlaceholder": "user@example.com",
-   "role": "Role",
+   "role": "Roles",
    "rolePlaceholder": "Choose a role",
    "submit": "Create invitation",
    "submitting": "Creating…",
@@ -1149,7 +1149,7 @@
   "table": {
    "name": "Name",
    "email": "Email",
-   "role": "Role",
+   "role": "Roles",
    "status": "Status",
    "lastLogin": "Last sign-in",
    "actions": "Actions",
@@ -1166,7 +1166,7 @@
    "Lectura": "Read-only"
   },
   "actions": {
-   "changeRole": "Change role",
+   "changeRole": "Change roles",
    "deactivate": "Deactivate",
    "activate": "Activate",
    "resendInvitation": "Resend invitation",
@@ -1184,11 +1184,26 @@
   "neverLoggedIn": "Has not signed in yet",
   "pendingName": "Pending acceptance",
   "roleDialog": {
-   "title": "Change role",
-   "body": "Role of {name}",
-   "submit": "Save role",
-   "success": "Role updated",
-   "error": "The role could not be changed"
+   "title": "Change roles",
+   "body": "Roles of {name}",
+   "submit": "Save roles",
+   "success": "Roles updated",
+   "error": "The roles could not be changed"
+  },
+  "rolesMulti": {
+   "required": "Choose at least one role",
+   "summaryTitle": "Besides what the whole team sees, they can open:",
+   "summaryNone": "Only what the whole team sees.",
+   "lecturaNote": "Read-only does not restrict the other roles: permissions add up.",
+   "descriptions": {
+    "Admin": "Everything, including tax settings, indexes, permissions and the team.",
+    "Gerente": "All day-to-day work: properties, people, contracts, settlements and payments.",
+    "Ventas": "Portfolio, people, contracts and leads.",
+    "Liquidaciones": "Settlements, payments, remittances, fiscal documents and reports.",
+    "Soporte": "Tickets and providers.",
+    "Marketing": "Email templates, listings and messages to leads.",
+    "Lectura": "Views whatever the read policy allows; changes nothing."
+   }
   },
   "confirm": {
    "deactivateTitle": "Deactivate user",
@@ -6931,6 +6946,7 @@
  "permissions": {
   "title": "Read permissions",
   "subtitle": "Choose which roles can read the agency's sensitive data. By default every team role reads everything, except people's document files, which only the administrator and the manager can open.",
+  "unionNote": "With several roles the union applies: a team member can read a piece of data if any of their roles can.",
   "cardSubtitle": "Which roles read documents, people's files, bank accounts, commissions and finances",
   "readOnly": "Only the administrator can change read permissions.",
   "table": {

@@ -134,6 +134,7 @@ export function ReadPolicyManager() {
         <div>
           <h1 className="h1">{t('title')}</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">{t('subtitle')}</p>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">{t('unionNote')}</p>
         </div>
         <div className="flex gap-2">
           <Button variant="ghost" onClick={openAll} disabled={busy || draft === null}>

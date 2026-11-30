@@ -1138,7 +1138,7 @@
    "title": "Invitar nuevo usuario",
    "email": "Correo electrónico",
    "emailPlaceholder": "usuario@ejemplo.com",
-   "role": "Rol",
+   "role": "Roles",
    "rolePlaceholder": "Seleccioná un rol",
    "submit": "Crear invitación",
    "submitting": "Creando…",
@@ -1149,7 +1149,7 @@
   "table": {
    "name": "Nombre",
    "email": "Correo electrónico",
-   "role": "Rol",
+   "role": "Roles",
    "status": "Estado",
    "lastLogin": "Último acceso",
    "actions": "Acciones",
@@ -1166,7 +1166,7 @@
    "Lectura": "Solo lectura"
   },
   "actions": {
-   "changeRole": "Cambiar rol",
+   "changeRole": "Cambiar roles",
    "deactivate": "Desactivar",
    "activate": "Activar",
    "resendInvitation": "Reenviar invitación",
@@ -1184,11 +1184,26 @@
   "neverLoggedIn": "Todavía no ingresó",
   "pendingName": "Pendiente de aceptar",
   "roleDialog": {
-   "title": "Cambiar rol",
-   "body": "Rol de {name}",
-   "submit": "Guardar rol",
-   "success": "Rol actualizado",
-   "error": "No se pudo cambiar el rol"
+   "title": "Cambiar roles",
+   "body": "Roles de {name}",
+   "submit": "Guardar roles",
+   "success": "Roles actualizados",
+   "error": "No se pudieron cambiar los roles"
+  },
+  "rolesMulti": {
+   "required": "Elegí al menos un rol",
+   "summaryTitle": "Además de lo que ve todo el equipo, entra a:",
+   "summaryNone": "Solo a lo que ve todo el equipo.",
+   "lecturaNote": "Solo lectura no limita a los otros roles: los permisos se suman.",
+   "descriptions": {
+    "Admin": "Todo, incluidos la configuración fiscal, los índices, los permisos y el equipo.",
+    "Gerente": "Todo el trabajo diario: propiedades, personas, contratos, liquidaciones y cobros.",
+    "Ventas": "Cartera, personas, contratos e interesados.",
+    "Liquidaciones": "Liquidaciones, cobros, rendiciones, comprobantes y reportes.",
+    "Soporte": "Tickets y proveedores.",
+    "Marketing": "Plantillas de correo, publicaciones y envíos a interesados.",
+    "Lectura": "Consulta lo que le deja ver la política de lectura; no modifica nada."
+   }
   },
   "confirm": {
    "deactivateTitle": "Desactivar usuario",
@@ -6931,6 +6946,7 @@
  "permissions": {
   "title": "Permisos de lectura",
   "subtitle": "Elegí qué roles pueden leer los datos sensibles de la inmobiliaria. Por defecto todos los roles del equipo leen todo, salvo los archivos de documentos de personas, que abren solo el administrador y el gerente.",
+  "unionNote": "Con varios roles vale la unión: una persona del equipo lee un dato si alguno de sus roles puede leerlo.",
   "cardSubtitle": "Qué roles leen documentos, archivos de personas, cuentas bancarias, comisiones y finanzas",
   "readOnly": "Solo el administrador puede cambiar los permisos de lectura.",
   "table": {
