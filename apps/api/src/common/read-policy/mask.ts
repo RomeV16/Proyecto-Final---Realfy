@@ -1,14 +1,21 @@
 import type { ReadResource } from '@realfy/shared';
 
 /**
- * Campos de la respuesta que protege cada recurso enmascarable. `bankAccount` es la cuenta elegida de un locador en
- * el contrato (la fila entera: banco, CBU, alias y titular) y `alias` el alias de una fila de cuenta bancaria.
+ * Campos de la respuesta que protege cada recurso enmascarable, por nombre de clave. `bankAccount` es la cuenta
+ * elegida de un locador en el contrato (la fila entera: banco, CBU, alias y titular).
  */
 const MASKED_FIELDS: Partial<Record<ReadResource, readonly string[]>> = {
   'persons.document': ['dni', 'cuit'],
-  'persons.bankAccounts': ['cbu', 'bankAlias', 'bankName', 'bankAccounts', 'bankAccount', 'alias'],
+  'persons.bankAccounts': ['cbu', 'bankAlias', 'bankName', 'bankAccounts', 'bankAccount'],
   'contracts.commission': ['commission'],
 };
+
+/**
+ * Claves de una fila de cuenta bancaria que solo se tapan DENTRO de esa fila (un objeto con `cbu`), cuando se tapan
+ * las cuentas: `alias` o `holder` en cualquier otro lugar son otra cosa (el alias de un bloque de plantilla, quién
+ * tiene unas llaves).
+ */
+const ACCOUNT_ROW_FIELDS = ['alias', 'holder'] as const;
 
 /**
  * Recursos que se enmascaran en TODAS las respuestas del personal, aunque la ruta no lo pida con `@MaskReads`: los
@@ -17,40 +24,78 @@ const MASKED_FIELDS: Partial<Record<ReadResource, readonly string[]>> = {
  */
 export const DEFAULT_MASKED_RESOURCES: readonly ReadResource[] = ['persons.document', 'persons.bankAccounts'];
 
+/**
+ * Profundidad máxima que se recorre. Más abajo no se sabe qué hay: `maskFields` corta la rama en `null` (falla
+ * cerrado, sin desbordar la pila) y `hasMaskedField` la cuenta como sensible.
+ */
+export const MAX_MASK_DEPTH = 64;
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (v === null || typeof v !== 'object') return false;
   const proto = Object.getPrototypeOf(v);
   return proto === Object.prototype || proto === null;
 }
 
-/**
- * Devuelve una copia de la respuesta con los campos dados en null, a cualquier
- * profundidad. Fechas, decimales y demás instancias no se recorren.
- */
-export function maskFields<T>(value: T, fields: ReadonlySet<string>): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => maskFields(item, fields)) as unknown as T;
-  }
-  if (isPlainObject(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [key, v] of Object.entries(value)) {
-      out[key] = fields.has(key) ? null : maskFields(v, fields);
-    }
-    return out as T;
-  }
-  return value;
+/** Un objeto que se serializa con su propio `toJSON`: lo que sale no son sus claves, así que no se recorre. */
+function hasOwnSerializer(v: Record<string, unknown>): boolean {
+  return typeof v.toJSON === 'function';
 }
 
-/** True si la respuesta tiene, a cualquier profundidad, alguno de los campos dados con un valor (no nulo). */
-export function hasMaskedField(value: unknown, fields: ReadonlySet<string>): boolean {
-  if (Array.isArray(value)) return value.some((item) => hasMaskedField(item, fields));
-  if (isPlainObject(value)) {
-    for (const [key, v] of Object.entries(value)) {
-      if (fields.has(key) && v !== null && v !== undefined) return true;
-      if (hasMaskedField(v, fields)) return true;
+/**
+ * Devuelve una copia de la respuesta con los campos dados en null, a cualquier profundidad (hasta
+ * {@link MAX_MASK_DEPTH}; un ciclo se corta en null). No recorre (quedan tal cual): instancias de clase (fechas,
+ * decimales, `Buffer`, `StreamableFile`), `Map` y `Set`, ni objetos con `toJSON` propio.
+ */
+export function maskFields<T>(value: T, fields: ReadonlySet<string>): T {
+  return maskAt(value, fields, 0, new Set<object>()) as T;
+}
+
+function maskAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: Set<object>): unknown {
+  const container = Array.isArray(value) || (isPlainObject(value) && !hasOwnSerializer(value));
+  if (!container) return value;
+  if (depth >= MAX_MASK_DEPTH || ancestors.has(value as object)) return null;
+  ancestors.add(value as object);
+  try {
+    if (Array.isArray(value)) return value.map((item) => maskAt(item, fields, depth + 1, ancestors));
+    const row = value as Record<string, unknown>;
+    const accountRow = fields.has('cbu') && Object.prototype.hasOwnProperty.call(row, 'cbu');
+    const out: Record<string, unknown> = {};
+    for (const [key, v] of Object.entries(row)) {
+      const hidden = fields.has(key) || (accountRow && (ACCOUNT_ROW_FIELDS as readonly string[]).includes(key));
+      out[key] = hidden ? null : maskAt(v, fields, depth + 1, ancestors);
     }
+    return out;
+  } finally {
+    ancestors.delete(value as object);
   }
-  return false;
+}
+
+/**
+ * True si la respuesta tiene, a cualquier profundidad, alguno de los campos dados con un valor (no nulo). Recorre lo
+ * mismo que {@link maskFields}; más allá de {@link MAX_MASK_DEPTH} responde true (no se sabe qué hay).
+ */
+export function hasMaskedField(value: unknown, fields: ReadonlySet<string>): boolean {
+  return hasAt(value, fields, 0, new Set<object>());
+}
+
+function hasAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: Set<object>): boolean {
+  const container = Array.isArray(value) || (isPlainObject(value) && !hasOwnSerializer(value));
+  if (!container || ancestors.has(value as object)) return false;
+  if (depth >= MAX_MASK_DEPTH) return true;
+  ancestors.add(value as object);
+  try {
+    if (Array.isArray(value)) return value.some((item) => hasAt(item, fields, depth + 1, ancestors));
+    const row = value as Record<string, unknown>;
+    const accountRow = fields.has('cbu') && Object.prototype.hasOwnProperty.call(row, 'cbu');
+    for (const [key, v] of Object.entries(row)) {
+      const sensitive = fields.has(key) || (accountRow && (ACCOUNT_ROW_FIELDS as readonly string[]).includes(key));
+      if (sensitive && v !== null && v !== undefined) return true;
+      if (hasAt(v, fields, depth + 1, ancestors)) return true;
+    }
+    return false;
+  } finally {
+    ancestors.delete(value as object);
+  }
 }
 
 export function fieldsToMask(resources: readonly ReadResource[]): Set<string> {

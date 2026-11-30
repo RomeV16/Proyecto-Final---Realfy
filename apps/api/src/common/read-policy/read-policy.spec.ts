@@ -6,7 +6,7 @@ import { MASK_READS_KEY, READ_RESOURCE_KEY, UNMASKED_READS_KEY } from './read-re
 import { ReadPolicyGuard } from './read-policy.guard';
 import { ReadMaskInterceptor } from './read-mask.interceptor';
 import { ReadPolicyService } from './read-policy.service';
-import { fieldsToMask, hasMaskedField, maskFields } from './mask';
+import { fieldsToMask, hasMaskedField, maskFields, MAX_MASK_DEPTH } from './mask';
 import { maskResources, unreadableForCurrentUser } from './current-reader';
 
 const RESTRICTED = {
@@ -163,7 +163,7 @@ describe('ReadMaskInterceptor', () => {
       await firstValueFrom(plain.intercept(ctx({}, { personId: 'p1', tenantId: 't1' }), handler()) as never),
     ).toBe(body);
     expect(await firstValueFrom(plain.intercept(ctx({}), handler()) as never)).toBe(body);
-    expect(loaded.getPolicy).toHaveBeenCalledTimes(1);
+    expect(loaded.getPolicy).not.toHaveBeenCalled();
 
     const byDesign = new ReadMaskInterceptor(reflectorFor({ [UNMASKED_READS_KEY]: 'dato fiscal' }), loaded);
     expect(
@@ -171,17 +171,59 @@ describe('ReadMaskInterceptor', () => {
     ).toBe(body);
   });
 
-  it('CP-3254 — si la política no se puede cargar, el enmascarado por defecto tapa todo sin rechazar la respuesta', async () => {
+  it('CP-3254 — sin la política cargada, el enmascarado por defecto rechaza con 403 a quien no es Admin (como @MaskReads)', async () => {
     const i = new ReadMaskInterceptor(
       reflectorFor({}),
       policies(async () => {
         throw new Error('db caída');
       }),
     );
-    const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never,
+    const err = await firstValueFrom(
+      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never,
+    ).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect((err as ForbiddenException).getResponse()).toMatchObject({ error: 'READ_FORBIDDEN' });
+  });
+
+  it('CP-3269 — el Admin lee todo por esquema: no se le enmascara ni se consulta la política, aunque no cargue', async () => {
+    const broken = policies(async () => {
+      throw new Error('db caída');
+    });
+    const plain = new ReadMaskInterceptor(reflectorFor({}), broken);
+    expect(await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never)).toEqual(body);
+    const explicit = new ReadMaskInterceptor(reflectorFor({ [MASK_READS_KEY]: resources }), broken);
+    expect(await firstValueFrom(explicit.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never)).toEqual(body);
+    expect(broken.getPolicy).not.toHaveBeenCalled();
+  });
+
+  it('CP-3270 — un @MaskReads explícito se suma al enmascarado por defecto: no deja de tapar documentos ni cuentas', async () => {
+    const i = new ReadMaskInterceptor(
+      reflectorFor({ [MASK_READS_KEY]: ['contracts.commission'] }),
+      policies(async () => ({ ...RESTRICTED, 'contracts.commission': [UserRole.Admin] })),
     );
-    expect(out).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null });
+    const withCommission = { ...body, commission: { percentage: 5 } };
+    const out = await firstValueFrom(
+      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(withCommission)) as never,
+    );
+    expect(out).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null, commission: null });
+  });
+
+  it('CP-3271 — una escritura de quien no es Admin consulta la política antes de ejecutarse: si no carga, 403 sin escribir', async () => {
+    const run = jest.fn(() => of(body));
+    const i = new ReadMaskInterceptor(
+      reflectorFor({}),
+      policies(async () => {
+        throw new Error('db caída');
+      }),
+    );
+    const write = {
+      getHandler: () => () => undefined,
+      getClass: () => class {},
+      switchToHttp: () => ({ getRequest: () => ({ user: { role: UserRole.Ventas, tenantId: 't1' }, method: 'POST' }) }),
+    } as unknown as ExecutionContext;
+    const err = await firstValueFrom(i.intercept(write, { handle: run }) as never).catch((e) => e);
+    expect(err).toBeInstanceOf(ForbiddenException);
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('falla cerrado si la política no se puede cargar', async () => {
@@ -193,7 +235,7 @@ describe('ReadMaskInterceptor', () => {
     );
     await expect(
       firstValueFrom(
-        i.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never,
+        i.intercept(ctx({}, { role: UserRole.Gerente, tenantId: 't1' }), handler()) as never,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -223,6 +265,51 @@ describe('maskFields', () => {
       commission: null,
       id: 1,
     });
+  });
+});
+
+describe('maskFields: profundidad, ciclos, lo que no recorre y el alias de una cuenta (CP-3273)', () => {
+  const bank = fieldsToMask(['persons.bankAccounts']);
+
+  it('CP-3273 — corta en null más allá del límite y en un ciclo, sin desbordar la pila, y no recorre clases, Map, Set ni toJSON', () => {
+    let deep: Record<string, unknown> = { dni: '1' };
+    for (let i = 0; i < 20000; i++) deep = { child: deep };
+    expect(() => maskFields(deep, fieldsToMask(['persons.document']))).not.toThrow();
+    expect(hasMaskedField(deep, fieldsToMask(['persons.document']))).toBe(true);
+    let cut: unknown = maskFields(deep, fieldsToMask(['persons.document']));
+    for (let i = 0; i < MAX_MASK_DEPTH; i++) cut = (cut as Record<string, unknown>).child;
+    expect(cut).toBeNull();
+
+    const cyclic: Record<string, unknown> = { dni: '1', name: 'A' };
+    cyclic.self = cyclic;
+    expect(maskFields(cyclic, fieldsToMask(['persons.document']))).toEqual({ dni: null, name: 'A', self: null });
+    expect(hasMaskedField({ a: cyclic }, fieldsToMask(['persons.document']))).toBe(true);
+
+    class Row {
+      dni = '1';
+    }
+    const opaque = { row: new Row(), map: new Map([['dni', '1']]), set: new Set(['1']), custom: { dni: '1', toJSON: () => ({ dni: '1' }) } };
+    const out = maskFields(opaque, fieldsToMask(['persons.document']));
+    expect(out.row).toBe(opaque.row);
+    expect(out.map).toBe(opaque.map);
+    expect(out.custom).toBe(opaque.custom);
+    expect(hasMaskedField(opaque, fieldsToMask(['persons.document']))).toBe(false);
+  });
+
+  it('CP-3273 — el alias y el titular se tapan solo dentro de una fila de cuenta (con cbu); otro alias queda', () => {
+    const body = {
+      block: { alias: 'clausula-garantia' },
+      keys: [{ holder: 'Oficina' }],
+      account: { cbu: null, alias: 'mi.alias', holder: 'Ana' },
+    };
+    expect(maskFields(body, bank)).toEqual({
+      block: { alias: 'clausula-garantia' },
+      keys: [{ holder: 'Oficina' }],
+      account: { cbu: null, alias: null, holder: null },
+    });
+    expect(hasMaskedField({ account: { cbu: null, alias: 'mi.alias' } }, bank)).toBe(true);
+    expect(hasMaskedField({ block: { alias: 'x' } }, bank)).toBe(false);
+    expect(maskFields(body, fieldsToMask(['persons.document']))).toEqual(body);
   });
 });
 
