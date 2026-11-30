@@ -27,6 +27,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { markOperationSold } from './sale-closes-operation';
 import { Db, OPERATION_INCLUDE, assertOpen, findOperation, lockOperation, presentOperation } from './sales.helpers';
+import { withParams } from '../../common/errors/error-params';
 
 /**
  * Ventas (D14): de la captación a la escritura. La escritura se registra como estado final y
@@ -242,7 +243,7 @@ export class SalesService {
         case SalesOperationStatus.Boleto: {
           const missing = op.docs.filter((d: any) => d.required && !d.done).map((d: any) => d.code);
           if (requireDocsForBoleto && missing.length && !input.docsOverrideReason) {
-            throw conflict('DOCS_PENDING', `Required documentation is missing: ${missing.join(', ')}`);
+            throw withParams(conflict('DOCS_PENDING', `Required documentation is missing: ${missing.join(', ')}`), { missing });
           }
           patch.boletoDate = dayStart(input.boletoDate!);
           break;

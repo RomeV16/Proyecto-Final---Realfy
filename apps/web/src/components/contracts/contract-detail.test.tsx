@@ -219,12 +219,12 @@ describe('ContractDetailView — activación', () => {
   it('otro error de la API muestra su mensaje', async () => {
     mockApi(
       () => contract(),
-      () => Promise.reject(new ApiRequestError(400, 'INVALID_TRANSITION', 'Transición inválida')),
+      () => Promise.reject(new ApiRequestError(400, 'INVALID_TRANSITION', 'Transición inválida', { params: { from: 'Borrador', to: 'Activo' } })),
     );
     const user = await renderDetail();
     await user.click(activateButton()!);
     await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
-    expect(await screen.findByText('No se puede pasar a ese estado desde el actual.')).toBeInTheDocument();
+    expect(await screen.findByText('No se puede pasar de Borrador a Activo.')).toBeInTheDocument();
   });
 
   it('un fallo sin código de la API muestra el mensaje genérico', async () => {

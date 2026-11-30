@@ -36,14 +36,4 @@ export function useCashAccounts(enabled: boolean, includeInactive = false) {
   return { data, error, reload };
 }
 
-/** Texto de un error para un aviso breve: la versión traducida del código si existe, o el mensaje de la API. */
-export function useErrorText() {
-  const t = useTranslations('errors');
-  return useCallback(
-    (err: unknown, fallback: string) => {
-      if (!(err instanceof ApiRequestError)) return fallback;
-      return err.errorCode && t.has(`codes.${err.errorCode}`) ? t(`codes.${err.errorCode}`) : err.message || fallback;
-    },
-    [t],
-  );
-}
+export { useErrorText } from '@/lib/use-error-text';

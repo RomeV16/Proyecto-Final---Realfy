@@ -124,9 +124,9 @@ export function assertFieldsEditable(status: string, changed: readonly string[])
   if (blocked.length === 0) return;
   throw new ConflictException(
     CLOSED.includes(status)
-      ? { error: 'CONTRACT_CLOSED', message: `A closed contract only accepts notes and the move to Archivado: ${blocked.join(', ')}`, fields: blocked }
+      ? { error: 'CONTRACT_CLOSED', params: { fields: blocked }, message: `A closed contract only accepts notes and the move to Archivado: ${blocked.join(', ')}`, fields: blocked }
       : {
-          error: 'CONTRACT_NOT_DRAFT',
+          error: 'CONTRACT_NOT_DRAFT', params: { fields: blocked },
           message: `These fields can only be edited while the contract is a draft: ${blocked.join(', ')}`,
           fields: blocked,
         },

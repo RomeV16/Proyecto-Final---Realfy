@@ -80,7 +80,7 @@ describe('CP-1601: eliminar una etapa desde la configuración del embudo', () =>
 
   it('si la API responde que la etapa tiene interesados, avisa con el mensaje del código', async () => {
     apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
-      if (init?.method === 'DELETE') throw new ApiRequestError(409, 'STAGE_HAS_LEADS', 'x');
+      if (init?.method === 'DELETE') throw new ApiRequestError(409, 'STAGE_HAS_LEADS', 'x', { params: { count: 2 } });
       return path === '/pipelines' ? PIPELINES : {};
     });
     const user = userEvent.setup();
@@ -88,6 +88,6 @@ describe('CP-1601: eliminar una etapa desde la configuración del embudo', () =>
     await openDelete(user, 2);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
 
-    expect(await screen.findByText(/La etapa tiene interesados: elegí a qué etapa moverlos/)).toBeInTheDocument();
+    expect(await screen.findByText(/La etapa tiene 2 interesados: elegí a qué etapa moverlos/)).toBeInTheDocument();
   });
 });

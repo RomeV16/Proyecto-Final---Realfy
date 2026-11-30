@@ -86,6 +86,19 @@ Una excepción HTTP de otro estado que no trae código de dominio (un 429 del
 límite de peticiones, por ejemplo) sale con `statusCode`, `message` y
 `timestamp`, sin `error` ni `errorCode`.
 
+**Datos variables y texto de terceros.** El `message` es texto para los registros: la pantalla muestra la traducción
+del código (`errors.codes.<código>` en `es.json` y `en.json`). Cuando el mensaje se arma con datos (un mes, un
+importe, una lista de documentos, un estado), la respuesta los trae también en `params`, un objeto de valores simples
+o listas de textos, y la traducción los interpola (`{period}`, `{count}`). El formato lo decide el sufijo del nombre
+(sin distinguir mayúsculas): `…money` (con `currency` al lado), `…date` (`AAAA-MM-DD`), `…period` (`AAAA-MM`),
+`…pct` y `…number`; `count` y los demás van tal cual. Cuando el motivo es texto libre de un tercero (lo que informa ARCA
+al rechazar un comprobante, el error de la fuente de un índice, el de una plantilla), viaja en `detail` y la pantalla lo
+muestra tal cual, debajo del texto traducido. Se agregan con `withParams` y `withDetail`
+(`apps/api/src/common/errors/error-params.ts`). Si una respuesta no trae los datos que pide la traducción, la
+pantalla usa el texto de `errors.codesFallback.<código>` (cuando el mismo código se lanza en otro lugar sin datos) o
+el `message` del servidor. Una prueba (`apps/web/src/i18n/error-params.test.ts`) recorre el código de la API y falla si
+un lugar que lanza un código con huecos no manda sus datos.
+
 Cuando un servicio lanza su propio código de dominio (`EMAIL_EXISTS`,
 `INVITATION_EXPIRED`, `S3_UPLOAD_FAILED` y otros, siempre en mayúsculas con guion
 bajo), el filtro lo respeta en lugar de reemplazarlo por el genérico del estado

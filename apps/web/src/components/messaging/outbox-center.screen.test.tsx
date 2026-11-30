@@ -180,7 +180,7 @@ describe('Mensajería: bandeja de salida', () => {
   it('un error al cancelar se muestra con el texto del código', async () => {
     mockApi({
       write: () => {
-        throw new ApiRequestError(409, 'MESSAGE_NOT_CANCELLABLE', 'no');
+        throw new ApiRequestError(409, 'MESSAGE_NOT_CANCELLABLE', 'no', { params: { status: 'Enviado' } });
       },
     });
     const user = userEvent.setup();
@@ -188,7 +188,7 @@ describe('Mensajería: bandeja de salida', () => {
     await screen.findAllByText('ana@example.test');
     await user.click(screen.getAllByRole('button', { name: 'Cancelar' })[0]);
     await user.click(within(lastDialog()).getByRole('button', { name: 'Cancelar el mensaje' }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Solo se cancela un mensaje pendiente o bloqueado.'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Solo se cancela un mensaje pendiente o bloqueado: este está Enviado.'));
     expect(apiClient).toHaveBeenCalledWith('/outbox/m3/cancel', { method: 'POST' });
   });
 

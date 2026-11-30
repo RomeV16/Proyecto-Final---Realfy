@@ -418,7 +418,7 @@ export class PersonsService {
 
     if (existing) {
       throw new BadRequestException({
-        error: 'ROLE_ALREADY_ASSIGNED',
+        error: 'ROLE_ALREADY_ASSIGNED', params: { role: validated.role },
         message: `Person already has the ${validated.role} role`,
       });
     }

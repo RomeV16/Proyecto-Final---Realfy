@@ -196,13 +196,13 @@ describe('CP-1904: NewInvoiceForm: el asistente de Nueva factura', () => {
     mockApi();
     const original = apiClient.getMockImplementation()!;
     apiClient.mockImplementation((path: string, ...rest: unknown[]) =>
-      path === '/invoices/preview' ? Promise.reject(new ApiRequestError(400, 'INVALID_CBTE_DATE', 'x')) : original(path, ...rest),
+      path === '/invoices/preview' ? Promise.reject(new ApiRequestError(400, 'INVALID_CBTE_DATE', 'x', { params: { days: 5 } })) : original(path, ...rest),
     );
     renderEs(<NewInvoiceForm />);
     const user = userEvent.setup();
     await fillUntilPreview(user);
     await user.click(screen.getByRole('button', { name: 'Previsualizar' }));
-    expect(await screen.findByText(/fuera del plazo que acepta ARCA/)).toBeInTheDocument();
+    expect(await screen.findByText(/a menos de 5 días de hoy: es el plazo que acepta ARCA/)).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(callsTo('/invoices/emit')).toHaveLength(0);
   });

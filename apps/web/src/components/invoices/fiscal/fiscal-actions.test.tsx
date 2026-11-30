@@ -61,11 +61,11 @@ describe('CP-1920: IssuersSection: acciones sobre un emisor', () => {
   });
 
   it('si el emisor ya emitió comprobantes muestra el motivo y no refresca', async () => {
-    apiClient.mockRejectedValue(new ApiRequestError(400, 'ISSUER_HAS_COMPROBANTES', 'x'));
+    apiClient.mockRejectedValue(new ApiRequestError(400, 'ISSUER_HAS_COMPROBANTES', 'x', { params: { count: 2 } }));
     const { onRefresh, user } = setup();
     await user.click(rowButton('Dar de baja'));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Dar de baja' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('ya emitió comprobantes');
+    expect(await screen.findByRole('alert')).toHaveTextContent('ya emitió 2 comprobantes');
     expect(onRefresh).not.toHaveBeenCalled();
   });
 

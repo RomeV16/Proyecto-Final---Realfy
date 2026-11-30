@@ -29,6 +29,7 @@ import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { auditJson, badRequest, conflict, dayStart, notFound, rethrowSettlement } from './cash.errors';
 import { postPayout } from '../owner-accounts/ledger-posting';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -158,7 +159,7 @@ export class CashService {
     if (input.isActive === false && current.isActive) {
       const balance = (await this.balances(this.prisma.client, [id])).get(id) ?? new Decimal(0);
       if (!balance.isZero()) {
-        throw conflict('ACCOUNT_HAS_BALANCE', `The account still holds ${balance.toFixed(2)} ${current.currency}`);
+        throw withParams(conflict('ACCOUNT_HAS_BALANCE', `The account still holds ${balance.toFixed(2)} ${current.currency}`), { balanceMoney: balance.toFixed(2), currency: current.currency });
       }
     }
     return this.prisma.client.$transaction(async (tx: Db) => {
@@ -353,7 +354,7 @@ export class CashService {
       if (!balance.gt(0)) throw conflict('CUSTODY_EMPTY', 'The custody account has no balance to deliver');
       const amount = new Decimal(input.amount ?? balance);
       if (amount.gt(balance)) {
-        throw conflict('CUSTODY_INSUFFICIENT', `Only ${balance.toFixed(2)} ${account.currency} are in custody`);
+        throw withParams(conflict('CUSTODY_INSUFFICIENT', `Only ${balance.toFixed(2)} ${account.currency} are in custody`), { balanceMoney: balance.toFixed(2), currency: account.currency });
       }
       const movement = await this.recordMovement(tx, {
         tenantId,
@@ -437,7 +438,7 @@ export class CashService {
       const account = await this.findAccount(tx, ctx.accountId);
       this.assertOperational(account);
       if (account.currency !== ctx.currency) {
-        throw badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the payment in ${ctx.currency}`);
+        throw withParams(badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the payment in ${ctx.currency}`), { accountCurrency: account.currency, movementCurrency: ctx.currency });
       }
       return account;
     }

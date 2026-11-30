@@ -4,6 +4,7 @@ import type { MoveOutItem } from '@realfy/shared';
 import { badRequest } from '../cash/cash.errors';
 import { ACTIVE_PAYMENTS, outstandingBalance } from '../liquidaciones/receivables';
 import type { PenaltiesService } from '../penalties/penalties.service';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -15,7 +16,7 @@ export function convertItemAmount(
   rate: string | null | undefined,
 ): Money {
   if (from === to) return amount;
-  if (!rate) throw badRequest('RATE_REQUIRED', `An exchange rate is required to convert ${from} into ${to}`);
+  if (!rate) throw withParams(badRequest('RATE_REQUIRED', `An exchange rate is required to convert ${from} into ${to}`), { from, to });
   return round2(amount.times(rate));
 }
 

@@ -31,7 +31,7 @@ export class UploadRateLimitedError extends HttpException {
   constructor(readonly retryAfterSeconds: number) {
     super(
       {
-        error: 'PDF_UPLOAD_RATE_LIMITED',
+        error: 'PDF_UPLOAD_RATE_LIMITED', params: { seconds: retryAfterSeconds },
         retryAfterSeconds,
         message: `Se subieron demasiados PDF en poco tiempo. Probá de nuevo en ${retryAfterSeconds} s.`,
       },

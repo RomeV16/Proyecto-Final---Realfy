@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { useCan } from '@/lib/permissions';
 import { DeleteStageDialog } from '@/components/pipelines/delete-stage-dialog';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 // ─── Types ──────────────────────────────────────────────
 
@@ -502,7 +503,7 @@ function StageCard({
 export default function PipelineSettingsPage() {
   const t = useTranslations('pipeline');
   const tCommon = useTranslations('common');
-  const tErrors = useTranslations('errors');
+  const translateCode = useApiErrorTranslator();
 
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [loading, setLoading] = useState(true);
@@ -627,14 +628,14 @@ export default function PipelineSettingsPage() {
         await loadPipelines();
       } catch (err) {
         const code = err instanceof ApiRequestError ? err.errorCode : '';
-        showToast(code && tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : t('toast.error'), 'error');
+        showToast((err instanceof ApiRequestError ? translateCode(code, err.body) : null) ?? t('toast.error'), 'error');
         // Si la etapa cambió desde que se abrió el diálogo (otro usuario le sumó interesados), se actualiza el conteo.
         if (code === 'STAGE_HAS_LEADS') await loadPipelines();
       } finally {
         setDeleting(false);
       }
     },
-    [activePipeline, loadPipelines, showToast, t, tErrors],
+    [activePipeline, loadPipelines, showToast, t, translateCode],
   );
 
   // ─── RBAC ──────────────────────────────────────────────

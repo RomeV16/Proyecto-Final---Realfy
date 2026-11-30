@@ -6865,8 +6865,13 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Síntoma:** liquidaciones, cargos, comisiones, diferencias de alquiler, índices, tickets, puntaje y otras pantallas mostraban el mensaje de la API sin pasar por la traducción del código.
 - **Causa raíz:** cada pantalla resolvía el mensaje por su cuenta con `err instanceof ApiRequestError ? err.message : ...`.
 - **Corrección:** esas pantallas usan `useErrorText`, que muestra el texto del código en el idioma de la pantalla y, solo si no hay, el mensaje de la API; una prueba estática impide el patrón anterior.
-- **Prueba de regresión:** CP-3492.
-- **Evidencia rojo/verde:** CP-3492 marcaba 30 pantallas contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+- **Datos que no se pierden:** 90 códigos cuyo mensaje se arma con datos (un mes, un importe, una lista, un estado) los mandan ahora en `params` y su traducción los interpola con el formato del idioma; el texto libre de un tercero (el motivo de ARCA, la fuente de un índice, el error de una plantilla) viaja en `detail` y se muestra tal cual debajo del texto traducido. Donde un mismo código se lanza en otro lugar sin datos, el código tiene su texto sin datos (`errors.codesFallback`).
+- **Prueba de regresión:** CP-3492, CP-3496 y CP-3497.
+- **Evidencia rojo/verde:** CP-3492 marcaba 30 pantallas contra el código anterior; CP-3496 fallaba en 6 casos (el motivo de ARCA, la lista de documentos, un importe, un mes, una fecha y una variante) y CP-3497 marcaba 17 lugares sin datos; pasan con la corrección. Ejecutado en local (30 nov).
+- **Pendiente (sin número libre: la banda DEF-631 a DEF-636 está usada, se anota acá):**
+  - Los errores por fila de la importación por lote (`import-batches`, 21 códigos fijos con mensajes armados con la referencia o el campo) y los de la importación de CSV (`step-validation`, sin código) se muestran con el mensaje del servidor; falta darles `params` y traducción.
+  - Los estados (Pendiente, Activo) que viajan en `params` se muestran como los guarda la API (en español).
+  - Quedan sin datos, por ser identificadores internos o errores que la web no puede provocar: los «no se encontró» (un id), `INVALID_MAPPING`, `INVALID_PARAM_TYPE`, `UNKNOWN_CHECK`, `INTEGER_REQUIRED`, `MUST_BE_POSITIVE`, `INVALID_STAGE_ID`; y los bloqueos de baja con lista de entidades (`PERSON_HAS_OPEN_CONTRACTS`, `PROPERTY_HAS_ACTIVE_CONTRACTS`), cuya lista ya viaja estructurada en `entities`.
 
 ### DEF-636 - Marcadores de posición escritos en español dentro de componentes
 

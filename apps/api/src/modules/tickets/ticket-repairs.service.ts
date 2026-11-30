@@ -24,6 +24,7 @@ import { CashService } from '../cash/cash.service';
 import { ChargesService } from '../charges/charges.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import Decimal from 'decimal.js';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -88,7 +89,7 @@ export class TicketRepairsService {
     const tenantId = this.tenantContext.getTenantId()!;
     const ticket = await this.findTicket(this.prisma.client, ticketId);
     if (!PROVIDER_PAYMENT_STATUSES.includes(ticket.status)) {
-      throw conflict('TICKET_NOT_PAYABLE', `A ticket in ${ticket.status} can not be paid yet`);
+      throw withParams(conflict('TICKET_NOT_PAYABLE', `A ticket in ${ticket.status} can not be paid yet`), { status: ticket.status });
     }
     if (!ticket.providerId) throw conflict('TICKET_WITHOUT_PROVIDER', 'The ticket has no provider to pay');
     if (ticket.imputedAt) throw conflict('TICKET_ALREADY_IMPUTED', 'The ticket was already charged');
@@ -104,15 +105,15 @@ export class TicketRepairsService {
       this.cash.assertOperational(account);
       const currency = (ticket.costCurrency ?? account.currency) as Currency;
       if (account.currency !== currency) {
-        throw badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the job in ${currency}`);
+        throw withParams(badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the job in ${currency}`), { accountCurrency: account.currency, movementCurrency: currency });
       }
       const paid = await this.paidSoFar(tx, ticketId);
       const after = paid.plus(input.amount);
       if (ticket.costAmount && after.gt(new Decimal(ticket.costAmount.toString()))) {
-        throw conflict(
+        throw withParams(conflict(
           'PAYMENT_EXCEEDS_APPROVED',
           `The payments (${after.toFixed(2)}) would exceed the approved amount (${ticket.costAmount.toString()})`,
-        );
+        ), { paidMoney: after.toFixed(2), approvedMoney: ticket.costAmount.toString(), currency });
       }
       const movement = await this.cash.recordMovement(tx, {
         tenantId,
@@ -155,7 +156,7 @@ export class TicketRepairsService {
     const ticket = await this.findTicket(this.prisma.client, ticketId);
     if (ticket.imputedAt) throw conflict('TICKET_ALREADY_IMPUTED', 'The ticket was already charged');
     if (!IMPUTATION_STATUSES.includes(ticket.status)) {
-      throw conflict('TICKET_NOT_IMPUTABLE', `A ticket in ${ticket.status} can not be charged yet`);
+      throw withParams(conflict('TICKET_NOT_IMPUTABLE', `A ticket in ${ticket.status} can not be charged yet`), { status: ticket.status });
     }
     const payer = (input.chargedTo ?? ticket.costPayer) as ChargeTarget | null;
     if (!payer) throw badRequest('PAYER_REQUIRED', 'Say who pays: tenant, lessor or agency');
@@ -175,7 +176,7 @@ export class TicketRepairsService {
     // porcentaje al descontar la reparación; cargarlo acá lo duplicaría.
     const feeBySt = payer === ChargeTarget.Locador && contractFeePct !== null;
     if (feeBySt && fee.mode !== 'None' && !(fee.mode === 'Percent' && (fee.pct === undefined || fee.pct === null))) {
-      throw badRequest('FEE_SET_BY_CONTRACT', `The contract sets the management fee (${contractFeePct} %); the lessor statement applies it`);
+      throw withParams(badRequest('FEE_SET_BY_CONTRACT', `The contract sets the management fee (${contractFeePct} %); the lessor statement applies it`), { feePct: contractFeePct });
     }
 
     // El contrato primero (un solo orden de bloqueos) y con el envoltorio común: una contención sale como 409 CONTRACT_BUSY.

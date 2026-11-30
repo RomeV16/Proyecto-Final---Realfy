@@ -64,7 +64,7 @@ export async function assertManualTransition(
     const held = contractType ? await activeContracts(db, operation.propertyId, contractType) : [];
     if (held.length === 0) {
       throw new ConflictException({
-        error: 'STATE_NEEDS_ACTIVE_CONTRACT',
+        error: 'STATE_NEEDS_ACTIVE_CONTRACT', params: { state: to },
         message: `No se puede pasar a ${to}: la propiedad no tiene un contrato activo. El estado lo fija el contrato al activarse.`,
       });
     }
@@ -74,7 +74,7 @@ export async function assertManualTransition(
     const held = await activeContracts(db, operation.propertyId, contractType);
     if (held.length > 0) {
       throw new ConflictException({
-        error: 'STATE_HELD_BY_ACTIVE_CONTRACT',
+        error: 'STATE_HELD_BY_ACTIVE_CONTRACT', params: { state: from },
         message: `No se puede salir de ${from}: la propiedad tiene un contrato activo. Finalizá o rescindí el contrato primero.`,
         contracts: contractsInfo(held),
       });

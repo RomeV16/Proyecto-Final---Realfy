@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui/icon';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { cn } from '@/lib/cn';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 type ItemState = 'uploading' | 'done' | 'error';
 
@@ -145,15 +146,13 @@ export function UploadPanel({ onUploaded }: { onUploaded: () => void }) {
 
 function UploadRow({ item }: { item: UploadItem }) {
   const t = useTranslations('billDocuments.upload');
-  const tErrors = useTranslations('errors.codes');
+  const translateCode = useApiErrorTranslator();
   const { result } = item;
   const bills = result?.billIds?.length ?? 0;
   const problemText =
     item.problem === 'notPdf' || item.problem === 'tooLarge' || item.problem === 'failed'
       ? t(item.problem)
-      : item.problem && tErrors.has(item.problem)
-        ? tErrors(item.problem)
-        : t('failed');
+      : (item.problem ? translateCode(item.problem) : null) ?? t('failed');
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
       <span className="min-w-0 flex-1 truncate font-medium text-[var(--color-text)]">{item.name}</span>

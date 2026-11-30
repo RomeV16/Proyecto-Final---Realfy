@@ -139,6 +139,7 @@ import { nextDocumentNumber } from '../../common/document-sequence/document-sequ
 import { assertTransition } from '../../common/errors/assert-transition';
 import { parseOrThrow } from '../../common/validation/zod';
 import { ACTIVE_PAYMENTS, activePayments, isOverdue, outstandingBalance, paidAmount } from './receivables';
+import { dayParam } from '../../common/errors/error-params';
 
 /** Lo que acompaña a cada cobro: cuenta, recibo y compensaciones (ADR-0012). */
 const PAYMENT_INCLUDE = {
@@ -1557,7 +1558,7 @@ export class LiquidacionesService implements OnModuleInit {
       const charges = await this.paymentCash.chargesWithoutPayment(tx, tenantId, liquidacion);
       if (charges) {
         throw new ConflictException({
-          error: 'CLOSE_WITHOUT_PAYMENT_HAS_CHARGES',
+          error: 'CLOSE_WITHOUT_PAYMENT_HAS_CHARGES', params: { agencyMoney: String(charges.agency), enteMoney: String(charges.ente), currency: 'ARS' },
           message: `Con total cero la liquidación igual devenga $ ${formatMoneyAR(charges.agency)} para la inmobiliaria y $ ${formatMoneyAR(charges.ente)} para los entes: nadie los pagaría. Corregí los renglones o la comisión del contrato, o anulá la liquidación.`,
           charges,
         });
@@ -1753,7 +1754,7 @@ export class LiquidacionesService implements OnModuleInit {
     const balanceBefore = calculateRemainingBalance(liquidacion.total.toString(), priorPayments);
     if (new Decimal(validated.amount).gt(balanceBefore)) {
       throw new BadRequestException({
-        error: 'PAYMENT_EXCEEDS_BALANCE',
+        error: 'PAYMENT_EXCEEDS_BALANCE', params: { balanceMoney: balanceBefore.toFixed(2), currency: 'ARS' },
         message: `El importe supera el saldo pendiente ($ ${formatMoneyAR(balanceBefore.toFixed(2))}).`,
         remainingBalance: balanceBefore.toFixed(2),
       });
@@ -1764,7 +1765,7 @@ export class LiquidacionesService implements OnModuleInit {
     const penaltyFirst = penaltyCtx?.rule.partialPaymentAllocation === 'PunitorioPrimero';
     if (penaltySettled && !penaltyFirst && !new Decimal(validated.amount).eq(balanceBefore)) {
       throw new BadRequestException({
-        error: 'PAYOFF_REQUIRES_FULL_AMOUNT',
+        error: 'PAYOFF_REQUIRES_FULL_AMOUNT', params: { balanceMoney: balanceBefore.toFixed(2), currency: 'ARS' },
         message: `Un cobro que incluye punitorios tiene que cubrir el total ($ ${formatMoneyAR(balanceBefore.toFixed(2))}).`,
         expectedAmount: balanceBefore.toFixed(2),
       });
@@ -1774,7 +1775,7 @@ export class LiquidacionesService implements OnModuleInit {
       const duplicate = await tx.payment.findFirst({ where: { externalRef: validated.externalRef }, select: { id: true } });
       if (duplicate) {
         throw new ConflictException({
-          error: 'PAYMENT_EXTERNAL_REF_EXISTS',
+          error: 'PAYMENT_EXTERNAL_REF_EXISTS', params: { ref: validated.externalRef },
           message: `Ya hay un cobro registrado con la referencia ${validated.externalRef}.`,
         });
       }
@@ -2116,7 +2117,7 @@ export class LiquidacionesService implements OnModuleInit {
     });
     if (active.length === 0) return;
     throw new ConflictException({
-      error: 'LIQUIDACION_HAS_ACTIVE_PAYMENTS',
+      error: 'LIQUIDACION_HAS_ACTIVE_PAYMENTS', params: { count: active.length },
       message: `La liquidación tiene ${active.length === 1 ? 'un cobro vigente' : `${active.length} cobros vigentes`}: anulá primero ${active.length === 1 ? 'ese cobro' : 'esos cobros'} y después la liquidación.`,
       payments: active.map((p: any) => ({
         id: p.id,
@@ -2472,7 +2473,7 @@ export class LiquidacionesService implements OnModuleInit {
       const notCovered = periods.filter((p) => !review.some((r) => r.period === p && r.coveredByOld));
       if (notCovered.length) {
         throw new ConflictException({
-          error: 'NOT_COVERED',
+          error: 'NOT_COVERED', params: { months: notCovered },
           message: `Estos meses no están cubiertos por lo cobrado antes del cambio (o ya se resolvieron): ${notCovered.join(', ')}. Revisalos de a uno.`,
           periods: notCovered,
         });
@@ -2524,7 +2525,7 @@ export class LiquidacionesService implements OnModuleInit {
       const { contract, month, review, p } = await this.lockedMonth(tx, input.contractId, input.period);
       // Un mes de la cuenta con algo pendiente o en espera, o uno anterior al cambio que está para revisar a mano.
       if (!review && (!month || (month.status !== 'pending' && month.status !== 'waiting'))) {
-        throw new ConflictException({ error: 'NOTHING_TO_SETTLE', message: `El mes ${input.period} no tiene una diferencia de alquiler pendiente.` });
+        throw new ConflictException({ error: 'NOTHING_TO_SETTLE', params: { period: input.period, reason: 'none' }, message: `El mes ${input.period} no tiene una diferencia de alquiler pendiente.` });
       }
       const row = await tx.rentDifferenceSettlement.create({
         data: {
@@ -2546,7 +2547,7 @@ export class LiquidacionesService implements OnModuleInit {
     }).catch((error: unknown) => {
       // Dos saldos simultáneos del mismo mes: el segundo llega al índice único.
       if ((error as { code?: string }).code === 'P2002') {
-        throw new ConflictException({ error: 'NOTHING_TO_SETTLE', message: `El mes ${input.period} ya está saldado.` });
+        throw new ConflictException({ error: 'NOTHING_TO_SETTLE', params: { period: input.period, reason: 'settled' }, message: `El mes ${input.period} ya está saldado.` });
       }
       throw error;
     });
@@ -2566,7 +2567,7 @@ export class LiquidacionesService implements OnModuleInit {
         where: { contractId: input.contractId, period: new Date(`${input.period}-01T00:00:00.000Z`), revokedAt: null },
       });
       if (!row) {
-        throw new ConflictException({ error: 'NOT_SETTLED', message: `El mes ${input.period} no está saldado.` });
+        throw new ConflictException({ error: 'NOT_SETTLED', params: { period: input.period }, message: `El mes ${input.period} no está saldado.` });
       }
       // Deshacerlo reactivaría el cargo anulado: tiene que quedar dónde cobrarlo.
       if (row.pendingChargeId) {
@@ -2620,7 +2621,7 @@ export class LiquidacionesService implements OnModuleInit {
         amount = new Money(input.amount);
         sourceId = review.adjustmentId;
       } else {
-        throw new ConflictException({ error: 'NOTHING_TO_CHARGE', message: `El mes ${input.period} no tiene una diferencia de alquiler pendiente.` });
+        throw new ConflictException({ error: 'NOTHING_TO_CHARGE', params: { period: input.period }, message: `El mes ${input.period} no tiene una diferencia de alquiler pendiente.` });
       }
       await this.assertCollectable(tx, contract);
       const period = input.period;
@@ -3914,7 +3915,7 @@ export class LiquidacionesService implements OnModuleInit {
         const excess = discountExcess(row.lineItems ?? []);
         if (excess) {
           throw new ConflictException({
-            error: 'BULK_DISCOUNT_EXCESS',
+            error: 'BULK_DISCOUNT_EXCESS', params: { excessMoney: String(excess), currency: 'ARS' },
             message: `Los descuentos superan el subtotal en $ ${formatMoneyAR(excess)}: aprobala desde el detalle, que pide confirmar que el excedente se pierde.`,
             discountExcess: excess,
           });
@@ -3986,7 +3987,7 @@ export class LiquidacionesService implements OnModuleInit {
     const end = row?.contract ? closedBillingEnd(row.contract) : null;
     if (!end || new Date(row.period).getTime() <= monthOf(end).getTime()) return;
     throw new ConflictException({
-      error: 'SETTLEMENT_AFTER_CONTRACT_END',
+      error: 'SETTLEMENT_AFTER_CONTRACT_END', params: { endDate: dayParam(end) },
       message: `El contrato terminó el ${end.toISOString().slice(0, 10)}: esta liquidación es de un mes posterior y no se emite. Anulala.`,
       contractEnd: end.toISOString().slice(0, 10),
     });

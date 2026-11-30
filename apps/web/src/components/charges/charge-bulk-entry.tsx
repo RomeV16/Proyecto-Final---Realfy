@@ -14,6 +14,7 @@ import { EditableDataTable } from '@/components/ui/data-table';
 import type { ChargeContractOption } from './use-charge-targets';
 import { today } from '@/lib/today';
 import { useErrorText } from '@/lib/use-error-text';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 interface RowFailure {
   rowId: string;
@@ -29,7 +30,7 @@ interface RowFailure {
 export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContractOption[]; onSaved: () => void }) {
   const t = useTranslations('charges');
   const errorText = useErrorText();
-  const tErrors = useTranslations('errors');
+  const translateCode = useApiErrorTranslator();
   const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState<RowFailure[]>([]);
@@ -121,7 +122,7 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
           return {
             rowId: row.id,
             title: row.values.description,
-            message: tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : (r.error?.message ?? code),
+            message: translateCode(code, r.error as Record<string, unknown> | undefined) ?? (r.error?.message ?? code),
           };
         }),
       );

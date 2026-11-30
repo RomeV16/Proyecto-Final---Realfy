@@ -39,6 +39,7 @@ import { IssuersService } from './issuers.service';
 import { creditNoteRequestId, invoiceRequestId } from './lessor-invoice-queue';
 import { fullyCreditedVoucher } from './payment-fiscal-status';
 import type { LessorInvoiceSourceType } from './lessor-invoice-queue';
+import { withDetail, withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -214,7 +215,7 @@ export class LessorInvoicingService {
       throw badRequest('PERSON_FISCAL_CONDITION_REQUIRED', 'The lessor needs a tax condition to invoice on their behalf');
     }
     if (!canIssueFiscalInvoice(person.fiscalCondition as FiscalCondition)) {
-      throw badRequest('FISCAL_CONDITION_CANNOT_INVOICE', `A ${person.fiscalCondition} cannot issue invoices`);
+      throw withParams(badRequest('FISCAL_CONDITION_CANNOT_INVOICE', `A ${person.fiscalCondition} cannot issue invoices`), { condition: person.fiscalCondition });
     }
     const existing = await this.findIssuer(personId, false);
     if (existing?.isActive) throw conflict('LESSOR_ISSUER_EXISTS', 'The lessor already has a delegated issuer');
@@ -324,10 +325,10 @@ export class LessorInvoicingService {
       const other =
         sourceType === 'Payment' ? LessorInvoiceWhen.AlEmitirEstado : LessorInvoiceWhen.AlPagar;
       if (settings.when === other) {
-        throw conflict(
+        throw withParams(conflict(
           'INVOICING_TRIGGER_MISMATCH',
           `This lessor is invoiced ${settings.when === LessorInvoiceWhen.AlPagar ? 'on payment' : 'on statement issue'}`,
-        );
+        ), { when: settings.when === LessorInvoiceWhen.AlPagar ? 'payment' : 'statement' });
       }
       const job = await this.ensureJob(sourceType, sourceId, id, 'Factura', false);
       results.push(await this.process(job.id, true));
@@ -335,7 +336,7 @@ export class LessorInvoicingService {
     const failed = results.find((r) => r.status === 'Fallido');
     if (failed) {
       throw new UnprocessableEntityException({
-        error: 'LESSOR_INVOICE_FAILED',
+        error: 'LESSOR_INVOICE_FAILED', detail: failed.error,
         message: failed.error,
         results,
       });
@@ -635,7 +636,7 @@ export class LessorInvoicingService {
       if (!contractId) throw badRequest('NO_CONTRACT', 'The amount to invoice has no contract (no recipient)');
       const currency = group[0].currency;
       if (currency !== 'ARS') {
-        throw badRequest('CURRENCY_NOT_SUPPORTED', `Invoicing in ${currency} needs an exchange rate and is not supported yet`);
+        throw withParams(badRequest('CURRENCY_NOT_SUPPORTED', `Invoicing in ${currency} needs an exchange rate and is not supported yet`), { currency });
       }
       const dto = await this.buildInvoice({ issuer, settings, job, contractId, total, source, puntoDeVenta });
       // Latido: el trabajo sigue «en curso» mientras emite cada comprobante. Cada emisión tiene un
@@ -674,7 +675,7 @@ export class LessorInvoicingService {
     try {
       resolution = resolveComprobanteType(issuer.fiscalCondition as FiscalCondition, receptorCondition);
     } catch (err) {
-      throw badRequest('FISCAL_CONDITION_CANNOT_INVOICE', (err as Error).message);
+      throw withParams(withDetail(badRequest('FISCAL_CONDITION_CANNOT_INVOICE', (err as Error).message), (err as Error).message), { condition: String(issuer.fiscalCondition) });
     }
     const { neto, iva, vatPct } = splitVatIncluded(total, settings.vatPct, resolution.letra);
     const cuit = receptor.cuit?.replace(/\D/g, '');

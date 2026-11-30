@@ -307,7 +307,7 @@ describe('Caja: cuentas', () => {
   it('dar de baja pide confirmación y una cuenta con saldo avisa por qué no se puede', async () => {
     setup({
       write: () => {
-        throw new ApiRequestError(409, 'ACCOUNT_HAS_BALANCE', 'Account has balance');
+        throw new ApiRequestError(409, 'ACCOUNT_HAS_BALANCE', 'Account has balance', { params: { balanceMoney: '1500.00', currency: 'ARS' } });
       },
     });
     const user = userEvent.setup();
@@ -318,7 +318,7 @@ describe('Caja: cuentas', () => {
     await user.click(within(confirm).getByRole('button', { name: 'Dar de baja' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(bodyOf(0)).toEqual({ isActive: false });
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('La cuenta tiene saldo: vaciala antes de darla de baja.'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/^La cuenta tiene saldo \(\$\s1\.500,00\): vaciala antes de darla de baja\.$/)));
   });
 
   it('cancelar la baja no manda nada; reactivar no pide confirmación', async () => {
@@ -631,7 +631,7 @@ describe('Caja: custodia', () => {
   it('vaciar el importe entrega todo; si no alcanza lo avisa en el diálogo', async () => {
     setup({
       write: () => {
-        throw new ApiRequestError(409, 'CUSTODY_INSUFFICIENT', 'Not enough');
+        throw new ApiRequestError(409, 'CUSTODY_INSUFFICIENT', 'Not enough', { params: { balanceMoney: '500.00', currency: 'ARS' } });
       },
     });
     const user = userEvent.setup();
@@ -643,7 +643,7 @@ describe('Caja: custodia', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Registrar entrega' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(bodyOf(0)).not.toHaveProperty('amount');
-    expect(await within(dialog).findByText('El importe supera el efectivo en custodia.')).toBeInTheDocument();
+    expect(await within(dialog).findByText(/^El importe supera el efectivo en custodia: hay \$\s500,00\.$/)).toBeInTheDocument();
   });
 
   it('un importe inválido se marca y no se manda', async () => {

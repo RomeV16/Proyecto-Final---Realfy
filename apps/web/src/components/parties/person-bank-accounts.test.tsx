@@ -146,7 +146,7 @@ describe('PersonBankAccounts', () => {
   });
 
   it('dejar sin predeterminada la cuenta que lo es muestra BANK_ACCOUNT_DEFAULT_REQUIRED en el formulario', async () => {
-    mutate = () => Promise.reject(new ApiRequestError(409, 'BANK_ACCOUNT_DEFAULT_REQUIRED', 'default required'));
+    mutate = () => Promise.reject(new ApiRequestError(409, 'BANK_ACCOUNT_DEFAULT_REQUIRED', 'default required', { params: { currency: 'ARS' } }));
     const { user } = await renderAccounts();
     await user.click(screen.getAllByRole('button', { name: 'Editar la cuenta ana.pesos' })[0]);
     const dialog = screen.getByRole('dialog');
@@ -154,7 +154,7 @@ describe('PersonBankAccounts', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
 
     expect(JSON.parse(mutations()[0][1].body).isDefault).toBe(false);
-    expect(await within(dialog).findByText(/Tiene que haber una cuenta predeterminada por moneda/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/Tiene que haber una cuenta predeterminada en ARS/)).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
@@ -178,10 +178,10 @@ describe('PersonBankAccounts', () => {
   });
 
   it('eliminar la predeterminada con otras de la misma moneda muestra el error de la regla', async () => {
-    mutate = () => Promise.reject(new ApiRequestError(409, 'BANK_ACCOUNT_DEFAULT_REQUIRED', 'default required'));
+    mutate = () => Promise.reject(new ApiRequestError(409, 'BANK_ACCOUNT_DEFAULT_REQUIRED', 'default required', { params: { currency: 'ARS' } }));
     const { user } = await renderAccounts();
     await user.click(screen.getAllByRole('button', { name: 'Eliminar la cuenta ana.pesos' })[0]);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Eliminar' }));
-    expect(await screen.findByText(/Tiene que haber una cuenta predeterminada por moneda/)).toBeInTheDocument();
+    expect(await screen.findByText(/Tiene que haber una cuenta predeterminada en ARS/)).toBeInTheDocument();
   });
 });

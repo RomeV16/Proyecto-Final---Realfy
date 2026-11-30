@@ -302,7 +302,7 @@ export class ContractRulesService {
     const needsPct = type === AdjustmentType.FixedPercent || type === AdjustmentType.Custom;
     if (needsPct && !terms.customPct) {
       throw new BadRequestException({
-        error: 'MISSING_ADJUSTMENT_PCT',
+        error: 'MISSING_ADJUSTMENT_PCT', params: { type },
         message: `customPct is required for ${type}`,
       });
     }

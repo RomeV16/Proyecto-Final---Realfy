@@ -408,7 +408,9 @@ describe('Tickets backoffice (e2e)', () => {
       const { tokens } = await agency('cat');
       const admin = tokens[UserRole.Admin];
       const created = (await post(admin, '/ticket-categories', { name: 'Electricidad', color: '#111111' }).expect(201)).body;
-      await post(admin, '/ticket-categories', { name: 'Electricidad' }).expect(400);
+      const duplicada = await post(admin, '/ticket-categories', { name: 'Electricidad' }).expect(400);
+      // CP-3498: el nombre viaja aparte, para que la pantalla lo escriba en su idioma.
+      expect(duplicada.body).toMatchObject({ error: 'DUPLICATE_CATEGORY', params: { name: 'Electricidad' } });
 
       // Dar de baja es pausar (PATCH); eliminar (DELETE) libera el nombre y crea otra (CP-3618).
       await patch(admin, `/ticket-categories/${created.id}`, { isActive: false }).expect(200);

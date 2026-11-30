@@ -51,7 +51,7 @@ export class TicketCategoriesService {
     }
     if (existing) {
       throw new BadRequestException({
-        error: 'DUPLICATE_CATEGORY',
+        error: 'DUPLICATE_CATEGORY', params: { name: validated.name },
         message: `Category "${validated.name}" already exists`,
       });
     }

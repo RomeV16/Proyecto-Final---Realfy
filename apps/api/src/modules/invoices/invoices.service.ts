@@ -46,7 +46,7 @@ const SUPPORTED_MON_IDS = new Set(['PES', 'DOL']);
 function assertSupportedCurrency(monId: string | undefined): void {
   if (!SUPPORTED_MON_IDS.has(monId ?? 'PES')) {
     throw new BadRequestException({
-      error: 'UNSUPPORTED_CURRENCY',
+      error: 'UNSUPPORTED_CURRENCY', params: { monId },
       message: `monId ${monId} is not supported (use PES or DOL)`,
     });
   }
@@ -317,7 +317,7 @@ export class InvoicesService {
   private assertEmittable(issuer: { fiscalCondition: string }, dto: AnyDto) {
     if (!voucherTypesForIssuer(issuer.fiscalCondition).includes(dto.cbteTipo)) {
       throw new BadRequestException({
-        error: 'VOUCHER_TYPE_NOT_ALLOWED',
+        error: 'VOUCHER_TYPE_NOT_ALLOWED', params: { condition: issuer.fiscalCondition, voucherType: dto.cbteTipo },
         message: `An issuer with condition ${issuer.fiscalCondition} cannot emit voucher type ${dto.cbteTipo}`,
       });
     }
@@ -326,7 +326,7 @@ export class InvoicesService {
     const window = dto.concepto === 1 ? 5 : 10;
     if (diffDays > window) {
       throw new BadRequestException({
-        error: 'INVALID_CBTE_DATE',
+        error: 'INVALID_CBTE_DATE', params: { days: window },
         message: `cbteFch must be within ${window} days of today`,
       });
     }
@@ -625,7 +625,7 @@ export class InvoicesService {
       }
       if (reserved.kind === 'busy') {
         throw new ConflictException({
-          error: 'EMISSION_IN_PROGRESS',
+          error: 'EMISSION_IN_PROGRESS', params: { reason: reserved.reason === 'key' ? 'key' : 'series' },
           message:
             reserved.reason === 'key'
               ? 'A previous request with this clientRequestId is still being resolved: retry in a moment'
@@ -836,7 +836,9 @@ export class InvoicesService {
         afipCode: err?.afipCode ?? err?.code ?? null,
         errorCode: err?.afipCode ?? err?.code ?? 'AFIP_REJECTED',
         message: err?.message ?? 'AFIP emission failed',
-        detail: err?.detail ?? null,
+        // El motivo que informa ARCA, tal cual, para mostrarlo debajo del texto traducido; el detalle técnico queda aparte.
+        detail: typeof err?.message === 'string' ? err.message : null,
+        afipDetail: err?.detail ?? null,
       });
     }
     await this.emission.markIndeterminate(attempt.id, err?.message ?? 'no response from ARCA');

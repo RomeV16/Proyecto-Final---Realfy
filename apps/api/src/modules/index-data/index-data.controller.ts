@@ -114,7 +114,7 @@ export class IndexDataController {
       return await this.indexScraperService.backfillLevelSeries(indexType as 'ICL' | 'UVA', from, to);
     } catch (err: unknown) {
       throw new BadGatewayException({
-        error: 'INDEX_SOURCE_UNAVAILABLE',
+        error: 'INDEX_SOURCE_UNAVAILABLE', detail: err instanceof Error ? err.message : String(err),
         message: `The BCRA request failed: ${err instanceof Error ? err.message : String(err)}`,
       });
     }

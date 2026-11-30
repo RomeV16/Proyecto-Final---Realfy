@@ -87,7 +87,7 @@ export class ContractMembersService {
     }
     if (!person.roles.some((r: { role: string }) => r.role === validated.role)) {
       throw new BadRequestException({
-        error: 'INVALID_PERSON_ROLE',
+        error: 'INVALID_PERSON_ROLE', params: { role: validated.role },
         message: `Person ${validated.personId} does not have ${validated.role} role assignment`,
       });
     }

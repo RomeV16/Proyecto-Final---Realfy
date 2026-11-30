@@ -236,6 +236,9 @@ describe('Emisión con reserva y conciliación (e2e)', () => {
       const res = await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId));
       expect(res.status).toBe(422);
       expect(res.body.errorCode).toBe('ARCA_REJECTED');
+      // CP-3498: el motivo que informa ARCA viaja aparte, como texto, para mostrarlo debajo del texto traducido.
+      expect(typeof res.body.detail).toBe('string');
+      expect(res.body.detail).toBe(res.body.message);
       expect(res.body.afipCode).toBe('10015');
       expect((await rawPrisma().emissionAttempt.findMany())[0]).toMatchObject({ status: 'Liberado', numero: null });
       const ok = await http().post('/api/invoices/emit').set(auth(token)).send(facturaC(issuerId)).expect(201);

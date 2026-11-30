@@ -249,14 +249,14 @@ describe('Configuración → Plantillas de contrato', () => {
 
   it('un error cualquiera al guardar se muestra sin posición', async () => {
     apiClient.mockImplementation(async (_path: string, init?: { method?: string }) => {
-      if (init?.method) throw new ApiRequestError(400, 'TEMPLATE_NAME_EXISTS', 'Ya existe una plantilla con ese nombre');
+      if (init?.method) throw new ApiRequestError(400, 'TEMPLATE_NAME_EXISTS', 'Ya existe una plantilla con ese nombre', { params: { name: 'Plantilla de prueba 1' } });
       return list([template(1)]);
     });
     const user = userEvent.setup();
     renderEs(<ContractTemplatesPage />);
     await user.click(await screen.findByRole('button', { name: 'Editar: Plantilla de prueba 1' }));
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
-    expect(await screen.findByText('Ya existe una plantilla con ese nombre.')).toBeInTheDocument();
+    expect(await screen.findByText('Ya existe una plantilla llamada «Plantilla de prueba 1».')).toBeInTheDocument();
     expect(screen.queryByText(/La plantilla no se guardó/)).not.toBeInTheDocument();
   });
 

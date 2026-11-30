@@ -21,6 +21,7 @@ import { lastAgreedDay, nextDay } from '../contracts/contract-end';
 import { FollowUpsService } from './follow-ups.service';
 import { FeesService } from '../fees/fees.service';
 import { assertPersonsActive } from '../../common/errors/assert-active';
+import { withParams } from '../../common/errors/error-params';
 
 /**
  * Renovación como período del mismo contrato (4.3). No se clona el contrato:
@@ -194,7 +195,7 @@ export class ContractRenewalService {
     const found = new Set(rows.map((r: { personId: string }) => r.personId));
     const missing = personIds.filter((id) => !found.has(id));
     if (missing.length > 0) {
-      throw badRequest('GUARANTOR_NOT_IN_CONTRACT', `Not guarantors of this contract: ${missing.join(', ')}`);
+      throw withParams(badRequest('GUARANTOR_NOT_IN_CONTRACT', `Not guarantors of this contract: ${missing.join(', ')}`), { missing });
     }
     // Reafirmar la garantía de un período nuevo es un vínculo nuevo: el garante tiene que estar vivo.
     await assertPersonsActive(this.prisma.client, personIds);

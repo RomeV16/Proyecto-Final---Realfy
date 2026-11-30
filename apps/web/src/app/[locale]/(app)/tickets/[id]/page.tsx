@@ -19,6 +19,7 @@ import type { RepairTicket } from '@/lib/ticket-repairs';
 import { DeletedMark } from '@/components/ui/deleted-mark';
 import { roleLabels } from '@/lib/user-roles';
 import { useErrorText } from '@/lib/use-error-text';
+import { useApiErrorTranslator } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -144,7 +145,7 @@ export default function TicketDetailPage() {
   const t = useTranslations('tickets');
   const errorText = useErrorText();
   const tRoles = useTranslations('users.roles');
-  const tErrors = useTranslations('errors');
+  const translateCode = useApiErrorTranslator();
   const params = useParams();
   const { user } = useAuth();
   const ticketId = params.id as string;
@@ -232,7 +233,7 @@ export default function TicketDetailPage() {
   function apiText(err: ApiRequestError): string {
     const code = err.errorCode;
     if (code && t.has(`detail.errors.${code}`)) return t(`detail.errors.${code}`);
-    return code && tErrors.has(`codes.${code}`) ? tErrors(`codes.${code}`) : err.message;
+    return translateCode(code, err.body) ?? err.message;
   }
 
   async function handleReassign() {

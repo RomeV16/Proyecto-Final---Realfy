@@ -13,6 +13,7 @@ import { CryptoService } from '../../common/crypto/crypto.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { ArcaClientFactory } from './arca/arca-client.factory';
 import { WsaaService } from './arca/wsaa/wsaa.service';
+import { dayParam } from '../../common/errors/error-params';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -124,7 +125,7 @@ export class CertificateService {
     });
     if (count > 0) {
       throw new ConflictException({
-        error: 'UNRESOLVED_ATTEMPTS',
+        error: 'UNRESOLVED_ATTEMPTS', params: { count },
         message: `There are ${count} emission attempt(s) waiting to be resolved: resolve them before changing the certificate environment or removing the certificate`,
         count,
       });
@@ -199,13 +200,13 @@ export class CertificateService {
     const now = new Date();
     if (notAfter.getTime() < now.getTime()) {
       throw new BadRequestException({
-        error: 'CERTIFICATE_EXPIRED',
+        error: 'CERTIFICATE_EXPIRED', params: { expiredDate: dayParam(notAfter) },
         message: `The certificate expired on ${notAfter.toISOString().slice(0, 10)}`,
       });
     }
     if (notBefore.getTime() > now.getTime()) {
       throw new BadRequestException({
-        error: 'CERTIFICATE_NOT_YET_VALID',
+        error: 'CERTIFICATE_NOT_YET_VALID', params: { validFromDate: dayParam(notBefore) },
         message: `The certificate is valid from ${notBefore.toISOString().slice(0, 10)}`,
       });
     }
@@ -409,7 +410,7 @@ export class CertificateService {
       });
       if (activeIssuerCount > 0) {
         throw new BadRequestException({
-          error: 'CERT_IN_USE',
+          error: 'CERT_IN_USE', params: { count: activeIssuerCount },
           message: `Cannot delete certificate: ${activeIssuerCount} issuer(s) have Active delegation. Pass ?force=true to override.`,
         });
       }

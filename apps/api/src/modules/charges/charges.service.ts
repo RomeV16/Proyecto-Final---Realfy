@@ -41,6 +41,7 @@ import Decimal from 'decimal.js';
 import { byCode } from '../../common/compare';
 import { isOldRentCharge, monthKey, OLD_LATE_CHARGE_MONTH } from './old-rent-charge';
 import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
+import { withParams } from '../../common/errors/error-params';
 
 type Db = any;
 
@@ -350,7 +351,7 @@ export class ChargesService {
       });
     }
     const { reason } = parseOrThrow(CancelDifferenceChargeSchema, data ?? {}, 'Invalid cancellation');
-    if (current.status !== PendingChargeStatus.Pendiente) throw conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`);
+    if (current.status !== PendingChargeStatus.Pendiente) throw withParams(conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`), { status: current.status });
     return runLocked(this.prisma, async (tx: Db) => {
       // Con el contrato bloqueado primero (`lockContract`), como las demás decisiones sobre la diferencia de un mes.
       await lockContract(tx, this.tenantContext.getTenantId()!, current.contractId!);
@@ -430,7 +431,7 @@ export class ChargesService {
       });
     }
     const { reason } = parseOrThrow(CancelDifferenceChargeSchema, data ?? {}, 'Invalid cancellation');
-    if (current.status !== PendingChargeStatus.Pendiente) throw conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`);
+    if (current.status !== PendingChargeStatus.Pendiente) throw withParams(conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`), { status: current.status });
     return runLocked(this.prisma, async (tx: Db) => {
       await lockContract(tx, this.tenantContext.getTenantId()!, current.contractId);
       const attributed = OLD_LATE_CHARGE_MONTH.exec(current.description ?? '')?.[1];
@@ -454,7 +455,7 @@ export class ChargesService {
       const blocked = periods.filter((m) => resolved.has(m));
       if (blocked.length > 0) {
         throw new ConflictException({
-          error: 'OLD_CHARGE_MONTH_RESOLVED',
+          error: 'OLD_CHARGE_MONTH_RESOLVED', params: { months: blocked },
           periods: blocked,
           message: `Este cargo del mecanismo anterior se tuvo en cuenta al resolver ${blocked.join(', ')} (saldado o convertido en cargo): anularlo ahora dejaría ese mes corto. Primero deshacé la resolución en la pestaña Ajustes del contrato (deshacer el saldo, o anular el cargo de la diferencia, que devuelve el mes a la lista), anulá este cargo y resolvé el mes otra vez.`,
         });
@@ -539,7 +540,7 @@ export class ChargesService {
       const account = await this.cash.findAccount(tx, input.accountId);
       this.cash.assertOperational(account);
       if (account.currency !== current.currency) {
-        throw badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the charge in ${current.currency}`);
+        throw withParams(badRequest('CURRENCY_MISMATCH', `The account is in ${account.currency}, the charge in ${current.currency}`), { accountCurrency: account.currency, movementCurrency: current.currency });
       }
       const closed = await tx.pendingCharge.updateMany({
         where: { id, status: PendingChargeStatus.Pendiente },

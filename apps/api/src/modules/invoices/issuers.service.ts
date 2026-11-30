@@ -47,7 +47,7 @@ export class IssuersService {
     // Validate CUIT checksum
     if (!ISSUER_CUIT_FORMAT.test(data.cuit) || !isValidCuit(data.cuit)) {
       throw new BadRequestException({
-        error: 'INVALID_CUIT',
+        error: 'INVALID_CUIT', params: { cuit: data.cuit },
         message: `CUIT ${data.cuit} failed checksum validation`,
       });
     }
@@ -58,7 +58,7 @@ export class IssuersService {
     });
     if (existing && (existing.isActive || existing.personId || personId)) {
       throw new ConflictException({
-        error: 'ISSUER_CUIT_DUPLICATE',
+        error: 'ISSUER_CUIT_DUPLICATE', params: { cuit: data.cuit },
         message: `An issuer with CUIT ${data.cuit} already exists for this tenant`,
       });
     }
@@ -122,7 +122,7 @@ export class IssuersService {
 
     if (data.cuit !== undefined && cuitDigits(data.cuit) !== cuitDigits(issuer.cuit)) {
       if (!ISSUER_CUIT_FORMAT.test(data.cuit) || !isValidCuit(data.cuit)) {
-        throw new BadRequestException({ error: 'INVALID_CUIT', message: `CUIT ${data.cuit} failed checksum validation` });
+        throw new BadRequestException({ error: 'INVALID_CUIT', params: { cuit: data.cuit }, message: `CUIT ${data.cuit} failed checksum validation` });
       }
       // El CUIT identifica al emisor ante ARCA y en cada comprobante emitido: con comprobantes (o intentos de
       // emisión) no se cambia; se da de alta otro emisor.
@@ -170,7 +170,7 @@ export class IssuersService {
     });
     if (comprobanteCount > 0) {
       throw new BadRequestException({
-        error: 'ISSUER_HAS_COMPROBANTES',
+        error: 'ISSUER_HAS_COMPROBANTES', params: { count: comprobanteCount },
         message: `Cannot delete issuer ${id}: ${comprobanteCount} comprobantes reference it`,
       });
     }

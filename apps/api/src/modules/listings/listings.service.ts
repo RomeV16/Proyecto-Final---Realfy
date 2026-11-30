@@ -181,22 +181,22 @@ export class ListingsService {
     for (const entry of validated.listings) {
       const portal = portals.get(entry.portal);
       if (!portal) {
-        throw new BadRequestException({ error: 'PORTAL_UNKNOWN', message: `Unknown portal: ${entry.portal}` });
+        throw new BadRequestException({ error: 'PORTAL_UNKNOWN', params: { portal: entry.portal }, message: `Unknown portal: ${entry.portal}` });
       }
       const operation = operations.get(entry.operationType);
       if (!operation) {
         throw new BadRequestException({
-          error: 'OPERATION_NOT_FOUND',
+          error: 'OPERATION_NOT_FOUND', params: { operationType: entry.operationType },
           message: `The property has no ${entry.operationType} operation`,
         });
       }
       if (entry.status === ListingStatus.Publicado) {
         if (!portal.enabled) {
-          throw new ConflictException({ error: 'PORTAL_DISABLED', message: `Portal ${entry.portal} is disabled` });
+          throw new ConflictException({ error: 'PORTAL_DISABLED', params: { portal: entry.portal }, message: `Portal ${entry.portal} is disabled` });
         }
         if (!PUBLISHABLE_STATES.includes(operation.state)) {
           throw new ConflictException({
-            error: 'OPERATION_NOT_PUBLISHABLE',
+            error: 'OPERATION_NOT_PUBLISHABLE', params: { state: operation.state },
             message: `A ${operation.state} operation cannot be published`,
             state: operation.state,
           });
@@ -247,7 +247,7 @@ export class ListingsService {
     const settings = await this.getSettings();
     const portal = portalCatalog(settings).find((p) => p.key === parsed.portal);
     if (!portal) {
-      throw new BadRequestException({ error: 'PORTAL_UNKNOWN', message: `Unknown portal: ${parsed.portal}` });
+      throw new BadRequestException({ error: 'PORTAL_UNKNOWN', params: { portal: parsed.portal }, message: `Unknown portal: ${parsed.portal}` });
     }
     const property = await this.loadProperty(propertyId, { write: true });
     const operation = parsed.operation

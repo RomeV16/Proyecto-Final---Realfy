@@ -490,7 +490,7 @@ export class PropertiesService {
 
     if (existing) {
       throw new BadRequestException({
-        error: 'OPERATION_ALREADY_EXISTS',
+        error: 'OPERATION_ALREADY_EXISTS', params: { operationType: validated.operationType },
         message: `Property already has a ${validated.operationType} operation`,
       });
     }

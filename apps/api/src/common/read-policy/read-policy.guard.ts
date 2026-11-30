@@ -59,7 +59,7 @@ export class ReadPolicyGuard implements CanActivate {
 
   private forbidden(resource: ReadResource) {
     return new ForbiddenException({
-      error: 'READ_FORBIDDEN',
+      error: 'READ_FORBIDDEN', params: { resource },
       message: `Tu rol no tiene acceso de lectura a ${resource}`,
       resource,
     });
