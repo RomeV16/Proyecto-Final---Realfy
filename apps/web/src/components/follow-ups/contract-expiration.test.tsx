@@ -453,3 +453,28 @@ describe('Entrega anterior al último período emitido (CP-2697)', () => {
   });
 });
 
+describe('Entrega de las llaves de un contrato rescindido (CP-2984)', () => {
+  it('un rescindido sin entrega ofrece registrarla y explica que se liquida hasta la entrega si es posterior; con la entrega ya registrada ofrece deshacerla', async () => {
+    const user = userEvent.setup();
+    setup({ status: 'Rescindido', isActive: false, closedAt: '2026-11-15T13:00:00.000Z', actualEndDate: '2026-11-15T00:00:00.000Z', deliveredAt: null }, { followUps: [] });
+    expect(await screen.findByRole('button', { name: 'Registrar entrega' })).toBeInTheDocument();
+    expect(screen.getByText(/se liquida hasta la entrega/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renovar' })).not.toBeInTheDocument();
+    // El fin real de un rescindido no es una prórroga de palabra.
+    expect(screen.queryByText(/prórroga de palabra/)).not.toBeInTheDocument();
+    cleanup();
+
+    setup({ status: 'Rescindido', isActive: false, closedAt: '2026-11-15T13:00:00.000Z', actualEndDate: '2026-11-15T00:00:00.000Z', deliveredAt: '2026-11-20T00:00:00.000Z' }, { followUps: [] });
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la entrega' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer entrega' }));
+    await waitFor(() => expect(writes()[0][0]).toBe('/contracts/c1/handover/undo'));
+  });
+
+  it('la entrega de un rescindido es solo de gerencia', async () => {
+    auth.role = 'Ventas';
+    setup({ status: 'Rescindido', isActive: false, deliveredAt: null }, { followUps: [] });
+    await screen.findByText('Sin seguimiento abierto');
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+  });
+});

@@ -38,6 +38,8 @@ import { useCan } from '@/lib/permissions';
 import { LessorsSection } from '@/components/parties/lessors-section';
 import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { ContractPowersSection } from '@/components/parties/contract-powers-section';
+import { TerminateDialog } from './terminate-dialog';
+import { SettlementsAfterEnd, type SettlementAfterEnd } from './settlements-after-end';
 import type { ContractLessor, PowerOfAttorney } from '@/components/parties/parties';
 
 /* ──────────── Types ──────────── */
@@ -68,6 +70,14 @@ interface ContractDetail {
   endDate?: string;
   /** Fin real o prórroga de palabra; el fin efectivo es este si existe y si no `endDate`. */
   actualEndDate?: string | null;
+  /** Rescisión: fecha efectiva y motivo (los rescindidos de antes pueden no tenerlos). */
+  terminationDate?: string | null;
+  terminationReason?: string | null;
+  /** Entrega de la propiedad (devolución de las llaves), si se registró. */
+  deliveredAt?: string | null;
+  closedAt?: string | null;
+  /** Borradores de meses posteriores al fin de un contrato cerrado: no se emiten, se anulan. */
+  settlementsAfterEnd?: SettlementAfterEnd[];
   rentAmount?: string | number;
   /** La API expone la moneda del alquiler como `rentCurrency`. */
   rentCurrency?: string;
@@ -114,7 +124,8 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const [actionError, setActionError] = useState<unknown>(null);
   const [actionSuccess, setActionSuccess] = useState('');
   const [generateDocOpen, setGenerateDocOpen] = useState(false);
-  const [confirming, setConfirming] = useState<'' | 'activate' | 'terminate'>('');
+  const [confirming, setConfirming] = useState<'' | 'activate'>('');
+  const [terminating, setTerminating] = useState(false);
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'ajustes'>('resumen');
   // `?tab=ajustes` (el enlace de los avisos de meses a revisar) abre la pestaña de ajustes.
@@ -258,24 +269,6 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
       setActionError(err instanceof ApiRequestError ? err : t('discardError'));
     } finally {
       setActionLoading('');
-    }
-  }
-
-  async function handleTerminate() {
-    if (!contract) return;
-    setActionLoading('terminate');
-    setActionError(null);
-    setActionSuccess('');
-    setActivationProblems(null);
-    try {
-      await apiClient(`/contracts/${contract.id}/terminate`, { method: 'POST' });
-      setActionSuccess(t('terminateSuccess'));
-      await fetchContract();
-    } catch (err) {
-      setActionError(err instanceof ApiRequestError ? err : t('terminateError'));
-    } finally {
-      setActionLoading('');
-      setConfirming('');
     }
   }
 
@@ -432,13 +425,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
               </Button>
             )}
             {contract.status === 'Activo' && isAdmin && (
-              <Button
-                variant="danger"
-                onClick={() => setConfirming('terminate')}
-                disabled={actionLoading === 'terminate'}
-                className="sm:ml-auto"
-              >
-                {actionLoading === 'terminate' && <Spinner className="w-4 h-4 text-white" />}
+              <Button variant="danger" onClick={() => setTerminating(true)} className="sm:ml-auto">
                 {t('terminate')}
               </Button>
             )}
@@ -447,6 +434,35 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
 
         {contract.status === 'Borrador' && canManage && !activationProblems && (
           <p className="mt-3 text-sm text-slate-500">{t('draftHint')}</p>
+        )}
+
+        {contract.status === 'Rescindido' && (
+          <dl className="mt-4 grid grid-cols-1 gap-3 rounded-lg bg-slate-50 p-3 text-sm sm:grid-cols-3" aria-label={t('terminationSummary')}>
+            <div>
+              <dt className="text-xs text-slate-500">{t('terminatedOn')}</dt>
+              <dd className="font-medium text-slate-900">
+                {contract.terminationDate ? formatDate(contract.terminationDate, 'long') : formatLocalDate(contract.closedAt, 'long')}
+              </dd>
+            </div>
+            <div className="sm:col-span-2">
+              <dt className="text-xs text-slate-500">{t('terminationReason')}</dt>
+              <dd className="text-slate-900">{contract.terminationReason || t('terminationNoReason')}</dd>
+            </div>
+            {contract.deliveredAt && (
+              <div>
+                <dt className="text-xs text-slate-500">{t('deliveredOn')}</dt>
+                <dd className="font-medium text-slate-900">{formatDate(contract.deliveredAt, 'long')}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+
+        {(contract.settlementsAfterEnd?.length ?? 0) > 0 && (
+          <SettlementsAfterEnd
+            settlements={contract.settlementsAfterEnd ?? []}
+            end={contract.actualEndDate ?? contract.closedAt ?? null}
+            onChanged={fetchContract}
+          />
         )}
 
         {/* Feedback messages */}
@@ -749,28 +765,34 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         />
       )}
 
-      {/* Confirmación de activar / rescindir, dentro de la página */}
+      {/* Rescindir: fecha, motivo y qué pasa con cada liquidación antes de confirmar */}
+      {terminating && (
+        <TerminateDialog
+          contractId={contract.id}
+          startDate={contract.startDate}
+          onClose={() => setTerminating(false)}
+          onSaved={() => {
+            setActionSuccess(t('terminateSuccess'));
+            void fetchContract();
+          }}
+        />
+      )}
+
+      {/* Confirmación de activar, dentro de la página */}
       <Dialog
         open={confirming !== ''}
         onClose={() => setConfirming('')}
         size="sm"
-        busy={actionLoading === 'activate' || actionLoading === 'terminate'}
-        initialFocusRef={confirming === 'terminate' ? cancelConfirmRef : undefined}
+        busy={actionLoading === 'activate'}
       >
         <DialogHeader>
           <h2 className="text-base font-semibold text-slate-900">
-            {confirming === 'activate' ? t('activateConfirmTitle') : t('terminateConfirmTitle')}
+            {t('activateConfirmTitle')}
           </h2>
         </DialogHeader>
         <DialogBody>
           <p className="text-sm text-slate-600">
-            {confirming === 'activate'
-              ? t(
-                  contract.contractType === 'Alquiler'
-                    ? 'activateConfirmBodyRental'
-                    : 'activateConfirmBody',
-                )
-              : t('terminateConfirm')}
+            {t(contract.contractType === 'Alquiler' ? 'activateConfirmBodyRental' : 'activateConfirmBody')}
           </p>
           {/* Una diferencia de alquiler pendiente no queda en silencio al rescindir. */}
           {confirming === 'terminate' && (
@@ -788,25 +810,10 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           >
             {tCommon('cancel')}
           </Button>
-          {confirming === 'activate' ? (
-            <Button
-              variant="primary"
-              onClick={handleActivate}
-              disabled={actionLoading === 'activate'}
-            >
-              {actionLoading === 'activate' && <Spinner className="w-4 h-4 text-white" />}
-              {t('activateConfirm')}
-            </Button>
-          ) : (
-            <Button
-              variant="danger"
-              onClick={handleTerminate}
-              disabled={actionLoading === 'terminate'}
-            >
-              {actionLoading === 'terminate' && <Spinner className="w-4 h-4 text-white" />}
-              {t('terminate')}
-            </Button>
-          )}
+          <Button variant="primary" onClick={handleActivate} disabled={actionLoading === 'activate'}>
+            {actionLoading === 'activate' && <Spinner className="w-4 h-4 text-white" />}
+            {t('activateConfirm')}
+          </Button>
         </DialogFooter>
       </Dialog>
 

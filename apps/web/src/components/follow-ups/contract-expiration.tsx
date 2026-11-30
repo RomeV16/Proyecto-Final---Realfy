@@ -37,6 +37,8 @@ interface Props {
     closedAt?: string | null;
     endDate?: string;
     actualEndDate?: string | null;
+    /** Entrega de las llaves: un rescindido la registra después, una sola vez. */
+    deliveredAt?: string | null;
     rentAmount?: string | number;
     rentCurrency?: string;
     persons: { role: string; person: { id: string; firstName: string; lastName: string } }[];
@@ -66,6 +68,9 @@ export function ContractExpiration({ contract, onChanged }: Props) {
   const canHandover = contract.status === 'Activo' || undecided;
   // Un vencido ya cerrado (con su fecha de cierre) puede ser el de una entrega: el servidor dice si se puede deshacer.
   const closedByHandover = contract.status === 'Vencido' && contract.isActive === false && !!contract.closedAt;
+  // Un rescindido registra después la entrega de las llaves (una vez) y la puede deshacer.
+  const rescinded = contract.status === 'Rescindido';
+  const rescindedPendingKeys = rescinded && !contract.deliveredAt;
   const signedEnd = contract.endDate ?? '';
   const effectiveEnd = contract.actualEndDate ?? signedEnd;
 
@@ -157,7 +162,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
           <dt className="text-xs text-[var(--color-muted)]">{t('card.effectiveEnd')}</dt>
           <dd className="font-medium text-[var(--color-text)]">
             <DateText value={effectiveEnd} />
-            {contract.actualEndDate && <span className="ml-1.5 text-xs text-[var(--color-muted)]">({t('oralExtension.badge')})</span>}
+            {contract.actualEndDate && contract.status === 'Activo' && <span className="ml-1.5 text-xs text-[var(--color-muted)]">({t('oralExtension.badge')})</span>}
           </dd>
         </div>
         <div>
@@ -233,6 +238,22 @@ export function ContractExpiration({ contract, onChanged }: Props) {
       )}
       {canAct && canAdminister && canHandover && (
         <p className="mt-2 text-xs text-[var(--color-muted)]">{t('card.handoverVsTerminate')}</p>
+      )}
+      {rescinded && canAdminister && (
+        <div className="mt-4">
+          <div className="flex flex-wrap gap-2">
+            {rescindedPendingKeys ? (
+              <Button type="button" variant="secondary" onClick={() => setDialog('handover')}>
+                {t('card.handover')}
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" onClick={() => void undoHandover()}>
+                {t('card.undoHandover')}
+              </Button>
+            )}
+          </div>
+          {rescindedPendingKeys && <p className="mt-2 text-xs text-[var(--color-muted)]">{t('card.handoverAfterTermination')}</p>}
+        </div>
       )}
 
       {dialog === 'extension' && (
