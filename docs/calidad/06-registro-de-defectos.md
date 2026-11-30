@@ -6476,3 +6476,63 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** las tres confirmaciones dicen qué deja de pasar y qué no cambia, en español y en inglés.
 - **Prueba de regresión:** la prueba del glosario de la web (`test/i18n-glosario.spec.ts`) y las de pantalla de configuración y reportes siguen en verde.
 - **Evidencia:** vitest de la web en local (30 nov).
+
+## DEF-598 — Dos contratos de la misma propiedad podían compartir un día y se facturaba dos veces
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** revisión independiente de la ocupación hasta la entrega (DEF-595); ya estaba en `main`.
+- **Casos que lo detectan:** CP-3310 a CP-3316, CP-3323, CP-3324.
+- **Severidad:** media (el día compartido entraba en el alquiler o el cargo del anterior y en el alquiler del nuevo).
+- **Resultado obtenido:** con un contrato hasta el 31/12 se aceptaba otro desde el 31/12 por cualquier camino (crear, activar, PATCH, prórroga, renovación, importador); la entrega tardía y el cargo por la ocupación posterior aceptaban el día en que empezaba otro alquiler.
+- **Causa raíz:** la facturación cuenta los dos extremos (del día de inicio al del fin real, ambos incluidos; el cargo, hasta el día de la entrega inclusive) y el control de superposición era estricto (`fin > inicio`).
+- **Corrección:** `occupyingRentalsWhere` y `rentalOccupyingBetween` (`contracts/contract-end.ts`) cuentan los dos extremos: otro alquiler empieza, como mínimo, el día siguiente al último día ocupado. `OVERLAPPING_CONTRACT` trae `occupiedUntil` y `availableFrom`, y la pantalla y el importador lo dicen («ocupa hasta el ... inclusive: este puede empezar el ...»); `latestHandover` es el día anterior al inicio del otro. Extender, prorrogar o renovar controlan solo los días que agregan, así que un par de antes que ya comparte un día no queda bloqueado; los pares existentes se listan con una consulta de solo lectura de `docs/despliegue.md` y no se tocan.
+- **Prueba de regresión:** CP-3310 a CP-3317, CP-3323, CP-3324, CP-3326.
+- **Evidencia rojo/verde:** CP-3310 a CP-3316 y CP-3323 fallaron contra el código anterior (201 o 200 donde se espera 400 o 409); CP-3324 falló en el borde (un contrato que empieza el último día facturado no se superponía). Pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-599 — Un activo con el fin pactado vencido se seguía liquidando pero ya no ocupaba la propiedad
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** revisión independiente de la ocupación hasta la entrega (DEF-595); ya estaba en `main`.
+- **Casos que lo detectan:** CP-3318, CP-3319, CP-3324, CP-3325.
+- **Severidad:** media (del 15 al 30/11 se cobraba dos veces y la entrega posterior del primero se rechazaba).
+- **Resultado obtenido:** C1 con fin pactado el 31/10, sin prórroga ni entrega, seguía Activo y se liquidaba en noviembre por el mes entero; se aceptaba un C2 desde el 15/11, que también se liquidaba; después la entrega de C1 el 30/11 respondía `HANDOVER_OVERLAPS_CONTRACT`.
+- **Causa raíz:** la ocupación de un activo terminaba en su fin pactado, mientras que la facturación lo sigue liquidando hasta que se cierre (decisión vigente).
+- **Corrección:** un activo sin fin real cuyo fin pactado ya pasó (contra el día de Buenos Aires) ocupa sin fin hasta que se registre su entrega o se rescinda, también como candidato (`activeOccupancyEnd`). La regla «un contrato ocupa la propiedad todos los días que el sistema le puede facturar» queda en un solo lugar (`occupiedUntil`) y una prueba de propiedades la compara con la facturación real. Las propiedades que hoy tienen un activo así y otro contrato posterior se listan con una consulta de solo lectura de `docs/despliegue.md`; se resuelven registrando la entrega del anterior.
+- **Prueba de regresión:** CP-3318 a CP-3320, CP-3324, CP-3325.
+- **Evidencia rojo/verde:** CP-3318 y CP-3319 fallaron contra el código anterior (201 donde se espera 400) y CP-3325 también (el fin pactado pasado seguía acotando la ocupación). Pasan con la corrección; CP-3320 (el propio contrato) pasa antes y después. Ejecutado en local (30 nov).
+
+## DEF-600 — Un rescindido de antes facturaba días que no ocupaba
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** la prueba de propiedades de esta corrección (CP-3324).
+- **Casos que lo detectan:** CP-3324.
+- **Severidad:** menor (solo afecta a un contrato nuevo que empiece antes del día de cierre de un rescindido de antes).
+- **Resultado obtenido:** un rescindido sin fecha de rescisión (la rescisión anterior) se factura hasta el menor entre su fin real y el día de su cierre, pero no ocupaba la propiedad ningún día: se podía crear otro alquiler sobre esos días.
+- **Causa raíz:** la regla de ocupación lo excluía porque la rescisión anterior liberaba la propiedad, sin mirar lo que se le factura.
+- **Corrección:** ocupa hasta el fin que se le factura (`billingEndDate`), con el día de cierre en Buenos Aires.
+- **Prueba de regresión:** CP-3324, CP-3300.
+- **Evidencia rojo/verde:** CP-3324 falla sin la cláusula del rescindido de antes y pasa con ella. Ejecutado en local (30 nov).
+
+## DEF-601 — El cargo por la ocupación posterior leía los otros alquileres sin bloquear la propiedad
+
+- **Requisito afectado:** concurrencia del cierre del contrato.
+- **Origen:** revisión independiente de la ocupación hasta la entrega.
+- **Casos que lo detectan:** CP-3322.
+- **Severidad:** menor.
+- **Resultado obtenido:** con otra transacción reteniendo la fila de la propiedad y dejando activo un alquiler sobre esos días, el cargo leía el estado anterior y se creaba.
+- **Causa raíz:** el control de los días del cargo se hacía con el contrato bloqueado, pero sin el bloqueo de la propiedad que toman los caminos que la ocupan.
+- **Corrección:** el cargo toma el bloqueo de la propiedad (orden contrato → propiedad) antes de leer los otros alquileres.
+- **Prueba de regresión:** CP-3322.
+- **Evidencia rojo/verde:** CP-3322 falló contra el código anterior (201 donde se espera 409) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-602 — Una entrega adelantada por un dato viejo perdía la fecha real
+
+- **Requisito afectado:** cierre del contrato (entrega de la propiedad).
+- **Origen:** revisión independiente de la ocupación hasta la entrega.
+- **Casos que lo detectan:** CP-3321, CP-3327.
+- **Severidad:** menor.
+- **Resultado obtenido:** cuando otro alquiler de antes ya ocupaba la propiedad, la entrega solo se podía registrar en `latestHandover`; la pantalla no lo explicaba y la fecha real que conocía la persona no quedaba en ningún lado (el pedido rechazaba un campo para guardarla).
+- **Causa raíz:** el 409 `HANDOVER_OVERLAPS_CONTRACT` no tenía una salida guiada ni un lugar para la fecha real.
+- **Corrección:** la entrega acepta `reportedDeliveredAt` (posterior a la registrada y no futura), lo devuelve con el contrato que obligó a adelantarla y lo guarda en la auditoría; el diálogo explica el caso, enlaza al otro contrato y ofrece «Registrar la entrega el ... y guardar la fecha real».
+- **Prueba de regresión:** CP-3321, CP-3327.
+- **Evidencia rojo/verde:** CP-3321 falló contra el código anterior (la entrega adelantada no aceptaba la fecha real y `latestHandover` era el día de inicio del otro) y pasa con la corrección. Ejecutado en local (30 nov).
