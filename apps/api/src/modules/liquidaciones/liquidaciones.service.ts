@@ -1792,10 +1792,9 @@ export class LiquidacionesService implements OnModuleInit {
       // la completó, no el momento en que se cargó en el sistema: una cobranza
       // del día 5 registrada el día 20 se saldó el 5, y de esa fecha dependen la
       // puntualidad, el puntaje del inquilino y el resumen de cierre.
-      const settledOn = [
-        ...liquidacion.payments.map((p: { paidAt: Date }) => p.paidAt),
-        created.paidAt,
-      ].reduce((latest, date) => (date > latest ? date : latest));
+      const settledOn = liquidacion.payments
+        .map((p: { paidAt: Date }) => p.paidAt)
+        .reduce((latest: Date, date: Date) => (date > latest ? date : latest), created.paidAt);
 
       await tx.liquidacion.update({
         where: { id: liquidacionId },
