@@ -10,7 +10,15 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ensureRole } from '../persons/person-roles.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
-import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from '../persons/person-write';
+import {
+  assertCuitAvailable,
+  assertDniNotOfDeleted,
+  pickPersonFields,
+  rethrowPersonConflict,
+  withoutUnchangedCuit,
+} from '../persons/person-write';
+import { lockForRemoval } from '../../common/errors/assert-person-removable';
+import { restorePersonInTx } from '../persons/person-restore';
 import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import {
   CreateProviderSchema,
@@ -62,6 +70,7 @@ export class ProvidersService {
     if (reused) return reused;
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
+    await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, personFields.dni);
 
     // Create Person + Proveedor role + ProviderProfile in one transaction
     let result;
@@ -296,6 +305,7 @@ export class ProvidersService {
     if (isActive !== undefined) profileData.isActive = isActive;
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    await assertDniNotOfDeleted(this.prisma.baseClient, existing.tenantId, wanted.dni, id, existing.dni);
     const personFields = withoutUnchangedCuit(wanted, existing.cuit);
 
     // Update person fields and profile in transaction
@@ -342,6 +352,62 @@ export class ProvidersService {
     );
     this.logger.log(`Provider removed: personId=${id} scope=${result.scope}`);
     return result;
+  }
+
+  // ─── Restore ──────────────────────────────────────────
+
+  /**
+   * Restaura un proveedor (`id` es la persona). En una transacción y con la fila de la persona bloqueada primero
+   * (el mismo bloqueo que la baja, `removeProvider`):
+   * - si la persona está eliminada, vuelve con ella todo lo que cayó por su baja (`restorePersonInTx`) y además
+   *   su perfil, aunque se hubiera dado de baja antes con otra fecha: es lo que se pidió restaurar;
+   * - si la persona sigue viva y solo se había dado de baja el perfil, vuelve el perfil y el rol `Proveedor`.
+   *
+   * La pausa del perfil no se toca: si estaba pausado vuelve pausado (`profilePaused`), y no recibe tickets hasta
+   * que alguien lo reactive. Un proveedor vivo da 409 `PROVIDER_NOT_DELETED`; otra inmobiliaria, 404.
+   */
+  async restore(id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const ids = { tenantId, userId: this.tenantContext.getUserId() };
+    const result = await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'persons', tenantId, id);
+      const person = await tx.person.findFirst({
+        where: { id, providerProfile: { isNot: null }, ...includeDeleted() },
+        include: { providerProfile: true },
+      });
+      if (!person) {
+        throw new NotFoundException({ error: 'PROVIDER_NOT_FOUND', message: `Provider ${id} not found` });
+      }
+      const profile = person.providerProfile;
+      if (person.deletedAt) {
+        const summary = await restorePersonInTx(tx, this.audit, ids, id, {
+          restoreProfile: 'always',
+          operation: 'providers.restore',
+        });
+        await ensureRole(tx, id, PersonRole.Proveedor);
+        return { ...summary, personRestored: true, profileRestored: !!profile.deletedAt, profilePaused: profile.isActive === false };
+      }
+      if (!profile.deletedAt) {
+        throw new ConflictException({
+          error: 'PROVIDER_NOT_DELETED',
+          message: 'El proveedor no está eliminado: no hay nada que restaurar.',
+          providerId: id,
+        });
+      }
+      await tx.providerProfile.update({ where: { id: profile.id, ...includeDeleted() }, data: restoreData() });
+      await ensureRole(tx, id, PersonRole.Proveedor);
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'ProviderProfile',
+        entityId: profile.id,
+        before: { id: profile.id, deletedAt: profile.deletedAt, deletedById: profile.deletedById, isActive: profile.isActive },
+        after: { id: profile.id, deletedAt: null, deletedById: null, isActive: profile.isActive },
+        metadata: { operation: 'providers.restore', personId: id, scope: 'profile' },
+      });
+      return { personId: id, personRestored: false, profileRestored: true, profilePaused: profile.isActive === false };
+    });
+    this.logger.log(`Provider restored: personId=${id} personRestored=${result.personRestored}`);
+    return { ...result, provider: await this.findOne(id) };
   }
 
   // ─── For Ticket (filtered by rubro + zone) ────────────

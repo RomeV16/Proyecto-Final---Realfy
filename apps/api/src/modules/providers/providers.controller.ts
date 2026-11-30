@@ -7,7 +7,9 @@ import {
   Param,
   Body,
   Query,
+  HttpCode,
 } from '@nestjs/common';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { ProvidersService } from './providers.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES, SUPPORT_ROLES } from '../../common/auth/role-groups';
@@ -79,5 +81,18 @@ export class ProvidersController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.providersService.softDelete(id);
+  }
+
+  /**
+   * POST /providers/:id/restore — Restaura el perfil de proveedor y, si la persona está eliminada, a la persona con
+   * él (con sus interesados arrastrados). Informa si el perfil quedó pausado.
+   * Admin and Gerente only (los mismos que eliminan).
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @AuditOperation('providers.restore', 'UPDATE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@Param('id') id: string) {
+    return this.providersService.restore(id);
   }
 }
