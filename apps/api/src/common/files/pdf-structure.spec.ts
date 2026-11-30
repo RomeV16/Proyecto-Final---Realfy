@@ -6,6 +6,11 @@ import {
   INERT_CASES,
   hiddenObjectPdf,
   shiftedXrefPdf,
+  decodeParmsByReferencePdf,
+  headerCommentPdf,
+  hiddenActionPdf,
+  linkActionPdf,
+  reviewerObjectStreamPdf,
   OBJECT_STREAM_MODES,
   PDF_VARIANTS,
   manyBareStreams,
@@ -196,5 +201,114 @@ describe('CP-3408 — el análisis es lineal y acota tiempo y memoria (N3)', () 
       Buffer.from('\nendstream\nendobj\n', 'latin1'),
     ]);
     expect(bestTime(() => inspectPdfStructure(big, STRICT))).toBeLessThan(1000);
+  });
+});
+
+const notOk = (content: Buffer) => {
+  const verdict = inspectPdfStructure(content, STRICT);
+  return verdict.ok ? 'pasa' : verdict.cause;
+};
+const PAYLOADS = ['js', 'launch'] as const;
+const TRIGGERS = ['openaction', 'link'] as const;
+const COMBINATIONS = PAYLOADS.flatMap((p) => TRIGGERS.map((t) => [p, t] as const));
+
+describe('CP-3420 — la cabecera de un flujo de objetos se lee como pdf.js (T1)', () => {
+  it.each(COMBINATIONS)('un comentario en la cabecera no esconde el objeto (%s, %s)', (payload, trigger) => {
+    expect(['actions', 'unverifiable']).toContain(notOk(headerCommentPdf(payload, trigger)));
+  });
+
+  it('una cabecera que no es exactamente N pares de enteros no se puede verificar', () => {
+    const top: Array<[number, string]> = [[1, '<< /Type /Catalog /Pages 2 0 R >>'], [2, '<< /Type /Pages /Kids [] /Count 0 >>']];
+    const make = (header: string, n: number) => reviewerObjectStreamPdf({ top, content: `${header}<< /K 1 >> << /L 2 >>`, first: header.length, n, entries: [] });
+    expect(notOk(make('7 0 8 10 ', 2))).toBe('pasa');
+    expect(notOk(make('7 0 8 10 9 ', 2))).toBe('unverifiable');
+    expect(notOk(make('7 0 8 ', 2))).toBe('unverifiable');
+    expect(notOk(make('7 0 x 10 ', 2))).toBe('unverifiable');
+    expect(notOk(make('7 0 8 1.5 ', 2))).toBe('unverifiable');
+    // Posiciones que bajan: pdf.js no lee ese flujo.
+    expect(notOk(make('7 10 8 0 ', 2))).toBe('unverifiable');
+  });
+
+  it('cada objeto se lee en su propio tramo, como pdf.js', () => {
+    const top: Array<[number, string]> = [[1, '<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>'], [2, '<< /Type /Pages /Kids [] /Count 0 >>']];
+    const body = '<< /S /GoTo /D [2 0 R] >> << /S /Launch /F (calc.exe) >>';
+    const header = `5 0 6 ${body.indexOf('<< /S /Launch')} `;
+    expect(notOk(reviewerObjectStreamPdf({ top, content: header + body, first: header.length, n: 2, entries: [[5, 0], [6, 1]] }))).toBe('actions');
+  });
+});
+
+describe('CP-3421 — las entradas indirectas del diccionario de un flujo de objetos se resuelven (T2)', () => {
+  it.each(COMBINATIONS)('un /DecodeParms por referencia se aplica (%s, %s)', (payload, trigger) => {
+    expect(notOk(decodeParmsByReferencePdf(payload, trigger))).toBe('actions');
+  });
+
+  it('un GoTo con /Next hacia un Launch escondido detrás de un /DecodeParms por referencia se rechaza', () => {
+    const pdf = reviewerObjectStreamPdf({
+      top: [
+        [1, '<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /GoTo /D [3 0 R /Fit] /Next 5 0 R >> >>'],
+        [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+        [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'],
+      ],
+      content: '5 0 << /S /Launch /F (calc.exe) >>',
+      first: 4,
+      n: 1,
+      entries: [[5, 0]],
+      predictorByReference: true,
+    });
+    expect(notOk(pdf)).toBe('actions');
+  });
+
+  it('una referencia que no se puede resolver sin ambigüedad no se puede verificar; /N y /First por referencia se resuelven', () => {
+    const base = decodeParmsByReferencePdf('launch', 'openaction').toString('latin1');
+    // El objeto 21 no existe.
+    expect(notOk(Buffer.from(base.replace('21 0 obj\n', '22 0 obj\n'), 'latin1'))).toBe('unverifiable');
+    // El objeto 21 está dos veces con valores distintos (una actualización que lo cambia).
+    const twice = Buffer.concat([Buffer.from(base, 'latin1'), Buffer.from('21 0 obj\n<< /Predictor 12 /Columns 8 >>\nendobj\n', 'latin1')]);
+    expect(notOk(twice)).toBe('unverifiable');
+    const nByRef = Buffer.from(base.replace('/N 1 /First 4', '/N 23 0 R /First 24 0 R'), 'latin1');
+    expect(notOk(Buffer.concat([nByRef, Buffer.from('23 0 obj\n1\nendobj\n24 0 obj\n4\nendobj\n', 'latin1')]))).toBe('actions');
+  });
+});
+
+describe('CP-3422 — una clave repetida en un diccionario no se puede verificar (T3)', () => {
+  it('/S dos veces en una acción escondida, y cualquier clave repetida en cualquier diccionario', () => {
+    expect(notOk(hiddenActionPdf('<< /S /Launch /F (calc.exe) /S /GoTo /D [3 0 R /Fit] >>'))).toBe('unverifiable');
+    expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 >>'))).toBe('unverifiable');
+    expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [] /Count 0 /Count 0 >>'))).toBe('unverifiable');
+  });
+});
+
+describe('CP-3423 — lista blanca de acciones en todo lugar donde va una acción (T4)', () => {
+  it('un nombre con un byte de control no se puede verificar', () => {
+    expect(notOk(hiddenActionPdf('<< /S /Launch#00 /F (calc.exe) >>'))).toBe('unverifiable');
+    expect(notOk(textPdf('<< /Type /Catalog /Pages 2 0 R /Foo#1F 1 >>', '<< /Type /Pages /Kids [] /Count 0 >>'))).toBe('unverifiable');
+  });
+
+  it('un tipo desconocido o ausente en /A, /PA, /Next, un campo, un marcador o un /Type /Action se rechaza', () => {
+    expect(notOk(linkActionPdf('<< /S /Foo /F (x) >>'))).toBe('actions');
+    expect(notOk(linkActionPdf('<< /F (x) >>'))).toBe('actions');
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R /Fit] /Next << /S /Foo >> >>'))).toBe('actions');
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R /Fit] /Next [<< /S /GoTo /D [3 0 R] >> << /S /Foo >>] >>'))).toBe('actions');
+    const catalog = (extra: string) => `<< /Type /Catalog /Pages 2 0 R ${extra} >>`;
+    const pages = '<< /Type /Pages /Kids [] /Count 0 >>';
+    expect(notOk(textPdf(catalog('/Outlines 3 0 R'), pages, '<< /Type /Outlines /First 4 0 R /Count 1 >>', '<< /Title (a) /Parent 3 0 R /A << /S /Foo >> >>'))).toBe('actions');
+    expect(notOk(textPdf(catalog('/AcroForm << /Fields [3 0 R] >>'), pages, '<< /FT /Btn /T (b) /A 4 0 R >>', '<< /S /Foo >>'))).toBe('actions');
+    expect(notOk(textPdf(catalog(''), pages, '<< /Type /Action /S /Foo >>'))).toBe('actions');
+    expect(notOk(textPdf(catalog(''), pages, '<< /Type /Annot /Subtype /Link /Rect [0 0 1 1] /PA << /S /Foo >> >>'))).toBe('actions');
+    // Por referencia a un objeto sin tipo de acción, o que no está.
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R] /Next 9 0 R >>'))).toBe('actions');
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R] /Next 7 0 R >>'))).toBe('unverifiable');
+  });
+
+  it('lo admitido sigue pasando: GoTo, un enlace https, y los /S que no son acciones (estructura, grupo, borde, etiquetas de página)', () => {
+    expect(notOk(linkActionPdf('<< /S /GoTo /D [3 0 R /Fit] /Next << /S /URI /URI (https://example.com/) >> >>'))).toBe('pasa');
+    expect(notOk(linkActionPdf('<< /S /URI /URI (https://example.com/) >>'))).toBe('pasa');
+    const pdf = textPdf(
+      '<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [0 << /S /D >>] >> /StructTreeRoot 3 0 R >>',
+      '<< /Type /Pages /Kids [] /Count 0 /Group << /S /Transparency >> >>',
+      '<< /Type /StructTreeRoot /K [4 0 R] >>',
+      '<< /Type /StructElem /S /Figure /BS << /S /D >> >>',
+    );
+    expect(notOk(pdf)).toBe('pasa');
   });
 });

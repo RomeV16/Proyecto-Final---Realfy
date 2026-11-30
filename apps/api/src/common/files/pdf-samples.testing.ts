@@ -319,6 +319,129 @@ export function hiddenObjectPdf(place: HiddenObjectPlace): Buffer {
   return Buffer.from(pdf, 'latin1');
 }
 
+/**
+ * El generador de la tercera pasada del revisor: objetos sueltos en texto y un flujo de objetos (el 20) cuyo contenido
+ * descomprimido es `content` (cabecera más cuerpo, tal como lo lee pdf.js), con tabla en flujo de referencias (el 29).
+ * `predictorByReference` comprime con un predictor PNG de filas tipo 0 cuyo `/DecodeParms` es el objeto 21.
+ */
+export function reviewerObjectStreamPdf(options: {
+  top: Array<[number, string]>;
+  content: string;
+  first: number;
+  n: number;
+  entries: Array<[number, number]>;
+  predictorByReference?: boolean;
+  columns?: number;
+}): Buffer {
+  const { content, first, n, entries, columns = 4 } = options;
+  let top = options.top;
+  const raw = Buffer.from(content, 'latin1');
+  let data: Buffer;
+  let dictExtra = '';
+  if (options.predictorByReference) {
+    const rows: Buffer[] = [];
+    for (let i = 0; i < raw.length; i += columns) {
+      const chunk = Buffer.alloc(columns, 0x20);
+      raw.copy(chunk, 0, i, Math.min(raw.length, i + columns));
+      rows.push(Buffer.from([0]), chunk);
+    }
+    data = deflateSync(Buffer.concat(rows));
+    dictExtra = ' /DecodeParms 21 0 R';
+    top = [...top, [21, `<< /Predictor 12 /Columns ${columns} >>`]];
+  } else {
+    data = deflateSync(raw);
+  }
+  let pdf = '%PDF-1.7\n%\xe2\xe3\xcf\xd3\n';
+  const offsets: Record<number, number> = {};
+  for (const [num, body] of top) {
+    offsets[num] = pdf.length;
+    pdf += `${num} 0 obj\n${body}\nendobj\n`;
+  }
+  let buf = Buffer.from(pdf, 'latin1');
+  offsets[20] = buf.length;
+  buf = Buffer.concat([
+    buf,
+    Buffer.from(`20 0 obj\n<< /Type /ObjStm /N ${n} /First ${first} /Filter /FlateDecode${dictExtra} /Length ${data.length} >>\nstream\n`, 'latin1'),
+    data,
+    Buffer.from('\nendstream\nendobj\n', 'latin1'),
+  ]);
+  const xrefAt = buf.length;
+  const size = 30;
+  const entry = (type: number, a: number, b: number) => {
+    const e = Buffer.alloc(7);
+    e[0] = type;
+    e.writeUInt32BE(a, 1);
+    e.writeUInt16BE(b, 5);
+    return e;
+  };
+  const rows: Buffer[] = [];
+  for (let i = 0; i < size; i++) {
+    const inStream = entries.find(([num]) => num === i);
+    if (i === 0) rows.push(entry(0, 0, 65535));
+    else if (inStream) rows.push(entry(2, 20, inStream[1]));
+    else if (i === 29) rows.push(entry(1, xrefAt, 0));
+    else if (offsets[i] !== undefined) rows.push(entry(1, offsets[i], 0));
+    else rows.push(entry(0, 0, 0));
+  }
+  const xref = Buffer.concat(rows);
+  return Buffer.concat([
+    buf,
+    Buffer.from(`29 0 obj\n<< /Type /XRef /Size ${size} /W [1 4 2] /Root 1 0 R /Length ${xref.length} >>\nstream\n`, 'latin1'),
+    xref,
+    Buffer.from(`\nendstream\nendobj\nstartxref\n${xrefAt}\n%%EOF\n`, 'latin1'),
+  ]);
+}
+
+const REVIEWER_PAGES: Array<[number, string]> = [
+  [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+  [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'],
+];
+const REVIEWER_LINK_PAGES = (action: string): Array<[number, string]> => [
+  [1, '<< /Type /Catalog /Pages 2 0 R >>'],
+  [2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>'],
+  [3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [6 0 R] >>'],
+  [6, `<< /Type /Annot /Subtype /Link /Rect [0 0 50 50] /A ${action} >>`],
+];
+export const REVIEWER_PAYLOADS = {
+  js: '<< /S /JavaScript /JS (app.alert\\(1\\)) >>',
+  launch: '<< /S /Launch /F (calc.exe) >>',
+} as const;
+export type ReviewerPayload = keyof typeof REVIEWER_PAYLOADS;
+/** Dónde se usa el objeto escondido: como `/OpenAction` del catálogo o como `/A` de un enlace. */
+export type ReviewerTrigger = 'openaction' | 'link';
+
+const reviewerTop = (trigger: ReviewerTrigger): Array<[number, string]> =>
+  trigger === 'openaction' ? [[1, '<< /Type /Catalog /Pages 2 0 R /OpenAction 5 0 R >>'], ...REVIEWER_PAGES] : REVIEWER_LINK_PAGES('5 0 R');
+
+/** T1: la cabecera `4 0 %5 0\n5 K` hace que pdf.js lea el objeto 5 desde dentro de un texto del objeto 4. */
+export function headerCommentPdf(payload: ReviewerPayload, trigger: ReviewerTrigger): Buffer {
+  const body = `(xx ${REVIEWER_PAYLOADS[payload]} 1 2 3 )`;
+  const header = `4 0 %5 0\n5 ${body.indexOf('<<')}\n`;
+  return reviewerObjectStreamPdf({ top: reviewerTop(trigger), content: header + body, first: header.length, n: 2, entries: [[4, 0], [5, 1]] });
+}
+
+/** T2: el flujo de objetos con un predictor cuyo `/DecodeParms` es una referencia. */
+export function decodeParmsByReferencePdf(payload: ReviewerPayload, trigger: ReviewerTrigger): Buffer {
+  return reviewerObjectStreamPdf({
+    top: reviewerTop(trigger),
+    content: `5 0 ${REVIEWER_PAYLOADS[payload]}`,
+    first: 4,
+    n: 1,
+    entries: [[5, 0]],
+    predictorByReference: true,
+  });
+}
+
+/** Un objeto del flujo de objetos (el 5) usado como `/OpenAction`. */
+export function hiddenActionPdf(action: string): Buffer {
+  return reviewerObjectStreamPdf({ top: reviewerTop('openaction'), content: `5 0 ${action}`, first: 4, n: 1, entries: [[5, 0]] });
+}
+
+/** Un enlace con la acción dada en línea y un flujo de objetos inocuo. */
+export function linkActionPdf(action: string): Buffer {
+  return reviewerObjectStreamPdf({ top: REVIEWER_LINK_PAGES(action), content: '9 0 << >>', first: 4, n: 1, entries: [[9, 0]] });
+}
+
 /** Un PDF común con las posiciones de la tabla corridas unos bytes (pasa en muchos generadores; pdf.js lo repara). */
 export function shiftedXrefPdf(): Buffer {
   const text = plainPdf().toString('latin1');
