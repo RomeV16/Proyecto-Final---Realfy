@@ -23,6 +23,7 @@ import {
 } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { PERSON_CUIT_LOCK_CLASS } from '../../src/modules/persons/person-write';
 
 /**
  * Restauración de personas, propiedades, interesados y proveedores eliminados (ADR-0020): vuelve exactamente lo
@@ -509,7 +510,7 @@ describe('Restauración de eliminados (e2e)', () => {
     let pending!: Promise<request.Response[]>;
     await raw.$transaction(
       async (tx) => {
-        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${tenantId} || ':cuit:' || '20123456786'))::text`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || '20123456786'))::text`;
         pending = Promise.all([
           http().post(`/api/persons/${a.id}/restore`).set(auth(token)).then((r) => r),
           http().post(`/api/persons/${b.id}/restore`).set(auth(token)).then((r) => r),
@@ -762,7 +763,7 @@ describe('Restauración de eliminados (e2e)', () => {
     }
   });
 
-  it('CP-3121 — la unión no le copia a la conservada un DNI que ya es de otra persona (viva o eliminada) y lo informa', async () => {
+  it('CP-3121 — la unión no le copia a la conservada un DNI que ya es de una persona eliminada (no unida) y lo informa', async () => {
     const user = await admin('cp3121');
     const token = user.accessToken;
     const keep = await persona(token, 'Conservada');
@@ -889,5 +890,93 @@ describe('Restauración de eliminados (e2e)', () => {
       data: { tenantId, firstName: 'Nota', lastName: 'Libre', deletedAt: new Date(), isActive: false, notes: 'Unida con su hermana en el contrato' },
     });
     await http().post(`/api/persons/${ambigua.id}/restore`).set(auth(token)).expect(200);
+  });
+
+  it('CP-3129 — la unión en cadena pasa el DNI a la conservada (las ya unidas no cuentan) y copia un DNI que también tiene otra viva, informándolo', async () => {
+    const user = await admin('cp3129');
+    const token = user.accessToken;
+    const raw = rawPrisma();
+    const merge = (keepId: string, mergeId: string) =>
+      http().post('/api/data-quality/persons/merge').set(auth(token)).send({ keepId, mergeIds: [mergeId] }).expect(201);
+
+    // D le pasa su DNI a B; después B se une con A: A tiene que quedar con ese DNI (D, ya unida, no es «otra persona»).
+    const d = await persona(token, 'Dora', { dni: '28999888' });
+    const b = await persona(token, 'Berta');
+    const a = await persona(token, 'Ana');
+    await merge(b.id, d.id);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: b.id } })).dni).toBe('28999888');
+    const chain = await merge(a.id, b.id);
+    expect(chain.body.fillSkipped).toEqual([]);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: a.id } })).dni).toBe('28999888');
+
+    // El DNI no es único entre vivas: se copia y se informa con quién se comparte. El CUIT sí se saltea si choca.
+    const keep = await persona(token, 'Conservada');
+    const dup = await persona(token, 'Duplicada', { dni: '30111222' });
+    const viva = await persona(token, 'Viva', { dni: '30111222' });
+    const shared = await merge(keep.id, dup.id);
+    expect(shared.body.fillSkipped).toEqual([]);
+    expect(shared.body.fillShared).toEqual([{ field: 'dni', sharedWithPersonId: viva.id }]);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: keep.id } })).dni).toBe('30111222');
+  });
+
+  it('CP-3130 — un rol al que la política le oculta los documentos no borra a ciegas el DNI ni el CUIT al editar; sí puede escribir uno nuevo, y quien los ve los borra', async () => {
+    const user = await admin('cp3130');
+    const token = user.accessToken;
+    const tenantId = user.user.tenantId as string;
+    const ventas = await withRole(tenantId, 'cp3130', UserRole.Ventas);
+    const raw = rawPrisma();
+    const policy = (await http().get('/api/tenants/me/read-policy').set(auth(token)).expect(200)).body;
+    await http().put('/api/tenants/me/read-policy').set(auth(token)).send({ ...policy, 'persons.document': [UserRole.Admin] }).expect(200);
+
+    const p = await persona(token, 'Documentada', { dni: '28999888', cuit: '20123456786' });
+    const prov = await proveedor(token, 'Documentado', { cuit: '20111111112', dni: '27333444' });
+    for (const body of [{ cuit: '' }, { cuit: null, dni: null }, { dni: '' }]) {
+      await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ notes: 'editada', ...body }).expect(200);
+      await http().patch(`/api/providers/${prov.id}`).set(auth(ventas)).send({ notes: 'editado', ...body }).expect(200);
+    }
+    expect(await raw.person.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ dni: '28999888', cuit: '20-12345678-6', notes: 'editada' });
+    expect(await raw.person.findUniqueOrThrow({ where: { id: prov.id } })).toMatchObject({ dni: '27333444', cuit: '20-11111111-2' });
+
+    // Un valor nuevo sí se escribe, como antes.
+    await http().patch(`/api/persons/${p.id}`).set(auth(ventas)).send({ dni: '30111222' }).expect(200);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: p.id } })).dni).toBe('30111222');
+    // Quien ve los documentos los borra como siempre.
+    await http().patch(`/api/persons/${p.id}`).set(auth(token)).send({ cuit: null, dni: null }).expect(200);
+    expect(await raw.person.findUniqueOrThrow({ where: { id: p.id } })).toMatchObject({ dni: null, cuit: null });
+    await http().patch(`/api/providers/${prov.id}`).set(auth(token)).send({ cuit: null }).expect(200);
+    expect((await raw.person.findUniqueOrThrow({ where: { id: prov.id } })).cuit).toBeNull();
+  });
+
+  it('CP-3131 — a quien no puede leer documentos la búsqueda no lo deja confirmar un DNI o un CUIT, ni la calidad de datos se los muestra', async () => {
+    const user = await admin('cp3131');
+    const token = user.accessToken;
+    const tenantId = user.user.tenantId as string;
+    const ventas = await withRole(tenantId, 'cp3131', UserRole.Ventas);
+    const gerente = await withRole(tenantId, 'cp3131', UserRole.Gerente);
+    const policy = (await http().get('/api/tenants/me/read-policy').set(auth(token)).expect(200)).body;
+    await http().put('/api/tenants/me/read-policy').set(auth(token)).send({ ...policy, 'persons.document': [UserRole.Admin] }).expect(200);
+
+    const p = await persona(token, 'Buscada', { dni: '28999888', cuit: '20123456786' });
+    await persona(token, 'Gemela', { dni: '28999888' });
+    const borrada = await persona(token, 'Borrada', { cuit: '20111111112' });
+    await http().delete(`/api/persons/${borrada.id}`).set(auth(token)).expect(200);
+    const search = (who: string, q: string, extra = '') =>
+      http().get(`/api/persons?search=${encodeURIComponent(q)}${extra}`).set(auth(who)).expect(200);
+
+    for (const q of ['28999888', '20123456786', '20-12345678-6', '12345678']) {
+      expect(idsOf((await search(ventas, q)).body)).toEqual([]);
+    }
+    expect(idsOf((await search(ventas, '20111111112', '&deleted=include')).body)).toEqual([]);
+    // Por nombre sigue encontrando; quien ve los documentos busca también por ellos.
+    expect(idsOf((await search(ventas, 'Buscada')).body)).toEqual([p.id]);
+    expect(idsOf((await search(token, '20-12345678-6')).body)).toEqual([p.id]);
+    expect(idsOf((await search(token, '20111111112', '&deleted=include')).body)).toEqual([borrada.id]);
+
+    // Calidad de datos: el hallazgo del DNI repetido no trae el número a quien no lo puede leer.
+    const hidden = (await http().get('/api/data-quality/duplicate-dni').set(auth(gerente)).expect(200)).body;
+    expect(hidden.total).toBe(1);
+    expect(JSON.stringify(hidden)).not.toContain('28999888');
+    const shown = (await http().get('/api/data-quality/duplicate-dni').set(auth(token)).expect(200)).body;
+    expect(JSON.stringify(shown)).toContain('28999888');
   });
 });
