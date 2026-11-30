@@ -56,7 +56,10 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
   const asTenant = <T>(tenantId: string, userId: string | null, fn: () => Promise<T>) =>
     app.get(ClsService).run(async () => {
       app.get(TenantContextService).setTenantId(tenantId);
-      if (userId) app.get(TenantContextService).setUserId(userId);
+      if (userId) {
+        app.get(TenantContextService).setUserId(userId);
+        app.get(TenantContextService).setUserRole(UserRole.Admin);
+      }
       return fn();
     });
   const store = (input: StoreFileInput, tenantId = tenantA) =>

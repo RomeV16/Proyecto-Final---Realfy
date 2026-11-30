@@ -1,0 +1,222 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import sharp from 'sharp';
+import type { FilePurpose, FileVariant, SealedFile } from '../file-crypto/envelope';
+import { FileTooLargeError } from '../file-crypto/errors';
+import { FileCryptoService, type FileRef } from '../file-crypto/file-crypto.service';
+import { MediaService } from '../media/media.service';
+import { PrismaService } from '../prisma/prisma.service';
+import { softDeleteData } from '../prisma/soft-delete';
+import { OBJECT_STORAGE, type ObjectStorage, privateObjectKey } from '../storage/object-storage';
+import { TenantContextService } from '../tenant/tenant-context.service';
+import { AccessLogService } from './access-log.service';
+import type { PortalAudience } from './file-access.policy';
+import { FileOwners } from './file-owners';
+import { MAX_PDF_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
+import { downloadName } from './download-headers';
+import { sniffFile } from './sniff';
+
+export interface StoreFileInput {
+  purpose: FilePurpose;
+  /** Entidad dueña; su tipo lo fija el propósito. */
+  ownerId: string;
+  content: Buffer;
+  /** Nombre que mandó el navegador: solo para mostrar, se sanea y se guarda cifrado. */
+  originalName?: string | null;
+  uploadedByPersonId?: string | null;
+  sharedWith?: PortalAudience[];
+}
+
+export interface StoredFileIds {
+  id: string;
+  /** Fila de la miniatura, si el propósito la lleva y el contenido es una imagen. */
+  thumbnailId: string | null;
+}
+
+/** Un objeto listo para guardar: su contenido en claro y lo que va a la fila. */
+interface PreparedObject {
+  id: string;
+  variant: FileVariant;
+  body: Buffer;
+  mimeType: string;
+  width: number | null;
+  height: number | null;
+  name?: string;
+}
+
+const IMAGE_INPUTS = ['jpeg', 'png', 'webp'] as const;
+
+/**
+ * Almacén de archivos privados (ADR-0024): guarda cada archivo cifrado con su propia clave de datos en el bucket
+ * privado, con una clave opaca, y deja en `stored_files` lo necesario para abrirlo y decidir quién puede.
+ *
+ * - El tipo sale del contenido (lista blanca de `sniff.ts`); las imágenes se recodifican siempre (sin EXIF ni GPS,
+ *   y sin lo que un archivo políglota traiga escondido).
+ * - La clase, el tipo de dueño, los tipos admitidos y la miniatura los fija el propósito en el código.
+ * - El nombre original se sanea, toma la extensión del tipo detectado y se guarda cifrado con la clave de datos.
+ * - La inmobiliaria es la del pedido (o del proceso) en curso: nunca un dato de quien llama.
+ *
+ * Primero se escriben los objetos y después las filas, en una transacción con la fila del registro de accesos. Si
+ * la base falla, los objetos recién escritos se borran (un objeto suelto no se puede abrir sin su fila).
+ */
+@Injectable()
+export class FileService {
+  private readonly logger = new Logger(FileService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenantContext: TenantContextService,
+    private readonly crypto: FileCryptoService,
+    private readonly media: MediaService,
+    private readonly owners: FileOwners,
+    private readonly accessLog: AccessLogService,
+    @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
+  ) {}
+
+  async store(input: StoreFileInput): Promise<StoredFileIds> {
+    const tenantId = this.requireTenant();
+    const rule = PURPOSE_RULES[input.purpose];
+    if (!rule || rule.kinds.length === 0) {
+      throw new BadRequestException({ error: 'FILE_PURPOSE_NOT_ENABLED', message: 'Este tipo de archivo todavía no se puede guardar.' });
+    }
+    // El tope mayor antes de mirar el contenido: no se recorre un archivo que de todos modos se rechaza.
+    if (input.content && input.content.length > MAX_PDF_BYTES) throw new FileTooLargeError(MAX_PDF_BYTES);
+    const sniffed = sniffFile(input.content, rule.kinds);
+    if (input.content.length > maxBytesFor(sniffed.kind)) throw new FileTooLargeError(maxBytesFor(sniffed.kind));
+    if (!(await this.owners.exists(rule.ownerType, input.ownerId, tenantId))) {
+      throw new NotFoundException({ error: 'FILE_OWNER_NOT_FOUND', message: 'No se encontró a quién pertenece el archivo.' });
+    }
+
+    const objects = await this.prepare(input, sniffed.isImage, sniffed.mimeType, rule.thumbnail);
+    const ref = (o: PreparedObject): FileRef => ({
+      fileId: o.id,
+      purpose: input.purpose,
+      variant: o.variant,
+      ownerType: rule.ownerType,
+      ownerId: input.ownerId,
+    });
+    const sealed: SealedFile[] = [];
+    for (const o of objects) sealed.push(await this.crypto.seal(o.body, ref(o), o.name ? { name: o.name } : {}));
+
+    const written: string[] = [];
+    try {
+      for (const [i, o] of objects.entries()) {
+        const key = privateObjectKey(tenantId, o.id);
+        await this.storage.put('private', key, sealed[i].object, { contentType: 'application/octet-stream' });
+        written.push(key);
+      }
+      const [original] = objects;
+      const uploadedById = this.tenantContext.getUserId() ?? null;
+      await this.prisma.client.$transaction(async (tx) => {
+        for (const [i, o] of objects.entries()) {
+          await tx.storedFile.create({
+            data: {
+              id: o.id,
+              tenantId,
+              ownerType: rule.ownerType,
+              ownerId: input.ownerId,
+              purpose: input.purpose,
+              dataClass: rule.dataClass,
+              variant: o.variant,
+              parentId: o.variant === 'Miniatura' ? original.id : null,
+              objectKey: written[i],
+              mimeType: o.mimeType,
+              sizeBytes: o.body.length,
+              storedBytes: sealed[i].object.length,
+              storedSha256: createHash('sha256').update(sealed[i].object).digest('hex'),
+              dekWrapped: new Uint8Array(sealed[i].envelope),
+              nameEnc: sealed[i].name ? new Uint8Array(sealed[i].name) : null,
+              width: o.width,
+              height: o.height,
+              sharedWith: input.sharedWith ?? [],
+              uploadedById,
+              uploadedByPersonId: input.uploadedByPersonId ?? null,
+            },
+          });
+        }
+        await tx.sensitiveAccessLog.create({
+          data: {
+            tenantId,
+            resource: 'file',
+            subjectId: original.id,
+            actorType: input.uploadedByPersonId ? 'Portal' : uploadedById ? 'Staff' : 'System',
+            actorId: input.uploadedByPersonId ?? uploadedById,
+            actorRole: this.tenantContext.getUserRole() ?? null,
+            action: 'Upload',
+            outcome: 'Granted',
+            ipAddress: this.tenantContext.getIpAddress() ?? null,
+          },
+        });
+      });
+      return { id: original.id, thumbnailId: objects[1]?.id ?? null };
+    } catch (err) {
+      for (const key of written) {
+        await this.storage.delete('private', key).catch(() => this.logger.warn(`Quedó un objeto sin fila (clave=${key})`));
+      }
+      throw err;
+    } finally {
+      for (const o of objects) o.body.fill(0);
+    }
+  }
+
+  /**
+   * Eliminación lógica del archivo y de su miniatura (ADR-0020): las filas quedan, el objeto también (la purga es
+   * un procedimiento aparte). Desde ese momento la apertura responde 404.
+   */
+  async remove(fileId: string): Promise<void> {
+    const tenantId = this.requireTenant();
+    const userId = this.tenantContext.getUserId() ?? null;
+    const found = await this.prisma.client.storedFile.findFirst({ where: { id: fileId, variant: 'Original' }, select: { id: true } });
+    if (!found) throw new NotFoundException({ error: 'FILE_NOT_FOUND', message: 'El archivo no existe.' });
+    await this.prisma.client.$transaction(async (tx) => {
+      await tx.storedFile.updateMany({ where: { parentId: fileId }, data: softDeleteData(userId) });
+      await tx.storedFile.updateMany({ where: { id: fileId }, data: softDeleteData(userId) });
+      await tx.sensitiveAccessLog.create({
+        data: {
+          tenantId,
+          resource: 'file',
+          subjectId: fileId,
+          actorType: userId ? 'Staff' : 'System',
+          actorId: userId,
+          actorRole: this.tenantContext.getUserRole() ?? null,
+          action: 'Delete',
+          outcome: 'Granted',
+          ipAddress: this.tenantContext.getIpAddress() ?? null,
+        },
+      });
+    });
+  }
+
+  private requireTenant(): string {
+    const tenantId = this.tenantContext.getTenantId();
+    if (!tenantId) throw new ForbiddenException({ error: 'TENANT_CONTEXT_REQUIRED', message: 'Tenant context is required' });
+    return tenantId;
+  }
+
+  /** Original (recodificado si es imagen) y, si corresponde, su miniatura. */
+  private async prepare(input: StoreFileInput, isImage: boolean, mimeType: string, withThumbnail: boolean): Promise<PreparedObject[]> {
+    const id = randomUUID();
+    const name = input.originalName ? downloadName(input.originalName, isImage ? 'image/jpeg' : mimeType) : undefined;
+    if (!isImage) {
+      return [{ id, variant: 'Original', body: Buffer.from(input.content), mimeType, width: null, height: null, name }];
+    }
+    const image = await this.media.processImage({ buffer: input.content }, IMAGE_INPUTS);
+    const objects: PreparedObject[] = [
+      { id, variant: 'Original', body: image.original, mimeType: 'image/jpeg', width: image.width, height: image.height, name },
+    ];
+    if (withThumbnail) {
+      const meta = await sharp(image.thumbnail).metadata();
+      objects.push({
+        id: randomUUID(),
+        variant: 'Miniatura',
+        body: image.thumbnail,
+        mimeType: 'image/jpeg',
+        width: meta.width ?? null,
+        height: meta.height ?? null,
+      });
+    } else {
+      image.thumbnail.fill(0);
+    }
+    return objects;
+  }
+}
