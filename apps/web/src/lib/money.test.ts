@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { InvalidAmountError, isPositiveAmount, newRequestId, subtractAmounts, sumAmounts } from './money';
 import { today } from './today';
 
@@ -28,6 +28,17 @@ describe('importes exactos en la pantalla (DEF-254, CP-1840)', () => {
     const a = newRequestId();
     expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(newRequestId()).not.toBe(a);
+  });
+
+  it('CP-2928: sin crypto.randomUUID (contexto no seguro) arma el uuid v4 con getRandomValues', () => {
+    vi.stubGlobal('crypto', { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) });
+    try {
+      const a = newRequestId();
+      expect(a).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(newRequestId()).not.toBe(a);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

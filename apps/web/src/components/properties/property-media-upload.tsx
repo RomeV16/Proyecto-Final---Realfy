@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { newRequestId } from '@/lib/money';
 import { useState, useRef, useCallback, type DragEvent } from 'react';
 import { apiClient } from '@/lib/api-client';
 import { useErrorText } from '@/lib/use-error-text';
@@ -67,7 +68,7 @@ export function PropertyMediaUpload({
    * real del servidor). Se agrega a la lista actual, no a la que había al elegir los archivos.
    */
   const uploadFile = useCallback(async (file: File) => {
-    const tempId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const tempId = `upload-${newRequestId()}`;
     const preview = URL.createObjectURL(file);
 
     setUploading((prev) => [...prev, { id: tempId, file, preview }]);

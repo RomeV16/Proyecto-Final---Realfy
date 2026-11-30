@@ -1,5 +1,6 @@
 'use client';
 
+import { newRequestId } from '@/lib/money';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/navigation';
@@ -27,19 +28,6 @@ import {
   type ItemsStepData,
   type ReceptorStepData,
 } from './invoice-wizard-state';
-
-/* ── UUID fallback without uuid pkg ── */
-
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
-    const r = Math.random() * 16 | 0;
-    const v = c === 'x' ? r : (r & 0x3 | 0x8);
-    return v.toString(16);
-  });
-}
 
 /* ── Step indicator ── */
 
@@ -204,7 +192,7 @@ export function NewInvoiceForm() {
   const [error, setError] = useState<unknown>(null);
   // La misma clave en cada reintento: si la respuesta se pierde, la API devuelve el comprobante ya emitido. Una clave
   // nueva después de un rechazo definitivo o cuando el usuario cambia los datos de un pedido ya enviado.
-  const [clientRequestId, setClientRequestId] = useState(() => generateId());
+  const [clientRequestId, setClientRequestId] = useState(() => newRequestId());
   const keyUsed = useRef(false);
   // La última vez no se supo cómo terminó: si el usuario cambia los datos, el comprobante anterior pudo haberse emitido.
   const unknownOutcome = useRef(false);
@@ -245,7 +233,7 @@ export function NewInvoiceForm() {
   useEffect(() => {
     if (keyUsed.current) {
       keyUsed.current = false;
-      setClientRequestId(generateId());
+      setClientRequestId(newRequestId());
       if (unknownOutcome.current) {
         unknownOutcome.current = false;
         setStaleNotice(true);
@@ -302,7 +290,7 @@ export function NewInvoiceForm() {
       if (isDefiniteRejection(err)) {
         keyUsed.current = false;
         unknownOutcome.current = false;
-        setClientRequestId(generateId());
+        setClientRequestId(newRequestId());
       } else {
         unknownOutcome.current = true;
       }
