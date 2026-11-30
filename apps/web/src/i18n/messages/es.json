@@ -242,6 +242,10 @@
    "NO_POST_TERMINATION_OCCUPANCY": "Las llaves no volvieron después de la fecha de la rescisión: no hay ocupación posterior que cobrar.",
    "PROPERTY_TAKEN": "Otro alquiler ocupa la propiedad desde la entrega: no se puede deshacer.",
    "HANDOVER_OVERLAPS_CONTRACT": "Otro alquiler ya ocupa la propiedad desde antes de esa fecha: la entrega no puede ser posterior al día en que empieza ese contrato. Revisá la fecha o el inicio del otro contrato.",
+   "PREVIOUS_CONTRACT_UNDECIDED": "El contrato anterior de esta propiedad está vencido sin la entrega registrada: registrala en el mismo paso.",
+   "PREVIOUS_CONTRACT_MISMATCH": "Ese contrato ya no es el vencido sin entrega de esta propiedad (puede que ya se haya cerrado). Volvé a intentarlo.",
+   "PREVIOUS_DELIVERY_NOT_BEFORE_START": "La entrega del contrato anterior tiene que ser anterior al inicio del contrato nuevo.",
+   "CLOSE_PREVIOUS_FORBIDDEN": "Solo Admin o Gerente pueden registrar la entrega del contrato anterior.",
    "POST_TERMINATION_OVERLAPS_CONTRACT": "Otro alquiler ocupa la propiedad en esos días: no se le pueden cobrar también al inquilino anterior. Revisá la entrega o el inicio del otro contrato.",
    "SETTLEMENT_AFTER_CONTRACT_END": "La liquidación es de un mes posterior al fin del contrato: no se emite. Anulala.",
    "HOLDER_NOT_FOUND": "No se encontró a quien guarda el depósito.",
@@ -1777,6 +1781,7 @@
    "saveAndActivate": "Guardar y activar",
    "activating": "Activando contrato…",
    "finishHint": "Un borrador se puede revisar y activar después. Si lo activás ahora, empieza a generar liquidaciones y la propiedad queda como alquilada.",
+   "previousUndecidedSave": "Registrar la entrega y crear el contrato activo",
    "validation": {
     "property": "Elegí la propiedad del contrato.",
     "contractType": "Elegí el tipo de contrato.",
@@ -1910,6 +1915,7 @@
    "activateConfirmBodyRental": "El contrato pasa de borrador a activo y la propiedad queda como alquilada. Desde ese momento se generan sus liquidaciones y se calculan sus ajustes.",
    "activateConfirm": "Sí, activar",
    "activateSuccess": "Contrato activado",
+   "previousUndecidedActivate": "Registrar la entrega y activar",
    "activateError": "No se pudo activar el contrato",
    "draftHint": "Este contrato es un borrador: no genera liquidaciones ni ajustes hasta que lo actives.",
    "terminateConfirmTitle": "Rescindir contrato",
@@ -2082,6 +2088,17 @@
     "rendiciones": "Rendiciones",
     "rendicionesValue": "{count} · {amount}"
    }
+  },
+  "previousUndecided": {
+   "body": "El contrato anterior de esta propiedad (inquilino {tenants}, vencido el {endDate}) no tiene registrada la entrega: sigue ocupando la propiedad. Registrá su entrega en este mismo paso.",
+   "noTenant": "sin inquilino cargado",
+   "deliveredOn": "Fecha de entrega del contrato anterior",
+   "deliveredOnHint": "Sugerida: su fin pactado o el día anterior al inicio de este contrato. Cambiala si las llaves volvieron otro día.",
+   "confirm": "Confirmo que las llaves del contrato anterior se entregaron en esa fecha.",
+   "askManagement": "Pedile a Admin o Gerente que registre la entrega del contrato anterior (o que cargue este contrato).",
+   "dateRequired": "Elegí la fecha de entrega.",
+   "dateBeforeStart": "Tiene que ser anterior al inicio de este contrato.",
+   "dateFuture": "No puede ser futura."
   },
   "activation": {
    "problemsTitle": "No se puede activar el contrato:",

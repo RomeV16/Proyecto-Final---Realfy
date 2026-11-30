@@ -33,6 +33,7 @@ import {
   activationProblemsOf,
   type ActivationProblem,
 } from './activation-problems';
+import { PreviousContractUndecided, previousUndecidedOf, type ClosePrevious, type PreviousUndecided } from './previous-contract-undecided';
 import { formatMoneyFixed, formatDate, formatLocalDate } from '@/lib/format';
 import { useCan } from '@/lib/permissions';
 import { LessorsSection } from '@/components/parties/lessors-section';
@@ -127,6 +128,8 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
   const [confirming, setConfirming] = useState<'' | 'activate'>('');
   const [terminating, setTerminating] = useState(false);
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
+  // El contrato anterior de la propiedad, vencido sin la entrega registrada: se cierra en el mismo paso.
+  const [previousUndecided, setPreviousUndecided] = useState<PreviousUndecided | null>(null);
   const [activeTab, setActiveTab] = useState<'resumen' | 'ajustes'>('resumen');
   // `?tab=ajustes` (el enlace de los avisos de meses a revisar) abre la pestaña de ajustes.
   useEffect(() => {
@@ -224,19 +227,26 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
     }
   }
 
-  async function handleActivate() {
+  async function handleActivate(closePrevious?: ClosePrevious) {
     if (!contract) return;
     setActionLoading('activate');
     setActionError(null);
     setActionSuccess('');
     setActivationProblems(null);
+    setPreviousUndecided(null);
     try {
-      await apiClient(`/contracts/${contract.id}/activate`, { method: 'POST' });
+      await apiClient(`/contracts/${contract.id}/activate`, {
+        method: 'POST',
+        ...(closePrevious ? { body: JSON.stringify({ closePrevious }) } : {}),
+      });
       setActionSuccess(t('activateSuccess'));
       await fetchContract();
     } catch (err) {
       const problems = activationProblemsOf(err);
-      if (problems) {
+      const previous = previousUndecidedOf(err);
+      if (previous) {
+        setPreviousUndecided(previous);
+      } else if (problems) {
         setActivationProblems(problems);
       } else {
         setActionError(err instanceof ApiRequestError ? err : t('activateError'));
@@ -473,6 +483,17 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         )}
 
         {/* Feedback messages */}
+        {previousUndecided && (
+          <div className="mt-3">
+            <PreviousContractUndecided
+              info={previousUndecided}
+              startDate={contract.startDate.slice(0, 10)}
+              busy={actionLoading === 'activate'}
+              actionLabel={t('previousUndecidedActivate')}
+              onConfirm={(close) => void handleActivate(close)}
+            />
+          </div>
+        )}
         {activationProblems && (
           <div className="mt-3">
             <ActivationProblems
@@ -813,7 +834,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           >
             {tCommon('cancel')}
           </Button>
-          <Button variant="primary" onClick={handleActivate} disabled={actionLoading === 'activate'}>
+          <Button variant="primary" onClick={() => void handleActivate()} disabled={actionLoading === 'activate'}>
             {actionLoading === 'activate' && <Spinner className="w-4 h-4 text-white" />}
             {t('activateConfirm')}
           </Button>

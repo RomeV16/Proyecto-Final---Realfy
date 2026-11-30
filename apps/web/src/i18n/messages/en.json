@@ -242,6 +242,10 @@
    "NO_POST_TERMINATION_OCCUPANCY": "The keys were not returned after the termination date: there is no later occupancy to charge.",
    "PROPERTY_TAKEN": "Another rental occupies the property since the handover: it cannot be undone.",
    "HANDOVER_OVERLAPS_CONTRACT": "Another rental already occupies the property before that date: the handover cannot be after the day that contract starts. Check the date or the start of the other contract.",
+   "PREVIOUS_CONTRACT_UNDECIDED": "The previous contract of this property expired without a registered handover: register it in the same step.",
+   "PREVIOUS_CONTRACT_MISMATCH": "That contract is no longer the undecided expired contract of this property (it may have been closed already). Try again.",
+   "PREVIOUS_DELIVERY_NOT_BEFORE_START": "The handover of the previous contract must be before the new contract starts.",
+   "CLOSE_PREVIOUS_FORBIDDEN": "Only Admin or Manager can register the handover of the previous contract.",
    "POST_TERMINATION_OVERLAPS_CONTRACT": "Another rental occupies the property on those days: they cannot also be charged to the previous tenant. Check the handover or the start of the other contract.",
    "SETTLEMENT_AFTER_CONTRACT_END": "The settlement is for a month after the end of the contract: it is not issued. Void it.",
    "HOLDER_NOT_FOUND": "The person holding the deposit was not found.",
@@ -1777,6 +1781,7 @@
    "saveAndActivate": "Save and activate",
    "activating": "Activating contract…",
    "finishHint": "A draft can be reviewed and activated later. If you activate it now, it starts generating settlements and the property is marked as rented.",
+   "previousUndecidedSave": "Register the handover and create the active contract",
    "validation": {
     "property": "Choose the contract's property.",
     "contractType": "Choose the contract type.",
@@ -1910,6 +1915,7 @@
    "activateConfirmBodyRental": "The contract moves from draft to active and the property is marked as rented. From then on its settlements are generated and its adjustments are calculated.",
    "activateConfirm": "Yes, activate",
    "activateSuccess": "Contract activated",
+   "previousUndecidedActivate": "Register the handover and activate",
    "activateError": "The contract could not be activated",
    "draftHint": "This contract is a draft: it generates no settlements or adjustments until you activate it.",
    "terminateConfirmTitle": "Terminate contract",
@@ -2082,6 +2088,17 @@
     "rendiciones": "Remittances",
     "rendicionesValue": "{count} · {amount}"
    }
+  },
+  "previousUndecided": {
+   "body": "The previous contract of this property (tenant {tenants}, expired on {endDate}) has no registered handover: it still occupies the property. Register its handover in this same step.",
+   "noTenant": "no tenant on file",
+   "deliveredOn": "Handover date of the previous contract",
+   "deliveredOnHint": "Suggested: its agreed end or the day before this contract starts. Change it if the keys came back on another day.",
+   "confirm": "I confirm the keys of the previous contract were handed over on that date.",
+   "askManagement": "Ask an Admin or a Manager to register the handover of the previous contract (or to load this contract).",
+   "dateRequired": "Pick the handover date.",
+   "dateBeforeStart": "It must be before this contract starts.",
+   "dateFuture": "It cannot be in the future."
   },
   "activation": {
    "problemsTitle": "The contract cannot be activated:",

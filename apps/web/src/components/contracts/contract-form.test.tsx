@@ -189,6 +189,28 @@ describe('ContractForm — guardar como borrador o activo', () => {
     expect(screen.getByRole('button', { name: 'Guardar y activar' })).toBeEnabled();
   });
 
+  it('CP-3337 — con el contrato anterior de la propiedad vencido sin entrega, muestra el aviso y, confirmado, crea el contrato activo registrando esa entrega en el mismo pedido', async () => {
+    let calls = 0;
+    postResult = () =>
+      ++calls === 1
+        ? Promise.reject(
+            new ApiRequestError(409, 'PREVIOUS_CONTRACT_UNDECIDED', 'x', {
+              previous: { id: 'prev-1', startDate: '2024-01-01', endDate: '2025-12-31', tenants: ['Ana Prueba'] },
+              suggestedDeliveredOn: '2025-12-31',
+            }),
+          )
+        : Promise.resolve({ id: 'c-77' });
+    const user = await fillWizard();
+    await user.click(screen.getByRole('button', { name: 'Guardar y activar' }));
+    expect(await screen.findByText(/inquilino Ana Prueba, vencido el 31\/12\/2025/)).toBeInTheDocument();
+    expect(router.push).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('checkbox', { name: /Confirmo que las llaves/ }));
+    await user.click(screen.getByRole('button', { name: 'Registrar la entrega y crear el contrato activo' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith('/es/contracts/c-77'));
+    const lastPost = apiClient.mock.calls.filter(([, init]) => init?.method === 'POST').at(-1)!;
+    expect(JSON.parse(lastPost[1].body)).toMatchObject({ status: 'Activo', closePrevious: { contractId: 'prev-1', deliveredOn: '2025-12-31' } });
+  });
+
   it('otro error de la API muestra su mensaje y uno desconocido el genérico', async () => {
     postResult = () => Promise.reject(new ApiRequestError(400, 'X', 'Fechas inválidas'));
     const user = await fillWizard();
