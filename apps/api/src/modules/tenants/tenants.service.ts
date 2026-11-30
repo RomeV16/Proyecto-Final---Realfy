@@ -17,6 +17,8 @@ import {
   READ_RESOURCES,
   canReadResource,
   OperationalDefaultsSchema,
+  UserRole,
+  type ReadResource,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { OperationalDefaultsService } from './operational-defaults.service';
@@ -233,15 +235,26 @@ export class TenantsService {
     return this.operationalDefaults.set(tenantId, validated);
   }
 
-  /** Recursos sensibles que el rol del usuario actual puede leer. */
+  /**
+   * Recursos sensibles que el rol del usuario actual puede leer. El Admin lee todo (por esquema), aunque la política
+   * guardada no se pueda cargar; para los demás roles, en ese caso, nada (como responde la API).
+   */
   async getReadAccess() {
-    const policy = await this.readPolicies.getPolicy(this.requireTenantId());
+    const tenantId = this.requireTenantId();
     const role = this.tenantContext.getUserRole() ?? null;
+    const allowed = role === UserRole.Admin ? () => true : await this.readableBy(tenantId, role);
     return {
       role,
-      resources: Object.fromEntries(
-        READ_RESOURCES.map((r) => [r, canReadResource(policy, r, role)]),
-      ),
+      resources: Object.fromEntries(READ_RESOURCES.map((r) => [r, allowed(r)])),
     };
+  }
+
+  private async readableBy(tenantId: string, role: string | null): Promise<(resource: ReadResource) => boolean> {
+    try {
+      const policy = await this.readPolicies.getPolicy(tenantId);
+      return (resource) => canReadResource(policy, resource, role);
+    } catch {
+      return () => false;
+    }
   }
 }

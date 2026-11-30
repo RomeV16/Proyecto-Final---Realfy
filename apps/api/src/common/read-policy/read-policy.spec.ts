@@ -78,9 +78,19 @@ describe('ReadPolicyGuard', () => {
         throw new Error('db caída');
       }),
     );
-    await expect(guard.canActivate(ctx({}, user(UserRole.Admin)))).rejects.toBeInstanceOf(
+    await expect(guard.canActivate(ctx({}, user(UserRole.Gerente)))).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+
+  it('CP-3282 — deja pasar al Admin sin consultar la política, aunque no cargue; a los demás los rechaza', async () => {
+    const broken = policies(async () => {
+      throw new Error('política guardada inválida');
+    });
+    const guard = new ReadPolicyGuard(reflectorFor({ [READ_RESOURCE_KEY]: 'invoices' }), broken);
+    await expect(guard.canActivate(ctx({}, user(UserRole.Admin)))).resolves.toBe(true);
+    expect(broken.getPolicy).not.toHaveBeenCalled();
+    await expect(guard.canActivate(ctx({}, user(UserRole.Liquidaciones)))).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it('rechaza si no hay usuario', async () => {
