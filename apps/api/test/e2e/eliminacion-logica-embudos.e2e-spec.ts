@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PipelineType } from '@realfy/shared';
-import { setupTestApp, cleanDatabase, teardownTestApp, registerUser } from '../helpers/test-utils';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, listeningUrl } from '../helpers/test-utils';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { includeDeleted, PhysicalDeleteForbiddenError } from '../../src/common/prisma/soft-delete';
@@ -22,6 +22,9 @@ describe('Eliminación lógica de embudos y etapas (e2e)', () => {
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
+    // Las carreras (CP-3591, CP-3592) dejan un pedido en curso mientras corre otro: con el servidor ya escuchando,
+    // supertest lo usa tal cual y no lo cierra al terminar el primero.
+    await listeningUrl(app);
   });
 
   afterAll(async () => {
