@@ -11,6 +11,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import Decimal from 'decimal.js';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted, onlyDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   ComprobanteFilterSchema,
@@ -105,11 +106,15 @@ export class InvoicesService {
    */
   private async resolveIssuerContext(tenantId: string, issuerId?: string) {
     if (issuerId) {
+      // También el dado de baja, para decir que lo está antes de reservar nada (ADR-0020).
       const issuer = await this.prisma.client.arcaIssuer.findFirst({
-        where: { id: issuerId, tenantId },
+        where: { id: issuerId, tenantId, ...includeDeleted() },
       });
       if (!issuer) {
         throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: `ArcaIssuer ${issuerId} not found` });
+      }
+      if (issuer.deletedAt || !issuer.isActive) {
+        throw new BadRequestException({ error: 'ISSUER_INACTIVE', message: `ArcaIssuer ${issuerId} is inactive` });
       }
       return issuer;
     }
@@ -131,7 +136,21 @@ export class InvoicesService {
    * Resolve the punto de venta: explicit param → first active PdV for issuer.
    */
   async resolvePuntoDeVenta(issuerId: string, explicit?: number): Promise<number> {
-    if (explicit !== undefined) return explicit;
+    if (explicit !== undefined) {
+      // Un punto de venta eliminado no se usa para emitir; uno que no está cargado lo valida ARCA, como siempre.
+      const deleted = await this.prisma.client.arcaPuntoDeVenta.findFirst({
+        where: { issuerId, number: explicit, ...onlyDeleted() },
+        select: { id: true },
+      });
+      if (deleted) {
+        throw new BadRequestException({
+          error: 'PDV_DELETED',
+          message: `Punto de venta ${explicit} was deleted: create it again or use another one`,
+          ptoVta: explicit,
+        });
+      }
+      return explicit;
+    }
 
     const pdv = await this.prisma.client.arcaPuntoDeVenta.findFirst({
       where: { issuerId, bloqueado: false },

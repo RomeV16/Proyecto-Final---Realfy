@@ -16,10 +16,13 @@ function fakeClient(counts: number[]) {
 
 describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
   it('repara en una transacción las tres tablas y el arrastre, con el criterio de la migración', async () => {
-    const { client, sql } = fakeClient([2, 1, 3, 4, 5, 6, 7, 8]);
+    const { client, sql } = fakeClient([2, 1, 3, 4, 5, 6, 7, 8, 9]);
     const fixed = await repairSoftDeleteCoherence(client as any);
     expect(client.$transaction).toHaveBeenCalledTimes(1);
-    expect(fixed).toEqual({ persons: 2, properties: 1, leads: 3, dragged: 4, profiles: 5, credentials: 6, invitations: 7, sessions: 8 });
+    expect(fixed).toEqual({ persons: 2, properties: 1, leads: 3, dragged: 4, profiles: 5, credentials: 6, invitations: 7, sessions: 8, issuers: 9 });
+    // CP-3610: el emisor ARCA dado de baja solo con isActive (una versión anterior) toma la marca.
+    expect(sql[8]).toContain(`UPDATE "arca_issuers" SET "deletedAt" = "updatedAt"`);
+    expect(sql[8]).toContain(`"isActive" = false AND "deletedAt" IS NULL`);
     for (const [i, table] of ['persons', 'properties', 'leads'].entries()) {
       expect(sql[i]).toContain(`UPDATE "${table}" SET "deletedAt" = "updatedAt"`);
       expect(sql[i]).toContain(`"isActive" = false AND "deletedAt" IS NULL`);
@@ -46,12 +49,12 @@ describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
     expect(all[6]).toContain(`i."acceptedAt" IS NULL AND i."expiresAt" > now()`);
     expect(all[7]).toContain(`UPDATE "portal_refresh_tokens" t`);
     expect(all[7]).toContain(`t."isRevoked" = false`);
-    for (const q of all.slice(4)) expect(q).toContain(`p."deletedAt" IS NOT NULL`);
+    for (const q of all.slice(4, 8)) expect(q).toContain(`p."deletedAt" IS NOT NULL`);
   });
 
   it('sin filas incoherentes no escribe nada en el registro', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { client } = fakeClient([0, 0, 0, 0, 0, 0, 0, 0]);
+    const { client } = fakeClient([0, 0, 0, 0, 0, 0, 0, 0, 0]);
     await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
     expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
@@ -59,9 +62,9 @@ describe('CP-1752: coherencia entre isActive y deletedAt al arrancar', () => {
 
   it('con filas reparadas deja solo los conteos, sin datos de personas', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    const { client } = fakeClient([1, 0, 2, 1, 0, 0, 0, 0]);
+    const { client } = fakeClient([1, 0, 2, 1, 0, 0, 0, 0, 0]);
     await new SoftDeleteCoherenceService({ baseClient: client } as any).onApplicationBootstrap();
-    expect(warn).toHaveBeenCalledWith('Soft delete coherence repaired: persons=1 properties=0 leads=2 draggedLeads=1 profiles=0 credentials=0 invitations=0 sessions=0');
+    expect(warn).toHaveBeenCalledWith('Soft delete coherence repaired: persons=1 properties=0 leads=2 draggedLeads=1 profiles=0 credentials=0 invitations=0 sessions=0 issuers=0');
     warn.mockRestore();
   });
 

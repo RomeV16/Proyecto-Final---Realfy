@@ -215,7 +215,8 @@ describe('Eliminación lógica de emisor, punto de venta y certificado ARCA (e2e
     // El registro de accesos sigue.
     expect(await rawPrisma().arcaCertificateAccessLog.count({ where: { certificateId: subido.id } })).toBeGreaterThanOrEqual(accesosAntes);
 
-    await http().get('/api/invoices/certificate').set(auth(token)).expect(404);
+    // Como sin certificado: la consulta no devuelve ninguno.
+    expect((await http().get('/api/invoices/certificate').set(auth(token)).expect(200)).body?.id).toBeUndefined();
     const env = await http().get('/api/invoices/environment').set(auth(token)).expect(200);
     expect(env.body.hasCertificate).toBe(false);
     await http().delete('/api/invoices/certificate').query({ force: 'true' }).set(auth(token)).expect(404);

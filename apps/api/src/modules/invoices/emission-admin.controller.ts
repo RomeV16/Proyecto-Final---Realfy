@@ -7,6 +7,7 @@ import { ADMIN_ONLY } from '../../common/auth/role-groups';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
 import { resolveEnvironment } from './arca/arca-environment';
@@ -112,7 +113,8 @@ export class EmissionAdminController {
   async sync(@Body() body: Record<string, unknown>) {
     const dto = parseOrThrow(NumberingSyncDtoSchema, body, 'Validation failed');
     const tenantId = this.tenantContext.getTenantId()!;
-    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: dto.issuerId, tenantId } });
+    // La numeración de un emisor dado de baja también se recupera: es lo que ya emitió (ADR-0020).
+    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: dto.issuerId, tenantId, ...includeDeleted() } });
     if (!issuer) throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: 'Issuer not found' });
     const { environment } = await resolveEnvironment(this.prisma, tenantId);
     const series = { tenantId, issuerId: issuer.id, puntoDeVenta: dto.ptoVta, cbteTipo: dto.cbteTipo, environment };

@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { FiscalCondition, cuitDigits, isValidCuit } from '@realfy/shared';
 import type {
@@ -51,9 +52,9 @@ export class IssuersService {
       });
     }
 
-    // Unique CUIT per tenant
+    // Unique CUIT per tenant. El único es completo: un emisor dado de baja con ese CUIT se reactiva (ADR-0020).
     const existing = await this.prisma.client.arcaIssuer.findFirst({
-      where: { tenantId, cuit: data.cuit },
+      where: { tenantId, cuit: data.cuit, ...includeDeleted() },
     });
     if (existing && (existing.isActive || existing.personId || personId)) {
       throw new ConflictException({
@@ -64,8 +65,9 @@ export class IssuersService {
     if (existing) {
       // Dar de alta otra vez un emisor dado de baja reutiliza su fila: sus comprobantes siguen vinculados.
       const reactivated = await this.prisma.client.arcaIssuer.update({
-        where: { id: existing.id },
+        where: { id: existing.id, ...includeDeleted() },
         data: {
+          ...restoreData(),
           isActive: true,
           businessName: data.businessName,
           fiscalCondition: data.fiscalCondition as FiscalCondition,
@@ -160,7 +162,9 @@ export class IssuersService {
       throw new NotFoundException({ error: 'ISSUER_NOT_FOUND', message: `Issuer ${id} not found` });
     }
 
-    // Block soft-delete if comprobantes exist
+    // Un emisor con comprobantes no se da de baja (CP-1922): los comprobantes lo nombran y la baja lo sacaría de la
+    // emisión de sus notas de crédito. Sin ellos se elimina en forma lógica (ADR-0020), con `isActive = false` por la
+    // escritura doble; dar de alta otra vez el mismo CUIT reactiva la fila.
     const comprobanteCount = await this.prisma.client.comprobante.count({
       where: { issuerId: id },
     });
@@ -173,7 +177,7 @@ export class IssuersService {
 
     return this.prisma.client.arcaIssuer.update({
       where: { id },
-      data: { isActive: false },
+      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
     });
   }
 
@@ -214,9 +218,11 @@ export class IssuersService {
         nombre: data.nombre ?? null,
         tipo: data.tipo ?? null,
       },
+      // Darlo de alta otra vez reactiva el eliminado con el mismo número (el único por emisor y número es completo).
       update: {
         nombre: data.nombre ?? null,
         tipo: data.tipo ?? null,
+        ...restoreData(),
       },
     });
   }
@@ -231,6 +237,10 @@ export class IssuersService {
       throw new NotFoundException({ error: 'PDV_NOT_FOUND', message: `PuntoDeVenta ${pdvId} not found` });
     }
 
-    return this.prisma.client.arcaPuntoDeVenta.delete({ where: { id: pdvId } });
+    // Eliminación lógica (ADR-0020): los comprobantes guardan el número, no la fila, así que lo emitido no cambia.
+    return this.prisma.client.arcaPuntoDeVenta.update({
+      where: { id: pdvId },
+      data: softDeleteData(this.tenantContext.getUserId()),
+    });
   }
 }

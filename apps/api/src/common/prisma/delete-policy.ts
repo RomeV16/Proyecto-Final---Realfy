@@ -98,15 +98,18 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /index-data/:id': 'IndexData',
   }),
 
+  // ARCA: el emisor con comprobantes no se da de baja; lo emitido guarda el número de punto de venta, no la fila;
+  // el certificado eliminado pierde su material cifrado. Dar de alta otra vez reactiva la misma fila.
+  ...soft({
+    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
+    'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
+    'DELETE /invoices/certificate': 'ArcaCertificate',
+  }),
+
   // Catálogos y configuración
   ...pending('isActive=false', 5, {
     'DELETE /services/:id': 'Service',
     'DELETE /ticket-categories/:id': 'TicketCategory',
-    'DELETE /invoices/issuers/:id': 'ArcaIssuer',
-  }),
-  ...pending('borrado físico', 5, {
-    'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
-    'DELETE /invoices/certificate': 'ArcaCertificate',
   }),
 
   // Adjuntos y datos de persona y propiedad
@@ -192,11 +195,6 @@ export const HARD_DELETE_EXCEPTIONS: Readonly<Partial<Record<Prisma.ModelName, H
   ContractTermsVersion: {
     kind: 'internal',
     reason: 'Las versiones de un convenio se quitan junto con el convenio (contract-rules.service).',
-  },
-  ArcaCertificateAccessLog: {
-    kind: 'internal',
-    reason:
-      'El registro de accesos de un certificado sale con él, en la misma transacción, desde que la clave dejó de borrar en cascada (certificate.service). Cuando el certificado pase a eliminación lógica (PR 5), este borrado sobra.',
   },
 };
 

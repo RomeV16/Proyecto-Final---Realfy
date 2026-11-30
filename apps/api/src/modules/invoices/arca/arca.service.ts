@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../common/prisma/prisma.service';
+import { includeDeleted } from '../../../common/prisma/soft-delete';
 import { ArcaClientFactory } from './arca-client.factory';
 import { ArcaTaManager } from './arca-ta.manager';
 import { ArcaParamCacheService } from './arca-param-cache.service';
@@ -155,15 +156,16 @@ export class ArcaService {
   // ─── Resolve issuer ─────────────────────────────────────────────────────────
 
   private async resolveIssuer(tenantId: string, issuerId: string) {
+    // También el dado de baja, para decir que lo está (ADR-0020).
     const issuer = await this.prisma.client.arcaIssuer.findFirst({
-      where: { id: issuerId, tenantId },
+      where: { id: issuerId, tenantId, ...includeDeleted() },
     });
 
     if (!issuer) {
       throw new NotFoundException(`ArcaIssuer ${issuerId} not found for tenant ${tenantId}`);
     }
 
-    if (!issuer.isActive) {
+    if (!issuer.isActive || issuer.deletedAt) {
       throw new BadRequestException({
         error: 'ISSUER_INACTIVE',
         message: `ArcaIssuer ${issuerId} is inactive`,
@@ -190,7 +192,7 @@ export class ArcaService {
 
   /** Para consultar (no emitir): el emisor tiene que existir, aunque esté dado de baja o con la delegación revocada. */
   private async resolveIssuerForRead(tenantId: string, issuerId: string) {
-    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: issuerId, tenantId } });
+    const issuer = await this.prisma.client.arcaIssuer.findFirst({ where: { id: issuerId, tenantId, ...includeDeleted() } });
     if (!issuer) throw new NotFoundException(`ArcaIssuer ${issuerId} not found for tenant ${tenantId}`);
     return issuer;
   }
@@ -504,11 +506,14 @@ export class ArcaService {
           bloqueado: sp.Bloqueado === 'S' || sp.bloqueado === true,
           lastSyncAt: new Date(),
         },
+        // Lo que ARCA informa vuelve a estar: sincronizar reactiva un punto eliminado a mano (ADR-0020).
         update: {
           nombre: sp.EmisionTipo ?? sp.nombre ?? null,
           tipo: sp.EmisionTipo ?? sp.tipo ?? null,
           bloqueado: sp.Bloqueado === 'S' || sp.bloqueado === true,
           lastSyncAt: new Date(),
+          deletedAt: null,
+          deletedById: null,
         },
       });
       upserted.push(row);

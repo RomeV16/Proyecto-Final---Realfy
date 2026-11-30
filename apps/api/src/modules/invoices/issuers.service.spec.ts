@@ -4,6 +4,7 @@ import { IssuersService } from './issuers.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { FiscalCondition } from '@realfy/shared';
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -35,6 +36,7 @@ function buildPrismaMock(overrides: Partial<any> = {}) {
         findFirst: jest.fn().mockResolvedValue(null),
         upsert: jest.fn().mockResolvedValue({ id: 'pdv-001', number: 1 }),
         delete: jest.fn().mockResolvedValue({ id: 'pdv-001' }),
+        update: jest.fn().mockResolvedValue({ id: 'pdv-001' }),
       },
       comprobante: {
         count: jest.fn().mockResolvedValue(0),
@@ -50,6 +52,7 @@ function buildPrismaMock(overrides: Partial<any> = {}) {
 async function buildService(prismaMock: any): Promise<IssuersService> {
   const tenantContextMock = {
     getTenantId: jest.fn().mockReturnValue(TENANT_ID),
+    getUserId: jest.fn().mockReturnValue('user-1'),
   };
 
   const module: TestingModule = await Test.createTestingModule({
@@ -105,8 +108,16 @@ describe('IssuersService', () => {
       expect(prisma.client.arcaIssuer.create).not.toHaveBeenCalled();
       expect(prisma.client.arcaIssuer.update).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 'existing' },
-          data: expect.objectContaining({ isActive: true, businessName: 'Nuevo nombre', delegationStatus: 'Pending', delegationLastError: null }),
+          // También si está eliminado (ADR-0020): la reactivación limpia la marca.
+          where: { id: 'existing', deletedAt: INCLUDE_DELETED },
+          data: expect.objectContaining({
+            isActive: true,
+            deletedAt: null,
+            deletedById: null,
+            businessName: 'Nuevo nombre',
+            delegationStatus: 'Pending',
+            delegationLastError: null,
+          }),
         }),
       );
     });
@@ -166,8 +177,9 @@ describe('IssuersService', () => {
       const svc = await buildService(prisma);
 
       await svc.deleteIssuer(ISSUER_ID);
+      // Eliminación lógica con escritura doble (ADR-0020).
       expect(prisma.client.arcaIssuer.update).toHaveBeenCalledWith(
-        expect.objectContaining({ data: { isActive: false } }),
+        expect.objectContaining({ data: { isActive: false, deletedAt: expect.any(Date), deletedById: 'user-1' } }),
       );
     });
 
@@ -218,13 +230,17 @@ describe('IssuersService', () => {
       await expect(svc.createPdv('bad-id', { number: 1 })).rejects.toThrow(NotFoundException);
     });
 
-    it('deletePdv removes PdV', async () => {
+    it('deletePdv lo elimina en forma lógica, sin borrarlo (ADR-0020)', async () => {
       const prisma = buildPrismaMock();
       prisma.client.arcaPuntoDeVenta.findFirst = jest.fn().mockResolvedValue({ id: 'pdv-001' });
       const svc = await buildService(prisma);
 
       const result = await svc.deletePdv('pdv-001');
       expect(result).toHaveProperty('id', 'pdv-001');
+      expect(prisma.client.arcaPuntoDeVenta.update).toHaveBeenCalledWith({
+        where: { id: 'pdv-001' },
+        data: { deletedAt: expect.any(Date), deletedById: 'user-1' },
+      });
     });
 
     it('deletePdv throws NotFound when PdV missing', async () => {

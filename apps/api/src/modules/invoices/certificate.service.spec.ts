@@ -186,17 +186,26 @@ describe('CertificateService', () => {
   });
 
   describe('deleteCertificate', () => {
-    it('CP-1604: deletes when no active issuers (and its access log first)', async () => {
+    it('CP-1604 y CP-3611: sin emisores activos lo elimina en forma lógica, vacía el material cifrado y conserva el registro de accesos', async () => {
       const prisma = buildPrismaMock({ id: 'cert-001', tenantId: TENANT_ID });
       const crypto = buildCryptoMock();
       const svc = await buildService(prisma, crypto);
 
       await svc.deleteCertificate(false);
-      expect(prisma.client.arcaCertificate.delete).toHaveBeenCalled();
-      // El registro de accesos sale antes que el certificado: la clave foránea ya no borra en cascada.
-      expect(prisma.client.arcaCertificateAccessLog.deleteMany).toHaveBeenCalledWith({
-        where: { certificateId: 'cert-001' },
+      expect(prisma.client.arcaCertificate.update).toHaveBeenCalledWith({
+        where: { id: 'cert-001' },
+        // Eliminación lógica (ADR-0020): queda la fila, sin el material cifrado.
+        data: expect.objectContaining({
+          deletedAt: expect.any(Date),
+          deletedById: 'user-1',
+          certEncrypted: Buffer.alloc(0),
+          keyEncrypted: Buffer.alloc(0),
+          dekWrapped: Buffer.alloc(0),
+          keyDekWrapped: null,
+        }),
       });
+      expect(prisma.client.arcaCertificate.delete).not.toHaveBeenCalled();
+      expect(prisma.client.arcaCertificateAccessLog.deleteMany).not.toHaveBeenCalled();
     });
 
     it('throws BadRequest when active issuers exist (no force)', async () => {
@@ -215,7 +224,18 @@ describe('CertificateService', () => {
       const svc = await buildService(prisma, crypto);
 
       await svc.deleteCertificate(true);
-      expect(prisma.client.arcaCertificate.delete).toHaveBeenCalled();
+      expect(prisma.client.arcaCertificate.update).toHaveBeenCalledWith({
+        where: { id: 'cert-001' },
+        // Eliminación lógica (ADR-0020): queda la fila, sin el material cifrado.
+        data: expect.objectContaining({
+          deletedAt: expect.any(Date),
+          deletedById: 'user-1',
+          certEncrypted: Buffer.alloc(0),
+          keyEncrypted: Buffer.alloc(0),
+          dekWrapped: Buffer.alloc(0),
+          keyDekWrapped: null,
+        }),
+      });
     });
 
     it('throws NotFound when no cert exists', async () => {

@@ -198,7 +198,18 @@ describe('CertificateService — edge cases', () => {
       const svc = await buildService(prisma, crypto);
 
       await expect(svc.deleteCertificate(true)).resolves.not.toThrow();
-      expect(prisma.client.arcaCertificate.delete).toHaveBeenCalled();
+expect(prisma.client.arcaCertificate.update).toHaveBeenCalledWith({
+        where: { id: 'cert-001' },
+        // Eliminación lógica (ADR-0020): queda la fila, sin el material cifrado.
+        data: expect.objectContaining({
+          deletedAt: expect.any(Date),
+          deletedById: 'user-1',
+          certEncrypted: Buffer.alloc(0),
+          keyEncrypted: Buffer.alloc(0),
+          dekWrapped: Buffer.alloc(0),
+          keyDekWrapped: null,
+        }),
+      });
     });
 
     it('allows delete with no issuers (force=false)', async () => {
@@ -207,7 +218,18 @@ describe('CertificateService — edge cases', () => {
       const svc = await buildService(prisma, crypto);
 
       await expect(svc.deleteCertificate(false)).resolves.not.toThrow();
-      expect(prisma.client.arcaCertificate.delete).toHaveBeenCalled();
+expect(prisma.client.arcaCertificate.update).toHaveBeenCalledWith({
+        where: { id: 'cert-001' },
+        // Eliminación lógica (ADR-0020): queda la fila, sin el material cifrado.
+        data: expect.objectContaining({
+          deletedAt: expect.any(Date),
+          deletedById: 'user-1',
+          certEncrypted: Buffer.alloc(0),
+          keyEncrypted: Buffer.alloc(0),
+          dekWrapped: Buffer.alloc(0),
+          keyDekWrapped: null,
+        }),
+      });
     });
 
     it('throws NotFound when trying to delete non-existent cert', async () => {

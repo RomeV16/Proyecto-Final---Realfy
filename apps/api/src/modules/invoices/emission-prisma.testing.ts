@@ -4,6 +4,8 @@
  * `lt`, `gte`, `lte`, `in`) y de las restricciones de unicidad, para probar la emisión con reserva sin una base real.
  */
 
+import { INCLUDE_DELETED } from '../../common/prisma/soft-delete';
+
 type Row = Record<string, any>;
 
 const UNIQUE: Record<string, string[][]> = {
@@ -22,6 +24,8 @@ function matches(row: Row, where: Row = {}): boolean {
     if (key === 'OR') return (condition as Row[]).some((c) => matches(row, c));
     if (key === 'NOT') return !(Array.isArray(condition) ? condition : [condition]).some((c) => matches(row, c as Row));
     if (key === 'AND') return (condition as Row[]).every((c) => matches(row, c));
+    // `includeDeleted()` (ADR-0020): la consulta decidió ver también lo eliminado.
+    if (condition === INCLUDE_DELETED) return true;
     const value = row[key];
     if (condition !== null && typeof condition === 'object' && !(condition instanceof Date)) {
       const c = condition as Row;
