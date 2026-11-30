@@ -40,6 +40,7 @@ import { CashService } from '../cash/cash.service';
 import Decimal from 'decimal.js';
 import { byCode } from '../../common/compare';
 import { isOldRentCharge, monthKey, OLD_LATE_CHARGE_MONTH } from './old-rent-charge';
+import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
 
 type Db = any;
 
@@ -364,6 +365,8 @@ export class ChargesService {
       // Un mes anterior al cambio (aprobado sin la base) lo convirtió en cargo una persona: anular el cargo
       // deshace esa decisión y el mes vuelve a la lista a revisar, sin saldarlo, para resolverlo de nuevo.
       if (await this.legacyMonths(tx, current.contractId!).then((months) => months.includes(monthKey(current.forPeriod!)))) {
+        // El mes vuelve a la lista: el conteo guardado de ese contrato queda viejo (lo vuelve a contar quien lo lea).
+        await markLegacyPendingStale(tx, this.tenantContext.getTenantId()!, current.contractId!);
         const row = await tx.pendingCharge.findFirst({ where: { id }, include: INCLUDE });
         await this.audit.record(tx, {
           action: 'UPDATE',
@@ -461,6 +464,8 @@ export class ChargesService {
       }
       const result = await tx.pendingCharge.updateMany({ where: { id: current.id, status: PendingChargeStatus.Pendiente }, data: { status: PendingChargeStatus.Anulado } });
       if (result.count !== 1) throw conflict('CHARGE_NOT_CANCELLABLE', 'The charge changed while it was being updated');
+      // Cambia la sugerencia (y puede cambiar la lista) de esos meses: el conteo guardado del contrato queda viejo.
+      await markLegacyPendingStale(tx, this.tenantContext.getTenantId()!, current.contractId);
       const row = await tx.pendingCharge.findFirst({ where: { id: current.id }, include: INCLUDE });
       await this.audit.record(tx, {
         action: 'UPDATE',

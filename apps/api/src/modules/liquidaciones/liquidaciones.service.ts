@@ -11,6 +11,7 @@ import {
 import { createHash } from 'node:crypto';
 import { byCode } from '../../common/compare';
 import { OLD_LATE_CHARGE_MONTH } from '../charges/old-rent-charge';
+import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty, lessorsDateFor } from '../contracts/contract-parties';
@@ -234,6 +235,9 @@ function slotOf(line: { type: string; sourceType?: string | null; rentOrigin?: s
 
 /** `refreshed`: rehizo los renglones; `adopted`: anotó la referencia de un borrador anterior sin tocarlo. */
 type RefreshResult = 'refreshed' | 'unchanged' | 'adopted' | 'skipped';
+
+/** Lo que guarda el proceso diario en `tenants.legacyReviewPending`, con los contratos que otro módulo marcó como viejos. */
+type StoredLegacyPending = LegacyPending & { computedAt: string; staleContracts?: string[]; staleSince?: string };
 
 /** Por qué el mantenimiento no trató un borrador. */
 export type RefreshSkipReason = 'NOT_EDITABLE' | 'NOT_BILLED' | 'CURRENCY_MISMATCH';
@@ -516,7 +520,15 @@ export class LiquidacionesService implements OnModuleInit {
       try {
         await this.refreshDraftsAfterAdjustment(event);
       } finally {
-        await this.chargeLateAdjustment(event);
+        try {
+          await this.chargeLateAdjustment(event);
+        } finally {
+          // Un ajuste aplicado tarde puede dejar meses anteriores al cambio para revisar: el conteo guardado
+          // de ese contrato queda viejo hasta que se vuelva a contar (lo hace la próxima lectura).
+          await markLegacyPendingStale(this.prisma.baseClient, event.tenantId, event.contractId).catch((err: Error) =>
+            this.logger.error('Could not mark the stored months left to review as stale', err.stack),
+          );
+        }
       }
     });
     this.adjustments.useRentDifferences((contractId, upTo) => this.rentDifferenceReport(contractId, upTo));
@@ -2486,13 +2498,13 @@ export class LiquidacionesService implements OnModuleInit {
       }
     });
     this.logger.log('Covered rent differences settled', { contractId: input.contractId, periods: input.periods.length });
-    await this.patchStoredLegacyPending(input.contractId);
+    await this.patchStoredLegacyPending([input.contractId]);
     return this.rentDifferenceReview(input.contractId);
   }
 
   /** El informe completo tras una decisión (no cortado en el mes decidido). */
   private async reportAfter(contractId: string, period: string) {
-    await this.patchStoredLegacyPending(contractId);
+    await this.patchStoredLegacyPending([contractId]);
     const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
     // El más tardío de los tres meses (`YYYY-MM` se ordena como texto).
     const latest = [periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a), period);
@@ -2805,44 +2817,70 @@ export class LiquidacionesService implements OnModuleInit {
    * ahora y lo guarda.
    */
   async storedLegacyPending(refresh: unknown) {
-    const tenantId = this.tenantContext.getTenantId()!;
     if (refresh !== 'true' && refresh !== '1') {
-      const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: tenantId }, select: { legacyReviewPending: true } });
-      if (tenant?.legacyReviewPending) return tenant.legacyReviewPending as unknown as LegacyPending & { computedAt: string };
+      const stored = await this.readStoredLegacyPending();
+      // Lo que otro módulo marcó como viejo durante el día se vuelve a contar antes de mostrar nada.
+      if (stored?.staleContracts?.length) return (await this.patchStoredLegacyPending([])) ?? this.refreshLegacyPending();
+      if (stored) return stored;
     }
     return this.refreshLegacyPending();
   }
 
+  private async readStoredLegacyPending(): Promise<StoredLegacyPending | null> {
+    const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: this.tenantContext.getTenantId()! }, select: { legacyReviewPending: true } });
+    return (tenant?.legacyReviewPending as unknown as StoredLegacyPending | null) ?? null;
+  }
+
   /** Cuenta los meses sin resolver de la inmobiliaria del contexto y lo guarda con la fecha (lo usa el proceso diario). */
-  async refreshLegacyPending(): Promise<LegacyPending & { computedAt: string }> {
+  async refreshLegacyPending(): Promise<StoredLegacyPending> {
+    const before = await this.readStoredLegacyPending();
     const stored = { ...(await this.pendingLegacyReview()), computedAt: new Date().toISOString() };
-    await this.saveLegacyPending(stored);
+    await this.saveLegacyPending(stored, before);
     return stored;
   }
 
-  /** Guarda el conteo sin tocar `updatedAt` de la inmobiliaria (no es un cambio de su configuración). */
-  private async saveLegacyPending(stored: LegacyPending & { computedAt: string }) {
+  /**
+   * Guarda el conteo sin tocar `updatedAt` de la inmobiliaria (no es un cambio de su configuración). Solo
+   * lo reemplaza si nadie lo cambió mientras se contaba; si alguien marcó un contrato como viejo en el medio
+   * (`markLegacyPendingStale`), guarda lo contado pero conserva esas marcas, y la próxima lectura los vuelve
+   * a contar: una marca nunca se pierde.
+   */
+  private async saveLegacyPending(stored: StoredLegacyPending, before: StoredLegacyPending | null) {
     const tenantId = this.tenantContext.getTenantId()!;
-    await this.prisma.baseClient.$executeRaw(Prisma.sql`UPDATE tenants SET "legacyReviewPending" = ${JSON.stringify(stored)}::jsonb WHERE id = ${tenantId}`);
+    const json = JSON.stringify(stored);
+    const unchanged = before
+      ? Prisma.sql`"legacyReviewPending" = ${JSON.stringify(before)}::jsonb`
+      : Prisma.sql`"legacyReviewPending" IS NULL`;
+    const replaced = await this.prisma.baseClient.$executeRaw(Prisma.sql`UPDATE tenants SET "legacyReviewPending" = ${json}::jsonb WHERE id = ${tenantId} AND ${unchanged}`);
+    if (replaced > 0) return;
+    await this.prisma.baseClient.$executeRaw(Prisma.sql`
+      UPDATE tenants SET "legacyReviewPending" = CASE
+        WHEN "legacyReviewPending"->'staleContracts' IS NULL THEN ${json}::jsonb
+        ELSE jsonb_set(jsonb_set(${json}::jsonb, '{staleContracts}', "legacyReviewPending"->'staleContracts'),
+                       '{staleSince}', COALESCE("legacyReviewPending"->'staleSince', to_jsonb(now())))
+      END
+      WHERE id = ${tenantId}`);
   }
 
   /**
-   * Después de resolver (o deshacer) un mes de un contrato, rehace lo guardado solo para ese contrato,
-   * para que la pantalla de generar no lo siga mostrando hasta el día siguiente. Sin nada guardado no
-   * hace nada (lo cuenta el próximo pedido). Un error acá no deshace la resolución.
+   * Rehace lo guardado solo para estos contratos y los que otro módulo marcó como viejos: después de
+   * resolver (o deshacer) un mes, y al leerlo con marcas. Sin nada guardado lo cuenta entero. Un error acá
+   * no deshace la resolución: lo guardado queda como estaba (con sus marcas, si las tenía).
    */
-  private async patchStoredLegacyPending(contractId: string) {
+  private async patchStoredLegacyPending(contractIds: string[]): Promise<StoredLegacyPending | null> {
     try {
-      const tenantId = this.tenantContext.getTenantId()!;
-      const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: tenantId }, select: { legacyReviewPending: true } });
-      const stored = tenant?.legacyReviewPending as unknown as (LegacyPending & { computedAt: string }) | null;
-      if (!stored) return;
-      const fresh = await this.pendingLegacyReview([contractId]);
-      const contracts = [...stored.contracts.filter((c) => c.contractId !== contractId), ...fresh.contracts];
+      const stored = await this.readStoredLegacyPending();
+      if (!stored) return contractIds.length ? null : await this.refreshLegacyPending();
+      const ids = [...new Set([...contractIds, ...(stored.staleContracts ?? [])])];
+      const fresh = await this.pendingLegacyReview(ids);
+      const contracts = [...stored.contracts.filter((c) => !ids.includes(c.contractId)), ...fresh.contracts];
       contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
-      await this.saveLegacyPending({ count: contracts.reduce((n, c) => n + c.periods.length, 0), contracts, computedAt: stored.computedAt });
+      const next = { count: contracts.reduce((n, c) => n + c.periods.length, 0), contracts, computedAt: stored.computedAt };
+      await this.saveLegacyPending(next, stored);
+      return next;
     } catch (err) {
       this.logger.error('Could not update the stored months left to review', (err as Error).stack);
+      return null;
     }
   }
 

@@ -604,7 +604,11 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
       // El centro de carga anula la conversión: diciembre vuelve a la lista, y lo guardado tiene que decirlo.
       const difference = await rawPrisma().pendingCharge.findFirstOrThrow({ where: { contractId: b.contract.id, forPeriod: new Date('2026-12-01T00:00:00.000Z') } });
       await post(b.gerente, `/charges/${difference.id}/cancel`, { reason: 'Se rehace' }).expect(200);
+      // El centro de carga solo marca el contrato como viejo en lo guardado; la lectura lo vuelve a contar y limpia la marca.
+      const marked = (await rawPrisma().tenant.findUniqueOrThrow({ where: { id: b.tenantId } })).legacyReviewPending as any;
+      expect(marked).toMatchObject({ count: 0, staleContracts: [b.contract.id], staleSince: expect.any(String) });
       expect(await pendingNow(b.admin)).toMatchObject({ count: 1, contracts: [expect.objectContaining({ contractId: b.contract.id, periods: ['2026-12'] })] });
+      expect(((await rawPrisma().tenant.findUniqueOrThrow({ where: { id: b.tenantId } })).legacyReviewPending as any).staleContracts).toBeUndefined();
       // Saldado en 0 por lo que cubría el cargo viejo y anulado después ese cargo (con el saldo deshecho antes): vuelve a contar.
       await post(b.gerente, `/charges/${b.oldCharge.id}/cancel`, { reason: 'No lo reconoce' }).expect(200);
       expect(await pendingNow(b.admin)).toMatchObject({ count: 1 });

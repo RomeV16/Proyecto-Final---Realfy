@@ -1254,7 +1254,7 @@ Es así por diseño:
 **Los avisos:** mientras queden meses a revisar sin resolver, el resultado del proceso de las 07:00 los cuenta
 (`legacyPending`: cuántos meses, en cuántos contratos y cuáles, por inmobiliaria) y los guarda con la fecha. El diálogo
 **Generar mes** muestra lo guardado («Contados el …»), con el enlace a la pestaña *Ajustes* de cada contrato y
-**Recalcular** para contarlos en el momento. Resolver un mes actualiza lo guardado de ese contrato. Y Admin y Gerente
+**Recalcular** para contarlos en el momento. Resolver un mes actualiza lo guardado de ese contrato; anular desde el centro de carga la conversión de un mes o un cargo viejo, o aplicar un ajuste tarde durante el día, lo marca como viejo y el diálogo lo vuelve a contar al abrirse, así que nunca muestra un conteo que sabe viejo. Y Admin y Gerente
 reciben **una notificación por día**, *Meses para revisar a mano pendientes*, que abre ese diálogo. Cuando un definitivo
 nuevo deja meses así, llega además el aviso por contrato de siempre. Contarlos no recorre todo el historial: una sola
 consulta elige los contratos que tienen un mes emitido antes del cambio con un definitivo o con un ajuste aplicado
