@@ -5804,3 +5804,17 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** aceptar una invitación al portal bloquea primero a la persona; aceptar una del equipo bloquea primero, ordenadas por id, todas las pendientes del correo; una vencida por eso aparece con `invitationExpiredReason: EMAIL_REGISTERED`; un rescindido pendiente de entrega cuenta como contrato abierto y como propiedad ocupada en la tendencia del panel (CP-3015). La vista previa de la rescisión no puede saber si el armado salteará el mes: si pasa, la pantalla lo informa después («No se recalculó»).
 - **Prueba de regresión:** CP-3006 a CP-3009, CP-2995.
 - **Evidencia:** CP-3006, CP-3007 (409 `LOCK_CONFLICT`) y CP-2989 con el motivo fallaron sin la corrección.
+
+
+## DEF-580 — El trabajo de integración de la API corría todas las suites en serie y superó su tiempo máximo
+
+- **Requisito afectado:** integración continua de cada cambio con todos sus chequeos obligatorios (OE-4); meta de duración del pipeline (`09-metricas.md`).
+- **Origen:** dos corridas simultáneas del 30 de noviembre de 2026 superaron los 40 minutos del trabajo «API E2E Tests» y se cancelaron, una de ellas la de `main`.
+- **Caso que lo detecta:** CP-3209.
+- **Severidad:** media (defecto de proceso: no afecta al producto, pero deja commits sin resultado y cada vuelta de CI tardaba unos 42 minutos).
+- **Resultado obtenido:** las 92 suites e2e corrían en un solo trabajo, en serie, contra un PostgreSQL de servicio: 2.088 s de pruebas en la corrida de `d97ce7d` (35,6 minutos el trabajo) frente a un tope de 40. Cada suite nueva lo acercaba al tope. Además, un merge a `main` cancelaba la corrida del commit anterior de `main`, que quedaba sin resultado.
+- **Causa raíz:** el trabajo de integración no estaba repartido (la deuda ya anotada en las mediciones de noviembre de `09-metricas.md`), y el grupo de concurrencia era el mismo para todos los commits de `main`.
+- **Corrección:** el e2e corre en tres tandas en paralelo («API E2E (tanda n de 3)»), cada una con su base y los mismos pasos de preparación, con `jest --shard=n/3`; un trabajo final con el nombre exacto del chequeo obligatorio, «API E2E Tests», falla si alguna tanda no terminó bien y se saltea, como antes, si fallan las unitarias. Cada tanda sube su cobertura y el trabajo de Sonar las une. En `main` cada commit tiene su propio grupo de concurrencia; en los pedidos se sigue cancelando la corrida anterior de la misma rama (`docs/pruebas.md`, «Integración continua»).
+- **Prueba de regresión:** CP-3200 a CP-3209.
+- **Evidencia:** reparto, tiempos estimados con la corrida de `d97ce7d`, YAML validado y una tanda completa en local (CP-3200 a CP-3204); en GitHub, la corrida del pedido #278 sobre `c061bcae`: tres tandas y «API E2E Tests» en verde, tandas de 16,4, 11,4 y 10 minutos, pipeline de 29 minutos hasta el trabajo final y la misma cobertura en el análisis de calidad (CP-3205, CP-3208, CP-3209). Pendientes: una tanda en rojo, las unitarias en rojo y la concurrencia en `main` (CP-3206, CP-3207, CP-3209).
+
