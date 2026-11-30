@@ -467,12 +467,15 @@ export class IndexScraperService {
             },
             // Un valor del BCRA (un decimal) solo completa un mes vacío: no
             // pisa la variación completa del INDEC ni una corrida anterior.
+            // `deletedAt: null`: un `upsert` decide si reactiva (ADR-0020); los
+            // valores del sistema no se eliminan, así que no cambia nada.
             update:
               row.source === IPC_SOURCE_BCRA
-                ? {}
+                ? { deletedAt: null }
                 : {
                     value: row.value,
                     source: row.source,
+                    deletedAt: null,
                   },
             create: {
               tenantId: SYSTEM_TENANT_ID,

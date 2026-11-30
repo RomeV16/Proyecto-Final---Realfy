@@ -11,6 +11,7 @@ const mockQueryRaw = jest.fn();
 const mockUpsert = jest.fn();
 const mockFindFirst = jest.fn();
 const mockDelete = jest.fn();
+const mockUpdate = jest.fn();
 
 // Escrituras y borrado por el cliente aislado; lecturas por el cliente base
 // con filtro explícito propio + sistema (DEF-01).
@@ -21,6 +22,7 @@ const mockPrisma = {
       upsert: mockUpsert,
       findFirst: mockFindFirst,
       delete: mockDelete,
+      update: mockUpdate,
     },
     $transaction: mockTransaction,
   },
@@ -52,7 +54,10 @@ const row = (overrides: Partial<any> = {}) => ({
   ...overrides,
 });
 
-const mockTenantContext = { getTenantId: jest.fn().mockReturnValue('tenant-1') } as any;
+const mockTenantContext = {
+  getTenantId: jest.fn().mockReturnValue('tenant-1'),
+  getUserId: jest.fn().mockReturnValue('user-1'),
+} as any;
 
 async function expectValidationError(promise: Promise<unknown>) {
   await expect(promise).rejects.toThrow(BadRequestException);
@@ -213,7 +218,8 @@ describe('IndexDataService', () => {
             period: new Date('2025-01-01T00:00:00.000Z'),
           },
         },
-        update: { value: '4.200000', source: 'indec', isEstimate: false, estimateSource: null },
+        // El único sigue completo: un valor eliminado del mismo período se reactiva (ADR-0020).
+        update: { value: '4.200000', source: 'indec', isEstimate: false, estimateSource: null, deletedAt: null, deletedById: null },
         create: {
           tenantId: 'tenant-1',
           indexType: IndexType.IPC,
@@ -395,16 +401,21 @@ describe('IndexDataService', () => {
       expect(mockDelete).not.toHaveBeenCalled();
     });
 
-    it('CP-26: un registro existente se borra y responde deleted: true', async () => {
+    it('CP-26: un registro existente se elimina (marcado, no borrado) y responde deleted: true', async () => {
       mockFindFirst.mockResolvedValueOnce({
         id: 'row-1',
         indexType: IndexType.IPC,
         period: new Date('2025-01-01T00:00:00.000Z'),
       });
-      mockDelete.mockResolvedValueOnce({});
+      mockUpdate.mockResolvedValueOnce({});
 
       await expect(service.delete('row-1')).resolves.toEqual({ deleted: true });
-      expect(mockDelete).toHaveBeenCalledWith({ where: { id: 'row-1' } });
+      // Eliminación lógica (ADR-0020): marca la fila con el usuario y nunca la borra.
+      expect(mockUpdate).toHaveBeenCalledWith({
+        where: { id: 'row-1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'user-1' },
+      });
+      expect(mockDelete).not.toHaveBeenCalled();
     });
   });
 

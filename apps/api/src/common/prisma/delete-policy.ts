@@ -93,6 +93,11 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
   }),
 
+  // Índices cargados a mano: el cálculo vuelve al valor del sistema; cargarlo otra vez reactiva la fila
+  ...soft({
+    'DELETE /index-data/:id': 'IndexData',
+  }),
+
   // Catálogos y configuración
   ...pending('isActive=false', 5, {
     'DELETE /services/:id': 'Service',
@@ -100,7 +105,6 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /invoices/issuers/:id': 'ArcaIssuer',
   }),
   ...pending('borrado físico', 5, {
-    'DELETE /index-data/:id': 'IndexData',
     'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
     'DELETE /invoices/certificate': 'ArcaCertificate',
   }),

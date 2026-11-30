@@ -470,8 +470,9 @@ describe('IndexScraperService — empalme del IPC entre INDEC y BCRA', () => {
     const sep = calls.find((c) => c.create.period.toISOString() === '2026-09-01T00:00:00.000Z');
     const aug = calls.find((c) => c.create.period.toISOString() === '2026-08-01T00:00:00.000Z');
     expect(sep.create).toMatchObject({ indexType: 'IPC', value: 1.9, source: IPC_SOURCE_BCRA });
-    expect(sep.update).toEqual({});
-    expect(aug.update).toEqual({ value: 1.659206, source: IPC_SOURCE_INDEC });
+    // `deletedAt: null`: todo upsert decide si reactiva (ADR-0020); los valores del sistema no se eliminan.
+    expect(sep.update).toEqual({ deletedAt: null });
+    expect(aug.update).toEqual({ value: 1.659206, source: IPC_SOURCE_INDEC, deletedAt: null });
   });
 
   // ── backfillLevelSeries (DEF-121) ─────────────────────────────────────────

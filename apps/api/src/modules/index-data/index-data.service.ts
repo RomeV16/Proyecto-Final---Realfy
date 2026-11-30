@@ -20,6 +20,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { SYSTEM_TENANT_ID } from '../../common/tenant/system-tenant';
+import { softDeleteData } from '../../common/prisma/soft-delete';
 
 export { SYSTEM_TENANT_ID };
 
@@ -129,7 +130,7 @@ export class IndexDataService {
       SELECT DISTINCT ON ("indexType", "period")
         "id", "tenantId", "indexType", "period", "value", "source", "isEstimate", "estimateSource", "createdAt"
       FROM "index_data"
-      WHERE ${where}
+      WHERE ${where} AND "deletedAt" IS NULL -- SQL directo: no pasa por la extensión de eliminación lógica (ADR-0020).
       ORDER BY "indexType", "period", "isEstimate" ASC, ("tenantId" = ${tenantId}) DESC
     `;
 
@@ -201,7 +202,8 @@ export class IndexDataService {
       });
     }
 
-    // Upsert by [tenantId, indexType, period] unique constraint
+    // Upsert by [tenantId, indexType, period] unique constraint. El único sigue completo (ADR-0020): un valor
+    // eliminado del mismo período se reactiva con el valor nuevo, en la misma fila.
     const record = await db.indexData.upsert({
       where: {
         tenantId_indexType_period: {
@@ -215,6 +217,8 @@ export class IndexDataService {
         source: validated.source ?? null,
         isEstimate,
         estimateSource,
+        deletedAt: null,
+        deletedById: null,
       },
       create: {
         tenantId,
@@ -301,6 +305,11 @@ export class IndexDataService {
 
   // ─── Delete ─────────────────────────────────────────
 
+  /**
+   * Eliminación lógica (ADR-0020): la fila queda con `deletedAt` y `deletedById` y deja de verse en el listado, en el
+   * último valor y en el cálculo de ajustes, que vuelve a usar el valor del sistema para ese período si lo hay. Los
+   * ajustes ya aplicados no cambian.
+   */
   async delete(id: string) {
     // Solo las filas propias se pueden borrar: las de sistema no son de nadie.
     const existing = await this.prisma.client.indexData.findFirst({
@@ -314,8 +323,9 @@ export class IndexDataService {
       });
     }
 
-    await this.prisma.client.indexData.delete({
+    await this.prisma.client.indexData.update({
       where: { id },
+      data: softDeleteData(this.tenantContext.getUserId()),
     });
 
     this.logger.log('Deleted index data', {
@@ -472,7 +482,7 @@ export class IndexDataService {
         SELECT DISTINCT ON ("indexType")
           "id", "tenantId", "indexType", "period", "value", "source", "createdAt"
         FROM "index_data"
-        WHERE "tenantId" IN (${tenantId}, ${SYSTEM_TENANT_ID}) AND NOT "isEstimate"
+        WHERE "tenantId" IN (${tenantId}, ${SYSTEM_TENANT_ID}) AND NOT "isEstimate" AND "deletedAt" IS NULL
         ORDER BY "indexType", "period" DESC, ("tenantId" = ${tenantId}) DESC
       `),
       this.prisma.baseClient.indexData.findMany({
