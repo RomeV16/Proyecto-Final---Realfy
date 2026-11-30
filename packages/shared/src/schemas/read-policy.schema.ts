@@ -3,11 +3,16 @@ import { UserRole } from '../enums';
 
 /**
  * Recursos sensibles cuya lectura puede restringirse por rol. La política es
- * por inmobiliaria; sin configurar, todos los roles de personal leen todo.
+ * por inmobiliaria; sin configurar rige el valor por defecto de cada recurso
+ * ({@link DEFAULT_READ_POLICY}).
+ *
+ * `persons.files`: abrir los archivos de los documentos de una persona (imagen
+ * del DNI, recibos de sueldo, garantías) y ver su nombre original (ADR-0024).
  */
 export const READ_RESOURCES = [
   'persons.bankAccounts',
   'persons.document',
+  'persons.files',
   'contracts.commission',
   'renditions',
   'reports.financial',
@@ -21,8 +26,19 @@ export type ReadPolicy = Record<ReadResource, UserRole[]>;
 
 const ALL_ROLES = Object.values(UserRole) as UserRole[];
 
+/**
+ * Valor por defecto POR RECURSO: el que rige sin política guardada y el que
+ * completa un recurso que falta en una política guardada antes de que ese
+ * recurso existiera. Todos los roles leen todo, salvo los archivos de los
+ * documentos de personas, que por decisión del responsable de producto abren
+ * solo el Admin y el Gerente.
+ */
+const DEFAULT_ROLES: Partial<Record<ReadResource, readonly UserRole[]>> = {
+  'persons.files': [UserRole.Admin, UserRole.Gerente],
+};
+
 export const DEFAULT_READ_POLICY: ReadPolicy = Object.fromEntries(
-  READ_RESOURCES.map((r) => [r, [...ALL_ROLES]]),
+  READ_RESOURCES.map((r) => [r, [...(DEFAULT_ROLES[r] ?? ALL_ROLES)]]),
 ) as ReadPolicy;
 
 const RolesSchema = z.array(z.nativeEnum(UserRole));
