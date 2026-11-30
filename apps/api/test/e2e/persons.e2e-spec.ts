@@ -533,6 +533,49 @@ describe('Persons (e2e)', () => {
       expect(res.body.items[0].cuit).toBe('20-12345678-6');
     });
 
+    it('CP-3301 — quien puede leer documentos busca un CUIT o un DNI por sus dígitos: con o sin guiones, puntos o espacios, completo o en parte; a quien no puede, la búsqueda sigue sin mirarlos', async () => {
+      const ids = async (token: string, search: string) =>
+        (await request(app.getHttpServer()).get('/api/persons').query({ search }).set('Authorization', `Bearer ${token}`).expect(200)).body.items.map(
+          (p: any) => `${p.firstName}`,
+        );
+      const create = (body: Record<string, unknown>) =>
+        request(app.getHttpServer()).post('/api/persons').set('Authorization', `Bearer ${authToken}`).send(body).expect(201);
+      const legacy = (await create({ firstName: 'Legado', lastName: 'Sin guiones', cuit: '20-11111111-2', dni: '28.999.888' })).body;
+      await create({ firstName: 'Simple', lastName: 'Con dígitos', dni: '30111222' });
+      // Un CUIT guardado sin guiones (de antes de la forma única) y un DNI con puntos, como los dejó una importación.
+      await prisma.baseClient.person.update({ where: { id: legacy.id }, data: { cuit: '20111111112' } });
+
+      // El CUIT de Juan se guardó con guiones: se encuentra escrito sin ellos, con espacios o con puntos.
+      for (const q of ['20123456786', '20-12345678-6', '20.12345678.6', '2012345', '678-6', '56786']) {
+        expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: ['Juan'] });
+      }
+      // El guardado sin guiones se encuentra con ellos.
+      for (const q of ['20-11111111-2', '20111111112', '11111111-2']) {
+        expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: ['Legado'] });
+      }
+      // El DNI con puntos se encuentra sin ellos, y el sin puntos con ellos.
+      for (const [q, who] of [['28999888', 'Legado'], ['28.999.888', 'Legado'], ['999.888', 'Legado'], ['30.111.222', 'Simple'], ['111.222', 'Simple']]) {
+        expect({ q, found: await ids(authToken, q) }).toEqual({ q, found: [who] });
+      }
+      // Lo que no es un número de documento se busca como siempre.
+      expect(await ids(authToken, 'Legado')).toEqual(['Legado']);
+
+      // Un rol al que la política le oculta los documentos no los encuentra de ninguna forma.
+      const tenantId = (await prisma.baseClient.person.findUniqueOrThrow({ where: { id: legacy.id } })).tenantId;
+      const policy = (await request(app.getHttpServer()).get('/api/tenants/me/read-policy').set('Authorization', `Bearer ${authToken}`).expect(200)).body;
+      await request(app.getHttpServer())
+        .put('/api/tenants/me/read-policy')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...policy, 'persons.document': [UserRole.Admin] })
+        .expect(200);
+      await createUserDirect(prisma, tenantId, { email: 'ventas@cp3301.test', password: 'Password123!', role: UserRole.Ventas });
+      const ventas = (await loginUser(app, 'ventas@cp3301.test', 'Password123!')).accessToken;
+      for (const q of ['20123456786', '20-12345678-6', '20111111112', '28999888', '28.999.888', '30.111.222']) {
+        expect({ q, found: await ids(ventas, q) }).toEqual({ q, found: [] });
+      }
+      expect(await ids(ventas, 'Legado')).toEqual(['Legado']);
+    });
+
     it('finds person by last name with accented characters', async () => {
       const res = await request(app.getHttpServer())
         .get('/api/persons')
