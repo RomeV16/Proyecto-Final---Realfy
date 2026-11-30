@@ -52,6 +52,8 @@ function fakeDb(seed: Record<string, Row[]>) {
       },
     };
   }
+  // El control de que un CUIT o DNI copiado no sea de otra persona es SQL directo: acá nadie más lo tiene.
+  db.$queryRaw = async () => [];
   db.$transaction = async (fn: (tx: any) => Promise<any>) => {
     const snapshot = JSON.stringify(tables);
     try {

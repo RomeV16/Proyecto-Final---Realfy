@@ -14,6 +14,8 @@ import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma
 import { cascadePersonRemoval } from '../persons/person-removal';
 import { auditJson } from '../cash/cash.errors';
 import { normalizeCbu } from './normalize';
+import { Prisma } from '@prisma/client';
+import { comparableDni } from '../persons/person-write';
 import { MERGE_FILL_FIELDS, MERGE_MODELS, MERGE_RULES, type MergeRule } from './person-merge.config';
 import { SOFT_DELETE_MODELS } from '../../common/prisma/soft-delete';
 
@@ -95,10 +97,21 @@ export class PersonMergeService {
       await this.repointPeriodGuarantors(tx, keepId, mergeIds);
 
       const fill: Record<string, unknown> = {};
+      // Un CUIT o un DNI de la unida que ya es de otra persona (viva o eliminada) no se copia: dejaría dos fichas con
+      // el mismo documento. Se informa para resolverlo a mano.
+      const fillSkipped: Array<{ field: string; conflictingPersonId: string }> = [];
       for (const field of MERGE_FILL_FIELDS) {
         if (keep[field] != null && keep[field] !== '') continue;
         const donor = merged.find((m: any) => m[field] != null && m[field] !== '');
-        if (donor) fill[field] = donor[field];
+        if (!donor) continue;
+        if (field === 'cuit' || field === 'dni') {
+          const clash = await this.documentOwner(tx, keep.tenantId, field, donor[field], [keepId, ...mergeIds]);
+          if (clash) {
+            fillSkipped.push({ field, conflictingPersonId: clash });
+            continue;
+          }
+        }
+        fill[field] = donor[field];
       }
 
       // El CUIT es único por inmobiliaria, también entre lo eliminado: se libera en la unida
@@ -136,6 +149,7 @@ export class PersonMergeService {
           items: plan.items,
           discarded: plan.discarded,
           discardedRows: auditJson(discardedRows),
+          fillSkipped,
         },
       });
       for (const m of merged) {
@@ -148,11 +162,30 @@ export class PersonMergeService {
           metadata: { operation: 'persons.merge' },
         });
       }
-      return { ...plan, merged: merged.length };
+      return { ...plan, merged: merged.length, fillSkipped };
     });
 
     this.logger.log(`Persons merged: keep=${keepId} merged=${mergeIds.join(',')}`);
     return result;
+  }
+
+  /**
+   * Otra persona de la inmobiliaria (viva o eliminada, fuera de las que se unen) con los mismos dígitos de CUIT o DNI
+   * (un DNI de relleno no cuenta), o `null`.
+   */
+  private async documentOwner(tx: any, tenantId: string, field: 'cuit' | 'dni', value: unknown, exceptIds: string[]): Promise<string | null> {
+    const digits = field === 'dni' ? comparableDni(String(value)) : String(value).replace(/\D/g, '');
+    if (!digits) return null;
+    const column = field === 'cuit' ? Prisma.sql`cuit` : Prisma.sql`dni`;
+    const rows: Array<{ id: string }> = await tx.$queryRaw(Prisma.sql`
+      -- incluye eliminados: el documento de una persona eliminada tampoco se repite en la conservada.
+      SELECT id FROM persons
+      WHERE "tenantId" = ${tenantId}
+        AND id NOT IN (${Prisma.join(exceptIds)})
+        AND regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g') = ${digits}
+      ORDER BY id
+      LIMIT 1`);
+    return rows[0]?.id ?? null;
   }
 
   private async loadPeople(client: any, keepId: string, mergeIds: string[]) {

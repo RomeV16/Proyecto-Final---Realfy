@@ -100,10 +100,12 @@ async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefin
     await assertCuitAvailable(db, ctx.tenantId, cuit, exceptPersonId, current);
   } catch (err) {
     if (isCuitConflict(err)) {
-      const deleted = (err as { response?: { error?: string } }).response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED';
+      const response = (err as { response?: { error?: string; personId?: string } }).response;
       throw new ImportRowError(
         'DUPLICATE_KEY',
-        deleted ? 'A deleted person already has that CUIT/CUIL: restore it instead of importing it again' : 'Another person already has that CUIT/CUIL',
+        response?.error === 'PERSON_CUIT_BELONGS_TO_DELETED'
+          ? `Ya hay una persona eliminada con ese CUIT/CUIL (${response.personId}): restaurala en lugar de importarla otra vez`
+          : 'Otra persona ya tiene ese CUIT/CUIL',
         'cuit',
       );
     }
@@ -112,12 +114,17 @@ async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefin
 }
 
 /** El DNI de la fila no puede ser el de una persona eliminada: se ofrece restaurarla en lugar de importarla otra vez. */
-async function assertDniFree(db: Db, ctx: ImportContext, dni: string | null | undefined) {
+async function assertDniFree(db: Db, ctx: ImportContext, dni: string | null | undefined, exceptPersonId?: string, current?: string | null) {
   try {
-    await assertDniNotOfDeleted(db, ctx.tenantId, dni);
+    await assertDniNotOfDeleted(db, ctx.tenantId, dni, exceptPersonId, current);
   } catch (err) {
-    if ((err as { response?: { error?: string } }).response?.error === 'PERSON_DNI_BELONGS_TO_DELETED') {
-      throw new ImportRowError('DUPLICATE_KEY', 'A deleted person already has that DNI: restore it instead of importing it again', 'dni');
+    const response = (err as { response?: { error?: string; personId?: string } }).response;
+    if (response?.error === 'PERSON_DNI_BELONGS_TO_DELETED') {
+      throw new ImportRowError(
+        'DUPLICATE_KEY',
+        `Ya hay una persona eliminada con ese DNI (${response.personId}): restaurala en lugar de importarla otra vez`,
+        'dni',
+      );
     }
     throw err;
   }
@@ -150,6 +157,8 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
     // Mismos dígitos: no se reescribe el CUIT guardado, aunque esté en otra forma.
     fields.cuit = undefined;
   }
+  // El mismo control que el cambio de DNI desde la ficha: el de una persona eliminada se ofrece restaurar.
+  if (fields.dni !== undefined) await assertDniFree(db, ctx, fields.dni, existing.id, existing.dni);
   const diff = changedKeys(existing, fields);
   if (diff.length > 0) {
     await db.person.update({

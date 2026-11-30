@@ -103,4 +103,6 @@ export interface MergePersonsPlan {
 
 export interface MergePersonsResult extends MergePersonsPlan {
   merged: number;
+  /** CUIT o DNI de una unida que no se copió a la conservada porque ya es de otra persona (viva o eliminada). */
+  fillSkipped?: Array<{ field: string; conflictingPersonId: string }>;
 }
