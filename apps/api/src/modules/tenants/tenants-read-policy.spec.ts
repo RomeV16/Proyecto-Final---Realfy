@@ -32,6 +32,16 @@ describe('TenantsService — política de lectura', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('CP-3404 — una web anterior que guarda sin persons.files conserva el valor vigente de ese recurso; otro recurso faltante sigue siendo 400', async () => {
+    const stored = { ...DEFAULT_READ_POLICY, 'persons.files': [UserRole.Admin, UserRole.Gerente, UserRole.Ventas] };
+    const { service, policies } = build('t1', UserRole.Admin, stored);
+    const { 'persons.files': _nuevo, ...oldWeb } = { ...DEFAULT_READ_POLICY, audit: [UserRole.Admin] };
+    await service.updateReadPolicy(oldWeb);
+    expect(policies.setPolicy).toHaveBeenCalledWith('t1', { ...oldWeb, 'persons.files': stored['persons.files'] });
+    const { audit: _audit, ...withoutAudit } = DEFAULT_READ_POLICY;
+    await expect(service.updateReadPolicy(withoutAudit)).rejects.toBeInstanceOf(BadRequestException);
+  });
+
   it('informa qué recursos puede leer el rol actual', async () => {
     const stored = { ...DEFAULT_READ_POLICY, audit: [UserRole.Admin] };
     const { service } = build('t1', UserRole.Ventas, stored);

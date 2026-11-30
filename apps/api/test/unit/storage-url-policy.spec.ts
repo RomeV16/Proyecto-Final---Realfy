@@ -152,4 +152,12 @@ describe('política del almacén de archivos (ADR-0024)', () => {
       .sort(byCode);
     expect(bypassing).toEqual(keys(PENDING_UPLOAD_CONTROLLERS));
   });
+
+  it('CP-3403 — el almacenamiento privado (OBJECT_STORAGE) solo lo inyectan el almacén y su módulo: nadie lee objetos salteando la autorización', () => {
+    const users = files
+      .filter((f) => !rel(f).startsWith('common/storage/') && /\bOBJECT_STORAGE\b/.test(readFileSync(f, 'utf8')))
+      .map(rel)
+      .sort(byCode);
+    expect(users).toEqual(['common/files/file-access.service.ts', 'common/files/file.service.ts', 'common/files/files.module.ts']);
+  });
 });
