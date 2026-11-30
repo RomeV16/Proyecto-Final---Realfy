@@ -1,0 +1,369 @@
+import { INestApplication, type INestApplicationContext } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import request from 'supertest';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
+import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { AdjustmentsScheduler } from '../../src/modules/index-data/adjustments.scheduler';
+import { LiquidacionesScheduler } from '../../src/modules/liquidaciones/liquidaciones.scheduler';
+import { RentMaintenanceCliModule, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
+import { rawPrisma } from '../helpers/raw-prisma';
+import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
+
+const PASSWORD = 'Password123!';
+
+/**
+ * Lo que hace la generación AUTOMÁTICA (el proceso diario de las 07:30) cuando una inmobiliaria
+ * tiene meses anteriores al cambio para revisar a mano sin resolver y el proceso de las 07:00 acaba
+ * de crear el definitivo de un provisorio. Contratos sintéticos: IPC trimestral, $100.000 desde el
+ * 1/9/2026; el provisorio de diciembre es 104.550 y el definitivo 105.060 (diferencia 510 por mes).
+ *
+ * - A: diciembre se emitió con el provisorio ANTES del cambio (sin base guardada); enero, después.
+ * - B: diciembre se emitió con 100.000 antes del cambio, el provisorio se aplicó tarde y quedó un
+ *   cargo del mecanismo anterior por 4.550 sin mes («no incluida en la liquidación de 2026-12»);
+ *   enero, después del cambio.
+ */
+describe('La generación automática con meses a revisar a mano pendientes (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+
+  /** El contexto propio del comando de operación, como lo crea `node dist/main mantenimiento-alquileres`. */
+  let cli: INestApplicationContext;
+
+  beforeAll(async () => {
+    const setup = await setupTestApp();
+    app = setup.app;
+    prisma = setup.prisma;
+    cli = await NestFactory.createApplicationContext(RentMaintenanceCliModule, { logger: false, abortOnError: false });
+  });
+
+  afterAll(async () => {
+    await cli.close();
+    await cleanDatabase(prisma);
+    await teardownTestApp();
+  });
+
+  beforeEach(async () => {
+    await cleanDatabase(prisma);
+  });
+
+  const P = 104550;
+  const D = 105060;
+  const http = () => request(app.getHttpServer());
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const get = (token: string, path: string) => http().get(`/api${path}`).set(auth(token));
+  const post = (token: string, path: string, body: object = {}) => http().post(`/api${path}`).set(auth(token)).send(body);
+  let unit = 0;
+
+  async function agency(tag: string) {
+    const admin = await registerUser(app, { email: `admin@${tag}.test`, password: PASSWORD, firstName: 'Ada', lastName: 'Admin' });
+    const login = async (role: UserRole) => {
+      const email = `${role.toLowerCase()}@${tag}.test`;
+      await createUserDirect(prisma, admin.user.tenantId, { email, password: PASSWORD, role });
+      return (await loginUser(app, email, PASSWORD)).accessToken as string;
+    };
+    const gerente = await login(UserRole.Gerente);
+    const ventas = await login(UserRole.Ventas);
+    await rawPrisma().tenant.update({ where: { id: admin.user.tenantId }, data: { name: `Inmobiliaria ${tag}` } });
+    return { tenantId: admin.user.tenantId as string, admin: admin.accessToken as string, gerente, ventas };
+  }
+
+  async function createContract(token: string) {
+    const person = async (firstName: string) => (await post(token, '/persons', { firstName, lastName: 'Sintética' }).expect(201)).body.id;
+    const owner = await person('Olga');
+    const tenant = await person('Ines');
+    await post(token, `/persons/${tenant}/roles`, { role: PersonRole.Inquilino }).expect(201);
+    unit += 1;
+    const property = await post(token, '/properties', { title: `Unidad ${unit}`, type: PropertyType.Departamento }).expect(201);
+    const res = await post(token, '/contracts', {
+      propertyId: property.body.id,
+      contractType: ContractType.Alquiler,
+      status: ContractStatus.Activo,
+      startDate: '2026-09-01T00:00:00.000Z',
+      endDate: '2028-08-31T00:00:00.000Z',
+      rentAmount: '100000.00',
+      rentCurrency: 'ARS',
+      adjustmentType: AdjustmentType.IPC,
+      adjustmentPeriod: AdjustmentPeriod.Trimestral,
+      guarantees: [],
+      persons: [
+        { personId: owner, role: PersonRole.Propietario },
+        { personId: tenant, role: PersonRole.Inquilino },
+      ],
+    }).expect(201);
+    return res.body as { id: string };
+  }
+
+  const ipc = (tenantId: string, month: string, value: string, isEstimate = false) =>
+    prisma.baseClient.indexData.create({
+      data: { tenantId, indexType: 'IPC', period: new Date(`${month}-01T00:00:00.000Z`), value, source: 'INDEC', isEstimate, estimateSource: isEstimate ? 'REM' : null },
+    });
+  const officialOctober = (tenantId: string) =>
+    prisma.baseClient.indexData.updateMany({
+      where: { tenantId, indexType: 'IPC', period: new Date('2026-10-01T00:00:00.000Z') },
+      data: { value: '3.000000', isEstimate: false, estimateSource: null },
+    });
+  const generate = (token: string, month: number, year: number) => post(token, '/liquidaciones/generate', { month, year }).expect(201);
+  const detail = async (token: string, id: string) => (await get(token, `/liquidaciones/${id}`).expect(200)).body;
+  async function of(token: string, contractId: string, period: string) {
+    const items = (await get(token, `/liquidaciones?contractId=${contractId}&limit=100`).expect(200)).body.items as any[];
+    const found = items.find((l) => String(l.period).startsWith(period));
+    return found ? detail(token, found.id) : undefined;
+  }
+  async function send(token: string, id: string) {
+    if ((await detail(token, id)).status === 'Borrador') await post(token, `/liquidaciones/${id}/transition`, { status: 'Revision' }).expect(200);
+    await post(token, `/liquidaciones/${id}/transition`, { status: 'Aprobada' }).expect(200);
+    await post(token, `/liquidaciones/${id}/transition`, { status: 'Enviada' }).expect(200);
+  }
+  /** Como la dejó la base antes del cambio: emitida y sin la base guardada. */
+  const legacy = (id: string) =>
+    rawPrisma().liquidacion.update({ where: { id }, data: { status: 'Enviada', sentAt: new Date(), approvedRentNet: null, approvedAt: null } as any });
+  /** Los renglones que no son el alquiler del mes: diferencias (con su mes) y cargos. */
+  const extras = (liq: any) =>
+    (liq.lineItems as any[])
+      .filter((l) => l.forPeriod || l.sourceType === 'ContractAdjustment' || l.sourceType === 'PendingCharge')
+      .map((l) => [l.sourceType, l.forPeriod ? String(l.forPeriod).slice(0, 7) : null, Number(l.amount)]);
+  const review = async (token: string, contractId: string) =>
+    (await get(token, `/liquidaciones/rent-differences/review?contractId=${contractId}`).expect(200)).body as any[];
+  /** La generación automática de las 07:30 en una fecha dada (a 10 días o menos del mes siguiente). */
+  const automaticGeneration = (today: string) => app.get(LiquidacionesScheduler).generateForAllTenants(new Date(`${today}T00:00:00.000Z`));
+
+  /** Con `rescinded`, además un contrato rescindido el 31/12 con el borrador de enero ya generado. */
+  async function scenarioA(opts: { rescinded?: boolean } = {}) {
+    const a = await agency('auto-a');
+    await ipc(a.tenantId, '2026-09', '2.000000');
+    await ipc(a.tenantId, '2026-10', '2.500000', true);
+    const contract = await createContract(a.admin);
+    const other = opts.rescinded ? await createContract(a.admin) : null;
+    await generate(a.admin, 12, 2026);
+    const dec = await of(a.admin, contract.id, '2026-12');
+    expect(dec.lineItems.find((l: any) => l.type === 'Alquiler').amount).toBe(String(P));
+    await legacy(dec.id);
+    await generate(a.admin, 1, 2027);
+    await send(a.admin, (await of(a.admin, contract.id, '2027-01')).id);
+    let rescindedDraft: any = null;
+    if (other) {
+      rescindedDraft = await of(a.admin, other.id, '2027-01');
+      const end = new Date('2026-12-31T00:00:00.000Z');
+      await rawPrisma().contract.update({
+        where: { id: other.id },
+        data: { status: 'Rescindido', isActive: false, closedAt: new Date(), actualEndDate: end, terminationDate: end, terminationReason: 'Rescisión de prueba', deliveredAt: end } as any,
+      });
+      await rawPrisma().adjustmentSchedule.updateMany({ where: { contractId: other.id, status: 'Pending' }, data: { status: 'Skipped' } });
+    }
+    return { ...a, contract, other, rescindedDraft, dec };
+  }
+
+  async function scenarioB() {
+    const b = await agency('auto-b');
+    await ipc(b.tenantId, '2026-09', '2.000000');
+    const contract = await createContract(b.admin);
+    await generate(b.admin, 12, 2026);
+    const dec = await of(b.admin, contract.id, '2026-12');
+    await legacy(dec.id);
+    await ipc(b.tenantId, '2026-10', '2.500000', true);
+    await post(b.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
+    await generate(b.admin, 1, 2027);
+    await send(b.admin, (await of(b.admin, contract.id, '2027-01')).id);
+    const propertyId = (await rawPrisma().contract.findUniqueOrThrow({ where: { id: contract.id } })).propertyId;
+    const oldCharge = await rawPrisma().pendingCharge.create({
+      data: { tenantId: b.tenantId, propertyId, contractId: contract.id, chargedTo: 'Inquilino', kind: 'AjusteRetroactivo', description: 'diferencia del ajuste del 01/12/2026 no incluida en la liquidación de 2026-12', amount: String(P - 100000), incurredAt: new Date('2026-12-20T00:00:00.000Z'), sourceType: 'ContractAdjustment', sourceId: 'mecanismo-anterior' } as any,
+    });
+    return { ...b, contract, oldCharge, dec };
+  }
+
+  /** Los dos escenarios con los definitivos ya creados por el proceso de las 07:00. */
+  async function afterDailyRun(opts: { rescinded?: boolean } = {}) {
+    const a = await scenarioA(opts);
+    const b = await scenarioB();
+    await officialOctober(a.tenantId);
+    await officialOctober(b.tenantId);
+    const daily = await app.get(AdjustmentsScheduler).run();
+    return { a, b, daily };
+  }
+  const inbox = async (token: string) => {
+    const body = (await get(token, '/notifications').expect(200)).body;
+    return ((body.items ?? body.data ?? body) as any[]).filter((n) => n.entityType === 'LegacyRentReviewPending');
+  };
+  /** Corre el comando de operación con esas opciones y devuelve su código de salida y lo que imprimió. */
+  async function command(...argv: string[]) {
+    let out = '';
+    const code = await runRentMaintenanceCommand(cli, argv, (text) => {
+      out += text;
+    });
+    return { code, out };
+  }
+  /** Una huella de lo que el mantenimiento podría escribir: renglones, huellas de borradores y auditoría. */
+  async function writes() {
+    const [lines, liqs, audits] = await Promise.all([
+      rawPrisma().liquidacionLineItem.findMany({ select: { id: true, amount: true }, orderBy: { id: 'asc' } }),
+      rawPrisma().liquidacion.findMany({ select: { id: true, expectedRentHash: true, total: true, updatedAt: true }, orderBy: { id: 'asc' } }),
+      rawPrisma().auditLog.count(),
+    ]);
+    return JSON.stringify({ lines, liqs, audits });
+  }
+
+  it('CP-3210 — con un definitivo recién creado, la generación automática cobra solo los meses posteriores al cambio; los anteriores quedan para la revisión, que no cambia nada de lo generado', async () => {
+    const a = await scenarioA();
+    const b = await scenarioB();
+
+    // 07:00: el índice oficial de octubre ya salió y el proceso diario crea los dos definitivos.
+    await officialOctober(a.tenantId);
+    await officialOctober(b.tenantId);
+    const daily = await app.get(AdjustmentsScheduler).run();
+    expect(daily.trueUps.map((t) => [t.contractId, t.officialRent])).toEqual(
+      expect.arrayContaining([
+        [a.contract.id, String(D)],
+        [b.contract.id, String(D)],
+      ]),
+    );
+
+    // 07:30 del 25/01/2027: la generación automática de febrero, con diciembre sin revisar en los dos.
+    const run = await automaticGeneration('2027-01-25');
+    expect(run).toMatchObject({ tenantsProcessed: 2, tenantsFailed: 0, created: 2 });
+    const febA = await of(a.admin, a.contract.id, '2027-02');
+    const febB = await of(b.admin, b.contract.id, '2027-02');
+    // Enero (aprobado después del cambio): la diferencia del definitivo, 510, una vez. Diciembre: nada.
+    expect(extras(febA)).toEqual([['ContractAdjustment', '2027-01', D - P]]);
+    // En B además entra el cargo viejo de 4.550 por su propio documento, como antes del cambio.
+    expect(extras(febB)).toEqual(expect.arrayContaining([['ContractAdjustment', '2027-01', D - P], ['PendingCharge', null, P - 100000]]));
+    expect(extras(febB)).toHaveLength(2);
+    expect([febA.status, febB.status]).toEqual(['Borrador', 'Borrador']);
+
+    // La revisión: diciembre sugiere 510 en los dos (en B ya descuenta el cargo viejo).
+    const [decA] = await review(a.admin, a.contract.id);
+    const [decB] = await review(b.admin, b.contract.id);
+    expect(decA).toMatchObject({ period: '2026-12', emitted: `${P}.00`, generatedThen: `${P}.00`, expectedNow: `${D}.00`, collectedBefore: '0.00', suggested: '510.00' });
+    expect(decB).toMatchObject({ period: '2026-12', emitted: '100000.00', generatedThen: '100000.00', expectedNow: `${D}.00`, collectedBefore: `${P - 100000}.00`, suggested: '510.00' });
+
+    // Se resuelve: A lo convierte en un cargo de 510; B lo da por saldado. Lo generado no cambia.
+    await post(a.gerente, '/liquidaciones/rent-differences/charge', { contractId: a.contract.id, period: '2026-12', amount: '510', reason: 'Revisado con la inmobiliaria' }).expect(200);
+    await post(b.gerente, '/liquidaciones/rent-differences/settle', { contractId: b.contract.id, period: '2026-12', reason: 'Revisado con la inmobiliaria' }).expect(200);
+    expect(extras(await detail(a.admin, febA.id))).toEqual(extras(febA));
+    expect(extras(await detail(b.admin, febB.id))).toEqual(extras(febB));
+
+    // Marzo, también automático: A cobra el cargo de diciembre una vez y no repite enero; B, nada.
+    for (const t of [a.tenantId, b.tenantId]) for (const m of ['2026-11', '2026-12', '2027-01']) await ipc(t, m, '2.000000');
+    await send(a.admin, febA.id);
+    await send(b.admin, febB.id);
+    await automaticGeneration('2027-02-22');
+    expect(extras(await of(a.admin, a.contract.id, '2027-03'))).toEqual([['PendingCharge', '2026-12', 510]]);
+    expect(extras(await of(b.admin, b.contract.id, '2027-03'))).toEqual([]);
+  });
+
+  it('CP-3211 — el proceso diario cuenta los meses sin resolver, avisa a Admin y Gerente una vez por día y la pantalla de generar los lista', async () => {
+    const { a, b, daily } = await afterDailyRun();
+    expect(daily.legacyPending).toMatchObject({ count: 2, contracts: 2 });
+    expect(daily.legacyPending.tenants).toEqual(
+      expect.arrayContaining([
+        { tenantId: a.tenantId, count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] },
+        { tenantId: b.tenantId, count: 1, contracts: [{ contractId: b.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] },
+      ]),
+    );
+    // La pantalla de generar: lo mismo, de la inmobiliaria propia; los roles de liquidaciones lo ven, Ventas no.
+    const pending = (await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body;
+    expect(pending).toEqual({ count: 1, contracts: [{ contractId: a.contract.id, property: expect.stringMatching(/^Unidad /), periods: ['2026-12'] }] });
+    await get(a.ventas, '/liquidaciones/rent-differences/pending-review').expect(403);
+
+    // El aviso llega a Admin y Gerente, una vez: otra corrida el mismo día no lo repite.
+    const today = todayInAR().toISOString().slice(0, 10);
+    const [notice] = await inbox(a.gerente);
+    expect(notice).toMatchObject({ type: 'SystemAlert', message: expect.stringMatching(/^Quedan 1 mes anterior al cambio sin resolver en 1 contrato:/), entityId: today });
+    expect(await inbox(a.admin)).toHaveLength(1);
+    await app.get(AdjustmentsScheduler).run();
+    expect(await inbox(a.gerente)).toHaveLength(1);
+
+    // A lo resuelve; al día siguiente solo B recibe el aviso.
+    await post(a.gerente, '/liquidaciones/rent-differences/settle', { contractId: a.contract.id, period: '2026-12', reason: 'Revisado con la inmobiliaria' }).expect(200);
+    expect((await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body).toEqual({ count: 0, contracts: [] });
+    const tomorrow = new Date(todayInAR().getTime() + 24 * 60 * 60 * 1000);
+    const next = await app.get(AdjustmentsScheduler).run(tomorrow);
+    expect(next.legacyPending).toMatchObject({ count: 1, contracts: 1, tenants: [expect.objectContaining({ tenantId: b.tenantId })] });
+    expect(await inbox(a.gerente)).toHaveLength(1);
+    expect((await inbox(b.gerente)).map((n) => n.entityId).sort((x: string, y: string) => x.localeCompare(y))).toEqual([today, tomorrow.toISOString().slice(0, 10)]);
+  });
+
+  it('CP-3212 — la prueba del mantenimiento dice por qué omitió cada borrador y, en cada mes a revisar, cuándo se emitió y cuándo se aplicaron sus ajustes', async () => {
+    const { a, b } = await afterDailyRun({ rescinded: true });
+    const dry = (await post(a.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
+    expect(dry.skippedDrafts).toEqual([
+      { id: a.rescindedDraft.id, contractId: a.other!.id, period: '2027-01', reason: 'NOT_BILLED', detail: expect.stringContaining('ya no liquida ese mes') },
+    ]);
+    expect(dry.results).toEqual(expect.arrayContaining([{ id: a.rescindedDraft.id, result: 'skipped', reason: 'NOT_BILLED' }]));
+    expect(dry.skipped).toBe(1);
+
+    const [decA] = dry.toReview.filter((x: any) => x.kind === 'LEGACY_MONTH');
+    const sentA = (await rawPrisma().liquidacion.findUniqueOrThrow({ where: { id: a.dec.id } })).sentAt!;
+    const adjA = await rawPrisma().contractAdjustment.findMany({ where: { contractId: a.contract.id } });
+    expect(decA).toMatchObject({
+      contractId: a.contract.id,
+      period: '2026-12',
+      issuedAt: sentA.toISOString(),
+      issuedAtSource: 'sentAt',
+      provisionalAppliedAt: adjA.find((x) => x.isProvisional)!.appliedAt!.toISOString(),
+      officialAppliedAt: adjA.find((x) => x.trueUpOfId)!.appliedAt!.toISOString(),
+      lateAdjustments: [],
+    });
+    // En B el provisorio se aplicó después de emitir diciembre: figura como ajuste tardío, con su fecha.
+    const [decB] = (await post(b.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body.toReview;
+    const provisionalB = await rawPrisma().contractAdjustment.findFirstOrThrow({ where: { contractId: b.contract.id, isProvisional: true } });
+    expect(decB.lateAdjustments).toEqual([expect.objectContaining({ id: provisionalB.id, appliedAt: provisionalB.appliedAt!.toISOString() })]);
+    expect(new Date(decB.issuedAt).getTime()).toBeLessThan(provisionalB.appliedAt!.getTime());
+  });
+
+  it('CP-3215 — el comando de operación corre la prueba en todas las inmobiliarias activas, sin credenciales y sin escribir nada', async () => {
+    const { a, b } = await afterDailyRun({ rescinded: true });
+    const before = await writes();
+    const { code, out } = await command();
+    expect(code).toBe(0);
+    expect(await writes()).toBe(before);
+    expect(out).toContain('PRUEBA (no escribió nada)');
+    expect(out).toContain(`== Inmobiliaria «Inmobiliaria auto-a» (${a.tenantId})`);
+    expect(out).toContain(`== Inmobiliaria «Inmobiliaria auto-b» (${b.tenantId})`);
+    // Por contrato y mes, con la dirección de la propiedad y de dónde sale cada importe.
+    expect(out).toMatch(new RegExp(`- contrato ${a.contract.id} · Unidad \\d+ · mes 2027-01 · se cobraría en 2027-02 · importe 510\\.00 \\(corresponde ${D}\\.00 − base ${P}\\.00 − ya cobrado 0\\.00\\)`));
+    expect(out).toMatch(
+      new RegExp(`- LEGACY_MONTH · contrato ${b.contract.id} · Unidad \\d+ · mes 2026-12 · Enviada · emitida el \\d{4}-\\d{2}-\\d{2} · emitido 100000\\.00 · corresponde ${D}\\.00 \\(se generaba 100000\\.00\\) · ya cobrado ${P - 100000}\\.00 · sugerido 510\\.00`),
+    );
+    expect(out).toContain(`omitido ${a.rescindedDraft.id} · contrato ${a.other!.id}`);
+    expect(out).toContain('NOT_BILLED');
+    expect(out).toContain('nextDifferences: 2, total 1020.00');
+    expect(out).toContain('LEGACY_MONTH: 2 en 2 contratos, total sugerido 1020.00');
+    // Sin datos de las personas.
+    for (const personal of ['Ines', 'Olga', 'Sintética', '@auto-']) expect(out).not.toContain(personal);
+  });
+
+  it('CP-3216 — el comando usa el mismo mantenimiento que el endpoint: una inmobiliaria, en JSON, igual que la respuesta de la API', async () => {
+    const { a } = await afterDailyRun();
+    const viaApi = (await post(a.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
+    const { code, out } = await command('--inmobiliaria', a.tenantId, '--json');
+    expect(code).toBe(0);
+    const report = JSON.parse(out);
+    expect(report.tenants).toHaveLength(1);
+    expect(report.tenants[0].tenant).toEqual({ id: a.tenantId, name: 'Inmobiliaria auto-a', isActive: true });
+    expect(report.tenants[0].result).toEqual(viaApi);
+    expect(report.tenants[0].properties).toEqual({ [a.contract.id]: expect.stringMatching(/^Unidad /) });
+    expect(report.totals).toMatchObject({ tenants: 1, nextDifferences: { count: 1, amount: '510.00' }, legacyMonths: { count: 1, contracts: 1, suggested: '510.00' } });
+  });
+
+  it('CP-3217 — aplicar exige --aplicar y deja la auditoría de siempre; la lista de inmobiliarias y los errores de uso', async () => {
+    const { a, b } = await afterDailyRun();
+    const audits = () => rawPrisma().auditLog.count({ where: { changes: { path: ['operation'], equals: 'liquidacion.maintenance.recalculate-drafts' } } });
+    await command();
+    expect(await audits()).toBe(0);
+    const applied = await command('--aplicar');
+    expect(applied.code).toBe(0);
+    expect(applied.out).toContain('APLICADO (recalculó los borradores)');
+    expect(await audits()).toBe(2);
+    // Idempotente: otra vez no cambia nada.
+    const again = JSON.parse((await command('--aplicar', '--json')).out);
+    expect(again.tenants.map((t: any) => t.result.refreshed)).toEqual([0, 0]);
+
+    const list = await command('--listar');
+    expect(list.code).toBe(0);
+    expect(list.out.trim().split('\n')).toEqual(expect.arrayContaining([`${a.tenantId}\tactiva\tInmobiliaria auto-a`, `${b.tenantId}\tactiva\tInmobiliaria auto-b`]));
+    expect(await command('--inmobiliaria', '00000000-0000-4000-8000-000000000000')).toMatchObject({ code: 2, out: expect.stringContaining('No existe la inmobiliaria') });
+    expect(await command('--borrar')).toMatchObject({ code: 2, out: expect.stringContaining('Opción desconocida: --borrar') });
+    expect(await command('--inmobiliaria')).toMatchObject({ code: 2 });
+    expect((await command('--ayuda')).out).toContain('Por defecto es una PRUEBA');
+  });
+});
