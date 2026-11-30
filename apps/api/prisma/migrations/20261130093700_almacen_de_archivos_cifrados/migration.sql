@@ -114,18 +114,19 @@ ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_storedSha256_check"
 
 -- La clase y el tipo de dueño los fija el propósito (como `PURPOSE_RULES` en el código): con escritura en la base no se
 -- puede sacar un documento de su clase. Una miniatura tiene siempre un original, un original nunca tiene padre, y el
--- índice único de "parentId" deja a lo sumo una miniatura por original.
+-- índice único de "parentId" deja a lo sumo una miniatura por original. Un propósito que se sume al tipo sin su dueño
+-- acá no se puede guardar (el CASE da NULL y COALESCE lo vuelve falso).
 ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_purpose_class_check"
   CHECK (("purpose" IN ('PersonDocument', 'ContractDocument')) = ("dataClass" = 'Sensible'));
 ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_purpose_owner_check"
-  CHECK ("ownerType" = CASE "purpose"
+  CHECK (COALESCE("ownerType" = CASE "purpose"
     WHEN 'PersonDocument' THEN 'Person'::"FileOwnerType"
     WHEN 'ContractDocument' THEN 'Contract'::"FileOwnerType"
     WHEN 'PropertyPhoto' THEN 'Property'::"FileOwnerType"
     WHEN 'TicketPhoto' THEN 'Ticket'::"FileOwnerType"
     WHEN 'LibroIva' THEN 'Tenant'::"FileOwnerType"
     WHEN 'BillPdf' THEN 'BillDocument'::"FileOwnerType"
-  END);
+  END, false));
 ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_variant_parent_check"
   CHECK (("variant" = 'Miniatura') = ("parentId" IS NOT NULL));
 
