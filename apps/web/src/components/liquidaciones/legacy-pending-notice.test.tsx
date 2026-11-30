@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { renderEs } from '../index-data/test-utils';
 
 const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
@@ -31,6 +31,20 @@ describe('LegacyPendingNotice: los meses anteriores al cambio sin resolver, en l
     // Sin dirección, el enlace dice «Contrato».
     expect(screen.getByRole('link', { name: 'Contrato' }).getAttribute('href')).toContain('/contracts/c-2?tab=ajustes');
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Unidad 1: 05/2026, 06/2026', 'Contrato: 05/2026']);
+  });
+
+  it('CP-3237 — muestra cuándo se contaron y «Recalcular» los vuelve a contar', async () => {
+    apiClient.mockImplementation(async (path: string) =>
+      path.endsWith('?refresh=true')
+        ? { count: 0, contracts: [], computedAt: '2026-11-30T12:00:00.000Z' }
+        : { count: 1, contracts: [{ contractId: 'c-1', property: 'Unidad 1', periods: ['2026-12'] }], computedAt: '2026-11-30T10:00:00.000Z' },
+    );
+    renderEs(<LegacyPendingNotice open />);
+    expect(await screen.findByText(/^Contados el /)).toBeInTheDocument();
+    expect(apiClient).toHaveBeenCalledWith('/liquidaciones/rent-differences/pending-review');
+    fireEvent.click(screen.getByRole('button', { name: 'Recalcular' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/liquidaciones/rent-differences/pending-review?refresh=true'));
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
   });
 
   it('CP-3214 — un mes en un contrato, en singular', async () => {

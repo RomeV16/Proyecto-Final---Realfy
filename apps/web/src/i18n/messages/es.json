@@ -2586,7 +2586,9 @@
    "selectYear": "Seleccionar año",
    "legacyPending": "{count, plural, one {# mes anterior al cambio} other {# meses anteriores al cambio}} sin resolver en {contracts, plural, one {# contrato} other {# contratos}}: no se cobran ni se acreditan solos.",
    "legacyPendingHint": "Generar no los incluye. Se resuelven en la pestaña Ajustes de cada contrato (convertir en cargo o dar por saldado):",
-   "legacyPendingContract": "Contrato"
+   "legacyPendingContract": "Contrato",
+   "legacyPendingComputedAt": "Contados el {date}.",
+   "legacyPendingRefresh": "Recalcular"
   },
   "lineItemForm": {
    "title": "Nuevo concepto",
