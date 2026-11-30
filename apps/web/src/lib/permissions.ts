@@ -16,6 +16,8 @@ export const ACTION_ROLES = {
   // Propiedades, personas y leads: el equipo comercial
   'properties.manage': [Admin, Gerente, Ventas],
   'properties.delete': [Admin, Gerente],
+  /** Restaurar una propiedad eliminada y ver la lista de eliminadas: los mismos roles que la eliminan (la API lo impone). */
+  'properties.restore': [Admin, Gerente],
   /** Eliminar una tasación: la API lo deja a Admin y Gerente aunque cargarlas esté abierto a Ventas. */
   'valuations.delete': [Admin, Gerente],
   /** Servicios e impuestos de una propiedad: alta, edición y reactivación; la baja es de `services.delete`. */
@@ -25,13 +27,19 @@ export const ACTION_ROLES = {
   'listings.manage': [Admin, Gerente, Ventas, UserRole.Marketing],
   'persons.manage': [Admin, Gerente, Ventas],
   'persons.delete': [Admin, Gerente],
+  /** Restaurar una persona eliminada y ver la lista de eliminadas: los mismos roles que la eliminan. */
+  'persons.restore': [Admin, Gerente],
   'persons.scoring': [Admin, Gerente],
   /** Ver y desactivar el acceso de una persona al portal de inquilinos (los mismos roles que `/persons/:id/portal-access`). */
   'persons.portalAccess': [Admin, Gerente],
   /** Proveedores: alta, edición y pausa; la baja es de `providers.delete`. */
   'providers.manage': [Admin, Gerente, Ventas],
   'providers.delete': [Admin, Gerente],
+  /** Restaurar un proveedor eliminado y ver la lista de eliminados: los mismos roles que lo eliminan. */
+  'providers.restore': [Admin, Gerente],
   'leads.manage': [Admin, Gerente, Ventas],
+  /** Restaurar un interesado eliminado y ver la lista de eliminados: los mismos roles que lo eliminan. */
+  'leads.restore': [Admin, Gerente, Ventas],
   /** Usuarios a los que se les puede asignar un lead. */
   'leads.assignable': [Admin, Gerente, Ventas],
   'pipeline.access': [Admin, Gerente, Ventas],
@@ -203,6 +211,16 @@ export function can(role: string | null | undefined, action: Action): boolean {
 export function useCan(action: Action): boolean {
   const user = useOptionalAuth()?.user;
   return can(user?.role, action);
+}
+
+/**
+ * Lectura de un recurso sensible para decidir qué se ESCRIBE (no qué se muestra): mientras la política se consulta
+ * cuenta como «no puede leer» y `loading` es verdadero, para que un formulario no mande vacío un dato que le llegó
+ * oculto ni deje guardar antes de saberlo.
+ */
+export function useReadAccessForWrite(resource: ReadResource): { canRead: boolean; loading: boolean } {
+  const access = useReadAccess();
+  return { canRead: access?.[resource] === true, loading: access === null };
 }
 
 /**

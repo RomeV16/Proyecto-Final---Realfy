@@ -26,6 +26,8 @@ import { formatMoney, formatLocalDate, formatDateTime } from '@/lib/format';
 import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { useCan } from '@/lib/permissions';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { RestoreButton, type RestoreResult } from '@/components/restore/restore-button';
+import { RestoreSummary } from '@/components/restore/restore-summary';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { ReassignModal, ConvertModal, LoseModal, EditLeadModal, type UserOption } from '@/components/leads/lead-modals';
 
@@ -54,6 +56,7 @@ interface LeadDetail {
     lastName: string;
     email?: string | null;
     phone?: string | null;
+    deletedAt?: string | null;
   };
   pipeline: { id: string; name: string; type: string };
   currentStage: { id: string; name: string };
@@ -234,6 +237,8 @@ export default function LeadDetailPage() {
   // Un interesado eliminado se ve para consulta: sin acciones de edición.
   const canEdit = useCan('leads.manage') && !lead?.deletedAt;
   const canManageTemplates = useCan('emailTemplates.manage');
+  const [restored, setRestored] = useState<RestoreResult | null>(null);
+  const tRestore = useTranslations('restore');
 
   // ── Flash message auto-dismiss ──
   useEffect(() => {
@@ -561,7 +566,33 @@ export default function LeadDetailPage() {
         </div>
       </div>
 
-      <DeletedNotice deletedAt={lead.deletedAt} deletedBy={lead.deletedBy} />
+      <DeletedNotice
+        deletedAt={lead.deletedAt}
+        deletedBy={lead.deletedBy}
+        action={
+          lead.person.deletedAt ? (
+            // Con la persona eliminada no se restaura (409): primero va la persona, que trae a sus interesados.
+            <p className="max-w-xs text-sm text-[var(--color-muted)]">
+              {tRestore('leadPersonDeleted', { name: `${lead.person.firstName} ${lead.person.lastName}` })}{' '}
+              <Link href={`/persons/${lead.person.id}`} className="text-brand-600 underline-offset-2 hover:underline">
+                {tRestore('openPerson')}
+              </Link>
+            </p>
+          ) : (
+            <RestoreButton
+              kind="lead"
+              id={lead.id}
+              name={`${lead.person.firstName} ${lead.person.lastName}`}
+              variant="primary"
+              onRestored={(result) => {
+                setRestored(result);
+                void loadData();
+              }}
+            />
+          )
+        }
+      />
+      <RestoreSummary kind="lead" result={restored} onDismiss={() => setRestored(null)} />
 
       {/* ── Info card ── */}
       <div className="card-lux p-6 space-y-5">

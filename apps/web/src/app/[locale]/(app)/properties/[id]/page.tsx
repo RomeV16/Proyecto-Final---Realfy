@@ -10,6 +10,8 @@ import { LoadFailure } from '@/components/ui/load-failure';
 import { DeleteBlockedNotice } from '@/components/ui/blocking-contracts';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { RestoreButton, type RestoreResult } from '@/components/restore/restore-button';
+import { RestoreSummary } from '@/components/restore/restore-summary';
 import {
   PropertyOperationType,
   PropertyState,
@@ -651,6 +653,7 @@ export default function PropertyDetailPage() {
   const canEdit = useCan('properties.manage');
   const queryClient = useQueryClient();
   const canDelete = useCan('properties.delete');
+  const [restored, setRestored] = useState<RestoreResult | null>(null);
 
   const loadProperty = useCallback(async () => {
     try {
@@ -754,7 +757,24 @@ export default function PropertyDetailPage() {
 
       {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={t('detail.deleteError')} />}
 
-      <DeletedNotice deletedAt={property.deletedAt} deletedBy={property.deletedBy} />
+      <DeletedNotice
+        deletedAt={property.deletedAt}
+        deletedBy={property.deletedBy}
+        action={
+          <RestoreButton
+            kind="property"
+            id={property.id}
+            name={property.title}
+            variant="primary"
+            onRestored={(result) => {
+              setRestored(result);
+              void queryClient.invalidateQueries({ queryKey: ['properties'] });
+              void loadProperty();
+            }}
+          />
+        }
+      />
+      <RestoreSummary kind="property" result={restored} onDismiss={() => setRestored(null)} />
 
       {editing && !property.deletedAt ? (
         <PropertyForm

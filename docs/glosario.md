@@ -97,6 +97,8 @@ Cómo leer las tablas:
 | Correo electrónico | correo electrónico (m.) en rótulos de campo; "correo" en texto y canales | email / emails | Dirección de correo o canal de envío. | email, e-mail, mail | e-mail, mail (para el canal) | "Plantillas de correo" es "Email templates". El canal "Correo" es "Email". |
 | Tutorial | tutorial / tutoriales (m.) | tour / tours | Recorrido guiado de una pantalla. | tour | tutorial | "Iniciar el tutorial de X" es "Start the X tour". |
 | Reportes | reporte / reportes (m.) | report / reports | Reportes descargables. | informe (como módulo) | | |
+| Eliminado | eliminado / eliminada / eliminados (adj.); eliminar (v.) | deleted (adj.); delete (v.) | Persona, propiedad, interesado o proveedor dado de baja en forma lógica: no se usa en nada nuevo, sigue en los históricos marcado «(eliminado)» y se puede restaurar. | borrado, dado de baja (como estado), archivado | removed, archived, trashed | "Activos / Eliminados" es el selector de los listados ("Active / Deleted"). Los documentos económicos no se eliminan: se anulan. Un proveedor pausado no está eliminado. |
+| Restaurar | restaurar (v.); restaurado / restaurada (adj.) | restore (v.); restored (adj.) | Devolver a la vida un registro eliminado, con lo que cayó junto con él. | recuperar, reactivar (para lo eliminado), deshacer la baja | recover, undelete, reactivate (for deleted records) | "Reactivar" queda para la pausa de un proveedor o un servicio. "Restablecer" se usa para volver a lo calculado o a los valores de fábrica. |
 
 ---
 

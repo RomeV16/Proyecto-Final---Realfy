@@ -752,3 +752,44 @@ describe('PersonDetailPage', () => {
     expect(screen.queryByText('—')).not.toBeInTheDocument();
   });
 });
+
+describe('CP-3110: restaurar una persona desde su ficha', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    auth.role = 'Admin';
+  });
+
+  it('la ficha eliminada ofrece Restaurar; restaurada queda editable y muestra el resumen', async () => {
+    let alive = false;
+    mockApi({
+      person: () =>
+        alive
+          ? person()
+          : person({ isActive: false, deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Carla Ejemplo' } }),
+      mutate: (path) => {
+        if (path !== '/persons/pe-1/restore') return {};
+        alive = true;
+        return { personId: 'pe-1', leadsRestored: [{ id: 'l-1' }], leadsNotRestored: [], portalAccess: 'needs-invite' };
+      },
+    });
+    const user = await renderPage();
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Restaurar Luis Inventado' }));
+    await answerDialog(user, 'Restaurar');
+    expect(await screen.findByText('Se restauró la persona.')).toBeInTheDocument();
+    expect(screen.getByText('Volvió 1 interesado que se había eliminado con ella.')).toBeInTheDocument();
+    expect(screen.getByText(/enviale una invitación nueva/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Editar' })[0]).toBeInTheDocument());
+    expect(screen.queryByText(/solo para consulta/)).not.toBeInTheDocument();
+  });
+
+  it('una persona unida dice con quién y no ofrece restaurarla', async () => {
+    mockApi({
+      person: () =>
+        person({ isActive: false, deletedAt: '2026-11-20T15:00:00.000Z', mergedInto: { id: 'pe-0', name: 'Luis Original' } }),
+    });
+    await renderPage();
+    expect(screen.getByText('Se unió con Luis Original: no se restaura, sus datos están en esa ficha.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Restaurar/ })).not.toBeInTheDocument();
+  });
+});

@@ -5,12 +5,14 @@ import { FiscalCondition, PayoutMethod, PersonType } from '@realfy/shared';
 import { personFormSchema } from '@realfy/shared/schemas';
 import { apiClient } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { DeletedOwnerNotice, deletedOwnerOf } from '@/components/restore/deleted-owner-notice';
 import { FormShell } from '@/components/ui/form-shell';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
+import { useReadAccessForWrite } from '@/lib/permissions';
 import { optionalText, withoutUndefined } from '@/lib/form-body';
 import { formatCuitInput } from '@/lib/cuit';
 
@@ -59,21 +61,28 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     translate: useSchemaMessages(),
   });
 
+  // A quien la política le oculta los documentos, la ficha le llega sin DNI ni CUIT: al editar no se mandan vacíos
+  // (borrarían los guardados); solo se mandan si los escribe. Mientras la política carga, cuenta como oculto y no se
+  // deja guardar.
+  const { canRead: canReadDocument, loading: policyLoading } = useReadAccessForWrite('persons.document');
+  const waitingPolicy = mode === 'edit' && policyLoading;
   const handleSubmit = submit(async () => {
+    if (waitingPolicy) return;
     const text = (value: string) => optionalText(value, mode);
+    const document = (value: string) => (mode === 'edit' && !canReadDocument && !value.trim() ? undefined : text(value));
     const body: Record<string, unknown> = withoutUndefined({
       firstName: form.firstName,
       lastName: form.lastName,
       email: text(form.email),
       phone: text(form.phone),
       phone2: text(form.phone2),
-      cuit: text(form.cuit),
+      cuit: document(form.cuit),
       fiscalCondition: text(form.fiscalCondition),
       notes: text(form.notes),
       // Datos de la parte: al editar, vaciar un campo lo limpia (null); al crear, se omite.
       // El tipo de persona no se puede quitar: solo se manda si hay uno elegido.
       personType: optionalText(form.personType, 'create'),
-      dni: text(form.dni),
+      dni: document(form.dni ?? ''),
       address: text(form.address),
       maritalStatus: text(form.maritalStatus),
       nationality: text(form.nationality),
@@ -96,10 +105,15 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     <FormShell
       onSubmit={handleSubmit}
       submitLabel={submitting ? (mode === 'create' ? tForm('creating') : tForm('updating')) : tForm('submit')}
-      submitBusy={submitting}
+      submitBusy={submitting || waitingPolicy}
       secondaryAction={onCancel ? { label: tCommon('cancel'), onClick: onCancel } : undefined}
     >
-      {formError != null && <ErrorNotice error={formError} fallback={tForm('error')} />}
+      {formError != null &&
+        (deletedOwnerOf(formError) ? (
+          <DeletedOwnerNotice error={formError} />
+        ) : (
+          <ErrorNotice error={formError} fallback={tForm('error')} />
+        ))}
       <FormShell.Section title={tForm('personalInfo')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('firstName')} required error={errors.firstName}>

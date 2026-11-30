@@ -483,6 +483,16 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-521 | La prueba del mantenimiento no lista la última liquidación de un contrato que termina ni saltea como la generación un ajuste sin índices | Baja | — | CP-2809, CP-2811 | — | Corregido (29 nov) |
 | DEF-522 | Un cargo de diferencia creado o reactivado después del egreso queda sin dónde cobrarse, sin aviso de meses a revisar y con la lista abierta a cualquiera | Baja | — | CP-2812, CP-2813, CP-2814, CP-2821 | — | Corregido (29 nov) |
 | DEF-540 | El mes de la entrega, emitido por el mes entero, se mide contra el mes prorrateado y propone un crédito por los días no ocupados | Media | — | CP-2817, CP-2818, CP-2819, CP-2820 | — | Corregido (29 nov) |
+| DEF-565 | Lo eliminado no se puede restaurar: una persona, propiedad, interesado o proveedor eliminado por error hay que cargarlo otra vez | Alta | — | CP-3090, CP-3095, CP-3097, CP-3100 | — | Corregido (30 nov) |
+| DEF-566 | Restaurar una persona sin más devolvería lo que no cayó con ella o dejaría afuera lo que sí | Media | — | CP-3091, CP-3092 | — | Corregido (30 nov) |
+| DEF-567 | Una propiedad publicada volvería al micrositio al restaurarla | Media | — | CP-3098 | — | Corregido (30 nov) |
+| DEF-568 | El alta con el DNI de una persona eliminada carga un duplicado | Media | — | CP-3101 | — | Corregido (30 nov) |
+| DEF-569 | Restaurar una persona cuyo CUIT o DNI ya usa otra viva dejaría dos fichas activas de la misma persona | Media | — | CP-3094, CP-3102 | — | Corregido (30 nov) |
+| DEF-570 | La web no ofrece restaurar: los listados no tienen vista de eliminados y el alta que choca con una eliminada solo muestra un error | Media | — | CP-3105, CP-3106, CP-3108, CP-3109 | — | Corregido (30 nov) |
+| DEF-571 | La ficha de una persona unida no dice con quién se unió | Baja | — | CP-3093, CP-3106, CP-3110 | — | Corregido (30 nov) |
+| DEF-572 | La marca «(eliminado)» de los históricos no lleva a la ficha | Baja | — | CP-3107 | — | Corregido (30 nov) |
+| DEF-573 | Restaurar se bloquea por un DNI repetido o de relleno, y el aviso propone unir a una eliminada | Media | — | CP-3094, CP-3127 | — | Corregido (30 nov) |
+| DEF-574 | Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada | Media | — | CP-3102, CP-3117, CP-3124 | — | Corregido (30 nov) |
 
 ---
 
@@ -5877,3 +5887,113 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** se eliminaron con sus pruebas; `parseRate` y `convertedAmount` piden siempre el idioma; la prueba estática ya no admite pendientes.
 - **Prueba de regresión:** CP-3161, CP-3162.
 - **Evidencia:** vitest de la web en local.
+
+## DEF-565 — Lo eliminado no se puede restaurar: una persona, propiedad, interesado o proveedor eliminado por error hay que cargarlo otra vez
+
+- **Requisito afectado:** eliminación lógica recuperable (revisión del profesor); ADR-0020.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3090, CP-3095, CP-3097, CP-3100.
+- **Severidad:** alta.
+- **Descripción:** la baja lógica dejaba el registro con `deletedAt`, pero no había ninguna ruta ni pantalla para deshacerla: la única salida era dar de alta otra ficha, que el propio sistema bloquea por CUIT o referencia.
+- **Corrección:** `POST /persons|properties|leads|providers/:id/restore`, con los roles que eliminan, en una transacción con el bloqueo de fila de la baja, auditoría `UPDATE` (`<entidad>.restore`) y 409 claro ante algo vivo.
+- **Prueba de regresión:** CP-3090, CP-3095, CP-3097, CP-3100.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-566 — Restaurar una persona sin más devolvería lo que no cayó con ella o dejaría afuera lo que sí
+
+- **Requisito afectado:** restaurar devuelve exactamente lo que cayó con el registro.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3091, CP-3092.
+- **Severidad:** media.
+- **Descripción:** el perfil de proveedor y los interesados caen con la persona con su misma fecha o con `deletedVia`, pero un perfil o un interesado dados de baja antes, por separado, no deben volver.
+- **Corrección:** vuelve el perfil con la misma `deletedAt` y los interesados con `deletedVia` = la persona; el resto se informa (`leadsNotRestored`). Revisión independiente: el resumen solo informa el perfil si la persona tiene el rol Proveedor, y la restauración de un proveedor no devuelve el perfil ni el rol a quien se lo había quitado antes (CP-3116, CP-3118); el perfil y cada aviso pausado dejan su fila de auditoría (CP-3119).
+- **Prueba de regresión:** CP-3091, CP-3092.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-567 — Una propiedad publicada volvería al micrositio al restaurarla
+
+- **Requisito afectado:** la publicación es una decisión explícita.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3098.
+- **Severidad:** media.
+- **Descripción:** la baja no toca los avisos: quedan Publicados y el micrositio los oculta solo porque la propiedad está eliminada. Restaurarla la habría republicado sola.
+- **Corrección:** la restauración pasa a Pausado los avisos publicados y lo informa (`listingsPaused`).
+- **Prueba de regresión:** CP-3098.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-568 — El alta con el DNI de una persona eliminada carga un duplicado
+
+- **Requisito afectado:** decisión del responsable de producto: el CUIT o el DNI de una eliminada se bloquea y se ofrece restaurar.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3101.
+- **Severidad:** media.
+- **Descripción:** solo el CUIT y la referencia se comparaban con lo eliminado; con el DNI se creaba otra ficha de la misma persona.
+- **Corrección:** 409 `PERSON_DNI_BELONGS_TO_DELETED` con su `personId` en el alta y el cambio de persona y proveedor y en las importaciones; el DNI sigue sin ser único entre vivas. Revisión independiente: la actualización de una fila del lote aplica el mismo control, con el mensaje en español y el id de la eliminada, y la unión no copia a la conservada un DNI o CUIT que ya es de otra persona (CP-3120, CP-3121). Segunda vuelta de la revisión: el control de la unión contaba a las personas ya unidas como «otra persona» y, en una unión en cadena, dejaba a la conservada sin el DNI; ahora las excluye y, con el criterio del alta, copia un DNI que también tiene otra viva (lo informa en `fillShared`) y solo saltea el CUIT que choca o el DNI de una eliminada (CP-3129).
+- **Prueba de regresión:** CP-3101.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-569 — Restaurar una persona cuyo CUIT o DNI ya usa otra viva dejaría dos fichas activas de la misma persona
+
+- **Requisito afectado:** nunca dos personas vivas con el mismo CUIT en la inmobiliaria.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3094, CP-3102.
+- **Severidad:** media.
+- **Descripción:** una ficha cargada antes de que el alta mirara lo eliminado (o con el número escrito de otra forma) puede tener el CUIT o el DNI de la eliminada.
+- **Corrección:** 409 `PERSON_RESTORE_CONFLICT` con el campo y la persona, sin restaurar nada; la carrera con un alta simultánea está probada con barrera.
+- **Prueba de regresión:** CP-3094, CP-3102.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-570 — La web no ofrece restaurar: los listados no tienen vista de eliminados y el alta que choca con una eliminada solo muestra un error
+
+- **Requisito afectado:** lo eliminado se encuentra y se restaura desde la interfaz.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3105, CP-3106, CP-3108, CP-3109.
+- **Severidad:** media.
+- **Descripción:** la API ya listaba con `deleted=only`, pero ninguna pantalla lo pedía; el 409 del alta decía que no se podía cargar sin ofrecer la salida.
+- **Corrección:** selector Activos / Eliminados en los cuatro listados, Restaurar con confirmación en cada fila y en cada ficha, y en el alta el aviso con el nombre y Restaurar (o a quién pedírselo). Revisión independiente: la fila de un interesado con la persona eliminada enlaza a la persona en lugar de ofrecer Restaurar, y el aviso de éxito tiene el género de cada entidad (CP-3126, CP-3127). Las rutas de restauración y las lecturas de interesados y proveedores enmascaran DNI, CUIT y CBU según la política de lectura, y el 409 del alta no lleva el id de la eliminada a quien no puede leer documentos (CP-3122, CP-3123); los formularios no borran al editar los documentos que llegaron ocultos (CP-3128). Segunda vuelta: la API ignora un DNI o un CUIT vacío o nulo que manda un rol al que la política se los oculta (no los borra a ciegas; puede escribir uno nuevo), la web no deja guardar hasta saber qué puede leer el rol, y para ese rol la búsqueda de personas no busca por DNI ni CUIT y Calidad de datos no muestra el número repetido (CP-3130, CP-3131, CP-3132).
+- **Prueba de regresión:** CP-3105, CP-3106, CP-3108, CP-3109.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-571 — La ficha de una persona unida no dice con quién se unió
+
+- **Requisito afectado:** una persona unida no se restaura y se explica por qué.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3093, CP-3106, CP-3110.
+- **Severidad:** baja.
+- **Descripción:** la respuesta traía `mergedIntoId` sin el nombre, y la ficha no lo mostraba.
+- **Corrección:** listado de eliminados y ficha traen `mergedInto { id, name }`; la web muestra «Unida con …» sin la acción.
+- **Prueba de regresión:** CP-3093, CP-3106, CP-3110.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-572 — La marca «(eliminado)» de los históricos no lleva a la ficha
+
+- **Requisito afectado:** desde un histórico se llega a lo eliminado para restaurarlo.
+- **Origen:** revisión del profesor (eliminación lógica y recuperable) y plan técnico de la eliminación lógica, PR 4.
+- **Caso que lo detecta:** CP-3107.
+- **Severidad:** baja.
+- **Descripción:** en la liquidación, el ticket, el contrato y la venta la marca era texto suelto.
+- **Corrección:** la marca enlaza a la ficha de la persona, la propiedad o el proveedor.
+- **Prueba de regresión:** CP-3107.
+- **Evidencia rojo/verde:** los e2e fallaron contra `main` (404 en las rutas de restauración; 201 en el alta con el DNI de una eliminada) y pasan con la corrección; las pruebas de pantalla pasan con la corrección. Ejecutado en local (30 nov); DEF-573 y DEF-574 quedan libres.
+
+## DEF-573 — Restaurar se bloquea por un DNI repetido o de relleno, y el aviso propone unir a una eliminada
+
+- **Requisito afectado:** el DNI no es único (el alta permite dos vivas con el mismo) y un DNI de relleno no identifica a nadie.
+- **Origen:** revisión independiente del cambio de la restauración (PR #277).
+- **Caso que lo detecta:** CP-3094, CP-3127.
+- **Severidad:** media.
+- **Descripción:** la restauración rechazaba con 409 a una persona cuyo DNI tenía otra viva, también con un DNI de relleno («0», «1»), y el mensaje decía «uní las fichas», que la unión no permite con una eliminada.
+- **Corrección:** el DNI ya no bloquea: se restaura y se informa `dniTwin` (desde seis dígitos). El CUIT sigue bloqueando, con un mensaje que propone el camino real: corregir el CUIT que esté mal o, si es la misma persona, quitárselo a la viva, restaurar y unir.
+- **Prueba de regresión:** CP-3094, CP-3127.
+- **Evidencia rojo/verde:** los e2e fallaron contra la versión anterior (CP-3094 con 409 por el DNI; CP-3102, CP-3117 y CP-3124 sin esperar el bloqueo) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-574 — Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada
+
+- **Requisito afectado:** nunca dos personas vivas con el mismo CUIT; la persona que se comprueba es la que está bloqueada.
+- **Origen:** revisión independiente del cambio de la restauración (PR #277).
+- **Caso que lo detecta:** CP-3102, CP-3117, CP-3124.
+- **Severidad:** media.
+- **Descripción:** dos restauraciones simultáneas de dos fichas eliminadas con el mismo CUIT escrito distinto bloqueaban cada una su fila y quedaban las dos vivas; la restauración de un interesado bloqueaba a la persona leída antes del bloqueo aunque una unión lo hubiera movido; y la liberación de la operación al registrar una entrega no bloqueaba la fila de una propiedad eliminada, así que dos entregas podían verse ocupando la una a la otra.
+- **Corrección:** bloqueo de aviso por inmobiliaria y dígitos del CUIT dentro de la restauración, antes de buscar a la gemela (el alta no lo necesita: compara contra las eliminadas y el índice único cubre la forma única); el interesado vuelve a mirar su persona después de bloquearla y reintenta una vez (o 409 `LEAD_CHANGED`); la entrega bloquea también la fila de una propiedad eliminada. Segunda vuelta: el bloqueo de aviso usa la forma de dos claves con una primera clave propia, para no compartir espacio con los de la caja y la emisión (forma de una clave) (CP-3102).
+- **Prueba de regresión:** CP-3102, CP-3117, CP-3124.
+- **Evidencia rojo/verde:** los e2e fallaron contra la versión anterior (CP-3094 con 409 por el DNI; CP-3102, CP-3117 y CP-3124 sin esperar el bloqueo) y pasan con la corrección. Ejecutado en local (30 nov).

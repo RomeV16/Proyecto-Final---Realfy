@@ -14,6 +14,8 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { PaginationBar } from '@/components/ui/pagination';
 import { inputStyles } from '@/components/ui/input';
 import { useCan } from '@/lib/permissions';
+import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
+import { DeletedRowInfo } from '@/components/restore/deleted-row-info';
 
 interface ProviderProfile {
   id: string;
@@ -30,6 +32,8 @@ interface ProviderItem {
   email?: string;
   phone?: string;
   providerProfile: ProviderProfile | null;
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
 }
 
 interface ListResponse {
@@ -39,7 +43,7 @@ interface ListResponse {
 
 /* ──────────── Row ──────────── */
 
-function ProviderRow({ provider }: { provider: ProviderItem }) {
+function ProviderRow({ provider, onRestored }: { provider: ProviderItem; onRestored?: () => void }) {
   const t = useTranslations('providers');
   const fullName = `${provider.firstName} ${provider.lastName}`;
   const href = `/providers/${provider.id}`;
@@ -65,8 +69,16 @@ function ProviderRow({ provider }: { provider: ProviderItem }) {
         </span>
       }
       meta={
-        hasTags && (
+        (hasTags || provider.deletedAt) && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <DeletedRowInfo
+              kind="provider"
+              id={provider.id}
+              name={fullName}
+              deletedAt={provider.deletedAt}
+              deletedBy={provider.deletedBy}
+              onRestored={onRestored}
+            />
             {rubros.length > 0 && (
               <span className="flex flex-wrap items-center gap-1.5">
                 {rubros.map((rubro) => (
@@ -134,6 +146,8 @@ export default function ProviderListPage() {
   const [error, setError] = useState<unknown>(null);
   const [searchFilter, setSearchFilter] = useState('');
   const [activeOnly, setActiveOnly] = useState(false);
+  const [view, setView] = useState<DeletedView>('active');
+  const canSeeDeleted = useCan('providers.restore');
   const limit = 20;
 
   const latest = useRef(0);
@@ -149,6 +163,7 @@ export default function ProviderListPage() {
       params.set('limit', String(limit));
       if (searchFilter) params.set('search', searchFilter);
       if (activeOnly) params.set('isActive', 'true');
+      if (view === 'deleted') params.set('deleted', 'only');
 
       const res = await apiClient<ListResponse>(`/providers?${params.toString()}`);
       if (mine !== latest.current) return;
@@ -165,18 +180,19 @@ export default function ProviderListPage() {
         setLoaded(true);
       }
     }
-  }, [page, searchFilter, activeOnly]);
+  }, [page, searchFilter, activeOnly, view]);
 
   useEffect(() => {
     void loadProviders();
   }, [loadProviders]);
 
   const totalPages = Math.ceil(total / limit);
-  const hasFilters = Boolean(searchFilter || activeOnly);
+  const hasFilters = Boolean(searchFilter || activeOnly || view !== 'active');
 
   function clearFilters() {
     setSearchFilter('');
     setActiveOnly(false);
+    setView('active');
     setPage(1);
   }
 
@@ -216,6 +232,15 @@ export default function ProviderListPage() {
             className={inputStyles({ className: 'pl-10' })}
           />
         </div>
+        {canSeeDeleted && (
+          <DeletedViewToggle
+            value={view}
+            onChange={(next) => {
+              setView(next);
+              setPage(1);
+            }}
+          />
+        )}
         <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3.5 text-sm text-[var(--color-text)]">
           <input
             type="checkbox"
@@ -245,7 +270,7 @@ export default function ProviderListPage() {
           busy={loading && loaded}
           skeletonCount={5}
           keyOf={(provider) => provider.id}
-          renderItem={(provider) => <ProviderRow provider={provider} />}
+          renderItem={(provider) => <ProviderRow provider={provider} onRestored={() => void loadProviders()} />}
           empty={
             hasFilters ? (
               <EmptyState

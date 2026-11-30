@@ -19,7 +19,7 @@ import { SalesDepositsSection } from './sales-deposits-section';
 import { SalesDocsSection } from './sales-docs-section';
 import { SalesFeeSection } from './sales-fee-section';
 import { SalesPartiesDialog } from './sales-parties-dialog';
-import { useDeletedLabel } from '@/components/ui/deleted-mark';
+import { DeletedMark, useDeletedLabel } from '@/components/ui/deleted-mark';
 
 const OPEN = ['Captacion', 'Publicada', 'Reservada', 'SenaRecibida', 'Boleto'];
 
@@ -62,7 +62,9 @@ export function SalesDetail({ id }: { id: string }) {
           {t('detail.back')}
         </Link>
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-[var(--color-text)]">{deletedLabel(placeOf(op.property), op.property.deletedAt)}</h1>
+          <h1 className="text-2xl font-semibold text-[var(--color-text)]">{placeOf(op.property)}
+            <DeletedMark deletedAt={op.property.deletedAt} href={`/properties/${op.propertyId}`} className="relative z-[2] ml-2 text-base font-normal text-[var(--color-muted)] underline underline-offset-2" />
+          </h1>
           <StatusBadge domain="venta" status={op.status} size="md" />
           {op.exclusive && <span className="text-sm text-[var(--color-muted)]">{t('exclusive')}</span>}
         </div>

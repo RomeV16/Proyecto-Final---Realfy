@@ -11,6 +11,7 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  HttpCode,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PersonsService } from './persons.service';
@@ -19,6 +20,7 @@ import { PersonPowersService } from './person-powers.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 import { MaskReads, ReadResource } from '../../common/read-policy/read-resource.decorator';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 
 @Controller('persons')
 export class PersonsController {
@@ -87,6 +89,20 @@ export class PersonsController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.personsService.softDelete(id);
+  }
+
+  /**
+   * POST /persons/:id/restore — Restaura una persona eliminada con lo que cayó con ella (perfil de proveedor e
+   * interesados arrastrados). El acceso al portal no vuelve: hay que volver a invitarla.
+   * Admin and Gerente only (los mismos que eliminan).
+   */
+  @MaskReads('persons.document', 'persons.bankAccounts')
+  @Roles(...MANAGEMENT_ROLES)
+  @AuditOperation('persons.restore', 'UPDATE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@Param('id') id: string) {
+    return this.personsService.restore(id);
   }
 
   // ─── Roles ──────────────────────────────────────────

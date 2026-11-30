@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -19,12 +20,13 @@ import {
   CreatePropertyOperationSchema,
   TransitionPropertyStateSchema,
   PropertyState,
+  ListingStatus,
 } from '@realfy/shared';
 import { applyOperationTransition } from './operation-state';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
 import { rethrowExternalRefConflict, rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
-import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { assertNotDeleted, assertPropertyActive } from '../../common/errors/assert-active';
@@ -360,6 +362,101 @@ export class PropertiesService {
         data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
       });
     });
+  }
+
+  // ─── Restore ────────────────────────────────────────
+
+  /**
+   * Restaura una propiedad eliminada (ADR-0020). En una transacción y con su fila bloqueada primero (el mismo
+   * bloqueo que la baja): dos restauraciones o una baja simultáneas se turnan, y la segunda restauración ve la
+   * propiedad viva y responde 409 `PROPERTY_NOT_DELETED`.
+   *
+   * - La propiedad vuelve con sus fotos, titularidades y servicios tal como estaban (la baja no los toca).
+   * - Sus operaciones vuelven en el estado que tenían: la baja tampoco los cambia, y un estado no ocupa nada por
+   *   sí solo (los contratos y las ventas abiertas ya impedían la baja).
+   * - No se republica sola: los avisos que estaban Publicados (en el micrositio o en un portal) quedan Pausados.
+   *   Volver a publicarlos es una decisión de quien la restaura.
+   * - Si su edificio sigue eliminado, se restaura igual y la ficha lo muestra marcado.
+   *
+   * La referencia externa es única también entre lo eliminado, así que otra propiedad viva no puede tenerla; si
+   * igual pasara, 409 `PROPERTY_RESTORE_CONFLICT` sin cambiar nada. Otra inmobiliaria: 404.
+   */
+  async restore(id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const userId = this.tenantContext.getUserId();
+    const outcome = await this.prisma.client.$transaction(async (tx: any) => {
+      await lockForRemoval(tx, 'properties', tenantId, id);
+      const property = await tx.property.findFirst({
+        where: { id, ...includeDeleted() },
+        include: { listings: true, operations: true, parent: { select: { id: true, deletedAt: true } } },
+      });
+      if (!property) throw new NotFoundException({ error: 'PROPERTY_NOT_FOUND', message: 'Property not found' });
+      if (!property.deletedAt) {
+        throw new ConflictException({
+          error: 'PROPERTY_NOT_DELETED',
+          message: 'La propiedad no está eliminada: no hay nada que restaurar.',
+          propertyId: id,
+        });
+      }
+      if (property.externalRef) {
+        const twin = await tx.property.findFirst({
+          where: { externalRef: property.externalRef, id: { not: id } },
+          select: { id: true, title: true },
+        });
+        if (twin) {
+          throw new ConflictException({
+            error: 'PROPERTY_RESTORE_CONFLICT',
+            message: 'Otra propiedad activa ya usa esa referencia externa: resolvelo antes de restaurar.',
+            field: 'externalRef',
+            conflictingProperty: twin,
+          });
+        }
+      }
+
+      await tx.property.update({ where: { id, ...includeDeleted() }, data: { ...restoreData(), isActive: true } });
+      const published = property.listings.filter((l: { status: string }) => l.status === ListingStatus.Publicado);
+      if (published.length > 0) {
+        await tx.propertyListing.updateMany({
+          where: { id: { in: published.map((l: { id: string }) => l.id) } },
+          data: { status: ListingStatus.Pausado, updatedByUserId: userId ?? null },
+        });
+        // Cada aviso deja su registro, como la baja deja el de cada parte que cae.
+        for (const l of published as Array<{ id: string; portal: string; operationType: string }>) {
+          await this.audit.record(tx, {
+            action: 'UPDATE',
+            entity: 'PropertyListing',
+            entityId: l.id,
+            before: { id: l.id, portal: l.portal, operationType: l.operationType, status: ListingStatus.Publicado },
+            after: { id: l.id, portal: l.portal, operationType: l.operationType, status: ListingStatus.Pausado },
+            metadata: { operation: 'properties.restore-cascade', propertyId: id },
+          });
+        }
+      }
+      const listingsPaused = published.map((l: { id: string; portal: string; operationType: string }) => ({
+        id: l.id,
+        portal: l.portal,
+        operationType: l.operationType,
+      }));
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Property',
+        entityId: id,
+        before: { id, deletedAt: property.deletedAt, deletedById: property.deletedById, isActive: property.isActive },
+        after: { id, deletedAt: null, deletedById: null, isActive: true },
+        metadata: { operation: 'properties.restore', listingsPaused },
+      });
+      return {
+        propertyId: id,
+        listingsPaused,
+        operations: property.operations.map((o: { operationType: string; state: string }) => ({
+          operationType: o.operationType,
+          state: o.state,
+        })),
+        parentDeleted: !!property.parent?.deletedAt,
+      };
+    });
+    this.logger.log(`Property restored: propertyId=${id} listingsPaused=${outcome.listingsPaused.length}`);
+    return { ...outcome, property: await this.findOne(id) };
   }
 
   // ─── Operations ─────────────────────────────────────

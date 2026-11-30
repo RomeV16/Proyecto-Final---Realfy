@@ -177,6 +177,17 @@ texto literal) fallan en lugar de dejarla pasar.
 vive en `test/` y que el entorno de Jest cierra al terminar cada archivo. El código
 de producción nunca borra en duro un modelo de la lista y no tiene ese cliente.
 
+**Restauración.** Personas, propiedades, interesados y proveedores se restauran
+desde la interfaz (`POST /<entidad>/:id/restore`, los mismos roles que eliminan); lo
+demás vuelve al darlo de alta otra vez o no vuelve. Cada restauración bloquea primero
+la misma fila que la baja y devuelve exactamente lo que cayó con el registro: el
+perfil de proveedor con la misma `deletedAt` que la persona y los interesados con su
+`deletedVia`. Lo que no debe reactivarse solo no se reactiva: la credencial del
+portal sigue inactiva (hay que volver a invitar), los avisos publicados de una
+propiedad quedan pausados y un proveedor pausado sigue pausado. Una persona unida no
+se restaura. No hay columnas de restauración: el quién y el cuándo quedan en la
+auditoría. El detalle por entidad está en `docs/api.md`, «Restauración».
+
 ## Alternativas descartadas
 
 - **Meter la regla en la extensión de inmobiliaria.** No cubre `baseClient` ni los

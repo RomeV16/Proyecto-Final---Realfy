@@ -20,6 +20,8 @@ import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import { useCan, can } from '@/lib/permissions';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ReassignModal, ConvertModal, LoseModal, type UserOption } from './lead-modals';
+import { DeletedViewToggle, type DeletedView } from '@/components/restore/deleted-view-toggle';
+import { DeletedRowInfo } from '@/components/restore/deleted-row-info';
 
 /* ──────────── Types ──────────── */
 
@@ -29,6 +31,7 @@ interface LeadPerson {
   lastName: string;
   email?: string;
   phone?: string;
+  deletedAt?: string | null;
 }
 
 interface LeadPipeline {
@@ -62,6 +65,8 @@ interface LeadItem {
   createdAt: string;
   updatedAt: string;
   lastContactAt?: string | null;
+  deletedAt?: string | null;
+  deletedBy?: { id: string; name: string } | null;
 }
 
 interface PaginatedLeads {
@@ -89,6 +94,8 @@ interface Filters {
   assignedToUserId: string;
   source: string;
   statusTab: StatusTab;
+  /** Lo vigente o la vista de eliminados (`deleted=only`). */
+  view: DeletedView;
   page: number;
 }
 
@@ -99,6 +106,7 @@ const INITIAL_FILTERS: Filters = {
   assignedToUserId: '',
   source: '',
   statusTab: 'all',
+  view: 'active',
   page: 1,
 };
 
@@ -187,15 +195,18 @@ function LeadRow({
   lead,
   now,
   onAction,
+  onRestored,
 }: {
   lead: LeadItem;
   now: Date;
   onAction: (action: string, lead: LeadItem) => void;
+  onRestored?: () => void;
 }) {
   const t = useTranslations('leads');
   const tCard = useTranslations('leads.card');
   const tNext = useTranslations('leads.next');
   const tSources = useTranslations('leads.sources');
+  const tRestore = useTranslations('restore');
   const elapsed = useElapsedText();
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
@@ -222,6 +233,23 @@ function LeadRow({
             {fullName}
           </Link>
           <p className="truncate text-xs text-[var(--color-muted)]">{contact}</p>
+          <DeletedRowInfo
+            kind="lead"
+            id={lead.id}
+            name={fullName}
+            deletedAt={lead.deletedAt}
+            deletedBy={lead.deletedBy}
+            onRestored={onRestored}
+            blocked={
+              lead.person.deletedAt ? (
+                // Con la persona eliminada el interesado no se restaura: primero va la persona (como en la ficha).
+                <Link href={`/persons/${lead.person.id}`} className="relative z-[2] text-brand-600 underline-offset-2 hover:underline">
+                  {tRestore('openPerson')}
+                </Link>
+              ) : undefined
+            }
+            className="mt-1"
+          />
         </div>
       </div>
 
@@ -257,7 +285,7 @@ function LeadRow({
       </div>
 
       <div className="flex items-center justify-end gap-0.5">
-        {!isTerminal && (
+        {!isTerminal && !lead.deletedAt && (
           <>
             <RowAction title={t('actions.reassign')} icon="refresh" onClick={() => onAction('reassign', lead)} />
             <RowAction title={t('actions.convert')} icon="check" onClick={() => onAction('convert', lead)} />
@@ -541,6 +569,7 @@ export function LeadList() {
   const [loseLead, setLoseLead] = useState<LeadItem | null>(null);
 
   const canCreate = useCan('leads.manage');
+  const canSeeDeleted = useCan('leads.restore');
 
   useEffect(() => {
     // Cada lista se carga por separado: si una falla, las otras siguen funcionando.
@@ -578,6 +607,7 @@ export function LeadList() {
       if (f.source) params.set('source', f.source);
       const statusVal = statusTabToFilter(f.statusTab);
       if (statusVal) params.set('status', statusVal);
+      if (f.view === 'deleted') params.set('deleted', 'only');
 
       const res = await apiClient<PaginatedLeads>(`/leads?${params.toString()}`);
       if (!activeTab) {
@@ -614,7 +644,7 @@ export function LeadList() {
     void fetchLeads(filters);
   }, [filters, fetchLeads]);
 
-  function updateFilter(key: keyof Filters, value: string | number) {
+  function updateFilter(key: keyof Filters, value: string | number | DeletedView) {
     setFilters(prev => ({ ...prev, [key]: value, page: key === 'page' ? (value as number) : 1 }));
   }
 
@@ -632,7 +662,7 @@ export function LeadList() {
     void fetchLeads(filters);
   }
 
-  const hasFilters = filters.search || filters.pipelineId || filters.currentStageId || filters.assignedToUserId || filters.source || filters.statusTab !== 'all';
+  const hasFilters = filters.search || filters.pipelineId || filters.currentStageId || filters.assignedToUserId || filters.source || filters.statusTab !== 'all' || filters.view !== 'active';
   const items = data?.items || [];
   const total = data?.total || 0;
   const totalPages = data?.totalPages || 0;
@@ -665,6 +695,8 @@ export function LeadList() {
           </button>
         )}
       </div>
+
+      {canSeeDeleted && <DeletedViewToggle value={filters.view} onChange={(next) => updateFilter('view', next)} />}
 
       {/* Pestañas de estado */}
       <div className="flex gap-1 bg-slate-100 rounded-lg p-1">
@@ -804,7 +836,7 @@ export function LeadList() {
           </div>
           <ul aria-label={t('title')} className="divide-y divide-[var(--color-border)]">
             {items.map((lead) => (
-              <LeadRow key={lead.id} lead={lead} now={now} onAction={handleAction} />
+              <LeadRow key={lead.id} lead={lead} now={now} onAction={handleAction} onRestored={refresh} />
             ))}
           </ul>
         </div>

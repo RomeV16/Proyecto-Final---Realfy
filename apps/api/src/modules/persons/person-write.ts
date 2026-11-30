@@ -93,6 +93,121 @@ export async function assertCuitAvailable(
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
+/** Rechazos de un alta o un cambio porque el dato es de una persona eliminada: traen su id para ofrecer restaurarla. */
+const DELETED_OWNER_ERRORS = new Set(['PERSON_CUIT_BELONGS_TO_DELETED', 'PERSON_DNI_BELONGS_TO_DELETED']);
+
+/**
+ * Corre el alta o el cambio y, si se rechaza porque el CUIT o el DNI es de una persona eliminada, a quien no puede
+ * leer documentos según la política de lectura de la inmobiliaria le saca el id de esa persona: el 409 solo le dice
+ * que se lo pida a un Admin o a un Gerente. Así el alta no sirve para confirmar de quién es un documento.
+ */
+export async function hideDeletedOwnerUnlessReadable<T>(run: () => Promise<T>, canReadDocuments: () => Promise<boolean>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    const body = (err as { response?: { error?: string } })?.response;
+    if (err instanceof ConflictException && body?.error && DELETED_OWNER_ERRORS.has(body.error) && !(await canReadDocuments())) {
+      throw new ConflictException({
+        error: body.error,
+        message: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
+      });
+    }
+    throw err;
+  }
+}
+
+/**
+ * Campos de documento que la política de lectura le puede ocultar a un rol (`persons.document`). Los datos bancarios
+ * (`bankName`, `cbu`, `bankAlias`) no se editan por el PATCH de la persona ni del proveedor: se rechazan siempre.
+ */
+const DOCUMENT_FIELDS = ['dni', 'cuit'] as const;
+
+/**
+ * Edición de un rol al que la política le oculta los documentos: le llegaron enmascarados, así que un DNI o un CUIT
+ * vacío o nulo en el pedido no es una decisión de borrarlo sino el hueco del enmascarado. Se ignora y el dato guardado
+ * se conserva. Un valor nuevo no vacío se escribe como siempre. Devuelve los campos ignorados.
+ */
+export function dropBlindDocumentClears(data: Record<string, unknown>, canReadDocuments: boolean): string[] {
+  if (canReadDocuments) return [];
+  const dropped: string[] = [];
+  for (const field of DOCUMENT_FIELDS) {
+    const value = data[field];
+    if (value === null || (typeof value === 'string' && value.trim() === '')) {
+      delete data[field];
+      dropped.push(field);
+    }
+  }
+  return dropped;
+}
+
+/** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. */
+export const MIN_DNI_DIGITS = 6;
+
+/** Dígitos del DNI que se comparan, o '' si es de relleno (menos de {@link MIN_DNI_DIGITS}). */
+export function comparableDni(dni: string | null | undefined): string {
+  const digits = (dni ?? '').replace(/\D/g, '');
+  return digits.length >= MIN_DNI_DIGITS ? digits : '';
+}
+
+/**
+ * Bloqueo de aviso, hasta el fin de la transacción, por inmobiliaria y dígitos de CUIT. Lo toma la restauración de una
+ * persona antes de buscar otra viva con el mismo CUIT: dos restauraciones simultáneas de dos fichas eliminadas con
+ * los mismos dígitos (datos viejos escritos distinto) se turnan y la segunda ve viva a la primera.
+ *
+ * El alta y el cambio de CUIT no lo necesitan: comparan contra todas las fichas, también las eliminadas
+ * ({@link assertCuitAvailable}), así que siempre encuentran a la que se restaura; y dos altas a la vez escriben el CUIT
+ * en la forma única, que el índice `(tenantId, cuit)` no deja repetir.
+ */
+/**
+ * Primera clave del bloqueo de aviso de dos claves de {@link lockCuitDigits}: propia de este uso. La caja y la emisión
+ * usan la forma de una clave (`pg_advisory_xact_lock(bigint)`), que Postgres guarda en otro espacio: no se pisan.
+ */
+export const PERSON_CUIT_LOCK_CLASS = 20261130;
+
+export async function lockCuitDigits(tx: RawClient, tenantId: string, cuit: string | null | undefined): Promise<void> {
+  const digits = (cuit ?? '').replace(/\D/g, '');
+  if (!digits) return;
+  await tx.$queryRaw(
+    Prisma.sql`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || ${digits}))::text`,
+  );
+}
+
+/**
+ * Rechaza el DNI de una persona eliminada de la inmobiliaria (ADR-0020, decisión del responsable de producto):
+ * en lugar de cargar otra ficha de la misma persona, se ofrece restaurarla (409
+ * `PERSON_DNI_BELONGS_TO_DELETED` con su id). El DNI no es único: si una persona viva ya lo tiene, el alta sigue
+ * como antes (la calidad de datos avisa del duplicado). Las personas unidas con otra no cuentan, porque no se
+ * restauran. Al editar solo se controla si los dígitos cambian.
+ */
+export async function assertDniNotOfDeleted(
+  db: RawClient,
+  tenantId: string,
+  dni: string | null | undefined,
+  exceptPersonId?: string,
+  currentDni?: string | null,
+): Promise<void> {
+  const digits = comparableDni(dni);
+  if (!digits) return;
+  if (exceptPersonId && (currentDni ?? '').replace(/\D/g, '') === digits) return;
+  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
+    -- incluye eliminados: el DNI de una eliminada se ofrece restaurar; la viva tiene prioridad.
+    SELECT id, "deletedAt" FROM persons
+    WHERE "tenantId" = ${tenantId}
+      AND dni IS NOT NULL
+      AND regexp_replace(dni, '[^0-9]', '', 'g') = ${digits}
+      AND ("deletedAt" IS NULL OR "mergedIntoId" IS NULL)
+      ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
+    ORDER BY ("deletedAt" IS NOT NULL), id
+    LIMIT 1`);
+  if (rows.length > 0 && rows[0].deletedAt) {
+    throw new ConflictException({
+      error: 'PERSON_DNI_BELONGS_TO_DELETED',
+      message: 'A deleted person already uses that DNI: restore it instead of creating a duplicate',
+      personId: rows[0].id,
+    });
+  }
+}
+
 /**
  * Datos de la edición: si el CUIT que manda el formulario tiene los mismos dígitos que el guardado no se
  * reescribe (escribirlo en la forma única podría chocar con otra ficha histórica del mismo número).

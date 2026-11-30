@@ -12,7 +12,7 @@ function build(user: unknown) {
     },
     user: { findFirst: jest.fn().mockResolvedValue(user) },
   };
-  const service = new LeadsService({ client, baseClient: client } as any, { getTenantId: () => 't1' } as any);
+  const service = new LeadsService({ client, baseClient: client } as any, { getTenantId: () => 't1' } as any, {} as any);
   return { service, client };
 }
 

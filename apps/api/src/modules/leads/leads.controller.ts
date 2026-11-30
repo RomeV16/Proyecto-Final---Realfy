@@ -13,6 +13,8 @@ import {
 import { LeadsService } from './leads.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { SALES_ROLES } from '../../common/auth/role-groups';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { MaskReads } from '../../common/read-policy/read-resource.decorator';
 
 @Controller('leads')
 export class LeadsController {
@@ -22,6 +24,7 @@ export class LeadsController {
    * GET /leads — List leads with filters + pagination.
    * Any authenticated user can read.
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Get()
   async findAll(@Query() query: Record<string, any>) {
     const coerced = { ...query };
@@ -43,6 +46,7 @@ export class LeadsController {
    * GET /leads/:id — Single lead detail with person/pipeline/stage.
    * Any authenticated user can read.
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Get(':id')
   async findOne(@Param('id') id: string) {
     return this.leadsService.findOne(id);
@@ -118,5 +122,18 @@ export class LeadsController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.leadsService.remove(id);
+  }
+
+  /**
+   * POST /leads/:id/restore — Restaura un interesado eliminado. Con la persona eliminada, 409: primero se
+   * restaura a la persona. Admin/Gerente/Ventas (los mismos que eliminan).
+   */
+  @MaskReads('persons.document', 'persons.bankAccounts')
+  @Roles(...SALES_ROLES)
+  @AuditOperation('leads.restore', 'UPDATE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@Param('id') id: string) {
+    return this.leadsService.restore(id);
   }
 }

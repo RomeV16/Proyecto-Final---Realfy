@@ -495,3 +495,35 @@ describe('PropertyDetailPage eliminada (CP-1759, CP-1773)', () => {
     expect(screen.getByRole('link', { name: 'Gotera' }).getAttribute('href')).toBe('/es/tickets/t-1');
   });
 });
+
+describe('CP-3111: restaurar una propiedad desde su ficha', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    auth.role = 'Admin';
+  });
+
+  it('restaurada vuelve a ofrecer editar y avisa que sus avisos quedaron pausados', async () => {
+    let alive = false;
+    mockApi(
+      () => (alive ? property() : property({ deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Gerente Prueba' } })),
+      (path) => {
+        if (path !== '/properties/p-1/restore') return {};
+        alive = true;
+        return { propertyId: 'p-1', listingsPaused: [{ id: 'l1', portal: 'micrositio', operationType: 'Alquiler' }], parentDeleted: false };
+      },
+    );
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Restaurar Depto de prueba' }));
+    await answerDialog(user, 'Restaurar');
+    expect(await screen.findByText('Se restauró la propiedad.')).toBeInTheDocument();
+    expect(screen.getByText(/Su aviso publicado quedó pausado/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument());
+  });
+
+  it('Ventas ve la propiedad eliminada sin Restaurar', async () => {
+    auth.role = 'Ventas';
+    mockApi(() => property({ deletedAt: '2026-11-20T15:00:00.000Z' }));
+    await renderPage();
+    expect(screen.queryByRole('button', { name: /^Restaurar/ })).not.toBeInTheDocument();
+  });
+});

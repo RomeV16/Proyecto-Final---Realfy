@@ -73,4 +73,34 @@ describe('DataQualityService', () => {
     const { service } = makeService();
     await expect(service.findings('duplicate-cuit', { limit: '1000' }, NOW)).rejects.toBeInstanceOf(BadRequestException);
   });
+
+  it('CP-3133 — sin lectura de cuentas, cada hallazgo de CBU repetido tiene un id propio aunque una persona esté en dos grupos', async () => {
+    const { service, client } = makeService();
+    client.person.findMany.mockResolvedValue([
+      { id: 'a', firstName: 'Ana', lastName: 'Uno', roles: [] },
+      { id: 'b', firstName: 'Beto', lastName: 'Dos', roles: [] },
+      { id: 'c', firstName: 'Carla', lastName: 'Tres', roles: [] },
+    ]);
+    // Ana tiene dos cuentas, cada una repetida con otra persona: dos grupos que empiezan por ella.
+    client.personBankAccount.findMany.mockResolvedValue([
+      { personId: 'a', cbu: '0170000040000000123456', alias: null },
+      { personId: 'b', cbu: '0170000040000000123456', alias: null },
+      { personId: 'a', cbu: '0000000000000000000001', alias: null },
+      { personId: 'c', cbu: '0000000000000000000001', alias: null },
+    ]);
+    const restricted = new DataQualityService(
+      { client } as any,
+      { getTenantId: () => 't1', getUserRole: () => 'Gerente' } as any,
+      { getPolicy: async () => ({ 'persons.bankAccounts': ['Admin'], 'persons.document': ['Admin'] }) } as any,
+    );
+    const page = await restricted.findings('duplicate-cbu', {}, NOW);
+    const ids = page.items.map((f) => f.id);
+    expect(ids).toHaveLength(2);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids).toEqual(expect.arrayContaining(['duplicate-cbu:a,b', 'duplicate-cbu:a,c']));
+    expect(JSON.stringify(page)).not.toContain('0170000040000000123456');
+    // Con lectura, el hallazgo trae el número como siempre.
+    const open = await service.findings('duplicate-cbu', {}, NOW);
+    expect(JSON.stringify(open)).toContain('0170000040000000123456');
+  });
 });

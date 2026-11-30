@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  Optional,
   BadRequestException,
   NotFoundException,
   ConflictException,
@@ -9,6 +10,7 @@ import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
 import { S3Service } from '../../common/media/s3.service';
@@ -26,6 +28,7 @@ import {
   PersonFilterSchema,
   AssignPersonRoleSchema,
   PersonRole,
+  canReadResource,
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -35,13 +38,22 @@ import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { softDeletePerson } from './person-removal';
+import { restorePersonInTx } from './person-restore';
 import { splitBankShortcut, defaultAccountForCreate } from './person-bank-fields';
 import { assertPersonRemovable, lockForRemoval } from '../../common/errors/assert-person-removable';
 import { AuditService } from '../../common/audit/audit.service';
 import { removeProvider } from '../providers/provider-removal';
 import { auditJson } from '../cash/cash.errors';
 import { ensureRole } from './person-roles.service';
-import { assertCuitAvailable, pickPersonFields, rethrowPersonConflict, withoutUnchangedCuit } from './person-write';
+import {
+  assertCuitAvailable,
+  assertDniNotOfDeleted,
+  dropBlindDocumentClears,
+  hideDeletedOwnerUnlessReadable,
+  pickPersonFields,
+  rethrowPersonConflict,
+  withoutUnchangedCuit,
+} from './person-write';
 
 const BANK_ACCOUNTS_INCLUDE: { orderBy: Prisma.PersonBankAccountOrderByWithRelationInput[] } = {
   orderBy: [{ currency: 'asc' }, { isDefault: 'desc' }, { createdAt: 'asc' }],
@@ -53,8 +65,35 @@ const DELETED_OWNER_CODES = {
   externalRef: 'PERSON_EXTERNAL_REF_BELONGS_TO_DELETED',
 } as const;
 
+/**
+ * Agrega `mergedInto { id, name }` a cada persona unida con otra (o `null`), con una sola consulta: la vista de
+ * eliminados y la ficha muestran «Unida con …» y no ofrecen restaurarla.
+ */
+async function withMergedInto<T extends { mergedIntoId?: string | null }>(
+  client: { person: { findMany(args: any): Promise<Array<{ id: string; firstName: string; lastName: string }>> } },
+  rows: T[],
+): Promise<Array<T & { mergedInto: { id: string; name: string } | null }>> {
+  const ids = [...new Set(rows.map((r) => r.mergedIntoId).filter((id): id is string => !!id))];
+  const people = ids.length
+    ? await client.person.findMany({
+        where: { id: { in: ids }, ...includeDeleted() },
+        select: { id: true, firstName: true, lastName: true },
+      })
+    : [];
+  const names = new Map(people.map((p) => [p.id, personName(p)]));
+  return rows.map((r) => ({
+    ...r,
+    mergedInto: r.mergedIntoId ? { id: r.mergedIntoId, name: names.get(r.mergedIntoId) ?? '' } : null,
+  }));
+}
+
 /** Campos de la persona por los que busca el listado. */
 const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
+/**
+ * Los mismos sin los documentos: a un rol al que la política se los oculta, buscar por un DNI o un CUIT le serviría para
+ * confirmar de quién es aunque la respuesta los enmascare.
+ */
+const PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS = PERSON_SEARCH_FIELDS.filter((f) => f !== 'dni' && f !== 'cuit');
 
 @Injectable()
 export class PersonsService {
@@ -66,7 +105,15 @@ export class PersonsService {
     private readonly media: MediaService,
     private readonly s3: S3Service,
     private readonly audit: AuditService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
+
+  /** Si el rol del usuario puede leer los documentos (DNI y CUIT) según la política de lectura de la inmobiliaria. */
+  private async canReadDocuments(): Promise<boolean> {
+    if (!this.readPolicy) return true;
+    const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
+    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRole());
+  }
 
   // ─── List ───────────────────────────────────────────
 
@@ -90,8 +137,9 @@ export class PersonsService {
     // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
     const words = searchWords(filters.search);
     if (words.length > 0) {
+      const fields = (await this.canReadDocuments()) ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
       where.AND = words.map((word) => ({
-        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+        OR: fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
       }));
     }
 
@@ -113,7 +161,10 @@ export class PersonsService {
     ]);
 
     return {
-      items: filters.deleted === 'exclude' ? items : await withDeletedBy(this.prisma.client, items),
+      items:
+        filters.deleted === 'exclude'
+          ? items
+          : await withMergedInto(this.prisma.client, await withDeletedBy(this.prisma.client, items)),
       total,
       page: filters.page,
       limit: filters.limit,
@@ -144,13 +195,18 @@ export class PersonsService {
       });
     }
 
-    const [marked] = await withDeletedBy(this.prisma.client, [person]);
+    const [marked] = await withMergedInto(this.prisma.client, await withDeletedBy(this.prisma.client, [person]));
     return marked;
   }
 
   // ─── Create ─────────────────────────────────────────
 
+  /** Alta de una persona. El 409 por un dato de una persona eliminada no trae su id a quien no puede leer documentos. */
   async create(data: unknown) {
+    return hideDeletedOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
+  }
+
+  private async createPerson(data: unknown) {
     const validated: any = parseOrThrow(CreatePersonSchema, data, 'Invalid person data');
 
     const tenantId = this.tenantContext.getTenantId()!;
@@ -159,6 +215,7 @@ export class PersonsService {
     const rest = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
+    await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, rest.dni);
 
     let person;
     try {
@@ -192,8 +249,14 @@ export class PersonsService {
 
   // ─── Update ─────────────────────────────────────────
 
+  /** Edición de una persona; el 409 por un dato de una eliminada sigue la misma regla que el alta. */
   async update(id: string, data: unknown) {
+    return hideDeletedOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
+  }
+
+  private async updatePerson(id: string, data: unknown) {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
+    dropBlindDocumentClears(validated, await this.canReadDocuments());
 
     const existing = await this.prisma.client.person.findFirst({
       where: { id, ...includeDeleted() },
@@ -222,6 +285,7 @@ export class PersonsService {
     const wanted = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, existing.tenantId, wanted.cuit, id, existing.cuit);
+    await assertDniNotOfDeleted(this.prisma.baseClient, existing.tenantId, wanted.dni, id, existing.dni);
     const rest = withoutUnchangedCuit(wanted, existing.cuit);
 
     let updated;
@@ -278,6 +342,23 @@ export class PersonsService {
     this.logger.log(`Person soft-deleted: personId=${id} leadsDeleted=${leadsDeleted}`);
 
     return deleted;
+  }
+
+  // ─── Restore ────────────────────────────────────────
+
+  /**
+   * Restaura una persona eliminada y lo que cayó con ella (ver `restorePersonInTx`). Devuelve la ficha al día y
+   * el resumen de lo que volvió y lo que no.
+   */
+  async restore(id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const summary = await this.prisma.client.$transaction(async (tx: any) =>
+      restorePersonInTx(tx, this.audit, { tenantId, userId: this.tenantContext.getUserId() }, id),
+    );
+    this.logger.log(
+      `Person restored: personId=${id} leadsRestored=${summary.leadsRestored.length} profileRestored=${summary.providerProfileRestored}`,
+    );
+    return { ...summary, person: await this.findOne(id) };
   }
 
   // ─── Role Management ───────────────────────────────

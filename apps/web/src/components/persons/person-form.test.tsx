@@ -4,7 +4,12 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
+const { apiClient, readAccess } = vi.hoisted(() => ({ apiClient: vi.fn(), readAccess: { document: true, loading: false } }));
+
+// La política de lectura del rol: por defecto lo lee todo; un caso la cierra para los documentos.
+vi.mock('@/lib/read-access', () => ({
+  useReadAccess: () => (readAccess.loading ? null : { 'persons.document': readAccess.document, 'persons.bankAccounts': true }),
+}));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api-client')>()),
@@ -34,6 +39,35 @@ const existing: PersonFormData = {
 describe('PersonForm', () => {
   beforeEach(() => {
     apiClient.mockReset();
+    readAccess.document = true;
+    readAccess.loading = false;
+  });
+
+  it('CP-3132 — mientras la política de lectura carga, la edición no se puede guardar (no manda nada)', async () => {
+    readAccess.loading = true;
+    const user = userEvent.setup({ delay: null });
+    renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...existing, cuit: '' }} onSuccess={vi.fn()} />);
+    const save = screen.getByRole('button', { name: /Guardar persona|Actualizando|Guardando/ });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(apiClient).not.toHaveBeenCalled();
+  });
+
+  it('CP-3128 — sin permiso para ver documentos, al editar no manda vacíos el DNI ni el CUIT ocultos (los borraría); si los escribe, sí', async () => {
+    readAccess.document = false;
+    const user = userEvent.setup({ delay: null });
+    apiClient.mockResolvedValue({});
+    renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...existing, phone: '1111' }} onSuccess={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH');
+    expect(body).not.toHaveProperty('cuit');
+    expect(body).not.toHaveProperty('dni');
+    apiClient.mockClear();
+    await user.type(screen.getByLabelText('Documento (DNI)'), '30111222');
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    expect(sentBody(apiClient.mock.calls, '/persons/pe-1', 'PATCH')).toMatchObject({ dni: '30111222' });
   });
 
   it('cada campo tiene su etiqueta asociada y los obligatorios lo declaran', () => {

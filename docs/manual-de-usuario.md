@@ -400,8 +400,8 @@ ofrece asignar Proveedor: enlaza a *Nuevo proveedor*, que crea el perfil (rubros
 dado de baja, sin el rol o pausado no se ofrece ni se acepta para asignarle un ticket o pedirle un
 presupuesto. El alta de proveedor tiene el campo CUIT (se valida el dígito verificador): si se vuelve a dar
 de alta a alguien que ya existe (mismo CUIT), se reutiliza la persona y se reactiva su perfil en lugar de
-crear un duplicado, y la pantalla avisa que se reutilizó y qué datos recibidos no se cambiaron. Por ahora no hay una vista de eliminados ni
-restauración. El alta (`/persons/new`) pide
+crear un duplicado, y la pantalla avisa que se reutilizó y qué datos recibidos no se cambiaron. Lo eliminado se
+puede restaurar (ver *Restaurar algo eliminado*, más abajo). El alta (`/persons/new`) pide
 los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
@@ -454,6 +454,59 @@ contrato.
 
 Desde el detalle de una persona con rol de inquilino se genera la invitación al
 portal, que es la operación que le habilita el acceso a la autogestión.
+
+### Restaurar algo eliminado
+
+Eliminar una persona, una propiedad, un interesado o un proveedor no los borra: se
+pueden restaurar. Los contratos, las liquidaciones, los cobros, los recibos, los
+comprobantes y la caja no se eliminan: se anulan, y no tienen restauración.
+
+**Dónde están.** Los listados de *Personas*, *Propiedades*, *Interesados* y
+*Proveedores* tienen el selector *Activos / Eliminados*. En *Eliminados* cada fila
+dice «Eliminado el {fecha} por {usuario}» y tiene el botón *Restaurar*. Lo ven Admin y
+Gerente; en *Interesados*, también Ventas. La ficha de algo eliminado se abre igual
+(los contratos, liquidaciones, tickets y ventas que lo nombran lo marcan con
+«(eliminado)», y esa marca enlaza a la ficha): muestra el aviso de solo lectura y, a
+quien puede, el botón *Restaurar*.
+
+**Qué vuelve y qué no.** Antes de restaurar, el sistema pregunta y explica lo que
+cambia. Después, la ficha queda editable sin recargar la página y muestra un resumen
+de lo que volvió.
+
+- **Persona:** vuelve con su perfil de proveedor (si se había eliminado junto con
+  ella) y con los interesados que se eliminaron con ella. Lo que se había eliminado
+  antes, por separado, sigue eliminado y el resumen lo dice. **El acceso al portal no
+  vuelve**: su acceso sigue desactivado y las invitaciones que tenía pendientes
+  vencieron; para que vuelva a ingresar hay que enviarle una invitación nueva. Una
+  persona que se unió con otra (en *Calidad de datos*) no se restaura: figura como
+  «Unida con {nombre}» y sus datos están en esa ficha. Si mientras tanto se cargó
+  otra persona activa con el mismo CUIT, no se restaura y el aviso dice cuál es: si
+  son personas distintas, corregí el CUIT que esté mal; si es la misma, quitale el
+  CUIT a la otra desde su ficha, restaurá esta y uní las dos desde *Calidad de
+  datos*. Un DNI repetido no impide restaurar (el DNI se puede repetir): el resumen
+  avisa que otra persona tiene el mismo DNI para que revises si son la misma.
+- **Propiedad:** vuelve con sus fotos, titulares, servicios y operaciones en el
+  estado que tenían. **No se republica sola**: los avisos que estaban publicados (en
+  el micrositio o en un portal) quedan pausados, y hay que volver a publicarlos desde
+  la tarjeta de publicación cuando corresponda.
+- **Interesado:** vuelve al embudo en su etapa. Si su persona está eliminada no se
+  puede restaurar solo: la ficha y la fila de la vista de eliminados enlazan a la
+  persona, que al restaurarse trae de vuelta a los interesados que cayeron con ella.
+- **Proveedor:** vuelve con su persona, si estaba eliminada. Si estaba pausado sigue
+  pausado (el resumen avisa «Quedó pausado; reactivalo si corresponde») y no recibe
+  tickets hasta que alguien lo reactive. A quien había dejado de ser proveedor antes
+  de que lo eliminaran no se le devuelve el perfil ni el rol: se restaura desde
+  *Personas*.
+
+**Cargar de nuevo a alguien eliminado.** Si al dar de alta una persona o un
+proveedor el CUIT, el DNI o la referencia externa ya son de una persona eliminada,
+el formulario no carga un duplicado: dice de quién es y ofrece *Restaurar* (a quien
+no puede restaurar le indica que se lo pida a un Admin o a un Gerente), con el
+enlace a su ficha. Si tu rol no puede ver los documentos de las personas, el aviso
+no dice de quién es: solo que se lo pidas a un Admin o a un Gerente. Restaurada, vuelve con toda su historia y se usa en lugar de
+cargarla otra vez.
+
+Toda restauración queda en la auditoría, con quién y cuándo.
 
 ### Cargar un contrato
 

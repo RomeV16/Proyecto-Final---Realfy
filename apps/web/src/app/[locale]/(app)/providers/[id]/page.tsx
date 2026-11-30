@@ -15,6 +15,8 @@ import { LoadFailure } from '@/components/ui/load-failure';
 import { ProviderForm } from '@/components/providers/provider-form';
 import { formatLocalDate } from '@/lib/format';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { RestoreButton, type RestoreResult } from '@/components/restore/restore-button';
+import { RestoreSummary } from '@/components/restore/restore-summary';
 import { toast } from '@/lib/toast';
 import { useCan } from '@/lib/permissions';
 
@@ -69,6 +71,7 @@ export default function ProviderDetailPage() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [deleteError, setDeleteError] = useState<unknown>(null);
+  const [restored, setRestored] = useState<RestoreResult | null>(null);
 
   const loadProvider = useCallback(async () => {
     try {
@@ -206,7 +209,24 @@ export default function ProviderDetailPage() {
         </Reveal>
       ) : (
       <Reveal className="w-full max-w-2xl space-y-6">
-        <DeletedNotice deletedAt={provider.deletedAt} deletedBy={provider.deletedBy} />
+        <DeletedNotice
+          deletedAt={provider.deletedAt}
+          deletedBy={provider.deletedBy}
+          action={
+            <RestoreButton
+              kind="provider"
+              id={provider.id}
+              name={fullName}
+              variant="primary"
+              onRestored={(result) => {
+                setRestored(result);
+                void queryClient.invalidateQueries({ queryKey: ['providers'] });
+                void loadProvider();
+              }}
+            />
+          }
+        />
+        <RestoreSummary kind="provider" result={restored} onDismiss={() => setRestored(null)} />
         {actionError != null && <ErrorNotice error={actionError} fallback={tDetail('actionError')} />}
         {deleteError != null && <DeleteBlockedNotice error={deleteError} fallback={tDetail('deleteError')} />}
         {/* Summary card */}

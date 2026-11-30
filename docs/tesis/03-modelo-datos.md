@@ -57,6 +57,7 @@ Persona física o jurídica genérica. Una misma persona puede tener varios role
 - `id`, `tenantId`, `firstName`, `lastName`, `email`, `phone`, `phone2`, `cuit`, `fiscalCondition`, `personType`, `dni`, `address`, `maritalStatus`, `nationality`, `payoutMethod`, `externalRef`, `notes`, `isActive`.
 - `personType` es `Fisica` (por defecto) o `Juridica`; `payoutMethod` es la forma de cobro del propietario (`Transferencia`, `Efectivo` o `Custodia`) y puede quedar vacía. `dni`, `address` (texto libre por ahora), `maritalStatus` y `nationality` son opcionales y alimentan los datos del contrato.
 - `externalRef` es el identificador que la persona tenía en otro sistema (planilla, programa anterior). Es único por inmobiliaria (`@@unique([tenantId, externalRef])`); Postgres admite varias personas sin referencia. Una referencia repetida responde 409 `EXTERNAL_REF_TAKEN`.
+- **Eliminación y restauración (ADR-0020):** `deletedAt` y `deletedById` marcan la baja lógica (`isActive` en falso por la escritura doble de la transición); `mergedIntoId` es la persona con la que se unió, si la baja vino de una unión de duplicados. `POST /persons/:id/restore` vuelve a poner `deletedAt`, `deletedById` en nulo e `isActive` en verdadero, y restaura lo que cayó con ella: el `ProviderProfile` con la misma `deletedAt` y los `Lead` con `deletedVia` = la persona. Una persona con `mergedIntoId` no se restaura. No se agregan columnas de restauración: quién y cuándo restauró queda en `AuditLog` (`UPDATE`, `operation: "persons.restore"`).
 - **Columnas deprecadas:** `bankName`, `cbu` y `bankAlias` ya no se leen ni se escriben. La fuente única de los datos bancarios es `PersonBankAccount`; el cliente de Prisma las omite en toda lectura. Quedan en la tabla una versión más, solo para poder volver atrás, y se eliminan en la migración siguiente. Reversa de la migración: ver la cabecera de `20261031030500_personas_datos_y_referencias`.
 
 ### PersonBankAccount
@@ -95,7 +96,7 @@ Documentación adjunta (DNI, recibos de sueldo, escrituras).
 Perfil específico cuando la persona es proveedor de servicios.
 
 - `id`, `tenantId`, `personId`, `rubros`, `coverageZones`, `isActive`, `notes`, `deletedAt`, `deletedById`.
-- `deletedAt` marca la baja del perfil (eliminación lógica, ADR-0020): la de dejar de ser proveedor y la de eliminar a la persona, que usa la misma fecha y el mismo autor que la persona. `isActive` sigue siendo solo la pausa.
+- `deletedAt` marca la baja del perfil (eliminación lógica, ADR-0020): la de dejar de ser proveedor y la de eliminar a la persona, que usa la misma fecha y el mismo autor que la persona. `isActive` sigue siendo solo la pausa. Esa misma fecha es la que permite restaurar exactamente lo que cayó: al restaurar a la persona vuelve el perfil cuya `deletedAt` es la de ella; `POST /providers/:id/restore` lo devuelve siempre, con el rol `Proveedor`, y sin tocar la pausa.
 - `rubros` y `coverageZones` son arreglos, y son los dos criterios con los que se ofrecen proveedores habilitados para un ticket.
 
 ## Propiedades
@@ -106,6 +107,7 @@ Inmueble administrado por la inmobiliaria.
 
 - `id`, `tenantId`, `title`, `description`, `type`, `street`, `number`, `floor`, `apartment`, `city`, `province`, `zipCode`, `country`, `latitude`, `longitude`, `area`, `rooms`, `bedrooms`, `bathrooms`, `garages`, `age`, `orientation`, `amenities`, `price`, `currency`, `cadastralId`, `parentPropertyId`, `externalRef`, `isActive`.
 - `cadastralId` es la nomenclatura catastral (texto libre). `parentPropertyId` apunta al edificio que contiene la unidad (relación `edificio`, `onDelete: SetNull`): sirve para repartir gastos por consumo; no puede ser la propia propiedad, debe ser de la misma inmobiliaria y no puede formar un ciclo (`PROPERTY_SELF_PARENT`, `PARENT_PROPERTY_NOT_FOUND`, `PROPERTY_PARENT_CYCLE`). `externalRef` sigue la misma regla que en `Person`, con `@@unique([tenantId, externalRef])`.
+- `deletedAt` y `deletedById` marcan la baja lógica (ADR-0020). Al restaurarla (`POST /properties/:id/restore`) sus operaciones conservan el estado que tenían y sus `PropertyListing` en `Publicado` pasan a `Pausado`: no se republica sola. La restauración queda en `AuditLog` (`operation: "properties.restore"`).
 - La dirección está desagregada en columnas, no en un campo único. La propiedad **no** tiene un estado de disponibilidad ni un propietario directo: el estado vive en cada `PropertyOperation` y la titularidad se expresa como una `PersonRoleAssignment` de rol propietario apuntando a la propiedad.
 - Relación 1-N con `PropertyOperation`, `PropertyListing`, `PropertyMedia`, `PriceHistory`, `PropertyValuation`, `Service`, `Ticket`, `LeadVisit`.
 
@@ -822,6 +824,7 @@ Interesado en alquilar, comprar o publicar.
 
 - `id`, `tenantId`, `personId`, `pipelineId`, `currentStageId`, `propertyId`, `assignedToUserId`, `source`, `status`, `notes`, `budget`, `budgetCurrency`, `lostReason`, `convertedAt`, `lostAt`, `lastContactAt`, `staleDays`, `isActive`.
 - La etapa actual es `currentStageId`, y el lead guarda además su embudo en `pipelineId`. Al descartarse conserva `lostReason` y `lostAt`; al convertirse, `convertedAt` y la `Person` resultante en `personId`.
+- `deletedAt`, `deletedById` y `deletedVia` (ADR-0020): `deletedVia` es el id de la persona cuya baja arrastró al interesado. Restaurar a la persona devuelve los que tienen su `deletedVia`; un interesado eliminado por separado se restaura solo (`POST /leads/:id/restore`) y únicamente con su persona viva. La restauración limpia `deletedVia`.
 
 ### LeadInteraction
 

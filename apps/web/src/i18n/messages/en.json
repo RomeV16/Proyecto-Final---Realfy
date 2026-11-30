@@ -340,7 +340,19 @@
    "IMAGE_TOO_LARGE": "The image has too many pixels. Upload a smaller photo.",
    "INVALID_IMAGE": "The image could not be read. Try another photo.",
    "REFERENCE_INACTIVE": "The person or property in the reference has been deleted and cannot be used.",
-   "PERSON_CUIT_BELONGS_TO_DELETED": "A deleted person already has this CUIT: you cannot add another person with it.",
+   "PERSON_CUIT_BELONGS_TO_DELETED": "A deleted person already has this CUIT: restore them instead of adding them again.",
+   "PERSON_DNI_BELONGS_TO_DELETED": "A deleted person already has this DNI: restore them instead of adding them again.",
+   "PERSON_NOT_DELETED": "This person is not deleted: there is nothing to restore.",
+   "PERSON_MERGED": "This person was merged into another one and cannot be restored. Their data is in the person they were merged into.",
+   "PERSON_RESTORE_CONFLICT": "Another active person already has this CUIT. If it is a different person, fix the wrong CUIT; if it is the same one, remove the CUIT from their record, restore this one and merge both from Data quality.",
+   "RESTORE_CONFLICT": "Another active record already uses a unique value of this one: it could not be restored.",
+   "PROPERTY_NOT_DELETED": "This property is not deleted: there is nothing to restore.",
+   "PROPERTY_RESTORE_CONFLICT": "Another active property already uses this external reference: resolve it before restoring.",
+   "PROVIDER_NOT_DELETED": "This provider is not deleted: there is nothing to restore.",
+   "LEAD_NOT_DELETED": "This lead is not deleted: there is nothing to restore.",
+   "LEAD_PERSON_DELETED": "The lead's person is deleted: restore the person first.",
+   "LEAD_PIPELINE_DELETED": "The lead's pipeline no longer exists: it cannot be restored.",
+   "LEAD_CHANGED": "The lead moved to another person while it was being restored: try again.",
    "PERSON_EXTERNAL_REF_BELONGS_TO_DELETED": "A deleted person already has this external reference: you cannot add another person with it.",
    "PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED": "A deleted property already has this external reference: you cannot add another property with it.",
    "EXTERNAL_REF_DELETED": "The reference belongs to a deleted person or property: it is not imported again.",
@@ -608,6 +620,7 @@
   "cancel": "Cancel",
   "delete": "Delete",
   "deletedSuffix": "(deleted)",
+  "deletedMarkLink": "View the record: it can be restored from there.",
   "deletedNotice": {
    "readOnly": "Deleted record: it is shown for reference only and cannot be changed.",
    "on": "Deleted on {date}.",
@@ -10362,6 +10375,64 @@
    "repairPreauthLimit": "Own repair limit",
    "lessorPct": "Payout percentage of {name}",
    "guaranteeAmount": "Amount of guarantee {n}"
+  }
+ },
+ "restore": {
+  "viewLabel": "Records to show",
+  "active": "Active",
+  "deleted": "Deleted",
+  "action": "Restore",
+  "actionFor": "Restore {name}",
+  "busy": "Restoring…",
+  "error": "Could not restore",
+  "done": {
+   "person": "Person restored: {name}",
+   "property": "Property restored: {name}",
+   "lead": "Lead restored: {name}",
+   "provider": "Provider restored: {name}"
+  },
+  "deletedOn": "Deleted on {date} by {user}",
+  "deletedOnNoUser": "Deleted on {date}",
+  "mergedInto": "Merged into {name}",
+  "mergedIntoHint": "Merged into {name}: it cannot be restored, its data is in that record.",
+  "leadPersonDeleted": "Its person is deleted: restore {name} first from their record.",
+  "openPerson": "Open the person's record",
+  "confirmTitle": "Restore {name}?",
+  "confirm": {
+   "person": "They become active again, with their provider profile and the leads that were deleted along with them. Anything deleted earlier, on its own, stays deleted. Portal access does not come back: you need to invite them again.",
+   "property": "It becomes active again with its photos, services and operations in the state they had. It is not published again on its own: its published listings are paused and you need to publish them again.",
+   "lead": "It goes back to the pipeline in its stage. If its person is deleted, restore the person first.",
+   "provider": "They become active again, with their person if it was deleted. If they were paused they stay paused and get no tickets until you reactivate them. Portal access does not come back on its own."
+  },
+  "summary": {
+   "title": {
+    "person": "The person was restored.",
+    "property": "The property was restored.",
+    "lead": "The lead was restored.",
+    "provider": "The provider was restored."
+   },
+   "leadsRestored": "{count, plural, one {# lead deleted along with them came back.} other {# leads deleted along with them came back.}}",
+   "leadsNotRestored": "{count, plural, one {# lead stays deleted because it was deleted on its own: restore it from Leads if needed.} other {# leads stay deleted because they were deleted on their own: restore them from Leads if needed.}}",
+   "profileRestored": "Their provider profile came back.",
+   "profilePaused": "It stayed paused; reactivate it if needed.",
+   "portalNeedsInvite": "Portal access did not come back: send them a new invitation so they can sign in again.",
+   "listingsPaused": "{count, plural, one {Its published listing was paused: publish it again if needed.} other {Its # published listings were paused: publish them again if needed.}}",
+   "notRepublished": "It is not published anywhere: publish it when it fits.",
+   "parentDeleted": "Its building is still deleted.",
+   "stageChanged": "Its stage no longer exists: it moved to the default stage of the pipeline.",
+   "dniTwin": "Another person has the same DNI ({name}): check whether they are the same person and merge them from Data quality.",
+   "roleRestored": "They are a provider again: their profile and role came back.",
+   "dismiss": "Close"
+  },
+  "ownerDeleted": {
+   "PERSON_CUIT_BELONGS_TO_DELETED": "This CUIT belongs to {name}, who is deleted. Instead of adding them again, restore them: they come back with all their history.",
+   "PERSON_DNI_BELONGS_TO_DELETED": "This DNI belongs to {name}, who is deleted. Instead of adding them again, restore them: they come back with all their history.",
+   "PERSON_EXTERNAL_REF_BELONGS_TO_DELETED": "This external reference belongs to {name}, who is deleted. Instead of adding them again, restore them: they come back with all their history.",
+   "unknownName": "a person",
+   "askAdmin": "Ask an Admin or a Manager to restore them.",
+   "viewRecord": "View record",
+   "restoredHint": "{name} was restored and is active again. Find them and use them instead of adding them again.",
+   "hidden": "That value belongs to a deleted person: you cannot add another person with it."
   }
  }
 }

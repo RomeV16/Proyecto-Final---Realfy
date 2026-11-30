@@ -21,6 +21,8 @@ import { Icon } from '@/components/ui/icon';
 import { formatLocalDate } from '@/lib/format';
 import { useCan, useCanRead } from '@/lib/permissions';
 import { DeletedNotice } from '@/components/ui/deleted-notice';
+import { RestoreButton, type RestoreResult } from '@/components/restore/restore-button';
+import { RestoreSummary } from '@/components/restore/restore-summary';
 import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { ReadGate } from '@/components/ui/read-gate';
 import { PersonBankAccounts } from '@/components/parties/person-bank-accounts';
@@ -80,6 +82,8 @@ interface PersonDetail {
   /** Persona eliminada: la ficha se muestra solo para consulta. */
   deletedAt?: string | null;
   deletedBy?: { id: string; name: string } | null;
+  /** Persona unida con otra: no se restaura. */
+  mergedInto?: { id: string; name: string } | null;
   roles: PersonRoleAssignment[];
   documents: PersonDocument[];
   createdAt: string;
@@ -816,6 +820,7 @@ export default function PersonDetailPage() {
   const confirm = useConfirm();
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'data' | 'accounts' | 'powers' | 'lessorships'>('data');
+  const [restored, setRestored] = useState<RestoreResult | null>(null);
 
   // Una persona eliminada se ve para consulta (los históricos la enlazan): sin acciones.
   const deleted = Boolean(person?.deletedAt);
@@ -924,7 +929,25 @@ export default function PersonDetailPage() {
         />
       ) : (
         <div className="space-y-6 w-full max-w-2xl">
-          <DeletedNotice deletedAt={person.deletedAt} deletedBy={person.deletedBy} />
+          <DeletedNotice
+            deletedAt={person.deletedAt}
+            deletedBy={person.deletedBy}
+            mergedInto={person.mergedInto}
+            action={
+              <RestoreButton
+                kind="person"
+                id={person.id}
+                name={fullName}
+                variant="primary"
+                onRestored={(result) => {
+                  setRestored(result);
+                  void queryClient.invalidateQueries({ queryKey: ['persons'] });
+                  void loadPerson();
+                }}
+              />
+            }
+          />
+          <RestoreSummary kind="person" result={restored} onDismiss={() => setRestored(null)} />
           {/* Person summary card */}
           <div className="bg-white rounded-xl border border-slate-200 p-5">
             <div className="flex items-start justify-between gap-4">

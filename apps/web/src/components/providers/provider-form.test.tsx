@@ -4,6 +4,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '@/components/index-data/test-utils';
 
+const readAccess = vi.hoisted(() => ({ loading: false }));
+vi.mock('@/lib/read-access', () => ({
+  useReadAccess: () => (readAccess.loading ? null : { 'persons.document': false, 'persons.bankAccounts': false }),
+}));
+
 const { apiClient } = vi.hoisted(() => ({ apiClient: vi.fn() }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -23,6 +28,27 @@ describe('ProviderForm', () => {
 
   it('parseList limpia, descarta vacíos y repetidos', () => {
     expect(parseList(' Plomería, ,Gas,Plomería ')).toEqual(['Plomería', 'Gas']);
+  });
+
+  it('CP-3132 — la edición del proveedor no se puede guardar mientras la política de lectura carga', async () => {
+    readAccess.loading = true;
+    renderEs(
+      <ProviderForm
+        mode="edit"
+        providerId="pv-1"
+        initial={{ firstName: 'A', lastName: 'B', rubros: 'Gas', coverageZones: 'CABA' }}
+        onSaved={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('button', { name: /Guardar/ })).toBeDisabled();
+    readAccess.loading = false;
+  });
+
+  it('CP-3128 — providerBody no manda vacío al editar el CUIT que la política le oculta al rol; si lo escribe, sí', () => {
+    const values = { firstName: 'A', lastName: 'B', email: '', phone: '', cuit: '', rubros: 'Gas', coverageZones: 'CABA', notes: '' };
+    expect(providerBody(values, 'edit', false)).not.toHaveProperty('cuit');
+    expect(providerBody(values, 'edit', true)).toMatchObject({ cuit: null });
+    expect(providerBody({ ...values, cuit: '20-11111111-2' }, 'edit', false)).toMatchObject({ cuit: '20-11111111-2' });
   });
 
   it('providerBody omite lo vacío al crear y manda null al editar', () => {

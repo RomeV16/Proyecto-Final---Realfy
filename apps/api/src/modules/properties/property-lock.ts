@@ -14,3 +14,13 @@ export async function lockPropertyRow(tx: any, propertyId: string, tenantId?: st
     : await tx.$queryRaw(Prisma.sql`SELECT id FROM properties WHERE id = ${propertyId} AND "deletedAt" IS NULL FOR UPDATE`);
   return rows.length > 0;
 }
+
+/**
+ * Bloquea la fila de la propiedad aunque esté eliminada (FOR UPDATE, sin la condición de `deletedAt`). Lo usa la
+ * liberación de la operación al registrar la entrega, que también corre sobre una propiedad eliminada.
+ */
+export async function lockPropertyRowEvenIfDeleted(tx: any, propertyId: string): Promise<void> {
+  await tx.$queryRaw(Prisma.sql`SELECT set_config('lock_timeout', ${`${lockTimeoutMs()}ms`}, true)`);
+  await tx.$queryRaw(Prisma.sql`-- incluye eliminados: la entrega libera también la operación de una propiedad eliminada.
+    SELECT id FROM properties WHERE id = ${propertyId} FOR UPDATE`);
+}
