@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@/lib/amount-input';
 import { PenaltyConfigSchema, type PenaltyConfig } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { useCan } from '@/lib/permissions';
@@ -30,11 +31,12 @@ interface Props {
  */
 export function ContractPenaltyRule({ contractId, own, onChanged }: Props) {
   const t = useTranslations('punitorios.contractRule');
+  const locale = useLocale() as NumberLocale;
   const canManage = useCan('contractRules.manage');
   const describe = usePenaltyRuleText();
   const [tenantRule, setTenantRule] = useState<PenaltyConfig | null>(null);
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState<PenaltyRuleForm>(() => ruleToForm(null));
+  const [form, setForm] = useState<PenaltyRuleForm>(() => ruleToForm(null, locale));
   const [inherit, setInherit] = useState(false);
   const [from, setFrom] = useState('');
   const [errors, setErrors] = useState<Partial<Record<keyof PenaltyRuleForm, string>>>({});
@@ -63,7 +65,7 @@ export function ContractPenaltyRule({ contractId, own, onChanged }: Props) {
   const inForce = ownRule ?? tenantRule;
 
   function openDialog() {
-    setForm(ruleToForm(ownRule ?? tenantRule));
+    setForm(ruleToForm(ownRule ?? tenantRule, locale));
     setInherit(false);
     setFrom(today());
     setErrors({});
@@ -76,7 +78,7 @@ export function ContractPenaltyRule({ contractId, own, onChanged }: Props) {
     e.preventDefault();
     let penaltyConfig: PenaltyConfig | null = null;
     if (!inherit) {
-      const result = formToRule(form);
+      const result = formToRule(form, locale);
       if (!result.ok) {
         setErrors(result.errors);
         return;

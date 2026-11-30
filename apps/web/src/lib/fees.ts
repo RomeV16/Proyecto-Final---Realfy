@@ -20,9 +20,9 @@ import {
   sumMoney,
   type CreateFeeInput,
 } from '@realfy/shared';
-import { parsePositiveAmount } from './cash';
+import { readPositiveAmount } from './cash';
 import { sharedFormSchema } from './form-schema';
-import { toDecimalString } from './index-values';
+import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT_4, readAmount, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -275,8 +275,12 @@ export interface FeeDraft {
   staffCommissionPct: string;
 }
 
-/** Formulario de alta con la propuesta de la API; `keep` conserva lo ya escrito (el valor de una venta). */
-export function draftFromPreview(preview: FeePreview, keep: Partial<FeeDraft> = {}): FeeDraft {
+/**
+ * Formulario de alta con la propuesta de la API; `keep` conserva lo ya escrito (el valor de una venta). Los importes y
+ * porcentajes de la propuesta se muestran como se escriben en el idioma de la interfaz.
+ */
+export function draftFromPreview(preview: FeePreview, locale: NumberLocale, keep: Partial<FeeDraft> = {}): FeeDraft {
+  const shown = (value: string | null | undefined) => editableAmount(value, locale);
   return {
     kind: preview.kind,
     contractId: preview.contractId ?? '',
@@ -284,13 +288,13 @@ export function draftFromPreview(preview: FeePreview, keep: Partial<FeeDraft> = 
     propertyId: preview.propertyId ?? '',
     valuationId: preview.valuationId ?? '',
     basis: preview.basis,
-    baseAmount: preview.baseAmount,
-    pct: preview.pct ?? '',
+    baseAmount: shown(preview.baseAmount),
+    pct: shown(preview.pct),
     currency: preview.currency,
     payerMode: preview.payerMode,
-    payers: preview.payers.map((p) => ({ ...p })),
+    payers: preview.payers.map((p) => ({ ...p, sharePct: shown(p.sharePct) })),
     vatMode: preview.vatMode,
-    vatPct: preview.vatPct,
+    vatPct: shown(preview.vatPct),
     installments: String(preview.installments),
     firstDueDate: preview.firstDueDate,
     adjustInstallments: preview.adjustInstallments,
@@ -298,20 +302,21 @@ export function draftFromPreview(preview: FeePreview, keep: Partial<FeeDraft> = 
     staff: [],
     notes: '',
     staffCommissionBase: preview.staffCommissionBase,
-    staffCommissionPct: preview.staffCommissionPct,
+    staffCommissionPct: shown(preview.staffCommissionPct),
     ...keep,
   };
 }
 
 const orNull = (value: string): string | null => value.trim() || null;
-const decimal = (raw: string): string => toDecimalString(raw ?? '') ?? raw;
 
 /** Con más de uno que paga y en reparto, cada uno lleva su parte. */
 const splitsShares = (draft: Pick<FeeDraft, 'payerMode' | 'payers'>): boolean =>
   draft.payerMode === FeePayerMode.Reparto && draft.payers.length > 1;
 
 /** Cuerpo de `POST /fees` con los valores del formulario. */
-export function feeBody(draft: FeeDraft): Record<string, unknown> {
+export function feeBody(draft: FeeDraft, locale: NumberLocale): Record<string, unknown> {
+  const money = (raw: string): string => readAmount(raw, locale, MONEY) ?? raw;
+  const decimal = (raw: string): string => readAmount(raw, locale, PERCENT_4) ?? raw;
   const rental = Boolean(draft.contractId || draft.contractPeriodId);
   const split = splitsShares(draft);
   return {
@@ -321,7 +326,7 @@ export function feeBody(draft: FeeDraft): Record<string, unknown> {
     propertyId: orNull(draft.propertyId),
     valuationId: orNull(draft.valuationId),
     basis: draft.basis,
-    baseAmount: decimal(draft.baseAmount),
+    baseAmount: money(draft.baseAmount),
     pct: draft.basis === FeeBasis.MontoFijo ? null : decimal(draft.pct),
     currency: draft.currency,
     payers: draft.payers.map((p) => ({
@@ -341,11 +346,31 @@ export function feeBody(draft: FeeDraft): Record<string, unknown> {
   };
 }
 
-export type DraftCheck = { ok: true; body: CreateFeeInput } | { ok: false; field: string };
+/** `message` es la clave de `validation.*` cuando un número escrito no se entiende en el idioma. */
+export type DraftCheck = { ok: true; body: CreateFeeInput } | { ok: false; field: string; message?: string };
+
+/** Lo que escribió la persona que no se lee como número en el idioma de la interfaz: el primer campo y por qué. */
+function unreadableNumber(draft: FeeDraft, locale: NumberLocale): { field: string; message: string } | null {
+  const rows: [string, string, typeof MONEY][] = [
+    ['baseAmount', draft.baseAmount, MONEY],
+    ...(draft.basis === FeeBasis.MontoFijo ? [] : [['pct', draft.pct, PERCENT_4] as [string, string, typeof MONEY]]),
+    ...(draft.vatMode === FeeVatMode.NoAplica ? [] : [['vatPct', draft.vatPct, PERCENT_4] as [string, string, typeof MONEY]]),
+    ...(splitsShares(draft) ? draft.payers.map((p) => ['payers', p.sharePct, PERCENT_4] as [string, string, typeof MONEY]) : []),
+    ...draft.shares.map((s) => ['shares', s.pct, PERCENT_4] as [string, string, typeof MONEY]),
+    ...draft.staff.map((s) => ['staff', s.pct, PERCENT_4] as [string, string, typeof MONEY]),
+  ];
+  for (const [field, raw, spec] of rows) {
+    const message = amountIssue(raw, locale, spec);
+    if (message) return { field, message };
+  }
+  return null;
+}
 
 /** Valida el formulario con el esquema compartido; si falla, el primer campo con error. */
-export function checkDraft(draft: FeeDraft): DraftCheck {
-  const result = CreateFeeSchema.safeParse(feeBody(draft));
+export function checkDraft(draft: FeeDraft, locale: NumberLocale): DraftCheck {
+  const unreadable = unreadableNumber(draft, locale);
+  if (unreadable) return { ok: false, ...unreadable };
+  const result = CreateFeeSchema.safeParse(feeBody(draft, locale));
   if (result.success) return { ok: true, body: result.data };
   return { ok: false, field: String(result.error.issues[0]?.path[0] ?? 'form') };
 }
@@ -361,10 +386,11 @@ export interface DraftEstimate {
 }
 
 /** Estimación en vivo del honorario; null mientras falte un número o no cierre el reparto. */
-export function draftEstimate(draft: FeeDraft): DraftEstimate | null {
-  const base = toDecimalString(draft.baseAmount ?? '');
-  const pct = toDecimalString(draft.pct ?? '');
-  const vat = draft.vatMode === FeeVatMode.NoAplica ? '0' : toDecimalString(draft.vatPct ?? '');
+export function draftEstimate(draft: FeeDraft, locale: NumberLocale): DraftEstimate | null {
+  const decimal = (raw: string | undefined): string | null => readAmount(raw ?? '', locale, PERCENT_4);
+  const base = readAmount(draft.baseAmount ?? '', locale, MONEY);
+  const pct = decimal(draft.pct);
+  const vat = draft.vatMode === FeeVatMode.NoAplica ? '0' : decimal(draft.vatPct);
   const count = Number(draft.installments);
   const fixed = draft.basis === FeeBasis.MontoFijo;
   if (base === null || vat === null || (!fixed && pct === null)) return null;
@@ -373,14 +399,14 @@ export function draftEstimate(draft: FeeDraft): DraftEstimate | null {
     const gross = fixed ? base : pctOf(base, pct!).toFixed(2);
     const payerCount = Math.max(draft.payers.length, 1);
     const grosses = splitsShares(draft)
-      ? splitBetweenPayers(gross, draft.payers.map((p) => toDecimalString(p.sharePct) ?? '0')).map((g) => g.toFixed(2))
+      ? splitBetweenPayers(gross, draft.payers.map((p) => decimal(p.sharePct) ?? '0')).map((g) => g.toFixed(2))
       : Array.from({ length: payerCount }, () => gross);
     const amounts = grosses.map((g) => feeAmounts(g, draft.vatMode as FeeVatMode, vat));
     const net = sumMoney(amounts.map((a) => a.net));
     const dist = distributeFee({
       net,
-      sharesPct: draft.shares.map((s) => toDecimalString(s.pct) ?? '0'),
-      staffPct: draft.staff.map((s) => toDecimalString(s.pct) ?? '0'),
+      sharesPct: draft.shares.map((s) => decimal(s.pct) ?? '0'),
+      staffPct: draft.staff.map((s) => decimal(s.pct) ?? '0'),
       staffBase: draft.staffCommissionBase as StaffCommissionBase,
     });
     return {
@@ -409,7 +435,7 @@ export interface PayInstallmentFormValues {
 export const payInstallmentFormSchema = sharedFormSchema(
   'fees',
   PayFeeInstallmentSchema,
-  (v) => {
+  (v, locale) => {
     const toLessor = v.settlement === FeeSettlement.CuentaLocador;
     const amount = (v.amount ?? '').trim();
     return {
@@ -417,11 +443,13 @@ export const payInstallmentFormSchema = sharedFormSchema(
       accountId: toLessor ? null : orNull(v.accountId ?? ''),
       method: v.method,
       date: v.date,
-      ...(amount === '' ? {} : { amount: parsePositiveAmount(amount) ?? amount }),
+      ...(amount === '' ? {} : { amount: readPositiveAmount(amount, locale) ?? amount }),
       note: orNull(v.note ?? ''),
     };
   },
   'amount',
+  {},
+  { amount: MONEY_POSITIVE },
 );
 
 export interface PayCommissionFormValues {

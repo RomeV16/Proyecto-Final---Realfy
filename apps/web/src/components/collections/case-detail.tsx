@@ -155,7 +155,7 @@ export function CaseDetail({ id }: { id: string }) {
         submitLabel={t('dialogs.agreement.submit')}
         fields={[
           { name: 'payOn', label: t('fields.payOn'), kind: 'date', required: true },
-          { name: 'amount', label: t('fields.agreedAmount'), kind: 'number', hint: t('fields.agreedAmountHint') },
+          { name: 'amount', label: t('fields.agreedAmount'), kind: 'amount', hint: t('fields.agreedAmountHint') },
           note,
         ]}
         initial={{ payOn: today() }}
@@ -163,7 +163,7 @@ export function CaseDetail({ id }: { id: string }) {
           send(
             `${base}/agreement`,
             'POST',
-            { payOn: v.payOn, ...(v.amount.trim() ? { amount: v.amount.trim().replace(',', '.') } : {}), ...optional(v.note) },
+            { payOn: v.payOn, ...(v.amount.trim() ? { amount: v.amount.trim() } : {}), ...optional(v.note) },
             t('dialogs.agreement.done'),
           )
         }

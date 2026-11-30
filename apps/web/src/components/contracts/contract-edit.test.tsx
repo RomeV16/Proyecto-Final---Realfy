@@ -120,7 +120,7 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
       method: 'PATCH',
       body: {
         startDate: '2026-03-01',
-        rentAmount: '250000.5',
+        rentAmount: '250000.50',
         rentCurrency: 'USD',
         endDate: '2027-03-01',
         adjustmentPeriod: 'Semestral',
@@ -144,11 +144,11 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
     const user = await renderEdit();
     fireEvent.change(screen.getByLabelText(/^Fecha de fin/), { target: { value: '2025-01-01' } });
     await user.clear(screen.getByLabelText(/^Alquiler mensual/));
-    await user.type(screen.getByLabelText(/^Alquiler mensual/), '12.345');
+    await user.type(screen.getByLabelText(/^Alquiler mensual/), '12,345');
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     expect(screen.getByText('La fecha de fin tiene que ser posterior a la de inicio.')).toBeInTheDocument();
-    expect(screen.getByText('Ingresá el alquiler mensual, mayor que cero.')).toBeInTheDocument();
+    expect(screen.getAllByText('Tiene demasiados decimales.').length).toBeGreaterThan(0);
     expect(writes).toHaveLength(0);
   });
 
@@ -199,7 +199,7 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
       expect(writes).toContainEqual({
         path: '/contracts/c-1/guarantees/gu-1',
         method: 'PATCH',
-        body: expect.objectContaining({ type: 'Seguro_de_caucion', issuer: 'Otra aseguradora', amount: '5000', currency: 'ARS' }),
+        body: expect.objectContaining({ type: 'Seguro_de_caucion', issuer: 'Otra aseguradora', amount: '5000.00', currency: 'ARS' }),
       }),
     );
 

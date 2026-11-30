@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@/lib/amount-input';
 import { ContractPeriodKind, FeeKind, SaleAsset } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { checkDraft, draftFromPreview, FEE_KINDS, isRentalKind, type FeeDraft, type FeePreview } from '@/lib/fees';
@@ -84,6 +85,8 @@ function keepFrom(prev: FeeDraft | null, preview: FeePreview): Partial<FeeDraft>
 export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId = '', onClose, onSaved }: Props) {
   const t = useTranslations('fees.create');
   const tFees = useTranslations('fees');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const tCommon = useTranslations('common');
   // Contrato y propiedad se eligen con búsqueda en el servidor: sin tope de 100 (DEF-259).
   const [pickedContract, setPickedContract] = useState<PickerContract | null>(null);
@@ -127,7 +130,7 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
       try {
         const preview = await apiClient<FeePreview>(`/fees/preview?${params.toString()}`);
         if (cancelled) return;
-        setDraft((prev) => draftFromPreview(preview, keepFrom(prev, preview)));
+        setDraft((prev) => draftFromPreview(preview, locale, keepFrom(prev, preview)));
         setTotal(preview.contractTotal ?? null);
       } catch (err) {
         if (cancelled) return;
@@ -140,7 +143,7 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
     return () => {
       cancelled = true;
     };
-  }, [rental, scope.kind, scope.contractId, scope.contractPeriodId, scope.propertyId, scope.saleAsset]);
+  }, [rental, scope.kind, scope.contractId, scope.contractPeriodId, scope.propertyId, scope.saleAsset, locale]);
 
   const putScope = (patch: Partial<Scope>) => setScope((prev) => ({ ...prev, ...patch }));
   const putDraft = (patch: Partial<FeeDraft>) => {
@@ -150,9 +153,9 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
 
   async function save() {
     if (!draft) return;
-    const check = checkDraft(draft);
+    const check = checkDraft(draft, locale);
     if (!check.ok) {
-      setFieldError(check.field);
+      setFieldError(check.message ?? check.field);
       return;
     }
     setSaving(true);
@@ -260,7 +263,11 @@ export function FeeCreateDialog({ initialKind = FeeKind.AltaAlquiler, contractId
         {draft && <FeeDraftEditor draft={draft} onChange={putDraft} users={users} />}
         {fieldError && (
           <p role="alert" className="text-sm text-[var(--color-danger)]">
-            {tFees.has(`errors.${fieldError}`) ? tFees(`errors.${fieldError}`) : tFees('errors.form')}
+            {fieldError.startsWith('validation.')
+              ? tAll(fieldError)
+              : tFees.has(`errors.${fieldError}`)
+                ? tFees(`errors.${fieldError}`)
+                : tFees('errors.form')}
           </p>
         )}
         {saveError != null && <ErrorNotice error={saveError} fallback={t('saveError')} />}

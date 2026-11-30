@@ -137,7 +137,7 @@ describe('ContractDeposit', () => {
     expect(path).toBe('/contracts/c1/deposit');
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body)).toMatchObject({
-      amount: '150000',
+      amount: '150000.00',
       currency: 'ARS',
       heldBy: 'Locador',
       heldByPersonId: 'l1',

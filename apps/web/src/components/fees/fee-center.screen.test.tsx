@@ -268,7 +268,7 @@ describe('Honorarios: cuotas', () => {
 
     const dialog = within(lastDialog());
     expect(dialog.getByText(/Luis Locador \(Locador\)/)).toBeInTheDocument();
-    expect(dialog.getByLabelText(/Importe/)).toHaveValue('33000.00');
+    expect(dialog.getByLabelText(/Importe/)).toHaveValue('33000');
     await waitFor(() => expect(dialog.getByRole('option', { name: 'Caja Pesos' })).toBeInTheDocument());
     expect(dialog.queryByRole('option', { name: 'Banco Dólares' })).not.toBeInTheDocument();
     await user.selectOptions(dialog.getByLabelText(/^Cuenta/), CAJA_ID);
@@ -310,7 +310,7 @@ describe('Honorarios: cuotas', () => {
     await user.clear(dialog.getByLabelText(/Importe/));
     await user.type(dialog.getByLabelText(/Importe/), 'abc');
     await user.click(dialog.getByRole('button', { name: 'Registrar cobro' }));
-    expect(await dialog.findByText('El importe tiene que ser positivo, con hasta 2 decimales.')).toBeInTheDocument();
+    expect(await dialog.findByText(/Escribí el número así/)).toBeInTheDocument();
 
     await user.clear(dialog.getByLabelText(/Importe/));
     await user.click(dialog.getByRole('button', { name: 'Registrar cobro' }));
@@ -460,7 +460,7 @@ describe('Honorarios: alta', () => {
     expect(dialog.getByText('Elegí el contrato para calcular el honorario.')).toBeInTheDocument();
     await pick(user, screen.getByRole('dialog'), 'Contrato', /Depto Sintético · 2026-11/);
 
-    await waitFor(() => expect(dialog.getByLabelText('Base')).toHaveValue('1200000.00'));
+    await waitFor(() => expect(dialog.getByLabelText('Base')).toHaveValue('1200000'));
     expect(calls((p) => p.startsWith('/fees/preview?'))[0][0]).toBe(`/fees/preview?kind=AltaAlquiler&contractId=${CONTRACT_ID}`);
     expect(dialog.getByText(/24 meses del 2026-11-01 al 2028-10-31/)).toBeInTheDocument();
     expect(dialog.getByLabelText('Porcentaje')).toHaveValue('5');
@@ -551,7 +551,7 @@ describe('Honorarios: alta', () => {
     expect(bodyOf('/fees')).toMatchObject({
       kind: 'Venta',
       basis: 'ValorOperacion',
-      baseAmount: '100000',
+      baseAmount: '100000.00',
       pct: '3',
       currency: 'USD',
       payerMode: 'CadaParte',

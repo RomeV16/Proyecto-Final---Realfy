@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, MONEY, PERCENT, readAmount, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import {
   AdjustmentBase,
   AdjustmentPeriod,
@@ -34,7 +36,13 @@ const KINDS = Object.values(ContractAgreementKind).filter(
   (kind) => kind !== ContractAgreementKind.Prorroga && kind !== ContractAgreementKind.Renovacion,
 );
 
-const DECIMAL = /^\d+(\.\d{1,2})?$/;
+/** Qué admite cada importe o porcentaje que un convenio puede cambiar. */
+const DECIMAL_SPECS: Record<'customPct' | 'rentOverride' | 'discountPct' | 'discountAmount', AmountSpec> = {
+  customPct: PERCENT,
+  rentOverride: MONEY,
+  discountPct: PERCENT,
+  discountAmount: MONEY,
+};
 
 interface AgreementDialogProps {
   contractId: string;
@@ -94,6 +102,8 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
   const t = useTranslations('contractRules.agreementForm');
   const tRules = useTranslations('contractRules');
   const tContracts = useTranslations('contracts');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const editing = Boolean(agreement);
   const [form, setForm] = useState<FormState>(() => initial(agreement));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -117,7 +127,8 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
     if (form.paymentFlow) patch.paymentFlow = form.paymentFlow;
     // Importes y porcentajes viajan como texto decimal.
     for (const key of ['customPct', 'rentOverride', 'discountPct', 'discountAmount'] as const) {
-      if (form[key].trim()) patch[key] = form[key].trim().replace(',', '.');
+      const value = readAmount(form[key], locale, DECIMAL_SPECS[key]);
+      if (value !== null) patch[key] = value;
     }
     return patch;
   }
@@ -131,8 +142,8 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
     if (form.documentUrl.trim() && !/^https?:\/\//i.test(form.documentUrl.trim())) found.documentUrl = t('urlInvalid');
     if (!editing && changesRules && Object.keys(patch).length === 0) found.termsPatch = t('patchRequired');
     for (const key of ['customPct', 'rentOverride', 'discountPct', 'discountAmount'] as const) {
-      const value = form[key].trim().replace(',', '.');
-      if (value && !DECIMAL.test(value)) found[key] = t('decimalInvalid');
+      const issue = amountIssue(form[key], locale, DECIMAL_SPECS[key]);
+      if (issue) found[key] = tAll(issue);
     }
     if (form.dueDay !== '' && !(Number(form.dueDay) >= 1 && Number(form.dueDay) <= 28)) found.dueDay = t('dueDayInvalid');
     if (form.indexLagMonths !== '' && !(Number(form.indexLagMonths) >= 0 && Number(form.indexLagMonths) <= 12)) {
@@ -274,7 +285,7 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
                   )}
                 </FormField>
                 <FormField label={tRules('customPct')} error={errors.customPct}>
-                  {(c) => <Input {...c} inputMode="decimal" value={form.customPct} placeholder={t('unchanged')} onChange={(e) => set('customPct', e.target.value)} />}
+                  {(c) => <AmountInput {...c} spec={PERCENT} value={form.customPct} placeholder={t('unchanged')} onChange={(v) => set('customPct', v)} />}
                 </FormField>
                 <FormField label={tRules('dueDay')} error={errors.dueDay}>
                   {(c) => <Input {...c} inputMode="numeric" value={form.dueDay} placeholder={t('unchanged')} onChange={(e) => set('dueDay', e.target.value.replace(/\D/g, ''))} />}
@@ -292,13 +303,13 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
                   )}
                 </FormField>
                 <FormField label={tRules('rentOverride')} error={errors.rentOverride}>
-                  {(c) => <Input {...c} inputMode="decimal" value={form.rentOverride} placeholder={t('unchanged')} onChange={(e) => set('rentOverride', e.target.value)} />}
+                  {(c) => <AmountInput {...c} spec={MONEY} value={form.rentOverride} placeholder={t('unchanged')} onChange={(v) => set('rentOverride', v)} />}
                 </FormField>
                 <FormField label={tRules('discountPct')} error={errors.discountPct}>
-                  {(c) => <Input {...c} inputMode="decimal" value={form.discountPct} placeholder={t('unchanged')} onChange={(e) => set('discountPct', e.target.value)} />}
+                  {(c) => <AmountInput {...c} spec={PERCENT} value={form.discountPct} placeholder={t('unchanged')} onChange={(v) => set('discountPct', v)} />}
                 </FormField>
                 <FormField label={tRules('discountAmount')} error={errors.discountAmount}>
-                  {(c) => <Input {...c} inputMode="decimal" value={form.discountAmount} placeholder={t('unchanged')} onChange={(e) => set('discountAmount', e.target.value)} />}
+                  {(c) => <AmountInput {...c} spec={MONEY} value={form.discountAmount} placeholder={t('unchanged')} onChange={(v) => set('discountAmount', v)} />}
                 </FormField>
               </div>
             </fieldset>

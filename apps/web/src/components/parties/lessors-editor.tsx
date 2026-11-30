@@ -5,6 +5,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LessorCapacity } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
+import { PERCENT_4, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { today as todayInBA } from '@/lib/today';
 import { toast } from '@/lib/toast';
 import { Button } from '@/components/ui/button';
@@ -53,10 +55,10 @@ interface PersonResources {
   accounts: BankAccount[];
 }
 
-function initialDrafts(lessors: ContractLessor[], legacyOwners: PartyPerson[]): LessorDraft[] {
-  if (lessors.length > 0) return lessors.map(draftFromLessor);
+function initialDrafts(lessors: ContractLessor[], legacyOwners: PartyPerson[], locale: NumberLocale): LessorDraft[] {
+  if (lessors.length > 0) return lessors.map((l) => draftFromLessor(l, locale));
   if (legacyOwners.length > 0) {
-    const shares = equalShares(legacyOwners.length);
+    const shares = equalShares(legacyOwners.length, locale);
     return legacyOwners.map((person, i) => emptyDraft({ person, payoutPct: shares[i] }));
   }
   return [emptyDraft()];
@@ -79,7 +81,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
   const t = useTranslations('parties.lessors');
   const tCap = useTranslations('parties.capacity');
   const tCommon = useTranslations('common');
-  const locale = useLocale();
+  const locale = useLocale() as NumberLocale;
 
   const [drafts, setDrafts] = useState<LessorDraft[]>([]);
   const [resources, setResources] = useState<Record<string, PersonResources>>({});
@@ -89,7 +91,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
 
   useEffect(() => {
     if (!open) return;
-    setDrafts(initialDrafts(lessors, legacyOwners));
+    setDrafts(initialDrafts(lessors, legacyOwners, locale));
     setError(null);
     setTouched(false);
     // Se parte de lo guardado cada vez que se abre.
@@ -118,8 +120,8 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
     }
   }, [personIds, resources]);
 
-  const check = checkShares(drafts, contract);
-  const rowErrors = lessorRowErrors(drafts);
+  const check = checkShares(drafts, contract, locale);
+  const rowErrors = lessorRowErrors(drafts, locale);
   const canSave = check.ok && Object.keys(rowErrors).length === 0 && !saving;
 
   function update(key: string, patch: Partial<LessorDraft>) {
@@ -135,7 +137,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
   function splitEqually() {
     setTouched(true);
     setDrafts((prev) => {
-      const shares = equalShares(prev.length);
+      const shares = equalShares(prev.length, locale);
       return prev.map((d, i) => ({ ...d, payoutPct: shares[i] }));
     });
   }
@@ -148,7 +150,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
     try {
       await apiClient(`/contracts/${contract.id}/lessors`, {
         method: 'PUT',
-        body: JSON.stringify(lessorsPayload(drafts)),
+        body: JSON.stringify(lessorsPayload(drafts, locale)),
       });
       toast.success(t('saved'));
       onSaved();
@@ -161,7 +163,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
   }
 
   const exact = check.ok && check.missing === 0 && check.invalidDates.length === 0;
-  const diff = formatUnitsPct(Math.abs(check.missing));
+  const diff = formatUnitsPct(Math.abs(check.missing), locale);
   const apiDates = invalidDatesOf(error);
 
   return (
@@ -187,7 +189,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
               .filter((a): a is PartyPerson => Boolean(a));
             const uniquePayees = payees.filter((a, i) => payees.findIndex((b) => b.id === a.id) === i);
             const errs = rowErrors[index] ?? {};
-            const pctInvalid = d.payoutPct !== '' && normalizePct(d.payoutPct) === null;
+            const pctInvalid = d.payoutPct !== '' && normalizePct(d.payoutPct, locale) === null;
             const name = d.person ? personName(d.person) : t('newLessor', { n: index + 1 });
             return (
               <fieldset key={d.key} className="space-y-3 rounded-xl border border-[var(--color-border)] p-4">
@@ -217,13 +219,12 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
                     error={pctInvalid || (touched && errs.payoutPct) ? t('errors.payoutPct') : undefined}
                   >
                     {(c) => (
-                      <Input
+                      <AmountInput
                         {...c}
-                        inputMode="decimal"
-                        autoComplete="off"
-                        placeholder="50,0000"
+                        spec={PERCENT_4}
+                        placeholder={locale === 'es' ? '50,0000' : '50.0000'}
                         value={d.payoutPct}
-                        onChange={(e) => update(d.key, { payoutPct: e.target.value })}
+                        onChange={(payoutPct) => update(d.key, { payoutPct })}
                       />
                     )}
                   </FormField>
@@ -310,7 +311,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
                 : 'rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900'
             }
           >
-            <p className="font-medium">{t('sum', { sum: formatUnitsPct(check.units) })}</p>
+            <p className="font-medium">{t('sum', { sum: formatUnitsPct(check.units, locale) })}</p>
             {exact && <p>{t('sumOk')}</p>}
             {!exact && check.incomplete && <p>{t('sumIncomplete')}</p>}
             {!check.incomplete && check.missing > 0 && <p>{t('sumMissing', { diff })}</p>}
@@ -320,7 +321,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
               <ul className="mt-1 list-disc pl-5">
                 {check.invalidDates.slice(0, 5).map((d) => (
                   <li key={d.date.toISOString()}>
-                    {t('invalidDate', { date: formatDate(d.date, 'numeric', locale), sum: d.sum.replace('.', ',') })}
+                    {t('invalidDate', { date: formatDate(d.date, 'numeric', locale), sum: locale === 'es' ? d.sum.replace('.', ',') : d.sum })}
                   </li>
                 ))}
               </ul>
@@ -334,7 +335,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
                 <ul className="list-disc pl-5 text-sm text-[var(--color-danger)]">
                   {apiDates.map((d) => (
                     <li key={d.date}>
-                      {t('invalidDate', { date: formatDate(d.date, 'numeric', locale), sum: d.sum.replace('.', ',') })}
+                      {t('invalidDate', { date: formatDate(d.date, 'numeric', locale), sum: locale === 'es' ? d.sum.replace('.', ',') : d.sum })}
                     </li>
                   ))}
                 </ul>

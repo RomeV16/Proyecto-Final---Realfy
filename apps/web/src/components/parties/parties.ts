@@ -7,6 +7,7 @@ import {
   unitsToPct,
   type InvalidShareDate,
 } from '@realfy/shared';
+import { editableAmount, PERCENT_4, readAmount, type NumberLocale } from '@/lib/amount-input';
 
 /* Tipos de lo que devuelve la API de partes (locadores, poderes, cuentas, titulares). */
 
@@ -133,13 +134,13 @@ export function emptyDraft(overrides: Partial<LessorDraft> = {}): LessorDraft {
   };
 }
 
-export function draftFromLessor(l: ContractLessor): LessorDraft {
+export function draftFromLessor(l: ContractLessor, locale: NumberLocale): LessorDraft {
   return {
     key: newDraftKey(),
     id: l.id,
     person: l.person,
     capacity: l.capacity,
-    payoutPct: Number(l.payoutPct).toFixed(4),
+    payoutPct: editableAmount(l.payoutPct, locale),
     payeePersonId: l.payeePersonId ?? '',
     bankAccountId: l.bankAccountId ?? '',
     validFrom: dayOf(l.validFrom),
@@ -147,14 +148,14 @@ export function draftFromLessor(l: ContractLessor): LessorDraft {
   };
 }
 
-/** Acepta coma o punto decimal y devuelve el número como texto, o `null` si no lo es. */
-export function normalizePct(raw: string): string | null {
-  const text = raw.trim().replace(',', '.');
-  return /^\d{1,3}(\.\d{1,4})?$/.test(text) ? text : null;
+/** El porcentaje escrito como en el idioma de la interfaz, como decimal con punto, o `null` si no se entiende. */
+export function normalizePct(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, PERCENT_4);
 }
 
-export function formatUnitsPct(units: number): string {
-  return unitsToPct(units).replace('.', ',');
+/** Un porcentaje en diezmilésimas, como se escribe en el idioma de la interfaz. */
+export function formatUnitsPct(units: number, locale: NumberLocale): string {
+  return editableAmount(unitsToPct(units), locale);
 }
 
 /** Fin de la ventana del contrato cuando no tiene fecha de fin. */
@@ -184,11 +185,11 @@ function referenceDate(window: ContractWindow, today: Date): Date {
   return ref.getTime() >= end.getTime() ? new Date(end.getTime() - 86_400_000) : ref;
 }
 
-export function checkShares(drafts: LessorDraft[], window: ContractWindow, today: Date = new Date()): ShareCheck {
+export function checkShares(drafts: LessorDraft[], window: ContractWindow, locale: NumberLocale, today: Date = new Date()): ShareCheck {
   const rows = [];
   let incomplete = drafts.length === 0;
   for (const d of drafts) {
-    const pct = normalizePct(d.payoutPct);
+    const pct = normalizePct(d.payoutPct, locale);
     if (pct === null || !d.person) {
       incomplete = true;
       continue;
@@ -216,13 +217,13 @@ export function checkShares(drafts: LessorDraft[], window: ContractWindow, today
 }
 
 /** Cuerpo del `PUT /contracts/:id/lessors`. */
-export function lessorsPayload(drafts: LessorDraft[]) {
+export function lessorsPayload(drafts: LessorDraft[], locale: NumberLocale) {
   return {
     lessors: drafts.map((d) => ({
       ...(d.id ? { id: d.id } : {}),
       personId: d.person!.id,
       capacity: d.capacity,
-      payoutPct: normalizePct(d.payoutPct) ?? d.payoutPct,
+      payoutPct: normalizePct(d.payoutPct, locale) ?? d.payoutPct,
       payeePersonId: d.payeePersonId || null,
       bankAccountId: d.bankAccountId || null,
       ...(d.validFrom ? { validFrom: d.validFrom } : {}),
@@ -232,13 +233,13 @@ export function lessorsPayload(drafts: LessorDraft[]) {
 }
 
 /** Campos de cada fila que el esquema compartido marcó como inválidos, por posición. */
-export function lessorRowErrors(drafts: LessorDraft[]): Record<number, Record<string, true>> {
+export function lessorRowErrors(drafts: LessorDraft[], locale: NumberLocale): Record<number, Record<string, true>> {
   const found: Record<number, Record<string, true>> = {};
   drafts.forEach((d, index) => {
     if (!d.person) found[index] = { personId: true };
   });
   if (Object.keys(found).length > 0) return found;
-  const result = ReplaceContractLessorsSchema.safeParse(lessorsPayload(drafts));
+  const result = ReplaceContractLessorsSchema.safeParse(lessorsPayload(drafts, locale));
   if (result.success) return found;
   for (const issue of result.error.issues) {
     const [root, index, field] = issue.path;
@@ -249,5 +250,6 @@ export function lessorRowErrors(drafts: LessorDraft[]): Record<number, Record<st
   return found;
 }
 
-/** Reparte 100 % en partes iguales entre `count` locadores. */
-export const equalShares = (count: number): string[] => (count > 0 ? splitEqualPct(count) : []);
+/** Reparte 100 % en partes iguales entre `count` locadores, como se escriben en el idioma de la interfaz. */
+export const equalShares = (count: number, locale: NumberLocale): string[] =>
+  count > 0 ? splitEqualPct(count).map((pct) => editableAmount(pct, locale)) : [];

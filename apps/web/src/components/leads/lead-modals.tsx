@@ -1,11 +1,13 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useState, useEffect } from 'react';
 import { LeadSource } from '@realfy/shared';
 import { Spinner } from '@/components/ui/spinner';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount } from '@/lib/cash';
+import { readPositiveAmount } from '@/lib/cash';
+import { editableAmount, MONEY_POSITIVE, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { can } from '@/lib/permissions';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
@@ -229,6 +231,7 @@ export function EditLeadModal({ open, lead, onClose, onDone }: {
   const tForm = useTranslations('leads.form');
   const tSources = useTranslations('leads.sources');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
   const [form, setForm] = useState({ notes: '', budget: '', budgetCurrency: 'ARS', source: '' });
   const [property, setProperty] = useState<PropertyRef | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -238,20 +241,20 @@ export function EditLeadModal({ open, lead, onClose, onDone }: {
     if (open && lead) {
       setForm({
         notes: lead.notes ?? '',
-        budget: lead.budget != null ? String(Number(lead.budget)) : '',
+        budget: lead.budget != null ? editableAmount(lead.budget, locale) : '',
         budgetCurrency: lead.budgetCurrency || 'ARS',
         source: lead.source,
       });
       setProperty(lead.property ? { id: lead.property.id, title: lead.property.title } : null);
       setError(null);
     }
-  }, [open, lead]);
+  }, [open, lead, locale]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!lead) return;
     const budgetText = form.budget.trim();
-    const budget = budgetText ? parsePositiveAmount(budgetText) : null;
+    const budget = budgetText ? readPositiveAmount(budgetText, locale) : null;
     if (budgetText && !budget) {
       setError(tForm('budgetInvalid'));
       return;
@@ -289,8 +292,8 @@ export function EditLeadModal({ open, lead, onClose, onDone }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="edit-lead-budget" className="block text-xs font-medium text-slate-500 mb-1">{tForm('budget')}</label>
-              <input id="edit-lead-budget" type="text" inputMode="decimal" value={form.budget}
-                onChange={e => setForm(f => ({ ...f, budget: e.target.value }))}
+              <AmountInput id="edit-lead-budget" spec={MONEY_POSITIVE} value={form.budget}
+                onChange={budget => setForm(f => ({ ...f, budget }))}
                 placeholder={tForm('budgetPlaceholder')}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
             </div>

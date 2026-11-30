@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Spinner } from '@/components/ui/spinner';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
@@ -23,11 +23,12 @@ import {
   emptyGuarantee,
   guaranteeErrors,
   needsAdjustmentPct,
-  MONEY_PATTERN,
   type GuaranteeDraft,
 } from './contract-form-fields';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { formatUnitsPct, normalizePct } from '@/components/parties/parties';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT, PERCENT_4, readAmount, type NumberLocale } from '@/lib/amount-input';
 import {
   ActivationProblems,
   activationProblemsOf,
@@ -178,6 +179,8 @@ export function ContractForm() {
   const tContracts = useTranslations('contracts');
   const tCommon = useTranslations('common');
   const tParties = useTranslations('parties.contractForm');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const { user } = useAuth();
   const router = useRouter();
 
@@ -270,7 +273,7 @@ export function ContractForm() {
   function withEqualShares(list: SelectedLessor[]): SelectedLessor[] {
     if (sharesEdited || list.length === 0) return list;
     const shares = splitEqualPct(list.length);
-    return list.map((l, i) => ({ ...l, payoutPct: shares[i] }));
+    return list.map((l, i) => ({ ...l, payoutPct: editableAmount(shares[i], locale) }));
   }
 
   function addLessor(person: PersonResult) {
@@ -288,10 +291,10 @@ export function ContractForm() {
   }
 
   const lessorUnits = form.lessors.reduce((acc, l) => {
-    const pct = normalizePct(l.payoutPct);
+    const pct = normalizePct(l.payoutPct, locale);
     return acc + (pct === null ? 0 : pctToUnits(pct));
   }, 0);
-  const lessorsInvalid = form.lessors.some((l) => normalizePct(l.payoutPct) === null);
+  const lessorsInvalid = form.lessors.some((l) => normalizePct(l.payoutPct, locale) === null);
   const lessorsSumOk = form.lessors.length > 0 && !lessorsInvalid && lessorUnits === FULL_SHARE_UNITS;
 
   /* ── Guarantees ── */
@@ -329,18 +332,19 @@ export function ContractForm() {
         if (!hasInquilino) errors.inquilino = t('step2.inquilinoRequired');
       }
     } else if (s === 2) {
-      const rent = form.rentAmount.trim();
-      if (!MONEY_PATTERN.test(rent) || Number(rent) <= 0) errors.rentAmount = t('validation.rentAmount');
-      if (form.depositAmount.trim() && !MONEY_PATTERN.test(form.depositAmount.trim())) {
-        errors.depositAmount = t('validation.amountDecimals');
+      const rentIssue = amountIssue(form.rentAmount, locale, MONEY_POSITIVE);
+      if (readAmount(form.rentAmount, locale, MONEY_POSITIVE) === null) {
+        errors.rentAmount = rentIssue ? tAll(rentIssue) : t('validation.rentAmount');
       }
+      const depositIssue = form.depositAmount.trim() ? amountIssue(form.depositAmount, locale, MONEY) : null;
+      if (depositIssue) errors.depositAmount = tAll(depositIssue);
       if (!form.adjustmentType) errors.adjustmentType = t('validation.adjustmentType');
       if (!form.adjustmentPeriod) errors.adjustmentPeriod = t('validation.adjustmentPeriod');
-      if (needsAdjustmentPct(form.adjustmentType) && !(Number(form.customAdjustmentPct) > 0)) {
+      if (needsAdjustmentPct(form.adjustmentType) && !(Number(readAmount(form.customAdjustmentPct, locale, { ...PERCENT, positive: true })) > 0)) {
         errors.customAdjustmentPct = t('validation.customPct');
       }
     } else if (s === 3) {
-      if (form.guarantees.some((g) => Object.keys(guaranteeErrors(g)).length > 0)) {
+      if (form.guarantees.some((g) => Object.keys(guaranteeErrors(g, locale)).length > 0)) {
         errors.guarantees = t('step4.fixGuarantees');
       }
     }
@@ -382,9 +386,8 @@ export function ContractForm() {
     setSubmitting(mode);
     setError(null);
     setActivationProblems(null);
-    // Importe con coma o punto, hasta dos decimales; lo demás no viaja (rige el de la inmobiliaria).
-    const repairLimitText = form.repairPreauthLimit.trim().replace(',', '.');
-    const repairLimit = /^\d+(\.\d{1,2})?$/.test(repairLimitText) && Number(repairLimitText) > 0 ? repairLimitText : '';
+    // Importe como se escribe en el idioma, hasta dos decimales; lo demás no viaja (rige el de la inmobiliaria).
+    const repairLimit = readAmount(form.repairPreauthLimit, locale, MONEY_POSITIVE) ?? '';
 
     try {
       const payload: Record<string, unknown> = {
@@ -394,15 +397,15 @@ export function ContractForm() {
         startDate: form.startDate,
         endDate: form.endDate || undefined,
         notes: form.notes || undefined,
-        rentAmount: form.rentAmount.trim(),
+        rentAmount: readAmount(form.rentAmount, locale, MONEY_POSITIVE),
         rentCurrency: form.currency,
-        depositAmount: form.depositAmount.trim() || undefined,
+        depositAmount: readAmount(form.depositAmount, locale, MONEY) ?? undefined,
         adjustmentType: form.adjustmentType || undefined,
         adjustmentPeriod: form.adjustmentPeriod || undefined,
         // Importes como texto decimal: nunca pasan por coma flotante.
         customAdjustmentPct:
           needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct
-            ? form.customAdjustmentPct.trim()
+            ? (readAmount(form.customAdjustmentPct, locale, PERCENT) ?? undefined)
             : undefined,
         // Solo viaja lo que ya tiene valor: lo demás toma el valor por defecto de la inmobiliaria.
         liquidationRules: {
@@ -415,13 +418,13 @@ export function ContractForm() {
         // Los locadores viajan con su porcentaje de cobro; los datos de partes iguales son solo el valor inicial.
         lessors: form.lessors.map((l) => ({
           personId: l.personId,
-          payoutPct: normalizePct(l.payoutPct) ?? l.payoutPct,
+          payoutPct: normalizePct(l.payoutPct, locale) ?? l.payoutPct,
         })),
         // Una garantía sin ningún dato no se manda; una con datos y sin tipo ya se rechazó al validar.
         guarantees: form.guarantees.filter((g) => g.type).map((g) => ({
           type: g.type,
           description: g.description || undefined,
-          amount: g.amount.trim() || undefined,
+          amount: readAmount(g.amount, locale, MONEY) ?? undefined,
           currency: g.amount.trim() ? g.currency : undefined,
           issuer: g.issuer || undefined,
           policyNumber: g.policyNumber || undefined,
@@ -606,11 +609,11 @@ export function ContractForm() {
                     <div className="flex items-center gap-3">
                       <label className="flex items-center gap-1 text-xs text-slate-600">
                         <span>{tParties('payoutPct', { name: `${l.person.firstName} ${l.person.lastName}` })}</span>
-                        <input
-                          inputMode="decimal"
+                        <AmountInput
+                          spec={PERCENT_4}
                           value={l.payoutPct}
-                          onChange={(e) => setLessorPct(l.personId, e.target.value)}
-                          aria-invalid={normalizePct(l.payoutPct) === null}
+                          onChange={(pct) => setLessorPct(l.personId, pct)}
+                          aria-invalid={normalizePct(l.payoutPct, locale) === null}
                           className="w-24 rounded border border-slate-200 bg-white px-2 py-1 text-right text-sm tabular-nums"
                         />
                         <span aria-hidden="true">%</span>
@@ -634,7 +637,7 @@ export function ContractForm() {
                   >
                     {lessorsSumOk
                       ? tParties('sumOk')
-                      : tParties('sumWarning', { sum: formatUnitsPct(lessorUnits) })}
+                      : tParties('sumWarning', { sum: formatUnitsPct(lessorUnits, locale) })}
                   </p>
                 )}
                 {form.lessors.length > 0 && !lessorsSumOk && (
@@ -714,14 +717,13 @@ export function ContractForm() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-sm">
               <div>
                 <label htmlFor="contract-rent" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.rentAmount')} *</label>
-                <input
+                <AmountInput
                   id="contract-rent"
                   autoFocus
-                  inputMode="decimal"
+                  spec={MONEY_POSITIVE}
                   aria-invalid={Boolean(stepErrors.rentAmount)}
-                  type="text"
                   value={form.rentAmount}
-                  onChange={(e) => update('rentAmount', e.target.value.replace(',', '.'))}
+                  onChange={(rent) => update('rentAmount', rent)}
                   placeholder={t('step3.rentAmountPlaceholder')}
                   className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.rentAmount ? 'border-red-300' : 'border-slate-200'}`}
                 />
@@ -744,13 +746,12 @@ export function ContractForm() {
 
             <div className="max-w-sm">
               <label htmlFor="contract-deposit" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.depositAmount')}</label>
-              <input
+              <AmountInput
                 id="contract-deposit"
-                inputMode="decimal"
-                type="text"
+                spec={MONEY}
                 aria-invalid={Boolean(stepErrors.depositAmount)}
                 value={form.depositAmount}
-                onChange={(e) => update('depositAmount', e.target.value.replace(',', '.'))}
+                onChange={(deposit) => update('depositAmount', deposit)}
                 placeholder={t('step3.depositPlaceholder')}
                 className={`w-full rounded-lg border bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 ${stepErrors.depositAmount ? 'border-red-300' : 'border-slate-200'}`}
               />
@@ -847,11 +848,11 @@ export function ContractForm() {
                       <option value="ARS">ARS</option>
                       <option value="USD">USD</option>
                     </select>
-                    <input
+                    <AmountInput
                       id="repair-preauth-limit"
-                      inputMode="decimal"
+                      spec={MONEY_POSITIVE}
                       value={form.repairPreauthLimit}
-                      onChange={(e) => setForm((prev) => ({ ...prev, repairPreauthLimit: e.target.value }))}
+                      onChange={(repairPreauthLimit) => setForm((prev) => ({ ...prev, repairPreauthLimit }))}
                       placeholder={defaultRepairLimit !== null ? tConv('repairPreauthLimit.placeholder', { value: defaultRepairLimit }) : ''}
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                     />

@@ -1,6 +1,8 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, editableAmount, MONEY, PERCENT, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { Button } from '@/components/ui/button';
@@ -24,6 +26,8 @@ interface CommissionData {
   notes?: string | null;
 }
 
+type MoneyOrPct = typeof MONEY;
+
 interface CommissionConfigProps {
   contractId: string;
 }
@@ -32,6 +36,8 @@ interface CommissionConfigProps {
 
 export function CommissionConfig({ contractId }: CommissionConfigProps) {
   const t = useTranslations('commissions');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const confirm = useConfirm();
 
   const [loading, setLoading] = useState(true);
@@ -56,10 +62,10 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
       setExisting(data);
       if (data) {
         setCommissionType(data.type);
-        setPercentage(data.percentage != null ? String(Number(data.percentage)) : '');
-        setFixedAmount(data.fixedAmount != null ? String(data.fixedAmount) : '');
-        setAdminFee(data.adminFee != null ? String(data.adminFee) : '');
-        setRepairFee(data.repairMgmtFeePct != null ? String(Number(data.repairMgmtFeePct)) : '');
+        setPercentage(editableAmount(data.percentage, locale));
+        setFixedAmount(editableAmount(data.fixedAmount, locale));
+        setAdminFee(editableAmount(data.adminFee, locale));
+        setRepairFee(editableAmount(data.repairMgmtFeePct, locale));
         setNotes(data.notes || '');
       }
     } catch (err) {
@@ -72,7 +78,7 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
     } finally {
       setLoading(false);
     }
-  }, [contractId, t]);
+  }, [contractId, t, locale]);
 
   useEffect(() => {
     fetchCommission();
@@ -83,19 +89,33 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setFeedback(null);
+    // Lo escrito se lee como en el idioma de la interfaz; si algo no se entiende no se manda nada.
+    const fields: [string, MoneyOrPct][] = [
+      [adminFee, MONEY],
+      [repairFee, PERCENT],
+      ...(showPercentage ? ([[percentage, PERCENT]] as [string, MoneyOrPct][]) : []),
+      ...(showFixedAmount ? ([[fixedAmount, MONEY]] as [string, MoneyOrPct][]) : []),
+    ];
+    for (const [text, spec] of fields) {
+      const issue = amountIssue(text, locale, spec);
+      if (issue) {
+        setFeedback({ type: 'error', message: tAll(issue) });
+        return;
+      }
+    }
+    setSaving(true);
     try {
-      // Los campos y formatos de CreateCommissionSchema: `type` y el porcentaje como texto decimal.
+      // Los campos y formatos de CreateCommissionSchema: `type` y los importes como texto decimal con punto.
       const body: Record<string, unknown> = {
         type: commissionType,
-        adminFee: adminFee ? Number(adminFee) : 0,
+        adminFee: readAmount(adminFee, locale, MONEY) ?? '0.00',
         // Vacío: el contrato no cobra honorario por gestión de reparaciones.
-        repairMgmtFeePct: repairFee.trim() ? repairFee.trim().replace(',', '.') : null,
+        repairMgmtFeePct: readAmount(repairFee, locale, PERCENT),
         notes: notes || undefined,
       };
-      if (showPercentage) body.percentage = percentage.trim().replace(',', '.');
-      if (showFixedAmount) body.fixedAmount = Number(fixedAmount);
+      if (showPercentage) body.percentage = readAmount(percentage, locale, PERCENT);
+      if (showFixedAmount) body.fixedAmount = readAmount(fixedAmount, locale, MONEY);
 
       const data = await apiClient<CommissionData>(`/contracts/${contractId}/commission`, {
         method: 'POST',
@@ -174,14 +194,11 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
             <label htmlFor="commission-percentage" className="block text-xs font-medium text-slate-500 mb-1">
               {t('percentage')}
             </label>
-            <input
+            <AmountInput
               id="commission-percentage"
-              type="number"
-              step="0.01"
-              min="0"
-              max="100"
+              spec={PERCENT}
               value={percentage}
-              onChange={(e) => setPercentage(e.target.value)}
+              onChange={setPercentage}
               placeholder={t('percentagePlaceholder')}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
               required
@@ -195,13 +212,11 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
             <label htmlFor="commission-fixed-amount" className="block text-xs font-medium text-slate-500 mb-1">
               {t('fixedAmount')}
             </label>
-            <input
+            <AmountInput
               id="commission-fixed-amount"
-              type="number"
-              step="0.01"
-              min="0"
+              spec={MONEY}
               value={fixedAmount}
-              onChange={(e) => setFixedAmount(e.target.value)}
+              onChange={setFixedAmount}
               placeholder={t('fixedAmountPlaceholder')}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
               required
@@ -214,13 +229,11 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
           <label htmlFor="commission-admin-fee" className="block text-xs font-medium text-slate-500 mb-1">
             {t('adminFee')}
           </label>
-          <input
+          <AmountInput
             id="commission-admin-fee"
-            type="number"
-            step="0.01"
-            min="0"
+            spec={MONEY}
             value={adminFee}
-            onChange={(e) => setAdminFee(e.target.value)}
+            onChange={setAdminFee}
             placeholder={t('adminFeePlaceholder')}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
           />
@@ -231,14 +244,11 @@ export function CommissionConfig({ contractId }: CommissionConfigProps) {
           <label htmlFor="commission-repair-fee" className="block text-xs font-medium text-slate-500 mb-1">
             {t('repairMgmtFeePct')}
           </label>
-          <input
+          <AmountInput
             id="commission-repair-fee"
-            type="number"
-            step="0.01"
-            min="0"
-            max="100"
+            spec={PERCENT}
             value={repairFee}
-            onChange={(e) => setRepairFee(e.target.value)}
+            onChange={setRepairFee}
             placeholder={t('repairMgmtFeePctPlaceholder')}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
           />

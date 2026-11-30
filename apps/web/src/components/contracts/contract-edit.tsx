@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { ContractType, GuaranteeStatus, PersonRole } from '@realfy/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
@@ -18,7 +20,6 @@ import type { ContractLessor, PartyPerson } from '@/components/parties/parties';
 import {
   AdjustmentFields,
   GuaranteeFields,
-  MONEY_PATTERN,
   emptyGuarantee,
   guaranteeErrors,
   needsAdjustmentPct,
@@ -70,29 +71,29 @@ interface GeneralForm extends AdjustmentValues {
 
 const day = (value?: string | null) => (value ? value.slice(0, 10) : '');
 
-function generalOf(c: EditableContract): GeneralForm {
+function generalOf(c: EditableContract, locale: NumberLocale): GeneralForm {
   return {
     property: c.property ?? null,
     contractType: c.contractType,
     startDate: day(c.startDate),
     endDate: day(c.endDate),
-    rentAmount: String(c.rentAmount),
+    rentAmount: editableAmount(c.rentAmount, locale),
     rentCurrency: c.rentCurrency,
     adjustmentType: c.adjustmentType,
     adjustmentPeriod: c.adjustmentPeriod,
-    customAdjustmentPct: c.customAdjustmentPct == null ? '' : String(c.customAdjustmentPct),
+    customAdjustmentPct: c.customAdjustmentPct == null ? '' : editableAmount(c.customAdjustmentPct, locale),
     notes: c.notes ?? '',
   };
 }
 
-function guaranteeOf(g: EditableContract['guarantees'][number], fallbackCurrency: string): GuaranteeDraft {
+function guaranteeOf(g: EditableContract['guarantees'][number], fallbackCurrency: string, locale: NumberLocale): GuaranteeDraft {
   return {
     _key: g.id,
     id: g.id,
     type: g.type,
     status: g.status,
     description: g.description ?? '',
-    amount: g.amount == null ? '' : String(g.amount),
+    amount: g.amount == null ? '' : editableAmount(g.amount, locale),
     currency: g.currency ?? fallbackCurrency,
     issuer: g.issuer ?? '',
     policyNumber: g.policyNumber ?? '',
@@ -102,11 +103,11 @@ function guaranteeOf(g: EditableContract['guarantees'][number], fallbackCurrency
 }
 
 /** Cuerpo de una garantía: vacío se manda como `null` para poder borrar un dato. */
-function guaranteeBody(g: GuaranteeDraft) {
+function guaranteeBody(g: GuaranteeDraft, locale: NumberLocale) {
   return {
     type: g.type,
     description: g.description.trim() || null,
-    amount: g.amount.trim() || null,
+    amount: readAmount(g.amount, locale, MONEY) ?? null,
     currency: g.amount.trim() ? g.currency : null,
     issuer: g.issuer.trim() || null,
     policyNumber: g.policyNumber.trim() || null,
@@ -132,6 +133,8 @@ export function ContractEdit({ contractId }: { contractId: string }) {
   const tw = useTranslations('contracts.wizard');
   const tContracts = useTranslations('contracts');
   const tCommon = useTranslations('common');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const confirm = useConfirm();
   const router = useRouter();
   const canManage = useCan('contracts.manage');
@@ -172,10 +175,10 @@ export function ContractEdit({ contractId }: { contractId: string }) {
   useEffect(() => {
     void load().then((res) => {
       if (!res) return;
-      setForm(generalOf(res));
-      setGuarantees(res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency)));
+      setForm(generalOf(res, locale));
+      setGuarantees(res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency, locale)));
     });
-  }, [load]);
+  }, [load, locale]);
 
   const refresh = useCallback(async () => {
     const res = await load();
@@ -183,10 +186,10 @@ export function ContractEdit({ contractId }: { contractId: string }) {
       setGuarantees((prev) => {
         // Las garantías nuevas todavía sin guardar se conservan.
         const unsaved = prev.filter((g) => !g.id);
-        return [...res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency)), ...unsaved];
+        return [...res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency, locale)), ...unsaved];
       });
     }
-  }, [load]);
+  }, [load, locale]);
 
   const isDraft = contract?.status === 'Borrador';
   const editable = contract?.status === 'Borrador' || contract?.status === 'Activo';
@@ -204,14 +207,17 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     if (isDraft) {
       if (!f.property) found.propertyId = tw('validation.property');
       if (!f.startDate) found.startDate = tw('validation.startDate');
-      if (!MONEY_PATTERN.test(f.rentAmount.trim()) || Number(f.rentAmount) <= 0) found.rentAmount = tw('validation.rentAmount');
+      if (readAmount(f.rentAmount, locale, MONEY_POSITIVE) === null) {
+        const issue = amountIssue(f.rentAmount, locale, MONEY_POSITIVE);
+        found.rentAmount = issue ? tAll(issue) : tw('validation.rentAmount');
+      }
     }
     if (!f.endDate) found.endDate = tw('validation.endDateRequired');
     else if (f.startDate && f.endDate <= f.startDate) found.endDate = tw('validation.endDate');
     if (isDraft) {
       if (!f.adjustmentType) found.adjustmentType = tw('validation.adjustmentType');
       if (!f.adjustmentPeriod) found.adjustmentPeriod = tw('validation.adjustmentPeriod');
-      if (needsAdjustmentPct(f.adjustmentType) && !(Number(f.customAdjustmentPct) > 0)) {
+      if (needsAdjustmentPct(f.adjustmentType) && !(Number(readAmount(f.customAdjustmentPct, locale, PERCENT)) > 0)) {
         found.customAdjustmentPct = tw('validation.customPct');
       }
     }
@@ -226,19 +232,19 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     if (Object.keys(found).length > 0) return;
 
     // Solo viaja lo que cambió, y los importes como texto decimal.
-    const original = generalOf(contract);
+    const original = generalOf(contract, locale);
     const body: Record<string, unknown> = {};
     if (isDraft) {
       if (form.property && form.property.id !== contract.propertyId) body.propertyId = form.property.id;
       if (form.contractType !== original.contractType) body.contractType = form.contractType;
       if (form.startDate !== original.startDate) body.startDate = form.startDate;
-      if (form.rentAmount.trim() !== original.rentAmount) body.rentAmount = form.rentAmount.trim();
+      if (form.rentAmount.trim() !== original.rentAmount) body.rentAmount = readAmount(form.rentAmount, locale, MONEY_POSITIVE);
       if (form.rentCurrency !== original.rentCurrency) body.rentCurrency = form.rentCurrency;
       // La modalidad de ajuste de un contrato en curso se cambia con un convenio, no desde acá.
       if (form.adjustmentType !== original.adjustmentType) body.adjustmentType = form.adjustmentType;
       if (form.adjustmentPeriod !== original.adjustmentPeriod) body.adjustmentPeriod = form.adjustmentPeriod;
       if (needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct.trim() !== original.customAdjustmentPct) {
-        body.customAdjustmentPct = form.customAdjustmentPct.trim();
+        body.customAdjustmentPct = readAmount(form.customAdjustmentPct, locale, PERCENT);
       }
     }
     if (form.endDate !== original.endDate) body.endDate = form.endDate;
@@ -254,7 +260,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
       await apiClient(`/contracts/${contract.id}`, { method: 'PATCH', body: JSON.stringify(body) });
       toast.success(t('saved'));
       const res = await load();
-      if (res) setForm(generalOf(res));
+      if (res) setForm(generalOf(res, locale));
     } catch (err) {
       setSaveError(err);
     } finally {
@@ -314,19 +320,19 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     if (!contract) return;
     const g = guarantees[index];
     setShownErrors((prev) => new Set(prev).add(g._key));
-    if (!g.type || Object.keys(guaranteeErrors(g)).length > 0) return;
+    if (!g.type || Object.keys(guaranteeErrors(g, locale)).length > 0) return;
     void act(
       `guarantee-${g._key}`,
       () =>
         g.id
           ? apiClient(`/contracts/${contract.id}/guarantees/${g.id}`, {
               method: 'PATCH',
-              body: JSON.stringify(guaranteeBody(g)),
+              body: JSON.stringify(guaranteeBody(g, locale)),
             })
           : apiClient(`/contracts/${contract.id}/guarantees`, {
               method: 'POST',
               body: JSON.stringify({
-                ...guaranteeBody(g),
+                ...guaranteeBody(g, locale),
                 description: g.description.trim() || undefined,
                 amount: g.amount.trim() || undefined,
                 currency: g.amount.trim() ? g.currency : undefined,
@@ -390,8 +396,8 @@ export function ContractEdit({ contractId }: { contractId: string }) {
               setLoading(true);
               void load().then((res) => {
                 if (res) {
-                  setForm(generalOf(res));
-                  setGuarantees(res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency)));
+                  setForm(generalOf(res, locale));
+                  setGuarantees(res.guarantees.map((g) => guaranteeOf(g, res.rentCurrency, locale)));
                 }
               });
             }}
@@ -539,13 +545,13 @@ export function ContractEdit({ contractId }: { contractId: string }) {
               <label htmlFor="edit-rent" className="mb-1 block text-xs font-medium text-slate-500">
                 {tw('step3.rentAmount')} *
               </label>
-              <input
+              <AmountInput
                 id="edit-rent"
-                inputMode="decimal"
+                spec={MONEY_POSITIVE}
                 value={form.rentAmount}
                 disabled={!isDraft}
                 aria-invalid={Boolean(errors.rentAmount)}
-                onChange={(e) => setField('rentAmount', e.target.value.replace(',', '.'))}
+                onChange={(rent) => setField('rentAmount', rent)}
                 className={`${INPUT} ${border('rentAmount')} disabled:bg-slate-50 disabled:text-slate-500`}
               />
               {errors.rentAmount && <p className="mt-1 text-xs text-red-600">{errors.rentAmount}</p>}

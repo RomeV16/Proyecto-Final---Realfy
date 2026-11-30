@@ -123,7 +123,7 @@ describe('ContractForm — guardar como borrador o activo', () => {
       status: 'Borrador',
     });
     expect(body.persons).toEqual([{ personId: 't-1', role: 'Inquilino' }]);
-    expect(body.lessors).toEqual([{ personId: 'o-1', payoutPct: '100.0000' }]);
+    expect(body.lessors).toEqual([{ personId: 'o-1', payoutPct: '100' }]);
   });
 
   it('guardar y activar envía status Activo', async () => {
@@ -279,18 +279,18 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
     const user = await toPersonsStep();
     await addLessor(user, 'Propietaria');
     await addLessor(user, 'Cotitular');
-    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toHaveValue('50.0000');
-    expect(screen.getByLabelText(/% de cobro de Carlos Cotitular/)).toHaveValue('50.0000');
+    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toHaveValue('50');
+    expect(screen.getByLabelText(/% de cobro de Carlos Cotitular/)).toHaveValue('50');
     expect(screen.getByText('El reparto suma 100 %.')).toBeInTheDocument();
 
     await user.click(screen.getAllByRole('button', { name: 'Quitar persona' })[1]);
-    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toHaveValue('100.0000');
+    expect(screen.getByLabelText(/% de cobro de Ana Propietaria/)).toHaveValue('100');
   });
 
   it('una persona sin el rol de propietario también puede ser locadora', async () => {
     const user = await toPersonsStep();
     await addLessor(user, 'Sinrol');
-    expect(screen.getByLabelText(/% de cobro de Dora Sinrol/)).toHaveValue('100.0000');
+    expect(screen.getByLabelText(/% de cobro de Dora Sinrol/)).toHaveValue('100');
   });
 
   it('con porcentajes que no suman 100 permite el borrador con aviso pero no activar', async () => {
@@ -300,7 +300,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
     const pct = screen.getByLabelText(/% de cobro de Ana Propietaria/);
     await user.clear(pct);
     await user.type(pct, '60,5');
-    expect(screen.getByText('Los porcentajes suman 110,5000 %, no 100 %.')).toBeInTheDocument();
+    expect(screen.getByText('Los porcentajes suman 110,5 %, no 100 %.')).toBeInTheDocument();
     expect(screen.getByText(/Podés guardar como borrador/)).toBeInTheDocument();
 
     // Con un inquilino y el precio cargados llega al último paso.
@@ -316,7 +316,7 @@ describe('ContractForm — locadores con su porcentaje de cobro', () => {
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/es/contracts/c-77'));
     expect(lastPost().body.lessors).toEqual([
       { personId: 'o-1', payoutPct: '60.5' },
-      { personId: 'o-2', payoutPct: '50.0000' },
+      { personId: 'o-2', payoutPct: '50' },
     ]);
   });
 
@@ -431,7 +431,7 @@ describe('ContractForm — convenciones de liquidación', () => {
     await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
     await waitFor(() => expect(router.push).toHaveBeenCalled());
     expect(lastPost().body.liquidationRules).toMatchObject({
-      repairPreauthLimitAmount: '500.5',
+      repairPreauthLimitAmount: '500.50',
       repairPreauthLimitCurrency: 'USD',
     });
   });
@@ -625,9 +625,9 @@ describe('ContractForm — selectores, recuperación y validaciones (CP-1990 a C
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/es/contracts/c-77'));
     // Importes como texto decimal, con la moneda de la garantía.
     expect(lastPost().body.guarantees).toEqual([
-      expect.objectContaining({ type: 'Seguro_de_caucion', amount: '5000.5', currency: 'ARS', policyNumber: 'P-9' }),
+      expect.objectContaining({ type: 'Seguro_de_caucion', amount: '5000.50', currency: 'ARS', policyNumber: 'P-9' }),
     ]);
-    expect(lastPost().body.rentAmount).toBe('100000');
+    expect(lastPost().body.rentAmount).toBe('100000.00');
     expect(lastPost().body.adjustmentType).toBe('UVA');
     expect(window.sessionStorage.getItem('realfy.contract-wizard:t1:u1')).toBeNull();
   });

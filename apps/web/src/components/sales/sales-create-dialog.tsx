@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount } from '@/lib/cash';
 import { CURRENCIES } from '@/lib/sales';
 import { FieldsDialog, type FieldDef } from '@/components/ui/fields-dialog';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
@@ -68,7 +67,7 @@ export function SalesCreateDialog({ property: initialProperty, onClose, onDone }
           body: JSON.stringify({
             propertyId: property!.id,
             status: v.status,
-            price: v.price ? parsePositiveAmount(v.price) : null,
+            price: v.price || null,
             currency: v.currency,
             exclusive: v.exclusive === 'true',
             notes: v.notes || null,

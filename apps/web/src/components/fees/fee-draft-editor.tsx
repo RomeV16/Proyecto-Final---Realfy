@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Currency, FeeBasis, FeePayerRole, FeeVatMode } from '@realfy/shared';
 import {
   FEE_PAYER_MODES,
@@ -16,7 +16,9 @@ import {
 import { formatMoney } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
+import { AmountInput } from '@/components/ui/amount-input';
+import { Input, inputStyles } from '@/components/ui/input';
+import { COUNT, MONEY, PERCENT_4, type NumberLocale } from '@/lib/amount-input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { PersonPicker } from '@/components/parties/person-picker';
@@ -63,7 +65,8 @@ export function FeeDraftEditor({ draft, onChange, users }: Props) {
   const t = useTranslations('fees.create');
   const tFees = useTranslations('fees');
   const [newRole, setNewRole] = useState<string>(FeePayerRole.Comprador);
-  const estimate = draftEstimate(draft);
+  const locale = useLocale() as NumberLocale;
+  const estimate = draftEstimate(draft, locale);
   const payers = rows(draft.payers, (next) => onChange({ payers: next }));
   const shares = rows(draft.shares, (next) => onChange({ shares: next }));
   const staff = rows(draft.staff, (next) => onChange({ staff: next }));
@@ -85,11 +88,11 @@ export function FeeDraftEditor({ draft, onChange, users }: Props) {
           )}
         </FormField>
         <FormField label={draft.basis === FeeBasis.MontoFijo ? t('fixedAmount') : t('baseAmount')}>
-          {(c) => <Input {...c} inputMode="decimal" value={draft.baseAmount} onChange={(e) => onChange({ baseAmount: e.target.value })} />}
+          {(c) => <AmountInput {...c} spec={MONEY} value={draft.baseAmount} onChange={(baseAmount) => onChange({ baseAmount })} />}
         </FormField>
         {draft.basis !== FeeBasis.MontoFijo && (
           <FormField label={t('pct')}>
-            {(c) => <Input {...c} inputMode="decimal" value={draft.pct} onChange={(e) => onChange({ pct: e.target.value })} />}
+            {(c) => <AmountInput {...c} spec={PERCENT_4} value={draft.pct} onChange={(pct) => onChange({ pct })} />}
           </FormField>
         )}
         <FormField label={t('currency')}>
@@ -126,12 +129,12 @@ export function FeeDraftEditor({ draft, onChange, users }: Props) {
                 {p.name} · {tFees(`roles.${p.role}`)}
               </span>
               {split && (
-                <Input
+                <AmountInput
                   aria-label={t('sharePctOf', { name: p.name })}
-                  inputMode="decimal"
+                  spec={PERCENT_4}
                   value={p.sharePct}
-                  onChange={(e) => payers.put(i, { sharePct: e.target.value })}
-                  className="w-24"
+                  onChange={(sharePct) => payers.put(i, { sharePct })}
+                  className={inputStyles({ className: 'w-24' })}
                 />
               )}
               {estimate?.payers[i] && (
@@ -187,11 +190,11 @@ export function FeeDraftEditor({ draft, onChange, users }: Props) {
         </FormField>
         {draft.vatMode !== FeeVatMode.NoAplica && (
           <FormField label={t('vatPct')}>
-            {(c) => <Input {...c} inputMode="decimal" value={draft.vatPct} onChange={(e) => onChange({ vatPct: e.target.value })} />}
+            {(c) => <AmountInput {...c} spec={PERCENT_4} value={draft.vatPct} onChange={(vatPct) => onChange({ vatPct })} />}
           </FormField>
         )}
         <FormField label={t('installments')}>
-          {(c) => <Input {...c} inputMode="numeric" value={draft.installments} onChange={(e) => onChange({ installments: e.target.value })} />}
+          {(c) => <AmountInput {...c} spec={COUNT} value={draft.installments} onChange={(installments) => onChange({ installments })} />}
         </FormField>
         <FormField label={t('firstDueDate')}>
           {(c) => <Input {...c} type="date" value={draft.firstDueDate} onChange={(e) => onChange({ firstDueDate: e.target.value })} />}

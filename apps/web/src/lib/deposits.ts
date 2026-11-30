@@ -1,5 +1,6 @@
 import { computeMoveOut, MoveOutItemKind, Money } from '@realfy/shared';
 import type { MoveOutItem } from '@realfy/shared';
+import { MONEY_SIGNED, readAmount, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
 
@@ -76,11 +77,11 @@ export const ITEM_KINDS = Object.values(MoveOutItemKind);
  * Totales de la liquidación con los renglones tal como están en pantalla. Es el mismo motor que usa la API al guardar,
  * así que lo que se ve es lo que se confirma. `refundable` y `collected` salen de la vista previa.
  */
-export function moveOutTotals(items: readonly MoveOutItem[], deposit: MoveOutPreview['deposit']) {
+export function moveOutTotals(items: readonly MoveOutItem[], deposit: MoveOutPreview['deposit'], locale: NumberLocale) {
   // La parte cobrada del depósito, en decimal exacto (no en coma flotante).
   const amount = new Money(deposit?.amount ?? 0);
   const result = computeMoveOut({
-    items: items.map((i) => ({ ...i, amount: parseSigned(i.amount) ?? '0' })),
+    items: items.map((i) => ({ ...i, amount: parseSigned(i.amount, locale) ?? '0' })),
     refundable: deposit?.refundable ?? '0',
     collectedShare: amount.gt(0) ? new Money(deposit?.collected ?? 0).div(amount).toString() : '0',
   });
@@ -93,8 +94,7 @@ export function moveOutTotals(items: readonly MoveOutItem[], deposit: MoveOutPre
   };
 }
 
-/** Importe con signo y hasta 2 decimales (acepta coma decimal), o null. */
-export function parseSigned(raw: string): string | null {
-  const text = (raw ?? '').trim().replace(',', '.');
-  return /^-?\d+(\.\d{1,2})?$/.test(text) ? text : null;
+/** Importe con signo y hasta 2 decimales, escrito como en el idioma de la interfaz, o null. */
+export function parseSigned(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, MONEY_SIGNED);
 }

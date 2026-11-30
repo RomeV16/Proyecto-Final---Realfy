@@ -1,7 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { amountIssue, COUNT, MONEY, MONEY_POSITIVE, PERCENT, readAmount, type NumberLocale } from '@/lib/amount-input';
 import {
   AnnualDiscountBeneficiary,
   AnnualRecovery,
@@ -13,7 +15,7 @@ import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
 import { useCan } from '@/lib/permissions';
 import { formatDate, formatMoneyFixed } from '@/lib/format';
-import { parseAmountInput, parseDateInput } from '@/lib/service-bills';
+import { parseDateInput } from '@/lib/service-bills';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -226,6 +228,8 @@ function RuleEditor({
   onSaved: () => void;
 }) {
   const t = useTranslations('chargeRules');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const [serviceId, setServiceId] = useState('');
   const [payer, setPayer] = useState<string>(ChargePayer.Inmobiliaria);
   const [splitMode, setSplitMode] = useState<string>(ChargeSplitMode.Porcentaje);
@@ -254,16 +258,22 @@ function RuleEditor({
     if (!serviceId) found.service = t('validation.service');
     if (parseDateInput(validFrom) === null) found.validFrom = t('validation.date');
     if (!direct && splitMode === ChargeSplitMode.Porcentaje) {
-      const value = Number(pct.replace(',', '.'));
-      if (pct.trim() === '' || Number.isNaN(value) || value < 0 || value > 100) found.pct = t('validation.pct');
+      const pctValue = readAmount(pct, locale, PERCENT);
+      if (pctValue === null || Number(pctValue) > 100) {
+        const issue = amountIssue(pct, locale, PERCENT);
+        found.pct = issue ? tAll(issue) : t('validation.pct');
+      }
     }
     if (prorated) {
-      const n = Number(installments);
+      const n = Number(readAmount(installments, locale, COUNT));
       if (!Number.isInteger(n) || n < 1 || n > 12) found.installments = t('validation.installments');
     }
     if (!direct && splitMode === ChargeSplitMode.Fijo) {
-      const amount = parseAmountInput(fixed);
-      if (amount === null || Number(amount) <= 0) found.fixed = t('validation.fixed');
+      const amount = readAmount(fixed, locale, MONEY_POSITIVE);
+      if (amount === null) {
+        const issue = amountIssue(fixed, locale, MONEY_POSITIVE);
+        found.fixed = issue ? tAll(issue) : t('validation.fixed');
+      }
     }
     if (needsAgreement && documentUrl.trim() !== '' && !/^https?:\/\//i.test(documentUrl.trim())) {
       found.documentUrl = t('validation.url');
@@ -311,11 +321,11 @@ function RuleEditor({
           payer,
           // Quien paga directo no cobra nada por la inmobiliaria: la regla solo deja constancia.
           splitMode: direct ? ChargeSplitMode.Porcentaje : splitMode,
-          tenantSharePct: percentage ? pct.trim().replace(',', '.') : '100',
-          fixedAmount: !direct && splitMode === ChargeSplitMode.Fijo ? parseAmountInput(fixed) : undefined,
+          tenantSharePct: percentage ? readAmount(pct, locale, PERCENT) : '100',
+          fixedAmount: !direct && splitMode === ChargeSplitMode.Fijo ? readAmount(fixed, locale, MONEY) : undefined,
           paymentPlan: annual ? ServicePaymentPlan.Anual : ServicePaymentPlan.Mensual,
           annualRecovery: annual ? recovery : undefined,
-          annualInstallments: prorated ? Number(installments) : undefined,
+          annualInstallments: prorated ? Number(readAmount(installments, locale, COUNT)) : undefined,
           annualDiscountBeneficiary: annual ? beneficiary : undefined,
           remainingInstallmentsOnEnd: prorated ? onEnd : undefined,
           validFrom: from,
@@ -391,11 +401,11 @@ function RuleEditor({
         {!direct && splitMode === ChargeSplitMode.Porcentaje && (
           <FormField label={t('fields.pct')} error={errors.pct} required>
             {(control) => (
-              <input
+              <AmountInput
                 {...control}
-                inputMode="decimal"
+                spec={PERCENT}
                 value={pct}
-                onChange={(e) => setPct(e.target.value)}
+                onChange={setPct}
                 className={inputStyles({ invalid: !!errors.pct })}
               />
             )}
@@ -405,11 +415,11 @@ function RuleEditor({
         {!direct && splitMode === ChargeSplitMode.Fijo && (
           <FormField label={t('fields.fixed')} error={errors.fixed} required>
             {(control) => (
-              <input
+              <AmountInput
                 {...control}
-                inputMode="decimal"
+                spec={MONEY_POSITIVE}
                 value={fixed}
-                onChange={(e) => setFixed(e.target.value)}
+                onChange={setFixed}
                 className={inputStyles({ invalid: !!errors.fixed })}
               />
             )}

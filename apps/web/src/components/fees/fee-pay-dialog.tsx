@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { editableAmount, type NumberLocale } from '@/lib/amount-input';
 import { FeeSettlement, PaymentMethod } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { agencyAccounts, today } from '@/lib/cash';
@@ -58,13 +59,14 @@ const initialValues = (amount: string): PayInstallmentFormValues => ({
  */
 export function FeePayDialog({ target, onClose, onDone }: Props) {
   const t = useTranslations('fees.pay');
+  const locale = useLocale() as NumberLocale;
   const tFees = useTranslations('fees');
   const lessorAllowed = canSettleToLessor(target.payerRole);
   const accounts = useCashAccounts(true);
   const options = agencyAccounts(accounts.data?.items ?? [], target.currency);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: payInstallmentFormSchema,
-    initialValues: initialValues(target.dueAmount),
+    initialValues: initialValues(editableAmount(target.dueAmount, locale)),
     translate: useSchemaMessages(),
   });
   const toCash = values.settlement === FeeSettlement.Caja;

@@ -1,9 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount } from '@/lib/cash';
+import { readPositiveAmount } from '@/lib/cash';
+import { COUNT, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import {
   DEPOSIT_CURRENCIES,
   HOLDERS,
@@ -219,8 +221,10 @@ interface DialogProps {
 function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, onClose, onSaved }: DialogProps) {
   const t = useTranslations('deposits');
   const tCommon = useTranslations('common');
+  const tValidation = useTranslations('validation');
+  const locale = useLocale() as NumberLocale;
   const locked = (deposit?.installmentRows ?? []).some((r) => r.paidAt);
-  const [amount, setAmount] = useState(deposit ? String(Number(deposit.amount)) : '');
+  const [amount, setAmount] = useState(deposit ? editableAmount(deposit.amount, locale) : '');
   const [currency, setCurrency] = useState(deposit?.currency ?? rentCurrency);
   const [heldBy, setHeldBy] = useState<string>(deposit?.heldBy ?? defaults.defaultHeldBy);
   const [holder, setHolder] = useState(deposit?.heldByPersonId ?? lessors[0]?.personId ?? '');
@@ -240,9 +244,18 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const parsed = parsePositiveAmount(amount);
+    const parsed = readPositiveAmount(amount, locale);
     if (!parsed) {
       setFieldError(t('dialog.amountInvalid'));
+      return;
+    }
+    const counts = {
+      installments: readAmount(installments, locale, COUNT),
+      refundInstallments: readAmount(refundInstallments, locale, COUNT),
+      dueDays: readAmount(dueDays, locale, WHOLE),
+    };
+    if (counts.installments === null || counts.refundInstallments === null || counts.dueDays === null) {
+      setFieldError(tValidation('integerOnly'));
       return;
     }
     setFieldError('');
@@ -256,10 +269,10 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
           currency,
           heldBy,
           heldByPersonId: holder || null,
-          installments: Number(installments),
+          installments: Number(counts.installments),
           refundRule: rule,
-          refundInstallments: Number(refundInstallments),
-          refundDueDays: Number(dueDays),
+          refundInstallments: Number(counts.refundInstallments),
+          refundDueDays: Number(counts.dueDays),
           notes: notes.trim() || null,
         }),
       });
@@ -284,7 +297,7 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
           {error != null && <ErrorNotice error={error} fallback={t('dialog.saveError')} />}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FormField label={t('dialog.amount')} error={fieldError} required className="sm:col-span-2">
-              {(c) => <Input {...c} inputMode="decimal" value={amount} disabled={locked} onChange={(e) => setAmount(e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={amount} disabled={locked} onChange={setAmount} />}
             </FormField>
             <FormField label={t('dialog.currency')}>
               {(c) => (
@@ -321,7 +334,7 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
               )}
             </FormField>
             <FormField label={t('dialog.installments')}>
-              {(c) => <Input {...c} type="number" min={1} max={24} value={installments} disabled={locked} onChange={(e) => setInstallments(e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={COUNT} value={installments} disabled={locked} onChange={setInstallments} />}
             </FormField>
             <FormField label={t('dialog.refundRule')} hint={t('dialog.refundRuleHint')}>
               {(c) => (
@@ -335,10 +348,10 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
               )}
             </FormField>
             <FormField label={t('dialog.refundInstallments')}>
-              {(c) => <Input {...c} type="number" min={1} max={24} value={refundInstallments} onChange={(e) => setRefundInstallments(e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={COUNT} value={refundInstallments} onChange={setRefundInstallments} />}
             </FormField>
             <FormField label={t('dialog.refundDueDays')} hint={t('dialog.refundDueDaysHint')}>
-              {(c) => <Input {...c} type="number" min={0} max={365} value={dueDays} onChange={(e) => setDueDays(e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={WHOLE} value={dueDays} onChange={setDueDays} />}
             </FormField>
           </div>
           <FormField label={t('dialog.notes')}>

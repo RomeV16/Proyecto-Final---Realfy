@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { PaymentMethod } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount, today } from '@/lib/cash';
+import { today } from '@/lib/cash';
 import { DEPOSIT_HOLDERS, DEPOSIT_KINDS, CURRENCIES, personName, type SalesDeposit, type SalesOperation } from '@/lib/sales';
 import { Button } from '@/components/ui/button';
 import { DataTable, type DataTableColumn } from '@/components/ui/data-table';
@@ -140,7 +140,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
               method: 'POST',
               body: JSON.stringify({
                 kind: v.kind,
-                amount: parsePositiveAmount(v.amount),
+                amount: v.amount,
                 currency: v.currency,
                 holder: v.holder,
                 payerPersonId: v.payerPersonId || null,
@@ -188,7 +188,7 @@ export function SalesDepositsSection({ op, canManage, canMoney, onChanged }: Pro
           request={(v) =>
             apiClient(`${base}/${action.deposit.id}/${action.kind}`, {
               method: 'POST',
-              body: JSON.stringify({ at: v.at, amount: v.amount ? (parsePositiveAmount(v.amount) ?? undefined) : undefined, method: v.method || undefined, note: v.note || undefined }),
+              body: JSON.stringify({ at: v.at, amount: v.amount || undefined, method: v.method || undefined, note: v.note || undefined }),
             })
           }
           onClose={() => setAction(null)}

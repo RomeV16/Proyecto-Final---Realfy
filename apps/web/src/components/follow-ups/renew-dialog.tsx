@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { AdjustmentType } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import {
@@ -15,11 +15,13 @@ import {
   type RenewFormValues,
 } from '@/lib/follow-ups';
 import { toast } from '@/lib/toast';
+import { editableAmount, MONEY_POSITIVE, PERCENT, type NumberLocale } from '@/lib/amount-input';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
@@ -49,13 +51,14 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
   const t = useTranslations('followUps.renew');
   const tAdj = useTranslations('followUps.adjustment');
   const tCommon = useTranslations('common');
+  const locale = useLocale() as NumberLocale;
   const start = dayAfter(effectiveEnd);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: renewFormSchema,
     initialValues: {
       start,
       end: periodEnd(start, PERIOD_MONTHS),
-      rent: currentRent,
+      rent: editableAmount(currentRent, locale),
       adjustmentType: '',
       adjustmentPeriod: 'Trimestral',
       customPct: '',
@@ -85,10 +88,10 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
       cancelled = true;
     };
   }, []);
-  const suggestion = suggestedRenewalFee(values.rent, values.start, values.end, feePct);
+  const suggestion = suggestedRenewalFee(values.rent, values.start, values.end, feePct, locale);
   useEffect(() => {
-    if (!feeTouched && suggestion) set('feeAmount', suggestion);
-  }, [feeTouched, suggestion, set]);
+    if (!feeTouched && suggestion) set('feeAmount', editableAmount(suggestion, locale));
+  }, [feeTouched, suggestion, set, locale]);
 
   const save = submit(async (body) => {
     await apiClient(`/contracts/${contractId}/renew`, { method: 'POST', body: JSON.stringify(body) });
@@ -120,7 +123,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
               {(c) => <Input {...c} type="date" value={values.end} onChange={(e) => set('end', e.target.value)} />}
             </FormField>
             <FormField label={t('rent')} hint={t('rentHint')} error={errors.rent} required>
-              {(c) => <Input {...c} inputMode="decimal" value={values.rent} onChange={(e) => set('rent', e.target.value)} />}
+              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={values.rent} onChange={(v) => set('rent', v)} />}
             </FormField>
           </div>
 
@@ -152,7 +155,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
             )}
             {values.adjustmentType === AdjustmentType.FixedPercent && (
               <FormField label={t('rulePct')} error={errors.customPct} required>
-                {(c) => <Input {...c} inputMode="decimal" value={values.customPct} onChange={(e) => set('customPct', e.target.value)} />}
+                {(c) => <AmountInput {...c} spec={PERCENT} value={values.customPct} onChange={(v) => set('customPct', v)} />}
               </FormField>
             )}
           </div>
@@ -182,13 +185,13 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label={t('fee')} hint={!feeTouched && suggestion ? t('feeSuggested', { pct: feePct ?? 0 }) : t('feeHint')} error={errors.feeAmount}>
               {(c) => (
-                <Input
+                <AmountInput
                   {...c}
-                  inputMode="decimal"
+                  spec={MONEY_POSITIVE}
                   value={values.feeAmount}
-                  onChange={(e) => {
+                  onChange={(next) => {
                     setFeeTouched(true);
-                    set('feeAmount', e.target.value);
+                    set('feeAmount', next);
                   }}
                 />
               )}

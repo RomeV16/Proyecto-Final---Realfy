@@ -209,7 +209,7 @@ describe('MoveOutWizard', () => {
     setup();
     await userEvent.type(await screen.findByLabelText(/Tipo de cambio/), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Ver la liquidación' }));
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
     expect(calls('').filter(([p]) => String(p).includes('preview'))).toHaveLength(0);
     await userEvent.clear(screen.getByLabelText(/Tipo de cambio/));
     await userEvent.type(screen.getByLabelText(/Tipo de cambio/), '1200,5');
@@ -272,16 +272,20 @@ describe('moveOutTotals', () => {
         { kind: 'Deduccion', description: 'b', amount: '99', included: false },
       ],
       { ...PREVIEW.deposit, refundable: '5000.00' },
+      'es',
     );
     expect(t).toMatchObject({ totalOwed: '1000.50', refundToTenant: '3999.50', owedByTenant: '0.00' });
   });
 
   it('sin depósito todo es deuda', () => {
-    expect(moveOutTotals([{ kind: 'Cargo', description: 'a', amount: '10', included: true }], null).owedByTenant).toBe('10.00');
+    expect(moveOutTotals([{ kind: 'Cargo', description: 'a', amount: '10', included: true }], null, 'es').owedByTenant).toBe('10.00');
   });
 
   it('parseSigned acepta negativos y rechaza texto', () => {
-    expect(parseSigned('-5,5')).toBe('-5.5');
-    expect(parseSigned('x')).toBeNull();
+    expect(parseSigned('-5,5', 'es')).toBe('-5.50');
+    expect(parseSigned('-1.500', 'es')).toBe('-1500.00');
+    expect(parseSigned('-5.5', 'es')).toBeNull();
+    expect(parseSigned('-5.5', 'en')).toBe('-5.50');
+    expect(parseSigned('x', 'es')).toBeNull();
   });
 });

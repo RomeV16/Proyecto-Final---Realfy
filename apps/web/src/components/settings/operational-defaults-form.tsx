@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   CompensationScope,
   ContractTotalMode,
@@ -17,7 +17,6 @@ import {
   ReceiptSeriesMode,
   SalesDepositHolder,
   StaffCommissionBase,
-  operationalDefaultsFormSchema,
   operationalDefaultsFromForm,
   operationalDefaultsToForm,
   type OperationalDefaults,
@@ -30,7 +29,9 @@ import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { FormShell } from '@/components/ui/form-shell';
-import { Input } from '@/components/ui/input';
+import { AmountInput } from '@/components/ui/amount-input';
+import { WHOLE, type NumberLocale } from '@/lib/amount-input';
+import { DEFAULTS_NUMBER_FIELDS, defaultsToTyped, operationalDefaultsTypedSchema } from '@/lib/operational-defaults-input';
 import { Select } from '@/components/ui/select';
 import { CONVENTION_OPTIONS, isConventionField } from '@/lib/liquidation-conventions';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -131,11 +132,13 @@ function DefaultsForm({
 }) {
   const t = useTranslations('operationalDefaults');
   const tConv = useTranslations('liquidationConventions');
+  const locale = useLocale() as NumberLocale;
+  const typedDefault = defaultsToTyped(DEFAULT_FORM, locale);
   const optionLabel = (field: CashOptionField, option: string) =>
     isVatField(field) ? (option === '0' ? t('fields.invoicingVatPct.zero') : `${option} %`) : t(`fields.${field}.options.${option}`);
   const { values, set, setValues, errors, formError, submitting, submit } = useZodForm({
-    schema: operationalDefaultsFormSchema,
-    initialValues: operationalDefaultsToForm(saved),
+    schema: operationalDefaultsTypedSchema,
+    initialValues: defaultsToTyped(operationalDefaultsToForm(saved), locale),
     translate: useSchemaMessages(),
   });
 
@@ -154,7 +157,7 @@ function DefaultsForm({
       onSubmit={handleSubmit}
       submitLabel={submitting ? t('saving') : t('save')}
       submitBusy={submitting}
-      secondaryAction={{ label: t('restore'), onClick: () => setValues(DEFAULT_FORM) }}
+      secondaryAction={{ label: t('restore'), onClick: () => setValues(typedDefault) }}
       className="max-w-3xl"
     >
       {formError != null && <ErrorNotice error={formError} fallback={t('saveError')} />}
@@ -206,16 +209,16 @@ function DefaultsForm({
                 <FormField
                   key={field}
                   label={t(`fields.${field}.label`)}
-                  hint={t(`fields.${field}.hint`, { value: DEFAULT_FORM[field] })}
+                  hint={t(`fields.${field}.hint`, { value: typedDefault[field] })}
                   error={errors[field]}
                   required={!OPTIONAL_FIELDS.includes(field)}
                 >
                   {(c) => (
-                    <Input
+                    <AmountInput
                       {...c}
-                      inputMode="decimal"
+                      spec={DEFAULTS_NUMBER_FIELDS[field] ?? WHOLE}
                       value={values[field]}
-                      onChange={(e) => set(field, e.target.value)}
+                      onChange={(v) => set(field, v)}
                     />
                   )}
                 </FormField>

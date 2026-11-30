@@ -42,10 +42,10 @@ describe('CommissionConfig — honorario por gestión de reparaciones (CP-479)',
     const user = userEvent.setup();
     renderEs(<CommissionConfig contractId="c-1" />);
     const fee = await screen.findByLabelText('Honorario por gestión de reparaciones (%)');
-    expect(fee).toHaveValue(10);
+    expect(fee).toHaveValue('10');
     expect(screen.getByText(/Se descuenta al locador sobre cada reparación/)).toBeInTheDocument();
     await user.clear(fee);
-    await user.type(fee, '12.5');
+    await user.type(fee, '12,5');
     await user.click(screen.getByRole('button', { name: /Guardar/ }));
     await waitFor(() => expect(lastPost()).toMatchObject({ repairMgmtFeePct: '12.5' }));
   });
@@ -56,7 +56,7 @@ describe('CommissionConfig — honorario por gestión de reparaciones (CP-479)',
     const user = userEvent.setup();
     renderEs(<CommissionConfig contractId="c-1" />);
     const fee = await screen.findByLabelText('Honorario por gestión de reparaciones (%)');
-    expect(fee).toHaveValue(null);
+    expect(fee).toHaveValue('');
     await user.selectOptions(screen.getByLabelText(/Tipo/), 'FixedPercent');
     await user.type(screen.getByLabelText(/Porcentaje/), '7');
     await user.click(screen.getByRole('button', { name: /Guardar/ }));
@@ -70,7 +70,7 @@ describe('CommissionConfig — honorario por gestión de reparaciones (CP-479)',
     const fee = await screen.findByLabelText('Honorario por gestión de reparaciones (%)');
     await user.click(screen.getByRole('button', { name: /Eliminar/ }));
     await user.click(await screen.findByRole('button', { name: 'Confirmar' }));
-    await waitFor(() => expect(fee).toHaveValue(null));
+    await waitFor(() => expect(fee).toHaveValue(''));
   });
 });
 

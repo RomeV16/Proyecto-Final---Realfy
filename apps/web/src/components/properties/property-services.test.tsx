@@ -208,7 +208,7 @@ describe('PropertyServices: acciones', () => {
     await user.click(await screen.findByRole('button', { name: 'Editar' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/Nombre del proveedor/)).toHaveValue('Cooperativa');
-    expect(within(dialog).getByLabelText(/Importe vigente/)).toHaveValue('15000,00');
+    expect(within(dialog).getByLabelText(/Importe vigente/)).toHaveValue('15000');
     await user.clear(within(dialog).getByLabelText(/Importe vigente/));
     await user.type(within(dialog).getByLabelText(/Importe vigente/), '18000');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar cambios' }));

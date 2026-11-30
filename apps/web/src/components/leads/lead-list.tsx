@@ -1,9 +1,11 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
+import { MONEY_POSITIVE, type NumberLocale } from '@/lib/amount-input';
 import { Spinner } from '@/components/ui/spinner';
 import { apiClient } from '@/lib/api-client';
-import { parsePositiveAmount } from '@/lib/cash';
+import { readPositiveAmount } from '@/lib/cash';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { PropertySearch, type PropertyRef } from '@/components/properties/property-search';
 import { LeadSource } from '@realfy/shared';
@@ -300,6 +302,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
   users: UserOption[];
 }) {
   const t = useTranslations('leads.form');
+  const locale = useLocale() as NumberLocale;
   const tSources = useTranslations('leads.sources');
   const tCommon = useTranslations('common');
 
@@ -343,7 +346,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
       setError(t('contactRequired'));
       return;
     }
-    const budget = form.budget.trim() ? parsePositiveAmount(form.budget) : null;
+    const budget = form.budget.trim() ? readPositiveAmount(form.budget, locale) : null;
     if (form.budget.trim() && !budget) {
       setError(t('budgetInvalid'));
       return;
@@ -477,7 +480,7 @@ function CreateLeadModal({ open, onClose, onCreated, pipelines, users }: {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="lead-budget" className="block text-xs font-medium text-slate-500 mb-1">{t('budget')}</label>
-              <input id="lead-budget" type="text" inputMode="decimal" value={form.budget} onChange={e => setForm(f => ({ ...f, budget: e.target.value }))}
+              <AmountInput id="lead-budget" spec={MONEY_POSITIVE} value={form.budget} onChange={budget => setForm(f => ({ ...f, budget }))}
                 placeholder={t('budgetPlaceholder')}
                 className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500" />
             </div>

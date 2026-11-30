@@ -9,6 +9,7 @@ import {
   type PenaltyConfig,
   type PenaltyMode,
 } from '@realfy/shared';
+import { editableAmount, readAmount, WHOLE, type AmountSpec, type NumberLocale } from './amount-input';
 
 /** Opciones pactables de la regla y sus valores, el primero es el por defecto. */
 export const PENALTY_RULE_OPTIONS = {
@@ -45,9 +46,14 @@ export interface PenaltyRuleForm {
   missingRateBehavior: string;
 }
 
-const DEFAULT_PENALTY_RULE_FORM: PenaltyRuleForm = {
+/** Valor de la regla (tasa diaria en % o monto): hasta 6 decimales. */
+export const RULE_VALUE: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 9 };
+/** Multiplicadores: decimales, mayores que cero. */
+export const MULTIPLIER: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 6, positive: true };
+
+const defaultPenaltyRuleForm = (locale: NumberLocale): PenaltyRuleForm => ({
   mode: 'max_bna_or_daily',
-  value: '0.3',
+  value: editableAmount('0.3', locale),
   graceDays: '0',
   maxMultiplier: '2',
   bnaMultiplier: '2',
@@ -57,23 +63,33 @@ const DEFAULT_PENALTY_RULE_FORM: PenaltyRuleForm = {
   capBase: 'SaldoInicioMora',
   bnaRateKind: 'Nominal',
   missingRateBehavior: 'AplicarPiso',
-};
+});
 
-/** Pasa un decimal de texto a otro de texto multiplicado por 100 (o dividido), sin ruido de coma flotante. */
-function scale(value: string, factor: number): string {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return value;
-  return String(parseFloat((n * factor).toFixed(8)));
+/** Corre la coma decimal `places` lugares (positivo: ×10^places), en texto: sin coma flotante. Lo que no es decimal queda igual. */
+export function shiftDecimal(value: string, places: number): string {
+  const match = /^(\d+)(?:\.(\d+))?$/.exec(value.trim());
+  if (!match) return value;
+  let all = match[1] + (match[2] ?? '');
+  let point = match[1].length + places;
+  if (point <= 0) {
+    all = '0'.repeat(1 - point) + all;
+    point = 1;
+  }
+  if (point > all.length) all = all.padEnd(point, '0');
+  const int = all.slice(0, point).replace(/^0+(?=\d)/, '');
+  const fraction = all.slice(point).replace(/0+$/, '');
+  return fraction ? `${int}.${fraction}` : int;
 }
 
-export function ruleToForm(config: PenaltyConfig | null | undefined): PenaltyRuleForm {
-  if (!config) return DEFAULT_PENALTY_RULE_FORM;
+export function ruleToForm(config: PenaltyConfig | null | undefined, locale: NumberLocale): PenaltyRuleForm {
+  const defaults = defaultPenaltyRuleForm(locale);
+  if (!config) return defaults;
   return {
     mode: config.mode,
-    value: isPercentMode(config.mode) ? scale(config.value, 100) : config.value,
+    value: editableAmount(isPercentMode(config.mode) ? shiftDecimal(config.value, 2) : config.value, locale),
     graceDays: String(config.graceDays),
-    maxMultiplier: config.maxMultiplier,
-    bnaMultiplier: config.bnaMultiplier ?? DEFAULT_PENALTY_RULE_FORM.bnaMultiplier,
+    maxMultiplier: editableAmount(config.maxMultiplier, locale),
+    bnaMultiplier: config.bnaMultiplier ? editableAmount(config.bnaMultiplier, locale) : defaults.bnaMultiplier,
     yearDays: String(config.yearDays ?? 365),
     partialPaymentAllocation: config.partialPaymentAllocation ?? 'RentaPrimero',
     roundingMode: config.roundingMode ?? 'Total',
@@ -88,18 +104,20 @@ export type RuleFormResult =
   | { ok: false; errors: Partial<Record<keyof PenaltyRuleForm, string>> };
 
 /** Valida el formulario con el mismo esquema de la API; los mensajes son claves del namespace `penaltyRule.errors`. */
-export function formToRule(form: PenaltyRuleForm): RuleFormResult {
+export function formToRule(form: PenaltyRuleForm, locale: NumberLocale): RuleFormResult {
+  const read = (raw: string, spec: AmountSpec): string => readAmount(raw, locale, spec) ?? '';
+  const value = read(form.value, RULE_VALUE);
   const candidate: Record<string, unknown> = {
     mode: form.mode,
-    value: isPercentMode(form.mode) ? scale(form.value.trim(), 0.01) : form.value.trim(),
-    graceDays: form.graceDays.trim() === '' ? NaN : Number(form.graceDays),
-    maxMultiplier: form.maxMultiplier.trim(),
+    value: isPercentMode(form.mode) ? shiftDecimal(value, -2) : value,
+    graceDays: Number(readAmount(form.graceDays, locale, WHOLE) ?? NaN),
+    maxMultiplier: read(form.maxMultiplier, MULTIPLIER),
     partialPaymentAllocation: form.partialPaymentAllocation,
     roundingMode: form.roundingMode,
     capBase: form.capBase,
   };
   if (form.mode === 'max_bna_or_daily') {
-    candidate.bnaMultiplier = form.bnaMultiplier.trim();
+    candidate.bnaMultiplier = read(form.bnaMultiplier, MULTIPLIER);
     candidate.yearDays = Number(form.yearDays);
     candidate.bnaRateKind = form.bnaRateKind;
     candidate.missingRateBehavior = form.missingRateBehavior;

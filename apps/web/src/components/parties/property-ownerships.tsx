@@ -7,6 +7,8 @@ import { apiClient } from '@/lib/api-client';
 import { Link } from '@/i18n/navigation';
 import { formatPercent } from '@/lib/format';
 import { toast } from '@/lib/toast';
+import { PERCENT_4, readAmount } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { Button } from '@/components/ui/button';
 import { useConfirm } from '@/components/ui/confirm-dialog';
@@ -50,13 +52,13 @@ function OwnershipDialog({
   const tCommon = useTranslations('common');
   const [person, setPerson] = useState<PartyPerson | null>(null);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
-    schema: partyFormSchema<Record<string, unknown>>(CreatePropertyOwnershipSchema, (v: OwnershipValues) => ({
+    schema: partyFormSchema<Record<string, unknown>>(CreatePropertyOwnershipSchema, (v: OwnershipValues, locale) => ({
       personId: v.personId || undefined,
-      sharePct: v.sharePct.trim() === '' ? null : v.sharePct.trim().replace(',', '.'),
+      sharePct: v.sharePct.trim() === '' ? null : readAmount(v.sharePct, locale, PERCENT_4),
       title: orNull(v.title),
       since: v.since || null,
       until: v.until || null,
-    })),
+    }), {}, { sharePct: PERCENT_4 }),
     initialValues: EMPTY,
     translate: useSchemaMessages(),
   });
@@ -87,7 +89,7 @@ function OwnershipDialog({
           />
           <FormField label={t('fields.sharePct')} hint={t('sharePctHint')} error={errors.sharePct}>
             {(c) => (
-              <Input {...c} inputMode="decimal" placeholder="50" value={values.sharePct} onChange={(e) => set('sharePct', e.target.value)} />
+              <AmountInput {...c} spec={PERCENT_4} placeholder="50" value={values.sharePct} onChange={(v) => set('sharePct', v)} />
             )}
           </FormField>
           <FormField label={t('fields.title')} error={errors.title}>
