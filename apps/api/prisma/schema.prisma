@@ -4244,7 +4244,7 @@ model StoredFile {
   dataClass          FileClass
   variant            FileVariant      @default(Original)
   /// Miniatura → su original.
-  parentId           String?
+  parentId           String?          @unique
   status             FileStatus       @default(Listo)
   /// `v1/<tenantId>/<id>`: sin nombre, tipo, persona ni extensión.
   objectKey          String           @unique
@@ -4276,12 +4276,11 @@ model StoredFile {
   deletedAt          DateTime?
   deletedById        String?
 
-  parent   StoredFile?  @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
-  variants StoredFile[] @relation("StoredFileVariants")
+  parent    StoredFile? @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
+  thumbnail StoredFile? @relation("StoredFileVariants")
 
   @@index([tenantId, ownerType, ownerId])
   @@index([tenantId, purpose])
-  @@index([parentId])
   @@map("stored_files")
 }
 

@@ -89,7 +89,7 @@ CREATE INDEX "stored_files_tenantId_ownerType_ownerId_idx" ON "stored_files"("te
 CREATE INDEX "stored_files_tenantId_purpose_idx" ON "stored_files"("tenantId", "purpose");
 
 -- CreateIndex
-CREATE INDEX "stored_files_parentId_idx" ON "stored_files"("parentId");
+CREATE UNIQUE INDEX "stored_files_parentId_key" ON "stored_files"("parentId");
 
 -- CreateIndex
 CREATE INDEX "sensitive_access_logs_tenantId_createdAt_idx" ON "sensitive_access_logs"("tenantId", "createdAt");
@@ -111,6 +111,23 @@ ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_dekWrapped_check"
   CHECK (octet_length("dekWrapped") = 67);
 ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_storedSha256_check"
   CHECK ("storedSha256" ~ '^[0-9a-f]{64}$');
+
+-- La clase y el tipo de dueño los fija el propósito (como `PURPOSE_RULES` en el código): con escritura en la base no se
+-- puede sacar un documento de su clase. Una miniatura tiene siempre un original, un original nunca tiene padre, y el
+-- índice único de "parentId" deja a lo sumo una miniatura por original.
+ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_purpose_class_check"
+  CHECK (("purpose" IN ('PersonDocument', 'ContractDocument')) = ("dataClass" = 'Sensible'));
+ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_purpose_owner_check"
+  CHECK ("ownerType" = CASE "purpose"
+    WHEN 'PersonDocument' THEN 'Person'::"FileOwnerType"
+    WHEN 'ContractDocument' THEN 'Contract'::"FileOwnerType"
+    WHEN 'PropertyPhoto' THEN 'Property'::"FileOwnerType"
+    WHEN 'TicketPhoto' THEN 'Ticket'::"FileOwnerType"
+    WHEN 'LibroIva' THEN 'Tenant'::"FileOwnerType"
+    WHEN 'BillPdf' THEN 'BillDocument'::"FileOwnerType"
+  END);
+ALTER TABLE "stored_files" ADD CONSTRAINT "stored_files_variant_parent_check"
+  CHECK (("variant" = 'Miniatura') = ("parentId" IS NOT NULL));
 
 -- Registro de solo inserción: la base rechaza cambiar o borrar una fila, y vaciar la tabla. El dueño de la base
 -- puede quitar el disparador; por eso el registro también sale del proveedor (docs/despliegue.md).
