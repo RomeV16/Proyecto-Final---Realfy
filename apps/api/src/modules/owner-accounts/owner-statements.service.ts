@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   AnnulOwnerStatementSchema,
@@ -13,10 +13,12 @@ import {
   propertyLabel,
   statementPeriodRange,
 } from '@realfy/shared';
-import type { StatementResult } from '@realfy/shared';
+import type { ReadResource, StatementResult } from '@realfy/shared';
 import Decimal from 'decimal.js';
 import { AuditService } from '../../common/audit/audit.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
+import { maskResources, unreadableForCurrentUser } from '../../common/read-policy/current-reader';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -79,6 +81,7 @@ export class OwnerStatementsService {
     private readonly operationalDefaults: OperationalDefaultsService,
     private readonly cash: CashService,
     private readonly pdfs: OwnerStatementPdfService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
   // ─── Generar ────────────────────────────────────────
@@ -257,8 +260,17 @@ export class OwnerStatementsService {
     };
   }
 
-  async pdf(id: string): Promise<{ buffer: Buffer; filename: string }> {
-    const detail = await this.findOne(id);
+  /**
+   * PDF que descarga un usuario del personal: el documento y la cuenta del locador salen solo si la política de
+   * lectura de su rol los deja leer (la pantalla los oculta igual). El que se adjunta al mensaje para el locador
+   * ({@link pdf}) los lleva siempre: es su propio estado de cuenta.
+   */
+  async pdfForReader(id: string): Promise<{ buffer: Buffer; filename: string }> {
+    return this.pdf(id, await unreadableForCurrentUser(this.readPolicy, this.tenantContext));
+  }
+
+  async pdf(id: string, hidden: readonly ReadResource[] = []): Promise<{ buffer: Buffer; filename: string }> {
+    const detail = maskResources(await this.findOne(id), hidden);
     const tenant: any = await this.prisma.client.tenant.findFirst({ where: { id: this.tenantContext.getTenantId()! } });
     const buffer = await this.pdfs.render(detail, tenant);
     const period = detail.period.toISOString().slice(0, 7);

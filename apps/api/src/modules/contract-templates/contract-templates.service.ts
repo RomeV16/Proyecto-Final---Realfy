@@ -3,8 +3,11 @@ import {
   Logger,
   BadRequestException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
+import { maskResources, unreadableForCurrentUser } from '../../common/read-policy/current-reader';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { ContractPdfService } from './contract-pdf.service';
@@ -81,6 +84,7 @@ export class ContractTemplatesService {
     private readonly contractsService: ContractsService,
     private readonly pdfService: ContractPdfService,
     private readonly docxService: ContractDocxService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
 
   // ─── Create Template ──────────────────────────────────
@@ -289,8 +293,14 @@ export class ContractTemplatesService {
 
   // ─── Template Variables for a Contract ────────────────
 
+  /**
+   * Variables del contrato para la vista previa. Es una pantalla: a un rol que la política de lectura no deja leer
+   * documentos o datos bancarios se le arman con esos datos vacíos (el documento generado sí los lleva: ver
+   * `generateDocument` y docs/api.md, «Quién ve qué dato sensible y por qué»).
+   */
   async getTemplateVariables(contractId: string) {
-    const contract = await this.contractsService.findOne(contractId);
+    const hidden = await unreadableForCurrentUser(this.readPolicy, this.tenantContext);
+    const contract = maskResources(await this.contractsService.findOne(contractId), hidden);
     const tenantId = this.tenantContext.getTenantId()!;
 
     const tenant = await this.prisma.client.tenant.findUnique({
