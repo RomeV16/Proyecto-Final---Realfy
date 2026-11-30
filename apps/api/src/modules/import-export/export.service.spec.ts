@@ -16,10 +16,26 @@ function createMockPrismaService() {
   } as unknown as PrismaService;
 }
 
-function createMockTenantContext() {
+function createMockTenantContext(role = 'Admin') {
   return {
     getTenantId: jest.fn().mockReturnValue('tenant-1'),
+    getUserRole: jest.fn().mockReturnValue(role),
   } as unknown as TenantContextService;
+}
+
+/** Política de lectura del rol: los recursos que NO puede leer. */
+function createMockReadPolicy(unreadable: string[] = []) {
+  return { unreadable: jest.fn().mockResolvedValue(unreadable) };
+}
+
+/** Texto de un libro de Excel (sus hojas y celdas). */
+async function workbookText(buffer: Buffer): Promise<{ sheets: string[]; text: string }> {
+  const ExcelJS = (await import('exceljs')).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buffer as never);
+  const parts: string[] = [];
+  wb.eachSheet((sheet) => sheet.eachRow((row) => parts.push(JSON.stringify(row.values))));
+  return { sheets: wb.worksheets.map((w) => w.name), text: parts.join('\n') };
 }
 
 const MOCK_PROPERTY = {
@@ -67,11 +83,13 @@ describe('ExportService', () => {
   let service: ExportService;
   let prisma: ReturnType<typeof createMockPrismaService>;
   let tenantContext: ReturnType<typeof createMockTenantContext>;
+  let readPolicy: ReturnType<typeof createMockReadPolicy>;
 
   beforeEach(() => {
     prisma = createMockPrismaService();
     tenantContext = createMockTenantContext();
-    service = new ExportService(prisma as any, tenantContext as any);
+    readPolicy = createMockReadPolicy();
+    service = new ExportService(prisma as any, tenantContext as any, readPolicy as any);
   });
 
   afterEach(() => {
@@ -142,6 +160,71 @@ describe('ExportService', () => {
   });
 });
 
+describe('ExportService: la exportación de personas respeta la política de lectura (DEF-587, CP-3248 a CP-3251)', () => {
+  const withPolicy = (role: string, unreadable: string[]) => {
+    const prisma = createMockPrismaService();
+    (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
+    const readPolicy = createMockReadPolicy(unreadable);
+    return { service: new ExportService(prisma as any, createMockTenantContext(role) as any, readPolicy as any), readPolicy };
+  };
+
+  it('CP-3248: un rol que lee todo recibe el CUIT y la cuenta, sin nota; la política se consulta con su rol', async () => {
+    const { service, readPolicy } = withPolicy('Gerente', []);
+    const text = (await service.exportPersonsCsv()).buffer.toString('utf-8');
+    expect(text).toContain('CUIT/CUIL');
+    expect(text).toContain('20304050607');
+    expect(text).toContain('0110599520000001234567');
+    expect(text).not.toContain('omitidas');
+    expect(readPolicy.unreadable).toHaveBeenCalledWith('tenant-1', 'Gerente', ['persons.document', 'persons.bankAccounts']);
+  });
+
+  it('CP-3249: sin lectura de documentos ni cuentas, el CSV no trae esas columnas y lo dice al pie sin valores', async () => {
+    const { service } = withPolicy('Ventas', ['persons.document', 'persons.bankAccounts']);
+    const text = (await service.exportPersonsCsv()).buffer.toString('utf-8');
+    const [header] = text.replace('\uFEFF', '').split('\r\n');
+    expect(header).toBe('Nombre,Apellido,Email,Teléfono,Teléfono 2,Condición Fiscal,Notas');
+    expect(text).not.toContain('20304050607');
+    expect(text).not.toContain('0110599520000001234567');
+    expect(text).not.toContain('Banco Nacion');
+    expect(text).not.toContain('ana.gomez');
+    expect(text).toContain('Gomez');
+    expect(text.endsWith('"# Realfy: Columnas omitidas por la política de lectura de tu rol: CUIT/CUIL, Banco, CBU, Alias Bancario. Pedile a un Admin el archivo completo."')).toBe(true);
+  });
+
+  it('CP-3275: el CSV con columnas omitidas se vuelve a importar sin una fila de más: el importador saltea la nota', async () => {
+    const { service } = withPolicy('Ventas', ['persons.document', 'persons.bankAccounts']);
+    const { CsvParserService } = await import('./csv-parser.service');
+    const parsed = new CsvParserService().parse((await service.exportPersonsCsv()).buffer);
+    expect(parsed.headers).toEqual(['Nombre', 'Apellido', 'Email', 'Teléfono', 'Teléfono 2', 'Condición Fiscal', 'Notas']);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0].slice(0, 2)).toEqual(['Ana', 'Gomez']);
+    // Un nombre que empieza con «#» sigue siendo una fila: solo se saltea la nota de Realfy con el resto vacío.
+    const own = new CsvParserService().parse(Buffer.from('Nombre,Apellido\r\n#1,Uno\r\n"# Realfy: nota",\r\n', 'utf-8'));
+    expect(own.rows).toEqual([['#1', 'Uno']]);
+  });
+
+  it('CP-3250: el Excel sin lectura de cuentas no trae banco, CBU ni alias y suma la hoja Información', async () => {
+    const { service } = withPolicy('Liquidaciones', ['persons.bankAccounts']);
+    const { sheets, text } = await workbookText((await service.exportPersonsExcel()).buffer);
+    expect(sheets).toEqual(['Personas', 'Información']);
+    expect(text).toContain('20304050607');
+    expect(text).not.toContain('0110599520000001234567');
+    expect(text).not.toContain('Banco Nacion');
+    expect(text).toContain('Omitida: CBU');
+  });
+
+  it('CP-3251: con la política de lectura sin cargar se omiten las columnas protegidas (falla cerrado)', async () => {
+    const prisma = createMockPrismaService();
+    (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
+    const { ReadPolicyService } = await import('../../common/read-policy/read-policy.service');
+    const broken = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn().mockRejectedValue(new Error('db caída')) } } } as any);
+    const service = new ExportService(prisma as any, createMockTenantContext('Admin') as any, broken);
+    const text = (await service.exportPersonsCsv()).buffer.toString('utf-8');
+    expect(text).not.toContain('20304050607');
+    expect(text).toContain('Columnas omitidas');
+  });
+});
+
 describe('ExportService: el día del nombre del archivo es el de Buenos Aires (DEF-561, CP-3080)', () => {
   relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
 
@@ -149,7 +232,7 @@ describe('ExportService: el día del nombre del archivo es el de Buenos Aires (D
     const prisma = createMockPrismaService();
     (prisma.client.property.findMany as jest.Mock).mockResolvedValue([MOCK_PROPERTY]);
     (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
-    const service = new ExportService(prisma as any, createMockTenantContext() as any);
+    const service = new ExportService(prisma as any, createMockTenantContext() as any, createMockReadPolicy() as any);
 
     expect((await service.exportPropertiesCsv()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.csv`);
     expect((await service.exportPropertiesExcel()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.xlsx`);

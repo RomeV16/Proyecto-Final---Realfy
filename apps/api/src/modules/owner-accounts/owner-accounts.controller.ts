@@ -84,7 +84,7 @@ export class OwnerStatementsController {
   @ReadResource('renditions')
   @Get(':id/pdf')
   async pdf(@Param('id') id: string, @Res() res: Response) {
-    const { buffer, filename } = await this.statements.pdf(id);
+    const { buffer, filename } = await this.statements.pdfForReader(id);
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${filename}"`,

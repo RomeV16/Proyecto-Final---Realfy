@@ -198,6 +198,57 @@ describe('Política de lectura por rol (e2e)', () => {
     });
   });
 
+  describe('política guardada que no coincide con los recursos de hoy', () => {
+    it('CP-3283 — a una política guardada le falta un recurso (uno nuevo): ese recurso rige con su valor por defecto y el resto como se guardó', async () => {
+      const { tokens, tenantId } = await agency('recurso-nuevo');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      const { invoices: _nuevo, ...stored } = policy({ 'persons.document': [UserRole.Admin, UserRole.Gerente] });
+      await prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { readPolicy: { ...stored, recursoViejo: ['Admin'] } } });
+
+      for (const role of ALL_ROLES.filter((r) => r !== UserRole.Marketing)) {
+        const invoices = await get(tokens[role], '/invoices');
+        expect([role, invoices.status]).toEqual([role, 200]);
+      }
+      const ventas = await get(tokens[UserRole.Ventas], `/persons/${personId}`).expect(200);
+      expect(ventas.body).toMatchObject({ dni: null, cuit: null });
+      const gerente = await get(tokens[UserRole.Gerente], `/persons/${personId}`).expect(200);
+      expect(gerente.body.dni).toBe('00000001');
+      await request(app.getHttpServer())
+        .post('/api/properties')
+        .set(auth(tokens[UserRole.Ventas]))
+        .send({ title: 'Unidad de prueba', type: 'Departamento' })
+        .expect(201);
+      const access = await get(tokens[UserRole.Liquidaciones], '/tenants/me/read-access').expect(200);
+      expect(access.body.resources.invoices).toBe(true);
+    });
+
+    it('CP-3284 — con una forma imposible, el Admin lee y emite; los demás reciben 403 solo en lo que depende de la política', async () => {
+      const { tokens, tenantId } = await agency('forma-imposible');
+      const personId = await personWithData(tokens[UserRole.Admin]);
+      await prisma.baseClient.tenant.update({ where: { id: tenantId }, data: { readPolicy: { invoices: 'todos' } } });
+
+      const A = tokens[UserRole.Admin];
+      await get(A, `/persons/${personId}/bank-accounts`).expect(200);
+      expect((await get(A, `/persons/${personId}`).expect(200)).body.cuit).toBe('20-12345678-6');
+      await get(A, '/invoices').expect(200);
+      const emit = await request(app.getHttpServer()).post('/api/invoices/emit').set(auth(A)).send({});
+      expect(emit.status).not.toBe(403);
+
+      const L = tokens[UserRole.Liquidaciones];
+      const invoices = await get(L, '/invoices');
+      expect([invoices.status, invoices.body.error]).toEqual([403, 'READ_FORBIDDEN']);
+      const person = await get(L, `/persons/${personId}`);
+      expect([person.status, person.body.error]).toEqual([403, 'READ_FORBIDDEN']);
+      // Lo que no depende de la política sigue: una lectura sin datos sensibles.
+      await get(L, '/properties').expect(200);
+      // La web sabe qué mostrar: el Admin, todo; los demás, nada hasta que se corrija la política.
+      const adminAccess = await get(A, '/tenants/me/read-access').expect(200);
+      expect(Object.values(adminAccess.body.resources).every(Boolean)).toBe(true);
+      const otherAccess = await get(L, '/tenants/me/read-access').expect(200);
+      expect(Object.values(otherAccess.body.resources).some(Boolean)).toBe(false);
+    });
+  });
+
   describe('aislamiento y permisos', () => {
     it('CP-262 — la política de una inmobiliaria no afecta a otra', async () => {
       const a = await agency('aislada-a');
@@ -292,7 +343,7 @@ describe('Política de lectura por rol (e2e)', () => {
       expect(JSON.stringify(stored)).toContain(CBU);
     });
 
-    it('CP-264 — con una política guardada inválida, la lectura sensible se deniega', async () => {
+    it('CP-264 — con una política guardada inválida, la lectura sensible se deniega a quien no es Admin', async () => {
       const { tokens, tenantId } = await agency('cerrado');
       const personId = await personWithData(tokens[UserRole.Admin]);
       await prisma.baseClient.tenant.update({
@@ -300,10 +351,17 @@ describe('Política de lectura por rol (e2e)', () => {
         data: { readPolicy: { audit: 'todos' } },
       });
 
-      const gated = await get(tokens[UserRole.Admin], `/persons/${personId}/bank-accounts`);
+      // El Admin lee todo por esquema: tampoco la guarda de @ReadResource depende de la política (CP-3282).
+      await get(tokens[UserRole.Admin], `/persons/${personId}/bank-accounts`).expect(200);
+      const gated = await get(tokens[UserRole.Liquidaciones], `/persons/${personId}/bank-accounts`);
       expect([gated.status, gated.body.error]).toEqual([403, 'READ_FORBIDDEN']);
-      const masked = await get(tokens[UserRole.Admin], `/persons/${personId}`);
+      // Enmascarar no la consulta para el Admin, que lee todo por esquema (CP-3269); los demás roles reciben 403.
+      const asAdmin = await get(tokens[UserRole.Admin], `/persons/${personId}`);
+      expect([asAdmin.status, asAdmin.body.dni]).toEqual([200, '00000001']);
+      const masked = await get(tokens[UserRole.Ventas], `/persons/${personId}`);
       expect([masked.status, masked.body.error]).toEqual([403, 'READ_FORBIDDEN']);
+      // Una lectura sin datos sensibles no necesita la política.
+      await get(tokens[UserRole.Ventas], '/properties').expect(200);
       // las rutas sin política siguen funcionando
       await get(tokens[UserRole.Admin], '/tenants/me').expect(200);
     });

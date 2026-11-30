@@ -2,18 +2,25 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
+import type { SensitiveExportColumns } from './export-columns';
 import { downloadFile } from '@/lib/download';
+import { useReadAccess } from '@/lib/read-access';
 import { toast } from '@/lib/toast';
 
 
 interface ExportButtonsProps {
   /** API path prefix, e.g. 'properties' or 'persons' */
   entityPath: string;
+  /** Columnas protegidas por la política de lectura: si el rol no las lee, el menú avisa que el archivo sale sin ellas. */
+  sensitiveColumns?: readonly SensitiveExportColumns[];
 }
 
-export function ExportButtons({ entityPath }: ExportButtonsProps) {
+export function ExportButtons({ entityPath, sensitiveColumns = [] }: ExportButtonsProps) {
   const t = useTranslations('import');
   const tCommon = useTranslations('common');
+  const access = useReadAccess();
+  // Mientras no se sabe qué lee el rol no se avisa nada: la API es la que quita las columnas.
+  const omitted = access ? sensitiveColumns.filter((c) => !access[c.resource]).flatMap((c) => c.columns) : [];
   const [open, setOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -70,7 +77,14 @@ export function ExportButtons({ entityPath }: ExportButtonsProps) {
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-1 w-44 bg-white rounded-lg border border-slate-200 shadow-lg z-10 py-1">
+        <div
+          className={`absolute right-0 mt-1 ${omitted.length ? 'w-72' : 'w-44'} bg-white rounded-lg border border-slate-200 shadow-lg z-10 py-1`}
+        >
+          {omitted.length > 0 && (
+            <p role="note" className="mx-2 mb-1 rounded-md bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+              {t('export.omittedNotice', { columns: omitted.map((c) => t(`export.columns.${c}`)).join(', ') })}
+            </p>
+          )}
           <button
             onClick={() => handleExport('csv')}
             className="w-full px-4 py-2 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2"

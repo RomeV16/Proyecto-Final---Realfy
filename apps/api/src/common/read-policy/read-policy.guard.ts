@@ -6,7 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { canReadResource, ReadResource } from '@realfy/shared';
+import { canReadResource, ReadResource, UserRole } from '@realfy/shared';
 import { READ_RESOURCE_KEY } from './read-resource.decorator';
 import { ReadPolicyService } from './read-policy.service';
 import { IS_PUBLIC_KEY } from '../auth/public.decorator';
@@ -14,7 +14,7 @@ import { IS_PUBLIC_KEY } from '../auth/public.decorator';
 /**
  * Aplica @ReadResource: además del rol de @Roles, la política de lectura de
  * la inmobiliaria debe permitir al rol del usuario leer el recurso. Si la
- * política no se puede cargar, se deniega (falla cerrado).
+ * política no se puede cargar, se deniega (falla cerrado), salvo al Admin, que lee todo.
  */
 @Injectable()
 export class ReadPolicyGuard implements CanActivate {
@@ -40,6 +40,8 @@ export class ReadPolicyGuard implements CanActivate {
       | { role?: string; tenantId?: string }
       | undefined;
     if (!user?.role || !user.tenantId) throw this.forbidden(resource);
+    // El Admin lee todo por esquema (`ReadPolicySchema` lo exige en cada recurso): no depende de que la política cargue.
+    if (user.role === UserRole.Admin) return true;
 
     let allowed = false;
     try {

@@ -1,4 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { CSV_NOTE_PREFIX } from '../../common/export/readable-columns';
+
+/** Una línea de comentario de un CSV exportado por Realfy: el texto en la primera celda y el resto vacío. */
+function isExportComment(row: string[]): boolean {
+  return row[0]?.trim().startsWith(CSV_NOTE_PREFIX) === true && row.slice(1).every((cell) => cell.trim() === '');
+}
 
 export interface ParsedCsv {
   headers: string[];
@@ -28,8 +34,9 @@ export class CsvParserService {
     }
 
     const headers = rows[0].map((h) => this.normalizeHeader(h));
-    const dataRows = rows.slice(1).filter((row) =>
-      row.some((cell) => cell.trim() !== ''),
+    // Las líneas vacías y los comentarios que agrega la exportación (`# Realfy: …`) no son filas.
+    const dataRows = rows.slice(1).filter(
+      (row) => row.some((cell) => cell.trim() !== '') && !isExportComment(row),
     );
 
     return { headers, rows: dataRows };

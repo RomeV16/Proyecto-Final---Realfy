@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { NextIntlClientProvider } from 'next-intl';
 import es from '@/i18n/messages/es.json';
+import en from '@/i18n/messages/en.json';
 
-const { downloadFile, toastError } = vi.hoisted(() => ({
+const { downloadFile, toastError, readAccess } = vi.hoisted(() => ({
   downloadFile: vi.fn(),
   toastError: vi.fn(),
+  readAccess: { current: null as Record<string, boolean> | null },
 }));
+
+vi.mock('@/lib/read-access', () => ({ useReadAccess: () => readAccess.current }));
 
 vi.mock('@/lib/download', () => ({
   downloadFile: (...a: unknown[]) => downloadFile(...a),
@@ -18,18 +22,22 @@ vi.mock('@/lib/toast', () => ({
 }));
 
 import { ExportButtons } from './export-buttons';
+import { PERSON_EXPORT_SENSITIVE_COLUMNS } from './export-columns';
 
-function mount(entityPath = 'properties') {
+function mount(entityPath = 'properties', sensitive = entityPath === 'persons', locale: 'es' | 'en' = 'es') {
   render(
-    <NextIntlClientProvider locale="es" messages={es}>
-      <ExportButtons entityPath={entityPath} />
+    <NextIntlClientProvider locale={locale} messages={locale === 'es' ? es : en}>
+      <ExportButtons entityPath={entityPath} sensitiveColumns={sensitive ? PERSON_EXPORT_SENSITIVE_COLUMNS : undefined} />
     </NextIntlClientProvider>,
   );
   return userEvent.setup();
 }
 
+const ALL = { 'persons.document': true, 'persons.bankAccounts': true };
+
 describe('ExportButtons', () => {
   beforeEach(() => {
+    readAccess.current = null;
     downloadFile.mockReset();
     downloadFile.mockResolvedValue(undefined);
     toastError.mockReset();
@@ -87,5 +95,47 @@ describe('ExportButtons', () => {
     await user.click(screen.getByRole('button', { name: 'Exportar Excel' }));
     await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('No se pudo descargar')));
     expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
+  });
+
+  describe('columnas que la política de lectura quita (CP-3265)', () => {
+    it('sin lectura de documentos ni cuentas avisa antes de descargar qué columnas no salen', async () => {
+      readAccess.current = { 'persons.document': false, 'persons.bankAccounts': false };
+      const user = mount('persons');
+      await user.click(screen.getByRole('button', { name: 'Exportar' }));
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'Tu rol no puede leer CUIT / CUIL, Banco, CBU, Alias bancario: el archivo sale sin esas columnas.',
+      );
+      await user.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+      expect(downloadFile).toHaveBeenCalledWith('/persons/export/csv', 'persons-export.csv', { preferServerName: true });
+    });
+
+    it('solo nombra lo que el rol no lee, y en inglés también', async () => {
+      readAccess.current = { 'persons.document': true, 'persons.bankAccounts': false };
+      const user = mount('persons', true, 'en');
+      await user.click(screen.getByRole('button', { name: 'Export' }));
+      expect(screen.getByRole('note')).toHaveTextContent(
+        'Your role cannot read Bank, CBU, Bank alias: the file is exported without those columns.',
+      );
+      expect(screen.getByRole('note')).not.toHaveTextContent('CUIT');
+    });
+
+    it('no avisa si el rol lee todo, mientras no se sabe qué lee, ni en una exportación sin datos protegidos', async () => {
+      readAccess.current = ALL;
+      let user = mount('persons');
+      await user.click(screen.getByRole('button', { name: 'Exportar' }));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      cleanup();
+
+      readAccess.current = null;
+      user = mount('persons');
+      await user.click(screen.getByRole('button', { name: 'Exportar' }));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+      cleanup();
+
+      readAccess.current = { 'persons.document': false, 'persons.bankAccounts': false };
+      user = mount('properties');
+      await user.click(screen.getByRole('button', { name: 'Exportar' }));
+      expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    });
   });
 });

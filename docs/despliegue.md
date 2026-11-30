@@ -1205,6 +1205,30 @@ Las filas con `la_restauracion_la_rechaza = false` son las que se podrían resta
 completa `mergedIntoId` a mano (con la copia previa de `despliegue`, «Copias de seguridad y restauración») o se le avisa a
 la inmobiliaria que no las restaure.
 
+### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
+
+Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,
+panel fiscal y facturación por cuenta del locador), de lectura y de escritura, exige que la política de lectura de la
+inmobiliaria deje al rol leer `invoices`. Con la política por defecto (sin guardar: todos leen todo) no cambia nada;
+una inmobiliaria que guardó una política sin un rol que hoy emite facturas (Liquidaciones, Gerente) le corta la
+emisión a ese rol. El Admin no se ve afectado: lee todo. Consulta de solo lectura, en el ambiente con datos:
+
+```sql
+-- P1. Inmobiliarias con una política guardada y qué roles leen facturas.
+SELECT id, "readPolicy"->'invoices' FROM tenants WHERE "readPolicy" IS NOT NULL;
+```
+
+- Sin filas: nada que hacer.
+- Una fila cuyo arreglo no incluye a un rol que hoy emite (Liquidaciones o Gerente, según la inmobiliaria): avisarle a
+  la inmobiliaria antes de desplegar. Si el rol tiene que seguir emitiendo, su Admin lo agrega en Configuración →
+  Política de lectura (recurso «Facturas»); no se edita la columna a mano. Si la inmobiliaria quiere que ese rol no vea
+  facturas, la política ya está bien y el rol deja de emitir.
+- Una fila con `null` en `invoices` (política guardada antes de que existiera el recurso): rige el valor por defecto,
+  todos los roles leen facturas (`resolveReadPolicy` completa lo que falta); no hace falta tocarla.
+- Una política con una forma imposible (un recurso que no es una lista de roles, solo editándola a mano) deja al Admin
+  con acceso a todo y a los demás roles con 403 en lo que depende de la política, también en las escrituras; se corrige
+  guardándola de nuevo desde la pantalla del Admin.
+
 ### Desplegar el alquiler conforme al contrato y la corrección de provisorios
 
 Este cambio hace que el alquiler de cada liquidación sea el que corresponde por contrato y que la diferencia de un ajuste

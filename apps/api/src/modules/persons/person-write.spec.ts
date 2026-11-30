@@ -1,5 +1,14 @@
 import { ConflictException } from '@nestjs/common';
-import { assertCuitAvailable, isCuitConflict, pickPersonFields, PERSON_WRITABLE_FIELDS, rethrowPersonConflict } from './person-write';
+import { NotFoundException } from '@nestjs/common';
+import {
+  assertCuitAvailable,
+  dniTwinForReader,
+  hideDocumentOwnerUnlessReadable,
+  isCuitConflict,
+  pickPersonFields,
+  PERSON_WRITABLE_FIELDS,
+  rethrowPersonConflict,
+} from './person-write';
 
 describe('pickPersonFields (CP-1668)', () => {
   it('pasa solo las columnas permitidas y descarta relaciones y campos ajenos', () => {
@@ -81,5 +90,46 @@ describe('rethrowPersonConflict', () => {
     }
     const other = new Error('otra cosa');
     expect(() => rethrowPersonConflict(other, 'person')).toThrow(other);
+  });
+});
+
+describe('hideDocumentOwnerUnlessReadable (CP-3255)', () => {
+  const failWith = (err: Error) => async () => {
+    throw err;
+  };
+  const responseOf = async (err: Error, readable: boolean) =>
+    hideDocumentOwnerUnlessReadable(failWith(err), async () => readable).catch((e) => (e as ConflictException).getResponse());
+
+  it('CP-3255 — el 409 por el CUIT de otra persona viva o de un proveedor pierde el id para quien no lee documentos', async () => {
+    const taken = new ConflictException({ error: 'PERSON_CUIT_EXISTS', message: 'Another person in your organization already has that CUIT/CUIL', personId: 'p9' });
+    const hidden = await responseOf(taken, false);
+    expect(hidden).toEqual({ error: 'PERSON_CUIT_EXISTS', message: expect.stringContaining('Admin o a un Gerente') });
+    expect(JSON.stringify(hidden)).not.toContain('p9');
+    expect(await responseOf(taken, true)).toMatchObject({ personId: 'p9' });
+
+    const provider = new ConflictException({ error: 'PROVIDER_ALREADY_EXISTS', message: 'Ya hay un proveedor con ese CUIT.', providerId: 'p9' });
+    expect(await responseOf(provider, false)).toEqual({ error: 'PROVIDER_ALREADY_EXISTS', message: expect.stringContaining('lo busque') });
+
+    const deleted = new ConflictException({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: 'x', personId: 'p9' });
+    expect(await responseOf(deleted, false)).toEqual({ error: 'PERSON_CUIT_BELONGS_TO_DELETED', message: expect.stringContaining('restaure') });
+
+    const restore = new ConflictException({ error: 'PERSON_RESTORE_CONFLICT', message: 'Ana Viva ya tiene ese CUIT.', field: 'cuit', conflictingPerson: { id: 'p9', name: 'Ana Viva' } });
+    const restoreHidden = await responseOf(restore, false);
+    expect(restoreHidden).toEqual({ error: 'PERSON_RESTORE_CONFLICT', message: expect.stringContaining('lo resuelva') });
+    expect(JSON.stringify(restoreHidden)).not.toMatch(/p9|Ana Viva/);
+    expect(await responseOf(restore, true)).toMatchObject({ conflictingPerson: { id: 'p9' } });
+
+    const other = new NotFoundException({ error: 'PERSON_NOT_FOUND', personId: 'p9' });
+    await expect(hideDocumentOwnerUnlessReadable(failWith(other), async () => false)).rejects.toBe(other);
+    await expect(hideDocumentOwnerUnlessReadable(async () => 'ok', async () => false)).resolves.toBe('ok');
+  });
+});
+
+describe('dniTwinForReader (CP-3276)', () => {
+  it('CP-3276 — el aviso del DNI repetido al restaurar no dice quién es a quien no lee documentos', () => {
+    const summary = { personId: 'p1', dniTwin: { id: 'p9', name: 'Ana Viva' } };
+    expect(dniTwinForReader(summary, true)).toBe(summary);
+    expect(dniTwinForReader(summary, false)).toEqual({ personId: 'p1', dniTwin: { id: null, name: null } });
+    expect(dniTwinForReader({ personId: 'p1', dniTwin: null }, false)).toEqual({ personId: 'p1', dniTwin: null });
   });
 });

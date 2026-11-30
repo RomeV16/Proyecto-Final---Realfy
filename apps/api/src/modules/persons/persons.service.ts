@@ -49,7 +49,8 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
-  hideDeletedOwnerUnlessReadable,
+  dniTwinForReader,
+  hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
   withoutUnchangedCuit,
@@ -203,7 +204,7 @@ export class PersonsService {
 
   /** Alta de una persona. El 409 por un dato de una persona eliminada no trae su id a quien no puede leer documentos. */
   async create(data: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
   }
 
   private async createPerson(data: unknown) {
@@ -251,7 +252,7 @@ export class PersonsService {
 
   /** Edición de una persona; el 409 por un dato de una eliminada sigue la misma regla que el alta. */
   async update(id: string, data: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
   }
 
   private async updatePerson(id: string, data: unknown) {
@@ -352,13 +353,18 @@ export class PersonsService {
    */
   async restore(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
-    const summary = await this.prisma.client.$transaction(async (tx: any) =>
-      restorePersonInTx(tx, this.audit, { tenantId, userId: this.tenantContext.getUserId() }, id),
+    // A quien no lee documentos, ni el 409 por el CUIT de otra viva ni el aviso del DNI repetido le dicen quién es.
+    const summary = await hideDocumentOwnerUnlessReadable(
+      () =>
+        this.prisma.client.$transaction(async (tx: any) =>
+          restorePersonInTx(tx, this.audit, { tenantId, userId: this.tenantContext.getUserId() }, id),
+        ),
+      () => this.canReadDocuments(),
     );
     this.logger.log(
       `Person restored: personId=${id} leadsRestored=${summary.leadsRestored.length} profileRestored=${summary.providerProfileRestored}`,
     );
-    return { ...summary, person: await this.findOne(id) };
+    return { ...dniTwinForReader(summary, await this.canReadDocuments()), person: await this.findOne(id) };
   }
 
   // ─── Role Management ───────────────────────────────

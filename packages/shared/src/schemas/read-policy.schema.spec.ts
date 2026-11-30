@@ -48,7 +48,35 @@ describe('política de lectura', () => {
     expect(() => resolveReadPolicy({ audit: 'x' })).toThrow();
   });
 
+  it('CP-3281 — una política guardada a la que le falta un recurso se completa con el valor por defecto; una clave que ya no existe se ignora', () => {
+    const { invoices: _missing, ...withoutInvoices } = {
+      ...DEFAULT_READ_POLICY,
+      'persons.document': [UserRole.Admin, UserRole.Gerente],
+    };
+    const policy = resolveReadPolicy({ ...withoutInvoices, recursoViejo: [UserRole.Admin] });
+    expect(policy.invoices).toEqual(DEFAULT_READ_POLICY.invoices);
+    expect(canReadResource(policy, 'persons.document', UserRole.Ventas)).toBe(false);
+    expect(canReadResource(policy, 'invoices', UserRole.Ventas)).toBe(true);
+    expect(Object.keys(policy)).toEqual([...READ_RESOURCES]);
+  });
+
+  it('CP-3281 — un rol que ya no existe se ignora y el Admin siempre lee; solo una forma imposible lanza', () => {
+    const policy = resolveReadPolicy({ ...DEFAULT_READ_POLICY, audit: ['Gerente', 'RolViejo'] });
+    expect(policy.audit).toEqual([UserRole.Admin, UserRole.Gerente]);
+    expect(() => resolveReadPolicy({ audit: 'x' })).toThrow();
+    expect(() => resolveReadPolicy({ audit: [1, 2] })).toThrow();
+    expect(() => resolveReadPolicy(['Admin'])).toThrow();
+    expect(() => resolveReadPolicy('todos')).toThrow();
+    // Al guardar sigue siendo estricta: un recurso faltante no valida.
+    expect(ReadPolicySchema.safeParse(withoutAudit()).success).toBe(false);
+  });
+
   it('sin rol no se puede leer', () => {
     expect(canReadResource(DEFAULT_READ_POLICY, 'audit', null)).toBe(false);
   });
 });
+
+function withoutAudit() {
+  const { audit: _audit, ...rest } = DEFAULT_READ_POLICY;
+  return rest;
+}

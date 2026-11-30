@@ -6,10 +6,13 @@ import {
   Param,
   Body,
 } from '@nestjs/common';
+import { NotPersonData } from '../../common/read-policy/read-resource.decorator';
 import { TenantsService } from './tenants.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { ADMIN_ONLY, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 
+/** Datos de la propia inmobiliaria (su CUIT, su configuración): no llevan documentos ni cuentas de personas. */
+@NotPersonData('El CUIT de estas respuestas es el de la inmobiliaria, no el de una persona')
 @Controller('tenants')
 export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}

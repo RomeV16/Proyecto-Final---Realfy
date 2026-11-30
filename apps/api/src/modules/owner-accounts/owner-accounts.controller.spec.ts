@@ -25,7 +25,7 @@ describe('controladores de la cuenta corriente del locador', () => {
       findOne: jest.fn(async () => 'one'),
       issue: jest.fn(async () => 'issued'),
       annul: jest.fn(async () => 'annulled'),
-      pdf: jest.fn(async () => ({ buffer: Buffer.from('%PDF'), filename: 'estado-de-cuenta-ana-2026-10-ARS.pdf' })),
+      pdfForReader: jest.fn(async () => ({ buffer: Buffer.from('%PDF'), filename: 'estado-de-cuenta-ana-2026-10-ARS.pdf' })),
     };
     const controller = new OwnerStatementsController(statements as any);
     expect(await controller.generate({ period: '2026-10' }, undefined)).toBe('generated');

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { ReadPolicy, resolveReadPolicy } from '@realfy/shared';
+import { canReadResource, ReadPolicy, ReadResource, resolveReadPolicy } from '@realfy/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -24,6 +24,25 @@ export class ReadPolicyService {
     });
     if (!tenant) throw new Error(`Inmobiliaria ${tenantId} inexistente`);
     return resolveReadPolicy(tenant.readPolicy);
+  }
+
+  /**
+   * De los recursos dados, los que el rol NO puede leer. Si la política no se puede cargar (o falta el usuario),
+   * todos: quien arma un archivo o una respuesta con ellos falla cerrado, omitiéndolos.
+   */
+  async unreadable(
+    tenantId: string | undefined,
+    role: string | undefined,
+    resources: readonly ReadResource[],
+  ): Promise<ReadResource[]> {
+    if (!tenantId || !role) return [...resources];
+    try {
+      const policy = await this.getPolicy(tenantId);
+      return resources.filter((r) => !canReadResource(policy, r, role));
+    } catch (err) {
+      this.logger.error(`No se pudo cargar la política de lectura (tenant=${tenantId}): ${(err as Error).message}`);
+      return [...resources];
+    }
   }
 
   /** Guarda una política ya validada con ReadPolicySchema. */

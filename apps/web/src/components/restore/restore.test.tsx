@@ -81,6 +81,24 @@ describe('CP-3105: botón «Restaurar» con confirmación', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('La persona del interesado está eliminada: restaurá primero a la persona.'));
   });
 
+  it('CP-3274 — el CUIT de otra persona activa: con su nombre, el aviso de siempre; sin él (rol sin lectura de documentos), que lo resuelva un Admin o un Gerente', async () => {
+    const conflict = (body: Record<string, unknown>) =>
+      new ApiRequestError(409, 'PERSON_RESTORE_CONFLICT', 'conflict', { error: 'PERSON_RESTORE_CONFLICT', ...body });
+    apiClient.mockRejectedValueOnce(conflict({}));
+    renderEs(<RestoreButton kind="person" id="p1" name="Ana Prueba" />);
+    await user().click(screen.getByRole('button', { name: 'Restaurar Ana Prueba' }));
+    await user().click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar' }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('Otra persona activa ya tiene ese CUIT. Pedile a un Admin o a un Gerente que lo resuelva.'),
+    );
+
+    toastError.mockReset();
+    apiClient.mockRejectedValueOnce(conflict({ conflictingPerson: { id: 'p2', name: 'Otra' } }));
+    await user().click(screen.getByRole('button', { name: 'Restaurar Ana Prueba' }));
+    await user().click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith(expect.stringContaining('corregí el CUIT que esté mal')));
+  });
+
   it('sin permiso no se muestra: Ventas restaura interesados pero no personas', () => {
     auth.role = 'Ventas';
     renderEs(
@@ -185,6 +203,7 @@ describe('CP-3107: ficha de un eliminado y resumen de lo restaurado', () => {
         <Lines kind="property" result={{ listingsPaused: [] }} />
         <Lines kind="provider" result={{ profilePaused: true, portalAccess: 'none', roleRestored: true }} />
         <Lines kind="person" result={{ dniTwin: { id: 'p2', name: 'Otra Dni' } }} />
+        <Lines kind="provider" result={{ dniTwin: { id: null, name: null } }} />
         <Lines kind="lead" result={{ stageChanged: true }} />
       </>,
     );
@@ -192,6 +211,7 @@ describe('CP-3107: ficha de un eliminado y resumen de lo restaurado', () => {
     expect(screen.getByText('No se publicó en ningún lado: publicala cuando corresponda.')).toBeInTheDocument();
     expect(screen.getByText('Volvió a ser proveedor: se le devolvieron el perfil y el rol. | Quedó pausado; reactivalo si corresponde.')).toBeInTheDocument();
     expect(screen.getByText(/Otra persona tiene el mismo DNI \(Otra Dni\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Otra persona activa tiene el mismo DNI: pedile a un Admin o a un Gerente/)).toBeInTheDocument();
     expect(screen.getByText('Su etapa ya no existe: pasó a la etapa por defecto del embudo.')).toBeInTheDocument();
   });
 

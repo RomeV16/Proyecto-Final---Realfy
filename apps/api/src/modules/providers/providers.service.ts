@@ -16,7 +16,8 @@ import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
   dropBlindDocumentClears,
-  hideDeletedOwnerUnlessReadable,
+  dniTwinForReader,
+  hideDocumentOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
   withoutUnchangedCuit,
@@ -70,7 +71,7 @@ export class ProvidersService {
    * (rubros, coverageZones, notes); only an explicit list of fields reaches Prisma.
    */
   async create(body: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.createProvider(body), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.createProvider(body), () => this.canReadDocuments());
   }
 
   private async createProvider(body: unknown) {
@@ -83,8 +84,12 @@ export class ProvidersService {
 
     // Volver a dar de alta a quien ya existe (por CUIT) reutiliza la persona y reactiva su perfil: no duplica.
     // Una persona eliminada con ese CUIT no se reutiliza: la comprobación siguiente responde con su id.
-    const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes }, bank ? ['bankAccounts'] : []);
-    if (reused) return reused;
+    // Reutilizar devuelve la ficha de quien tiene el CUIT: a un rol que no puede leer documentos le confirmaría de quién
+    // es un CUIT supuesto. Para ese rol no se reutiliza: el control siguiente responde 409 sin decir quién es.
+    if (await this.canReadDocuments()) {
+      const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes }, bank ? ['bankAccounts'] : []);
+      if (reused) return reused;
+    }
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
     await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, personFields.dni);
@@ -279,7 +284,7 @@ export class ProvidersService {
   // ─── Update ───────────────────────────────────────────
 
   async update(id: string, body: unknown) {
-    return hideDeletedOwnerUnlessReadable(() => this.updateProvider(id, body), () => this.canReadDocuments());
+    return hideDocumentOwnerUnlessReadable(() => this.updateProvider(id, body), () => this.canReadDocuments());
   }
 
   private async updateProvider(id: string, body: unknown) {
@@ -393,7 +398,7 @@ export class ProvidersService {
   async restore(id: string) {
     const tenantId = this.tenantContext.getTenantId()!;
     const ids = { tenantId, userId: this.tenantContext.getUserId() };
-    const result = await this.prisma.client.$transaction(async (tx: any) => {
+    const result = await hideDocumentOwnerUnlessReadable(() => this.prisma.client.$transaction(async (tx: any) => {
       await lockForRemoval(tx, 'persons', tenantId, id);
       const person = await tx.person.findFirst({
         where: { id, providerProfile: { isNot: null }, ...includeDeleted() },
@@ -447,9 +452,11 @@ export class ProvidersService {
         profilePaused: profile.isActive === false,
         roleRestored: !hasRole,
       };
-    });
+    }), () => this.canReadDocuments());
     this.logger.log(`Provider restored: personId=${id} personRestored=${result.personRestored}`);
-    return { ...result, provider: await this.findOne(id) };
+    // El aviso del DNI repetido no dice quién es a quien no lee documentos.
+    const shown = 'dniTwin' in result ? dniTwinForReader(result, await this.canReadDocuments()) : result;
+    return { ...shown, provider: await this.findOne(id) };
   }
 
   // ─── For Ticket (filtered by rubro + zone) ────────────

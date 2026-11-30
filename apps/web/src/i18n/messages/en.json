@@ -5427,7 +5427,14 @@
    "title": "Export",
    "button": "Export",
    "csv": "Export CSV",
-   "excel": "Export Excel"
+   "excel": "Export Excel",
+   "omittedNotice": "Your role cannot read {columns}: the file is exported without those columns.",
+   "columns": {
+    "cuit": "CUIT / CUIL",
+    "bankName": "Bank",
+    "cbu": "CBU",
+    "bankAlias": "Bank alias"
+   }
   },
   "common": {
    "back": "Back"
@@ -6439,6 +6446,7 @@
    "empty": "This contract has no lessors yet",
    "payeeSelf": "The lessor collects",
    "noAccount": "No account",
+   "accountHidden": "Hidden by your role's read policy",
    "openEnded": "open-ended",
    "columns": {
     "person": "Person",
@@ -10395,6 +10403,7 @@
   "actionFor": "Restore {name}",
   "busy": "Restoring…",
   "error": "Could not restore",
+  "conflictHidden": "Another active person already has this CUIT. Ask an Admin or a Manager to resolve it.",
   "done": {
    "person": "Person restored: {name}",
    "property": "Property restored: {name}",
@@ -10431,6 +10440,7 @@
    "parentDeleted": "Its building is still deleted.",
    "stageChanged": "Its stage no longer exists: it moved to the default stage of the pipeline.",
    "dniTwin": "Another person has the same DNI ({name}): check whether they are the same person and merge them from Data quality.",
+   "dniTwinHidden": "Another active person has the same DNI: ask an Admin or a Manager to check whether they are the same person.",
    "roleRestored": "They are a provider again: their profile and role came back.",
    "dismiss": "Close"
   },

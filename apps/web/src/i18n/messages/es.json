@@ -5427,7 +5427,14 @@
    "title": "Exportar",
    "button": "Exportar",
    "csv": "Exportar CSV",
-   "excel": "Exportar Excel"
+   "excel": "Exportar Excel",
+   "omittedNotice": "Tu rol no puede leer {columns}: el archivo sale sin esas columnas.",
+   "columns": {
+    "cuit": "CUIT / CUIL",
+    "bankName": "Banco",
+    "cbu": "CBU",
+    "bankAlias": "Alias bancario"
+   }
   },
   "common": {
    "back": "Volver"
@@ -6439,6 +6446,7 @@
    "empty": "Este contrato no tiene locadores cargados",
    "payeeSelf": "Cobra el propio locador",
    "noAccount": "Sin cuenta",
+   "accountHidden": "Oculta por la política de lectura de tu rol",
    "openEnded": "sin fin",
    "columns": {
     "person": "Persona",
@@ -10395,6 +10403,7 @@
   "actionFor": "Restaurar {name}",
   "busy": "Restaurando…",
   "error": "No se pudo restaurar",
+  "conflictHidden": "Otra persona activa ya tiene ese CUIT. Pedile a un Admin o a un Gerente que lo resuelva.",
   "done": {
    "person": "Persona restaurada: {name}",
    "property": "Propiedad restaurada: {name}",
@@ -10431,6 +10440,7 @@
    "parentDeleted": "Su edificio sigue eliminado.",
    "stageChanged": "Su etapa ya no existe: pasó a la etapa por defecto del embudo.",
    "dniTwin": "Otra persona tiene el mismo DNI ({name}): revisá si son la misma y unilas desde Calidad de datos.",
+   "dniTwinHidden": "Otra persona activa tiene el mismo DNI: pedile a un Admin o a un Gerente que revise si son la misma.",
    "roleRestored": "Volvió a ser proveedor: se le devolvieron el perfil y el rol.",
    "dismiss": "Cerrar"
   },

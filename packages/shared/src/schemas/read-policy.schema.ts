@@ -52,15 +52,33 @@ export const ReadPolicySchema = z
     }
   });
 
+const STAFF_ROLES = new Set<string>(ALL_ROLES);
+
 /**
- * Resuelve el valor guardado (null/indefinido = política por defecto). Un
- * valor guardado que no valida lanza: quien lo llama decide fallar cerrado.
+ * Resuelve el valor guardado (null/indefinido = política por defecto), de forma tolerante para que un cambio de
+ * los recursos no deje sin servicio a las inmobiliarias con una política guardada:
+ * - un recurso que falta (uno nuevo de `READ_RESOURCES`) rige con su valor por defecto;
+ * - una clave que ya no es un recurso se ignora, y un rol que ya no existe también;
+ * - el Admin siempre lee (lo exige el esquema al guardar).
+ * Solo lanza con una forma imposible (lo guardado no es un objeto, o un recurso no es una lista de textos): quien lo
+ * llama decide fallar cerrado. Al GUARDAR, la política se valida completa y estricta con {@link ReadPolicySchema}.
  */
 export function resolveReadPolicy(stored: unknown): ReadPolicy {
   if (stored === null || stored === undefined) return DEFAULT_READ_POLICY;
-  const parsed = ReadPolicySchema.parse(stored);
+  if (typeof stored !== 'object' || Array.isArray(stored)) {
+    throw new Error('La política de lectura guardada no es un objeto');
+  }
+  const saved = stored as Record<string, unknown>;
   return Object.fromEntries(
-    READ_RESOURCES.map((r) => [r, [...new Set(parsed[r])]]),
+    READ_RESOURCES.map((resource) => {
+      const value = saved[resource];
+      if (value === undefined) return [resource, [...DEFAULT_READ_POLICY[resource]]];
+      if (!Array.isArray(value) || value.some((role) => typeof role !== 'string')) {
+        throw new Error(`La política de lectura guardada tiene una forma imposible en ${resource}`);
+      }
+      const roles = [...new Set((value as string[]).filter((role) => STAFF_ROLES.has(role)))] as UserRole[];
+      return [resource, roles.includes(UserRole.Admin) ? roles : [UserRole.Admin, ...roles]];
+    }),
   ) as ReadPolicy;
 }
 
