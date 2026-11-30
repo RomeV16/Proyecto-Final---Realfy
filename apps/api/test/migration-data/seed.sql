@@ -276,3 +276,12 @@ INSERT INTO "email_templates" ("id", "tenantId", "name", "subject", "body", "var
 INSERT INTO "report_schedules" ("id", "tenantId", "reportType", "frequency", "recipients", "format", "isActive", "nextRunAt", "updatedAt") VALUES
   ('rs-a1', 'tenant-a', 'cashFlow', 'daily', ARRAY['caja@ficticia.test'], 'excel', true, '2026-09-01 12:00:00', '2026-08-20 10:00:00'),
   ('rs-a2', 'tenant-a', 'cashFlow', 'weekly', ARRAY['pausa@ficticia.test'], 'pdf', false, '2026-09-07 12:00:00', '2026-08-21 10:00:00');
+
+-- Embudos y etapas, para su eliminación lógica (verificación 60): un embudo pausado en la otra inmobiliaria, con dos
+-- etapas, y una segunda etapa en el de tenant-a.
+INSERT INTO "pipelines" ("id", "tenantId", "type", "name", "isActive", "updatedAt") VALUES
+  ('pl-b', 'tenant-b', 'Venta', 'Embudo de venta', false, '2026-07-15 10:00:00');
+INSERT INTO "pipeline_stages" ("id", "pipelineId", "name", "sortOrder", "isDefault", "updatedAt") VALUES
+  ('st-a2', 'pl-a', 'En visita', 2, false, '2026-07-15 10:00:00'),
+  ('st-b1', 'pl-b', 'Nuevo', 0, true, '2026-07-15 10:00:00'),
+  ('st-b2', 'pl-b', 'Oferta', 1, false, '2026-07-15 10:00:00');
