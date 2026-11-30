@@ -23,6 +23,7 @@ const user = (id: string, createdAt: string) => ({
   passwordHash: `hash-${id}`,
   tenantId: `t-${id}`,
   role: 'Admin',
+  roles: ['Admin'],
   firstName: 'A',
   lastName: 'B',
 });

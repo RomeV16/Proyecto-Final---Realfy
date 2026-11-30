@@ -22,7 +22,7 @@ function exportService(): ExportService {
       person: { findMany: jest.fn().mockResolvedValue(persons) },
     },
   };
-  const tenantContext = { getTenantId: () => 'tenant-1', getUserRole: () => 'Admin' };
+  const tenantContext = { getTenantId: () => 'tenant-1', getUserRoles: () => ['Admin'] };
   return new ExportService(prisma as never, tenantContext as never, { unreadable: async () => [] } as never);
 }
 

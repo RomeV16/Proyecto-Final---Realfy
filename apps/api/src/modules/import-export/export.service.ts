@@ -63,7 +63,7 @@ export class ExportService {
   private async personColumns(): Promise<ReadableColumns> {
     const unreadable = await this.readPolicy.unreadable(
       this.tenantContext.getTenantId(),
-      this.tenantContext.getUserRole(),
+      this.tenantContext.getUserRoles(),
       columnResources(PERSON_COLUMNS),
     );
     return readableColumns(PERSON_COLUMNS, unreadable);

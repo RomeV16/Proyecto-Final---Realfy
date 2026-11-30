@@ -60,7 +60,7 @@ export class ProvidersService {
   private async canReadDocuments(): Promise<boolean> {
     if (!this.readPolicy) return true;
     const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
-    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRole());
+    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRoles());
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -208,7 +208,7 @@ export class ProvidersService {
 
     const { page, limit, deleted, ...where } = filters;
     const skip = (page - 1) * limit;
-    assertDeletedFilterAllowed(deleted, this.tenantContext.getUserRole(), MANAGEMENT_ROLES);
+    assertDeletedFilterAllowed(deleted, this.tenantContext.getUserRoles(), MANAGEMENT_ROLES);
 
     // Filtros del perfil (rubro, zona, pausa).
     const profileFilters: any = {};

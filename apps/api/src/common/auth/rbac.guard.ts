@@ -5,7 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { UserRole } from '@realfy/shared';
+import { UserRole, hasAnyUserRole, userRolesOf } from '@realfy/shared';
 import { ROLES_KEY } from './roles.decorator';
 import { IS_PUBLIC_KEY } from './public.decorator';
 
@@ -33,18 +33,10 @@ export class RbacGuard implements CanActivate {
     }
 
     const request = context.switchToHttp().getRequest();
-    const user = request.user;
+    // Con varios roles vale la unión: alcanza con que uno de los del usuario esté en @Roles.
+    const roles = userRolesOf(request.user);
 
-    if (!user || !user.role) {
-      throw new ForbiddenException({
-        error: 'FORBIDDEN',
-        message: 'No tenés permiso para hacer esto.',
-      });
-    }
-
-    const hasRole = requiredRoles.includes(user.role as UserRole);
-
-    if (!hasRole) {
+    if (!hasAnyUserRole(roles, requiredRoles)) {
       throw new ForbiddenException({
         error: 'FORBIDDEN',
         message: 'No tenés permiso para hacer esto.',

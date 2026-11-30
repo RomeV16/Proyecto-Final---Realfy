@@ -452,11 +452,11 @@ export class PublicService {
     return person.id;
   }
 
-  // ─── Private: round-robin assignment among active Ventas users ─────────
+  // ─── Private: round-robin assignment among active users with Ventas among their roles ─────────
 
   private async _roundRobinAssign(tenantId: string): Promise<string | null> {
     const ventasUsers = await this.prisma.baseClient.user.findMany({
-      where: { tenantId, role: UserRole.Ventas, isActive: true },
+      where: { tenantId, roles: { has: UserRole.Ventas }, isActive: true },
       select: { id: true },
     });
 

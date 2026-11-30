@@ -23,7 +23,7 @@ describe('TicketNotificationService (ADR-0013)', () => {
   it('un ticket nuevo del portal avisa en la bandeja a quienes atienden reclamos', async () => {
     const { service, notifications, baseClient } = build({ staff: [{ id: 'u-1' }, { id: 'u-2' }] });
     await service.notifyStaffOnNewTicket({ ...TICKET, property: { title: 'Depto Centro' } });
-    expect(baseClient.user.findMany.mock.calls[0][0].where.role.in).toEqual(expect.arrayContaining(['Admin', 'Gerente', 'Soporte']));
+    expect(baseClient.user.findMany.mock.calls[0][0].where.roles.hasSome).toEqual(expect.arrayContaining(['Admin', 'Gerente', 'Soporte']));
     expect(notifications.createNotification).toHaveBeenCalledTimes(2);
     expect(notifications.createNotification).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: 'ten-1', userId: 'u-1', type: 'TicketCreated', message: 'Pérdida en el baño en Depto Centro', entityId: 't-9' }),

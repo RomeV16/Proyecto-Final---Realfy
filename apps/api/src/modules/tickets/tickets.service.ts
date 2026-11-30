@@ -29,6 +29,9 @@ import {
   TicketStatus,
   TicketPriority,
   normalizeTimeZone,
+  UserRole,
+  hasAnyUserRole,
+  sortUserRoles,
 } from '@realfy/shared';
 import { SUPPORT_ROLES } from '../../common/auth/role-groups';
 import { assertTransition } from '../../common/errors/assert-transition';
@@ -218,21 +221,22 @@ export class TicketsService {
     return active.length === 1 ? active[0].id : null;
   }
 
-  /** Usuarios a los que se puede asignar un ticket: personal activo que gestiona tickets. */
+  /** Usuarios a los que se puede asignar un ticket: personal activo con algún rol que gestiona tickets entre los suyos. */
   async listAssignableUsers() {
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.user.findMany({
-      where: { tenantId, isActive: true, role: { in: [...SUPPORT_ROLES] } },
-      select: { id: true, firstName: true, lastName: true, role: true },
+    const users = await this.prisma.client.user.findMany({
+      where: { tenantId, isActive: true, roles: { hasSome: [...SUPPORT_ROLES] } },
+      select: { id: true, firstName: true, lastName: true, role: true, roles: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
     });
+    return users.map((u) => ({ ...u, roles: sortUserRoles(u.roles) }));
   }
 
   /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona tickets. */
   private async assertAssignable(userId: string, tenantId: string) {
     const assignee = await this.prisma.client.user.findFirst({
       where: { id: userId, tenantId },
-      select: { id: true, isActive: true, role: true },
+      select: { id: true, isActive: true, roles: true },
     });
     if (!assignee) {
       throw new NotFoundException({
@@ -246,7 +250,7 @@ export class TicketsService {
         message: 'The user is not active and can not be assigned',
       });
     }
-    if (!SUPPORT_ROLES.includes(assignee.role as any)) {
+    if (!hasAnyUserRole(assignee.roles, SUPPORT_ROLES)) {
       throw new BadRequestException({
         error: 'USER_CANNOT_MANAGE_TICKETS',
         message: 'The user can not manage tickets',

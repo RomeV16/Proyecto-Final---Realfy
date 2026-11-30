@@ -8,7 +8,7 @@ describe('TenantsService — política de lectura', () => {
       getPolicy: jest.fn().mockResolvedValue(stored),
       setPolicy: jest.fn(async (_t: string, p: unknown) => p),
     };
-    const ctx = { getTenantId: () => tenantId, getUserRole: () => role };
+    const ctx = { getTenantId: () => tenantId, getUserRoles: () => (role ? [role] : []) };
     const service = new TenantsService({} as never, ctx as never, policies as never, {} as never);
     return { service, policies };
   };

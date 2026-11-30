@@ -1,5 +1,6 @@
 import {
   Controller,
+  Get,
   Post,
   Body,
   HttpCode,
@@ -156,6 +157,16 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async confirmPasswordReset(@Body() body: Record<string, unknown>) {
     await this.passwordReset.confirm(body);
+  }
+
+  /**
+   * GET /auth/me — El usuario de la sesión con sus roles vigentes (`roles`, y el principal en `role`). Los permisos se
+   * leen de la base en cada pedido; esto le sirve a la web para mostrar lo que corresponde sin volver a iniciar sesión.
+   */
+  @Get('me')
+  async me(@Req() req: Request) {
+    const user = req.user as { userId: string };
+    return this.authService.me(user.userId);
   }
 
   @Post('logout')

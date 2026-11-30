@@ -27,7 +27,10 @@ function createMockTenantContext() {
   return {
     getTenantId: jest.fn(),
     getUserId: jest.fn(),
-    getUserRole: jest.fn().mockReturnValue('Admin'),
+    getUserRoles: jest.fn().mockReturnValue(['Admin']),
+    hasAnyRole: jest.fn(function (this: any, allowed: readonly string[]) {
+      return this.getUserRoles().some((r: string) => allowed.includes(r));
+    }),
   } as unknown as TenantContextService;
 }
 
@@ -122,7 +125,7 @@ describe('EmailTemplatesService', () => {
     });
 
     it('CP-2179 — quien solo envía (Ventas) recibe únicamente las plantillas activas', async () => {
-      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+      (tenantContext.getUserRoles as jest.Mock).mockReturnValue(['Ventas']);
       (prisma.client.emailTemplate.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.emailTemplate.count as jest.Mock).mockResolvedValue(0);
 
@@ -133,7 +136,7 @@ describe('EmailTemplatesService', () => {
     });
 
     it('Marketing y la gestión pueden pedir también las inactivas', async () => {
-      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Marketing');
+      (tenantContext.getUserRoles as jest.Mock).mockReturnValue(['Marketing']);
       (prisma.client.emailTemplate.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.client.emailTemplate.count as jest.Mock).mockResolvedValue(0);
 
@@ -288,7 +291,7 @@ describe('EmailTemplatesService', () => {
     });
 
     it('CP-2222 — Ventas elige la plantilla y completa variables pero no reemplaza el asunto ni el cuerpo', async () => {
-      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+      (tenantContext.getUserRoles as jest.Mock).mockReturnValue(['Ventas']);
 
       for (const override of [{ body: '<script>alert(1)</script>' }, { subject: 'Otro asunto' }]) {
         const err = await service.sendEmail(LEAD_ID, { ...body(), ...override }).catch((e) => e);
@@ -303,9 +306,9 @@ describe('EmailTemplatesService', () => {
       (prisma.client.$transaction as jest.Mock).mockImplementation(async (fn: any) =>
         fn({ leadInteraction: { create: jest.fn().mockResolvedValue({ id: 'i-2' }) }, lead: { update: jest.fn() } }),
       );
-      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Marketing');
+      (tenantContext.getUserRoles as jest.Mock).mockReturnValue(['Marketing']);
       await expect(service.sendEmail(LEAD_ID, { ...body(), body: '<p>Propio</p>' })).resolves.toBeDefined();
-      (tenantContext.getUserRole as jest.Mock).mockReturnValue('Ventas');
+      (tenantContext.getUserRoles as jest.Mock).mockReturnValue(['Ventas']);
       await expect(service.sendEmail(LEAD_ID, { ...body(), variables: { precio: '100' } })).resolves.toBeDefined();
     });
 

@@ -98,11 +98,17 @@ export function resolveReadPolicy(stored: unknown): ReadPolicy {
   ) as ReadPolicy;
 }
 
+/**
+ * Si quien tiene los roles dados puede leer el recurso. Con varios roles vale la unión: alcanza con que uno esté en la
+ * política (la política es una lista de permitidos, sin reglas que nieguen). Un rol suelto cuenta como lista de uno.
+ */
 export function canReadResource(
   policy: ReadPolicy,
   resource: ReadResource,
-  role: UserRole | string | null | undefined,
+  roles: readonly (UserRole | string)[] | UserRole | string | null | undefined,
 ): boolean {
-  if (!role) return false;
-  return (policy[resource] as string[]).includes(role);
+  if (!roles) return false;
+  const list: readonly string[] = typeof roles === 'string' ? [roles] : roles;
+  const allowed = policy[resource] as string[];
+  return list.some((role) => allowed.includes(role));
 }

@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { ClsService } from 'nestjs-cls';
-import { UserRole } from '@realfy/shared';
+import { UserRole, hasAnyUserRole } from '@realfy/shared';
 
 const CLS_TENANT_ID = 'tenantId';
 const CLS_USER_ID = 'userId';
-const CLS_USER_ROLE = 'userRole';
+const CLS_USER_ROLES = 'userRoles';
 const CLS_IP_ADDRESS = 'ipAddress';
 const CLS_BYPASS_TENANT = 'bypassTenantFilter';
 const CLS_PERSON_ID = 'personId';
@@ -31,12 +31,18 @@ export class TenantContextService {
     this.cls.set(CLS_USER_ID, userId);
   }
 
-  getUserRole(): UserRole | undefined {
-    return this.cls.get(CLS_USER_ROLE);
+  /** Roles del usuario del pedido (vacío fuera de un pedido del personal). Los permisos son la unión. */
+  getUserRoles(): readonly UserRole[] {
+    return this.cls.get(CLS_USER_ROLES) ?? [];
   }
 
-  setUserRole(role: UserRole): void {
-    this.cls.set(CLS_USER_ROLE, role);
+  setUserRoles(roles: readonly UserRole[]): void {
+    this.cls.set(CLS_USER_ROLES, [...roles]);
+  }
+
+  /** Si alguno de los roles del usuario del pedido está entre los dados. */
+  hasAnyRole(allowed: readonly UserRole[]): boolean {
+    return hasAnyUserRole(this.getUserRoles(), allowed);
   }
 
   getIpAddress(): string | undefined {

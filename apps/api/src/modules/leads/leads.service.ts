@@ -20,7 +20,9 @@ import {
   LeadStatus,
   PersonRole,
   UserRole,
+  hasAnyUserRole,
   personName,
+  sortUserRoles,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
@@ -41,7 +43,7 @@ const LEAD_INCLUDES = {
   currentStage: true,
   property: { select: { id: true, title: true, deletedAt: true } },
   assignedToUser: {
-    select: { id: true, firstName: true, lastName: true, email: true, role: true },
+    select: { id: true, firstName: true, lastName: true, email: true, role: true, roles: true },
   },
 } as const;
 
@@ -77,14 +79,18 @@ export class LeadsService {
 
   // ─── Assignable users ─────────────────────────────────
 
-  /** Activos a quienes se puede asignar un interesado: id, nombre y rol (los roles comerciales). */
+  /**
+   * Activos a quienes se puede asignar un interesado: los que tienen algún rol comercial entre los suyos. Devuelve id,
+   * nombre, roles (en orden de prioridad) y el rol principal.
+   */
   async listAssignableUsers() {
     const tenantId = this.tenantContext.getTenantId()!;
-    return this.prisma.client.user.findMany({
-      where: { tenantId, isActive: true, role: { in: [...SALES_ROLES] } },
-      select: { id: true, firstName: true, lastName: true, role: true },
+    const users = await this.prisma.client.user.findMany({
+      where: { tenantId, isActive: true, roles: { hasSome: [...SALES_ROLES] } },
+      select: { id: true, firstName: true, lastName: true, role: true, roles: true },
       orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
     });
+    return users.map((u) => ({ ...u, roles: sortUserRoles(u.roles) }));
   }
 
   // ─── List Leads (with filters + pagination) ───────────
@@ -93,7 +99,7 @@ export class LeadsService {
     const filters: any = parseOrThrow(LeadFilterSchema, query, 'Invalid filter parameters');
 
     // Lo eliminado se ve solo si se pide; la vista de eliminados, solo quien puede eliminar.
-    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRole(), SALES_ROLES);
+    assertDeletedFilterAllowed(filters.deleted, this.tenantContext.getUserRoles(), SALES_ROLES);
     const where: any = { ...deletedWhere(filters.deleted) };
 
     if (filters.pipelineId) where.pipelineId = filters.pipelineId;
@@ -638,11 +644,11 @@ export class LeadsService {
     return { ...outcome, lead: await this.findOne(id) };
   }
 
-  /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona interesados. */
+  /** El responsable existe, está activo, es de la misma inmobiliaria y alguno de sus roles gestiona interesados. */
   private async assertAssignable(userId: string, tenantId: string) {
     const assignee = await this.prisma.client.user.findFirst({
       where: { id: userId, tenantId },
-      select: { id: true, isActive: true, role: true },
+      select: { id: true, isActive: true, roles: true },
     });
     if (!assignee) {
       throw new NotFoundException({
@@ -656,7 +662,7 @@ export class LeadsService {
         message: 'The user is not active and can not be assigned',
       });
     }
-    if (!SALES_ROLES.includes(assignee.role as UserRole)) {
+    if (!hasAnyUserRole(assignee.roles, SALES_ROLES)) {
       throw new BadRequestException({
         error: 'USER_CANNOT_MANAGE_LEADS',
         message: 'The user can not manage leads',
@@ -724,11 +730,11 @@ export class LeadsService {
   // ─── Private: Round-Robin Assignment ──────────────────
 
   private async _roundRobinAssign(tenantId: string): Promise<string | null> {
-    // Find all active Ventas users in this tenant
+    // Activos con Ventas entre sus roles (un Gerente que además tiene Ventas también atiende).
     const ventasUsers = await this.prisma.baseClient.user.findMany({
       where: {
         tenantId,
-        role: UserRole.Ventas,
+        roles: { has: UserRole.Ventas },
         isActive: true,
       },
       select: { id: true },

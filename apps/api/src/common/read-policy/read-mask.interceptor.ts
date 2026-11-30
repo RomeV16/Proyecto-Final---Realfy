@@ -7,15 +7,16 @@ import {
   NestInterceptor,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { canReadResource, ReadResource, UserRole } from '@realfy/shared';
+import { canReadResource, ReadResource, UserRole, userRolesOf } from '@realfy/shared';
 import { Observable, from, map, of, switchMap } from 'rxjs';
 import { MASK_READS_KEY, UNMASKED_READS_KEY } from './read-resource.decorator';
 import { ReadPolicyService } from './read-policy.service';
 import { DEFAULT_MASKED_RESOURCES, fieldsToMask, hasMaskedField, maskFields } from './mask';
 
-type RequestUser = { role?: string; tenantId?: string } | undefined;
+type RequestUser = { roles?: unknown; tenantId?: string } | undefined;
 
-const STAFF_ROLES = new Set<string>(Object.values(UserRole));
+/** Un pedido del personal: con inmobiliaria y al menos un rol del equipo. */
+type StaffUser = { roles: UserRole[]; tenantId: string };
 
 /**
  * Enmascara la respuesta según la política de lectura de la inmobiliaria:
@@ -47,12 +48,13 @@ export class ReadMaskInterceptor implements NestInterceptor {
     const request = context.switchToHttp().getRequest() as { user?: RequestUser; method?: string };
     const user = request.user;
 
-    if (!this.isStaff(user)) {
+    const staff = this.staff(user);
+    if (!staff) {
       if (!explicit.length) return next.handle();
       const fields = fieldsToMask(explicit);
       return next.handle().pipe(map((body: unknown) => maskFields(body, fields)));
     }
-    if (user.role === UserRole.Admin) return next.handle();
+    if (staff.roles.includes(UserRole.Admin)) return next.handle();
 
     const unmasked = !!this.reflector.getAllAndOverride<string | undefined>(UNMASKED_READS_KEY, targets);
     const resources = [...new Set([...(unmasked ? [] : DEFAULT_MASKED_RESOURCES), ...explicit])];
@@ -65,29 +67,33 @@ export class ReadMaskInterceptor implements NestInterceptor {
       return next.handle().pipe(
         switchMap((body: unknown) =>
           hasMaskedField(body, fields)
-            ? from(this.restricted(resources, user)).pipe(map((restricted) => this.mask(body, restricted)))
+            ? from(this.restricted(resources, staff)).pipe(map((restricted) => this.mask(body, restricted)))
             : of(body),
         ),
       );
     }
-    return from(this.restricted(resources, user)).pipe(
+    return from(this.restricted(resources, staff)).pipe(
       switchMap((restricted) => next.handle().pipe(map((body: unknown) => this.mask(body, restricted)))),
     );
   }
 
-  private isStaff(user: RequestUser): user is { role: string; tenantId: string } {
-    return !!user?.role && !!user.tenantId && STAFF_ROLES.has(user.role);
+  private staff(user: RequestUser): StaffUser | null {
+    const roles = userRolesOf(user);
+    return roles.length && user?.tenantId ? { roles, tenantId: user.tenantId } : null;
   }
 
   private mask(body: unknown, restricted: readonly ReadResource[]): unknown {
     return restricted.length ? maskFields(body, fieldsToMask(restricted)) : body;
   }
 
-  /** De los recursos dados, los que el rol no puede leer. Si la política no se puede cargar, 403 (falla cerrado). */
-  private async restricted(resources: ReadResource[], user: { role: string; tenantId: string }): Promise<ReadResource[]> {
+  /**
+   * De los recursos dados, los que ninguno de los roles del usuario puede leer. Si la política no se puede cargar,
+   * 403 (falla cerrado).
+   */
+  private async restricted(resources: ReadResource[], user: StaffUser): Promise<ReadResource[]> {
     try {
       const policy = await this.policies.getPolicy(user.tenantId);
-      return resources.filter((r) => !canReadResource(policy, r, user.role));
+      return resources.filter((r) => !canReadResource(policy, r, user.roles));
     } catch (err) {
       this.logger.error(
         `No se pudo cargar la política de lectura (tenant=${user.tenantId}): ${(err as Error).message}`,

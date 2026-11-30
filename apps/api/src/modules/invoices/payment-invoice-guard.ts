@@ -56,7 +56,7 @@ export const UNRESOLVED_ATTEMPT_STATUSES = ['EnCurso', 'SinGuardar'] as const;
 /** Aviso en la bandeja de Admin y Gerente de la inmobiliaria. */
 export async function notifyManagers(db: Db, tenantId: string, notice: { title: string; message: string; entityType: string; entityId: string }) {
   const managers: { id: string }[] = await db.user.findMany({
-    where: { tenantId, isActive: true, role: { in: [...MANAGEMENT_ROLES] } },
+    where: { tenantId, isActive: true, roles: { hasSome: [...MANAGEMENT_ROLES] } },
     select: { id: true },
   });
   if (managers.length === 0) return;

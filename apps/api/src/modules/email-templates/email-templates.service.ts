@@ -104,8 +104,7 @@ export class EmailTemplatesService {
       where.isActive = filters.isActive;
     }
     // Quien solo envía (Ventas) lee las plantillas activas; administrar es de Marketing y gestión.
-    const role = this.tenantContext.getUserRole();
-    if (!role || !(MARKETING_ROLES as readonly string[]).includes(role)) {
+    if (!this.tenantContext.hasAnyRole(MARKETING_ROLES)) {
       where.isActive = true;
     }
 
@@ -285,8 +284,7 @@ export class EmailTemplatesService {
 
     // Reemplazar el asunto o el cuerpo es de quien administra las plantillas; Ventas elige la plantilla y completa
     // las variables.
-    const role = this.tenantContext.getUserRole();
-    const canOverride = !!role && (MARKETING_ROLES as readonly string[]).includes(role);
+    const canOverride = this.tenantContext.hasAnyRole(MARKETING_ROLES);
     if (!canOverride && (validated.subject !== undefined || validated.body !== undefined)) {
       throw new ForbiddenException({
         error: 'TEMPLATE_OVERRIDE_FORBIDDEN',

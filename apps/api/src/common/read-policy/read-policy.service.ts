@@ -27,18 +27,18 @@ export class ReadPolicyService {
   }
 
   /**
-   * De los recursos dados, los que el rol NO puede leer. Si la política no se puede cargar (o falta el usuario),
+   * De los recursos dados, los que NINGUNO de los roles dados puede leer. Si la política no se puede cargar (o falta el usuario),
    * todos: quien arma un archivo o una respuesta con ellos falla cerrado, omitiéndolos.
    */
   async unreadable(
     tenantId: string | undefined,
-    role: string | undefined,
+    roles: readonly string[],
     resources: readonly ReadResource[],
   ): Promise<ReadResource[]> {
-    if (!tenantId || !role) return [...resources];
+    if (!tenantId || !roles.length) return [...resources];
     try {
       const policy = await this.getPolicy(tenantId);
-      return resources.filter((r) => !canReadResource(policy, r, role));
+      return resources.filter((r) => !canReadResource(policy, r, roles));
     } catch (err) {
       this.logger.error(`No se pudo cargar la política de lectura (tenant=${tenantId}): ${(err as Error).message}`);
       return [...resources];

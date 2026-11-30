@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { UpdateTenantSchema } from '@realfy/shared';
+import { UpdateTenantSchema, primaryUserRole } from '@realfy/shared';
 import type { UpdateTenantInput } from '@realfy/shared';
 import { DEFAULT_PENALTY_CONFIG, PenaltyConfig } from './penalty-config.types';
 import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
@@ -243,23 +243,25 @@ export class TenantsService {
   }
 
   /**
-   * Recursos sensibles que el rol del usuario actual puede leer. El Admin lee todo (por esquema), aunque la política
-   * guardada no se pueda cargar; para los demás roles, en ese caso, nada (como responde la API).
+   * Recursos sensibles que el usuario actual puede leer: los que alguno de sus roles lee (unión). Con Admin entre sus
+   * roles lee todo (por esquema), aunque la política guardada no se pueda cargar; sin él, en ese caso, nada (como
+   * responde la API). `role` es el rol principal, para la web que todavía lee uno solo.
    */
   async getReadAccess() {
     const tenantId = this.requireTenantId();
-    const role = this.tenantContext.getUserRole() ?? null;
-    const allowed = role === UserRole.Admin ? () => true : await this.readableBy(tenantId, role);
+    const roles = [...this.tenantContext.getUserRoles()];
+    const allowed = roles.includes(UserRole.Admin) ? () => true : await this.readableBy(tenantId, roles);
     return {
-      role,
+      role: primaryUserRole(roles),
+      roles,
       resources: Object.fromEntries(READ_RESOURCES.map((r) => [r, allowed(r)])),
     };
   }
 
-  private async readableBy(tenantId: string, role: string | null): Promise<(resource: ReadResource) => boolean> {
+  private async readableBy(tenantId: string, roles: readonly string[]): Promise<(resource: ReadResource) => boolean> {
     try {
       const policy = await this.readPolicies.getPolicy(tenantId);
-      return (resource) => canReadResource(policy, resource, role);
+      return (resource) => canReadResource(policy, resource, roles);
     } catch {
       return () => false;
     }

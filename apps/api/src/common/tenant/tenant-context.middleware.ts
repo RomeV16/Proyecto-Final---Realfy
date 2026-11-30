@@ -10,7 +10,7 @@ const MAX_IP_LENGTH = 64;
  *
  * At this stage in the middleware chain, the JWT has NOT been validated yet
  * (Passport guards run later). This middleware only stores the IP address.
- * The JWT guard + strategy will call TenantContextService.setTenantId/setUserId/setUserRole
+ * The JWT guard + strategy will call TenantContextService.setTenantId/setUserId/setUserRoles
  * after token validation.
  */
 @Injectable()

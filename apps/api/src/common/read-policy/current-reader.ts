@@ -14,9 +14,9 @@ export async function unreadableForCurrentUser(
   resources: readonly ReadResource[] = DEFAULT_MASKED_RESOURCES,
 ): Promise<ReadResource[]> {
   if (!policies) return [];
-  const role = tenantContext.getUserRole();
-  if (!role) return [];
-  return policies.unreadable(tenantContext.getTenantId(), role, resources);
+  const roles = tenantContext.getUserRoles();
+  if (!roles.length) return [];
+  return policies.unreadable(tenantContext.getTenantId(), roles, resources);
 }
 
 /** Copia del valor con los campos de los recursos dados en null (o el valor tal cual si no hay ninguno). */

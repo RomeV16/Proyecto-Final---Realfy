@@ -210,7 +210,7 @@ export class DataQualityService {
   private async canRead(resource: 'persons.document' | 'persons.bankAccounts'): Promise<boolean> {
     if (!this.readPolicy || !this.tenantContext?.getTenantId()) return true;
     const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
-    return canReadResource(policy, resource, this.tenantContext.getUserRole());
+    return canReadResource(policy, resource, this.tenantContext.getUserRoles());
   }
 
   /** Cantidad de hallazgos por control. */

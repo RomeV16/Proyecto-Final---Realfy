@@ -75,8 +75,8 @@ describe('Roles múltiples del equipo (e2e)', () => {
       await http().post('/api/persons').set(auth(users.liquidaciones.token)).send({ firstName: 'B', lastName: 'C' }).expect(403);
 
       // Facturación (BILLING_READ_ROLES, sin Ventas).
-      await get(users.ambos.token, '/liquidaciones/rent-differences/review').expect(200);
-      const onlySales = await get(users.ventas.token, '/liquidaciones/rent-differences/review');
+      await get(users.ambos.token, '/liquidaciones/rent-differences/pending-review').expect(200);
+      const onlySales = await get(users.ventas.token, '/liquidaciones/rent-differences/pending-review');
       expect(onlySales.status).toBe(403);
       expect(onlySales.body.error).toBe('FORBIDDEN');
 
@@ -85,7 +85,7 @@ describe('Roles múltiples del equipo (e2e)', () => {
       await http().patch(`/api/users/${users.ventas.id}`).set(auth(users.ambos.token)).send({ role: Gerente }).expect(403);
 
       // El Admin no cambió nada por esto.
-      await get(admin.accessToken, '/liquidaciones/rent-differences/review').expect(200);
+      await get(admin.accessToken, '/liquidaciones/rent-differences/pending-review').expect(200);
     });
 
     it('CP-3527 — Lectura junto a Gerente no le resta nada', async () => {
@@ -96,9 +96,9 @@ describe('Roles múltiples del equipo (e2e)', () => {
 
     it('CP-3527 — quitarle un rol a quien tiene la sesión abierta rige desde el pedido siguiente, con el mismo token', async () => {
       const { users } = await agency('quita', { ambos: [Ventas, Liquidaciones] });
-      await get(users.ambos.token, '/liquidaciones/rent-differences/review').expect(200);
+      await get(users.ambos.token, '/liquidaciones/rent-differences/pending-review').expect(200);
       await prisma.baseClient.user.update({ where: { id: users.ambos.id }, data: { roles: [Ventas] } });
-      await get(users.ambos.token, '/liquidaciones/rent-differences/review').expect(403);
+      await get(users.ambos.token, '/liquidaciones/rent-differences/pending-review').expect(403);
     });
   });
 
@@ -226,7 +226,7 @@ describe('Roles múltiples del equipo (e2e)', () => {
     it('CP-3530 — desactivar a un usuario con Admin entre otros roles cuenta como quitar un Admin', async () => {
       const { tenantId, admin, users } = await agency('baja', { mixto: [Gerente, Admin] });
       // Con dos Admin (el registrado y el mixto) se puede dar de baja al mixto...
-      await http().post(`/api/users/${users.mixto.id}/deactivate`).set(auth(admin.accessToken)).expect(200);
+      await http().post(`/api/users/${users.mixto.id}/deactivate`).set(auth(admin.accessToken)).expect(201);
       // ...y después el registrado es el único: reactivado el mixto sin Admin, desactivar al registrado no es posible
       // desde él mismo (CANNOT_DEACTIVATE_SELF), y el mixto, sin Admin, no llega a la ruta.
       await prisma.baseClient.user.update({ where: { id: users.mixto.id }, data: { isActive: true, roles: [Gerente] } });
@@ -266,7 +266,7 @@ describe('Roles múltiples del equipo (e2e)', () => {
       const old = jwt.sign({ sub: users.ambos.id, tenantId, role: Ventas });
       const me = await get(old, '/auth/me').expect(200);
       expect(me.body.roles).toEqual([Liquidaciones, Ventas]);
-      await get(old, '/liquidaciones/rent-differences/review').expect(200);
+      await get(old, '/liquidaciones/rent-differences/pending-review').expect(200);
 
       await get(jwt.sign({ sub: users.ambos.id, tenantId }), '/auth/me').expect(401);
       await get(jwt.sign({ sub: users.ambos.id, tenantId, type: 'portal', role: Admin }), '/auth/me').expect(401);

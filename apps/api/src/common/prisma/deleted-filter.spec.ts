@@ -11,13 +11,15 @@ describe('CP-1750: filtro de eliminados en los listados', () => {
 
   it('la vista de eliminados queda para los roles que pueden eliminar; include y exclude, para todos', () => {
     const allowed = ['Admin', 'Gerente'];
-    expect(() => assertDeletedFilterAllowed('only', 'Admin', allowed)).not.toThrow();
-    expect(() => assertDeletedFilterAllowed('include', 'Lectura', allowed)).not.toThrow();
-    expect(() => assertDeletedFilterAllowed('exclude', undefined, allowed)).not.toThrow();
-    for (const role of ['Ventas', undefined]) {
+    expect(() => assertDeletedFilterAllowed('only', ['Admin'], allowed)).not.toThrow();
+    // Con varios roles alcanza uno que pueda eliminar (CP-3522).
+    expect(() => assertDeletedFilterAllowed('only', ['Ventas', 'Gerente'], allowed)).not.toThrow();
+    expect(() => assertDeletedFilterAllowed('include', ['Lectura'], allowed)).not.toThrow();
+    expect(() => assertDeletedFilterAllowed('exclude', [], allowed)).not.toThrow();
+    for (const roles of [['Ventas'], ['Ventas', 'Lectura'], []]) {
       let err: any;
       try {
-        assertDeletedFilterAllowed('only', role, allowed);
+        assertDeletedFilterAllowed('only', roles, allowed);
       } catch (e) {
         err = e;
       }

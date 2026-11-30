@@ -142,8 +142,7 @@ export class ChargesService {
         'A credit to the tenant outside a refund is a credit note: it needs a reason and an Admin or Manager',
       );
     }
-    const role = this.tenantContext.getUserRole();
-    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+    if (!this.tenantContext.hasAnyRole([UserRole.Admin, UserRole.Gerente])) {
       throw new ForbiddenException({
         error: 'CREDIT_NEEDS_MANAGER',
         message: 'Only an Admin or Manager can enter a credit to the tenant outside a refund',
@@ -344,8 +343,7 @@ export class ChargesService {
     const isDifference =
       current.kind === PendingChargeKind.AjusteRetroactivo && current.sourceType === 'ContractAdjustment' && !!current.forPeriod && !!current.contractId;
     if (!isDifference) return this.transition(id, 'CHARGE_NOT_CANCELLABLE', { status: PendingChargeStatus.Anulado });
-    const role = this.tenantContext.getUserRole();
-    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+    if (!this.tenantContext.hasAnyRole([UserRole.Admin, UserRole.Gerente])) {
       throw new ForbiddenException({
         error: 'DIFFERENCE_CANCEL_NEEDS_MANAGER',
         message: 'Only an Admin or Manager can cancel a rent difference charge: it settles that month',
@@ -425,8 +423,7 @@ export class ChargesService {
    * lista), se anula el cargo viejo y se vuelve a resolver el mes.
    */
   private async cancelOldRentCharge(current: any, data: unknown) {
-    const role = this.tenantContext.getUserRole();
-    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+    if (!this.tenantContext.hasAnyRole([UserRole.Admin, UserRole.Gerente])) {
       throw new ForbiddenException({
         error: 'OLD_CHARGE_CANCEL_NEEDS_MANAGER',
         message: 'Only an Admin or Manager can cancel a charge of the previous mechanism: the review of the months before the change counts it',

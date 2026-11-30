@@ -19,7 +19,7 @@ function createMockPrismaService() {
 function createMockTenantContext(role = 'Admin') {
   return {
     getTenantId: jest.fn().mockReturnValue('tenant-1'),
-    getUserRole: jest.fn().mockReturnValue(role),
+    getUserRoles: jest.fn().mockReturnValue([role]),
   } as unknown as TenantContextService;
 }
 
@@ -175,7 +175,7 @@ describe('ExportService: la exportación de personas respeta la política de lec
     expect(text).toContain('20304050607');
     expect(text).toContain('0110599520000001234567');
     expect(text).not.toContain('omitidas');
-    expect(readPolicy.unreadable).toHaveBeenCalledWith('tenant-1', 'Gerente', ['persons.document', 'persons.bankAccounts']);
+    expect(readPolicy.unreadable).toHaveBeenCalledWith('tenant-1', ['Gerente'], ['persons.document', 'persons.bankAccounts']);
   });
 
   it('CP-3249: sin lectura de documentos ni cuentas, el CSV no trae esas columnas y lo dice al pie sin valores', async () => {

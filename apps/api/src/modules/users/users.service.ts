@@ -15,6 +15,8 @@ import {
   MessageStatus,
   UpdateUserSchema,
   UserRole,
+  primaryUserRole,
+  sortUserRoles,
   type ShareableLink,
   type TeamMember,
 } from '@realfy/shared';
@@ -36,6 +38,15 @@ import {
 } from '../../common/auth/one-time-token';
 
 const ACCEPT_PATH = '/auth/accept-invitation';
+
+/**
+ * Los roles de un usuario o una invitación como los devuelve la API: todos, en orden de prioridad, y el principal
+ * en `role` para la web que todavía lee uno solo.
+ */
+function rolesView(roles: readonly string[]): { role: UserRole; roles: UserRole[] } {
+  const sorted = sortUserRoles(roles);
+  return { role: primaryUserRole(sorted) ?? UserRole.Lectura, roles: sorted };
+}
 
 @Injectable()
 export class UsersService {
@@ -62,7 +73,7 @@ export class UsersService {
           email: true,
           firstName: true,
           lastName: true,
-          role: true,
+          roles: true,
           isActive: true,
           lastLoginAt: true,
           createdAt: true,
@@ -73,7 +84,7 @@ export class UsersService {
         select: {
           id: true,
           email: true,
-          role: true,
+          roles: true,
           expiresAt: true,
           createdAt: true,
         },
@@ -96,7 +107,7 @@ export class UsersService {
         email: u.email,
         firstName: u.firstName,
         lastName: u.lastName,
-        role: u.role as UserRole,
+        ...rolesView(u.roles),
         status: u.isActive ? ('active' as const) : ('inactive' as const),
         isActive: u.isActive,
         lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
@@ -109,7 +120,7 @@ export class UsersService {
         email: i.email,
         firstName: null,
         lastName: null,
-        role: i.role as UserRole,
+        ...rolesView(i.roles),
         status: 'invited' as const,
         isActive: false,
         lastLoginAt: null,
@@ -156,13 +167,13 @@ export class UsersService {
         email: true,
         firstName: true,
         lastName: true,
-        role: true,
+        roles: true,
         tenantId: true,
       },
     });
 
     this.logger.log(`User profile updated: id=${user.id}`);
-    return user;
+    return { ...user, ...rolesView(user.roles) };
   }
 
   private acceptLink(token: string): string {
@@ -222,7 +233,7 @@ export class UsersService {
     }
     // Defensa en profundidad: el enlace de acceso solo lo ve un Admin, aunque
     // el decorador del controlador cambie.
-    if (this.tenantContext.getUserRole() !== UserRole.Admin) {
+    if (!this.tenantContext.hasAnyRole([UserRole.Admin])) {
       throw new ForbiddenException({
         error: 'FORBIDDEN',
         message: 'Only an Admin can manage invitations',
@@ -277,7 +288,7 @@ export class UsersService {
       ? await this.prisma.client.userInvitation.update({
           where: { id: pending.id },
           data: {
-            role: validated.role,
+            roles: [validated.role],
             token: tokenHash,
             expiresAt,
             invitedByUserId: userId,
@@ -287,7 +298,9 @@ export class UsersService {
           data: {
             email,
             tenantId,
+            // `role` lo exige el modelo mientras exista la columna; el disparador lo deja en el principal de `roles`.
             role: validated.role,
+            roles: [validated.role],
             invitedByUserId: userId,
             token: tokenHash,
             expiresAt,
@@ -301,7 +314,7 @@ export class UsersService {
     return {
       id: invitation.id,
       email: invitation.email,
-      role: invitation.role as UserRole,
+      ...rolesView(invitation.roles),
       expiresAt: invitation.expiresAt.toISOString(),
       token,
       link,
@@ -337,7 +350,7 @@ export class UsersService {
     return {
       id: invitation.id,
       email: invitation.email,
-      role: invitation.role as UserRole,
+      ...rolesView(invitation.roles),
       expiresAt: expiresAt.toISOString(),
       token,
       link,
@@ -420,14 +433,14 @@ export class UsersService {
           passwordHash,
           firstName: validated.firstName,
           lastName: validated.lastName,
-          role: invitation.role,
+          roles: invitation.roles,
           tenantId: invitation.tenantId,
         },
       });
     });
 
     this.logger.log(
-      `Invitation accepted: userId=${result.id} tenantId=${invitation.tenantId} role=${invitation.role}`,
+      `Invitation accepted: userId=${result.id} tenantId=${invitation.tenantId} roles=${invitation.roles.join(',')}`,
     );
 
     return {
@@ -435,13 +448,13 @@ export class UsersService {
       email: result.email,
       firstName: result.firstName,
       lastName: result.lastName,
-      role: result.role,
+      ...rolesView(result.roles),
       tenantId: result.tenantId,
     };
   }
 
-  private async findUserOrThrow(userId: string) {
-    const user = await this.prisma.client.user.findFirst({ where: { id: userId } });
+  private async findUserOrThrow(userId: string, db: any = this.prisma.client) {
+    const user = await db.user.findFirst({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException({
         error: 'USER_NOT_FOUND',
@@ -451,11 +464,27 @@ export class UsersService {
     return user;
   }
 
-  /** Never leave the organization without an active Admin. */
-  private async assertNotLastAdmin(user: { id: string; role: string; isActive: boolean }) {
-    if (user.role !== UserRole.Admin || !user.isActive) return;
-    const others = await this.prisma.client.user.count({
-      where: { role: UserRole.Admin, isActive: true, id: { not: user.id } },
+  /**
+   * Corre `fn` con el cerrojo de los Admin de la inmobiliaria tomado: quitar el rol o dar de baja a un Admin cuenta los
+   * demás y escribe dentro de la misma transacción, así dos Admin que se quitan el rol uno al otro a la vez se turnan
+   * y el segundo ve que ya no queda otro (en lugar de que los dos cuenten uno y la inmobiliaria quede sin ninguno).
+   */
+  private withAdminsLock<T>(fn: (tx: any) => Promise<T>): Promise<T> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    return this.prisma.client.$transaction(async (tx: any) => {
+      await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`);
+      return fn(tx);
+    });
+  }
+
+  /**
+   * Nunca sin un Admin activo: si el usuario es Admin activo y deja de serlo (le quitan el rol o se da de baja), tiene
+   * que quedar otro usuario activo con Admin entre sus roles. Se llama con el cerrojo de los Admin tomado.
+   */
+  private async assertNotLastAdmin(tx: any, user: { id: string; roles: readonly string[]; isActive: boolean }) {
+    if (!user.roles.includes(UserRole.Admin) || !user.isActive) return;
+    const others = await tx.user.count({
+      where: { roles: { has: UserRole.Admin }, isActive: true, id: { not: user.id } },
     });
     if (others === 0) {
       throw new ConflictException({
@@ -465,25 +494,29 @@ export class UsersService {
     }
   }
 
-  /** Cambia el rol de un usuario. Admin only, own tenant. */
+  /**
+   * Cambia el rol de un usuario. Admin only, own tenant. Mientras no exista la asignación de varios roles, `{ role }`
+   * deja al usuario con ese único rol (`roles = [role]`).
+   */
   async updateRole(userId: string, data: unknown) {
     const { role } = parseOrThrow(UpdateUserSchema, data, 'Invalid role');
-    const user = await this.findUserOrThrow(userId);
+    const roles = [role];
 
-    if (user.role === role) {
-      return { id: user.id, email: user.email, role: user.role };
-    }
-    if (role !== UserRole.Admin) {
-      await this.assertNotLastAdmin(user);
-    }
-
-    const updated = await this.prisma.client.user.update({
-      where: { id: userId },
-      data: { role },
+    const { before, updated } = await this.withAdminsLock(async (tx) => {
+      // Se relee dentro del cerrojo: otro pedido pudo cambiarlo mientras tanto.
+      const user = await this.findUserOrThrow(userId, tx);
+      const current = sortUserRoles(user.roles);
+      if (current.length === roles.length && current.every((r, i) => r === roles[i])) {
+        return { before: current, updated: user };
+      }
+      if (role !== UserRole.Admin) {
+        await this.assertNotLastAdmin(tx, { ...user, roles: current });
+      }
+      return { before: current, updated: await tx.user.update({ where: { id: userId }, data: { roles } }) };
     });
 
-    this.logger.log(`User role updated: userId=${userId} from=${user.role} to=${role}`);
-    return { id: updated.id, email: updated.email, role: updated.role };
+    this.logger.log(`User roles updated: userId=${userId} from=${before.join(',')} to=${roles.join(',')}`);
+    return { id: updated.id, email: updated.email, ...rolesView(updated.roles) };
   }
 
   /** Da de baja a un usuario y cierra sus sesiones. */
@@ -494,12 +527,11 @@ export class UsersService {
         message: 'You cannot deactivate your own account',
       });
     }
-    const user = await this.findUserOrThrow(userId);
-    await this.assertNotLastAdmin(user);
 
-    const updated = await this.prisma.client.user.update({
-      where: { id: userId },
-      data: { isActive: false },
+    const updated = await this.withAdminsLock(async (tx) => {
+      const user = await this.findUserOrThrow(userId, tx);
+      await this.assertNotLastAdmin(tx, { ...user, roles: sortUserRoles(user.roles) });
+      return tx.user.update({ where: { id: userId }, data: { isActive: false } });
     });
     await this.prisma.baseClient.refreshToken.updateMany({
       where: { userId },

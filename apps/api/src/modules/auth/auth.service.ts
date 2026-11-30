@@ -12,7 +12,7 @@ import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { ChangePasswordSchema, UserRole } from '@realfy/shared';
+import { ChangePasswordSchema, UserRole, primaryUserRole, sortUserRoles } from '@realfy/shared';
 import { JwtPayload } from '../../common/auth/jwt.strategy';
 import { PipelinesService } from '../pipelines/pipelines.service';
 import { normalizeLoginEmail, pickOldestAccount, sameEmail } from '../../common/auth/login-email';
@@ -28,6 +28,12 @@ const SLUG_ATTEMPTS = 5;
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
+}
+
+/** Los roles de un usuario como los devuelven el login y `/auth/me`: todos en orden de prioridad y el principal. */
+function staffRoles(roles: readonly string[]): { roles: UserRole[]; role: UserRole } {
+  const sorted = sortUserRoles(roles);
+  return { roles: sorted, role: primaryUserRole(sorted) ?? UserRole.Lectura };
 }
 
 @Injectable()
@@ -105,7 +111,7 @@ export class AuthService {
                 passwordHash,
                 firstName,
                 lastName,
-                role: UserRole.Admin,
+                roles: [UserRole.Admin],
                 tenantId: tenant.id,
               },
             });
@@ -128,11 +134,7 @@ export class AuthService {
         throw new ConflictException({ error: 'SLUG_ALREADY_TAKEN', message: 'Could not generate a free slug' });
       }
 
-      const tokens = await this.generateTokens(
-        result.user.id,
-        result.tenant.id,
-        result.user.role as UserRole,
-      );
+      const tokens = await this.generateTokens(result.user.id, result.tenant.id, result.user.roles);
 
       this.logger.log(
         `User registered: userId=${result.user.id} tenantId=${result.tenant.id}`,
@@ -144,7 +146,7 @@ export class AuthService {
           email: result.user.email,
           firstName: result.user.firstName,
           lastName: result.user.lastName,
-          role: result.user.role,
+          ...staffRoles(result.user.roles),
           tenantId: result.tenant.id,
         },
         tokens,
@@ -198,11 +200,7 @@ export class AuthService {
         data: { lastLoginAt: new Date() },
       });
 
-      const tokens = await this.generateTokens(
-        user.id,
-        user.tenantId,
-        user.role as UserRole,
-      );
+      const tokens = await this.generateTokens(user.id, user.tenantId, user.roles);
 
       this.logger.log(
         `Login success: userId=${user.id} tenantId=${user.tenantId}`,
@@ -214,7 +212,7 @@ export class AuthService {
           email: user.email,
           firstName: user.firstName,
           lastName: user.lastName,
-          role: user.role,
+          ...staffRoles(user.roles),
           tenantId: user.tenantId,
         },
         tokens,
@@ -278,11 +276,7 @@ export class AuthService {
         data: { isRevoked: true },
       });
 
-      const tokens = await this.generateTokens(
-        storedToken.user.id,
-        storedToken.user.tenantId,
-        storedToken.user.role as UserRole,
-      );
+      const tokens = await this.generateTokens(storedToken.user.id, storedToken.user.tenantId, storedToken.user.roles);
 
       this.logger.log(
         `Token refresh: userId=${storedToken.userId}`,
@@ -292,6 +286,22 @@ export class AuthService {
     } finally {
       this.tenantContext.setBypassTenantFilter(false);
     }
+  }
+
+  /**
+   * El usuario de la sesión con sus roles vigentes (los que deciden los permisos en cada pedido), para que la web
+   * actualice lo que muestra sin volver a iniciar sesión.
+   */
+  async me(userId: string) {
+    const user = await this.prisma.baseClient.user.findUnique({
+      where: { id: userId },
+      select: { id: true, email: true, firstName: true, lastName: true, roles: true, tenantId: true },
+    });
+    if (!user) {
+      throw new UnauthorizedException({ error: 'UNAUTHORIZED', message: 'User not found' });
+    }
+    const { roles, ...rest } = user;
+    return { ...rest, ...staffRoles(roles) };
   }
 
   /**
@@ -358,12 +368,14 @@ export class AuthService {
   private async generateTokens(
     userId: string,
     tenantId: string,
-    role: UserRole,
+    roles: readonly string[],
   ): Promise<AuthTokens> {
+    // `type` separa este token del portal; `role` (el principal) es para el código anterior a los roles múltiples.
     const payload: Omit<JwtPayload, 'iat' | 'exp'> = {
       sub: userId,
       tenantId,
-      role,
+      type: 'staff',
+      ...staffRoles(roles),
     };
 
     const accessToken = this.jwtService.sign(payload, {

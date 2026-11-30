@@ -90,7 +90,7 @@ describe('DataQualityService', () => {
     ]);
     const restricted = new DataQualityService(
       { client } as any,
-      { getTenantId: () => 't1', getUserRole: () => 'Gerente' } as any,
+      { getTenantId: () => 't1', getUserRoles: () => ['Gerente'] } as any,
       { getPolicy: async () => ({ 'persons.bankAccounts': ['Admin'], 'persons.document': ['Admin'] }) } as any,
     );
     const page = await restricted.findings('duplicate-cbu', {}, NOW);
