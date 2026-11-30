@@ -4,7 +4,7 @@ import { AdjustmentType, AdjustmentPeriod, ContractStatus, ScheduleStatus } from
 import { AdjustmentBatchService } from './adjustment-batch.service';
 import { AdjustmentTrueUpService } from './adjustment-trueup.service';
 import { AdjustmentsController } from './adjustments.controller';
-import { AdjustmentsScheduler } from './adjustments.scheduler';
+import { AdjustmentsScheduler, legacyPendingMessage } from './adjustments.scheduler';
 import { ContractAdjustmentService, MissingIndexDataError, RentDecreaseRequiresReviewError } from './contract-adjustment.service';
 import { makeTenantCron } from '../../common/scheduler/tenant-cron.testing';
 
@@ -400,8 +400,19 @@ describe('AdjustmentsScheduler y AdjustmentsController', () => {
     const trueUps: any = {
       correctProvisionals: jest.fn(async () => ({ corrected: [{ contractId: 'c1' }], waiting: [{ contractId: 'c2' }] })),
     };
-    const scheduler = new AdjustmentsScheduler(tenantCron, adjustments, trueUps);
-    return { scheduler, adjustments, trueUps };
+    adjustments.legacyPending = jest.fn(async () => ({ count: 0, contracts: [] }));
+    const prisma: any = { baseClient: { user: { findMany: jest.fn(async () => [{ id: 'u-admin' }, { id: 'u-gerente' }]) } } };
+    const sent: any[] = [];
+    const notifications: any = {
+      // Como la bandeja: no repite el mismo aviso (usuario, tipo y entidad) dentro de las 24 horas.
+      createNotification: jest.fn(async (n: any) => {
+        if (sent.some((x) => x.userId === n.userId && x.type === n.type && x.entityId === n.entityId)) return null;
+        sent.push(n);
+        return n;
+      }),
+    };
+    const scheduler = new AdjustmentsScheduler(tenantCron, adjustments, trueUps, prisma, notifications);
+    return { scheduler, adjustments, trueUps, prisma, notifications, sent };
   }
 
   it('CP-297: recorre cada inmobiliaria, junta lo aplicado, lo salteado y las correcciones', async () => {
@@ -415,6 +426,44 @@ describe('AdjustmentsScheduler y AdjustmentsController', () => {
     expect(run.skipped).toEqual([{ contractId: 'c9', missingPeriods: ['2026-02'] }]);
     expect(run.trueUps).toHaveLength(2);
     expect(run.trueUpsWaiting).toHaveLength(2);
+  });
+
+  it('CP-3213 — el resumen cuenta los meses anteriores al cambio sin resolver y avisa a Admin y Gerente una vez por día', async () => {
+    const { scheduler, adjustments, sent } = build();
+    adjustments.legacyPending.mockImplementation(async () =>
+      (adjustments.legacyPending.mock.calls.length % 2 === 1)
+        ? { count: 3, contracts: [{ contractId: 'c1', property: 'Unidad 1', periods: ['2026-05', '2026-06'] }, { contractId: 'c2', property: 'Unidad 2', periods: ['2026-05'] }] }
+        : { count: 0, contracts: [] },
+    );
+    const run = await scheduler.run(utc('2026-12-01'));
+    // t1 tiene 3 meses en 2 contratos; t2, ninguno.
+    expect(run.legacyPending).toEqual({
+      count: 3,
+      contracts: 2,
+      tenants: [{ tenantId: 't1', count: 3, contracts: [expect.objectContaining({ contractId: 'c1', periods: ['2026-05', '2026-06'] }), expect.objectContaining({ contractId: 'c2' })] }],
+    });
+    expect(sent.map((n) => [n.tenantId, n.userId, n.entityType, n.entityId])).toEqual([
+      ['t1', 'u-admin', 'LegacyRentReviewPending', '2026-12-01'],
+      ['t1', 'u-gerente', 'LegacyRentReviewPending', '2026-12-01'],
+    ]);
+    expect(sent[0].message).toBe(
+      'Quedan 3 meses anteriores al cambio sin resolver en 2 contratos: no se cobran ni se acreditan solos. Se resuelven en la pestaña Ajustes de cada contrato (la lista está en Liquidaciones, Generar mes).',
+    );
+    // Otra corrida el mismo día no repite el aviso; al día siguiente, sí.
+    await scheduler.run(utc('2026-12-01'));
+    expect(sent).toHaveLength(2);
+    await scheduler.run(utc('2026-12-02'));
+    expect(sent.map((n) => n.entityId)).toEqual(['2026-12-01', '2026-12-01', '2026-12-02', '2026-12-02']);
+  });
+
+  it('CP-3213 — sin meses pendientes no hay aviso, y un error al contarlos no corta la corrida', async () => {
+    const { scheduler, adjustments, sent } = build();
+    adjustments.legacyPending.mockRejectedValueOnce(new Error('caída'));
+    const run = await scheduler.run(utc('2026-12-01'));
+    expect(run).toMatchObject({ tenantsProcessed: 2, tenantsFailed: 0, legacyPending: { count: 0, contracts: 0, tenants: [] } });
+    expect(run.trueUps).toHaveLength(2);
+    expect(sent).toEqual([]);
+    expect(legacyPendingMessage({ count: 1, contracts: [{ contractId: 'c1', property: '', periods: ['2026-05'] }] })).toMatch(/^Quedan 1 mes anterior al cambio sin resolver en 1 contrato:/);
   });
 
   it('CP-297: el cron no corre con NODE_ENV=test', async () => {
@@ -456,5 +505,13 @@ describe('ContractAdjustmentService: correcciones pendientes', () => {
     service.useRentDifferences(report);
     expect(await service.getPendingTrueUps('c1', '2026-06')).toEqual([{ adjustmentId: 'adj-f', total: '306.00' }]);
     expect(report).toHaveBeenCalledWith('c1', '2026-06');
+  });
+
+  it('CP-3213 — los meses sin resolver los cuentan las liquidaciones; sin quien los cuente son cero', async () => {
+    const service = new ContractAdjustmentService({ client: {} } as any, {} as any, {} as any);
+    expect(await service.legacyPending()).toEqual({ count: 0, contracts: [] });
+    const pending = { count: 1, contracts: [{ contractId: 'c1', property: 'Casa', periods: ['2026-05'] }] };
+    service.useLegacyPending(async () => pending);
+    expect(await service.legacyPending()).toBe(pending);
   });
 });
