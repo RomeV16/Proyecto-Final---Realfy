@@ -391,9 +391,9 @@ para eso hay que eliminar a la persona desde su ficha o al proveedor desde Prove
 suelto, sin perfil vivo (datos anteriores), simplemente se quita, con auditoría. Eliminar a una persona
 que es proveedor también da de baja su perfil de proveedor, con la misma fecha y el mismo autor, y si
 tenía acceso al portal su credencial queda inactiva, sus sesiones se cierran y sus invitaciones pendientes vencen. Un contrato
-ya cerrado (vencido con la entrega registrada, rescindido, renovado o archivado) no impide eliminar a sus personas: la
-persona eliminada sigue a la vista en el contrato. Sí lo impiden un contrato abierto (activo, en borrador o vencido sin
-cerrar), las liquidaciones impagas, el saldo de su cuenta corriente, el depósito sin devolver al inquilino y las llaves en
+ya cerrado (vencido con la entrega registrada, rescindido con la entrega, renovado o archivado) no impide eliminar a sus
+personas: la persona eliminada sigue a la vista en el contrato. Sí lo impiden un contrato abierto (activo, en borrador,
+vencido sin cerrar o rescindido pendiente de entrega), las liquidaciones impagas, el saldo de su cuenta corriente, el depósito sin devolver al inquilino y las llaves en
 su poder; ninguna de las dos se
 reactiva sola, y para devolverle el acceso al portal hay que volver a invitarla. La ficha de persona no
 ofrece asignar Proveedor: enlaza a *Nuevo proveedor*, que crea el perfil (rubros y zonas). Un proveedor
@@ -569,16 +569,27 @@ alquiler cargado a mano, no se toca); una ya emitida por el mes completo no se t
 corresponde devolver días, se registra en el egreso o se anula y se vuelve a emitir); un
 borrador de un mes posterior hay que anularlo antes, y mientras exista el botón queda
 deshabilitado con el enlace a esa liquidación. Tampoco se puede elegir una fecha anterior
-al comienzo del último período emitido. La fecha queda como fin real, el contrato pasa a
-*Rescindido* y produce el resumen de cierre; la ficha muestra la fecha y el motivo. Si el
-contrato rescindido era el último alquiler activo de la propiedad, la operación de alquiler
-vuelve a *Disponible*; si queda otro contrato activo sobre la propiedad, o si alguien ya
-había movido la operación a otro estado, no se toca. Cuando el inquilino devuelve las
-llaves se registra la entrega desde la tarjeta *Vencimiento* (el contrato sigue rescindido):
-si las devolvió después de la fecha de la rescisión, se liquida hasta la entrega; si las
-devolvió antes, se factura hasta la rescisión. Un contrato rescindido antes de que la
-rescisión pidiera la fecha puede tener borradores de meses posteriores: la ficha los avisa
-con la acción *Anular*, y no se pueden revisar, aprobar ni enviar. Lo mismo pasa cuando un
+al comienzo del último período emitido. Si una aprobación del mismo mes se cruza con la
+rescisión, la rescisión no se hace y pide mirar otra vez la vista previa. La fecha es el fin
+de la facturación: queda como fin real, el contrato pasa a *Rescindido* y produce el resumen
+de cierre; la ficha muestra la fecha y el motivo. El diálogo pregunta además si las llaves ya
+se devolvieron. Si se devolvieron, se carga la fecha de entrega (por defecto la de la
+rescisión) y la propiedad queda libre: si el contrato era el último alquiler activo, la
+operación de alquiler vuelve a *Disponible* (si queda otro contrato activo, o si alguien ya
+había movido la operación a otro estado, no se toca). Si todavía no se devolvieron, el
+contrato queda *rescindido, pendiente de entrega*: la propiedad sigue ocupada por él, no se
+puede activar otro alquiler sobre ella y sus personas y la propiedad no se pueden eliminar,
+hasta que se registre la entrega desde la tarjeta *Vencimiento*. Registrar la entrega de un
+rescindido libera la propiedad y no cambia la facturación: si las llaves volvieron después de
+la fecha de la rescisión, la pantalla informa los días de ocupación posteriores y un importe
+sugerido (el alquiler vigente prorrateado), y Admin o Gerente pueden cargarlo como cargo al
+inquilino, con el importe que corresponda y su motivo; el cargo lo toma el egreso del
+depósito (si el egreso ya está confirmado, se cobra por fuera). Nunca se cobra solo. Deshacer
+esa entrega vuelve a ocupar la propiedad, salvo que entretanto se haya activado otro alquiler.
+Un contrato rescindido antes de que la rescisión pidiera la fecha factura hasta el día de su
+cierre (aunque tuviera una prórroga de palabra) y puede tener borradores de meses
+posteriores: la ficha los avisa con la acción *Anular*, y no se pueden revisar, aprobar ni
+enviar. Lo mismo pasa cuando un
 contrato activo pasa a vencido con la entrega de la propiedad (ver *Registrar entrega* más abajo).
 
 ### Plantillas de contrato
@@ -2301,7 +2312,8 @@ detalle de la persona, el inquilino recibe un enlace con un token y en
 `/portal/auth/set-password` define su contraseña. El enlace es de un solo uso y
 tiene vencimiento: si expiró o ya se usó, la pantalla lo dice y hay que pedir uno
 nuevo. Solo sirve la última invitación: generar otra deja sin efecto las anteriores,
-y al definir la contraseña con una se cierran las demás y las sesiones abiertas antes
+y al definir la contraseña con una se cierran las demás y las sesiones abiertas antes (una pestaña
+vieja ya no puede recuperar la sesión nueva)
 (así también se restablece una contraseña olvidada: se vuelve a invitar). Desde ahí en adelante entra por `/portal/auth/login` con su correo y su
 contraseña.
 

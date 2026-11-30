@@ -5669,7 +5669,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** alta (se podía emitir y cobrar un mes entero posterior al fin del contrato).
 - **Resultado obtenido:** `POST /contracts/:id/terminate` dejaba el contrato Rescindido sin fecha, sin motivo y sin fin real (`actualEndDate` nulo), no prorrateaba el mes y no miraba las liquidaciones: el borrador de diciembre de un contrato rescindido en noviembre seguía en 90 000 y pasaba a Revisión y Aprobada con 200. Un rescindido tampoco liquidaba el mes de la rescisión si no estaba generado, y se podía rescindir un Vencido ya cerrado por la entrega.
 - **Causa raíz:** la rescisión era un cambio de estado; las reglas del fin real (piso del último período emitido, borradores posteriores, prorrateo del mes) vivían solo en la entrega.
-- **Corrección:** la rescisión y la entrega comparten la evaluación del fin (`contracts/contract-end.ts`). La rescisión pide fecha efectiva (hoy por defecto, nunca futura) y motivo, los guarda (`terminationDate`, `terminationReason`) y fija el fin real; responde 409 `TERMINATION_TOO_EARLY` (con el mínimo y la liquidación que lo fija) o `CONTRACT_HAS_DRAFT_SETTLEMENTS` (con la lista), recalcula prorrateado el borrador del mes (`recalculateDraftRent`), informa el mes ya emitido y el alquiler cargado a mano, y audita (`termination`). Vale desde Activo o Vencido sin decisión. La generación liquida el último mes de un rescindido hasta su fin real. Un rescindido registra después la entrega de las llaves (`deliveredAt`): si fue posterior a la rescisión, el fin real se corre a la entrega (ADR-0023); se puede deshacer. `GET /contracts/:id/terminate/preview` dice antes qué pasa con cada liquidación, y el diálogo de la web lo muestra. Datos de antes: la migración `20261130002519` fecha los rescindidos cuya auditoría del pedido lo respalda y sin liquidaciones que lo contradigan; los demás se listan con la consulta de `docs/despliegue.md`, la ficha avisa de sus borradores posteriores con «Anular», y un borrador posterior al fin de un contrato cerrado no pasa a Revisión, Aprobada ni Enviada (409 `SETTLEMENT_AFTER_CONTRACT_END`).
+- **Corrección** (con la regla final de DEF-556): la rescisión y la entrega comparten la evaluación del fin (`contracts/contract-end.ts`). La rescisión pide fecha efectiva (hoy por defecto, nunca futura) y motivo, los guarda (`terminationDate`, `terminationReason`) y fija el fin real; responde 409 `TERMINATION_TOO_EARLY` (con el mínimo y la liquidación que lo fija) o `CONTRACT_HAS_DRAFT_SETTLEMENTS` (con la lista), recalcula prorrateado el borrador del mes (`recalculateDraftRent`), informa el mes ya emitido y el alquiler cargado a mano, y audita (`termination`). Vale desde Activo o Vencido sin decisión. La generación liquida el último mes de un rescindido hasta su fin real. La rescisión fija el fin de la facturación; las llaves se registran en el mismo diálogo o después con la entrega, que no lo mueve (ADR-0023, ver DEF-556). `GET /contracts/:id/terminate/preview` dice antes qué pasa con cada liquidación, y el diálogo de la web lo muestra. Datos de antes: la migración `20261130002519` fecha los rescindidos cuya auditoría del pedido lo respalda y sin liquidaciones que lo contradigan; los demás se listan con la consulta de `docs/despliegue.md`, la ficha avisa de sus borradores posteriores con «Anular», y un borrador posterior al fin de un contrato cerrado no pasa a Revisión, Aprobada ni Enviada (409 `SETTLEMENT_AFTER_CONTRACT_END`).
 - **Prueba de regresión:** CP-2970 a CP-2984; verificación de ensayo 51.
 - **Evidencia:** CP-2970 a CP-2982 fallaron sin la corrección (la rescisión respondía 201 y dejaba el borrador de diciembre en 90 000).
 
@@ -5721,3 +5721,62 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** si lo único que falla son los filtros del reporte, el alta responde `REPORT_FILTERS_INVALID` con los campos; cualquier otro dato mal escrito sigue siendo `VALIDATION_ERROR`.
 - **Prueba de regresión:** CP-2996.
 - **Evidencia:** CP-2996 falló sin la corrección.
+
+## DEF-555 — Un rescindido de antes con prórroga de palabra se liquidaba todos los meses hasta la prórroga
+
+- **Requisito afectado:** liquidaciones (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R1).
+- **Casos que lo detectan:** CP-3004, CP-3010.
+- **Severidad:** alta.
+- **Resultado obtenido:** con la generación nueva de los rescindidos, un contrato prorrogado de palabra hasta 2028 y rescindido con la rescisión anterior (que no tocaba el fin real) generaba cada mes una liquidación por el mes entero, y el control de las transiciones la dejaba aprobar.
+- **Causa raíz:** el fin que se factura de un rescindido sin fecha de rescisión era su fin real, que podía ser una prórroga futura.
+- **Corrección:** una sola función (`billingEndDate`) decide el fin que se factura: para un rescindido sin `terminationDate`, el menor entre su fin real y el día de su cierre en Buenos Aires; la usan la generación, el recálculo y el control de las transiciones. La migración fecha también a estos contratos con la misma evidencia de auditoría, baja el fin real a ese día y guarda el anterior en la auditoría.
+- **Prueba de regresión:** CP-3004, CP-3010, `contract-end.spec.ts`.
+- **Evidencia:** CP-3004 y la verificación 51 fallaron sin la corrección (la generación creaba diciembre y enero; el prorrogado no bajaba su fin).
+
+## DEF-556 — La entrega posterior a la rescisión dejaba días sin cobrar o facturados dos veces
+
+- **Requisito afectado:** liquidaciones y ocupación de la propiedad (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R2 y R3).
+- **Casos que lo detectan:** CP-2977, CP-2978, CP-2999 a CP-3002.
+- **Severidad:** media.
+- **Resultado obtenido:** la primera versión corría el fin real a la entrega: con el mes de la rescisión ya emitido los días hasta la entrega no se cobraban (una sola liquidación por mes) y nadie lo veía; y como la rescisión liberaba la propiedad sin las llaves, se podía activar otro alquiler y los mismos días quedaban facturados a dos inquilinos.
+- **Causa raíz:** dos fechas (rescisión y entrega) para un solo fin, y la propiedad liberada antes de que volvieran las llaves.
+- **Decisión y corrección (ADR-0023, reescrito):** la rescisión fija el fin de la facturación. El diálogo pregunta si las llaves volvieron: si sí, guarda la entrega y libera la propiedad; si no, el contrato queda pendiente de entrega, la propiedad sigue ocupada (no se activa otro alquiler) y cuenta como abierto para las bajas. «Registrar entrega» de un rescindido libera la propiedad sin tocar el fin ni las liquidaciones e informa los días de ocupación posteriores con un importe sugerido; Admin o Gerente pueden crear el cargo al inquilino (importe editable y motivo), que toma el egreso; con el egreso confirmado se rechaza con qué hacer. Deshacer la entrega vuelve a ocupar la propiedad con control de superposición. La migración completa la entrega de los rescindidos de antes solo si de hecho se entregaron.
+- **Prueba de regresión:** CP-2977, CP-2978, CP-2999 a CP-3002, CP-3009, CP-3010.
+- **Evidencia:** CP-2977, CP-2978 y CP-2999 a CP-3002 fallaron sin la corrección.
+
+## DEF-557 — Una aprobación simultánea dejaba el mes de la rescisión por el mes entero
+
+- **Requisito afectado:** liquidaciones (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R4).
+- **Caso que lo detecta:** CP-3003.
+- **Severidad:** media.
+- **Resultado obtenido:** si la aprobación de noviembre ganaba el bloqueo de esa liquidación mientras se rescindía el 10/11, la rescisión respondía 201 con noviembre aprobado por 90 000 (solo lo listaba en `keptPeriods`), aunque la vista previa había dicho «se prorratea».
+- **Causa raíz:** el recálculo dejaba como estaba una liquidación que había dejado de ser editable, y la rescisión seguía.
+- **Corrección:** si el borrador del mes que la evaluación daba por prorrateado dejó de ser editable, la rescisión se deshace con 409 `TERMINATION_SETTLEMENT_CHANGED` y la liquidación. Uno con el alquiler cargado a mano, o que el armado ya no prorratea, sigue y la pantalla lo informa.
+- **Prueba de regresión:** CP-3003; CP-2981 dejó de ser un `Promise.all` sin barrera.
+- **Evidencia:** CP-3003 falló sin la corrección (201).
+
+## DEF-558 — La gracia del refresco del portal entregaba la sesión nueva a un token revocado en bloque
+
+- **Requisito afectado:** acceso al portal (seguridad).
+- **Origen:** revisión independiente del cambio (R5).
+- **Caso que lo detecta:** CP-3005.
+- **Severidad:** media.
+- **Resultado obtenido:** con un token robado, si la persona definía otra contraseña y el atacante refrescaba dentro de los 10 s, recibía un token de acceso y la sesión nueva de la persona.
+- **Causa raíz:** la gracia aceptaba como sucesor cualquier token vivo de la persona creado después del presentado, aunque el presentado hubiera sido revocado en bloque.
+- **Corrección:** toda revocación en bloque de sesiones del portal (definir o cambiar la contraseña, aceptar una invitación, la baja de la persona, desactivar el acceso, salir y la reutilización) revoca las vivas y vence todas, también las ya rotadas (`revokePortalSessions`); la gracia exige que el token presentado no haya vencido, y uno vencido responde 401 sin cortar la sesión nueva. Un token rotado normalmente conserva su vencimiento y su gracia. El refresco del equipo no tiene gracia: un token ya rotado revoca todos los de la persona, así que no tenía el mismo hueco.
+- **Prueba de regresión:** CP-3005.
+- **Evidencia:** CP-3005 falló sin la corrección (200 con la sesión nueva).
+
+## DEF-559 — Aceptaciones simultáneas de invitaciones, la invitación vencida sin motivo y la baja con un rescindido sin entrega
+
+- **Requisito afectado:** acceso, equipo y eliminación lógica.
+- **Origen:** revisión independiente del cambio (hallazgos bajos).
+- **Casos que lo detectan:** CP-3006 a CP-3008, CP-2995.
+- **Severidad:** baja.
+- **Resultado obtenido:** dos aceptaciones a la vez de invitaciones distintas de la misma persona (o del mismo correo) se interbloqueaban y una respondía 409 `LOCK_CONFLICT`; la inmobiliaria cuya invitación vencía porque el correo aceptó otra la veía vencida sin explicación; un rescindido sin las llaves no bloqueaba la baja de sus personas ni de la propiedad.
+- **Corrección:** aceptar una invitación al portal bloquea primero a la persona; aceptar una del equipo bloquea primero, ordenadas por id, todas las pendientes del correo; una vencida por eso aparece con `invitationExpiredReason: EMAIL_REGISTERED`; un rescindido pendiente de entrega cuenta como contrato abierto. La vista previa de la rescisión no puede saber si el armado salteará el mes: si pasa, la pantalla lo informa después («No se recalculó»).
+- **Prueba de regresión:** CP-3006 a CP-3009, CP-2995.
+- **Evidencia:** CP-3006, CP-3007 (409 `LOCK_CONFLICT`) y CP-2989 con el motivo fallaron sin la corrección.
