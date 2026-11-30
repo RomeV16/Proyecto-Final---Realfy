@@ -3039,6 +3039,15 @@ Banda CP-3613 a CP-3639 (usados aquí CP-3617 a CP-3622). Origen: plan de elimin
 | CP-3620 | Importación | la referencia externa de un servicio eliminado es `EXTERNAL_REF_DELETED` (no crea otro ni lo reactiva); una regla que nombra un servicio eliminado es `REFERENCE_INACTIVE` | `modules/import-export/batch/service.importer.spec.ts::CP-3620`, `import-types.spec.ts::CP-3620` | verde (1 dic, local) |
 | CP-3621 | Pantallas | *Dar de baja* llama a `PATCH { isActive: false }` y *Eliminar* es otra acción, con su confirmación, que llama a `DELETE` (servicios: solo Admin y Gerente) | `components/properties/property-services.test.tsx::CP-3621`, `components/settings/ticket-categories-manager.test.tsx::CP-3621` | verde (1 dic, local) |
 | CP-3622 | Ensayo de la migración | con la semilla ampliada (un servicio apagado por DELETE con su auditoría, categorías activas y una apagada, el mismo nombre en las dos inmobiliarias): ninguna fila nace eliminada, la pausa y los conteos no cambian, el único de nombre de categoría es parcial y no queda uno completo | `test/migration-data/checks/67_eliminacion_logica_servicios_y_categorias_de_reclamo.sql` | verde (1 dic, local: el ensayo contra `main` pasó con 57 verificaciones) |
+## Roles en el alta de una persona
+
+Banda CP-3640 a CP-3699 (usados CP-3640 a CP-3642). Origen: observación del profesor de la tesis («asignar varios roles» a una persona desde su alta) y plan de personas y usuarios (§1.2 y §2.1). Las pruebas se escribieron antes del código.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3640 | Esquema del alta | `CreatePersonSchema` acepta `roles` del enum sin repetidos (los de proveedor e interesado pasan el esquema y los rechaza la API); `PERSON_CREATE_ROLES` es Propietario, Inquilino, Garante, Comprador y Apoderado; `UpdatePersonSchema` no tiene `roles` (se descarta) | `shared/schemas/person.schema.spec.ts::CP-3640` | verde (30 nov, local); rojo antes |
+| CP-3641 | Alta con roles | `POST /persons` con `[Propietario, Garante]` responde 201 con los dos roles, guardados en la inmobiliaria de la persona; sin `roles`, ninguno; `Proveedor` o `Lead` responden 400 `ROLE_REQUIRES_OWN_FLOW` con el rol y no crean a nadie; repetidos, 400 `VALIDATION_ERROR`; un alta que falla por el CUIT de otra persona no deja roles; `PATCH` con `roles` no los cambia; Lectura recibe 403 | `e2e/personas-roles-en-el-alta.e2e-spec.ts::CP-3641` | verde (30 nov, local); rojo antes |
+| CP-3642 | Casillas en el formulario | el alta muestra el grupo *Roles* con Titular, Inquilino, Garante, Comprador y Apoderado y manda los marcados en ese orden (cumple `CreatePersonSchema`); sin marcar no manda `roles`; la edición no muestra las casillas | `components/persons/person-form.test.tsx::CP-3642` | verde (30 nov, local); rojo antes |
 
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-679)

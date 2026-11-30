@@ -403,7 +403,10 @@ presupuesto. El alta de proveedor tiene el campo CUIT (se valida el dígito veri
 de alta a alguien que ya existe (mismo CUIT), se reutiliza la persona y se reactiva su perfil en lugar de
 crear un duplicado, y la pantalla avisa que se reutilizó y qué datos recibidos no se cambiaron. Lo eliminado se
 puede restaurar (ver *Restaurar algo eliminado*, más abajo). El alta (`/persons/new`) pide
-los datos base, y el detalle (`/persons/[id]`) es donde se le asignan los roles.
+los datos base y, en *Roles*, se marcan los que tiene desde el principio (Titular, Inquilino,
+Garante, Comprador, Apoderado; se pueden marcar varios). Proveedor e interesado no están en
+esa lista: se cargan desde *Nuevo proveedor* y desde el embudo. Después, los roles se agregan
+o se quitan en el detalle (`/persons/[id]`).
 
 Una misma persona puede tener varios roles a la vez, y cada asignación puede
 apuntar a una propiedad o a un contrato concreto: el mismo registro puede ser
