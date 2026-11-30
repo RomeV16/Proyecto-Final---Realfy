@@ -89,7 +89,7 @@ esa regla (DEF-556):
    Para que un contrato sin final decidido no trabe a la cartera real, su final se deduce donde se puede (solo el de un
    vencido) y, si no, se decide en el mismo paso en que se carga el contrato siguiente:
 
-   - La migración `20261130092943_entrega_de_vencidos_sin_decision` le completa la entrega y el fin real a cada vencido
+   - La migración `20261130222327_entrega_de_vencidos_sin_decision` le completa la entrega y el fin real a cada vencido
      sin decisión cuya propiedad ya tiene un contrato posterior que estuvo vigente (Activo, Vencido, Rescindido o
      Renovado; nunca un borrador ni un archivado, que es un borrador descartado): el menor entre su fin pactado y el día anterior
      al inicio de ese contrato (el inquilino de hecho se fue). Con auditoría (`expired-delivery-backfill`), idempotente
