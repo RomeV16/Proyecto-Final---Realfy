@@ -5162,6 +5162,30 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la prueba web fija el reloj en 2026-12-01T01:30Z (todavía 30/11 en Buenos Aires) y comprueba que se pide el 30/11 y no el 1/12; el e2e usa `todayIsoInAR()`. Se revisaron las demás pruebas con el patrón: el resto compara contra datos fijos, contra `todayInAR()` o usa la fecha como dato de entrada dentro de la ventana que el servicio tolera.
 - **Prueba de regresión:** CP-3020 y CP-3021.
 - **Evidencia:** ambas fallaron en local a las 00:2x UTC antes de la corrección (`expected +0 to be 1` y `Expected: 2 Received: 0`) y pasan después. Sin CI sobre esta rama todavía.
+## DEF-560 — `reduce()` sin valor inicial solo se detectaba en SonarCloud
+
+- **Requisito afectado:** que una reducción de un arreglo vacío no lance `TypeError`.
+- **Origen:** la puerta de calidad de SonarCloud rechazó una rama por `typescript:S6959` («Add an initial value to this reduce() call»), unos 40 minutos después de abrir el PR.
+- **Caso que lo detecta:** CP-3070 a CP-3072, CP-3076, CP-3078 y CP-3085.
+- **Severidad:** baja (defecto de proceso).
+- **Resultado obtenido:** el lint local y el trabajo «Lint» del CI no decían nada.
+- **Causa raíz:** la regla de DEF-541 cubría solo `sort`, `toSorted` y `Math.random`.
+- **Corrección:** `no-restricted-syntax` como error en los tres paquetes para `reduce`/`reduceRight` con un solo argumento, también en las pruebas (no tenían infracciones). Un único sitio existente, en `liquidaciones.service.ts` (fecha del último pago de una liquidación saldada): el arreglo no puede llegar vacío (siempre incluye el cobro recién creado), así que el valor inicial es esa fecha y el resultado no cambia.
+- **Prueba de regresión:** CP-3070 a CP-3072, CP-3076, CP-3078 y CP-3085.
+- **Evidencia:** ejecutado en local: el lint falla con una infracción introducida a mano en cada paquete (revertida) y pasa sin ella. Sin CI sobre esta rama todavía.
+
+## DEF-561 — El «hoy» de negocio de cinco sitios de la API se calculaba en UTC
+
+- **Requisito afectado:** las fechas que ve el usuario son las de Buenos Aires.
+- **Origen:** revisión de `new Date().toISOString().slice(0, 10)` en el código de producción.
+- **Caso que lo detecta:** CP-3073, CP-3077, CP-3079 y CP-3080 a CP-3084.
+- **Severidad:** baja.
+- **Resultado obtenido:** entre las 21:00 y las 24:00 de Buenos Aires el nombre de un archivo exportado o de un reporte (descargado o programado) y la nota «Unida con … el AAAA-MM-DD» llevaban la fecha del día siguiente; la clave de deduplicación de la alerta de mensajes vencidos (`expired-<fecha>`) cambiaba a las 21:00 en vez de a medianoche.
+- **Causa raíz:** el día se sacaba de `toISOString()`, que es UTC.
+- **Corrección:** los cinco sitios (cuatro en la exportación, el reporte descargado, el programado, la unión de personas y la alerta de vencidos) usan `todayIsoInAR`; la regla de lint de DEF-560 rechaza el patrón literal `new Date().toISOString().slice(0, 10)` y `.split('T')[0]` en código de producción (no ve un `Date` ya guardado en una variable, como el `now` de la alerta). Los demás usos de `toISOString().slice(0, 10)` operan sobre una fecha ya dada y se dejan. Al desplegar, la alerta de vencidos puede repetirse una sola vez si ya se había enviado entre las 21:00 y las 24:00 de Buenos Aires con la clave vieja y no hubo otra con la nueva en las 24 horas anteriores; no se agregó compatibilidad.
+- **Prueba de regresión:** CP-3080 a CP-3084.
+- **Evidencia rojo/verde:** ejecutado en local: las cinco pruebas con el reloj en 2026-12-01T01:30Z fallaron contra la versión anterior (fecha 2026-12-01, clave del 3 de noviembre) y pasan con la corrección.
+
 ## DEF-426 — Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto
 
 - **Requisito afectado:** el alquiler de una liquidación es el que rige; ninguna liquidación sale con un alquiler contado dos veces, o con un importe que no es el del contrato, sin que alguien lo decida.

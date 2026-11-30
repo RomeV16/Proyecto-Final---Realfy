@@ -428,6 +428,7 @@ no es de prueba, `.sort()` y `.toSorted()` sin comparador (usar `byCode`/`byId`
 de `common/compare.ts` en la API, `Intl.Collator` o una resta en la web) y
 `Math.random()` (usar `node:crypto` o `crypto.getRandomValues`), los avisos
 `S2871` y `S2245` de SonarCloud.
+También rechaza `reduce()`/`reduceRight()` sin valor inicial (`S6959`, también en las pruebas) y, en el código que no es de prueba, el «hoy» sacado de `new Date().toISOString()` (usar `todayIsoInAR` en la API o `today()` en la web).
 
 **Build.** Compila el paquete compartido, genera el cliente de Prisma y compila
 la API y la web. Es el trabajo que atrapa los errores de tipos.

@@ -2317,6 +2317,29 @@ Banda CP-2920 a CP-2929 (usados todos). Origen: la puerta de calidad de SonarClo
 | CP-2928 | Clave de idempotencia sin `crypto.randomUUID` (contexto no seguro) | uuid v4 válido y distinto cada vez, armado con `crypto.getRandomValues` | `lib/money.test.ts::CP-2928` | verde (30 nov, local) |
 | CP-2929 | El script `lint` de cada paquete falla con la infracción en un archivo real | con un `.sort()` y un `Math.random()` en un archivo de `src` de la API, del paquete compartido y de la web, `pnpm run lint` sale con código 1 y dos errores; se revirtió | manual | ejecutado en local el 30 nov (rojo, revertido); sin CI sobre esta rama todavía |
 
+## Lint de `reduce()` sin valor inicial y del «hoy» en UTC (DEF-560 y DEF-561)
+
+Banda CP-3070 a CP-3089 (usados CP-3070 a CP-3085). Origen: la puerta de calidad de SonarCloud rechazó una rama por `typescript:S6959` (`reduce()` sin valor inicial) y una revisión encontró cinco sitios de producción que sacaban el «hoy» de negocio de `new Date().toISOString()`. Las pruebas de lint corren ESLint con la configuración real de cada paquete.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3070 | API: `reduce()` y `reduceRight()` con un solo argumento, también partido en líneas | error de lint con el mensaje que pide el valor inicial | `test/unit/lint-orden-y-azar.spec.ts::CP-3070` | verde (30 nov, local) |
+| CP-3071 | API: `reduce()` con valor inicial | sin error | `test/unit/lint-orden-y-azar.spec.ts::CP-3071` | verde (30 nov, local) |
+| CP-3072 | API: `reduce()` sin valor inicial en `*.spec.ts`, `*.testing.ts` y `test/` | error también ahí (a diferencia de `sort` y `Math.random`) | `test/unit/lint-orden-y-azar.spec.ts::CP-3072` | verde (30 nov, local) |
+| CP-3073 | API: `new Date().toISOString().slice(0, 10)` y `.split('T')[0]` | error de lint con el mensaje que nombra `todayIsoInAR` | `test/unit/lint-orden-y-azar.spec.ts::CP-3073` | verde (30 nov, local) |
+| CP-3074 | API: la misma cuenta sobre una fecha dada, sobre `new Date(0)` o con `slice(0, 7)` | sin error | `test/unit/lint-orden-y-azar.spec.ts::CP-3074` | verde (30 nov, local) |
+| CP-3075 | API: el «hoy» en UTC en pruebas | sin error | `test/unit/lint-orden-y-azar.spec.ts::CP-3075` | verde (30 nov, local) |
+| CP-3076 | Paquete compartido: `reduce()` sin valor inicial | error en `src` y en `*.spec.ts`; con valor inicial, sin error | `apps/api/test/unit/lint-orden-y-azar.spec.ts::CP-3076` | verde (30 nov, local) |
+| CP-3077 | Paquete compartido: el «hoy» en UTC | error en `src`; sin error en `*.spec.ts` | `apps/api/test/unit/lint-orden-y-azar.spec.ts::CP-3077` | verde (30 nov, local) |
+| CP-3078 | Web: `reduce()` sin valor inicial | error en el código de la aplicación y también en `*.test.ts(x)` y `test/`; con valor inicial, sin error | `test/lint-orden-y-azar.spec.ts::CP-3078` | verde (30 nov, local) |
+| CP-3079 | Web: el «hoy» en UTC | error en el código de la aplicación con el mensaje que nombra `today()`; sin error en las pruebas ni sobre una fecha dada | `test/lint-orden-y-azar.spec.ts::CP-3079` | verde (30 nov, local) |
+| CP-3080 | Exportación de propiedades y personas (CSV y Excel) con el reloj en 01/12 01:30 UTC | los cuatro nombres llevan `2026-11-30` | `src/modules/import-export/export.service.spec.ts::CP-3080` | verde (30 nov, local) |
+| CP-3081 | Reporte programado con el mismo reloj | el adjunto y el cuerpo del correo llevan `2026-11-30` | `src/modules/reports/report-scheduler.service.spec.ts::CP-3081` | verde (30 nov, local) |
+| CP-3082 | Unión de personas con el mismo reloj | la nota guardada dice «el 2026-11-30» | `src/modules/data-quality/person-merge.service.spec.ts::CP-3082` | verde (30 nov, local) |
+| CP-3083 | Aviso de mensajes vencidos a las 22:30 de Buenos Aires | la clave de deduplicación es `expired-2026-11-02` (día de Buenos Aires) y no la del 3 de UTC | `src/modules/messaging/outbox-dispatcher.service.spec.ts::CP-3083` | verde (30 nov, local) |
+| CP-3084 | Nombre del reporte descargado con el mismo reloj | lleva `2026-11-30`; sin tipo conocido, `reporte-2026-11-30` | `src/modules/reports/reports.controller.spec.ts::CP-3084` | verde (30 nov, local) |
+| CP-3085 | El script `lint` de cada paquete falla con la infracción en un archivo real | con un `.reduce()` sin valor inicial en `src` de la API, del paquete compartido y de la web (y un «hoy» en UTC en los dos últimos), `pnpm run lint` sale con código 1; se revirtió | manual | verde (30 nov, local, verificado a mano) |
+
 ## «Hoy» de las pruebas en Buenos Aires (DEF-542)
 
 Banda CP-3020 a CP-3029 (usados CP-3020 y CP-3021; la banda CP-2920 a CP-2929 ya estaba completa). Origen: pruebas que dependían de la hora de corrida.
