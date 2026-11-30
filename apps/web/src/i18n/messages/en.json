@@ -3350,7 +3350,7 @@
   },
   "delete": {
    "title": "Delete template",
-   "description": "Delete this template? This cannot be undone.",
+   "description": "Delete this template? It is no longer offered for sending emails, and its name becomes available for another template.",
    "success": "Template deleted",
    "error": "Could not delete the template",
    "confirm": "Delete template",
@@ -3416,7 +3416,7 @@
   },
   "deleteConfirm": {
    "title": "Delete template",
-   "body": "The template \"{name}\" will be deleted. Documents already generated do not change. This cannot be undone.",
+   "body": "The template \"{name}\" will be deleted: it is no longer offered for generating documents, and its name becomes available for another template. Documents already generated do not change.",
    "confirm": "Delete",
    "done": "Template deleted",
    "error": "Could not delete the template"
@@ -4616,7 +4616,7 @@
     "excel": "Excel",
     "pdf": "PDF"
    },
-   "confirmDelete": "Delete this schedule?",
+   "confirmDelete": "Delete this schedule? It will no longer be sent; reports already sent do not change.",
    "saved": "Schedule saved",
    "deleted": "Schedule deleted",
    "recipientsRequired": "Enter at least one recipient",

@@ -3350,7 +3350,7 @@
   },
   "delete": {
    "title": "Eliminar plantilla",
-   "description": "¿Estás seguro de que querés eliminar esta plantilla? Esta acción no se puede deshacer.",
+   "description": "¿Eliminar esta plantilla? Deja de ofrecerse para enviar correos y su nombre queda libre para otra plantilla.",
    "success": "Plantilla eliminada",
    "error": "Error al eliminar la plantilla",
    "confirm": "Eliminar plantilla",
@@ -3416,7 +3416,7 @@
   },
   "deleteConfirm": {
    "title": "Eliminar plantilla",
-   "body": "Se elimina la plantilla \"{name}\". Los documentos ya generados no cambian. Esta acción no se puede deshacer.",
+   "body": "Se elimina la plantilla \"{name}\": deja de ofrecerse para generar documentos y su nombre queda libre para otra plantilla. Los documentos ya generados no cambian.",
    "confirm": "Eliminar",
    "done": "Plantilla eliminada",
    "error": "No se pudo eliminar la plantilla"
@@ -4616,7 +4616,7 @@
     "excel": "Excel",
     "pdf": "PDF"
    },
-   "confirmDelete": "¿Eliminar esta programación?",
+   "confirmDelete": "¿Eliminar esta programación? Deja de enviarse; los reportes ya enviados no cambian.",
    "saved": "Programación guardada",
    "deleted": "Programación eliminada",
    "recipientsRequired": "Ingresá al menos un destinatario",
