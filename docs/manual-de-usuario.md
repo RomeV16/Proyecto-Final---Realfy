@@ -31,8 +31,8 @@ El sistema tiene siete roles internos, definidos en un único enum
 usuario tiene al menos un rol y puede tener varios: en ese caso puede hacer todo
 lo que permite cualquiera de ellos y ver cualquier dato sensible que alguno de
 ellos pueda leer. Los permisos se suman y ningún rol resta: Lectura junto a otro
-rol no lo limita. Al elegir un rol en la pantalla del equipo (al invitar o al
-cambiar el rol), el usuario queda con ese único rol. Un cambio de roles rige
+rol no lo limita. Los roles se eligen con casillas en la pantalla del equipo, al
+invitar o con *Cambiar roles* (ver «Usuarios»). Un cambio de roles rige
 desde el próximo pedido de esa persona, sin que tenga que volver a iniciar
 sesión. Al crearse sin especificar rol, un usuario queda en Lectura, que es el
 más restringido.
@@ -2702,7 +2702,8 @@ La unión se rechaza con un aviso, sin cambiar nada, si hay datos que no se pued
 equipo; el Gerente lo ve en solo lectura y los demás roles no tienen la pantalla.
 Se llega desde *Usuarios* en el menú o desde la tarjeta en `/configuracion`.
 
-**Invitar a alguien.** *Invitar usuario*, correo y rol. Al crear la invitación se
+**Invitar a alguien.** *Invitar usuario*, correo y roles (Ventas viene marcado; se
+puede elegir uno o varios). Al crear la invitación se
 abre una ventana con el enlace para compartir. Si el servicio de correo está
 configurado, la invitación además queda en la bandeja de salida y sale por correo
 según el modo de envío del ambiente (se ve en *Mensajería*). Si no, es el Admin
@@ -2711,11 +2712,16 @@ El enlace sirve una sola vez, vence a los 7 días y se muestra en esa ventana un
 que si se pierde hay que usar *Reenviar invitación* en la fila, que genera uno
 nuevo e invalida el anterior. Cuando la persona acepta una invitación, las demás
 invitaciones pendientes a ese correo (también las de otra inmobiliaria) dejan de servir. La persona abre el enlace, escribe nombre, apellido
-y una contraseña de al menos 8 caracteres, y entra directamente con el rol que se
-le asignó.
+y una contraseña de al menos 8 caracteres, y entra directamente con los roles que
+se le asignaron.
 
-**Cambiar el rol, desactivar y reactivar.** Cada fila tiene *Cambiar rol*,
-*Desactivar* o *Activar*. Desactivar pide confirmación y corta las sesiones
+**Cambiar los roles, desactivar y reactivar.** La columna *Roles* muestra un
+distintivo por cada rol de la persona. Cada fila tiene *Cambiar roles*,
+*Desactivar* o *Activar*. *Cambiar roles* abre las siete casillas, cada una con lo
+que habilita ese rol, y debajo un resumen de a qué áreas restringidas va a entrar
+con la suma de los marcados (con Solo lectura junto a otro rol, avisa que no lo
+limita). Hace falta al menos un rol, y el cambio queda en la auditoría con los
+roles de antes y los de después. Desactivar pide confirmación y corta las sesiones
 abiertas de esa persona de inmediato; se puede revertir con *Activar*. La
 plataforma no deja desactivar la propia cuenta ni dejar a la inmobiliaria sin un
 Admin activo: en ese caso avisa el motivo.

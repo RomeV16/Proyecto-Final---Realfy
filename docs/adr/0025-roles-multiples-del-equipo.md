@@ -7,7 +7,10 @@ Aceptado. Entra en tres pasos que se despliegan por separado:
 1. **Datos y lectura.** La base guarda la lista de roles y la API decide todo con ella. La web lee la lista para el
    menú, las pantallas y los botones, la muestra en el perfil y la vuelve a pedir (`GET /auth/me`) al montar, al
    volver el foco a la pestaña y después de un 403. Todavía asigna un solo rol.
-2. **Asignación.** La pantalla del equipo y las invitaciones asignan varios roles, con su auditoría antes y después.
+2. **Asignación.** `PATCH /users/:id/roles` y las invitaciones asignan varios roles; cada cambio deja una fila de
+   auditoría con los roles antes y después, escrita por el servicio en la misma transacción del cerrojo. La pantalla
+   del equipo usa casillas con lo que habilita cada rol y un resumen de las áreas que suma la combinación (las que
+   tienen una acción en el menú), y la de permisos de lectura aclara que con varios roles vale la unión.
 3. **Retiro.** Después de un ciclo en el piloto se quitan la columna `role`, su disparador y el `role` del token.
 
 ## Fecha
