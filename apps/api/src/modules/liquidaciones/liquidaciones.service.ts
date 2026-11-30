@@ -436,18 +436,21 @@ function generatedContracts(period: Date, monthEnd: Date) {
 }
 
 /**
- * El contrato como estaba al aprobar un mes ya emitido, en cuanto a su fin: una entrega registrada
- * DESPUÉS de aprobarlo (fin real dentro de ese mes y el contrato cerrado después) no lo prorratea,
+ * El contrato como estaba al aprobar un mes ya emitido, en cuanto a su fin: una entrega o una rescisión
+ * registrada DESPUÉS de aprobarlo (fin dentro de ese mes y el contrato cerrado después) no lo prorratea,
  * porque ese mes salió por el mes entero y la entrega lo deja como estaba; así la cuenta mide solo la
  * diferencia del índice. Con la entrega registrada antes de aprobarlo, el mes salió prorrateado y se
  * compara prorrateado con esa misma fecha.
  */
 function endAsApproved(contract: any, period: Date, approvedAt: Date | null) {
-  const end = contract?.actualEndDate ? new Date(contract.actualEndDate) : null;
+  // El fin que se factura: también el de una rescisión (la de antes, topeada en el día de su cierre).
+  const end = contract ? billingEndDate(contract) : null;
   const closed = contract?.closedAt ? new Date(contract.closedAt) : null;
   if (!approvedAt || !end || !closed) return contract;
   if (monthOf(end).getTime() !== period.getTime() || closed.getTime() <= approvedAt.getTime()) return contract;
-  return { ...contract, actualEndDate: new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() + 1, 0)) };
+  const full = new Date(Date.UTC(period.getUTCFullYear(), period.getUTCMonth() + 1, 0));
+  // Con la fecha de rescisión en el mismo día, el tope de un rescindido de antes no vuelve a cortar el mes.
+  return { ...contract, actualEndDate: full, ...(contract.status === ContractStatus.Rescindido ? { terminationDate: full } : {}) };
 }
 
 /**

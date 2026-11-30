@@ -1041,6 +1041,44 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
     });
   });
 
+  describe('el mes de la rescisión', () => {
+    /** Como deja el contrato la rescisión (fecha y fin real, Rescindido, cerrado ahora). */
+    const terminate = (contractId: string, day: string) =>
+      rawPrisma().contract.update({
+        where: { id: contractId },
+        data: { actualEndDate: new Date(`${day}T00:00:00.000Z`), terminationDate: new Date(`${day}T00:00:00.000Z`), terminationReason: 'Mutuo acuerdo', status: 'Rescindido', isActive: false, closedAt: new Date() } as any,
+      });
+    const rentOf = (l: any) => Number(l.lineItems.find((x: any) => x.type === 'Alquiler').amount);
+
+    it('CP-3011 — emitido por el mes entero con el provisorio y rescindido a mitad de mes después: queda pendiente solo definitivo − provisorio del mes entero, sin un crédito por los días no ocupados', async () => {
+      const w = await provisional('rescision-prov');
+      await send(w.admin, w.dec.id);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(P);
+      await send(w.admin, jan.id);
+      await terminate(w.contract.id, '2027-01-10');
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      const r = await report(w.admin, w.contract.id);
+      expect(monthIn(r, '2027-01')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+      expect(monthIn(r, '2026-12')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+    });
+
+    it('CP-3012 — emitido por el mes entero con el definitivo y rescindido después: no queda nada', async () => {
+      const w = await provisional('rescision-def');
+      await send(w.admin, w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(D);
+      await send(w.admin, jan.id);
+      await terminate(w.contract.id, '2027-01-10');
+      expect(monthIn(await report(w.admin, w.contract.id), '2027-01')).toBeUndefined();
+    });
+  });
+
   describe('lo que no es una diferencia por resolver', () => {
     it('CP-2735 — el mantenimiento no lista como no conforme un mes del provisorio que resuelve la corrección', async () => {
       const w = await provisional('enc');
