@@ -238,15 +238,33 @@ API sin límite en producción. `NODE_ENV=test` habilita además la compuerta qu
 permite disparar a mano la corrida de punitorios sin esperar al planificador.
 
 La configuración (`apps/api/test/jest-e2e.json`) fija un solo trabajador y un
-tiempo máximo de treinta segundos por caso. Son 92 archivos `*.e2e-spec.ts`: cuatro en la raíz de
-`apps/api/test` y 88 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
+tiempo máximo de treinta segundos por caso. Son 94 archivos `*.e2e-spec.ts`: cuatro en la raíz de
+`apps/api/test` y 90 en `apps/api/test/e2e`. La tabla de abajo los lista todos. El trabajador único es necesario: las
 pruebas comparten la base, y en paralelo se pisarían entre ellas.
 
 En el pipeline la suite corre con cobertura (`pnpm --filter @realfy/api
-test:e2e:coverage`, informe en `apps/api/coverage-e2e/`). Buena parte de los
-servicios solo se ejercita contra la base real, así que SonarCloud suma este
-informe al de las unitarias para medir la cobertura del código nuevo. Por eso el
-trabajo de Sonar espera a que termine el e2e.
+test:e2e:coverage`, informe en `apps/api/coverage-e2e/`), repartida en tres tandas
+que corren en paralelo, cada una en su máquina y con su base
+(`--shard=<n>/3`, «Integración continua»). Buena parte de los
+servicios solo se ejercita contra la base real, así que SonarCloud suma los
+informes de las tres tandas al de las unitarias para medir la cobertura del código
+nuevo. Por eso el trabajo de Sonar espera a que termine el e2e.
+
+Para reproducir en local una tanda tal como corre en el pipeline:
+
+```bash
+NODE_ENV=test RATE_LIMIT_DISABLED=1 pnpm --filter @realfy/api test:e2e:coverage --shard=3/3
+```
+
+`--listTests --shard=<n>/3` lista los archivos de cada tanda sin correrlos. Ningún
+archivo depende de lo que deja otro, así que el reparto no cambia el resultado:
+91 empiezan y terminan limpiando la base (`cleanDatabase`), y los otros tres
+(`correlation-id`, `clave-maestra-de-datos` y `eliminacion-logica-mecanismo`) no
+leen datos de negocio o crean y borran solo los suyos. Las tablas que
+`cleanDatabase` no recorre se borran en cascada con la inmobiliaria o, como el
+testigo de la clave de datos, las escribe la propia aplicación al arrancar. Dentro
+de una tanda el orden sigue siendo el de Jest (por tamaño de archivo sin
+historial).
 
 ### Qué cubre cada suite
 
@@ -405,10 +423,14 @@ mismo comparador. El procedimiento está en `calidad/12-piloto.md`.
 
 El flujo de trabajo es `.github/workflows/ci.yml`, y corre en cada empuje a
 `main` y en cada pedido de incorporación de cambios hacia `main`. Usa Node 22 y
-pnpm con caché, cancela las corridas anteriores de la misma rama, y son nueve
+pnpm con caché. En un pedido de incorporación, un empuje nuevo cancela la corrida
+anterior de la misma rama; en `main` no: cada commit tiene su propio grupo de
+concurrencia, así que un merge no cancela ni deja esperando la corrida del
+anterior y cada commit de `main` queda con su resultado. Son nueve
 trabajos: Lint, Build, Unit Tests & Coverage, SonarCloud & Quality Gate,
 External contract, Ephemeral deploy, Migrations from scratch, API E2E Tests y
-Gates de código muerto y duplicación.
+Gates de código muerto y duplicación. API E2E Tests corre en tres tandas en
+paralelo más un paso final que reúne su resultado (ver abajo).
 
 **Gates de código muerto y duplicación.** Corre `pnpm knip` (archivos, exports y
 dependencias sin uso frente a `knip-baseline.json`; el paso sigue siendo
@@ -507,11 +529,39 @@ con tres propietarios, cuyo reparto en partes iguales no cierra en centésimas, 
 un borrador sin propietario.
 
 **API E2E Tests.** Depende del trabajo de unitarias, así que solo corre si esas
-pasaron. Levanta PostgreSQL 16, aplica las migraciones y corre la suite de
-integración con `NODE_ENV=test`, `RATE_LIMIT_DISABLED=1` y secretos de sesión
-propios del entorno de integración.
+pasaron. Corre en tres tandas en paralelo, «API E2E (tanda 1 de 3)» a «API E2E
+(tanda 3 de 3)». Cada una levanta su PostgreSQL 16, aplica las migraciones y corre
+su parte de la suite de integración (`--shard=<n>/3`) con `NODE_ENV=test`,
+`RATE_LIMIT_DISABLED=1` y secretos de sesión propios del entorno de integración:
+los mismos pasos que la corrida única de antes, que con 92 a 94 archivos tardaba
+entre 27 y 36 minutos y llegó a pasar el tope de 40. Jest ordena los archivos por un
+hash de su ruta y los corta en tres tramos del mismo largo: con los mismos archivos
+el reparto es siempre el mismo, y al sumar uno los cortes se corren y algún archivo
+cambia de tanda, sin efecto porque ninguno depende de otro. Con 94 archivos las
+tandas tienen 32, 31 y 31; con los tiempos de las corridas del 30 de noviembre de
+2026 quedan en 10,6, 8,7 y 7,8 minutos de pruebas (pedido #275, `0c45ddb`) o en
+13,7, 11,5 y 10,3 (`main` en `d97ce7d`, una corrida más lenta, con los dos archivos
+nuevos al promedio). En la primera corrida en GitHub (pedido #278, `c061bcae`) los
+trabajos de las tandas tardaron 16,4, 11,4 y 10 minutos con la preparación, y el
+pipeline 29 minutos hasta el trabajo final, más el análisis de calidad. Una tanda que
+falla no corta a las otras (`fail-fast: false`), para que el informe muestre todas
+las pruebas rotas. Cada tanda sube su cobertura como `coverage-e2e-<n>` y el
+trabajo de Sonar une los tres informes en `apps/api/coverage-e2e/lcov.info` antes
+del análisis.
 
-Los nueve trabajos tienen tiempo máximo declarado (quince minutos, cuarenta el de
+La rama protegida exige un chequeo llamado exactamente «API E2E Tests», y las
+tandas informan con otro nombre. Por eso existe un trabajo final con ese nombre que
+depende de las unitarias y de las tres tandas, corre aunque una tanda falle o se
+cancele, y falla salvo que todas hayan terminado bien (fallida, cancelada, vencida
+o salteada cuentan como fallo). Si fallan las unitarias se saltea, como se salteaba
+el trabajo de integración antes de partirlo, y el pedido queda bloqueado por el
+chequeo de unitarias. Sonar depende de este trabajo final.
+
+Para pasar a más tandas alcanza con agregar números a `matrix.tanda`: el total que
+recibe `--shard` sale del tamaño de la matriz.
+
+Los trabajos tienen tiempo máximo declarado (quince minutos; treinta y cinco cada tanda
+de integración, más del doble de los 16,4 minutos que tardó la más larga; cinco el trabajo final de
 integración y treinta el del despliegue efímero) para que una prueba colgada no
 ocupe la cola indefinidamente. Ocho son obligatorios para integrar a `main`; el
 contrato externo no lo es.
