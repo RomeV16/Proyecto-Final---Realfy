@@ -93,6 +93,45 @@ export async function assertCuitAvailable(
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
+/** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. */
+const MIN_DNI_DIGITS = 6;
+
+/**
+ * Rechaza el DNI de una persona eliminada de la inmobiliaria (ADR-0020, decisión del responsable de producto):
+ * en lugar de cargar otra ficha de la misma persona, se ofrece restaurarla (409
+ * `PERSON_DNI_BELONGS_TO_DELETED` con su id). El DNI no es único: si una persona viva ya lo tiene, el alta sigue
+ * como antes (la calidad de datos avisa del duplicado). Las personas unidas con otra no cuentan, porque no se
+ * restauran. Al editar solo se controla si los dígitos cambian.
+ */
+export async function assertDniNotOfDeleted(
+  db: RawClient,
+  tenantId: string,
+  dni: string | null | undefined,
+  exceptPersonId?: string,
+  currentDni?: string | null,
+): Promise<void> {
+  const digits = (dni ?? '').replace(/\D/g, '');
+  if (digits.length < MIN_DNI_DIGITS) return;
+  if (exceptPersonId && (currentDni ?? '').replace(/\D/g, '') === digits) return;
+  const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
+    -- incluye eliminados: el DNI de una eliminada se ofrece restaurar; la viva tiene prioridad.
+    SELECT id, "deletedAt" FROM persons
+    WHERE "tenantId" = ${tenantId}
+      AND dni IS NOT NULL
+      AND regexp_replace(dni, '[^0-9]', '', 'g') = ${digits}
+      AND ("deletedAt" IS NULL OR "mergedIntoId" IS NULL)
+      ${exceptPersonId ? Prisma.sql`AND id <> ${exceptPersonId}` : Prisma.empty}
+    ORDER BY ("deletedAt" IS NOT NULL), id
+    LIMIT 1`);
+  if (rows.length > 0 && rows[0].deletedAt) {
+    throw new ConflictException({
+      error: 'PERSON_DNI_BELONGS_TO_DELETED',
+      message: 'A deleted person already uses that DNI: restore it instead of creating a duplicate',
+      personId: rows[0].id,
+    });
+  }
+}
+
 /**
  * Datos de la edición: si el CUIT que manda el formulario tiene los mismos dígitos que el guardado no se
  * reescribe (escribirlo en la forma única podría chocar con otra ficha histórica del mismo número).

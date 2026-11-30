@@ -45,6 +45,7 @@ const FROZEN: Record<string, { writes: number; picks: number }> = {
   'modules/persons/persons.service.ts': { writes: 2, picks: 2 }, // alta y edición
   'modules/providers/providers.service.ts': { writes: 2, picks: 2 }, // alta y edición
   'modules/persons/person-removal.ts': { writes: 1, picks: 0 }, // eliminación lógica: solo softDeleteData e isActive
+  'modules/persons/person-restore.ts': { writes: 1, picks: 0 }, // restauración: solo restoreData e isActive
   'modules/import-export/import-export.service.ts': { writes: 1, picks: 1 },
   'modules/import-export/batch/person.importer.ts': { writes: 2, picks: 0 }, // `personFields(row)`: lista explícita
   'modules/leads/leads.service.ts': { writes: 1, picks: 0 }, // nombre, apellido, correo y teléfono
