@@ -41,10 +41,12 @@ export interface PdfInspectorOptions {
 export const PDF_INSPECTOR_OPTIONS = Symbol('PDF_INSPECTOR_OPTIONS');
 
 /**
- * Valores medidos (docs/despliegue.md): un PDF escaneado de 30 páginas (9 MB) se revisa en menos de 1 s con el
- * arranque del hilo; 5 s dejan margen sin que un archivo armado retenga un hilo mucho tiempo.
+ * Valores medidos con el trabajador compilado (docs/despliegue.md): arrancar el hilo, 0,1 a 1,6 s; un escaneo de 30
+ * páginas (12 MB), 40 ms; uno de 12 páginas a 300 ppp (17 MB), 45 ms; un documento de texto de 150 páginas, 1,3 s
+ * (pdf.js tarda unos 9 ms por página). Con 200 páginas como tope, lo más lento legítimo queda cerca de 1,7 s: 5 s
+ * dejan un margen de tres veces sin que un archivo armado retenga un hilo mucho tiempo.
  */
-const DEFAULTS = { timeoutMs: 5_000, poolSize: 2, maxQueue: 8, waitTimeoutMs: 10_000, maxPages: 300, maxAnnotations: 2_000 };
+const DEFAULTS = { timeoutMs: 5_000, poolSize: 2, maxQueue: 8, waitTimeoutMs: 10_000, maxPages: 200, maxAnnotations: 2_000 };
 const WORKER_MEMORY = { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 48 };
 
 /** Un PDF mínimo de una página, para comprobar que el hilo arranca. */
