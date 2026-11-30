@@ -152,15 +152,18 @@ describe('FollowUpsScheduler', () => {
       { id: 't2', name: 'Dos' },
     ]);
     const followUps = { openDueFollowUps: jest.fn().mockResolvedValueOnce(2).mockRejectedValueOnce(new Error('x')) };
-    const scheduler = new FollowUpsScheduler(followUps as any, tenantCron);
+    // Además pasa a Vencido a los activos cuyo fin real ya pasó (CP-3348).
+    const contracts = { expireAtRealEnd: jest.fn().mockResolvedValue(1) };
+    const scheduler = new FollowUpsScheduler(followUps as any, tenantCron, contracts as any);
     const summary = await scheduler.openForAllTenants(today);
-    expect(summary).toEqual({ tenantsProcessed: 1, tenantsFailed: 1, opened: 2 });
+    expect(summary).toEqual({ tenantsProcessed: 1, tenantsFailed: 1, opened: 2, expired: 1 });
     expect(followUps.openDueFollowUps).toHaveBeenCalledWith(today);
+    expect(contracts.expireAtRealEnd).toHaveBeenCalledWith(today);
   });
 
   it('el cron diario corre el barrido protegido', async () => {
     const { tenantCron } = makeTenantCron([]);
-    const scheduler = new FollowUpsScheduler({ openDueFollowUps: jest.fn() } as any, tenantCron);
+    const scheduler = new FollowUpsScheduler({ openDueFollowUps: jest.fn() } as any, tenantCron, { expireAtRealEnd: jest.fn() } as any);
     const spy = jest.spyOn(scheduler, 'openForAllTenants');
     const env = process.env.NODE_ENV;
     process.env.NODE_ENV = 'production';

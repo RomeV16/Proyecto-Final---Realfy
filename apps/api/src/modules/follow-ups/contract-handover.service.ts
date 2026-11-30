@@ -23,6 +23,7 @@ import {
   dayIso,
   monthStart,
   occupancyAfterEnd,
+  OCCUPYING_STATUSES,
   OPEN_END,
   isUndecidedExpired,
   rentalOccupyingBetween,
@@ -37,7 +38,7 @@ import { FollowUpsService } from './follow-ups.service';
 const NOT_ISSUED = [...EDITABLE_SETTLEMENT, 'Anulada'];
 
 /** Operaciones auditadas que mueven el fin real de un contrato: la última de ellas es la que se puede deshacer. */
-const END_OPERATIONS = ['handover', 'handover-undo', 'oral-extension', 'oral-extension-undo', 'termination'];
+const END_OPERATIONS = ['handover', 'handover-undo', 'oral-extension', 'oral-extension-undo', 'termination', 'expired-at-real-end'];
 
 /** Lo que la entrega informa además del contrato: lo que no se pudo ajustar solo y lo que queda por hacer. */
 export interface HandoverReport {
@@ -136,7 +137,9 @@ export class ContractHandoverService {
     // y todavía sin la devolución de las llaves.
     const undecided = contract.status === ContractStatus.Vencido && contract.isActive && !contract.closedAt;
     const rescinded = contract.status === ContractStatus.Rescindido && !contract.deliveredAt;
-    if (contract.status !== ContractStatus.Activo && !undecided && !rescinded) {
+    // Vencido al pasar su fin real (por el proceso diario): decidido, sin facturar más, pero sin las llaves registradas.
+    const expired = contract.status === ContractStatus.Vencido && !contract.isActive && !contract.closedAt && !contract.deliveredAt;
+    if (contract.status !== ContractStatus.Activo && !undecided && !rescinded && !expired) {
       throw conflict(
         'CONTRACT_NOT_ACTIVE',
         'Only an active contract, an expired one without a decision or a terminated one without its handover can be handed over',
@@ -150,6 +153,7 @@ export class ContractHandoverService {
     await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
     const reported = reportedAt ? await this.reportedHandover(tx, contract, deliveredAt, reportedAt) : null;
     if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, note, reported);
+    if (expired) return this.registerAfterExpiry(tx, contract, deliveredAt, note, reported);
 
     // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
     const end = await assessContractEnd(tx, contractId, deliveredAt);
@@ -281,6 +285,51 @@ export class ContractHandoverService {
   }
 
   /**
+   * La entrega de las llaves de un contrato que pasó a Vencido al llegar su fin real (el proceso diario): su final ya
+   * estaba decidido, así que la entrega guarda `deliveredAt` y lo cierra, sin mover el fin real ni tocar liquidaciones.
+   * Una entrega posterior al inicio del contrato siguiente ya se rechazó con la última fecha posible (su fin real), y la
+   * fecha real queda informada (`reportedDeliveredAt`).
+   */
+  private async registerAfterExpiry(
+    tx: any,
+    contract: any,
+    deliveredAt: Date,
+    note: string | null,
+    reported: ReportedHandover | null,
+  ): Promise<HandoverReport> {
+    const contractId: string = contract.id;
+    const closedAt = new Date();
+    await tx.contract.update({ where: { id: contractId }, data: { deliveredAt, closedAt } });
+    await this.contracts.releaseProperty(tx, contract);
+    const report: HandoverReport = {
+      recalculatedPeriods: [],
+      keptPeriods: [],
+      settledMonth: null,
+      deposit: await pendingDeposit(tx, contractId),
+      ...reported,
+    };
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contractId,
+      before: auditJson({ status: contract.status, deliveredAt: null, closedAt: null }),
+      after: auditJson({ status: contract.status, deliveredAt, closedAt }),
+      metadata: {
+        operation: 'handover',
+        afterExpiry: true,
+        note,
+        followUpIds: [],
+        skippedScheduleIds: [],
+        previous: auditJson({ deliveredAt: null, closedAt: null }),
+        recalculatedPeriods: [],
+        depositPending: report.deposit,
+        ...reported,
+      },
+    });
+    return report;
+  }
+
+  /**
    * La entrega de las llaves de un contrato ya rescindido (ADR-0023). El contrato sigue Rescindido y la rescisión fija
    * el fin de la facturación: la entrega guarda `deliveredAt` y libera la propiedad, pero no mueve el fin real ni toca
    * liquidaciones. Si las llaves volvieron después de la fecha de la rescisión, informa los días de ocupación
@@ -355,6 +404,19 @@ export class ContractHandoverService {
         throw conflict('NO_HANDOVER', 'The last change to the end of the contract is not a handover');
       }
       const meta = last.changes;
+      // La entrega de un vencido al llegar su fin real solo guardó la fecha y lo cerró: vuelve a como estaba.
+      if (meta.afterExpiry === true) {
+        await tx.contract.update({ where: { id: contractId }, data: { deliveredAt: null, closedAt: null } });
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'Contract',
+          entityId: contractId,
+          before: auditJson({ deliveredAt: contract.deliveredAt, closedAt: contract.closedAt }),
+          after: auditJson({ deliveredAt: null, closedAt: null }),
+          metadata: { operation: 'handover-undo', afterExpiry: true, recalculatedPeriods: [] },
+        });
+        return;
+      }
       const handoverAt: Date = last.createdAt;
       const deliveredAt: Date = contract.actualEndDate;
       const after = await tx.liquidacion.findMany({
@@ -502,7 +564,43 @@ export class ContractHandoverService {
         orderBy: { createdAt: 'desc' },
       });
       const reactivated = extension?.changes?.reactivated === true;
-      const restored = previousEnd.getTime() === contract.endDate.getTime() ? null : previousEnd;
+      let restored: Date | null = previousEnd.getTime() === contract.endDate.getTime() ? null : previousEnd;
+      // Sin fin real un contrato ocupa y se factura sin fin: con otro contrato posterior en la propiedad, deshacer la
+      // prórroga deja el fin real en el fin pactado (nunca nulo), y si eso también pisa al posterior, 409.
+      if (occupiesRentalOperation(contract.contractType)) {
+        const later = await tx.contract.findFirst({
+          where: {
+            propertyId: contract.propertyId,
+            contractType: contract.contractType,
+            id: { not: contractId },
+            status: { in: OCCUPYING_STATUSES },
+            startDate: { gt: contract.startDate },
+          },
+          select: { id: true },
+        });
+        if (later) {
+          restored = restored ?? new Date(contract.endDate);
+          await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+          await this.contracts
+            .assertNoOverlap(tx, {
+              id: contractId,
+              propertyId: contract.propertyId,
+              contractType: contract.contractType,
+              startDate: contract.startDate,
+              endDate: restored,
+              actualEndDate: restored,
+            })
+            .catch((err: unknown) => {
+              const body = err instanceof BadRequestException ? (err.getResponse() as { problems?: unknown[] }) : null;
+              if (!body?.problems) throw err;
+              throw new ConflictException({
+                error: 'EXTENSION_UNDO_OVERLAPS_CONTRACT',
+                message: 'Without the extension the contract would overlap a later rental of the property: it cannot be undone',
+                problems: body.problems,
+              });
+            });
+        }
+      }
       await tx.contractAgreement.delete({ where: { id: agreement.id } });
       const newEnd = getEffectiveEndDate({ endDate: contract.endDate, actualEndDate: restored });
       let reopened = 0;

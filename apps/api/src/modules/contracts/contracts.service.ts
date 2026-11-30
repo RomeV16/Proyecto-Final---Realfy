@@ -1274,6 +1274,59 @@ export class ContractsService {
   }
 
   /**
+   * Un activo cuyo fin real ya pasó (una prórroga de palabra terminada o el fin fijado al cargar el contrato siguiente)
+   * tiene su final decidido: pasa a Vencido, inactivo y todavía sin fecha de cierre (falta registrar la entrega de las
+   * llaves, que lo cierra). No cambia lo que se factura ni lo que ocupa: los dos llegan hasta su fin real. Lo corre el
+   * proceso diario de vencimientos por inmobiliaria (con la inmobiliaria en el contexto); «pasó» es contra el día de
+   * Buenos Aires. Una prórroga vigente no se toca. Devuelve cuántos pasaron.
+   */
+  async expireAtRealEnd(today: Date = todayInAR()): Promise<number> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const due: Array<{ id: string }> = await this.prisma.client.contract.findMany({
+      where: { status: ContractStatus.Activo, actualEndDate: { lt: today } },
+      select: { id: true },
+      orderBy: { id: 'asc' },
+    });
+    let expired = 0;
+    for (const { id } of due) {
+      const done = await this.prisma.client
+        .$transaction(
+          async (tx: any) => {
+            const contract = await lockContract(tx, tenantId, id);
+            if (!contract || contract.status !== ContractStatus.Activo || !contract.actualEndDate || contract.actualEndDate.getTime() >= today.getTime()) {
+              return false;
+            }
+            const skipped: Array<{ id: string }> = await tx.adjustmentSchedule.findMany({
+              where: { contractId: id, status: ScheduleStatus.Pending },
+              select: { id: true },
+            });
+            await tx.contract.update({ where: { id }, data: { status: ContractStatus.Vencido, isActive: false } });
+            await tx.adjustmentSchedule.updateMany({ where: { contractId: id, status: ScheduleStatus.Pending }, data: { status: ScheduleStatus.Skipped } });
+            await this.audit.record(tx, {
+              action: 'UPDATE',
+              entity: 'Contract',
+              entityId: id,
+              before: auditJson({ status: contract.status, isActive: contract.isActive }),
+              after: auditJson({ status: ContractStatus.Vencido, isActive: false }),
+              metadata: {
+                operation: 'expired-at-real-end',
+                actualEndDate: dayIso(contract.actualEndDate),
+                skippedScheduleIds: skipped.map((s) => s.id),
+                previous: auditJson({ status: contract.status, isActive: contract.isActive, closedAt: contract.closedAt }),
+              },
+            });
+            return true;
+          },
+          { timeout: 30_000 },
+        )
+        .catch(rethrowLockContention);
+      if (done) expired += 1;
+    }
+    if (expired > 0) this.logger.log(`Contracts expired at their real end: tenantId=${tenantId} count=${expired}`);
+    return expired;
+  }
+
+  /**
    * Vencido → Activo para un contrato que en la práctica sigue corriendo. Solo
    * lo usan la prórroga de palabra y la renovación, dentro de su transacción:
    * valida la transición y que el nuevo fin efectivo no pise a otro alquiler,
@@ -1629,6 +1682,12 @@ export class ContractsService {
       });
     }
     await tx.contract.update({ where: { id: previousId }, data: { actualEndDate: endsOn } });
+    // Los ajustes calculados y programados posteriores al fin ya no corresponden (el mismo criterio que acortar el fin).
+    const dropped: Array<{ id: string }> = await tx.contractAdjustment.findMany({
+      where: { contractId: previousId, appliedAt: null, adjustmentDate: { gt: endsOn } },
+      select: { id: true },
+    });
+    await this.dropAdjustmentsBeyond(tx, previousId, endsOn);
     await this.rebuildPendingSchedule(previousId, tx);
     await this.audit.record(tx, {
       action: 'UPDATE',
@@ -1636,7 +1695,13 @@ export class ContractsService {
       entityId: previousId,
       before: auditJson({ actualEndDate: null }),
       after: auditJson({ actualEndDate: endsOn }),
-      metadata: { operation: 'end-fixed-for-next-contract', nextContractId: next.id, nextStart: dayIso(next.startDate), endDate: dayIso(new Date(previous.endDate)) },
+      metadata: {
+        operation: 'end-fixed-for-next-contract',
+        nextContractId: next.id,
+        nextStart: dayIso(next.startDate),
+        endDate: dayIso(new Date(previous.endDate)),
+        droppedAdjustmentIds: dropped.map((a) => a.id),
+      },
     });
   }
 
