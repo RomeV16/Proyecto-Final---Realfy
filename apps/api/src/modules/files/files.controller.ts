@@ -8,6 +8,13 @@ import { FilesBusyError } from '../../common/files/semaphore';
 /** Límite propio de las rutas de archivos (el global es de 600 por minuto). */
 const FILES_THROTTLE = { default: { ttl: 60000, limit: 120 } };
 
+/**
+ * Tiempo máximo para enviar una descarga (B-15 de la revisión del PR #284): 15 s más lo que tarda a 128 KB/s (una
+ * conexión móvil lenta), hasta 3 minutos. El tiempo de inactividad del socket no alcanza: un cliente que lee de a
+ * pocos bytes nunca queda inactivo y retendría su lugar en el carril de memoria.
+ */
+export const sendDeadlineMs = (bytes: number): number => Math.min(180_000, 15_000 + Math.ceil((bytes / (128 * 1024)) * 1000));
+
 function oneOf<T extends string>(value: string | undefined, allowed: readonly T[], fallback: T, name: string): T {
   if (value === undefined || value === '') return fallback;
   if ((allowed as readonly string[]).includes(value)) return value as T;
@@ -54,7 +61,9 @@ export class FilesController {
       throw err;
     }
     let released = false;
+    let deadline: NodeJS.Timeout | undefined;
     const release = () => {
+      clearTimeout(deadline);
       if (released) return;
       released = true;
       opened.release();
@@ -64,6 +73,12 @@ export class FilesController {
     } else {
       res.once('finish', release);
       res.once('close', release);
+      // Un cliente que lee muy lento no retiene la memoria de la descarga: al vencer, se corta la conexión.
+      deadline = setTimeout(() => {
+        res.destroy();
+        release();
+      }, sendDeadlineMs(opened.content.length));
+      deadline.unref();
     }
     res.set({
       'Content-Type': opened.mimeType,

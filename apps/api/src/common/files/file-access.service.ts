@@ -267,6 +267,7 @@ export class FileAccessService {
     const deny = async (subjectId: string | null, reason: AccessReason, error: Error): Promise<never> => {
       const denied = entry(subjectId, 'Denied', reason);
       if (reason === 'NOT_FOUND') await this.accessLog.recordNotFound(denied);
+      else if (reason === 'BUSY') await this.accessLog.recordBusy(denied);
       else await this.accessLog.recordQuietly(denied);
       throw error;
     };

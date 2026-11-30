@@ -57,6 +57,9 @@ const MAX_USER_AGENT = 255;
 /** Filas `NOT_FOUND` por usuario y hora (B10 de la revisión del PR #284): los siguientes 404 no se registran. */
 export const MAX_NOT_FOUND_ROWS_PER_HOUR = 20;
 const HOUR_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+/** Usuarios con un 503 reciente que se recuerdan; pasado el número, se descartan los vencidos. */
+const MAX_BUSY_KEYS = 10_000;
 
 type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'sensitiveAccessLog'>;
 
@@ -68,6 +71,8 @@ type Db = Pick<Prisma.TransactionClient, '$queryRaw' | 'sensitiveAccessLog'>;
 @Injectable()
 export class AccessLogService {
   private readonly logger = new Logger(AccessLogService.name);
+  /** Último 503 registrado por usuario e inmobiliaria, y cuántos se omitieron desde entonces. */
+  private readonly busy = new Map<string, { at: number; skipped: number }>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -127,6 +132,26 @@ export class AccessLogService {
         this.logger.error(`No se pudo contar los 404 de archivos (tenant=${entry.tenantId}): ${(err as Error).name}`);
       }
     }
+    await this.recordQuietly(entry);
+  }
+
+  /**
+   * Un 503 `FILES_BUSY` (B-16 de la revisión del PR #284): con el servicio saturado, escribir una fila por rechazo
+   * suma carga a la base justo cuando sobra. Queda una fila por usuario e inmobiliaria por minuto; los demás se
+   * cuentan en memoria y salen en una línea del registro de la API al escribir la siguiente fila.
+   */
+  async recordBusy(entry: AccessEntry, now: number = Date.now()): Promise<void> {
+    const key = `${entry.tenantId}:${entry.actor.id ?? '-'}`;
+    const seen = this.busy.get(key);
+    if (seen && now - seen.at < MINUTE_MS) {
+      seen.skipped++;
+      return;
+    }
+    if (seen?.skipped) this.logger.warn(`503 de archivos sin fila: tenant=${entry.tenantId} usuario=${entry.actor.id ?? '-'} ${seen.skipped} en el último minuto`);
+    if (this.busy.size >= MAX_BUSY_KEYS) {
+      for (const [k, v] of this.busy) if (now - v.at >= MINUTE_MS) this.busy.delete(k);
+    }
+    this.busy.set(key, { at: now, skipped: 0 });
     await this.recordQuietly(entry);
   }
 
