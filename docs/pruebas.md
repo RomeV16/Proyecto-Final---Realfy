@@ -105,7 +105,9 @@ público; qué sigue en las fichas históricas con `deletedAt`; el parámetro `d
 con sus roles y la equivalencia del `isActive` anterior; el alta bloqueada por el CUIT
 o la referencia de un eliminado; los interesados que caen con su persona; la unión;
 el portal; y que `delete`, `deleteMany` y `findUnique` o `update` por clave única se
-comportan como dice el ADR en el cliente de la aplicación y en `baseClient`.
+comportan como dice el ADR en el cliente de la aplicación y en `baseClient`. Plantillas de contrato, plantillas de correo y envíos programados
+tienen su propio archivo (`e2e/eliminacion-logica-plantillas.e2e-spec.ts`), con el único de nombre
+parcial contra el motor real.
 
 Con la lista vacía varias comprobaciones no encuentran nada que revisar, así que
 cada una tiene además un caso con entradas sintéticas que la hace fallar. Agregar
@@ -361,6 +363,7 @@ piloto.
 | `e2e/eliminados.e2e-spec.ts` | Lo eliminado no aparece en los listados ni en el panel, no se puede usar en altas nuevas (409) y la baja se bloquea con contratos o ventas abiertas. |
 | `e2e/restauracion.e2e-spec.ts` | Restauración de personas, propiedades, interesados y proveedores: qué vuelve y qué no (perfil de proveedor, interesados arrastrados, portal, avisos pausados), persona unida, CUIT o DNI de otra viva, roles, otra inmobiliaria, y las carreras con un alta, una unión y un doble clic, con barrera. |
 | `e2e/eliminacion-logica-mecanismo.e2e-spec.ts` | La extensión de eliminación lógica sobre la base real: transacciones, centinela de `includeDeleted()` y formas de escritura anidada que acepta el motor. |
+| `e2e/eliminacion-logica-plantillas.e2e-spec.ts` | Eliminación lógica de plantillas de contrato, plantillas de correo y envíos programados: la fila queda con quién y cuándo, sale de listados, fichas, generación de documentos y del proceso diario de envíos, el nombre de una plantilla eliminada queda libre (único parcial) y no hay borrado físico. |
 | `e2e/liquidaciones-y-cobros-coherentes.e2e-spec.ts` | Una liquidación solo se salda con cobros y no se anula con cobros vigentes, un cobro se anula sin borrar nada, un reintento del mismo cobro no lo duplica, las acciones en lote informan lo que falló y los saldos y totales vienen calculados por la API, por moneda. |
 | `e2e/anulacion-de-cobros.e2e-spec.ts` | Anular un cobro deja la caja, la cuenta corriente de cada locador y el saldo de la liquidación como estaban antes del cobro, en cada caso (parcial, total, en custodia, con lo ya entregado al locador). |
 | `e2e/anulacion-y-emision-en-carrera.e2e-spec.ts` | La emisión de un comprobante contra la anulación del mismo cobro, en cada entrelazado: nunca queda un cobro anulado con un comprobante vigente. |
