@@ -46,31 +46,48 @@ esa regla (DEF-556):
    motivo. Es un cargo del sistema que toma el egreso del depósito; con el egreso ya confirmado no se crea y la
    respuesta dice que se cobre por fuera. Nunca se cobra solo. Deshacer la entrega vuelve a ocupar la propiedad,
    con control de superposición.
-4. **La propiedad queda ocupada hasta la entrega.** Liberarla con las llaves no alcanza: un rescindido entregado
-   tarde sigue ocupándola hasta ese día, porque sus días se le cobran al inquilino anterior (el cargo por la
-   ocupación posterior). Sin esta regla se activaba otro alquiler que empezaba antes de la entrega y los mismos días
-   quedaban cobrados a dos inquilinos (DEF-595, la prueba del despliegue en demostración). Hasta cuándo ocupa cada
-   uno lo decide una sola función (`occupiedUntil` y `occupyingRentalsWhere` en `contract-end.ts`):
+4. **Un contrato ocupa la propiedad todos los días que el sistema le puede facturar.** Liberarla con las llaves no
+   alcanza: un rescindido entregado tarde sigue ocupándola hasta ese día, porque sus días se le cobran al inquilino
+   anterior (el cargo por la ocupación posterior). Sin esta regla se activaba otro alquiler que empezaba antes de la
+   entrega y los mismos días quedaban cobrados a dos inquilinos (DEF-595, la prueba del despliegue en demostración).
+   Por la misma razón la facturación y la ocupación cuentan los dos extremos: otro alquiler empieza, como mínimo, el
+   día siguiente al último día ocupado (DEF-598); y un activo cuyo fin pactado ya pasó sin cerrarse se sigue
+   liquidando todos los meses, así que ocupa sin fin hasta que se registre su entrega o se rescinda (DEF-599). Hasta
+   cuándo ocupa cada uno lo decide una sola función (`occupiedUntil` y `occupyingRentalsWhere` en `contract-end.ts`;
+   «ya pasó» es contra el día de Buenos Aires), y una prueba de propiedades la compara con la facturación real (el
+   filtro de la generación y el armado de la liquidación): ningún día facturable queda sin ocupar.
 
-   | Estado del contrato | Ocupa la propiedad hasta |
+   | Estado del contrato | Ocupa la propiedad hasta (inclusive) |
    |---|---|
-   | Borrador, Renovado, Archivado | no la ocupa |
-   | Activo | su fin efectivo: el fin real o la prórroga de palabra, y si no el pactado |
+   | Borrador, Renovado, Archivado | no la ocupa (no se factura) |
+   | Activo con fin real (prórroga de palabra) | ese fin real |
+   | Activo sin fin real, con el fin pactado por llegar | su fin pactado; si llega y sigue activo, desde el día siguiente sin fin |
+   | Activo sin fin real, con el fin pactado ya pasado | sin fin, hasta «Registrar entrega» o la rescisión: se sigue liquidando |
    | Rescindido con la rescisión nueva, sin entrega | sin fin, hasta «Registrar entrega» |
    | Rescindido con la rescisión nueva, entregado | la posterior entre su fin real (la fecha de la rescisión) y la entrega |
-   | Vencido | la posterior entre su fin real y su entrega; la entrega de un vencido deja el fin real en ese día |
-   | Vencido sin fin real (importado «sin decisión») | no la ocupa: no se factura después de su fin pactado |
-   | Rescindido con la rescisión anterior, sin fecha de rescisión | no la ocupa: esa rescisión liberaba la propiedad |
+   | Rescindido con la rescisión anterior, sin fecha de rescisión | el fin que se le factura: el menor entre su fin real y el día de su cierre |
+   | Vencido cerrado por la entrega, o con fin real | la posterior entre su fin real y su entrega; la entrega deja el fin real en ese día |
+   | Vencido sin fin real ni entrega («sin decisión», importado así) | no la ocupa: no se factura (queda pendiente, ver abajo) |
+
+   La única excepción a «ocupa lo que se factura» es la del activo con el fin pactado por llegar: los meses
+   posteriores a ese fin se facturarían solo si sigue activo cuando llegan, y desde el día siguiente al fin ya ocupa
+   sin fin. Así se puede cargar antes al inquilino siguiente, desde el día siguiente al fin pactado.
 
    Lo usan todos los caminos que ocupan la propiedad: crear un contrato activo, activar un borrador, reactivar un
    vencido, extender el fin por PATCH, la prórroga de palabra, la renovación (la de un activo no miraba la
-   superposición y ahora sí), deshacer una entrega y el importador en lote. Que un contrato termine el día en que
-   empieza el siguiente no es pisarse, como antes. Además, una entrega posterior a lo que el contrato ocupaba (una
-   entrega tardía de un activo cuyo fin pactado ya pasó) no puede pisar a otro alquiler que ya empezó: 409
-   `HANDOVER_OVERLAPS_CONTRACT` con ese contrato y la última fecha posible. Con un rescindido pendiente de entrega
-   no puede pasar (la propiedad seguía ocupada), pero el control es el mismo. Y el cargo por la ocupación
-   posterior no se crea si sus días pisan los de otro contrato (un dato de antes de esta regla): 409
+   superposición y ahora sí), deshacer una entrega y el importador en lote. El candidato se mide con la misma regla
+   (uno que se crea activo con el fin pactado ya pasado ocupa sin fin) y extender, prorrogar o renovar solo controla
+   los días que agrega: un par de antes que ya comparte un día no queda bloqueado. Una entrega posterior a lo que el
+   contrato ocupaba no puede pisar a otro alquiler: 409 `HANDOVER_OVERLAPS_CONTRACT` con ese contrato y la última fecha
+   posible (el día anterior a su inicio); si el otro es un dato de antes, se registra en esa fecha y la fecha real
+   queda informada (`reportedDeliveredAt`, en la respuesta y en la auditoría). El cargo por la ocupación posterior lee
+   los otros alquileres con la propiedad bloqueada y no se crea si sus días pisan los de otro contrato: 409
    `POST_TERMINATION_OVERLAPS_CONTRACT`.
+
+   Queda pendiente el vencido «sin decisión»: el inquilino puede seguir adentro, pero todos los vencidos de las
+   carteras importadas entran así (sin fin real ni entrega), también los históricos de propiedades que ya tienen otro
+   contrato. Hacerlo ocupar sin fin rechazaría al reenviar un lote los contratos vigentes de esas propiedades. Se
+   decide aparte, con una regla para los históricos.
 5. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
    real y el día de su cierre en Buenos Aires (la rescisión anterior no tocaba el fin real de una prórroga de
    palabra). La migración los fecha solo si la auditoría del pedido lo respalda y ninguna liquidación lo
@@ -79,8 +96,11 @@ esa regla (DEF-556):
 
 ## Consecuencias
 
-- Ningún día se factura dos veces (el fin no se mueve, la propiedad no se libera sin las llaves y queda ocupada
-  hasta la entrega) y ninguno se pierde en silencio (se informan y se ofrecen como cargo).
+- Ningún día se factura dos veces (el fin no se mueve, la propiedad no se libera sin las llaves, queda ocupada
+  hasta la entrega, el día del fin no se comparte y un activo vencido sin cerrar la sigue ocupando) y ninguno se
+  pierde en silencio (se informan y se ofrecen como cargo).
+- Un contrato con el plazo cumplido que sigue activo bloquea la propiedad hasta que se cierre: para cargar al
+  inquilino siguiente primero se registra la entrega (o se rescinde) del anterior.
 - Una rescisión nunca deja una liquidación aprobable posterior al fin real: con borradores posteriores no
   termina, la generación relee el fin con el contrato bloqueado y una liquidación posterior al fin de un contrato
   cerrado no pasa a revisión, aprobada ni enviada.

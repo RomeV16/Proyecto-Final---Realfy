@@ -647,9 +647,14 @@ sugerido (el alquiler vigente prorrateado), y Admin o Gerente pueden cargarlo co
 inquilino, con el importe que corresponda y su motivo; el cargo lo toma el egreso del
 depósito (si el egreso ya está confirmado, se cobra por fuera). Nunca se cobra solo. Deshacer
 esa entrega vuelve a ocupar la propiedad, salvo que entretanto se haya activado otro alquiler.
-Un contrato cerrado ocupa la propiedad hasta el día de la entrega de las llaves: si las llaves
-volvieron el 30, no se puede activar otro alquiler que empiece antes del 30 (esos días se le
-cobran al inquilino anterior); desde ese día, sí. Con el
+Un contrato ocupa la propiedad todos los días que se le pueden facturar, incluido el último:
+uno cerrado, hasta el día de la entrega de las llaves. Si las llaves volvieron el 30, no se
+puede activar otro alquiler que empiece el 30 o antes (esos días se le cobran al inquilino
+anterior); desde el día siguiente, sí. Lo mismo entre dos contratos seguidos: si uno termina
+el 31/12, el siguiente empieza, como mínimo, el 1/1, y el aviso dice hasta qué día ocupa el
+otro y desde cuándo puede empezar este. Un contrato activo cuyo plazo ya terminó y que nadie
+cerró se sigue liquidando todos los meses, así que sigue ocupando la propiedad: para cargar al
+inquilino siguiente, primero se registra la entrega del anterior (o se lo rescinde). Con el
 mismo criterio, el cargo por la ocupación posterior no se crea si otro alquiler ya ocupa la
 propiedad en esos días.
 Un contrato rescindido antes de que la rescisión pidiera la fecha factura hasta el día de su
@@ -765,8 +770,10 @@ decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un
 no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
 contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
 ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
-Una entrega tardía (después del fin pactado) no puede ser posterior al inicio de otro alquiler que ya ocupa la
-propiedad: la pantalla lo avisa y hay que corregir la fecha de la entrega o el inicio del otro contrato.
+Una entrega tardía (después del fin pactado) no puede caer en el día en que empieza otro alquiler que ya ocupa la
+propiedad, ni después: la pantalla lo avisa, enlaza a ese contrato y ofrece *Registrar la entrega el ... y guardar la
+fecha real*, que registra la entrega el día anterior al inicio del otro y deja la fecha real que se cargó como
+informada en el historial del contrato (es el caso de datos cargados antes de esta regla).
 *Rescindir* es terminar antes de plazo por una decisión de las partes, con su fecha y su motivo, con las mismas reglas del último mes que la entrega (ver más arriba). Una prórroga de palabra
 cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
 si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de

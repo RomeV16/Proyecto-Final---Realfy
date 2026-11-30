@@ -696,6 +696,48 @@ WHERE c.status = 'Rescindido' AND c."terminationDate" IS NOT NULL AND c."deliver
 ORDER BY c."tenantId", c."terminationDate";
 ```
 
+**Ocupación de lo que se factura** (sin migración: los datos no se tocan). Un contrato ocupa la propiedad todos los días
+que se le pueden facturar, los dos extremos incluidos (ADR-0023): otro alquiler empieza, como mínimo, el día siguiente al
+último día ocupado, y un activo con el fin pactado ya pasado que nadie cerró ocupa sin fin. Los pares de antes que no
+cumplen la regla quedan como están: el sistema los lee, se pueden editar, prorrogar el segundo y cerrar el primero (si su
+entrega real pisa al otro, se registra el día anterior al inicio del otro y la fecha real queda informada); solo no se
+crean pares nuevos. Consultas de solo lectura, para revisar con la inmobiliaria antes o después de desplegar:
+
+Pares de contratos de una misma propiedad que comparten el último día (el siguiente empieza el día en que termina el
+anterior; ese día se factura a los dos):
+
+```sql
+WITH ocupa AS (
+  SELECT c.id, c."tenantId", c."propertyId", c."contractType", c.status,
+    GREATEST(COALESCE(c."actualEndDate", c."endDate"), COALESCE(c."deliveredAt", c."actualEndDate", c."endDate")) AS ultimo_dia
+  FROM contracts c
+  WHERE c.status IN ('Activo', 'Vencido', 'Rescindido') AND c."contractType" IN ('Alquiler', 'AlquilerTemporario')
+)
+SELECT a."tenantId", a."propertyId", a.id AS anterior, a.status AS estado_anterior, a.ultimo_dia,
+  b.id AS siguiente, b.status AS estado_siguiente, b."startDate" AS inicio_siguiente
+FROM ocupa a
+JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."contractType" AND b.id <> a.id
+  AND b.status <> 'Borrador' AND b."startDate" = a.ultimo_dia
+ORDER BY a."tenantId", a."propertyId", a.ultimo_dia;
+```
+
+Propiedades con un contrato sin cerrar que ocupa (o, para el vencido «sin decisión», que podría ocupar) sin fin y otro
+contrato posterior: un activo con el fin pactado ya pasado y sin fin real (se sigue liquidando: los dos se facturan en los
+mismos meses) y un vencido sin fin real ni entrega. Se resuelven registrando la entrega del anterior:
+
+```sql
+SELECT a."tenantId", a."propertyId", a.id AS sin_cerrar, a.status, a."endDate" AS fin_pactado,
+  CASE WHEN a.status = 'Activo' THEN 'activo con el fin pactado vencido' ELSE 'vencido sin decisión' END AS caso,
+  b.id AS posterior, b.status AS estado_posterior, b."startDate" AS inicio_posterior
+FROM contracts a
+JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."contractType" AND b.id <> a.id
+  AND b.status IN ('Activo', 'Vencido', 'Rescindido') AND b."startDate" > a."startDate"
+WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDate" IS NULL AND a."deliveredAt" IS NULL
+  AND ((a.status = 'Activo' AND a."endDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+    OR (a.status = 'Vencido' AND a."isActive" AND a."closedAt" IS NULL))
+ORDER BY a."tenantId", a."propertyId", b."startDate";
+```
+
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
 `POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
 qué campo aparece), sobre todas las inmobiliarias:
