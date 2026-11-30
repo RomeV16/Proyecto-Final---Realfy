@@ -67,9 +67,20 @@ export const TerminateContractSchema = z
   .object({
     terminationDate: dateOnly.optional(),
     reason: z.string().trim().min(3, 'Reason is required').max(1000),
+    /** Si las llaves ya volvieron, su fecha: la propiedad se libera. Sin ella sigue ocupada hasta «Registrar entrega». */
+    deliveredAt: dateOnly.optional(),
   })
   .strict();
 export type TerminateContractInput = z.infer<typeof TerminateContractSchema>;
+
+/** Cargo al inquilino por los días que ocupó la propiedad después de la fecha de la rescisión. */
+export const PostTerminationChargeSchema = z
+  .object({
+    amount: positiveAmount,
+    reason: z.string().trim().min(3, 'Reason is required').max(500),
+  })
+  .strict();
+export type PostTerminationChargeInput = z.infer<typeof PostTerminationChargeSchema>;
 
 /** Regla de ajuste del período renovado; lo omitido sigue como estaba. */
 export const RenewalRuleSchema = z

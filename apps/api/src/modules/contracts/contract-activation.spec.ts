@@ -388,12 +388,18 @@ describe('ContractsService — activación del contrato', () => {
           where: {
             propertyId: PROPERTY_ID,
             contractType: 'Alquiler',
-            status: 'Activo',
             id: { not: CONTRACT_ID },
             startDate: { lt: DRAFT.endDate },
             OR: [
-              { actualEndDate: null, endDate: { gt: DRAFT.startDate } },
-              { actualEndDate: { gt: DRAFT.startDate } },
+              {
+                status: 'Activo',
+                OR: [
+                  { actualEndDate: null, endDate: { gt: DRAFT.startDate } },
+                  { actualEndDate: { gt: DRAFT.startDate } },
+                ],
+              },
+              // R3: un rescindido con las llaves sin devolver sigue ocupando la propiedad.
+              { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
             ],
           },
         }),
@@ -713,8 +719,8 @@ describe('ContractsService — activación del contrato', () => {
         where: {
           propertyId: PROPERTY_ID,
           contractType: 'Alquiler',
-          status: 'Activo',
           id: { not: CONTRACT_ID },
+          OR: [{ status: 'Activo' }, { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } }],
         },
       });
       expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({

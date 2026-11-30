@@ -488,6 +488,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.postTerminationCharge": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.terminatePreview": [
     "Admin",
     "Gerente"

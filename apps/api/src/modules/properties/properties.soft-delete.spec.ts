@@ -43,6 +43,8 @@ describe('PropertiesService.softDelete', () => {
     expect(tx.contract.findMany.mock.calls[0][0].where.OR).toEqual([
       { status: { in: ['Activo', 'Borrador'] } },
       { status: 'Vencido', OR: [{ isActive: true }, { closedAt: null }] },
+      // R2/R3: el rescindido con las llaves sin devolver sigue ocupándola.
+      { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
     ]);
     expect(tx.property.update).not.toHaveBeenCalled();
   });

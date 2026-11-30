@@ -50,9 +50,14 @@ describe('PersonsService.softDelete', () => {
     // CP-1778: la baja empieza bloqueando la fila de la persona, con su inmobiliaria.
     expect(client.$queryRaw.mock.calls[0][0].sql).toMatch(/FROM persons WHERE id = \? AND "tenantId" = \? FOR UPDATE/);
     expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.contract.findMany.mock.invocationCallOrder[0]);
+    // R5: revocar en bloque también vence (y vence las ya rotadas), así la gracia del refresco no las acepta.
     expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
       where: { personId: 'p-1', isRevoked: false },
-      data: { isRevoked: true },
+      data: { isRevoked: true, expiresAt: expect.any(Date) },
+    });
+    expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'p-1', expiresAt: { gt: expect.any(Date) } },
+      data: { expiresAt: expect.any(Date) },
     });
   });
 
@@ -86,6 +91,8 @@ describe('PersonsService.softDelete', () => {
     expect(where.OR).toEqual([
       { status: { in: ['Activo', 'Borrador'] } },
       { status: 'Vencido', OR: [{ isActive: true }, { closedAt: null }] },
+      // R2/R3: el rescindido con las llaves sin devolver sigue abierto.
+      { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
     ]);
     const parties = where.AND[0].OR;
     expect(parties[0]).toEqual({ persons: { some: { personId: 'p-1' } } });

@@ -66,6 +66,16 @@ export class ContractExpirationsController {
     return this.termination.terminate(id, body);
   }
 
+  /**
+   * POST /contracts/:id/post-termination-charge — cargo al inquilino por los días que ocupó la propiedad después de la
+   * fecha de la rescisión (`{ amount, reason }`); lo toma el egreso. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/post-termination-charge')
+  async postTerminationCharge(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.termination.createPostTerminationCharge(id, body);
+  }
+
   /** GET /contracts/:id/terminate/preview?terminationDate= — qué pasaría con cada liquidación. Admin y Gerente. */
   @Roles(...MANAGEMENT_ROLES)
   @Get(':id/terminate/preview')

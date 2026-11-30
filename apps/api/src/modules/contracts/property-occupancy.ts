@@ -7,6 +7,7 @@ import {
 } from '@realfy/shared';
 import { applyOperationTransition } from '../properties/operation-state';
 import { lockPropertyRow } from '../properties/property-lock';
+import { PENDING_HANDOVER } from './contract-end';
 
 /** Qué operación ocupa cada tipo de contrato y en qué estado la deja. La venta no ocupa nada. */
 const OCCUPATION: Partial<Record<string, { operationType: PropertyOperationType; state: PropertyState }>> = {
@@ -92,8 +93,9 @@ export async function releaseRentalOperation(
     where: {
       propertyId: contract.propertyId,
       contractType: contract.contractType,
-      status: ContractStatus.Activo,
       id: { not: contract.id },
+      // Otro alquiler activo, o un rescindido cuyas llaves no volvieron, la sigue ocupando.
+      OR: [{ status: ContractStatus.Activo }, PENDING_HANDOVER],
     },
   });
   if (stillActive > 0) return null;

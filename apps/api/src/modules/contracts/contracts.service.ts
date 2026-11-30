@@ -61,7 +61,7 @@ import {
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
-import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart } from './contract-end';
+import { EDITABLE_SETTLEMENT, PENDING_HANDOVER, closedBillingEnd, monthStart } from './contract-end';
 import {
   occupiesRentalOperation,
   occupationOf,
@@ -1385,13 +1385,19 @@ export class ContractsService {
       where: {
         propertyId: candidate.propertyId,
         contractType: candidate.contractType as ContractType,
-        status: ContractStatus.Activo,
         ...(candidate.id ? { id: { not: candidate.id } } : {}),
         startDate: { lt: candidate.endDate },
-        // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
         OR: [
-          { actualEndDate: null, endDate: { gt: candidate.startDate } },
-          { actualEndDate: { gt: candidate.startDate } },
+          {
+            status: ContractStatus.Activo,
+            // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
+            OR: [
+              { actualEndDate: null, endDate: { gt: candidate.startDate } },
+              { actualEndDate: { gt: candidate.startDate } },
+            ],
+          },
+          // Un rescindido cuyas llaves no volvieron sigue ocupando la propiedad hasta que se registre la entrega.
+          PENDING_HANDOVER,
         ],
       },
       select: { id: true, startDate: true, endDate: true, actualEndDate: true },
