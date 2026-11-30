@@ -61,6 +61,8 @@ export class InvoicesController {
    * Build the WSFE payload and get next numero WITHOUT calling AFIP for a CAE.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('preview')
   async previewEmit(@Body() body: Record<string, unknown>) {
     // La vista previa recibe el mismo cuerpo que la emisión: el de una nota de crédito se valida como tal.
@@ -78,6 +80,8 @@ export class InvoicesController {
    * Emit a comprobante (factura). Idempotent via clientRequestId.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('emit')
   async emitInvoice(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const { comprobante, isIdempotentReplay } = await this.invoicesService.emitFromDto(
@@ -96,6 +100,8 @@ export class InvoicesController {
    * Emit a nota de crédito. Requires cbtesAsoc.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('emit-nc')
   async emitNotaCredito(@Body() body: Record<string, unknown>, @Res({ passthrough: true }) res: Response) {
     const { comprobante, isIdempotentReplay } = await this.invoicesService.emitNotaCreditoFromDto(
@@ -208,6 +214,7 @@ export class InvoicesController {
 
   /** GET /invoices/libro-iva — los libros generados: uno por emisor, período y ambiente, con todas sus versiones. */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
   @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('libro-iva')
   async listLibroIva() {
@@ -220,6 +227,8 @@ export class InvoicesController {
    * exige `confirmPresented`.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('libro-iva/generate')
   async generateLibroIva(@Body() body: Record<string, unknown>) {
     return this.libroIva.generate(parseOrThrow(LibroIvaGenerateDtoSchema, body, 'Validation failed'));
@@ -227,6 +236,8 @@ export class InvoicesController {
 
   /** POST /invoices/libro-iva/:id/present — marca el libro como presentado; el proceso automático ya no lo regenera. */
   @Roles(...ADMIN_ONLY)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('libro-iva/:id/present')
   async presentLibroIva(@Param('id') id: string) {
     return this.libroIva.present(id);
@@ -237,6 +248,7 @@ export class InvoicesController {
    * El archivo sale por la API, autenticado; no hay enlace directo al almacenamiento.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
   @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('libro-iva/:id/download')
   async downloadLibroIva(@Param('id') id: string, @Res() res: Response) {
@@ -376,6 +388,7 @@ export class InvoicesController {
    * List issuers for tenant.
    */
   @Roles(...BILLING_VIEW_ROLES)
+  @ReadResource('invoices')
   @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('issuers')
   async listIssuers() {
@@ -387,6 +400,8 @@ export class InvoicesController {
    * Create issuer. Validates CUIT checksum.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('issuers')
   async createIssuer(@Body() body: Record<string, unknown>) {
     return this.issuersService.createIssuer(parseOrThrow(IssuerCreateDtoSchema, body, 'Validation failed'));
@@ -397,6 +412,8 @@ export class InvoicesController {
    * Partial update issuer.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Patch('issuers/:id')
   async updateIssuer(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.issuersService.updateIssuer(id, parseOrThrow(IssuerUpdateDtoSchema, body, 'Validation failed'));
@@ -407,6 +424,8 @@ export class InvoicesController {
    * Soft-delete via isActive=false. Blocked if comprobantes exist.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Delete('issuers/:id')
   async deleteIssuer(@Param('id') id: string) {
     return this.issuersService.deleteIssuer(id);
@@ -417,6 +436,8 @@ export class InvoicesController {
    * Calls ArcaService.verifyDelegation.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('issuers/:id/verify-delegation')
   async verifyDelegation(@Param('id') id: string) {
     const tenantId = this.tenantContext.getTenantId() ?? '';
@@ -428,6 +449,8 @@ export class InvoicesController {
    * Calls ArcaService.syncPuntosDeVenta.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('issuers/:id/sync-pdv')
   async syncPdv(@Param('id') id: string) {
     const tenantId = this.tenantContext.getTenantId() ?? '';
@@ -439,6 +462,8 @@ export class InvoicesController {
    * List PdV for issuer.
    */
   @Roles(...BILLING_VIEW_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Get('issuers/:id/pdv')
   async listPdv(@Param('id') id: string) {
     return this.issuersService.listPdv(id);
@@ -449,6 +474,8 @@ export class InvoicesController {
    * Manually add PdV (when AFIP sync fails or for testing).
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post('issuers/:id/pdv')
   async createPdv(@Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.issuersService.createPdv(id, parseOrThrow(PuntoDeVentaCreateDtoSchema, body, 'Validation failed'));
@@ -461,6 +488,8 @@ export class InvoicesController {
    * Remove PdV by its own ID.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Delete('pdv/:id')
   async deletePdv(@Param('id') id: string) {
     return this.issuersService.deletePdv(id);
@@ -474,6 +503,8 @@ export class InvoicesController {
    * misma nota con `X-Idempotent-Replay: true`.
    */
   @Roles(...BILLING_ROLES)
+  @ReadResource('invoices')
+  @UnmaskedReads(FISCAL_DATA_BY_DESIGN)
   @Post(':id/void')
   async voidComprobante(@Param('id') id: string, @Body() body: Record<string, any>, @Res({ passthrough: true }) res: Response) {
     const { comprobante, isIdempotentReplay } = await this.invoicesService.voidVoucher(id, body ?? {});

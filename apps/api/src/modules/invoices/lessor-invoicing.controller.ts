@@ -1,4 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { ReadResource, UnmaskedReads } from '../../common/read-policy/read-resource.decorator';
+import { FISCAL_DATA_BY_DESIGN } from './fiscal-data';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 import { BILLING_READ_ROLES, BILLING_ROLES, MANAGEMENT_ROLES } from '../../common/auth/role-groups';
 import { Roles } from '../../common/auth/roles.decorator';
@@ -7,7 +9,11 @@ import { LessorInvoicingService } from './lessor-invoicing.service';
 /**
  * Facturación por cuenta del locador (ADR-0017). Las rutas de `/invoices/pending` van antes que
  * las de `InvoicesController` (`GET /invoices/:id`) para no confundirse con un id.
+ *
+ * Lo fiscal se rige por el recurso `invoices` de la política de lectura (docs/api.md).
  */
+@ReadResource('invoices')
+@UnmaskedReads(FISCAL_DATA_BY_DESIGN)
 @Controller()
 export class LessorInvoicingController {
   constructor(private readonly lessorInvoicing: LessorInvoicingService) {}

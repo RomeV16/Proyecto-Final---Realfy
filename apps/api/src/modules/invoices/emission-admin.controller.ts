@@ -1,4 +1,6 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { ReadResource, UnmaskedReads } from '../../common/read-policy/read-resource.decorator';
+import { FISCAL_DATA_BY_DESIGN } from './fiscal-data';
 import { NumberingSyncDtoSchema } from '@realfy/shared';
 import { Roles } from '../../common/auth/roles.decorator';
 import { ADMIN_ONLY } from '../../common/auth/role-groups';
@@ -15,7 +17,11 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
  * Acciones de un administrador sobre las emisiones que no se resolvieron solas: ver los intentos sin resolver,
  * reintentar su conciliación y sincronizar la numeración de una serie con ARCA. Va antes que `InvoicesController` en
  * el módulo para que `emission-attempts` no se tome por un `:id`.
+ *
+ * Lo fiscal se rige por el recurso `invoices` de la política de lectura (docs/api.md).
  */
+@ReadResource('invoices')
+@UnmaskedReads(FISCAL_DATA_BY_DESIGN)
 @Controller('invoices')
 export class EmissionAdminController {
   constructor(

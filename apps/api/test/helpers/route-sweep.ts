@@ -6,7 +6,11 @@ import { RequestMethod } from '@nestjs/common';
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { byCode } from '../../src/common/compare';
 import { IS_PUBLIC_KEY } from '../../src/common/auth/public.decorator';
-import { UNMASKED_READS_KEY } from '../../src/common/read-policy/read-resource.decorator';
+import {
+  NOT_PERSON_DATA_KEY,
+  READ_RESOURCE_KEY,
+  UNMASKED_READS_KEY,
+} from '../../src/common/read-policy/read-resource.decorator';
 
 /**
  * Recorrido de las rutas de la API para las pruebas que barren todo lo que un rol puede leer. Los roles de cada ruta
@@ -30,6 +34,10 @@ export interface SweptRoute {
   portal: boolean;
   /** Motivo de `@UnmaskedReads`, si la ruta entrega documentos o cuentas por diseño. */
   unmaskedReason: string | null;
+  /** Recurso de `@ReadResource` de la ruta o de su controlador. */
+  readResource: string | null;
+  /** La ruta o su controlador declara con `@NotPersonData` que sus claves sensibles no son de una persona. */
+  notPersonData: boolean;
 }
 
 function controllerFiles(dir: string): string[] {
@@ -88,6 +96,12 @@ export function discoverRoutes(): SweptRoute[] {
                 (Reflect.getMetadata(UNMASKED_READS_KEY, handler) as string | undefined) ??
                 (Reflect.getMetadata(UNMASKED_READS_KEY, exp) as string | undefined) ??
                 null,
+              readResource:
+                (Reflect.getMetadata(READ_RESOURCE_KEY, handler) as string | undefined) ??
+                (Reflect.getMetadata(READ_RESOURCE_KEY, exp) as string | undefined) ??
+                null,
+              notPersonData:
+                Reflect.getMetadata(NOT_PERSON_DATA_KEY, handler) === true || Reflect.getMetadata(NOT_PERSON_DATA_KEY, exp) === true,
             });
           }
         }
