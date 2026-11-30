@@ -986,6 +986,11 @@
     "Gerente",
     "Ventas"
   ],
+  "src/modules/leads/leads.controller.ts#LeadsController.restore": [
+    "Admin",
+    "Gerente",
+    "Ventas"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.findAll": null,
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.generate": [
     "Admin",
@@ -1269,6 +1274,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/persons/persons.controller.ts#PersonsController.restore": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/persons/persons.controller.ts#PersonsController.assignRole": [
     "Admin",
     "Gerente",
@@ -1391,6 +1400,10 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/properties/properties.controller.ts#PropertiesController.restore": [
+    "Admin",
+    "Gerente"
+  ],
   "src/modules/properties/properties.controller.ts#PropertiesController.addOperation": [
     "Admin",
     "Gerente",
@@ -1445,6 +1458,10 @@
     "Ventas"
   ],
   "src/modules/providers/providers.controller.ts#ProvidersController.remove": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/providers/providers.controller.ts#ProvidersController.restore": [
     "Admin",
     "Gerente"
   ],

@@ -20,9 +20,12 @@ import {
   LeadStatus,
   PersonRole,
   UserRole,
+  personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
-import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
+import { includeDeleted, restoreData, softDeleteData } from '../../common/prisma/soft-delete';
+import { AuditService } from '../../common/audit/audit.service';
+import { Prisma } from '@prisma/client';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
 import { SALES_ROLES } from '../../common/auth/role-groups';
 
@@ -68,6 +71,7 @@ export class LeadsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tenantContext: TenantContextService,
+    private readonly audit: AuditService,
   ) {}
 
   // ─── Assignable users ─────────────────────────────────
@@ -518,6 +522,78 @@ export class LeadsService {
     });
 
     return { deleted: true };
+  }
+
+  // ─── Restore Lead ─────────────────────────────────────
+
+  /**
+   * Restaura un interesado eliminado (ADR-0020), en una transacción. Bloquea primero a la persona (FOR SHARE) y
+   * después al interesado (FOR UPDATE): es el orden de la baja de una persona, que bloquea su fila y después
+   * marca a sus interesados, así que las dos no se cruzan. Una restauración de la persona simultánea termina
+   * antes, y esta ve al interesado ya vivo (409 `LEAD_NOT_DELETED`); un doble clic, lo mismo.
+   *
+   * - Con la persona eliminada: 409 `LEAD_PERSON_DELETED`; primero hay que restaurar a la persona (que trae de
+   *   vuelta a los interesados que cayeron con ella).
+   * - Con el embudo eliminado: 409 `LEAD_PIPELINE_DELETED`. Con la etapa eliminada, pasa a la etapa por defecto
+   *   del embudo (`stageChanged`). Hoy ni una ni otro se pueden eliminar mientras tengan interesados, también
+   *   eliminados (`pipelines.service.ts`), así que es una defensa para cuando se eliminen en forma lógica.
+   *
+   * Vuelve en el estado que tenía; el que se había movido a otra etapa con la baja de la suya, en esa etapa.
+   */
+  async restore(id: string) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const outcome = await this.prisma.client.$transaction(async (tx: any) => {
+      const head = await tx.lead.findFirst({ where: { id, ...includeDeleted() }, select: { personId: true } });
+      if (!head) throw new NotFoundException({ error: 'LEAD_NOT_FOUND', message: 'Lead not found' });
+      await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id; si la persona está eliminada lo decide la consulta siguiente.
+        SELECT id FROM persons WHERE id = ${head.personId} AND "tenantId" = ${tenantId} FOR SHARE`);
+      await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id del interesado que se restaura.
+        SELECT id FROM leads WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
+
+      const lead = await tx.lead.findFirst({
+        where: { id, ...includeDeleted() },
+        include: { person: { select: { id: true, firstName: true, lastName: true, deletedAt: true } } },
+      });
+      if (!lead.deletedAt) {
+        throw new ConflictException({ error: 'LEAD_NOT_DELETED', message: 'El interesado no está eliminado: no hay nada que restaurar.', leadId: id });
+      }
+      if (lead.person.deletedAt) {
+        throw new ConflictException({
+          error: 'LEAD_PERSON_DELETED',
+          message: 'La persona del interesado está eliminada: restaurala primero.',
+          personId: lead.person.id,
+          person: { id: lead.person.id, name: personName(lead.person) },
+        });
+      }
+      const pipeline = await tx.pipeline.findFirst({ where: { id: lead.pipelineId }, include: { stages: true } });
+      if (!pipeline) {
+        throw new ConflictException({ error: 'LEAD_PIPELINE_DELETED', message: 'El embudo del interesado ya no existe.', pipelineId: lead.pipelineId });
+      }
+      let stageId = lead.currentStageId;
+      if (!pipeline.stages.some((s: { id: string }) => s.id === stageId)) {
+        const fallback = pipeline.stages.find((s: { isDefault: boolean }) => s.isDefault) ?? pipeline.stages[0];
+        if (!fallback) {
+          throw new ConflictException({ error: 'LEAD_PIPELINE_DELETED', message: 'El embudo del interesado no tiene etapas.', pipelineId: lead.pipelineId });
+        }
+        stageId = fallback.id;
+      }
+
+      await tx.lead.update({
+        where: { id, ...includeDeleted() },
+        data: { ...restoreData({ clearVia: true }), isActive: true, currentStageId: stageId },
+      });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'Lead',
+        entityId: id,
+        before: { id, deletedAt: lead.deletedAt, deletedById: lead.deletedById, deletedVia: lead.deletedVia, currentStageId: lead.currentStageId },
+        after: { id, deletedAt: null, deletedById: null, deletedVia: null, currentStageId: stageId },
+        metadata: { operation: 'leads.restore', personId: lead.personId },
+      });
+      return { leadId: id, stageChanged: stageId !== lead.currentStageId };
+    });
+    this.logger.log(`Lead restored`, { leadId: id, tenantId });
+    return { ...outcome, lead: await this.findOne(id) };
   }
 
   /** El responsable existe, está activo, es de la misma inmobiliaria y gestiona interesados. */

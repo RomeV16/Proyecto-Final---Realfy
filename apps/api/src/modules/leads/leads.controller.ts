@@ -13,6 +13,7 @@ import {
 import { LeadsService } from './leads.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { SALES_ROLES } from '../../common/auth/role-groups';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 
 @Controller('leads')
 export class LeadsController {
@@ -118,5 +119,17 @@ export class LeadsController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.leadsService.remove(id);
+  }
+
+  /**
+   * POST /leads/:id/restore — Restaura un interesado eliminado. Con la persona eliminada, 409: primero se
+   * restaura a la persona. Admin/Gerente/Ventas (los mismos que eliminan).
+   */
+  @Roles(...SALES_ROLES)
+  @AuditOperation('leads.restore', 'UPDATE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@Param('id') id: string) {
+    return this.leadsService.restore(id);
   }
 }
