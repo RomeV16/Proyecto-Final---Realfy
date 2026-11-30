@@ -210,7 +210,7 @@ function contractWithout(contract: any, adjustmentId: string): any {
 /** Lo que dispara un recálculo: un ajuste aplicado, o el mantenimiento. */
 type RefreshTrigger =
   | { kind: 'adjustment'; adjustmentId: string; adjustmentDate: Date }
-  | { kind: 'maintenance' }
+  | { kind: 'maintenance'; origin?: Record<string, string> }
   /** Un cambio del contrato que recalcula sus borradores dentro de su transacción (la entrega y deshacerla). */
   | { kind: 'operation'; operation: string };
 
@@ -2964,7 +2964,9 @@ export class LiquidacionesService implements OnModuleInit {
     apply = true,
   ): Promise<{ result: RefreshResult; plan?: RefreshPlan; skip?: RefreshSkipped }> {
     {
-      await this.lockLiquidacion(tx, tenantId, draftId);
+      // En la prueba no se bloquea nada: solo lee (el comando de operación la corre en una sesión de solo
+      // lectura, donde un SELECT … FOR UPDATE falla) y lo que informa vale para ese momento.
+      if (apply) await this.lockLiquidacion(tx, tenantId, draftId);
       const draft = await tx.liquidacion.findFirst({
         where: { id: draftId },
         include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
@@ -3028,6 +3030,7 @@ export class LiquidacionesService implements OnModuleInit {
                 adjustmentDate: trigger.adjustmentDate.toISOString().slice(0, 10),
               }
             : { operation: trigger.kind === 'operation' ? trigger.operation : 'refresh-rent-lines-maintenance' }),
+          ...(trigger.kind === 'maintenance' && trigger.origin ? { origin: trigger.origin } : {}),
           period: periodKey(draft.period),
           keptRentLineItems: auditJson(kept.filter(isRentLine)),
         },
@@ -3046,7 +3049,7 @@ export class LiquidacionesService implements OnModuleInit {
    * en los dos modos, informa sin tocarlas las liquidaciones Aprobadas y Enviadas cuyo alquiler no
    * coincide con su contrato, para revisarlas a mano. Se corre al desplegar (docs/despliegue.md).
    */
-  async recalculateDrafts(data: unknown = {}) {
+  async recalculateDrafts(data: unknown = {}, origin?: Record<string, string>) {
     const { dryRun } = parseOrThrow(RecalculateDraftsSchema, data ?? {}, 'Invalid maintenance options');
     const tenantId = this.tenantContext.getTenantId()!;
     const drafts = await this.prisma.client.liquidacion.findMany({
@@ -3060,7 +3063,7 @@ export class LiquidacionesService implements OnModuleInit {
     const failed: { id: string; error: string }[] = [];
     for (const draft of drafts) {
       try {
-        const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance' }, !dryRun);
+        const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance', ...(origin ? { origin } : {}) }, !dryRun);
         results.push({ id: draft.id, result: outcome.result, ...(outcome.skip ? { reason: outcome.skip.reason } : {}) });
         if (outcome.plan) changes.push(outcome.plan);
         if (outcome.skip) skippedDrafts.push(outcome.skip);
@@ -3088,7 +3091,8 @@ export class LiquidacionesService implements OnModuleInit {
         action: 'UPDATE',
         entity: 'Liquidacion',
         entityId: null,
-        metadata: { operation: 'liquidacion.maintenance.recalculate-drafts', ...summary, ...emitted },
+        // `origin`: quién lo corrió fuera de la API (el comando de operación, con el equipo y el usuario del sistema).
+        metadata: { operation: 'liquidacion.maintenance.recalculate-drafts', ...summary, ...emitted, ...(origin ? { origin } : {}) },
       });
     }
     this.logger.log('Drafts recalculated', { ...summary, emittedNotConforming: emittedNotConforming.length });

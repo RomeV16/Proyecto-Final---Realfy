@@ -1,11 +1,12 @@
+import { hostname, userInfo } from 'node:os';
 import { INestApplication, type INestApplicationContext } from '@nestjs/common';
-import { ModulesContainer, NestFactory } from '@nestjs/core';
+import { ModulesContainer } from '@nestjs/core';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { AdjustmentsScheduler } from '../../src/modules/index-data/adjustments.scheduler';
 import { LiquidacionesScheduler } from '../../src/modules/liquidaciones/liquidaciones.scheduler';
-import { RentMaintenanceCliModule, rentMaintenanceCli, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
+import { createRentMaintenanceContext, rentMaintenanceCli, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
 
@@ -28,16 +29,20 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
 
   /** El contexto propio del comando de operación, como lo crea `node dist/main mantenimiento-alquileres`. */
   let cli: INestApplicationContext;
+  /** El mismo, con escritura: el que abre `--aplicar`. */
+  let cliApply: INestApplicationContext;
 
   beforeAll(async () => {
     const setup = await setupTestApp();
     app = setup.app;
     prisma = setup.prisma;
-    cli = await NestFactory.createApplicationContext(RentMaintenanceCliModule, { logger: false, abortOnError: false });
+    cli = await createRentMaintenanceContext({ readOnly: true, logger: false });
+    cliApply = await createRentMaintenanceContext({ readOnly: false, logger: false });
   });
 
   afterAll(async () => {
     await cli.close();
+    await cliApply.close();
     await cleanDatabase(prisma);
     await teardownTestApp();
   });
@@ -186,7 +191,9 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     return ((body.items ?? body.data ?? body) as any[]).filter((n) => n.entityType === 'LegacyRentReviewPending');
   };
   /** Abre un contexto del comando como lo abre `node dist/main mantenimiento-alquileres`. */
-  const openCli = (_opts: { readOnly: boolean }) => NestFactory.createApplicationContext(RentMaintenanceCliModule, { logger: false, abortOnError: false });
+  const openCli = (opts: { readOnly: boolean }) => createRentMaintenanceContext({ ...opts, logger: false });
+  /** El nombre de la base del e2e (la que `--base` tiene que nombrar para aplicar). */
+  const dbName = () => new URL(process.env.DATABASE_URL!).pathname.slice(1);
   async function commandOn(ctx: INestApplicationContext, ...argv: string[]) {
     let out = '';
     const code = await runRentMaintenanceCommand(ctx, argv, (text) => {
@@ -197,7 +204,7 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
   /** Corre el comando de operación con esas opciones y devuelve su código de salida y lo que imprimió. */
   async function command(...argv: string[]) {
     let out = '';
-    const code = await runRentMaintenanceCommand(cli, argv, (text) => {
+    const code = await runRentMaintenanceCommand(argv.includes('--aplicar') ? cliApply : cli, argv, (text) => {
       out += text;
     });
     return { code, out };
@@ -355,17 +362,20 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     expect(report.totals).toMatchObject({ tenants: 1, nextDifferences: { count: 1, amount: '510.00' }, legacyMonths: { count: 1, contracts: 1, suggested: '510.00' } });
   });
 
-  it('CP-3217 — aplicar exige --aplicar y deja la auditoría de siempre; la lista de inmobiliarias y los errores de uso', async () => {
+  it('CP-3217 — aplicar exige --aplicar y deja la auditoría de siempre, con el origen; la lista de inmobiliarias y los errores de uso', async () => {
     const { a, b } = await afterDailyRun();
     const audits = () => rawPrisma().auditLog.count({ where: { changes: { path: ['operation'], equals: 'liquidacion.maintenance.recalculate-drafts' } } });
     await command();
     expect(await audits()).toBe(0);
-    const applied = await command('--aplicar');
+    const applied = await command('--aplicar', '--base', dbName());
     expect(applied.code).toBe(0);
     expect(applied.out).toContain('APLICADO (recalculó los borradores)');
     expect(await audits()).toBe(2);
+    // La auditoría dice que vino del comando de operación, desde qué equipo y con qué usuario del sistema.
+    const row = await rawPrisma().auditLog.findFirstOrThrow({ where: { changes: { path: ['operation'], equals: 'liquidacion.maintenance.recalculate-drafts' } } });
+    expect((row.changes as any).origin).toEqual({ via: 'comando de operación mantenimiento-alquileres', host: hostname(), user: userInfo().username });
     // Idempotente: otra vez no cambia nada.
-    const again = JSON.parse((await command('--aplicar', '--json')).out);
+    const again = JSON.parse((await command('--aplicar', '--base', dbName(), '--json')).out);
     expect(again.tenants.map((t: any) => t.result.refreshed)).toEqual([0, 0]);
 
     const list = await command('--listar');
@@ -472,7 +482,6 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
       }
       return [...hooks].sort((x, y) => x.localeCompare(y));
     }
-    const dbName = () => new URL(process.env.DATABASE_URL!).pathname.slice(1);
 
     it('CP-3234 — en prueba no escribe nada desde antes de crear su contexto: ni la reparación de coherencia del arranque; la sesión es de solo lectura', async () => {
       const { a } = await afterDailyRun({ rescinded: true });

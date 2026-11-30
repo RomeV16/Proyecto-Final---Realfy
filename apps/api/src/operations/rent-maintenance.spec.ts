@@ -1,4 +1,5 @@
 import {
+  connectionLines,
   formatRentMaintenanceReport,
   formatTenantList,
   parseRentMaintenanceArgs,
@@ -7,6 +8,7 @@ import {
   type MaintenanceResult,
   type RentMaintenanceDeps,
 } from './rent-maintenance';
+import { readOnlyUrl } from './rent-maintenance.cli';
 
 const result = (o: Partial<MaintenanceResult> = {}): MaintenanceResult => ({
   dryRun: true,
@@ -51,7 +53,7 @@ function deps(results: Record<string, MaintenanceResult | Error>): RentMaintenan
 
 describe('mantenimiento de alquileres: el comando de operación', () => {
   it('CP-3218 — las opciones: prueba por defecto, aplicar explícito y los errores de uso', () => {
-    expect(parseRentMaintenanceArgs([])).toEqual({ tenantId: null, apply: false, json: false, list: false, help: false });
+    expect(parseRentMaintenanceArgs([])).toEqual({ tenantId: null, base: null, apply: false, json: false, list: false, help: false });
     expect(parseRentMaintenanceArgs(['--inmobiliaria', 't1', '--aplicar', '--json'])).toMatchObject({ tenantId: 't1', apply: true, json: true });
     expect(parseRentMaintenanceArgs(['--listar'])).toMatchObject({ list: true });
     expect(parseRentMaintenanceArgs(['-h'])).toMatchObject({ help: true });
@@ -165,5 +167,26 @@ describe('mantenimiento de alquileres: el comando de operación', () => {
     const text = formatRentMaintenanceReport(await runRentMaintenance(d, parseRentMaintenanceArgs(['--inmobiliaria', 't9'])));
     expect(text).toContain('== Inmobiliaria «Nueve» (t9) [inactiva]');
     expect(text).toContain('- contrato c1 · sin dirección · mes 2027-01 · se cobraría en 2027-02 · importe 1.00 (corresponde 1.00 − base — − ya cobrado 0.00) · ajuste a1 · liquidación —');
+  });
+
+  it('CP-3234 — la URL de la prueba abre la sesión en solo lectura y conserva las demás opciones', () => {
+    expect(readOnlyUrl('postgresql://u:p@db:5432/realfy')).toBe('postgresql://u:p@db:5432/realfy?options=-c%20default_transaction_read_only%3Don');
+    expect(readOnlyUrl('postgresql://u:p@db:5432/realfy?schema=public')).toBe('postgresql://u:p@db:5432/realfy?schema=public&options=-c%20default_transaction_read_only%3Don');
+    expect(readOnlyUrl('postgresql://u:p@db/realfy?options=-c%20statement_timeout%3D5000')).toBe(
+      'postgresql://u:p@db/realfy?options=-c%20statement_timeout%3D5000%20-c%20default_transaction_read_only%3Don',
+    );
+  });
+
+  it('CP-3235 — --base se lee como opción con valor', () => {
+    expect(parseRentMaintenanceArgs(['--aplicar', '--base', 'realfy'])).toMatchObject({ apply: true, base: 'realfy' });
+    expect(() => parseRentMaintenanceArgs(['--aplicar', '--base'])).toThrow('--base necesita el nombre de la base');
+    const c = { host: 'db', port: '5432', database: 'realfy', readOnly: true, tenants: 3, activeTenants: 2, contracts: 9, codeMigration: '20261130000000_b', dbMigration: '20261129000000_a', deployment: null, commit: null };
+    expect(connectionLines(c)).toEqual([
+      'Base: db:5432/realfy · sesión de solo lectura',
+      'Ve: 3 inmobiliarias (2 activas) y 9 contratos',
+      'Versión: última migración del código 20261130000000_b · última aplicada en la base 20261129000000_a · despliegue — · commit no informado',
+      'ATENCIÓN: la última migración de la base no es la del código: ¿es la base y la versión que corresponden?',
+    ]);
+    expect(connectionLines({ ...c, readOnly: false, dbMigration: c.codeMigration, deployment: 'd1', commit: 'abc' })).toHaveLength(3);
   });
 });

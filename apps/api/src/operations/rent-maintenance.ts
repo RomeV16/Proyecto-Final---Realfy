@@ -6,25 +6,31 @@ import { Money, propertyLabel } from '@realfy/shared';
  * configuración de la API y sin credenciales de usuario, para todas las inmobiliarias activas o para una,
  * y escribe un informe legible. Por defecto es una prueba (no escribe nada); aplicar exige `--aplicar`.
  *
- *   node dist/main mantenimiento-alquileres [--inmobiliaria <id>] [--aplicar] [--json] [--listar]
+ *   node dist/main mantenimiento-alquileres [--inmobiliaria <id>] [--aplicar --base <nombre>] [--json] [--listar]
  *
- * La salida no lleva datos personales: identifica cada contrato por su id y la dirección de la propiedad.
+ * En prueba abre la base en una sesión de solo lectura (cualquier escritura falla). Empieza diciendo a qué
+ * base se conectó (sin usuario ni clave), cuántas inmobiliarias y contratos ve y qué versión corre. La
+ * salida no lleva datos personales: identifica cada contrato por su id y la dirección de la propiedad.
  */
 export const RENT_MAINTENANCE_COMMAND = 'mantenimiento-alquileres';
 
 export const RENT_MAINTENANCE_USAGE = `Uso: node dist/main ${RENT_MAINTENANCE_COMMAND} [opciones]
 
 Corre el mantenimiento de alquileres (el mismo de POST /api/liquidaciones/maintenance/recalculate-drafts)
-en todas las inmobiliarias activas, o en una, e imprime el informe. Por defecto es una PRUEBA: no escribe nada.
+en todas las inmobiliarias activas, o en una, e imprime el informe. Por defecto es una PRUEBA: abre la base
+en solo lectura y no escribe nada. Usa solo DATABASE_URL (no lee ningún archivo .env).
 
   --inmobiliaria <id>  solo esa inmobiliaria (el id sale de --listar)
   --listar             lista las inmobiliarias (id, nombre, activa) y termina
   --json               el informe completo en JSON en lugar de texto
   --aplicar            aplica el recálculo de los borradores (escribe; deja la auditoría de siempre)
+  --base <nombre>      con --aplicar, obligatorio: el nombre de la base a la que se conecta (lo dice la prueba)
   --ayuda              esta ayuda`;
 
 export interface RentMaintenanceOptions {
   tenantId: string | null;
+  /** Con `--aplicar`: el nombre de la base que quien lo corre espera (tiene que coincidir con la conectada). */
+  base: string | null;
   apply: boolean;
   json: boolean;
   list: boolean;
@@ -33,17 +39,18 @@ export interface RentMaintenanceOptions {
 
 /** Lee las opciones; una opción desconocida o sin valor es un error de uso. */
 export function parseRentMaintenanceArgs(argv: string[]): RentMaintenanceOptions {
-  const options: RentMaintenanceOptions = { tenantId: null, apply: false, json: false, list: false, help: false };
+  const options: RentMaintenanceOptions = { tenantId: null, base: null, apply: false, json: false, list: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--aplicar') options.apply = true;
     else if (arg === '--json') options.json = true;
     else if (arg === '--listar') options.list = true;
     else if (arg === '--ayuda' || arg === '--help' || arg === '-h') options.help = true;
-    else if (arg === '--inmobiliaria') {
+    else if (arg === '--inmobiliaria' || arg === '--base') {
       const value = argv[++i];
-      if (!value || value.startsWith('--')) throw new Error('--inmobiliaria necesita el id de la inmobiliaria');
-      options.tenantId = value;
+      if (!value || value.startsWith('--')) throw new Error(arg === '--base' ? '--base necesita el nombre de la base' : '--inmobiliaria necesita el id de la inmobiliaria');
+      if (arg === '--base') options.base = value;
+      else options.tenantId = value;
     } else throw new Error(`Opción desconocida: ${arg}`);
   }
   return options;
@@ -90,7 +97,35 @@ export interface TenantReport {
   error?: string;
 }
 
+/** A qué base se conectó el comando y qué versión corre (sin usuario ni clave). */
+export interface ConnectionInfo {
+  host: string;
+  port: string;
+  database: string;
+  readOnly: boolean;
+  tenants: number;
+  activeTenants: number;
+  contracts: number;
+  codeMigration: string | null;
+  dbMigration: string | null;
+  deployment: string | null;
+  commit: string | null;
+}
+
+export function connectionLines(c: ConnectionInfo): string[] {
+  const lines = [
+    `Base: ${c.host}:${c.port}/${c.database} · ${c.readOnly ? 'sesión de solo lectura' : 'sesión con escritura'}`,
+    `Ve: ${c.tenants} inmobiliarias (${c.activeTenants} activas) y ${c.contracts} contratos`,
+    `Versión: última migración del código ${c.codeMigration ?? 'desconocida'} · última aplicada en la base ${c.dbMigration ?? 'ninguna'} · despliegue ${c.deployment ?? '—'} · commit ${c.commit ?? 'no informado'}`,
+  ];
+  if (c.codeMigration && c.dbMigration && c.codeMigration !== c.dbMigration) {
+    lines.push('ATENCIÓN: la última migración de la base no es la del código: ¿es la base y la versión que corresponden?');
+  }
+  return lines;
+}
+
 export interface RentMaintenanceReport {
+  connection?: ConnectionInfo;
   dryRun: boolean;
   ranAt: string;
   tenants: TenantReport[];
@@ -229,6 +264,7 @@ export function formatRentMaintenanceReport(report: RentMaintenanceReport): stri
   const t = report.totals;
   return [
     `Mantenimiento de alquileres — ${mode} — ${report.ranAt}`,
+    ...(report.connection ? connectionLines(report.connection) : []),
     'Vale para hoy: el proceso de las 07:00 crea definitivos y cambia nextDifferences; repetirlo antes de aprobar lo generado después de un definitivo nuevo.',
     '',
     ...report.tenants.flatMap(tenantSection),
