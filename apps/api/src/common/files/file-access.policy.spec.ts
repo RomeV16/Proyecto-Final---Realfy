@@ -2,7 +2,7 @@ import { DEFAULT_READ_POLICY, UserRole, type ReadPolicy } from '@realfy/shared';
 import { byCode } from '../compare';
 import { FILE_PURPOSES, type FilePurpose } from '../file-crypto/envelope';
 import { checkPortal, checkStaff, type PortalAudience, type PortalFacts } from './file-access.policy';
-import { PURPOSE_RULES } from './file-purposes';
+import { MAX_UPLOAD_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
 
 const A = UserRole.Admin;
 const G = UserRole.Gerente;
@@ -32,6 +32,21 @@ describe('CP-3355 — FileAccessPolicy del personal: la tabla del §4.1 completa
     expect(PURPOSE_RULES.BillPdf).toMatchObject({ dataClass: 'Interno', ownerType: 'BillDocument', kinds: ['pdf'] });
     // Ningún documento de clase A tiene miniatura.
     for (const rule of Object.values(PURPOSE_RULES)) if (rule.dataClass === 'Sensible') expect(rule.thumbnail).toBe(false);
+  });
+
+  it('CP-3411 — el tope de un PDF es por propósito (N3): 10 MB un documento de persona, 15 MB un contrato escaneado, 5 MB una boleta', () => {
+    const MB = 1024 * 1024;
+    expect(maxBytesFor(PURPOSE_RULES.PersonDocument, 'pdf')).toBe(10 * MB);
+    expect(maxBytesFor(PURPOSE_RULES.ContractDocument, 'pdf')).toBe(15 * MB);
+    expect(maxBytesFor(PURPOSE_RULES.BillPdf, 'pdf')).toBe(5 * MB);
+    expect(maxBytesFor(PURPOSE_RULES.PersonDocument, 'jpeg')).toBe(10 * MB);
+    // El tope previo, antes de mirar el contenido, es el mayor de todos.
+    expect(MAX_UPLOAD_BYTES).toBe(15 * MB);
+    // Un propósito sin PDF no tiene tope de PDF, y todos deciden explícitamente si admiten enlaces web.
+    for (const rule of Object.values(PURPOSE_RULES)) {
+      if (!rule.kinds.includes('pdf')) expect(rule.maxPdfBytes).toBe(0);
+      expect(typeof rule.pdf.allowWebLinks).toBe('boolean');
+    }
   });
 
   it('con la política por defecto, cada rol abre exactamente lo de la tabla', () => {
