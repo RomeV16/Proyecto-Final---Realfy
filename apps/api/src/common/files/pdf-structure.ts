@@ -96,6 +96,43 @@ const ACTION_TYPES = new Set([
 
 const MULTIMEDIA_ANNOTATIONS = new Set(['3D', 'Movie', 'Sound']);
 
+/** Claves que hacen que un diccionario importe para la revisión: acción, anotación, catálogo, flujo, referencias. */
+const WEIGHTY_KEYS = new Set([
+  'S',
+  'Type',
+  'Subtype',
+  'A',
+  'AA',
+  'PA',
+  'OpenAction',
+  'Next',
+  'URI',
+  'JS',
+  'JavaScript',
+  'D',
+  'F',
+  'Names',
+  'AcroForm',
+  'XFA',
+  'EmbeddedFiles',
+  'EF',
+  'Root',
+  'Encrypt',
+  'Length',
+  'Filter',
+  'DecodeParms',
+  'DP',
+  'N',
+  'First',
+  'W',
+  'Index',
+  'Prev',
+  'XRefStm',
+  'Kids',
+  'Annots',
+  'Parent',
+]);
+
 class Unverifiable extends Error {}
 class Rejected extends Error {
   constructor(
@@ -387,15 +424,21 @@ class Parser {
       return;
     }
     const entries = new Map<string, Value>();
+    let repeated: string | null = null;
     for (let i = 0; i + 1 < frame.items.length; i += 2) {
       const key = frame.items[i];
       if (key.k !== 'name') {
         i--; // un elemento que no es una clave: se saltea, como hace pdf.js
         continue;
       }
-      // pdf.js se queda con la última; otro lector puede quedarse con la primera.
-      if (entries.has(key.v)) throw new Unverifiable(`clave repetida ${key.v}`);
-      entries.set(key.v, frame.items[i + 1]);
+      if (entries.has(key.v)) repeated ??= key.v;
+      entries.set(key.v, frame.items[i + 1]); // pdf.js se queda con la última
+    }
+    // Otro lector puede quedarse con la primera: donde una clave pesa (una acción, una anotación, el catálogo, un flujo
+    // o una clave que la revisión mira), no se puede verificar. Un diccionario de nombres a destinos repetidos (los
+    // genera Google Docs) se lee como pdf.js.
+    if (repeated !== null && (WEIGHTY_KEYS.has(repeated) || [...entries.keys()].some((k) => WEIGHTY_KEYS.has(k)))) {
+      throw new Unverifiable(`clave repetida ${repeated}`);
     }
     const dict: Value = { k: 'dict', e: entries };
     checkDictionary(this.a, entries);
@@ -681,7 +724,8 @@ function checkDictionary(a: Analysis, e: Map<string, Value>): void {
     const action = e.get(key);
     if (action && action.k !== 'arr') checkAction(a, action, 'link');
   }
-  const next = e.get('Next');
+  // La acción siguiente (`/Next` de una acción; el de un marcador es su hermano, no una acción).
+  const next = e.has('S') || (type?.k === 'name' && type.v === 'Action') ? e.get('Next') : undefined;
   if (next?.k === 'arr') for (const item of next.items) checkAction(a, item, 'link');
   else if (next) checkAction(a, next, 'link');
   // Lo que se dispara solo: al abrir el documento o con un evento. Solo un destino interno.
