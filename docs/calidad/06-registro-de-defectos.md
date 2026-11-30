@@ -6008,7 +6008,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** el documento exigía la revisión «antes de la primera generación» como si la generación pudiera cobrar algo que la revisión cambiaría. Pero la generación automática de las 07:30 genera sola el mes siguiente cuando faltan `leadDays` días, y el proceso de las 07:00 crea los definitivos y cambia `nextDifferences` de un día para otro. Nada avisaba que quedaban meses sin resolver.
 - **Causa raíz:** el documento describía un riesgo que el diseño ya evita (un mes anterior al cambio nunca entra solo en una liquidación) y no el que existe: un mes que nadie resuelve no se cobra nunca, y después del egreso ya no hay dónde cobrarlo. Los avisos solo salían en el momento en que un ajuste o una generación dejaban un mes nuevo para revisar, no mientras seguían pendientes.
 - **Corrección:** CP-3210 muestra con importes que la generación automática, con meses pendientes y un definitivo recién creado, cobra solo lo de los meses posteriores al cambio, que la revisión no cambia. Por eso no se agregó ninguna retención. El proceso diario de las 07:00 suma en su resultado los meses sin resolver (`legacyPending`) y avisa a Admin y Gerente una vez por día mientras queden. `GET /liquidaciones/rent-differences/pending-review` los lista, y el diálogo *Generar mes* los muestra con el enlace a cada contrato. El documento explica qué hace el sistema solo, el riesgo real y cuándo resolverlos.
-- **Prueba de regresión:** CP-3210, CP-3211, CP-3213, CP-3214.
+- **Corrección (revisión del pedido #280):** contar los meses no recorre todo el historial cada vez que se abre *Generar mes*: una consulta elige los contratos que pueden tener algo (un mes emitido sin la base con un definitivo o con un ajuste aplicado después de emitirlo), el proceso diario guarda el conteo con su fecha (`tenants.legacyReviewPending`, migración `20261130065010_meses_a_revisar_guardados`, verificación 53) y la pantalla lo sirve, con *Recalcular* a pedido; resolver un mes actualiza lo guardado de ese contrato.
+- **Prueba de regresión:** CP-3210, CP-3211, CP-3213, CP-3214, CP-3237.
 - **Evidencia:** CP-3210 en verde también antes de cualquier cambio de código de esta rama (documenta el comportamiento de diseño); CP-3211, CP-3213 y CP-3214 no existían antes de la corrección (el endpoint, el campo del resultado y el aviso son nuevos).
 
 ## DEF-582 — El mantenimiento se corría por inmobiliaria con un token de Admin, sin forma de listar las inmobiliarias ni de correrlo en todas
@@ -6019,7 +6020,8 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** alta (en un ambiente con varias inmobiliarias, quien despliega no tiene la clave de cada Admin).
 - **Resultado obtenido:** `POST /liquidaciones/maintenance/recalculate-drafts` exige un Admin de cada inmobiliaria, y el documento no decía cómo listarlas.
 - **Corrección:** comando de operación `node apps/api/dist/main.js mantenimiento-alquileres`, en el mismo paquete de la API. Crea un contexto propio, sin servidor HTTP ni procesos programados, y corre el mismo `recalculateDrafts` del endpoint para todas las inmobiliarias activas o para una (`--inmobiliaria`). También lista las inmobiliarias (`--listar`) y escribe un informe legible (o `--json`) con contrato, dirección, mes, importes y de dónde salen, más los totales. No incluye datos de las personas. Por defecto es una prueba; aplicar exige `--aplicar`.
-- **Prueba de regresión:** CP-3215 a CP-3220.
+- **Corrección (revisión del pedido #280):** «sin `--aplicar` nunca escribe» no era exacto: el módulo del comando arrastraba la reparación de la eliminación lógica del arranque, que escribe. Ahora esa reparación vive en su propio módulo, que solo registra la aplicación; al armar el contexto del comando solo corren la conexión a la base y el registro de quién hace la cuenta de las diferencias; en prueba la sesión de la base es de solo lectura (cualquier escritura falla) y la prueba del mantenimiento no bloquea filas. El comando dice a qué base se conectó y qué versión ve, aplicar exige `--base` con el nombre de esa base, no lee ningún `.env` y lo aplicado anota su origen en la auditoría.
+- **Prueba de regresión:** CP-3215 a CP-3220, CP-3234 a CP-3236, CP-3238.
 - **Evidencia:** sobre una copia local de la base de demostración da, en la inmobiliaria revisada en el ensayo, los mismos meses y el mismo total que la prueba por la API, y en las dos sin credenciales muestra lo que el ensayo no pudo ver, sin escribir nada (CP-3220).
 
 ## DEF-583 — La salida del mantenimiento no decía por qué omitía un borrador ni cuándo se emitió y se ajustó cada mes a revisar
@@ -6042,7 +6044,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** salida 0 con «nada que ensayar». La base de ensayo tenía un nombre fijo (`realfy_ensayo`) que choca en una máquina compartida, y una copia sin dependencias fallaba sin explicar por qué.
 - **Corrección:** con `--despliegue <commit que corre hoy>` el script falla con código 3 y un mensaje claro si la base no agrega migraciones o tiene migraciones que el árbol no tiene. Sin la opción (la integración continua) sigue saliendo bien, con «NO SE ENSAYÓ NADA». Con `REHEARSAL_DB` crea su propia base y la borra al terminar; antes de empezar comprueba que corre en una copia del repositorio con git, con las dependencias instaladas y sobre una base vacía.
 - **Prueba de regresión:** CP-3221 a CP-3224.
-- **Evidencia:** las cuatro corridas en local (30 nov): pasa con la base correcta (49 verificaciones), código 3 con la base igual al destino, 0 en el modo de la integración continua y 2 con una base ocupada o no vacía.
+- **Evidencia:** las corridas en local (30 nov): pasa con la base correcta (49 verificaciones, y 50 con la migración de los meses guardados), código 3 con la base igual al destino, 0 en el modo de la integración continua y 2 con una base ocupada o no vacía.
 
 ## DEF-585 — La sección del despliegue no se podía seguir al pie de la letra
 
@@ -6052,16 +6054,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** media.
 - **Resultado obtenido:** las comprobaciones decían «en este orden», pero la 5 daba `column "forPeriod" does not exist` porque solo corre después de migrar. El documento no decía cómo llegar a la base del ambiente, y `pg_restore` iba sin `--no-owner`. Tampoco explicaba cómo sacar el token sin dejarlo en el historial ni que vence a los 15 minutos. Faltaba un `jq` para cada mes a revisar, el significado de `adopted` y `skipped` y que un `nextDifferences` vacío es válido. No decía que la prueba vale para el día en que se corre ni que un estimado propio no reemplaza al índice oficial del sistema.
 - **Corrección:** la sección se reescribió en pasos: antes de desplegar (solo lo que corre con el esquema viejo), ensayo, copia migrada (con las consultas que usan columnas nuevas y la prueba del comando sobre la copia), despliegue, prueba en el ambiente, aplicar y lo que queda a mano. Cada paso dice el comando real, lo esperado y qué hacer si no. `GET /liquidaciones/rent-differences/review` sin `contractId` ya respondía 400 (CP-2814).
-- **Prueba de regresión:** CP-3225, CP-3226; CP-3227 y CP-3228 quedan pendientes de un ambiente.
+- **Además, el despliegue no detenía la API:** el monitor vio dos respuestas 502 de salud (unos 3 a 6 segundos sin servicio) y, en esa ventana, una aprobación de la versión anterior deja un mes sin la base para siempre. El documento pide detenerla (`railway down`) y repetir la consulta de aprobadas sin enviar justo antes, con el procedimiento de la facturación electrónica (corte esperado de unos 2 minutos). También se agregó el orden correcto (anular los cargos viejos antes de resolver cada mes) y la consulta de los contratos que terminan en los próximos 60 días con meses que pueden estar para revisar.
+- **Prueba de regresión:** CP-3225, CP-3226, CP-3239; CP-3227, CP-3228 y CP-3229 quedan pendientes de un ambiente.
 - **Evidencia:** sobre la copia de demostración tomada antes del despliegue, las consultas del paso 1 corren y las del paso 3 fallan antes de migrar y corren después (CP-3225); los `jq` corren sobre la salida real del comando (CP-3226).
 
-## DEF-586 — El despliegue de este cambio no detenía la API: hubo respuestas 502 y una ventana en que la versión vieja podía aprobar sin guardar la base
+## DEF-586 — Anular el cargo del mecanismo anterior después de resolver el mes dejaba el mes corto sin aviso
 
-- **Requisito afectado:** disponibilidad durante el despliegue; base guardada de cada mes aprobado.
-- **Origen:** ensayo general en demostración: el monitor vio dos respuestas 502 de salud, unos 3 a 6 segundos sin servicio durante el recambio.
-- **Caso que lo detecta:** CP-3229.
-- **Severidad:** media (en esa ventana una aprobación de la versión anterior deja un mes sin base para siempre, que pasa a revisarse a mano).
-- **Resultado obtenido:** Railway mantiene viva la instancia anterior durante el build, la migración y el chequeo de salud, y el documento no pedía detenerla para este cambio.
-- **Corrección:** el documento pide detener la API (`railway down`) y repetir la consulta de aprobadas sin enviar justo antes, con el mismo procedimiento que el despliegue de la facturación electrónica. El corte esperado es de unos 2 minutos, sin dos versiones a la vez.
-- **Prueba de regresión:** CP-3229 (pendiente del próximo despliegue).
-- **Evidencia:** el procedimiento ya se ensayó para la facturación el 29 de noviembre (1 min 45 s de corte); para este cambio, pendiente.
+- **Requisito afectado:** liquidación mensual sin cobros de más ni de menos sin explicación; revisión a mano de los meses anteriores al cambio.
+- **Origen:** revisión del pedido #280.
+- **Casos que lo detectan:** CP-3230, CP-3231, CP-3232.
+- **Severidad:** media (dinero).
+- **Resultado obtenido:** con diciembre emitido por 100.000, un cargo viejo de 4.550 sin mes y un definitivo de 105.060, la sugerencia es 510 porque descuenta el cargo viejo. Si el mes se daba por saldado y después alguien anulaba el cargo viejo, diciembre quedaba en 100.000 contra 104.550: se perdían 4.550 sin aviso; si se había convertido en un cargo de 510, quedaba en 100.510. Anular ese cargo no pedía rol ni motivo.
+- **Causa raíz:** el cargo viejo no tiene mes, así que su anulación seguía el camino de cualquier cargo; nada lo relacionaba con la revisión que lo había descontado.
+- **Corrección:** anular un cargo del mecanismo anterior es de Admin o Gerente, con motivo, con el contrato bloqueado. Si un mes que lo cuenta (el que dice su descripción, o los posibles desde el mes de su ajuste) ya se resolvió, responde 409 `OLD_CHARGE_MONTH_RESOLVED` con los meses y qué deshacer. Para que deshacer sea posible, anular el cargo de la diferencia de un mes anterior al cambio deshace la conversión (el mes vuelve a la lista) en lugar de saldarlo. La web pide el motivo y explica el 409; el documento pone los cargos viejos antes de resolver cada mes.
+- **Prueba de regresión:** CP-3230 a CP-3233.
+- **Evidencia:** CP-3230 a CP-3232 en rojo antes de la corrección (la anulación respondía 200 y el mes quedaba corto) y en verde después; en los dos órdenes posibles la cuenta de diciembre termina en 105.060.
