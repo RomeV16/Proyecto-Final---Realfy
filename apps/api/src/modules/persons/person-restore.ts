@@ -1,9 +1,10 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { personName } from '@realfy/shared';
+import { PersonRole, personName } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { lockForRemoval } from '../../common/errors/assert-person-removable';
 import { includeDeleted, onlyDeleted, restoreData } from '../../common/prisma/soft-delete';
+import { comparableDni, lockCuitDigits } from './person-write';
 
 /** Por qué un interesado de la persona no volvió con ella. */
 export type LeadNotRestoredReason = 'deleted-separately';
@@ -15,7 +16,7 @@ export interface PersonRestoreSummary {
   leadsRestored: Array<{ id: string }>;
   /** Interesados de la persona que siguen eliminados, con el motivo. */
   leadsNotRestored: Array<{ id: string; reason: LeadNotRestoredReason }>;
-  /** El perfil de proveedor que había caído con la persona (misma `deletedAt`) volvió. */
+  /** La persona vuelve como proveedor: su perfil volvió y tiene el rol `Proveedor`. */
   providerProfileRestored: boolean;
   /** El perfil volvió pausado (la pausa no se toca al eliminar ni al restaurar). */
   providerProfilePaused: boolean;
@@ -24,6 +25,11 @@ export interface PersonRestoreSummary {
    * reactivan. `needs-invite` si la persona tenía credencial o invitaciones; `none` si nunca tuvo.
    */
   portalAccess: 'needs-invite' | 'none';
+  /**
+   * Otra persona viva con el mismo DNI (comparado por dígitos, desde seis). El DNI no es único, así que no impide
+   * restaurar: se informa para revisar si son la misma persona y unirlas.
+   */
+  dniTwin: { id: string; name: string } | null;
 }
 
 /** Lo que se guarda de la persona en la auditoría de la restauración: sin documento, cuentas ni contacto. */
@@ -39,41 +45,49 @@ const notDeleted = (personId: string) =>
   });
 
 /**
- * Otra persona viva de la inmobiliaria ya usa el CUIT o el DNI de la que se quiere restaurar (por ejemplo,
- * cargada antes de que el alta mirara a las eliminadas, o con el número escrito de otra forma). No se
- * restaura nada: primero hay que resolver el duplicado (unirlas o corregir el dato).
+ * La nota que deja la unión de personas: «Unida con {apellido}, {nombre} ({id}) el {aaaa-mm-dd}». Las uniones
+ * anteriores a `mergedIntoId` solo dejaron la nota; con este formato exacto se sabe con quién se unió.
  */
-async function assertNoLiveTwin(
-  tx: any,
-  tenantId: string,
-  person: { id: string; cuit: string | null; dni: string | null },
-): Promise<void> {
-  const cuit = (person.cuit ?? '').replace(/\D/g, '');
-  const dni = (person.dni ?? '').replace(/\D/g, '');
-  if (!cuit && !dni) return;
-  const rows: Array<{ id: string; firstName: string; lastName: string; field: 'cuit' | 'dni' }> = await tx.$queryRaw(Prisma.sql`
-    SELECT id, "firstName", "lastName",
-           CASE WHEN ${cuit} <> '' AND regexp_replace(coalesce(cuit, ''), '[^0-9]', '', 'g') = ${cuit} THEN 'cuit' ELSE 'dni' END AS field
+const MERGE_NOTE = /^Unida con .+ \(([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\) el \d{4}-\d{2}-\d{2}$/m;
+
+/** Con quién se unió la persona: `mergedIntoId` o, en una unión anterior a ese campo, la nota de la unión. */
+export function mergedIntoOf(person: { mergedIntoId?: string | null; notes?: string | null }): string | null {
+  return person.mergedIntoId ?? MERGE_NOTE.exec(person.notes ?? '')?.[1] ?? null;
+}
+
+type TwinRow = { id: string; firstName: string; lastName: string };
+
+/** Otra persona viva de la inmobiliaria cuyo campo (`cuit` o `dni`) tiene esos dígitos, o `null`. */
+async function liveTwin(tx: any, tenantId: string, personId: string, field: 'cuit' | 'dni', digits: string): Promise<TwinRow | null> {
+  if (!digits) return null;
+  const column = field === 'cuit' ? Prisma.sql`cuit` : Prisma.sql`dni`;
+  const rows: TwinRow[] = await tx.$queryRaw(Prisma.sql`
+    SELECT id, "firstName", "lastName"
     FROM persons
     WHERE "tenantId" = ${tenantId}
-      AND id <> ${person.id}
+      AND id <> ${personId}
       AND "deletedAt" IS NULL
-      AND (
-        (${cuit} <> '' AND regexp_replace(coalesce(cuit, ''), '[^0-9]', '', 'g') = ${cuit})
-        OR (${dni} <> '' AND regexp_replace(coalesce(dni, ''), '[^0-9]', '', 'g') = ${dni})
-      )
-    ORDER BY (CASE WHEN ${cuit} <> '' AND regexp_replace(coalesce(cuit, ''), '[^0-9]', '', 'g') = ${cuit} THEN 0 ELSE 1 END), id
+      AND regexp_replace(coalesce(${column}, ''), '[^0-9]', '', 'g') = ${digits}
+    ORDER BY id
     LIMIT 1`);
-  if (rows.length === 0) return;
-  const twin = rows[0];
-  throw new ConflictException({
+  return rows[0] ?? null;
+}
+
+/**
+ * Otra persona viva ya tiene el CUIT de la que se quiere restaurar (por ejemplo, cargada antes de que el alta mirara a
+ * las eliminadas, o con el número escrito de otra forma). El CUIT es único: no se restaura nada. La unión no acepta
+ * a una persona eliminada, así que el camino es corregir el CUIT que esté mal o, si es la misma persona, quitárselo
+ * a la viva, restaurar y unirlas después.
+ */
+function cuitConflict(twin: TwinRow): ConflictException {
+  const name = personName(twin);
+  return new ConflictException({
     error: 'PERSON_RESTORE_CONFLICT',
     message:
-      twin.field === 'cuit'
-        ? 'Otra persona activa ya tiene ese CUIT: resolvé el duplicado antes de restaurar.'
-        : 'Otra persona activa ya tiene ese DNI: resolvé el duplicado antes de restaurar.',
-    field: twin.field,
-    conflictingPerson: { id: twin.id, name: personName(twin) },
+      `${name} ya tiene ese CUIT. Si es otra persona, corregí el CUIT que esté mal; si es la misma, quitale el CUIT ` +
+      `a ${name} desde su ficha, restaurá esta y uní las dos desde Calidad de datos.`,
+    field: 'cuit',
+    conflictingPerson: { id: twin.id, name },
   });
 }
 
@@ -85,7 +99,7 @@ async function assertNoLiveTwin(
  *   si no, la reparación del arranque la volvería a dar por eliminada);
  * - su perfil de proveedor vuelve si su `deletedAt` es el de la persona (cayó con ella). Uno dado de baja antes
  *   (dejó de ser proveedor con otra fecha) sigue de baja, salvo que quien llama lo pida (`restoreProfile:
- *   'always'`, la restauración de un proveedor). La pausa del perfil no se toca;
+ *   'always'`: la restauración de un proveedor que conserva el rol). La pausa del perfil y los roles no se tocan;
  * - sus interesados con `deletedVia` = la persona vuelven; los que se habían eliminado por separado no, y se
  *   informan;
  * - el acceso al portal NO vuelve: la credencial sigue inactiva y las invitaciones vencidas no se reactivan.
@@ -94,9 +108,12 @@ async function assertNoLiveTwin(
  * Bloquea primero la fila de la persona (FOR UPDATE, el mismo bloqueo y en el mismo orden que la baja): una baja,
  * otra restauración o un vínculo nuevo simultáneos esperan, y la lectura que sigue ya ve lo confirmado. Así dos
  * clics seguidos no restauran dos veces: el segundo ve a la persona viva y responde 409 `PERSON_NOT_DELETED`.
+ * Después toma el bloqueo de aviso de los dígitos de su CUIT ({@link lockCuitDigits}) antes de buscar a otra viva con
+ * él: dos restauraciones de dos fichas eliminadas con el mismo CUIT se turnan y la segunda responde 409.
  *
- * No restaura una persona unida con otra (409 `PERSON_MERGED`) ni una cuyo CUIT o DNI ya usa otra persona viva
- * (409 `PERSON_RESTORE_CONFLICT`). Otra inmobiliaria: 404.
+ * No restaura una persona unida con otra (409 `PERSON_MERGED`, también si solo lo dice la nota de una unión
+ * anterior a `mergedIntoId`) ni una cuyo CUIT ya usa otra persona viva (409 `PERSON_RESTORE_CONFLICT`). Un DNI
+ * repetido no impide restaurar: se informa en `dniTwin`. Otra inmobiliaria: 404.
  */
 export async function restorePersonInTx(
   tx: any,
@@ -105,26 +122,32 @@ export async function restorePersonInTx(
   personId: string,
   options: { restoreProfile?: 'same-date' | 'always'; operation?: string } = {},
 ): Promise<PersonRestoreSummary> {
+  const operation = options.operation ?? 'persons.restore';
   await lockForRemoval(tx, 'persons', ids.tenantId, personId);
   const person = await tx.person.findFirst({
     where: { id: personId, ...includeDeleted() },
-    include: { providerProfile: true },
+    include: { providerProfile: true, roles: { select: { role: true } } },
   });
   if (!person) throw new NotFoundException({ error: 'PERSON_NOT_FOUND', message: 'Person not found' });
   if (!person.deletedAt) throw notDeleted(personId);
-  if (person.mergedIntoId) {
+  const mergedIntoId = mergedIntoOf(person);
+  if (mergedIntoId) {
     const into = await tx.person.findFirst({
-      where: { id: person.mergedIntoId, ...includeDeleted() },
+      where: { id: mergedIntoId, ...includeDeleted() },
       select: { id: true, firstName: true, lastName: true },
     });
     throw new ConflictException({
       error: 'PERSON_MERGED',
       message: 'La persona se unió con otra: no se restaura. Sus datos están en la persona con la que se unió.',
-      mergedIntoId: person.mergedIntoId,
+      mergedIntoId,
       mergedInto: into ? { id: into.id, name: personName(into) } : null,
     });
   }
-  await assertNoLiveTwin(tx, ids.tenantId, person);
+
+  await lockCuitDigits(tx, ids.tenantId, person.cuit);
+  const cuitTwin = await liveTwin(tx, ids.tenantId, personId, 'cuit', (person.cuit ?? '').replace(/\D/g, ''));
+  if (cuitTwin) throw cuitConflict(cuitTwin);
+  const dniTwin = await liveTwin(tx, ids.tenantId, personId, 'dni', comparableDni(person.dni));
 
   try {
     await tx.person.update({ where: { id: personId, ...includeDeleted() }, data: { ...restoreData(), isActive: true } });
@@ -141,12 +164,22 @@ export async function restorePersonInTx(
   }
 
   // Perfil de proveedor: vuelve el que cayó con ella (misma fecha), o siempre si lo pide la restauración del proveedor.
+  // Vuelve como estaba antes de la baja; la persona solo «vuelve como proveedor» si además tiene el rol.
   const profile = person.providerProfile;
   const profileFell =
     !!profile?.deletedAt &&
     (options.restoreProfile === 'always' || profile.deletedAt.getTime() === person.deletedAt.getTime());
+  const isProvider = person.roles.some((r: { role: string }) => r.role === PersonRole.Proveedor);
   if (profileFell) {
     await tx.providerProfile.update({ where: { id: profile.id, ...includeDeleted() }, data: restoreData() });
+    await audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'ProviderProfile',
+      entityId: profile.id,
+      before: { id: profile.id, deletedAt: profile.deletedAt, deletedById: profile.deletedById, isActive: profile.isActive },
+      after: { id: profile.id, deletedAt: null, deletedById: null, isActive: profile.isActive },
+      metadata: { operation: `${operation}-cascade`, personId },
+    });
   }
 
   // Interesados: vuelven los que arrastró la baja de la persona; los demás eliminados se informan.
@@ -173,9 +206,10 @@ export async function restorePersonInTx(
     personId,
     leadsRestored: dragged.map((l) => ({ id: l.id })),
     leadsNotRestored: separate.map((l) => ({ id: l.id, reason: 'deleted-separately' as const })),
-    providerProfileRestored: profileFell,
-    providerProfilePaused: profileFell ? profile.isActive === false : false,
+    providerProfileRestored: profileFell && isProvider,
+    providerProfilePaused: profileFell && isProvider ? profile.isActive === false : false,
     portalAccess: credential || invitations > 0 ? 'needs-invite' : 'none',
+    dniTwin: dniTwin ? { id: dniTwin.id, name: personName(dniTwin) } : null,
   };
 
   await audit.record(tx, {
@@ -185,11 +219,12 @@ export async function restorePersonInTx(
     before: snapshot(person),
     after: { id: personId, deletedAt: null, deletedById: null, isActive: true },
     metadata: {
-      operation: options.operation ?? 'persons.restore',
+      operation,
       leadsRestored: summary.leadsRestored.map((l) => l.id),
       leadsNotRestored: summary.leadsNotRestored,
       providerProfileId: profileFell ? profile.id : null,
       portalAccess: summary.portalAccess,
+      dniTwinId: summary.dniTwin?.id ?? null,
     },
   });
   return summary;

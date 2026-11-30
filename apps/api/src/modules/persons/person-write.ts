@@ -93,8 +93,52 @@ export async function assertCuitAvailable(
   if (rows.length > 0) throw rows[0].deletedAt ? cuitOfDeleted(rows[0].id) : cuitTaken(rows[0].id);
 }
 
+/** Rechazos de un alta o un cambio porque el dato es de una persona eliminada: traen su id para ofrecer restaurarla. */
+const DELETED_OWNER_ERRORS = new Set(['PERSON_CUIT_BELONGS_TO_DELETED', 'PERSON_DNI_BELONGS_TO_DELETED']);
+
+/**
+ * Corre el alta o el cambio y, si se rechaza porque el CUIT o el DNI es de una persona eliminada, a quien no puede
+ * leer documentos según la política de lectura de la inmobiliaria le saca el id de esa persona: el 409 solo le dice
+ * que se lo pida a un Admin o a un Gerente. Así el alta no sirve para confirmar de quién es un documento.
+ */
+export async function hideDeletedOwnerUnlessReadable<T>(run: () => Promise<T>, canReadDocuments: () => Promise<boolean>): Promise<T> {
+  try {
+    return await run();
+  } catch (err) {
+    const body = (err as { response?: { error?: string } })?.response;
+    if (err instanceof ConflictException && body?.error && DELETED_OWNER_ERRORS.has(body.error) && !(await canReadDocuments())) {
+      throw new ConflictException({
+        error: body.error,
+        message: 'Ya existe una persona eliminada con ese dato. Pedile a un Admin o a un Gerente que la restaure.',
+      });
+    }
+    throw err;
+  }
+}
+
 /** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. */
-const MIN_DNI_DIGITS = 6;
+export const MIN_DNI_DIGITS = 6;
+
+/** Dígitos del DNI que se comparan, o '' si es de relleno (menos de {@link MIN_DNI_DIGITS}). */
+export function comparableDni(dni: string | null | undefined): string {
+  const digits = (dni ?? '').replace(/\D/g, '');
+  return digits.length >= MIN_DNI_DIGITS ? digits : '';
+}
+
+/**
+ * Bloqueo de aviso, hasta el fin de la transacción, por inmobiliaria y dígitos de CUIT. Lo toma la restauración de una
+ * persona antes de buscar otra viva con el mismo CUIT: dos restauraciones simultáneas de dos fichas eliminadas con
+ * los mismos dígitos (datos viejos escritos distinto) se turnan y la segunda ve viva a la primera.
+ *
+ * El alta y el cambio de CUIT no lo necesitan: comparan contra todas las fichas, también las eliminadas
+ * ({@link assertCuitAvailable}), así que siempre encuentran a la que se restaura; y dos altas a la vez escriben el CUIT
+ * en la forma única, que el índice `(tenantId, cuit)` no deja repetir.
+ */
+export async function lockCuitDigits(tx: RawClient, tenantId: string, cuit: string | null | undefined): Promise<void> {
+  const digits = (cuit ?? '').replace(/\D/g, '');
+  if (!digits) return;
+  await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId} || ':cuit:' || ${digits}))::text`);
+}
 
 /**
  * Rechaza el DNI de una persona eliminada de la inmobiliaria (ADR-0020, decisión del responsable de producto):
@@ -110,8 +154,8 @@ export async function assertDniNotOfDeleted(
   exceptPersonId?: string,
   currentDni?: string | null,
 ): Promise<void> {
-  const digits = (dni ?? '').replace(/\D/g, '');
-  if (digits.length < MIN_DNI_DIGITS) return;
+  const digits = comparableDni(dni);
+  if (!digits) return;
   if (exceptPersonId && (currentDni ?? '').replace(/\D/g, '') === digits) return;
   const rows = await db.$queryRaw<{ id: string; deletedAt: Date | null }[]>(Prisma.sql`
     -- incluye eliminados: el DNI de una eliminada se ofrece restaurar; la viva tiene prioridad.
