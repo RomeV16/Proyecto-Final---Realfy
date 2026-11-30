@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -612,7 +613,8 @@ export class PersonsService {
       if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
       if (!credential.isActive) return { personId, isActive: false, revokedSessions: 0 };
       await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
-      const revoked = await tx.portalRefreshToken.updateMany({ where: { personId, tenantId, isRevoked: false }, data: { isRevoked: true } });
+      // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
+      const revoked = { count: await revokePortalSessions(tx, { personId, tenantId }) };
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'InquilinoCredential',
