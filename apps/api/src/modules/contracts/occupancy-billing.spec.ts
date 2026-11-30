@@ -123,7 +123,9 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
   it.each(['2026-05-01', '2026-11-30', '2027-06-01'])('con hoy %s, ningún día facturado queda sin ocupar', (todayIso) => {
     const today = d(todayIso);
     let billedMonths = 0;
-    for (const row of combinations()) {
+    const rows = combinations();
+    expect(rows).toHaveLength(86);
+    for (const row of rows) {
       const until = occupiedUntil(row, today);
       for (const period of months) {
         const last = lastBilledDay(row, period);
