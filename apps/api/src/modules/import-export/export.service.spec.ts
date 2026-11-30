@@ -188,7 +188,19 @@ describe('ExportService: la exportación de personas respeta la política de lec
     expect(text).not.toContain('Banco Nacion');
     expect(text).not.toContain('ana.gomez');
     expect(text).toContain('Gomez');
-    expect(text.endsWith('"Columnas omitidas por la política de lectura de tu rol: CUIT/CUIL, Banco, CBU, Alias Bancario. Pedile a un Admin el archivo completo."')).toBe(true);
+    expect(text.endsWith('"# Realfy: Columnas omitidas por la política de lectura de tu rol: CUIT/CUIL, Banco, CBU, Alias Bancario. Pedile a un Admin el archivo completo."')).toBe(true);
+  });
+
+  it('CP-3275: el CSV con columnas omitidas se vuelve a importar sin una fila de más: el importador saltea la nota', async () => {
+    const { service } = withPolicy('Ventas', ['persons.document', 'persons.bankAccounts']);
+    const { CsvParserService } = await import('./csv-parser.service');
+    const parsed = new CsvParserService().parse((await service.exportPersonsCsv()).buffer);
+    expect(parsed.headers).toEqual(['Nombre', 'Apellido', 'Email', 'Teléfono', 'Teléfono 2', 'Condición Fiscal', 'Notas']);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.rows[0].slice(0, 2)).toEqual(['Ana', 'Gomez']);
+    // Un nombre que empieza con «#» sigue siendo una fila: solo se saltea la nota de Realfy con el resto vacío.
+    const own = new CsvParserService().parse(Buffer.from('Nombre,Apellido\r\n#1,Uno\r\n"# Realfy: nota",\r\n', 'utf-8'));
+    expect(own.rows).toEqual([['#1', 'Uno']]);
   });
 
   it('CP-3250: el Excel sin lectura de cuentas no trae banco, CBU ni alias y suma la hoja Información', async () => {

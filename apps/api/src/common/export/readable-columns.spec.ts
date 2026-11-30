@@ -33,7 +33,7 @@ describe('columnas de una exportación según la política de lectura (CP-3258)'
 
   it('la nota va al pie del CSV entre comillas y en una hoja aparte del Excel, solo si se omitió algo', () => {
     expect(withOmittedColumnsNote('a,b', [])).toBe('a,b');
-    expect(withOmittedColumnsNote('a,b', ['CBU'])).toBe(`a,b\r\n\r\n"${omittedColumnsNote(['CBU'])}"`);
+    expect(withOmittedColumnsNote('a,b', ['CBU'])).toBe(`a,b\r\n\r\n"# Realfy: ${omittedColumnsNote(['CBU'])}"`);
     expect(omittedColumnsSheet([])).toEqual([]);
     const [sheet] = omittedColumnsSheet(['CUIT/CUIL', 'CBU']);
     expect(sheet.name).toBe('Información');

@@ -56,9 +56,15 @@ export function omittedColumnsSheet(omitted: readonly string[]): XlsxSheet[] {
   ];
 }
 
-/** CSV con la nota de las columnas omitidas al pie, separada por una línea vacía (o el CSV tal cual). */
+/**
+ * Comienzo de una línea de comentario de un CSV que exporta Realfy: el importador la saltea (`CsvParserService`), así
+ * que reimportar el archivo no la toma como una fila.
+ */
+export const CSV_NOTE_PREFIX = '# Realfy:';
+
+/** CSV con la nota de las columnas omitidas al pie como una línea de comentario (o el CSV tal cual). */
 export function withOmittedColumnsNote(csv: string, omitted: readonly string[]): string {
   if (omitted.length === 0) return csv;
-  const note = omittedColumnsNote(omitted).replace(/"/g, '""');
+  const note = `${CSV_NOTE_PREFIX} ${omittedColumnsNote(omitted)}`.replace(/"/g, '""');
   return `${csv}\r\n\r\n"${note}"`;
 }
