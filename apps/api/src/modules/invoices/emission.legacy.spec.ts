@@ -163,7 +163,7 @@ describe('intentos heredados de una marca de emisión retirada', () => {
 
   it('CP-2782 (N2) — un comprobante de ARCA que no coincide con el documento o el total de la marca no se registra, ni sin otro intento sobre ese número', async () => {
     const { legacy, grant, emission, comprobantes, attempts } = await setup();
-    legacy({ payload: { legacyClaim: 'c-1', draft: { docTipo: 80, docNro: '20999999999', impTotal: '1000.00' }, legacy: { numero: 1, puntoDeVenta: 1, cbteTipo: 1 } } });
+    legacy({ payload: { legacyClaim: 'c-1', draft: { docTipo: 80, docNro: '20000000028', impTotal: '1000.00' }, legacy: { numero: 1, puntoDeVenta: 1, cbteTipo: 1 } } });
     grant(1);
     expect((await emission.retry(TENANT, 'legacy-1')).kind).toBe('failed');
     expect(comprobantes()).toHaveLength(0);

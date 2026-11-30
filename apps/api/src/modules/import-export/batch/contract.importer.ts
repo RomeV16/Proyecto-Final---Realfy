@@ -1,4 +1,5 @@
 import { byCode } from '../../../common/compare';
+import { occupyingRentalsWhere } from '../../contracts/contract-end';
 import Decimal from 'decimal.js';
 import {
   ContractPeriodKind,
@@ -113,26 +114,26 @@ async function assertNoOverlap(
   selfId: string | null,
 ) {
   if (row.status !== ContractStatus.Activo || row.contractType !== ContractType.Alquiler) return;
-  const start = new Date(row.startDate);
-  const end = new Date(row.actualEndDate ?? row.endDate);
-  const others = await db.contract.findMany({
+  // La misma regla que activar o crear por la API: los activos en esas fechas y los rescindidos cuyas llaves no
+  // volvieron (siguen ocupando la propiedad hasta «Registrar entrega»).
+  const clash = await db.contract.findFirst({
     where: {
       tenantId: ctx.tenantId,
-      propertyId,
-      status: ContractStatus.Activo,
-      contractType: ContractType.Alquiler,
-      ...(selfId ? { id: { not: selfId } } : {}),
+      ...occupyingRentalsWhere({
+        id: selfId,
+        propertyId,
+        contractType: ContractType.Alquiler,
+        startDate: new Date(row.startDate),
+        endDate: new Date(row.actualEndDate ?? row.endDate),
+      }),
     },
-    select: { externalRef: true, startDate: true, endDate: true, actualEndDate: true },
-  });
-  const clash = others.find((o: any) => {
-    const oEnd = o.actualEndDate ?? o.endDate;
-    return o.startDate.getTime() <= end.getTime() && start.getTime() <= oEnd.getTime();
+    select: { externalRef: true },
+    orderBy: { startDate: 'asc' },
   });
   if (clash) {
     throw new ImportRowError(
       'OVERLAPPING_ACTIVE_CONTRACT',
-      `The property already has an active contract in those dates${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
+      `The property already has an active contract in those dates, or a terminated one whose keys were not returned${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
       'propertyExternalRef',
     );
   }

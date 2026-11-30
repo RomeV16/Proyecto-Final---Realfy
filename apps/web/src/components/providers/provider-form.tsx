@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
-import { validateCuit } from '@realfy/shared';
+import { isValidCuit } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
 import { formatCuitInput } from '@/lib/cuit';
 import { Link } from '@/i18n/navigation';
@@ -95,7 +95,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
       return;
     }
     const cuit = values.cuit.trim();
-    if (cuit && !validateCuit(cuit.replace(/\D/g, ''))) {
+    if (cuit && !isValidCuit(cuit.replace(/\D/g, ''))) {
       setError(tForm('cuitInvalid'));
       return;
     }

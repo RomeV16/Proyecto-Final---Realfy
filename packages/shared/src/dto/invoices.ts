@@ -89,7 +89,8 @@ const isoDate = z.string().refine(isRealDate, 'Must be a real date (YYYY-MM-DD)'
 /** Cómo se informa el documento del receptor, según su tipo. */
 function validDocNumber(docTipo: number, docNro: string): boolean {
   if (docTipo === 99) return docNro === '0';
-  if (docTipo === 80 || docTipo === 86) return isValidCuit(docNro);
+  // Once dígitos, con o sin guiones (como se aceptaba), y el dígito verificador de la regla única.
+  if (docTipo === 80 || docTipo === 86) return /^\d{2}-?\d{8}-?\d$/.test(docNro) && isValidCuit(docNro);
   if (docTipo === 96) return /^\d{7,8}$/.test(docNro);
   return false;
 }

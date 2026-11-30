@@ -262,7 +262,7 @@ describe('ArcaService', () => {
     it('returns null when PadronA5Service returns null', async () => {
       padronA5Mock.lookup.mockResolvedValueOnce(null);
 
-      const result = await service.padronLookup('tenant-1', 'issuer-A', '20-99999999-9');
+      const result = await service.padronLookup('tenant-1', 'issuer-A', '20-00000002-8');
       expect(result).toBeNull();
     });
   });

@@ -25,7 +25,8 @@ import {
   ServicePaymentPlan,
   ServiceType,
 } from '../enums';
-import { canonicalCuit, CUIT_INPUT_MAX, externalRefSchema, validateCuit } from './person.schema';
+import { canonicalCuit, CUIT_INPUT_MAX, externalRefSchema } from './person.schema';
+import { isValidCuit } from '../cuit';
 
 /**
  * Contrato JSON del importador desde el sistema anterior. Cada fila se valida
@@ -99,7 +100,7 @@ export const ImportPersonSchema = z
     cuit: z
       .string()
       .max(CUIT_INPUT_MAX)
-      .refine(validateCuit, { message: 'Invalid CUIT/CUIL check digit' })
+      .refine(isValidCuit, { message: 'Invalid CUIT/CUIL check digit' })
       .transform(canonicalCuit)
       .optional(),
     fiscalCondition: z.nativeEnum(FiscalCondition).optional(),

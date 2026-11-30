@@ -329,7 +329,7 @@ describe('Contract activation (e2e)', () => {
       await http()
         .post(`/api/contracts/${contractId}/terminate`)
         .set('Authorization', `Bearer ${user.accessToken}`)
-        .send({})
+        .send({ reason: 'Rescisión de prueba' })
         .expect(201);
 
       const res = await http()

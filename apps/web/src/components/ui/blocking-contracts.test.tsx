@@ -43,7 +43,7 @@ describe('BlockingContracts / DeleteBlockedNotice', () => {
 
   it('muestra el texto localizado del código junto a los enlaces', () => {
     renderEs(<DeleteBlockedNotice error={conflict()} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido o Borrador)');
+    expect(screen.getByRole('alert')).toHaveTextContent('contratos abiertos (Activo, Vencido sin cerrar o Borrador)');
     expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 

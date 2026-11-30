@@ -8,6 +8,7 @@ import { FollowUpsScheduler } from './follow-ups.scheduler';
 import { FollowUpsService } from './follow-ups.service';
 import { OralExtensionService } from './oral-extension.service';
 import { ContractHandoverService } from './contract-handover.service';
+import { ContractTerminationService } from './contract-termination.service';
 import { RenewalAddendumPdfService } from './renewal-addendum-pdf.service';
 import { ContractRenewalService } from './contract-renewal.service';
 
@@ -20,6 +21,7 @@ import { ContractRenewalService } from './contract-renewal.service';
     FollowUpsScheduler,
     OralExtensionService,
     ContractHandoverService,
+    ContractTerminationService,
     ContractRenewalService,
     RenewalAddendumPdfService,
   ],

@@ -2,48 +2,12 @@ import { z } from 'zod';
 import { deletedFilterFields, resolveDeletedFilter } from './deleted-filter.schema';
 import { PersonRole, FiscalCondition, PersonType, PayoutMethod, Currency } from '../enums';
 import { multiEnum } from './multi-value';
+import { cuitDigits, isValidCuit } from '../cuit';
 
-// ─── CUIT/CUIL Validation ───────────────────────────────
+// ─── CUIT/CUIL ──────────────────────────────────────────
 
-/**
- * Argentine CUIT/CUIL check-digit validation.
- * Format: XX-XXXXXXXX-X where the last digit is a check digit.
- *
- * Algorithm:
- * 1. Strip dashes → 11 digits
- * 2. Multiply each of the first 10 digits by weights [5,4,3,2,7,6,5,4,3,2]
- * 3. Sum products, mod 11 → remainder
- * 4. Check digit = 11 - remainder (with special cases: 11→0, 10→invalid for most prefixes)
- */
-export function validateCuit(cuit: string): boolean {
-  // Con o sin guiones, puntos o espacios: se validan los dígitos, los mismos que `canonicalCuit` guarda
-  const clean = cuitDigits(cuit);
-  if (!/^\d{11}$/.test(clean)) return false;
-
-  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
-  const digits = clean.split('').map(Number);
-
-  let sum = 0;
-  for (let i = 0; i < 10; i++) {
-    sum += digits[i] * weights[i];
-  }
-
-  const remainder = sum % 11;
-  const checkDigit = 11 - remainder;
-
-  // Special cases
-  if (checkDigit === 11) return digits[10] === 0;
-  if (checkDigit === 10) return false; // invalid CUIT
-  return digits[10] === checkDigit;
-}
-
-/**
- * El CUIT/CUIL sin los separadores habituales (espacios, puntos y guiones). Cualquier otro carácter que
- * no sea un dígito queda, y hace inválido el CUIT: la validación y la forma única usan este mismo criterio.
- */
-export function cuitDigits(cuit: string): string {
-  return cuit.replace(/[\s.\-]/g, '');
-}
+// La validación del dígito verificador es una sola (`isValidCuit`, en `../cuit`).
+export { cuitDigits } from '../cuit';
 
 /**
  * Forma única en que se guarda un CUIT/CUIL: `XX-XXXXXXXX-X`, la misma que
@@ -66,7 +30,7 @@ export const cuitField = z
   .max(CUIT_INPUT_MAX)
   .optional()
   .nullable()
-  .refine((val) => !val || validateCuit(val), { message: 'Invalid CUIT/CUIL check digit' })
+  .refine((val) => !val || isValidCuit(val), { message: 'Invalid CUIT/CUIL check digit' })
   .transform((val) => (val ? canonicalCuit(val) : val === undefined ? undefined : null));
 
 // ─── Person CRUD ────────────────────────────────────────

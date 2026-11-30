@@ -688,6 +688,7 @@ describe('Contracts (e2e)', () => {
       const res = await request(app.getHttpServer())
         .post(`/api/contracts/${contract.id}/terminate`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ reason: 'Rescisión de prueba' })
         .expect(201);
 
       expect(res.body.status).toBe(ContractStatus.Rescindido);
@@ -700,6 +701,7 @@ describe('Contracts (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/contracts/${contract.id}/terminate`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ reason: 'Rescisión de prueba' })
         .expect(201);
 
       const listRes = await request(app.getHttpServer())

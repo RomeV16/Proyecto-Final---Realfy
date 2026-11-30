@@ -39,7 +39,13 @@ describe('PropertiesService.softDelete', () => {
     const err = await service.softDelete('pr-1').catch((e) => e);
     expect(err).toBeInstanceOf(ConflictException);
     expect(err.getResponse()).toMatchObject({ error: 'PROPERTY_HAS_ACTIVE_CONTRACTS', activeContracts: 1 });
-    expect(tx.contract.findMany.mock.calls[0][0].where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
+    // CP-2990: un Vencido cerrado por la entrega (inactivo y con fecha de cierre) ya no cuenta como abierto.
+    expect(tx.contract.findMany.mock.calls[0][0].where.OR).toEqual([
+      { status: { in: ['Activo', 'Borrador'] } },
+      { status: 'Vencido', OR: [{ isActive: true }, { closedAt: null }] },
+      // R2/R3: el rescindido con las llaves sin devolver sigue ocupándola.
+      { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
+    ]);
     expect(tx.property.update).not.toHaveBeenCalled();
   });
 

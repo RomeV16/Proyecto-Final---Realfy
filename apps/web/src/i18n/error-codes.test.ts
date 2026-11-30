@@ -12,7 +12,8 @@ import en from './messages/en.json';
  */
 const MODULES = ['contracts', 'follow-ups', 'deposits'];
 const API_MODULES = fileURLToPath(new URL('../../../api/src/modules/', import.meta.url));
-const EMIT = /(?:error:\s*|badRequest\(\s*|conflict\(\s*|notFound\(\s*|forbidden\(\s*)'([A-Z][A-Z0-9_]{3,})'/g;
+// Además del cuerpo del error, el código que la entrega y la rescisión le pasan a la evaluación común del fin del contrato.
+const EMIT = /(?:error:\s*|badRequest\(\s*|conflict\(\s*|notFound\(\s*|forbidden\(\s*|(?:assertEndAllowed|endProblem)\(\w+,\s*)'([A-Z][A-Z0-9_]{3,})'/g;
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -32,7 +33,7 @@ describe('errors.codes cubre los códigos que emite el servidor (CP-2660)', () =
 
   it('encuentra los códigos de los módulos', () => {
     expect(emitted.size).toBeGreaterThan(50);
-    for (const code of ['HANDOVER_TOO_EARLY', 'CONTRACT_BUSY', 'USE_TERMINATE', 'SCHEDULE_NOT_PENDING']) expect(emitted.has(code)).toBe(true);
+    for (const code of ['HANDOVER_TOO_EARLY', 'TERMINATION_TOO_EARLY', 'CONTRACT_BUSY', 'USE_TERMINATE', 'SCHEDULE_NOT_PENDING']) expect(emitted.has(code)).toBe(true);
   });
 
   it.each([

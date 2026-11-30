@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import {
   AcceptInvitationSchema,
@@ -79,6 +80,16 @@ export class UsersService {
       }),
     ]);
 
+    // Una invitación vencida porque su correo ya tiene cuenta (se aceptó otra, acá o en otra inmobiliaria) lo dice.
+    const expiredEmails = invitations.filter((i: any) => isExpired(i.expiresAt)).map((i: any) => i.email);
+    const registered = new Set<string>(
+      expiredEmails.length
+        ? (await this.prisma.baseClient.user.findMany({ where: { email: { in: expiredEmails } }, select: { email: true } })).map(
+            (u: { email: string }) => u.email,
+          )
+        : [],
+    );
+
     const members: TeamMember[] = [
       ...users.map((u: any) => ({
         id: u.id,
@@ -105,6 +116,7 @@ export class UsersService {
         createdAt: i.createdAt.toISOString(),
         invitationExpiresAt: i.expiresAt.toISOString(),
         invitationExpired: isExpired(i.expiresAt),
+        invitationExpiredReason: isExpired(i.expiresAt) && registered.has(i.email) ? ('EMAIL_REGISTERED' as const) : null,
       })),
     ];
     return members.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -373,18 +385,35 @@ export class UsersService {
     const passwordHash = await bcrypt.hash(validated.password, this.bcryptRounds);
 
     const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      // Primero se bloquean, ordenadas por id, todas las invitaciones pendientes de ese correo: dos aceptaciones a la
+      // vez de invitaciones distintas al mismo correo se turnan en vez de interbloquearse.
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM user_invitations
+        WHERE lower(email) = lower(${invitation.email}) AND "acceptedAt" IS NULL
+        ORDER BY id
+        FOR UPDATE`);
       // Reclama la invitación primero: si dos pedidos llegan juntos, solo uno
       // pasa de acceptedAt = null.
+      const now = new Date();
       const claimed = await tx.userInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null },
-        data: { acceptedAt: new Date() },
+        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
+        data: { acceptedAt: now },
       });
       if (claimed.count !== 1) {
-        throw new BadRequestException({
-          error: 'INVITATION_ALREADY_ACCEPTED',
-          message: 'This invitation has already been accepted',
-        });
+        // Ya aceptada, o vencida mientras tanto (otra invitación del mismo correo se aceptó primero).
+        const current = await tx.userInvitation.findUnique({ where: { id: invitation.id }, select: { acceptedAt: true } });
+        throw new BadRequestException(
+          current?.acceptedAt
+            ? { error: 'INVITATION_ALREADY_ACCEPTED', message: 'This invitation has already been accepted' }
+            : { error: 'INVITATION_EXPIRED', message: 'This invitation has expired' },
+        );
       }
+      // Un correo, una cuenta: las demás invitaciones pendientes de ese correo (de esta o de otra inmobiliaria) vencen
+      // en la misma transacción y ya no se pueden usar.
+      await tx.userInvitation.updateMany({
+        where: { email: { equals: invitation.email, mode: 'insensitive' }, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
+        data: { expiresAt: now },
+      });
       return tx.user.create({
         data: {
           email: normalizeLoginEmail(invitation.email),

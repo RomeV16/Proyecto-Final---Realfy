@@ -36,7 +36,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
   };
   const base = {
     refreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-    user: { findFirst: jest.fn().mockResolvedValue(null) },
+    user: { findFirst: jest.fn().mockResolvedValue(null), findMany: jest.fn().mockResolvedValue([]) },
     userInvitation: { findUnique: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn(),
   };
@@ -207,10 +207,35 @@ describe('UsersService', () => {
       base.userInvitation.findUnique.mockResolvedValue({
         id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
       });
-      const tx = { userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) }, user: { create: jest.fn() } };
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 0 }), findUnique: jest.fn().mockResolvedValue({ acceptedAt: new Date() }) },
+        user: { create: jest.fn() },
+      };
       base.$transaction.mockImplementation((fn: any) => fn(tx));
       await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_ALREADY_ACCEPTED' } });
       expect(tx.user.create).not.toHaveBeenCalled();
+      // Vencida mientras tanto (se aceptó otra del mismo correo): INVITATION_EXPIRED.
+      tx.userInvitation.findUnique.mockResolvedValue({ acceptedAt: null });
+      await expect(service.acceptInvitation(body)).rejects.toMatchObject({ response: { error: 'INVITATION_EXPIRED' } });
+    });
+
+    it('CP-3007 — bloquea primero, ordenadas por id, las invitaciones pendientes del correo y después vence las demás', async () => {
+      const { service, base } = build();
+      base.userInvitation.findUnique.mockResolvedValue({
+        id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
+      });
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
+        userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        user: { create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'u', ...data })) },
+      };
+      base.$transaction.mockImplementation((fn: any) => fn(tx));
+      await service.acceptInvitation(body);
+      const sql = tx.$queryRaw.mock.calls[0][0].sql;
+      expect(sql).toMatch(/ORDER BY id\s+FOR UPDATE/);
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.userInvitation.updateMany.mock.invocationCallOrder[0]);
+      expect(tx.userInvitation.updateMany.mock.calls[1][0].where).toMatchObject({ acceptedAt: null, id: { not: 'i' } });
     });
 
     it('crea el usuario con el rol de la invitación', async () => {
@@ -219,6 +244,7 @@ describe('UsersService', () => {
         id: 'i', email: 'n@x.com', role: 'Ventas', tenantId: 't1', acceptedAt: null, expiresAt: new Date(Date.now() + 1e6),
       });
       const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([]),
         userInvitation: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
         user: { create: jest.fn().mockImplementation(async ({ data }) => ({ id: 'u', ...data })) },
       };

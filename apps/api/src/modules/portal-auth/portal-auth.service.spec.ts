@@ -66,7 +66,12 @@ describe('PortalAuthService', () => {
       const tx = {
         $queryRaw: jest.fn().mockResolvedValue([]),
         person: { findMany: jest.fn().mockResolvedValue(deletedInTx) },
-        portalInvitation: { updateMany: jest.fn().mockResolvedValue({ count: claimed }) },
+        portalInvitation: {
+          // El reclamo condicional devuelve `claimed`; vencer las demás pendientes, las que haya.
+          updateMany: jest.fn().mockResolvedValueOnce({ count: claimed }).mockResolvedValue({ count: 0 }),
+          findUnique: jest.fn().mockResolvedValue({ acceptedAt: claimed ? null : new Date() }),
+        },
+        portalRefreshToken: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
         inquilinoCredential: { upsert: jest.fn().mockResolvedValue({ id: 'cred-1' }) },
       };
       prisma.baseClient.$transaction.mockImplementation(async (fn: any) => fn(tx));
@@ -86,7 +91,7 @@ describe('PortalAuthService', () => {
       expect(err).toBeInstanceOf(BadRequestException);
       expect(err.getResponse()).toMatchObject({ error: 'INVITATION_ALREADY_ACCEPTED' });
       expect(tx.portalInvitation.updateMany).toHaveBeenCalledWith({
-        where: { id: 'inv-1', acceptedAt: null },
+        where: { id: 'inv-1', acceptedAt: null, expiresAt: { gt: expect.any(Date) } },
         data: { acceptedAt: expect.any(Date) },
       });
       expect(tx.inquilinoCredential.upsert).not.toHaveBeenCalled();
@@ -110,7 +115,10 @@ describe('PortalAuthService', () => {
       await service.setPassword('token', 'Password123!').catch(() => undefined);
 
       const order = (m: jest.Mock) => m.mock.invocationCallOrder[0];
-      expect(tx.$queryRaw.mock.calls[0][0].sql ?? String(tx.$queryRaw.mock.calls[0][0])).toMatch(/FOR SHARE/);
+      // Primero la persona en exclusivo (dos aceptaciones a la vez se turnan), después la comprobación compartida.
+      const sql = (i: number) => tx.$queryRaw.mock.calls[i][0].sql ?? String(tx.$queryRaw.mock.calls[i][0]);
+      expect(sql(0)).toMatch(/FOR UPDATE/);
+      expect(sql(1)).toMatch(/FOR SHARE/);
       expect(order(tx.person.findMany)).toBeLessThan(order(tx.portalInvitation.updateMany));
       expect(order(tx.portalInvitation.updateMany)).toBeLessThan(order(tx.inquilinoCredential.upsert));
     });
@@ -123,6 +131,31 @@ describe('PortalAuthService', () => {
       await service.setPassword('token', 'Password123!').catch(() => undefined);
 
       expect(tx.inquilinoCredential.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('CP-2986 — al aceptar vence las demás pendientes de la persona y revoca sus sesiones anteriores, en la misma transacción', async () => {
+      const tx = txWith(1);
+      jwtService.sign.mockReturnValue('signed.jwt.token');
+      prisma.baseClient.portalRefreshToken.create.mockResolvedValue({});
+
+      await service.setPassword('token', 'Password123!').catch(() => undefined);
+
+      expect(tx.portalInvitation.updateMany).toHaveBeenNthCalledWith(2, {
+        where: { personId: 'person-1', acceptedAt: null, expiresAt: { gt: expect.any(Date) }, id: { not: 'inv-1' } },
+        data: { expiresAt: expect.any(Date) },
+      });
+      expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({ where: { personId: 'person-1', isRevoked: false }, data: { isRevoked: true, expiresAt: expect.any(Date) } });
+      expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({ where: { personId: 'person-1', expiresAt: { gt: expect.any(Date) } }, data: { expiresAt: expect.any(Date) } });
+    });
+
+    it('CP-2985 — una invitación que venció mientras se aceptaba (se emitió o se aceptó otra) responde INVITATION_EXPIRED', async () => {
+      const tx = txWith(0);
+      tx.portalInvitation.findUnique.mockResolvedValue({ acceptedAt: null });
+
+      const err = await service.setPassword('token', 'Password123!').catch((e) => e);
+
+      expect(err.getResponse()).toMatchObject({ error: 'INVITATION_EXPIRED' });
+      expect(tx.inquilinoCredential.upsert).not.toHaveBeenCalled();
     });
   });
 
@@ -293,14 +326,24 @@ describe('PortalAuthService', () => {
       prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(PORTAL_REFRESH_GRACE_MS + 5_000));
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
       expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledWith({
-        where: { personId: 'person-1' },
-        data: { isRevoked: true },
+        where: { personId: 'person-1', isRevoked: false },
+        data: { isRevoked: true, expiresAt: expect.any(Date) },
       });
 
       prisma.baseClient.portalRefreshToken.updateMany.mockClear();
       prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(null);
       await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
-      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(1);
+      // Las vivas se revocan y todas vencen: dos escrituras.
+      expect(prisma.baseClient.portalRefreshToken.updateMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('CP-3005 — un token revocado en bloque (vencido) no tiene gracia: 401 sin buscar sucesor ni cortar la sesión nueva', async () => {
+      prisma.baseClient.portalRefreshToken.findUnique.mockResolvedValue(stored({ isRevoked: true, expiresAt: new Date(Date.now() - 1_000) }));
+      prisma.baseClient.portalRefreshToken.findFirst.mockResolvedValue(successor(1_000));
+      prisma.baseClient.portalRefreshToken.updateMany.mockClear();
+      await expect(service.refreshToken('tok')).rejects.toMatchObject({ response: { error: 'TOKEN_REVOKED' } });
+      expect(prisma.baseClient.portalRefreshToken.findFirst).not.toHaveBeenCalled();
+      expect(prisma.baseClient.portalRefreshToken.updateMany).not.toHaveBeenCalled();
     });
 
     it('dentro de la ventana, una credencial dada de baja tampoco recibe el par', async () => {
@@ -317,8 +360,8 @@ describe('PortalAuthService', () => {
       expect(
         prisma.baseClient.portalRefreshToken.updateMany,
       ).toHaveBeenCalledWith({
-        where: { personId: 'person-1' },
-        data: { isRevoked: true },
+        where: { personId: 'person-1', isRevoked: false },
+        data: { isRevoked: true, expiresAt: expect.any(Date) },
       });
     });
   });

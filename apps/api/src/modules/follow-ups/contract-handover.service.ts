@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
   ContractAgreementKind,
   ContractStatus,
@@ -15,22 +15,18 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
+import { EDITABLE_SETTLEMENT, assertEndAllowed, assessContractEnd, billingEndDate, dayIso, monthStart, occupancyAfterEnd } from '../contracts/contract-end';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
 import { ContractsService } from '../contracts/contracts.service';
 import { occupiesRentalOperation, occupyRentalOperation } from '../contracts/property-occupancy';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { FollowUpsService } from './follow-ups.service';
 
-const dayIso = (d: Date) => d.toISOString().slice(0, 10);
-const monthStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
-const endOfMonth = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0));
-
-/** Estados de una liquidación que todavía se edita (el prorrateo se recalcula) frente a las ya emitidas. */
-const EDITABLE = ['Borrador', 'Revision'];
-const NOT_ISSUED = [...EDITABLE, 'Anulada'];
+/** Estados de una liquidación que no está emitida. */
+const NOT_ISSUED = [...EDITABLE_SETTLEMENT, 'Anulada'];
 
 /** Operaciones auditadas que mueven el fin real de un contrato: la última de ellas es la que se puede deshacer. */
-const END_OPERATIONS = ['handover', 'handover-undo', 'oral-extension', 'oral-extension-undo'];
+const END_OPERATIONS = ['handover', 'handover-undo', 'oral-extension', 'oral-extension-undo', 'termination'];
 
 /** Lo que la entrega informa además del contrato: lo que no se pudo ajustar solo y lo que queda por hacer. */
 export interface HandoverReport {
@@ -42,6 +38,8 @@ export interface HandoverReport {
   settledMonth: { liquidacionId: string; period: string; status: string } | null;
   /** Depósito sin devolver: el egreso es donde se liquida. */
   deposit: { id: string; amount: string; currency: string; status: string } | null;
+  /** Llaves devueltas después del fin que se factura: días de ocupación posteriores e importe sugerido (no se cobra solo). */
+  postTermination?: PostTermination | null;
 }
 
 /**
@@ -49,7 +47,9 @@ export interface HandoverReport {
  *
  * Registrar la entrega es el cierre normal de un contrato cuyo inquilino se fue: la fecha queda como fin
  * real (el último mes se prorratea hasta ella), el contrato pasa a Vencido, inactivo y con fecha de cierre,
- * y deja de ocupar la propiedad. Rescindir, en cambio, es terminar antes de plazo con su motivo.
+ * y deja de ocupar la propiedad. Rescindir, en cambio, es terminar antes de plazo con su motivo
+ * (`ContractTerminationService`, con las mismas reglas del fin real); un contrato rescindido registra después la
+ * entrega de las llaves sin dejar de estar rescindido.
  */
 @Injectable()
 export class ContractHandoverService {
@@ -76,48 +76,26 @@ export class ContractHandoverService {
     const report = await runLocked(this.prisma, async (tx: any): Promise<HandoverReport> => {
       const contract = await lockContract(tx, tenantId, contractId);
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-      // Activo, o vencido sin decisión (heredado de una importación: sigue activo y sin fecha de cierre).
+      // Activo, o vencido sin decisión (heredado de una importación: sigue activo y sin fecha de cierre), o rescindido
+      // y todavía sin la devolución de las llaves.
       const undecided = contract.status === ContractStatus.Vencido && contract.isActive && !contract.closedAt;
-      if (contract.status !== ContractStatus.Activo && !undecided) {
-        throw conflict('CONTRACT_NOT_ACTIVE', 'Only an active contract (or an expired one without a decision) can be handed over');
+      const rescinded = contract.status === ContractStatus.Rescindido && !contract.deliveredAt;
+      if (contract.status !== ContractStatus.Activo && !undecided && !rescinded) {
+        throw conflict(
+          'CONTRACT_NOT_ACTIVE',
+          'Only an active contract, an expired one without a decision or a terminated one without its handover can be handed over',
+        );
       }
       if (deliveredAt.getTime() < contract.startDate.getTime()) {
         throw badRequest('HANDOVER_BEFORE_START', 'The handover cannot be before the contract starts');
       }
+      if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, input.note ?? null);
 
       // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
-      const lastIssued = await tx.liquidacion.findFirst({
-        where: { contractId, status: { notIn: NOT_ISSUED } },
-        orderBy: { period: 'desc' },
-        select: { id: true, period: true, status: true },
-      });
-      if (lastIssued && deliveredAt.getTime() < new Date(lastIssued.period).getTime()) {
-        const minimum = dayIso(new Date(lastIssued.period));
-        throw new ConflictException({
-          error: 'HANDOVER_TOO_EARLY',
-          message: `The handover cannot be before ${minimum}, the start of the last issued period (settlement ${lastIssued.id}): void it or pick a later date`,
-          minimum,
-          // La liquidación que fija el mínimo: es la que hay que anular si la entrega fue antes.
-          settlement: { id: lastIssued.id, period: lastIssued.period, status: lastIssued.status },
-        });
-      }
-      const deliveryMonth = monthStart(deliveredAt);
-      const later = await tx.liquidacion.findMany({
-        where: { contractId, status: { in: EDITABLE }, period: { gt: deliveryMonth } },
-        select: { id: true, period: true },
-        orderBy: { period: 'asc' },
-      });
-      if (later.length > 0) {
-        throw new ConflictException({
-          error: 'CONTRACT_HAS_DRAFT_SETTLEMENTS',
-          message: 'There are draft settlements after the handover month: delete them first',
-          settlements: later.map((l: { id: string; period: Date }) => ({ id: l.id, period: l.period })),
-        });
-      }
-      const issuedThatMonth =
-        lastIssued && new Date(lastIssued.period).getTime() === deliveryMonth.getTime() && deliveredAt.getTime() < endOfMonth(deliveredAt).getTime()
-          ? lastIssued
-          : null;
+      const end = await assessContractEnd(tx, contractId, deliveredAt);
+      assertEndAllowed(end, 'HANDOVER_TOO_EARLY', 'handover');
+      const deliveryMonth = end.month;
+      const issuedThatMonth = end.issuedThatMonth;
 
       const oldEnd = getEffectiveEndDate(contract);
       const skippedSchedule: { id: string }[] = await tx.adjustmentSchedule.findMany({
@@ -126,7 +104,7 @@ export class ContractHandoverService {
       });
       await tx.contract.update({
         where: { id: contractId },
-        data: { actualEndDate: deliveredAt, status: ContractStatus.Vencido, isActive: false, closedAt: new Date() },
+        data: { actualEndDate: deliveredAt, deliveredAt, status: ContractStatus.Vencido, isActive: false, closedAt: new Date() },
       });
       await tx.adjustmentSchedule.updateMany({
         where: { contractId, status: ScheduleStatus.Pending },
@@ -137,17 +115,13 @@ export class ContractHandoverService {
       // El borrador del mes de la entrega pasa al alquiler prorrateado hasta la fecha, en la misma transacción.
       const drafts = await this.liquidaciones.recalculateDraftRent(tx, tenantId, contractId, deliveryMonth, 'handover-prorate');
 
-      const deposit = await tx.contractDeposit.findFirst({
-        where: { contractId, status: { not: DepositStatus.Devuelto } },
-        select: { id: true, amount: true, currency: true, status: true },
-      });
       const report: HandoverReport = {
         recalculatedPeriods: drafts.recalculated,
         keptPeriods: drafts.kept,
         settledMonth: issuedThatMonth
           ? { liquidacionId: issuedThatMonth.id, period: dayIso(new Date(issuedThatMonth.period)), status: issuedThatMonth.status }
           : null,
-        deposit: deposit ? { id: deposit.id, amount: deposit.amount.toString(), currency: deposit.currency, status: deposit.status } : null,
+        deposit: await pendingDeposit(tx, contractId),
       };
       await this.audit.record(tx, {
         action: 'UPDATE',
@@ -168,6 +142,7 @@ export class ContractHandoverService {
             isActive: contract.isActive,
             actualEndDate: contract.actualEndDate,
             closedAt: contract.closedAt,
+            deliveredAt: contract.deliveredAt ?? null,
           }),
           recalculatedPeriods: report.recalculatedPeriods,
           // La liquidación del mes de la entrega ya emitida por el mes completo queda como estaba: constancia.
@@ -184,6 +159,47 @@ export class ContractHandoverService {
   }
 
   /**
+   * La entrega de las llaves de un contrato ya rescindido (ADR-0023). El contrato sigue Rescindido y la rescisión fija
+   * el fin de la facturación: la entrega guarda `deliveredAt` y libera la propiedad, pero no mueve el fin real ni toca
+   * liquidaciones. Si las llaves volvieron después de la fecha de la rescisión, informa los días de ocupación
+   * posteriores y un importe sugerido (el alquiler vigente prorrateado) para cargarlo, si corresponde, como cargo al
+   * inquilino (`POST /contracts/:id/post-termination-charge`). Nunca se cobra solo.
+   */
+  private async registerAfterTermination(tx: any, contract: any, deliveredAt: Date, note: string | null): Promise<HandoverReport> {
+    const contractId: string = contract.id;
+    await tx.contract.update({ where: { id: contractId }, data: { deliveredAt } });
+    // La propiedad seguía ocupada por este contrato hasta la entrega de las llaves.
+    await this.contracts.releaseProperty(tx, contract);
+    const end = billingEndDate(contract);
+    const report: HandoverReport = {
+      recalculatedPeriods: [],
+      keptPeriods: [],
+      settledMonth: null,
+      deposit: await pendingDeposit(tx, contractId),
+      postTermination: end ? postTerminationOf(contract, end, deliveredAt) : null,
+    };
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contractId,
+      before: auditJson({ status: contract.status, deliveredAt: contract.deliveredAt ?? null }),
+      after: auditJson({ status: contract.status, deliveredAt }),
+      metadata: {
+        operation: 'handover',
+        afterTermination: true,
+        note,
+        followUpIds: [],
+        skippedScheduleIds: [],
+        previous: auditJson({ deliveredAt: contract.deliveredAt ?? null }),
+        recalculatedPeriods: [],
+        postTermination: report.postTermination,
+        depositPending: report.deposit,
+      },
+    });
+    return report;
+  }
+
+  /**
    * Deshace una entrega cargada por error: el contrato vuelve exactamente a como estaba (estado, `isActive`, fin
    * real, fecha de cierre, cronograma salteado, seguimientos y ocupación de la propiedad). Solo si la entrega es lo
    * último que le pasó al fin del contrato, no hay liquidaciones generadas después de ella y otro alquiler no ocupa
@@ -195,8 +211,14 @@ export class ContractHandoverService {
     await runLocked(this.prisma, async (tx: any) => {
       const contract = await lockContract(tx, tenantId, contractId);
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-      if (contract.status !== ContractStatus.Vencido || contract.isActive || !contract.actualEndDate) {
+      const closedByHandover = contract.status === ContractStatus.Vencido && !contract.isActive && !!contract.actualEndDate;
+      const rescindedAndDelivered = contract.status === ContractStatus.Rescindido && !!contract.deliveredAt;
+      if (!closedByHandover && !rescindedAndDelivered) {
         throw conflict('NO_HANDOVER', 'The contract has no handover to undo');
+      }
+      if (rescindedAndDelivered) {
+        await this.undoHandoverAfterTermination(tx, tenantId, contract);
+        return;
       }
       const last = await this.lastEndEvent(tx, contractId);
       if (!last || last.changes?.operation !== 'handover') {
@@ -222,14 +244,14 @@ export class ContractHandoverService {
         });
       }
 
-      // El mes de la entrega quedó prorrateado por la entrega: si esa liquidación ya no se edita (aprobada, enviada,
-      // vencida, pagada o cerrada sin cobro), volver al mes entero la dejaría cobrada por medio mes sin diferencia.
+      // El mes que la entrega recalculó (el de la entrega, prorrateado): si esa liquidación ya no se edita (aprobada,
+      // enviada, vencida, pagada o cerrada sin cobro), volverla atrás la dejaría cobrada por otro importe sin diferencia.
       const prorated: string[] = meta.recalculatedPeriods ?? [];
-      const deliveryKey = monthStart(deliveredAt).toISOString().slice(0, 7);
-      if (prorated.includes(deliveryKey)) {
+      if (prorated.length > 0) {
         const issued = await tx.liquidacion.findFirst({
-          where: { contractId, period: monthStart(deliveredAt), status: { notIn: NOT_ISSUED } },
+          where: { contractId, period: { in: prorated.map((p) => new Date(`${p}-01T00:00:00.000Z`)) }, status: { notIn: NOT_ISSUED } },
           select: { id: true, period: true, status: true },
+          orderBy: { period: 'asc' },
         });
         if (issued) {
           throw new ConflictException({
@@ -246,6 +268,7 @@ export class ContractHandoverService {
       const previousStatus: string = previous.status ?? ContractStatus.Activo;
       const previousActive: boolean = previous.isActive ?? true;
       const previousClosedAt: Date | null = previous.closedAt ? new Date(previous.closedAt) : null;
+      const previousDelivered: Date | null = previous.deliveredAt ? new Date(previous.deliveredAt) : null;
       const restoredEnd = getEffectiveEndDate({ endDate: contract.endDate, actualEndDate: previousActual });
 
       if (previousActive) {
@@ -263,7 +286,7 @@ export class ContractHandoverService {
       }
       await tx.contract.update({
         where: { id: contractId },
-        data: { status: previousStatus, isActive: previousActive, actualEndDate: previousActual, closedAt: previousClosedAt },
+        data: { status: previousStatus, isActive: previousActive, actualEndDate: previousActual, closedAt: previousClosedAt, deliveredAt: previousDelivered },
       });
       const scheduleIds: string[] = meta.skippedScheduleIds ?? [];
       if (scheduleIds.length > 0) {
@@ -393,6 +416,61 @@ export class ContractHandoverService {
     return this.contracts.findOne(contractId);
   }
 
+  /**
+   * Deshacer la entrega de las llaves de un rescindido: la entrega se borra y la propiedad vuelve a quedar ocupada por
+   * el contrato (pendiente de entrega). Si mientras tanto se activó otro alquiler sobre la propiedad, 409. No toca
+   * liquidaciones: la entrega de un rescindido no las cambió. Orden: contrato (ya tomado) → propiedad.
+   */
+  private async undoHandoverAfterTermination(tx: any, tenantId: string, contract: any): Promise<void> {
+    // El cargo por la ocupación posterior se calculó con esta entrega: mientras siga vivo, deshacerla lo dejaría
+    // cobrándose con días que ya no valen (y otro cargo chocaría con él). Se anula primero.
+    const charge = await tx.pendingCharge.findFirst({
+      where: { contractId: contract.id, sourceType: POST_TERMINATION_SOURCE, sourceId: contract.id, status: { not: 'Anulado' } },
+      select: { id: true, amount: true, status: true },
+    });
+    if (charge) {
+      throw new ConflictException({
+        error: 'POST_TERMINATION_CHARGE_PENDING',
+        message: 'The occupancy charge after the termination was computed with this handover: void the charge first, then undo the handover',
+        charge: { id: charge.id, amount: String(charge.amount), status: charge.status },
+      });
+    }
+    if (occupiesRentalOperation(contract.contractType)) {
+      await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+      // Ocupa desde su inicio hasta que vuelva a registrarse la entrega: cualquier otro alquiler posterior lo pisa.
+      await this.contracts
+        .assertNoOverlap(tx, {
+          id: contract.id,
+          propertyId: contract.propertyId,
+          contractType: contract.contractType,
+          startDate: contract.startDate,
+          endDate: OPEN_END,
+        })
+        .catch((err: unknown) => {
+          const body = err instanceof BadRequestException ? (err.getResponse() as { problems?: unknown[] }) : null;
+          if (!body?.problems) throw err;
+          throw new ConflictException({
+            error: 'PROPERTY_TAKEN',
+            message: 'Another rental occupies the property since the handover: the handover cannot be undone',
+            problems: body.problems,
+          });
+        });
+      const occupied = await occupyRentalOperation(tx, tenantId, contract.propertyId, contract.contractType);
+      if (occupied.outcome === 'unreachable') {
+        throw conflict('RENTAL_OPERATION_ARCHIVED', 'The rental operation of the property cannot be occupied again');
+      }
+    }
+    await tx.contract.update({ where: { id: contract.id }, data: { deliveredAt: null } });
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contract.id,
+      before: auditJson({ deliveredAt: contract.deliveredAt }),
+      after: auditJson({ deliveredAt: null }),
+      metadata: { operation: 'handover-undo', afterTermination: true, recalculatedPeriods: [] },
+    });
+  }
+
   /** El último hecho auditado que movió el fin real del contrato (entrega, prórroga o su deshacer). */
   private async lastEndEvent(tx: any, contractId: string) {
     return tx.auditLog.findFirst({
@@ -404,4 +482,33 @@ export class ContractHandoverService {
       orderBy: { createdAt: 'desc' },
     });
   }
+}
+
+/** El depósito sin devolver del contrato: el egreso es donde se liquida. */
+export async function pendingDeposit(tx: any, contractId: string): Promise<HandoverReport['deposit']> {
+  const deposit = await tx.contractDeposit.findFirst({
+    where: { contractId, status: { not: DepositStatus.Devuelto } },
+    select: { id: true, amount: true, currency: true, status: true },
+  });
+  return deposit ? { id: deposit.id, amount: deposit.amount.toString(), currency: deposit.currency, status: deposit.status } : null;
+}
+
+/** Origen del cargo por ocupación posterior a la rescisión: uno por contrato (lo crea `ContractTerminationService`). */
+export const POST_TERMINATION_SOURCE = 'PostTerminationOccupancy';
+
+/** Fin abierto: un rescindido pendiente de entrega ocupa la propiedad sin fecha de fin. */
+const OPEN_END = new Date(Date.UTC(9999, 11, 31));
+
+/** La ocupación posterior al fin que se factura, con la moneda del contrato. */
+export interface PostTermination {
+  from: string;
+  to: string;
+  days: number;
+  suggestedAmount: string;
+  currency: string;
+}
+
+export function postTerminationOf(contract: { rentAmount: unknown; rentCurrency: string }, end: Date, deliveredAt: Date): PostTermination | null {
+  const occupancy = occupancyAfterEnd(end, deliveredAt, contract.rentAmount);
+  return occupancy ? { ...occupancy, currency: contract.rentCurrency } : null;
 }

@@ -284,10 +284,11 @@ describe('Properties (e2e)', () => {
         .expect(200);
       expect(detail.body.isActive).toBe(true);
 
-      // Rescindido el contrato, la baja vuelve a estar permitida.
+      // Rescindido el contrato con las llaves devueltas, la baja vuelve a estar permitida (sin ellas sigue ocupada).
       await request(app.getHttpServer())
         .post(`/api/contracts/${contract.body.id}/terminate`)
         .set(auth)
+        .send({ reason: 'Rescisión de prueba', deliveredAt: '2026-11-15' })
         .expect(201);
 
       await request(app.getHttpServer())

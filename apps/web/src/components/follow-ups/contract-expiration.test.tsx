@@ -453,3 +453,55 @@ describe('Entrega anterior al último período emitido (CP-2697)', () => {
   });
 });
 
+describe('Entrega de las llaves de un contrato rescindido (CP-2984)', () => {
+  it('un rescindido sin entrega ofrece registrarla y explica que la propiedad sigue ocupada y la facturación termina en la rescisión; con la entrega ya registrada ofrece deshacerla', async () => {
+    const user = userEvent.setup();
+    setup({ status: 'Rescindido', isActive: false, closedAt: '2026-11-15T13:00:00.000Z', actualEndDate: '2026-11-15T00:00:00.000Z', deliveredAt: null }, { followUps: [] });
+    expect(await screen.findByRole('button', { name: 'Registrar entrega' })).toBeInTheDocument();
+    expect(screen.getByText(/pendiente de entrega: la propiedad sigue ocupada/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Renovar' })).not.toBeInTheDocument();
+    // El fin real de un rescindido no es una prórroga de palabra.
+    expect(screen.queryByText(/prórroga de palabra/)).not.toBeInTheDocument();
+    cleanup();
+
+    setup({ status: 'Rescindido', isActive: false, closedAt: '2026-11-15T13:00:00.000Z', actualEndDate: '2026-11-15T00:00:00.000Z', deliveredAt: '2026-11-20T00:00:00.000Z' }, { followUps: [] });
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Deshacer la entrega' }));
+    await user.click(await screen.findByRole('button', { name: 'Deshacer entrega' }));
+    await waitFor(() => expect(writes()[0][0]).toBe('/contracts/c1/handover/undo'));
+  });
+
+  it('la entrega de un rescindido es solo de gerencia', async () => {
+    auth.role = 'Ventas';
+    setup({ status: 'Rescindido', isActive: false, deliveredAt: null }, { followUps: [] });
+    await screen.findByText('Sin seguimiento abierto');
+    expect(screen.queryByRole('button', { name: 'Registrar entrega' })).not.toBeInTheDocument();
+  });
+
+  it('CP-3009 — la entrega de un rescindido posterior a la rescisión muestra los días de ocupación y ofrece el cargo, sin cobrarlo solo', async () => {
+    const user = userEvent.setup();
+    setup(
+      { status: 'Rescindido', isActive: false, closedAt: '2026-11-10T13:00:00.000Z', actualEndDate: '2026-11-10T00:00:00.000Z', deliveredAt: null },
+      {
+        followUps: [],
+        write: () => ({
+          id: 'c1',
+          handover: {
+            recalculatedPeriods: [],
+            keptPeriods: [],
+            settledMonth: null,
+            deposit: null,
+            postTermination: { from: '2026-11-11', to: '2026-11-25', days: 15, suggestedAmount: '45000.00', currency: 'ARS' },
+          },
+        }),
+      },
+    );
+    await user.click(await screen.findByRole('button', { name: 'Registrar entrega' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText(/Fecha de entrega/), '2026-11-25');
+    await user.click(dialog.getByRole('button', { name: 'Registrar entrega' }));
+    expect(await screen.findByText('Ocupación posterior a la rescisión')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Crear el cargo al inquilino' })).toBeInTheDocument();
+    expect(writes()).toHaveLength(1);
+  });
+});

@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
@@ -523,7 +524,8 @@ export class PersonsService {
 
   /**
    * Crea una invitación al portal para un inquilino. Devuelve el token con el
-   * que la persona define su contraseña; vence a los 7 días.
+   * que la persona define su contraseña; vence a los 7 días. Las invitaciones
+   * pendientes anteriores de la persona vencen en ese momento: solo la última sirve.
    */
   async createPortalInvitation(personId: string) {
     const person = await this.prisma.client.person.findFirst({
@@ -551,14 +553,26 @@ export class PersonsService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    const invitation = await this.prisma.baseClient.portalInvitation.create({
-      data: {
-        personId,
-        tenantId,
-        invitedByUserId: userId,
-        token,
-        expiresAt,
-      },
+    // Una invitación nueva deja sin efecto las pendientes anteriores de la persona, en la misma transacción y con la
+    // persona bloqueada: dos invitaciones a la vez no quedan las dos vivas.
+    const invitation = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      await tx.$queryRaw`
+        -- incluye eliminados: bloqueo por id de la persona ya validada arriba (viva); solo ordena las invitaciones.
+        SELECT id FROM persons WHERE id = ${personId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      const now = new Date();
+      await tx.portalInvitation.updateMany({
+        where: { personId, acceptedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt: now },
+      });
+      return tx.portalInvitation.create({
+        data: {
+          personId,
+          tenantId,
+          invitedByUserId: userId,
+          token,
+          expiresAt,
+        },
+      });
     });
 
     this.logger.log(
@@ -599,7 +613,8 @@ export class PersonsService {
       if (!credential) throw new NotFoundException({ error: 'PORTAL_ACCESS_NOT_FOUND', message: 'The person has no portal access' });
       if (!credential.isActive) return { personId, isActive: false, revokedSessions: 0 };
       await tx.inquilinoCredential.update({ where: { id: credential.id }, data: { isActive: false } });
-      const revoked = await tx.portalRefreshToken.updateMany({ where: { personId, tenantId, isRevoked: false }, data: { isRevoked: true } });
+      // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
+      const revoked = { count: await revokePortalSessions(tx, { personId, tenantId }) };
       await this.audit.record(tx, {
         action: 'UPDATE',
         entity: 'InquilinoCredential',

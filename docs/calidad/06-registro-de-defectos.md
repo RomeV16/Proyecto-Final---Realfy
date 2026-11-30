@@ -5661,4 +5661,122 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `editableAmount` muestra el valor guardado en el idioma y se lee igual; guardar sin tocar no cambia el valor.
 - **Prueba de regresión:** CP-2952, CP-2962.
 - **Evidencia:** vitest de la web en local.
+## DEF-550 — Rescindir no se ocupaba de los meses posteriores: el borrador del mes siguiente quedaba vivo y aprobable
 
+- **Requisito afectado:** liquidaciones y cierre del contrato (dinero).
+- **Origen:** despliegue de `61f0e86a` en el ambiente de demostración, prueba por HTTP (D1); en demo ya había un caso real.
+- **Casos que lo detectan:** CP-2970 a CP-2983.
+- **Severidad:** alta (se podía emitir y cobrar un mes entero posterior al fin del contrato).
+- **Resultado obtenido:** `POST /contracts/:id/terminate` dejaba el contrato Rescindido sin fecha, sin motivo y sin fin real (`actualEndDate` nulo), no prorrateaba el mes y no miraba las liquidaciones: el borrador de diciembre de un contrato rescindido en noviembre seguía en 90 000 y pasaba a Revisión y Aprobada con 200. Un rescindido tampoco liquidaba el mes de la rescisión si no estaba generado, y se podía rescindir un Vencido ya cerrado por la entrega.
+- **Causa raíz:** la rescisión era un cambio de estado; las reglas del fin real (piso del último período emitido, borradores posteriores, prorrateo del mes) vivían solo en la entrega.
+- **Corrección** (con la regla final de DEF-556): la rescisión y la entrega comparten la evaluación del fin (`contracts/contract-end.ts`). La rescisión pide fecha efectiva (hoy por defecto, nunca futura) y motivo, los guarda (`terminationDate`, `terminationReason`) y fija el fin real; responde 409 `TERMINATION_TOO_EARLY` (con el mínimo y la liquidación que lo fija) o `CONTRACT_HAS_DRAFT_SETTLEMENTS` (con la lista), recalcula prorrateado el borrador del mes (`recalculateDraftRent`), informa el mes ya emitido y el alquiler cargado a mano, y audita (`termination`). Vale desde Activo o Vencido sin decisión. La generación liquida el último mes de un rescindido hasta su fin real. La rescisión fija el fin de la facturación; las llaves se registran en el mismo diálogo o después con la entrega, que no lo mueve (ADR-0023, ver DEF-556). `GET /contracts/:id/terminate/preview` dice antes qué pasa con cada liquidación, y el diálogo de la web lo muestra. Datos de antes: la migración `20261130002519` fecha los rescindidos cuya auditoría del pedido lo respalda y sin liquidaciones que lo contradigan; los demás se listan con la consulta de `docs/despliegue.md`, la ficha avisa de sus borradores posteriores con «Anular», y un borrador posterior al fin de un contrato cerrado no pasa a Revisión, Aprobada ni Enviada (409 `SETTLEMENT_AFTER_CONTRACT_END`).
+- **Prueba de regresión:** CP-2970 a CP-2984; verificación de ensayo 51.
+- **Evidencia:** CP-2970 a CP-2982 fallaron sin la corrección (la rescisión respondía 201 y dejaba el borrador de diciembre en 90 000).
+
+## DEF-551 — Una invitación al portal anterior seguía sirviendo después de aceptar una más nueva
+
+- **Requisito afectado:** acceso al portal del inquilino (seguridad).
+- **Origen:** despliegue en el ambiente de demostración (D3).
+- **Casos que lo detectan:** CP-2985 a CP-2989.
+- **Severidad:** baja.
+- **Resultado obtenido:** con dos invitaciones a la misma persona, definir la contraseña con la segunda y después con la primera respondía 200 y cambiaba la contraseña. Lo mismo pasaba con dos enlaces de contraseña del equipo emitidos a la vez, y una invitación del equipo a un correo que ya se había usado en otra inmobiliaria seguía pendiente.
+- **Causa raíz:** cada invitación o enlace se reclamaba solo; nada vencía a los demás pendientes de la misma persona o correo.
+- **Corrección:** emitir una invitación al portal vence las pendientes de la persona (con la persona bloqueada); aceptarla vence las demás y cierra las sesiones anteriores del portal en la misma transacción; usar un enlace de contraseña vence los demás de esa persona; aceptar la invitación de un correo vence las demás pendientes de ese correo. Ninguna se reclama ya vencida. El portal no tiene enlace de restablecer contraseña: se vuelve a invitar.
+- **Prueba de regresión:** CP-2985 a CP-2989.
+- **Evidencia:** CP-2985 a CP-2989 fallaron sin la corrección.
+
+## DEF-552 — Los dos validadores del CUIT no coincidían con resto 1
+
+- **Requisito afectado:** datos fiscales de personas, inmobiliaria, emisores y receptores.
+- **Origen:** lectura del código durante el despliegue en demo.
+- **Casos que lo detectan:** CP-2997, CP-2998.
+- **Severidad:** baja.
+- **Resultado obtenido:** `isValidCuit` (facturación) aceptaba 9 como verificador con resto 1 y `validateCuit` (personas, inmobiliaria, importadores) lo rechazaba; la web de emisores tenía una tercera copia.
+- **Causa raíz:** dos implementaciones del mismo algoritmo con distinto caso especial.
+- **Corrección:** una sola función, `isValidCuit` en `packages/shared/src/cuit.ts`, la estricta: con resto 1 el número no es válido (ARCA cambia el prefijo, y con el prefijo nuevo el resto ya no es 1). Ni el repo ni la bibliografía de la tesis citan una fuente oficial del caso especial, así que se adoptó la regla que no acepta un número dudoso. La usan la API, la web y los importadores; `validateCuit` ya no existe. Los CUIT de prueba de la facturación que solo validaban con la regla anterior pasaron a números válidos; ningún CUIT de las semillas ni de los datos de ensayo cambia de resultado.
+- **Decisión pendiente:** CP-1923 (DEF-286) había fijado «resto 1 lleva 9, como informa ARCA» sin citar la fuente. Si se confirma con ARCA que emite números con resto 1 y verificador 9, se cambia la regla única en un solo lugar.
+- **Prueba de regresión:** CP-2997, CP-2998, CP-1923.
+- **Evidencia:** CP-2997 falló sin la corrección (resto 1 con 9 validaba y `validateCuit` existía).
+
+## DEF-553 — No se podía eliminar a una persona de un contrato Vencido ya cerrado por la entrega
+
+- **Requisito afectado:** eliminación lógica de personas (ADR-0020).
+- **Origen:** despliegue en el ambiente de demostración (anomalía al limpiar los datos de prueba).
+- **Casos que lo detectan:** CP-2990 a CP-2995.
+- **Severidad:** media.
+- **Resultado obtenido:** 409 `PERSON_HAS_OPEN_CONTRACTS` para el inquilino y el locador de un contrato entregado, sin nada pendiente; lo mismo para su propiedad (`PROPERTY_HAS_ACTIVE_CONTRACTS`).
+- **Causa raíz:** el bloqueo tomaba todo contrato Vencido como abierto; el plan de la eliminación lógica (§15) no dice que un Vencido cerrado bloquee, y el estado «Vencido con fecha de cierre» (la entrega) no se había considerado.
+- **Corrección:** un contrato abierto es Activo, Borrador o Vencido sin cerrar (sigue activo o sin fecha de cierre). Un contrato cerrado no bloquea por sí solo; siguen bloqueando las liquidaciones impagas, el saldo, las llaves y, nuevo, el depósito sin devolver al inquilino (409 `PERSON_HAS_PENDING_DEPOSIT`). La persona eliminada sigue visible en el contrato.
+- **Prueba de regresión:** CP-2990 a CP-2995.
+- **Evidencia:** CP-2990 y CP-2992 a CP-2994 fallaron sin la corrección (`PERSON_HAS_OPEN_CONTRACTS`).
+
+## DEF-554 — El envío programado de un estado de cuenta sin locador respondía VALIDATION_ERROR
+
+- **Requisito afectado:** envíos programados de reportes.
+- **Origen:** despliegue en el ambiente de demostración.
+- **Caso que lo detecta:** CP-2996.
+- **Severidad:** baja.
+- **Resultado obtenido:** 400 `VALIDATION_ERROR` genérico; `docs/api.md` documenta 400 `REPORT_FILTERS_INVALID` con `fields`, que es lo que da la edición.
+- **Causa raíz:** el esquema del alta valida los filtros que exige cada reporte y el controlador convertía todo error del esquema en `VALIDATION_ERROR`.
+- **Corrección:** si lo único que falla son los filtros del reporte, el alta responde `REPORT_FILTERS_INVALID` con los campos; cualquier otro dato mal escrito sigue siendo `VALIDATION_ERROR`.
+- **Prueba de regresión:** CP-2996.
+- **Evidencia:** CP-2996 falló sin la corrección.
+
+## DEF-555 — Un rescindido de antes con prórroga de palabra se liquidaba todos los meses hasta la prórroga
+
+- **Requisito afectado:** liquidaciones (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R1).
+- **Casos que lo detectan:** CP-3004, CP-3010.
+- **Severidad:** alta.
+- **Resultado obtenido:** con la generación nueva de los rescindidos, un contrato prorrogado de palabra hasta 2028 y rescindido con la rescisión anterior (que no tocaba el fin real) generaba cada mes una liquidación por el mes entero, y el control de las transiciones la dejaba aprobar.
+- **Causa raíz:** el fin que se factura de un rescindido sin fecha de rescisión era su fin real, que podía ser una prórroga futura.
+- **Corrección:** una sola función (`billingEndDate`) decide el fin que se factura: para un rescindido sin `terminationDate`, el menor entre su fin real y el día de su cierre en Buenos Aires; la usan la generación, el recálculo, el control de las transiciones y la cuenta de diferencias de alquiler (`endAsApproved`: un mes emitido antes de la rescisión se compara por el mes entero, como el de la entrega; CP-3011, CP-3012). La migración fecha también a estos contratos con la misma evidencia de auditoría, baja el fin real a ese día y guarda el anterior en la auditoría.
+- **Prueba de regresión:** CP-3004, CP-3010, `contract-end.spec.ts`.
+- **Evidencia:** CP-3004 y la verificación 51 fallaron sin la corrección (la generación creaba diciembre y enero; el prorrogado no bajaba su fin).
+
+## DEF-556 — La entrega posterior a la rescisión dejaba días sin cobrar o facturados dos veces
+
+- **Requisito afectado:** liquidaciones y ocupación de la propiedad (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R2 y R3).
+- **Casos que lo detectan:** CP-2977, CP-2978, CP-2999 a CP-3002.
+- **Severidad:** media.
+- **Resultado obtenido:** la primera versión corría el fin real a la entrega: con el mes de la rescisión ya emitido los días hasta la entrega no se cobraban (una sola liquidación por mes) y nadie lo veía; y como la rescisión liberaba la propiedad sin las llaves, se podía activar otro alquiler y los mismos días quedaban facturados a dos inquilinos.
+- **Causa raíz:** dos fechas (rescisión y entrega) para un solo fin, y la propiedad liberada antes de que volvieran las llaves.
+- **Decisión y corrección (ADR-0023, reescrito):** la rescisión fija el fin de la facturación. El diálogo pregunta si las llaves volvieron: si sí, guarda la entrega y libera la propiedad; si no, el contrato queda pendiente de entrega, la propiedad sigue ocupada (no se activa otro alquiler) y cuenta como abierto para las bajas. «Registrar entrega» de un rescindido libera la propiedad sin tocar el fin ni las liquidaciones e informa los días de ocupación posteriores con un importe sugerido; Admin o Gerente pueden crear el cargo al inquilino (importe editable y motivo), que toma el egreso; con el egreso confirmado se rechaza con qué hacer. Deshacer la entrega vuelve a ocupar la propiedad con control de superposición. La migración completa la entrega de los rescindidos de antes solo si de hecho se entregaron. Después de la revisión: deshacer la entrega responde 409 `POST_TERMINATION_CHARGE_PENDING` mientras viva el cargo por ocupación calculado con ella (se anula primero), y el importador en lote usa la misma regla de superposición que la API (`occupyingRentalsWhere`), que incluye al rescindido pendiente de entrega.
+- **Prueba de regresión:** CP-2977, CP-2978, CP-2999 a CP-3002, CP-3009, CP-3010, CP-3013, CP-3014.
+- **Evidencia:** CP-2977, CP-2978 y CP-2999 a CP-3002 fallaron sin la corrección.
+
+## DEF-557 — Una aprobación simultánea dejaba el mes de la rescisión por el mes entero
+
+- **Requisito afectado:** liquidaciones (dinero).
+- **Origen:** revisión independiente del cambio de la rescisión (R4).
+- **Caso que lo detecta:** CP-3003.
+- **Severidad:** media.
+- **Resultado obtenido:** si la aprobación de noviembre ganaba el bloqueo de esa liquidación mientras se rescindía el 10/11, la rescisión respondía 201 con noviembre aprobado por 90 000 (solo lo listaba en `keptPeriods`), aunque la vista previa había dicho «se prorratea».
+- **Causa raíz:** el recálculo dejaba como estaba una liquidación que había dejado de ser editable, y la rescisión seguía.
+- **Corrección:** si el borrador del mes que la evaluación daba por prorrateado dejó de ser editable, la rescisión se deshace con 409 `TERMINATION_SETTLEMENT_CHANGED` y la liquidación. Uno con el alquiler cargado a mano, o que el armado ya no prorratea, sigue y la pantalla lo informa.
+- **Prueba de regresión:** CP-3003; CP-2981 dejó de ser un `Promise.all` sin barrera.
+- **Evidencia:** CP-3003 falló sin la corrección (201).
+
+## DEF-558 — La gracia del refresco del portal entregaba la sesión nueva a un token revocado en bloque
+
+- **Requisito afectado:** acceso al portal (seguridad).
+- **Origen:** revisión independiente del cambio (R5).
+- **Caso que lo detecta:** CP-3005.
+- **Severidad:** media.
+- **Resultado obtenido:** con un token robado, si la persona definía otra contraseña y el atacante refrescaba dentro de los 10 s, recibía un token de acceso y la sesión nueva de la persona.
+- **Causa raíz:** la gracia aceptaba como sucesor cualquier token vivo de la persona creado después del presentado, aunque el presentado hubiera sido revocado en bloque.
+- **Corrección:** toda revocación en bloque de sesiones del portal (definir o cambiar la contraseña, aceptar una invitación, la baja de la persona, desactivar el acceso, salir y la reutilización) revoca las vivas y vence todas, también las ya rotadas (`revokePortalSessions`); la gracia exige que el token presentado no haya vencido, y uno vencido responde 401 sin cortar la sesión nueva. Un token rotado normalmente conserva su vencimiento y su gracia. El refresco del equipo no tiene gracia: un token ya rotado revoca todos los de la persona, así que no tenía el mismo hueco.
+- **Prueba de regresión:** CP-3005.
+- **Evidencia:** CP-3005 falló sin la corrección (200 con la sesión nueva).
+
+## DEF-559 — Aceptaciones simultáneas de invitaciones, la invitación vencida sin motivo y la baja con un rescindido sin entrega
+
+- **Requisito afectado:** acceso, equipo y eliminación lógica.
+- **Origen:** revisión independiente del cambio (hallazgos bajos).
+- **Casos que lo detectan:** CP-3006 a CP-3008, CP-2995.
+- **Severidad:** baja.
+- **Resultado obtenido:** dos aceptaciones a la vez de invitaciones distintas de la misma persona (o del mismo correo) se interbloqueaban y una respondía 409 `LOCK_CONFLICT`; la inmobiliaria cuya invitación vencía porque el correo aceptó otra la veía vencida sin explicación; un rescindido sin las llaves no bloqueaba la baja de sus personas ni de la propiedad.
+- **Corrección:** aceptar una invitación al portal bloquea primero a la persona; aceptar una del equipo bloquea primero, ordenadas por id, todas las pendientes del correo; una vencida por eso aparece con `invitationExpiredReason: EMAIL_REGISTERED`; un rescindido pendiente de entrega cuenta como contrato abierto y como propiedad ocupada en la tendencia del panel (CP-3015). La vista previa de la rescisión no puede saber si el armado salteará el mes: si pasa, la pantalla lo informa después («No se recalculó»).
+- **Prueba de regresión:** CP-3006 a CP-3009, CP-2995.
+- **Evidencia:** CP-3006, CP-3007 (409 `LOCK_CONFLICT`) y CP-2989 con el motivo fallaron sin la corrección.

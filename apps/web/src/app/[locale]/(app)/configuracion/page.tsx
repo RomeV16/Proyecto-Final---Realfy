@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import { Link } from '@/i18n/navigation';
-import { Province, validateCuit } from '@realfy/shared';
+import { Province, isValidCuit } from '@realfy/shared';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -165,7 +165,7 @@ export default function ConfiguracionPage() {
     const cuitFormatted = cuitText ? formatCuit(cuitText) : null;
     // Solo se valida y se envía si cambió: un CUIT provisorio ya cargado no impide guardar el resto de los datos.
     const cuitChanged = cuitText !== (tenant.cuit ?? '').trim();
-    if (cuitChanged && cuitText && (!cuitFormatted || !validateCuit(cuitFormatted))) {
+    if (cuitChanged && cuitText && (!cuitFormatted || !isValidCuit(cuitFormatted))) {
       setError(t('cuitInvalid'));
       return;
     }
@@ -389,7 +389,7 @@ export default function ConfiguracionPage() {
 
   const markDirty = () => setSaved(false);
   // El que dejó el registro anterior es un valor provisorio que no pasa la validación: se avisa que hay que corregirlo.
-  const storedCuitInvalid = Boolean(tenant?.cuit) && cuit === tenant?.cuit && !validateCuit(tenant?.cuit ?? '');
+  const storedCuitInvalid = Boolean(tenant?.cuit) && cuit === tenant?.cuit && !isValidCuit(tenant?.cuit ?? '');
 
   return (
     <div className="space-y-6">

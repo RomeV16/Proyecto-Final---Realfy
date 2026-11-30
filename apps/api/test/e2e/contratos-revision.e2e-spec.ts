@@ -194,7 +194,8 @@ describe('Contratos: segunda revisión (e2e)', () => {
       const ventas = await asRole(ctx, UserRole.Ventas, 'ventas-rescindir@revision.test');
       await http().post(`/api/contracts/${active.id}/terminate`).set(ventas).expect(403);
 
-      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).expect(201);
+      // Con las llaves devueltas en el mismo pedido la propiedad queda libre (sin ellas sigue ocupada: ADR-0023).
+      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba', terminationDate: '2026-11-15', deliveredAt: '2026-11-15' }).expect(201);
       const row = await prisma.baseClient.contract.findUnique({ where: { id: active.id } });
       expect(row).toMatchObject({ status: 'Rescindido', isActive: false });
       expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: active.id, status: 'Pending' } })).toBe(0);
@@ -312,7 +313,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
       const [ended, extended] = await holdingLock(active.id, async (release) =>
         mustWait(
           release,
-          http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth),
+          http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }),
           http().post(`/api/contracts/${active.id}/oral-extension`).set(ctx.auth).send({ until: '2028-09-01', note: 'Hablado' }),
         ),
       );
@@ -321,7 +322,9 @@ describe('Contratos: segunda revisión (e2e)', () => {
       const row = await prisma.baseClient.contract.findUnique({ where: { id: active.id } });
       expect(row).toMatchObject({ status: 'Rescindido', isActive: false });
       expect(await prisma.baseClient.adjustmentSchedule.count({ where: { contractId: active.id, status: 'Pending' } })).toBe(0);
-      if (extended.status === 409) expect(row!.actualEndDate).toBeNull();
+      // Gane quien gane, el fin real es la fecha de la rescisión: la prórroga no lo corre después de rescindir.
+      expect(row!.terminationDate).not.toBeNull();
+      expect(row!.actualEndDate).toEqual(row!.terminationDate);
     });
 
     it('CP-2703 — el depósito y el PATCH de inicio y moneda que se cruzan terminan sin interbloqueo y coherentes', async () => {
@@ -366,7 +369,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
     it('CP-2363 — convenios, locadores y depósito de un contrato cerrado se rechazan con 409 CONTRACT_CLOSED', async () => {
       const ctx = await context('cerrado');
       const active = await create(ctx, { status: ContractStatus.Activo });
-      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).expect(201);
+      await http().post(`/api/contracts/${active.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
       const extra = await ctx.mkPerson('Otro', PersonRole.Propietario);
 
       const lessor = await http().post(`/api/contracts/${active.id}/lessors`).set(ctx.auth).send({ personId: extra.id, capacity: 'Propietario', payoutPct: '10.00' });
@@ -615,7 +618,7 @@ describe('Contratos: segunda revisión (e2e)', () => {
 
       // Rescindido: no se reabre como Activo.
       const contract = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
-      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).expect(201);
+      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
       const reopened = await batch(ctx, row({ status: 'Activo', rentAmount: 121000, adjustmentsHistory: [
         { periodNumber: 1, appliedAt: '2026-04-01', previousAmount: 100000, newAmount: 110000 },
         { periodNumber: 2, appliedAt: '2026-07-01', previousAmount: 110000, newAmount: 121000 },

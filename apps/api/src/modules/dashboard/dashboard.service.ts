@@ -484,6 +484,8 @@ export class DashboardService {
                 { closedAt: { gte: eom } },
                 { closedAt: null, actualEndDate: { gte: eom } },
                 { closedAt: null, actualEndDate: null, endDate: { gte: eom } },
+                // Rescindido con las llaves todavía afuera: sigue ocupando la propiedad.
+                { status: 'Rescindido', terminationDate: { not: null }, deliveredAt: null },
               ],
             },
             select: { propertyId: true },

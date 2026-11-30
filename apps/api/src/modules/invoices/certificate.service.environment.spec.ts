@@ -116,7 +116,7 @@ describe('CP-1929: CertificateService: validación al subir o reemplazar', () =>
   });
 
   it('compara el CUIT del certificado con el del emisor propio, con o sin guiones', async () => {
-    const mismatch = await build(null, { cuit: '30-00000004-9' });
+    const mismatch = await build(null, { cuit: '30-00000005-8' });
     await expect(upload(mismatch.service, makeCertificate({ cuit: '30000000031' }))).rejects.toMatchObject({
       response: { error: 'CERTIFICATE_CUIT_MISMATCH' },
     });
@@ -125,7 +125,7 @@ describe('CP-1929: CertificateService: validación al subir o reemplazar', () =>
   });
 
   it('un certificado sin CUIT en el titular o sin emisor propio no se compara', async () => {
-    const withoutCuit = await build(null, { cuit: '30-00000004-9' });
+    const withoutCuit = await build(null, { cuit: '30-00000005-8' });
     await expect(upload(withoutCuit.service, makeCertificate())).resolves.toBeDefined();
     const withoutIssuer = await build(null, null);
     await expect(upload(withoutIssuer.service, makeCertificate({ cuit: '30000000031' }))).resolves.toBeDefined();
@@ -319,7 +319,7 @@ describe('CP-2320: candado de producción y emisiones sin resolver', () => {
   it('con el candado abierto, pasar a producción aplica los mismos controles de CUIT que la subida', async () => {
     process.env['ARCA_PRODUCTION_ENABLED'] = '1';
     // El certificado guardado es del 30-00000003-1 y ese emisor no está dado de alta.
-    const mismatch = await build(row(), { cuit: '30-00000004-9' });
+    const mismatch = await build(row(), { cuit: '30-00000005-8' });
     await expect(mismatch.service.setEnvironment(true)).rejects.toMatchObject({ response: { error: 'CERTIFICATE_CUIT_MISMATCH' } });
     expect(mismatch.arcaCertificate.update).not.toHaveBeenCalled();
     const none = await build(row(), null);

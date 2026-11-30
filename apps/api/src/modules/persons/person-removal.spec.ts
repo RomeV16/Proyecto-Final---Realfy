@@ -52,9 +52,14 @@ describe('softDeletePerson: lo que cae con la persona', () => {
     const result = await run(tx);
     expect(tx.inquilinoCredential.findFirst).toHaveBeenCalledWith({ where: { personId: 'p-1', isActive: true } });
     expect(tx.inquilinoCredential.update).toHaveBeenCalledWith({ where: { id: 'cr-1' }, data: { isActive: false } });
+    // R5: revocar en bloque también vence (y vence las ya rotadas), así la gracia del refresco no las acepta.
     expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({
       where: { personId: 'p-1', isRevoked: false },
-      data: { isRevoked: true },
+      data: { isRevoked: true, expiresAt: expect.any(Date) },
+    });
+    expect(tx.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'p-1', expiresAt: { gt: expect.any(Date) } },
+      data: { expiresAt: expect.any(Date) },
     });
     expect(result.credentialId).toBe('cr-1');
   });

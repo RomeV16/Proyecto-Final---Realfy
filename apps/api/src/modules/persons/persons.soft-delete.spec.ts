@@ -50,9 +50,14 @@ describe('PersonsService.softDelete', () => {
     // CP-1778: la baja empieza bloqueando la fila de la persona, con su inmobiliaria.
     expect(client.$queryRaw.mock.calls[0][0].sql).toMatch(/FROM persons WHERE id = \? AND "tenantId" = \? FOR UPDATE/);
     expect(client.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(client.contract.findMany.mock.invocationCallOrder[0]);
+    // R5: revocar en bloque también vence (y vence las ya rotadas), así la gracia del refresco no las acepta.
     expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
       where: { personId: 'p-1', isRevoked: false },
-      data: { isRevoked: true },
+      data: { isRevoked: true, expiresAt: expect.any(Date) },
+    });
+    expect(client.portalRefreshToken.updateMany).toHaveBeenCalledWith({
+      where: { personId: 'p-1', expiresAt: { gt: expect.any(Date) } },
+      data: { expiresAt: expect.any(Date) },
     });
   });
 
@@ -78,16 +83,23 @@ describe('PersonsService.softDelete', () => {
     expect(audit.record).not.toHaveBeenCalled();
   });
 
-  it('busca contratos Activo o en Borrador donde la persona es parte o locadora vigente', async () => {
+  it('busca contratos Activo, en Borrador o Vencido sin cerrar donde la persona es parte o locadora vigente', async () => {
     const { service, client } = build([]);
     await service.softDelete('p-1');
     const where = client.contract.findMany.mock.calls[0][0].where;
-    expect(where.status.in).toEqual(['Activo', 'Borrador', 'Vencido']);
-    expect(where.OR[0]).toEqual({ persons: { some: { personId: 'p-1' } } });
-    expect(where.OR[1].periods.some.guarantorPersonIds).toEqual({ has: 'p-1' });
-    expect(where.OR[2].lessors.some.personId).toBe('p-1');
+    // CP-2990: un Vencido cerrado por la entrega (inactivo y con fecha de cierre) ya no cuenta como abierto.
+    expect(where.OR).toEqual([
+      { status: { in: ['Activo', 'Borrador'] } },
+      { status: 'Vencido', OR: [{ isActive: true }, { closedAt: null }] },
+      // R2/R3: el rescindido con las llaves sin devolver sigue abierto.
+      { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
+    ]);
+    const parties = where.AND[0].OR;
+    expect(parties[0]).toEqual({ persons: { some: { personId: 'p-1' } } });
+    expect(parties[1].periods.some.guarantorPersonIds).toEqual({ has: 'p-1' });
+    expect(parties[2].lessors.some.personId).toBe('p-1');
     // CP-1773: el cobrador vigente también.
-    expect(where.OR[3].lessors.some.payeePersonId).toBe('p-1');
+    expect(parties[3].lessors.some.payeePersonId).toBe('p-1');
   });
 
   it('responde 409 y nombra el contrato si es parte de uno abierto', async () => {
@@ -121,7 +133,7 @@ describe('PersonsService.softDelete', () => {
   it('con varios contratos habla en plural', async () => {
     const { service } = build([contrato('Activo'), contrato('Borrador', 'Local 2')]);
     const err = await service.softDelete('p-1').catch((e) => e);
-    expect(err.getResponse().message).toContain('contratos Activo, Vencido o en Borrador');
+    expect(err.getResponse().message).toContain('contratos Activo, Vencido sin cerrar o en Borrador');
     expect(err.getResponse().message).toContain('«Local 2»');
   });
 

@@ -516,6 +516,49 @@ WHERE nd."cbteTipo" IN (2, 7, 12) AND nd."paymentId" IS NULL AND nd."cbtesAsoc" 
   );
 ```
 
+**Rescindidos anteriores** (migración `20261130002519_rescision_con_fecha_motivo_y_entrega`). La rescisión ahora pide
+fecha efectiva y motivo, fija el fin de la facturación con las reglas de la entrega y deja la propiedad ocupada hasta que
+vuelvan las llaves (ADR-0023). La migración agrega `terminationDate`, `terminationReason` y `deliveredAt` (admiten nulos: la
+versión anterior sigue funcionando mientras conviven) y fecha los contratos ya rescindidos solo cuando se puede deducir sin
+inventar: con la fila de auditoría del pedido que los rescindió (escrita a lo sumo 10 minutos después de `closedAt`), la fecha
+de la rescisión y el fin real pasan al día de `closedAt` en Buenos Aires. También los que se habían prorrogado de palabra y
+conservaban un fin real futuro: ese fin baja al día del cierre y el anterior queda en la auditoría (`previousActualEndDate`).
+No se tocan los que tienen una liquidación en borrador o en revisión desde ese mes, una emitida de un período posterior o un
+fin real ya anterior. La entrega (`deliveredAt`) se completa con ese mismo día solo si de hecho se entregó: la operación de
+alquiler de la propiedad ya no figura ocupada (la rescisión anterior la liberaba) o la propiedad tiene otro contrato posterior;
+si no, el contrato queda «pendiente de entrega» y sigue ocupando la propiedad. La migración no cambia el estado de ocupación
+de ninguna propiedad. El motivo queda vacío. Cada uno deja una fila `termination-backfill` en la auditoría; se ensaya con la
+verificación 51. Aunque la migración no los toque, la aplicación factura a un rescindido sin fecha de rescisión hasta el
+menor entre su fin real y el día de su cierre. Un contrato que la versión anterior rescinda durante la convivencia queda como
+los de antes. Consultas de solo lectura:
+
+Rescindidos sin fecha de rescisión (no fechados), con sus liquidaciones desde el cierre; los que tienen borradores
+posteriores se resuelven desde la ficha del contrato, que los avisa con la acción *Anular* (esos borradores ya no pasan a
+revisión, aprobada ni enviada):
+
+```sql
+SELECT c.id, c."tenantId", c."closedAt", c."startDate", c."actualEndDate",
+  ((c."closedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')::date AS dia_del_cierre,
+  (SELECT string_agg(to_char(l.period, 'YYYY-MM') || ' ' || l.status, ', ' ORDER BY l.period)
+     FROM liquidaciones l
+    WHERE l."contractId" = c.id AND l.status <> 'Anulada'
+      AND l.period >= date_trunc('month', ((c."closedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+  ) AS liquidaciones_desde_el_cierre
+FROM contracts c
+WHERE c.status = 'Rescindido' AND c."terminationDate" IS NULL
+ORDER BY c."tenantId", c."closedAt";
+```
+
+Rescindidos pendientes de entrega (las llaves no volvieron: la propiedad sigue ocupada y se resuelve con *Registrar
+entrega* en la ficha):
+
+```sql
+SELECT c.id, c."tenantId", c."propertyId", c."terminationDate"
+FROM contracts c
+WHERE c.status = 'Rescindido' AND c."terminationDate" IS NOT NULL AND c."deliveredAt" IS NULL
+ORDER BY c."tenantId", c."terminationDate";
+```
+
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
 `POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
 qué campo aparece), sobre todas las inmobiliarias:

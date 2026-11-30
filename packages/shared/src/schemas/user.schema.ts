@@ -111,6 +111,8 @@ export interface TeamMember {
   /** Solo en invitaciones pendientes. */
   invitationExpiresAt: string | null;
   invitationExpired: boolean;
+  /** Por qué venció una invitación pendiente: `EMAIL_REGISTERED` si el correo ya tiene cuenta (aceptó otra invitación). */
+  invitationExpiredReason?: 'EMAIL_REGISTERED' | null;
 }
 
 /** Respuesta de invitar, reenviar o generar un enlace de recupero (solo Admin). */

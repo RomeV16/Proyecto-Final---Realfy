@@ -439,7 +439,7 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
 
     it('CP-1923: el dígito verificador del CUIT es el de ARCA', async () => {
       const { token } = await tenantWithAdmin();
-      // Un CUIT cuyo resto es 1 lleva 9 como dígito verificador.
+      // Resto 0: el verificador es 0. Con resto 1 el número no es válido (CP-2997).
       const res = await http()
         .post('/api/invoices/issuers')
         .set(auth(token))
@@ -724,7 +724,7 @@ describe('Facturación electrónica de punta a punta (e2e)', () => {
     it('CP-1966: un comprobante emitido por cuenta de otro emisor va a su propio libro', async () => {
       const { token } = await tenantWithAdmin();
       const { issuerId } = await emitSome(token);
-      const locador = await createIssuer(token, '30-00000004-9', FiscalCondition.Monotributista);
+      const locador = await createIssuer(token, '30-00000005-8', FiscalCondition.Monotributista);
       await http().post('/api/invoices/emit').set(auth(token)).send(bodyOf(wizard(0), locador)).expect(201);
       const books = (await generate(token).expect(201)).body;
       expect(books.map((b: any) => [b.issuerId, b.rowCount]).sort()).toEqual(

@@ -10,7 +10,27 @@ export interface RemovalBlocker {
   href: string;
 }
 
-const OPEN_CONTRACT_STATUSES = [ContractStatus.Activo, ContractStatus.Borrador, ContractStatus.Vencido];
+/**
+ * Un contrato abierto: Activo, en Borrador, Vencido sin cerrar («sin decisión»: sigue activo o sin fecha de
+ * cierre) o Rescindido pendiente de entrega. Uno Vencido ya cerrado por la entrega, Rescindido con la entrega,
+ * Renovado o Archivado es historia: lo que queda
+ * pendiente de él (liquidaciones impagas, saldo, depósito, llaves) se controla aparte.
+ */
+/** Rescindido con las llaves sin devolver (el mismo criterio que `PENDING_HANDOVER` de `contracts/contract-end.ts`). */
+export const PENDING_HANDOVER_CONTRACT = {
+  status: ContractStatus.Rescindido,
+  deliveredAt: null,
+  terminationDate: { not: null },
+};
+
+const OPEN_CONTRACT = {
+  OR: [
+    { status: { in: [ContractStatus.Activo, ContractStatus.Borrador] } },
+    { status: ContractStatus.Vencido, OR: [{ isActive: true }, { closedAt: null }] },
+    // Rescindido con las llaves sin devolver: sigue ocupando la propiedad hasta «Registrar entrega».
+    PENDING_HANDOVER_CONTRACT,
+  ],
+};
 /** Estados en que un ticket ya no necesita a nadie. */
 export const CLOSED_TICKET_STATUSES = ['Resuelto', 'Cerrado', 'Cancelado'];
 const UNPAID_LIQUIDACION_STATUSES = ['Enviada', 'Vencida'];
@@ -73,10 +93,12 @@ export async function assertProviderHasNoOpenWork(client: any, personId: string)
  * convierten lo histórico tal cual.
  *
  * - Parte (locador vigente, cobrador vigente, inquilino o garante, también el garante de una
- *   renovación vigente) de un contrato Activo, Vencido o en Borrador, o de una venta abierta.
+ *   renovación vigente) de un contrato Activo, en Borrador o Vencido sin cerrar, o de una venta abierta.
+ *   Un contrato cerrado (Vencido con la entrega, Rescindido, Renovado o Archivado) no bloquea por sí solo.
  * - Inquilino con liquidaciones impagas (Enviada o Vencida), aunque el contrato esté cerrado.
  * - Locador con saldo distinto de cero en su cuenta corriente o en una custodia.
- * - Tenedor de un depósito sin devolver, o quien tiene un juego de llaves.
+ * - Tenedor de un depósito sin devolver, inquilino de un contrato con el depósito sin devolver, o quien tiene
+ *   un juego de llaves.
  * - Proveedor con tickets abiertos o presupuestos pendientes.
  * - Emisor fiscal activo con la facturación automática encendida.
  * - Apoderado con un poder vigente.
@@ -86,14 +108,18 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
   const current = { OR: [{ validTo: null }, { validTo: { gt: now } }] };
   const contracts = await client.contract.findMany({
     where: {
-      status: { in: OPEN_CONTRACT_STATUSES },
-      OR: [
-        { persons: { some: { personId } } },
-        // Garante que reafirmó la garantía en una renovación todavía vigente.
-        { periods: { some: { guarantorPersonIds: { has: personId }, endDate: { gt: now } } } },
-        { lessors: { some: { personId, ...current } } },
-        // Cobrador de un locador vigente.
-        { lessors: { some: { payeePersonId: personId, ...current } } },
+      ...OPEN_CONTRACT,
+      AND: [
+        {
+          OR: [
+            { persons: { some: { personId } } },
+            // Garante que reafirmó la garantía en una renovación todavía vigente.
+            { periods: { some: { guarantorPersonIds: { has: personId }, endDate: { gt: now } } } },
+            { lessors: { some: { personId, ...current } } },
+            // Cobrador de un locador vigente.
+            { lessors: { some: { payeePersonId: personId, ...current } } },
+          ],
+        },
       ],
     },
     select: {
@@ -112,7 +138,7 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
       .join('; ');
     blocked(
       'PERSON_HAS_OPEN_CONTRACTS',
-      `No se puede eliminar: la persona es parte o cobradora de ${contracts.length === 1 ? 'un contrato' : 'contratos'} Activo, Vencido o en Borrador: ${named}. Resolvé o cambiá ${contracts.length === 1 ? 'ese contrato' : 'esos contratos'} primero.`,
+      `No se puede eliminar: la persona es parte o cobradora de ${contracts.length === 1 ? 'un contrato' : 'contratos'} Activo, Vencido sin cerrar o en Borrador: ${named}. Resolvé o cambiá ${contracts.length === 1 ? 'ese contrato' : 'esos contratos'} primero.`,
       contracts.map((c: any) => ({ entity: 'Contract', id: c.id, label: c.property?.title ?? c.id, href: `/contracts/${c.id}` })),
       {
         contracts: contracts.map((c: any) => ({
@@ -207,6 +233,20 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
     );
   }
 
+  // El depósito de un contrato ya cerrado que todavía no se le devolvió al inquilino: la devolución es a él.
+  const owed = await client.contractDeposit.findMany({
+    where: { status: { in: ['Parcial', 'Cobrado'] }, contract: { persons: { some: { personId, role: 'Inquilino' } } } },
+    select: { id: true, contractId: true, currency: true, amount: true },
+    take: 5,
+  });
+  if (owed.length > 0) {
+    blocked(
+      'PERSON_HAS_PENDING_DEPOSIT',
+      'No se puede eliminar: la persona es inquilina de un contrato con el depósito sin devolver. Registrá la devolución primero.',
+      owed.map((d: any) => ({ entity: 'ContractDeposit', id: d.id, label: `${d.currency} ${String(d.amount)}`, href: `/contracts/${d.contractId}` })),
+    );
+  }
+
   const keys = await client.keySet.findMany({
     where: { holderPersonId: personId, holder: { not: 'Oficina' }, isActive: true },
     select: { id: true, propertyId: true, property: { select: { title: true } } },
@@ -254,13 +294,13 @@ export async function assertPersonRemovable(client: any, personId: string): Prom
 }
 
 /**
- * Una propiedad no se puede eliminar con contratos Activo, Vencido o en Borrador, una venta
+ * Una propiedad no se puede eliminar con contratos Activo, Vencido sin cerrar o en Borrador, una venta
  * abierta, tickets abiertos o llaves fuera de la oficina. Corre dentro de la transacción de
  * la baja y rige para las bajas nuevas, como {@link assertPersonRemovable}.
  */
 export async function assertPropertyRemovable(client: any, propertyId: string): Promise<void> {
   const openContracts = await client.contract.findMany({
-    where: { propertyId, status: { in: OPEN_CONTRACT_STATUSES } },
+    where: { propertyId, ...OPEN_CONTRACT },
     select: { id: true, status: true, startDate: true, endDate: true },
     orderBy: { startDate: 'asc' },
     take: 5,
@@ -269,7 +309,7 @@ export async function assertPropertyRemovable(client: any, propertyId: string): 
     const named = openContracts.map((c: any) => `${c.status}, ${day(c.startDate)} a ${day(c.endDate)}`).join('; ');
     blocked(
       'PROPERTY_HAS_ACTIVE_CONTRACTS',
-      `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos o en Borrador (${named}). Resolvelos primero.`,
+      `No se puede eliminar: la propiedad tiene contratos Activos, Vencidos sin cerrar o en Borrador (${named}). Resolvelos primero.`,
       openContracts.map((c: any) => ({ entity: 'Contract', id: c.id, label: `${c.status} ${day(c.startDate)}`, href: `/contracts/${c.id}` })),
       {
         activeContracts: openContracts.length,

@@ -6,6 +6,7 @@ import { FollowUpsService } from './follow-ups.service';
 import { ContractRenewalService } from './contract-renewal.service';
 import { OralExtensionService } from './oral-extension.service';
 import { ContractHandoverService } from './contract-handover.service';
+import { ContractTerminationService } from './contract-termination.service';
 import { RenewalAddendumPdfService } from './renewal-addendum-pdf.service';
 
 /** Seguimiento de los vencimientos de contratos: semáforo y checklist. */
@@ -52,7 +53,35 @@ export class ContractExpirationsController {
     private readonly handoverService: ContractHandoverService,
     private readonly renewal: ContractRenewalService,
     private readonly addendum: RenewalAddendumPdfService,
+    private readonly termination: ContractTerminationService,
   ) {}
+
+  /**
+   * POST /contracts/:id/terminate — rescindir: `{ terminationDate?, reason }`. La fecha (hoy si no viene) queda como
+   * fin real con las reglas de la entrega; el contrato pasa a Rescindido y libera la propiedad. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/terminate')
+  async terminate(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.termination.terminate(id, body);
+  }
+
+  /**
+   * POST /contracts/:id/post-termination-charge — cargo al inquilino por los días que ocupó la propiedad después de la
+   * fecha de la rescisión (`{ amount, reason }`); lo toma el egreso. Admin y Gerente.
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @Post(':id/post-termination-charge')
+  async postTerminationCharge(@Param('id') id: string, @Body() body: Record<string, unknown>) {
+    return this.termination.createPostTerminationCharge(id, body);
+  }
+
+  /** GET /contracts/:id/terminate/preview?terminationDate= — qué pasaría con cada liquidación. Admin y Gerente. */
+  @Roles(...MANAGEMENT_ROLES)
+  @Get(':id/terminate/preview')
+  async terminatePreview(@Param('id') id: string, @Query('terminationDate') terminationDate?: string) {
+    return this.termination.preview(id, terminationDate || undefined);
+  }
 
   /**
    * POST /contracts/:id/oral-extension — prórroga de palabra: mueve el fin real

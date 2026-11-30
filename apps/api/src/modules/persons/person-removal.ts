@@ -2,6 +2,7 @@ import { LeadStatus } from '@realfy/shared';
 import { AuditService } from '../../common/audit/audit.service';
 import { softDeleteData } from '../../common/prisma/soft-delete';
 import { auditJson } from '../cash/cash.errors';
+import { revokePortalSessions } from '../portal-auth/portal-sessions';
 
 /** Estados de un interesado cerrado: son historia y no caen con su persona. */
 export const CLOSED_LEAD_STATUSES = [LeadStatus.Convertido, LeadStatus.Perdido] as const;
@@ -82,7 +83,8 @@ export async function cascadePersonRemoval(
       metadata,
     });
   }
-  await tx.portalRefreshToken.updateMany({ where: { personId, isRevoked: false }, data: { isRevoked: true } });
+  // Revocar en bloque también vence: la gracia del refresco no devuelve una sesión a un token así.
+  await revokePortalSessions(tx, { personId });
 
   // Una invitación pendiente de una persona eliminada deja de valer: vence ahora.
   const now = new Date();

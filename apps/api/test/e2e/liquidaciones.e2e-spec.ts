@@ -249,13 +249,14 @@ describe('Liquidaciones (e2e)', () => {
     it('POST /liquidaciones/generate skips inactive/terminated contracts', async () => {
       const { user, contract } = await setupFullContract('gen-inactive');
 
-      // Terminate the contract
+      // Rescindido el 28/02: su fin real es ese día, así que marzo ya no se liquida.
       await request(app.getHttpServer())
         .post(`/api/contracts/${contract.id}/terminate`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ reason: 'Rescisión de prueba', terminationDate: '2026-02-28' })
         .expect(201);
 
-      // Generate — should find 0 active contracts
+      // Generate — should find 0 contracts for a month after the end
       const res = await request(app.getHttpServer())
         .post('/api/liquidaciones/generate')
         .set('Authorization', `Bearer ${user.accessToken}`)

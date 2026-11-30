@@ -185,6 +185,8 @@ describe('LiquidacionesService.generate: reglas del contrato', () => {
       { isActive: true, status: 'Activo' },
       { isActive: true, actualEndDate: { gte: d('2026-11-01') } },
       { status: 'Vencido', actualEndDate: { gte: d('2026-11-01') } },
+      // Lo mismo un rescindido con su fin real (la rescisión lo fija).
+      { status: 'Rescindido', actualEndDate: { gte: d('2026-11-01') } },
     ]);
     expect(where.isActive).toBeUndefined();
   });

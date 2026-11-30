@@ -4,6 +4,8 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { revokePortalSessions } from './portal-sessions';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
@@ -201,13 +203,20 @@ export class PortalAuthService {
     personId: string;
     tenantId: string;
     createdAt: Date;
+    expiresAt: Date;
     person: { deletedAt: Date | null };
   }): Promise<PortalAuthTokens> {
+    const now = Date.now();
+    // Solo un token rotado (que conserva su vencimiento) tiene gracia. Uno revocado en bloque (contraseña nueva,
+    // aceptación de una invitación, baja, acceso desactivado, salida, reutilización) quedó vencido en ese momento: no
+    // recibe ninguna sesión y tampoco corta la nueva (puede ser una pestaña vieja de la misma persona).
+    if (stored.expiresAt.getTime() <= now) {
+      throw new UnauthorizedException({ error: 'TOKEN_REVOKED', message: 'Refresh token has been revoked' });
+    }
     const successor = await this.prisma.baseClient.portalRefreshToken.findFirst({
       where: { personId: stored.personId, isRevoked: false, createdAt: { gt: stored.createdAt } },
       orderBy: { createdAt: 'asc' },
     });
-    const now = Date.now();
     if (successor && successor.expiresAt.getTime() > now && now - successor.createdAt.getTime() <= PORTAL_REFRESH_GRACE_MS) {
       await this.assertAccessActive(stored);
       const accessToken = this.jwtService.sign(
@@ -220,10 +229,7 @@ export class PortalAuthService {
     this.logger.warn(
       `Portal revoked refresh token reuse detected: personId=${stored.personId} tokenId=${stored.id}`,
     );
-    await this.prisma.baseClient.portalRefreshToken.updateMany({
-      where: { personId: stored.personId },
-      data: { isRevoked: true },
-    });
+    await revokePortalSessions(this.prisma.baseClient, { personId: stored.personId });
     throw new UnauthorizedException({
       error: 'TOKEN_REVOKED',
       message: 'Refresh token has been revoked',
@@ -279,21 +285,36 @@ export class PortalAuthService {
 
       // Create or update credential + accept invitation in a transaction
       const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
-        // La persona se bloquea y se mira acá adentro: una baja que corre a la vez espera o se ve, y nunca queda una
-        // credencial activa de una persona eliminada.
+        // La persona se bloquea (exclusivo) antes de tocar ninguna invitación: dos aceptaciones a la vez de
+        // invitaciones distintas de la misma persona se turnan en vez de interbloquearse. Y se mira acá adentro: una
+        // baja que corre a la vez espera o se ve, y nunca queda una credencial activa de una persona eliminada.
+        await tx.$queryRaw(Prisma.sql`
+          -- incluye eliminados: bloqueo por id; si está eliminada lo rechaza assertPersonsActive a continuación.
+          SELECT id FROM persons WHERE id = ${invitation.personId} FOR UPDATE`);
         await assertPersonsActive(tx, [invitation.personId]);
 
-        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos.
+        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos, y una que
+        // venció mientras tanto (porque se emitió o se aceptó otra) ya no se acepta.
+        const now = new Date();
         const claimed = await tx.portalInvitation.updateMany({
-          where: { id: invitation.id, acceptedAt: null },
-          data: { acceptedAt: new Date() },
+          where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
+          data: { acceptedAt: now },
         });
         if (claimed.count === 0) {
-          throw new BadRequestException({
-            error: 'INVITATION_ALREADY_ACCEPTED',
-            message: 'This invitation has already been used',
-          });
+          const current = await tx.portalInvitation.findUnique({ where: { id: invitation.id }, select: { acceptedAt: true } });
+          throw new BadRequestException(
+            current?.acceptedAt
+              ? { error: 'INVITATION_ALREADY_ACCEPTED', message: 'This invitation has already been used' }
+              : { error: 'INVITATION_EXPIRED', message: 'This invitation has expired' },
+          );
         }
+        // Aceptar una invitación vence todas las demás pendientes de la persona y cierra las sesiones anteriores: la
+        // contraseña nueva es la única que vale.
+        await tx.portalInvitation.updateMany({
+          where: { personId: invitation.personId, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
+          data: { expiresAt: now },
+        });
+        await revokePortalSessions(tx, { personId: invitation.personId });
 
         // Upsert credential — person may already have one from a previous invitation
         const credential = await tx.inquilinoCredential.upsert({
@@ -341,10 +362,7 @@ export class PortalAuthService {
    * Logout — revokes all refresh tokens for the person.
    */
   async logout(personId: string): Promise<void> {
-    await this.prisma.baseClient.portalRefreshToken.updateMany({
-      where: { personId },
-      data: { isRevoked: true },
-    });
+    await revokePortalSessions(this.prisma.baseClient, { personId });
 
     this.logger.log(`Portal logout: personId=${personId} — all tokens revoked`);
   }

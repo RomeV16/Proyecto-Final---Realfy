@@ -224,37 +224,160 @@ describe('ContractDetailView — rescisión', () => {
     expect(screen.queryByRole('button', { name: 'Rescindir contrato' })).not.toBeInTheDocument();
   });
 
-  it('confirma con el foco en Cancelar y rescinde', async () => {
+  /** Responde también la vista previa de la rescisión. */
+  function mockWithPreview(getContract: () => unknown, onPost: () => Promise<unknown>, preview: unknown) {
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return onPost();
+      if (path === '/contracts/c-1') return Promise.resolve(getContract());
+      if (path.startsWith('/contracts/c-1/terminate/preview')) return Promise.resolve(preview);
+      return Promise.resolve({});
+    });
+  }
+  const PREVIEW = {
+    terminationDate: '2026-11-15',
+    canTerminate: true,
+    problem: null,
+    settlements: [{ id: 'l-11', period: '2026-11-01', status: 'Borrador', total: '90000', outcome: 'prorated' }],
+    deposit: null,
+  };
+
+  it('CP-2984 — el diálogo pide motivo, muestra qué pasa con cada liquidación y rescinde con la fecha y el motivo', async () => {
     let status = 'Activo';
-    mockApi(
+    mockWithPreview(
       () => contract({ status }),
       async () => {
         status = 'Rescindido';
         return {};
       },
+      PREVIEW,
     );
     const user = await renderDetail();
     await user.click(screen.getByRole('button', { name: 'Rescindir contrato' }));
-    await screen.findByRole('dialog');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancelar' })).toHaveFocus());
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/se recalcula prorrateada hasta la fecha/)).toBeInTheDocument();
 
-    await user.click(
-      screen.getAllByRole('button', { name: 'Rescindir contrato' }).at(-1)!,
-    );
+    await user.click(within(dialog).getByRole('button', { name: 'Rescindir' }));
+    expect(await within(dialog).findByText('Escribí el motivo de la rescisión.')).toBeInTheDocument();
+    expect(apiClient).not.toHaveBeenCalledWith('/contracts/c-1/terminate', expect.anything());
+
+    expect(within(dialog).getByText('Indicá si las llaves ya se devolvieron.')).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Mutuo acuerdo');
+    await user.click(within(dialog).getByRole('radio', { name: 'Todavía no' }));
+    expect(within(dialog).getByText(/sigue ocupada por este contrato/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Rescindir' }));
     await waitFor(() => expect(screen.getByText('Contrato rescindido')).toBeInTheDocument());
-    expect(apiClient).toHaveBeenCalledWith('/contracts/c-1/terminate', { method: 'POST' });
+    const call = apiClient.mock.calls.find(([path]) => path === '/contracts/c-1/terminate')!;
+    // Sin las llaves no se manda la entrega: la propiedad sigue ocupada.
+    expect(JSON.parse((call[1] as { body: string }).body)).toEqual({ terminationDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), reason: 'Mutuo acuerdo' });
+  });
+
+  it('CP-3009 — con las llaves devueltas manda la fecha de entrega (por defecto la de la rescisión) y muestra la ocupación posterior con el cargo sugerido', async () => {
+    mockWithPreview(
+      () => contract({ status: 'Activo' }),
+      async () => ({
+        termination: {
+          keptPeriods: [],
+          settledMonth: null,
+          deposit: null,
+          pendingHandover: false,
+          postTermination: { from: '2026-11-11', to: '2026-11-25', days: 15, suggestedAmount: '45000.00', currency: 'ARS' },
+        },
+      }),
+      PREVIEW,
+    );
+    const user = await renderDetail();
+    await user.click(screen.getByRole('button', { name: 'Rescindir contrato' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(/se recalcula prorrateada/);
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Mutuo acuerdo');
+    await user.click(within(dialog).getByRole('radio', { name: 'Sí' }));
+    const delivered = within(dialog).getByLabelText(/Fecha de entrega de las llaves/) as HTMLInputElement;
+    const termination = (within(dialog).getByLabelText(/Fecha efectiva/) as HTMLInputElement).value;
+    expect(delivered.value).toBe(termination);
+    await user.click(within(dialog).getByRole('button', { name: 'Rescindir' }));
+    expect(await screen.findByText('Ocupación posterior a la rescisión')).toBeInTheDocument();
+    const call = apiClient.mock.calls.find(([path]) => path === '/contracts/c-1/terminate')!;
+    expect(JSON.parse((call[1] as { body: string }).body)).toMatchObject({ deliveredAt: termination });
+  });
+
+  it('CP-2984 — con borradores de meses posteriores no deja confirmar y enlaza a cada uno', async () => {
+    mockWithPreview(
+      () => contract({ status: 'Activo' }),
+      () => Promise.resolve({}),
+      {
+        ...PREVIEW,
+        canTerminate: false,
+        problem: { error: 'CONTRACT_HAS_DRAFT_SETTLEMENTS' },
+        settlements: [...PREVIEW.settlements, { id: 'l-12', period: '2026-12-01', status: 'Borrador', total: '90000', outcome: 'blocking' }],
+      },
+    );
+    const user = await renderDetail();
+    await user.click(screen.getByRole('button', { name: 'Rescindir contrato' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(/anulalas antes de rescindir/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Ver liquidación' })).toHaveAttribute('href', '/es/liquidaciones/l-12');
+    expect(within(dialog).getByRole('button', { name: 'Rescindir' })).toBeDisabled();
   });
 
   it('si la rescisión falla muestra el mensaje de la API', async () => {
-    mockApi(
+    mockWithPreview(
       () => contract({ status: 'Activo' }),
       () => Promise.reject(new ApiRequestError(400, 'X', 'No se pudo')),
+      PREVIEW,
     );
     const user = await renderDetail();
     await user.click(screen.getByRole('button', { name: 'Rescindir contrato' }));
-    await screen.findByRole('dialog');
-    await user.click(screen.getAllByRole('button', { name: 'Rescindir contrato' }).at(-1)!);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText(/se recalcula prorrateada/);
+    await user.type(within(dialog).getByLabelText(/Motivo/), 'Mutuo acuerdo');
+    await user.click(within(dialog).getByRole('radio', { name: 'Todavía no' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Rescindir' }));
     expect(await screen.findByText('No se pudo')).toBeInTheDocument();
+  });
+
+  it('CP-3009 — un rescindido con la rescisión nueva y sin entrega dice que está pendiente de entrega', async () => {
+    mockApi(() =>
+      contract({ status: 'Rescindido', terminationDate: '2026-11-15T00:00:00.000Z', terminationReason: 'Mutuo acuerdo', deliveredAt: null, closedAt: '2026-11-15T13:00:00.000Z' }),
+    );
+    await renderDetail();
+    expect(within(screen.getByLabelText('Rescisión')).getByText(/Rescindido, pendiente de entrega/)).toBeInTheDocument();
+  });
+
+  it('CP-2984 — la ficha de un rescindido muestra la fecha, el motivo y la entrega de las llaves', async () => {
+    mockApi(() =>
+      contract({
+        status: 'Rescindido',
+        terminationDate: '2026-11-15T00:00:00.000Z',
+        terminationReason: 'Mutuo acuerdo',
+        deliveredAt: '2026-11-20T00:00:00.000Z',
+        closedAt: '2026-11-15T13:00:00.000Z',
+      }),
+    );
+    await renderDetail();
+    const summary = screen.getByLabelText('Rescisión');
+    expect(within(summary).getByText('Mutuo acuerdo')).toBeInTheDocument();
+    expect(within(summary).getByText('15 de noviembre de 2026')).toBeInTheDocument();
+    expect(within(summary).getByText('20 de noviembre de 2026')).toBeInTheDocument();
+  });
+
+  it('CP-2984 — un rescindido de antes sin motivo lo dice, y avisa de los borradores posteriores con la acción de anularlos', async () => {
+    let after = [{ id: 'l-12', period: '2026-12-01T00:00:00.000Z', status: 'Borrador' }];
+    mockApi(
+      () => contract({ status: 'Rescindido', closedAt: '2026-11-27T15:00:00.000Z', settlementsAfterEnd: after }),
+      async () => {
+        after = [];
+        return {};
+      },
+    );
+    const user = await renderDetail();
+    expect(screen.getByText(/Sin motivo registrado/)).toBeInTheDocument();
+    // Sin fecha de rescisión (de antes) no se muestra «pendiente de entrega».
+    expect(screen.queryByText(/pendiente de entrega/)).not.toBeInTheDocument();
+    expect(screen.getByText('Liquidaciones posteriores al fin del contrato')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Anular' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Anular' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-12/transition', { method: 'POST', body: JSON.stringify({ status: 'Anulada' }) }));
+    await waitFor(() => expect(screen.queryByText('Liquidaciones posteriores al fin del contrato')).not.toBeInTheDocument());
   });
 });
 

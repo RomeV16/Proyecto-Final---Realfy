@@ -994,6 +994,11 @@ model Contract {
   closedAt            DateTime?
   /// Fin real o prórroga de palabra. El fin efectivo es coalesce(actualEndDate, endDate).
   actualEndDate       DateTime?
+  /// Rescisión: fecha efectiva (el fin real queda en ella o en la entrega posterior) y motivo.
+  terminationDate     DateTime?
+  terminationReason   String?
+  /// Entrega de la propiedad (devolución de las llaves), si se registró.
+  deliveredAt         DateTime?
   /// Contrato anterior de la cadena de renovaciones.
   previousContractId  String?
   externalRef         String?

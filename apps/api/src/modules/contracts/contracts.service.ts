@@ -61,6 +61,7 @@ import {
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
+import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart, occupyingRentalsWhere } from './contract-end';
 import {
   occupiesRentalOperation,
   occupationOf,
@@ -261,7 +262,21 @@ export class ContractsService {
     }
 
     const apoderados = await getApoderadosAt(this.prisma.client, contract, new Date());
-    return { ...contract, apoderados };
+    return { ...contract, apoderados, settlementsAfterEnd: await this.settlementsAfterEnd(contract) };
+  }
+
+  /**
+   * Borradores o revisiones de meses posteriores al fin de un contrato cerrado: no se pueden aprobar y la ficha los
+   * muestra con la acción para anularlos. Pasa con contratos rescindidos antes de que la rescisión fijara el fin real.
+   */
+  private async settlementsAfterEnd(contract: any): Promise<Array<{ id: string; period: Date; status: string; total: unknown }>> {
+    const end = closedBillingEnd(contract);
+    if (!end) return [];
+    return this.prisma.client.liquidacion.findMany({
+      where: { contractId: contract.id, status: { in: EDITABLE_SETTLEMENT as any }, period: { gt: monthStart(end) } },
+      select: { id: true, period: true, status: true, total: true },
+      orderBy: { period: 'asc' },
+    });
   }
 
   // ─── Create ─────────────────────────────────────────
@@ -1124,49 +1139,6 @@ export class ContractsService {
     return resolved ? null : contract.createdAt;
   }
 
-  // ─── Terminate ──────────────────────────────────────
-
-  async terminate(id: string) {
-    const tenantId = this.tenantContext.getTenantId()!;
-
-    // Bajo el bloqueo del contrato, con el cronograma pendiente en la misma transacción: una
-    // edición que corre a la vez no lo vuelve a armar sobre un contrato ya rescindido.
-    await this.prisma.client.$transaction(
-      async (tx: any) => {
-        const locked = await lockContract(tx, tenantId, id);
-        if (!locked) {
-          throw new NotFoundException({ error: 'CONTRACT_NOT_FOUND', message: 'Contract not found' });
-        }
-        this.assertTransition(locked.status, ContractStatus.Rescindido);
-
-        await tx.contract.update({
-          where: { id },
-          data: { status: ContractStatus.Rescindido, isActive: false, closedAt: new Date() },
-        });
-        if (locked.status === ContractStatus.Activo) {
-          await this.releaseProperty(tx, locked);
-        }
-        // Mark all pending schedules as Skipped
-        await tx.adjustmentSchedule.updateMany({
-          where: { contractId: id, status: ScheduleStatus.Pending },
-          data: { status: ScheduleStatus.Skipped },
-        });
-        // Un seguimiento de vencimiento abierto de un contrato rescindido ya no tiene objeto.
-        await this.closeOpenFollowUps(tx, id);
-      },
-      { timeout: 30_000 },
-    ).catch(rethrowLockContention);
-
-    this.logger.log('Terminated contract', {
-      contractId: id,
-      tenantId,
-    });
-
-    this.summarizeClosure(tenantId, id);
-
-    return this.findOne(id);
-  }
-
   // ─── Activate ───────────────────────────────────────
 
   /**
@@ -1410,18 +1382,8 @@ export class ContractsService {
     candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<ActivationProblem[]> {
     const overlapping = await tx.contract.findMany({
-      where: {
-        propertyId: candidate.propertyId,
-        contractType: candidate.contractType as ContractType,
-        status: ContractStatus.Activo,
-        ...(candidate.id ? { id: { not: candidate.id } } : {}),
-        startDate: { lt: candidate.endDate },
-        // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
-        OR: [
-          { actualEndDate: null, endDate: { gt: candidate.startDate } },
-          { actualEndDate: { gt: candidate.startDate } },
-        ],
-      },
+      // Activos en esas fechas y rescindidos cuyas llaves no volvieron (la misma regla que el importador).
+      where: occupyingRentalsWhere(candidate) as any,
       select: { id: true, startDate: true, endDate: true, actualEndDate: true },
       orderBy: { startDate: 'asc' },
     });

@@ -42,7 +42,6 @@ function buildMocks() {
     findOne: jest.fn().mockResolvedValue(MOCK_CONTRACT),
     create: jest.fn().mockResolvedValue(MOCK_CONTRACT),
     update: jest.fn().mockResolvedValue({ ...MOCK_CONTRACT, status: 'Renovado' }),
-    terminate: jest.fn().mockResolvedValue({ ...MOCK_CONTRACT, status: 'Rescindido', isActive: false }),
     activate: jest.fn().mockResolvedValue({ ...MOCK_CONTRACT, status: 'Activo', isActive: true }),
     calculateAdjustment: jest.fn().mockResolvedValue({ factor: 1.1, projectedRent: '55000.00' }),
     applyAdjustment: jest.fn().mockResolvedValue({ id: 'adj-001', applied: true }),
@@ -188,21 +187,6 @@ describe('ContractsController', () => {
     });
   });
 
-  // ─── POST /contracts/:id/terminate ───────────────────────────────────────
-
-  describe('POST /contracts/:id/terminate', () => {
-    it('terminates contract and returns rescinded state', async () => {
-      const result = await controller.terminate(CONTRACT_ID);
-      expect(result).toMatchObject({ status: 'Rescindido', isActive: false });
-      expect(mocks.contractsService.terminate).toHaveBeenCalledWith(CONTRACT_ID);
-    });
-
-    it('propagates NotFoundException when contract missing', async () => {
-      mocks.contractsService.terminate.mockRejectedValueOnce(new NotFoundException());
-      await expect(controller.terminate('bad-id')).rejects.toThrow(NotFoundException);
-    });
-  });
-
   // ─── POST /contracts/:id/adjustments/calculate ───────────────────────────
 
   describe('POST /contracts/:id/adjustments/calculate', () => {
@@ -262,7 +246,6 @@ describe('ContractsController', () => {
 
     const activate = ContractsController.prototype.activate;
     const create = ContractsController.prototype.create;
-    const terminate = ContractsController.prototype.terminate;
 
     it.each([UserRole.Admin, UserRole.Gerente, UserRole.Ventas])(
       '%s puede activar un contrato',
@@ -298,13 +281,6 @@ describe('ContractsController', () => {
         }
         expect(canActivate).toBe(canCreate);
       }
-    });
-
-    it('Ventas activa pero no rescinde', () => {
-      expect(guard.canActivate(contextFor(activate, UserRole.Ventas))).toBe(true);
-      expect(() => guard.canActivate(contextFor(terminate, UserRole.Ventas))).toThrow(
-        ForbiddenException,
-      );
     });
   });
 

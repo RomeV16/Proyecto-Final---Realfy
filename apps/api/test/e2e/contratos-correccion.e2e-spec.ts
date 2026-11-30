@@ -416,7 +416,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
     it('CP-1979 — un contrato cerrado no se edita y Lectura no puede corregir partes', async () => {
       const ctx = await context('cerrado');
       const contract = await create(ctx, { status: ContractStatus.Activo });
-      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).expect(201);
+      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
       const res = await http()
         .post(`/api/contracts/${contract.id}/guarantees`)
         .set(ctx.auth)
@@ -455,7 +455,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
       const open = (await http().get(`/api/ai/contracts/${contract.id}/closure-summary`).set(ctx.auth).expect(200)).body;
       expect(open.closed).toBe(false);
 
-      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).expect(201);
+      await http().post(`/api/contracts/${contract.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
 
       const closed = (await http().get(`/api/ai/contracts/${contract.id}/closure-summary`).set(ctx.auth).expect(200)).body;
       expect(closed.closed).toBe(true);
@@ -613,7 +613,7 @@ describe('Contratos: ajustes, corrección y cierre (e2e)', () => {
     it('CP-2041 — un contrato Rescindido o Archivado solo acepta notas: lo demás da 409 CONTRACT_CLOSED', async () => {
       const ctx = await context('cerrados');
       const terminated = await create(ctx, { status: ContractStatus.Activo });
-      await http().post(`/api/contracts/${terminated.id}/terminate`).set(ctx.auth).expect(201);
+      await http().post(`/api/contracts/${terminated.id}/terminate`).set(ctx.auth).send({ reason: 'Rescisión de prueba' }).expect(201);
       const res = await patch(ctx, terminated.id, { endDate: '2029-01-01' }).expect(409);
       expect(res.body.error).toBe('CONTRACT_CLOSED');
       await patch(ctx, terminated.id, { notes: 'Cierre revisado' }).expect(200);

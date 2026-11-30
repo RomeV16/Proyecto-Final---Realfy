@@ -367,7 +367,7 @@ describe('Vencimientos (e2e)', () => {
       await post(contractId, { until: iso(inDays(10)), note: 'anterior' }).expect(400);
       await post(contractId, { until: iso(inDays(60)) }).expect(400);
       await post('00000000-0000-4000-8000-000000000000', { until: iso(inDays(60)), note: 'x' }).expect(404);
-      await http().post(`/api/contracts/${contractId}/terminate`).set(auth(token)).expect(201);
+      await http().post(`/api/contracts/${contractId}/terminate`).set(auth(token)).send({ reason: 'Rescisión de prueba' }).expect(201);
       await post(contractId, { until: iso(inDays(60)), note: 'rescindido' }).expect(409);
     });
 
@@ -475,7 +475,7 @@ describe('Vencimientos (e2e)', () => {
       await renew(token, contractId, ok).expect(201);
       // Una segunda renovación debe empezar después del inicio de la anterior.
       await renew(token, contractId, { ...ok, start: ok.start, end: iso(inDays(11 + 800)) }).expect(400);
-      await http().post(`/api/contracts/${contractId}/terminate`).set(auth(token)).expect(201);
+      await http().post(`/api/contracts/${contractId}/terminate`).set(auth(token)).send({ reason: 'Rescisión de prueba' }).expect(201);
       await renew(token, contractId, { start: iso(inDays(400)), end: iso(inDays(900)), rent: '1' }).expect(409);
     });
 
@@ -627,7 +627,7 @@ describe('Vencimientos (e2e)', () => {
       expect(res.body.contract.rentAmount).toBe('150000');
 
       const dead = await activeContract(token, 'dead', 30);
-      await http().post(`/api/contracts/${dead}/terminate`).set(auth(token)).expect(201);
+      await http().post(`/api/contracts/${dead}/terminate`).set(auth(token)).send({ reason: 'Rescisión de prueba' }).expect(201);
       await http()
         .post(`/api/contracts/${dead}/renew`)
         .set(auth(token))

@@ -153,6 +153,22 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
     return { ...base, contract, dec };
   }
 
+  /**
+   * Rescinde como lo deja la rescisión (fecha y fin real, llaves devueltas, cronograma salteado) al último día del último
+   * mes emitido: esos meses son futuros respecto de hoy y la rescisión por la API no acepta una fecha futura ni anterior
+   * al último período emitido (ADR-0023).
+   */
+  async function rescindAfterIssued(contractId: string) {
+    const last = await rawPrisma().liquidacion.findFirst({ where: { contractId, status: { not: 'Anulada' } }, orderBy: { period: 'desc' } });
+    const p = last ? new Date(last.period) : new Date();
+    const end = new Date(Date.UTC(p.getUTCFullYear(), p.getUTCMonth() + 1, 0));
+    await rawPrisma().contract.update({
+      where: { id: contractId },
+      data: { status: 'Rescindido', isActive: false, closedAt: new Date(), actualEndDate: end, terminationDate: end, terminationReason: 'Rescisión de prueba', deliveredAt: end } as any,
+    });
+    await rawPrisma().adjustmentSchedule.updateMany({ where: { contractId, status: 'Pending' }, data: { status: 'Skipped' } });
+  }
+
   /** Como la aprobó la base antes del cambio, o emitida por fuera del flujo (el ajuste del mes la bloquearía). */
   const emitRaw = (id: string, data: Record<string, unknown> = {}) =>
     rawPrisma().liquidacion.update({ where: { id }, data: { status: 'Enviada', sentAt: new Date(), ...data } as any });
@@ -338,7 +354,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await toRevision(w.admin, w.dec.id);
       await confirmAmounts(w.admin, w.dec.id, { collectDifference: true });
       await send(w.admin, w.dec.id);
-      await post(w.admin, `/contracts/${w.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(w.contract.id);
       const r = await report(w.admin, w.contract.id);
       expect(r[0]).toMatchObject({ nextBillable: false });
       expect(monthIn(r, '2026-12')).toMatchObject({ status: 'pending', delta: '510.00' });
@@ -487,7 +503,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await toRevision(w.admin, w.dec.id);
       await confirmAmounts(w.admin, w.dec.id, { collectDifference: true });
       await send(w.admin, w.dec.id);
-      await post(w.admin, `/contracts/${w.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(w.contract.id);
       await post(w.admin, '/liquidaciones/rent-differences/charge', { contractId: w.contract.id, period: '2026-12', reason: 'Se cobra al egreso' }).expect(200);
       await moveOut(w.admin, w.contract.id);
       const charges = (await get(w.admin, `/charges?contractId=${w.contract.id}`).expect(200)).body.items;
@@ -504,7 +520,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await fixIpcOctober(w.tenantId);
       await correct(w.tenantId);
       expect(monthIn(await report(w.admin, w.contract.id), '2026-12')).toMatchObject({ status: 'pending', delta: '510.00' });
-      await post(w.admin, `/contracts/${w.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(w.contract.id);
       await post(w.admin, '/liquidaciones/rent-differences/charge', { contractId: w.contract.id, period: '2026-12', reason: 'Se cobra al egreso' }).expect(200);
       await moveOut(w.admin, w.contract.id);
       expect(monthIn(await report(w.admin, w.contract.id), '2026-12')).toBeUndefined();
@@ -599,7 +615,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await toRevision(w.admin, w.dec.id);
       await confirmAmounts(w.admin, w.dec.id, { collectDifference: true });
       await send(w.admin, w.dec.id);
-      await post(w.admin, `/contracts/${w.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(w.contract.id);
       const dry = (await post(w.admin, '/liquidaciones/maintenance/recalculate-drafts', {}).expect(200)).body;
       expect(dry.nextDifferences.filter((d: any) => d.contractId === w.contract.id)).toEqual([]);
       expect(Array.isArray(dry.toReview)).toBe(true);
@@ -802,7 +818,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await post(base.admin, '/adjustments/apply-batch', { period: '2026-12', contractIds: [contract.id] }).expect(201);
       await fixIpcOctober(base.tenantId);
       await correct(base.tenantId);
-      await post(base.admin, `/contracts/${contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(contract.id);
       await post(base.admin, '/liquidaciones/rent-differences/charge', { contractId: contract.id, period: '2026-12', reason: 'Al egreso' }).expect(200);
       const charges = (await get(base.admin, `/charges?contractId=${contract.id}`).expect(200)).body.items as any[];
       const late = charges.find((c) => c.amount === String(P - 100000));
@@ -917,7 +933,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
 
     it('CP-2812 (N6) — sin próxima liquidación y con el egreso confirmado, convertir en cargo o deshacer el saldo de un cargo anulado da 409 con qué hacer', async () => {
       const a = await lateThenCorrected('n6-cargo');
-      await post(a.admin, `/contracts/${a.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(a.contract.id);
       await moveOut(a.admin, a.contract.id);
       expect(monthIn(await report(a.admin, a.contract.id), '2026-12')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
       const refused = await post(a.admin, '/liquidaciones/rent-differences/charge', { contractId: a.contract.id, period: '2026-12', reason: 'Al egreso' }).expect(409);
@@ -927,7 +943,7 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       const b = await lateThenCorrected('n6-saldo');
       const [late] = (await get(b.admin, `/charges?contractId=${b.contract.id}`).expect(200)).body.items;
       await post(b.tokens[UserRole.Gerente], `/charges/${late.id}/cancel`, { reason: 'Acordado' }).expect(200);
-      await post(b.admin, `/contracts/${b.contract.id}/terminate`).expect(201);
+      await rescindAfterIssued(b.contract.id);
       await moveOut(b.admin, b.contract.id);
       expect((await post(b.admin, '/liquidaciones/rent-differences/unsettle', { contractId: b.contract.id, period: '2026-12', reason: 'Por error' }).expect(409)).body.error).toBe('NO_PLACE_TO_COLLECT');
       // El cargo sigue anulado (el egreso deja aparte su propio saldo como cargo).
@@ -1038,6 +1054,45 @@ describe('La corrección de un provisorio, de punta a punta (e2e)', () => {
       await correct(w.tenantId);
       const r = (await get(w.admin, `/liquidaciones/rent-differences/review?contractId=${w.contract.id}`).expect(200)).body as any[];
       expect(r).toEqual([expect.objectContaining({ period: '2026-12', generatedThen: String(P) + '.00', expectedNow: String(D) + '.00', suggested: String(D - P) + '.00' })]);
+    });
+  });
+
+  describe('el mes de la rescisión', () => {
+    /** Como deja el contrato la rescisión (fecha y fin real, Rescindido, cerrado ahora). */
+    const terminate = (contractId: string, day: string) =>
+      rawPrisma().contract.update({
+        where: { id: contractId },
+        data: { actualEndDate: new Date(`${day}T00:00:00.000Z`), terminationDate: new Date(`${day}T00:00:00.000Z`), terminationReason: 'Mutuo acuerdo', status: 'Rescindido', isActive: false, closedAt: new Date() } as any,
+      });
+    const rentOf = (l: any) => Number(l.lineItems.find((x: any) => x.type === 'Alquiler').amount);
+
+    it('CP-3011 — emitido por el mes entero con el provisorio, corregido y rescindido a mitad de mes después: queda pendiente solo definitivo − provisorio del mes entero, sin un crédito por los días no ocupados', async () => {
+      const w = await provisional('rescision-prov');
+      await send(w.admin, w.dec.id);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(P);
+      await send(w.admin, jan.id);
+      // La corrección corre con el contrato vigente (la de un rescindido no se aplica) y después se rescinde.
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      await terminate(w.contract.id, '2027-01-10');
+      const r = await report(w.admin, w.contract.id);
+      expect(monthIn(r, '2027-01')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+      expect(monthIn(r, '2026-12')).toMatchObject({ status: 'pending', delta: String(D - P) + '.00' });
+    });
+
+    it('CP-3012 — emitido por el mes entero con el definitivo y rescindido después: no queda nada', async () => {
+      const w = await provisional('rescision-def');
+      await send(w.admin, w.dec.id);
+      await fixIpcOctober(w.tenantId);
+      await correct(w.tenantId);
+      await generate(w.admin, 1, 2027);
+      const jan = await of(w.admin, w.contract.id, '2027-01');
+      expect(rentOf(jan)).toBe(D);
+      await send(w.admin, jan.id);
+      await terminate(w.contract.id, '2027-01-10');
+      expect(monthIn(await report(w.admin, w.contract.id), '2027-01')).toBeUndefined();
     });
   });
 

@@ -228,7 +228,6 @@ export {
   AssignPersonRoleSchema,
   CreatePersonBankAccountSchema,
   UpdatePersonBankAccountSchema,
-  validateCuit,
   canonicalCuit,
   cuitDigits,
   cuitField,
@@ -831,6 +830,8 @@ export {
   ToggleFollowUpTaskSchema,
   OralExtensionSchema,
   HandoverSchema,
+  TerminateContractSchema,
+  PostTerminationChargeSchema,
   RenewalRuleSchema,
   RenewContractSchema,
 } from './schemas/follow-up.schema';
@@ -839,6 +840,8 @@ export type {
   UpdateFollowUpInput,
   OralExtensionInput,
   RenewContractInput,
+  TerminateContractInput,
+  PostTerminationChargeInput,
 } from './schemas/follow-up.schema';
 
 // Honorarios (D10): motor y esquemas

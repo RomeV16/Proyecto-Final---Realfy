@@ -97,6 +97,17 @@ export class ReportScheduleController {
     try {
       data = CreateReportScheduleSchema.parse(body);
     } catch (err: any) {
+      // Si lo único que falta o está mal son los filtros que el reporte exige, el código es el de los filtros (el
+      // mismo que da la edición): la pantalla marca el campo.
+      const issues: Array<{ path: Array<string | number> }> = err.errors ?? [];
+      const filterFields = issues.filter((i) => i.path[0] === 'filters' && i.path.length > 1).map((i) => String(i.path[1]));
+      if (issues.length > 0 && filterFields.length === issues.length) {
+        throw new BadRequestException({
+          error: 'REPORT_FILTERS_INVALID',
+          message: `The ${String((body as { reportType?: unknown })?.reportType)} report needs: ${filterFields.join(', ')}`,
+          fields: filterFields,
+        });
+      }
       throw new BadRequestException({
         error: 'VALIDATION_ERROR',
         message: 'Invalid report schedule payload',

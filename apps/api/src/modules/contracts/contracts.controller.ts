@@ -97,16 +97,6 @@ export class ContractsController {
   }
 
   /**
-   * POST /contracts/:id/terminate — Terminate contract (set Rescindido, isActive false).
-   * Admin and Gerente only.
-   */
-  @Roles(...MANAGEMENT_ROLES)
-  @Post(':id/terminate')
-  async terminate(@Param('id') id: string) {
-    return this.contractsService.terminate(id);
-  }
-
-  /**
    * POST /contracts/:id/adjustments/calculate — Calculate an adjustment for a schedule entry.
    * Ventas+ roles (Admin, Gerente, Ventas).
    * Body: { scheduleId: string }
