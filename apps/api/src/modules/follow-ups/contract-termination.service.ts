@@ -19,13 +19,11 @@ import { EDITABLE_SETTLEMENT, assertEndAllowed, assessContractEnd, billingEndDat
 import { ContractsService } from '../contracts/contracts.service';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { FollowUpsService } from './follow-ups.service';
-import { pendingDeposit, postTerminationOf, type HandoverReport } from './contract-handover.service';
+import { POST_TERMINATION_SOURCE, pendingDeposit, postTerminationOf, type HandoverReport } from './contract-handover.service';
 
 /** Lo que la rescisión informa además del contrato: lo mismo que la entrega, más si las llaves quedan pendientes. */
 export type TerminationReport = HandoverReport & { pendingHandover: boolean };
 
-/** Origen del cargo por ocupación posterior a la rescisión: uno por contrato. */
-const POST_TERMINATION_SOURCE = 'PostTerminationOccupancy';
 
 /** Un contrato se rescinde estando Activo o Vencido sin decisión (sigue activo y sin fecha de cierre). */
 function terminable(contract: { status: string; isActive: boolean; closedAt: Date | null }): boolean {

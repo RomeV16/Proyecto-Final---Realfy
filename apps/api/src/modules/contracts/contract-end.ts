@@ -203,3 +203,25 @@ export function occupancyAfterEnd(
   }
   return { from: dayIso(new Date(end.getTime() + DAY_MS)), to: dayIso(deliveredAt), days, suggestedAmount: amount.toFixed(2) };
 }
+
+/**
+ * Los alquileres que ocupan la propiedad en el período del candidato: los activos cuyo fin efectivo es posterior a
+ * su inicio y los rescindidos pendientes de entrega (ocupan hasta que vuelvan las llaves). Lo comparten activar,
+ * crear, reactivar, prorrogar, deshacer una entrega y el importador en lote.
+ */
+export function occupyingRentalsWhere(candidate: { id?: string | null; propertyId: string; contractType: string; startDate: Date; endDate: Date }) {
+  return {
+    propertyId: candidate.propertyId,
+    contractType: candidate.contractType,
+    ...(candidate.id ? { id: { not: candidate.id } } : {}),
+    startDate: { lt: candidate.endDate },
+    OR: [
+      {
+        status: ContractStatus.Activo,
+        // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
+        OR: [{ actualEndDate: null, endDate: { gt: candidate.startDate } }, { actualEndDate: { gt: candidate.startDate } }],
+      },
+      PENDING_HANDOVER,
+    ],
+  };
+}

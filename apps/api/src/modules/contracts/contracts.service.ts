@@ -61,7 +61,7 @@ import {
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
-import { EDITABLE_SETTLEMENT, PENDING_HANDOVER, closedBillingEnd, monthStart } from './contract-end';
+import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart, occupyingRentalsWhere } from './contract-end';
 import {
   occupiesRentalOperation,
   occupationOf,
@@ -1382,24 +1382,8 @@ export class ContractsService {
     candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<ActivationProblem[]> {
     const overlapping = await tx.contract.findMany({
-      where: {
-        propertyId: candidate.propertyId,
-        contractType: candidate.contractType as ContractType,
-        ...(candidate.id ? { id: { not: candidate.id } } : {}),
-        startDate: { lt: candidate.endDate },
-        OR: [
-          {
-            status: ContractStatus.Activo,
-            // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
-            OR: [
-              { actualEndDate: null, endDate: { gt: candidate.startDate } },
-              { actualEndDate: { gt: candidate.startDate } },
-            ],
-          },
-          // Un rescindido cuyas llaves no volvieron sigue ocupando la propiedad hasta que se registre la entrega.
-          PENDING_HANDOVER,
-        ],
-      },
+      // Activos en esas fechas y rescindidos cuyas llaves no volvieron (la misma regla que el importador).
+      where: occupyingRentalsWhere(candidate) as any,
       select: { id: true, startDate: true, endDate: true, actualEndDate: true },
       orderBy: { startDate: 'asc' },
     });

@@ -236,6 +236,7 @@
    "TERMINATION_BEFORE_START": "The termination cannot be before the contract starts.",
    "TERMINATION_SETTLEMENT_CHANGED": "The settlement of the termination month stopped being editable while terminating (it was approved at the same time). Nothing was terminated: check again what happens to each settlement.",
    "POST_TERMINATION_CHARGE_EXISTS": "The charge for the occupancy after the termination already exists.",
+   "POST_TERMINATION_CHARGE_PENDING": "The occupancy charge after the termination was computed with this handover: void the charge first, then undo the handover.",
    "POST_TERMINATION_MOVE_OUT_CONFIRMED": "The move-out is already confirmed and the contract has no other settlement: collect it outside and record the payment. A charge nobody would collect is not left.",
    "NO_POST_TERMINATION_OCCUPANCY": "The keys were not returned after the termination date: there is no later occupancy to charge.",
    "PROPERTY_TAKEN": "Another rental occupies the property since the handover: it cannot be undone.",

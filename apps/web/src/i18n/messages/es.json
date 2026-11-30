@@ -236,6 +236,7 @@
    "TERMINATION_BEFORE_START": "La rescisión no puede ser anterior al inicio del contrato.",
    "TERMINATION_SETTLEMENT_CHANGED": "La liquidación del mes de la rescisión dejó de ser editable mientras se rescindía (se aprobó a la vez). No se rescindió: mirá otra vez qué pasa con cada liquidación.",
    "POST_TERMINATION_CHARGE_EXISTS": "El cargo por la ocupación posterior a la rescisión ya existe.",
+   "POST_TERMINATION_CHARGE_PENDING": "El cargo por la ocupación posterior a la rescisión se calculó con esta entrega: anulá el cargo primero y después deshacé la entrega.",
    "POST_TERMINATION_MOVE_OUT_CONFIRMED": "El egreso ya está confirmado y el contrato no tiene otra liquidación: cobralo por fuera y registrá el cobro. No se deja un cargo que nadie cobraría.",
    "NO_POST_TERMINATION_OCCUPANCY": "Las llaves no volvieron después de la fecha de la rescisión: no hay ocupación posterior que cobrar.",
    "PROPERTY_TAKEN": "Otro alquiler ocupa la propiedad desde la entrega: no se puede deshacer.",

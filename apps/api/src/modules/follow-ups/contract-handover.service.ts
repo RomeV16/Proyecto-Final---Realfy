@@ -422,6 +422,19 @@ export class ContractHandoverService {
    * liquidaciones: la entrega de un rescindido no las cambió. Orden: contrato (ya tomado) → propiedad.
    */
   private async undoHandoverAfterTermination(tx: any, tenantId: string, contract: any): Promise<void> {
+    // El cargo por la ocupación posterior se calculó con esta entrega: mientras siga vivo, deshacerla lo dejaría
+    // cobrándose con días que ya no valen (y otro cargo chocaría con él). Se anula primero.
+    const charge = await tx.pendingCharge.findFirst({
+      where: { contractId: contract.id, sourceType: POST_TERMINATION_SOURCE, sourceId: contract.id, status: { not: 'Anulado' } },
+      select: { id: true, amount: true, status: true },
+    });
+    if (charge) {
+      throw new ConflictException({
+        error: 'POST_TERMINATION_CHARGE_PENDING',
+        message: 'The occupancy charge after the termination was computed with this handover: void the charge first, then undo the handover',
+        charge: { id: charge.id, amount: String(charge.amount), status: charge.status },
+      });
+    }
     if (occupiesRentalOperation(contract.contractType)) {
       await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
       // Ocupa desde su inicio hasta que vuelva a registrarse la entrega: cualquier otro alquiler posterior lo pisa.
@@ -479,6 +492,9 @@ export async function pendingDeposit(tx: any, contractId: string): Promise<Hando
   });
   return deposit ? { id: deposit.id, amount: deposit.amount.toString(), currency: deposit.currency, status: deposit.status } : null;
 }
+
+/** Origen del cargo por ocupación posterior a la rescisión: uno por contrato (lo crea `ContractTerminationService`). */
+export const POST_TERMINATION_SOURCE = 'PostTerminationOccupancy';
 
 /** Fin abierto: un rescindido pendiente de entrega ocupa la propiedad sin fecha de fin. */
 const OPEN_END = new Date(Date.UTC(9999, 11, 31));
