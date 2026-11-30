@@ -419,6 +419,45 @@ describe('Contratos: rescisión (e2e)', () => {
     });
   });
 
+  describe('después de revisar la entrega y el cargo', () => {
+    it('CP-3013 — deshacer la entrega con el cargo por ocupación vivo responde 409 con el cargo y qué hacer; anulado, se deshace, se vuelve a entregar y el cargo nuevo lleva los días correctos', async () => {
+      const ctx = await context('deshacer-con-cargo');
+      const active = await october(ctx);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-25' }).expect(201);
+      const charge = (await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '45000', reason: 'Ocupó hasta el 25' }).expect(201)).body.charge;
+
+      const blocked = await post(ctx, `contracts/${active.id}/handover/undo`).expect(409);
+      expect(blocked.body).toMatchObject({ error: 'POST_TERMINATION_CHARGE_PENDING', charge: { id: charge.id } });
+      expect(blocked.body.message).toMatch(/charge/i);
+      expect(iso((await contractRow(active.id)).deliveredAt)).toBe('2026-11-25');
+
+      await post(ctx, `charges/${charge.id}/cancel`).expect(200);
+      await post(ctx, `contracts/${active.id}/handover/undo`).expect(201);
+      expect((await contractRow(active.id)).deliveredAt).toBeNull();
+      const again = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-20' }).expect(201);
+      expect(again.body.handover.postTermination).toMatchObject({ days: 10, suggestedAmount: '30000.00' });
+      const second = (await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '30000', reason: 'Ocupó hasta el 20' }).expect(201)).body.charge;
+      expect(second.id).not.toBe(charge.id);
+      expect(second.description).toContain('10 días');
+      expect(await prisma.baseClient.pendingCharge.count({ where: { contractId: active.id, status: 'Pendiente' } })).toBe(1);
+    });
+
+    it('CP-3015 — el panel cuenta como ocupada una propiedad rescindida pendiente de entrega, y libre una vez entregada', async () => {
+      const ctx = await context('panel-ocupacion');
+      const active = await october(ctx);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      const trend = async () => (await http().get('/api/dashboard/occupancy-trend?months=1').set(ctx.auth).expect(200)).body.at(-1).occupancyPct;
+      expect(await trend()).toBe(100);
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-12' }).expect(201);
+      // El panel guarda en caché: se lee una inmobiliaria nueva para el caso entregado.
+      const other = await context('panel-ocupacion-2');
+      const c2 = await october(other);
+      await http().post(`/api/contracts/${c2.id}/terminate`).set(other.auth).send({ terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2026-11-12' }).expect(201);
+      expect((await http().get('/api/dashboard/occupancy-trend?months=1').set(other.auth).expect(200)).body.at(-1).occupancyPct).toBe(0);
+    });
+  });
+
   describe('cruces con barrera', () => {
     it('CP-2979 — rescindir mientras la generación del mes siguiente retiene el contrato: la rescisión espera, ve el borrador nuevo y responde 409', async () => {
       const ctx = await context('b-generacion');
