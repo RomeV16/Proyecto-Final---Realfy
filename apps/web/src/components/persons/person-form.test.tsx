@@ -306,4 +306,62 @@ describe('PersonForm', () => {
     renderEs(<PersonForm mode="edit" personId="pe-1" initialData={existing} onSuccess={vi.fn()} />);
     expect(screen.queryByRole('group', { name: 'Roles' })).not.toBeInTheDocument();
   });
+
+  describe('duplicados (CP-3650)', () => {
+    const match = (body: unknown) =>
+      apiClient.mockImplementation((path: string) => Promise.resolve(path === '/persons/match' ? body : { id: 'pe-20' }));
+
+    it('CP-3650 — al salir del DNI consulta las coincidencias; si bloquea, no deja guardar', async () => {
+      match({ blocking: [{ personId: 'p-2', displayName: 'Beto Uno', field: 'dni', roles: [], deleted: false }], warnings: [] });
+      const user = userEvent.setup();
+      renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+      await user.type(screen.getByLabelText(/^Nombre/), 'Ana');
+      await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+      await user.type(screen.getByLabelText('Documento (DNI)'), '12345678');
+      await user.tab();
+      expect(await screen.findByText(/Ya hay una persona con ese DNI: Beto Uno/)).toBeInTheDocument();
+      const call = apiClient.mock.calls.find(([p]) => p === '/persons/match')!;
+      expect(JSON.parse(call[1].body)).toMatchObject({ dni: '12345678' });
+      expect(screen.getByRole('button', { name: 'Guardar persona' })).toBeDisabled();
+    });
+
+    it('CP-3650 — si solo advierte, pide marcar «Es otra persona» y manda los ids confirmados', async () => {
+      match({ blocking: [], warnings: [{ personId: 'p-1', displayName: 'Ana Familia', field: 'email', roles: [], deleted: false }] });
+      const user = userEvent.setup();
+      renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+      await user.type(screen.getByLabelText(/^Nombre/), 'Beto');
+      await user.type(screen.getByLabelText(/^Apellido/), 'Familia');
+      await user.type(screen.getByLabelText(/^Correo electrónico/), 'casa@ejemplo.test');
+      await user.tab();
+      await screen.findByText('Ana Familia');
+      const save = screen.getByRole('button', { name: 'Guardar persona' });
+      expect(save).toBeDisabled();
+      await user.click(screen.getByRole('checkbox', { name: 'Es otra persona: crearla igual' }));
+      expect(save).toBeEnabled();
+      await user.click(save);
+      await waitFor(() => expect(apiClient.mock.calls.some(([p, o]) => p === '/persons' && o?.method === 'POST')).toBe(true));
+      const body = sentBody(apiClient.mock.calls, '/persons', 'POST');
+      expect(body.acknowledgeDuplicates).toEqual(['p-1']);
+      expectValidBody(CreatePersonSchema, body);
+    });
+
+    it('CP-3650 — si la API advierte una coincidencia nueva al guardar, el aviso se arma con lo que trae la respuesta', async () => {
+      apiClient.mockImplementation((path: string) => {
+        if (path === '/persons/match') return Promise.resolve({ blocking: [], warnings: [] });
+        return Promise.reject(
+          new ApiRequestError(409, 'PERSON_POSSIBLE_DUPLICATE', 'x', {
+            error: 'PERSON_POSSIBLE_DUPLICATE',
+            warnings: [{ personId: 'p-9', displayName: 'Nueva Coincidencia', field: 'phone', roles: [], deleted: false }],
+          }),
+        );
+      });
+      const user = userEvent.setup();
+      renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+      await user.type(screen.getByLabelText(/^Nombre/), 'Ana');
+      await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+      await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+      expect(await screen.findByText('Nueva Coincidencia')).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Es otra persona: crearla igual' })).not.toBeChecked();
+    });
+  });
 });

@@ -126,4 +126,26 @@ describe('ProviderForm', () => {
     expect(await screen.findByText('Correo inválido')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Guardar proveedor' })).toBeEnabled();
   });
+  it('CP-3652 — si el correo o el teléfono es de otra persona, muestra la coincidencia y reintenta con su id al confirmar que es otra', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    apiClient
+      .mockRejectedValueOnce(
+        new ApiRequestError(409, 'PERSON_POSSIBLE_DUPLICATE', 'x', {
+          error: 'PERSON_POSSIBLE_DUPLICATE',
+          warnings: [{ personId: 'p-1', displayName: 'Ana Plomera', field: 'email', roles: [], deleted: false }],
+        }),
+      )
+      .mockResolvedValueOnce({ id: 'pv-10' });
+    renderEs(<ProviderForm mode="create" onSaved={onSaved} />);
+    await fill(user);
+    await user.click(screen.getByRole('button', { name: 'Guardar proveedor' }));
+    expect(await screen.findByText('Ana Plomera')).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Guardar proveedor' });
+    expect(save).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Es otra persona: crearla igual' }));
+    await user.click(save);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith('pv-10'));
+    expect(sentBody(apiClient.mock.calls, '/providers', 'POST').acknowledgeDuplicates).toEqual(['p-1']);
+  });
 });

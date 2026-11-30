@@ -134,17 +134,15 @@ describe('Leads (e2e)', () => {
       expect(res.body.personId).toBe(personRes.body.id);
     });
 
-    it('POST /leads auto-links to existing person by matching email', async () => {
+    it('CP-3648 — POST /leads con el correo de una persona que ya existe no la vincula en silencio: pide elegirla o confirmar', async () => {
       const { admin, pipeline } = await setupLeadContext('crud-email-match');
 
-      // Create a person with a known email
-      await request(app.getHttpServer())
+      const existing = await request(app.getHttpServer())
         .post('/api/persons')
         .set('Authorization', `Bearer ${admin.accessToken}`)
         .send({ firstName: 'Matching', lastName: 'Email', email: 'match@test.com' })
         .expect(201);
 
-      // Create lead with same email — should link, not create new person
       const res = await request(app.getHttpServer())
         .post('/api/leads')
         .set('Authorization', `Bearer ${admin.accessToken}`)
@@ -155,14 +153,11 @@ describe('Leads (e2e)', () => {
           pipelineId: pipeline.id,
           source: LeadSource.Email,
         })
-        .expect(201);
-
-      // Should have linked to the existing person (not created a new one)
-      const persons = await prisma.baseClient.person.findMany({
-        where: { email: 'match@test.com' },
-      });
+        .expect(409);
+      expect(res.body.error).toBe('PERSON_POSSIBLE_DUPLICATE');
+      expect(res.body.warnings[0].personId).toBe(existing.body.id);
+      const persons = await prisma.baseClient.person.findMany({ where: { email: 'match@test.com' } });
       expect(persons).toHaveLength(1);
-      expect(res.body.personId).toBe(persons[0].id);
     });
 
     it('GET /leads/:id returns lead detail', async () => {
