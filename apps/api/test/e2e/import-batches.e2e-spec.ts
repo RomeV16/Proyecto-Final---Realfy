@@ -537,6 +537,34 @@ describe('Importación por lotes (e2e)', () => {
     expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(1);
   });
 
+  it('CP-3296 — con la entrega del rescindido posterior a su fin real, un contrato activo que empieza antes de la entrega se rechaza con OVERLAPPING_ACTIVE_CONTRACT; el día siguiente a la entrega, entra', async () => {
+    const base = portfolio();
+    await post({ dryRun: false, ...base }).expect(201);
+    const c1 = await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } });
+    // Rescindido al 30/06 y las llaves devueltas el 20/07.
+    await prisma.baseClient.contract.update({
+      where: { id: c1.id },
+      data: {
+        status: 'Rescindido',
+        isActive: false,
+        closedAt: new Date(),
+        actualEndDate: new Date('2026-06-30'),
+        terminationDate: new Date('2026-06-30'),
+        terminationReason: 'Mutuo acuerdo',
+        deliveredAt: new Date('2026-07-20'),
+      },
+    });
+    const row = (startDate: string) =>
+      ({ ...base.contracts[0], externalRef: 'C-3', startDate, endDate: '2028-07-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined }) as any;
+    const blocked = await post({ dryRun: false, contracts: [row('2026-07-10')] }).expect(201);
+    expect(rowFor(blocked, 'C-3').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(0);
+
+    const ok = await post({ dryRun: false, contracts: [row('2026-07-21')] }).expect(201);
+    expect(rowFor(ok, 'C-3').errors ?? []).toEqual([]);
+    expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(1);
+  });
+
   it('consulta de lotes y filas, con filtro por acción', async () => {
     const body = portfolio();
     body.contracts[0].tenants = ['P-NO-EXISTE'];
