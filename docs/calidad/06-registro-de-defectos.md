@@ -5183,7 +5183,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Resultado obtenido:** entre las 21:00 y las 24:00 de Buenos Aires el nombre de un archivo exportado o de un reporte (descargado o programado) y la nota «Unida con … el AAAA-MM-DD» llevaban la fecha del día siguiente; la clave de deduplicación de la alerta de mensajes vencidos (`expired-<fecha>`) cambiaba a las 21:00 en vez de a medianoche.
 - **Causa raíz:** el día se sacaba de `toISOString()`, que es UTC.
 - **Corrección:** los cinco sitios (cuatro en la exportación, el reporte descargado, el programado, la unión de personas y la alerta de vencidos) usan `todayIsoInAR`; la regla de lint de DEF-560 rechaza el patrón literal `new Date().toISOString().slice(0, 10)` y `.split('T')[0]` en código de producción (no ve un `Date` ya guardado en una variable, como el `now` de la alerta). Los demás usos de `toISOString().slice(0, 10)` operan sobre una fecha ya dada y se dejan. Al desplegar, la alerta de vencidos puede repetirse una sola vez si ya se había enviado entre las 21:00 y las 24:00 de Buenos Aires con la clave vieja y no hubo otra con la nueva en las 24 horas anteriores; no se agregó compatibilidad.
-- **Prueba de regresión:** CP-3080 a CP-3084.
+- **Prueba de regresión:** CP-3080 a CP-3084 y, para el ayudante de reloj fijo que las usa, CP-3086.
 - **Evidencia rojo/verde:** ejecutado en local: las cinco pruebas con el reloj en 2026-12-01T01:30Z fallaron contra la versión anterior (fecha 2026-12-01, clave del 3 de noviembre) y pasan con la corrección.
 
 ## DEF-426 — Tras un ajuste, un borrador con un renglón de alquiler cargado a mano no se regenera y puede emitirse con un total incorrecto

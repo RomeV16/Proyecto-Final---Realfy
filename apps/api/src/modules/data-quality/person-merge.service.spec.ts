@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, fijarReloj, restaurarReloj } from '../../common/reloj-fijo.testing';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 import { MERGE_RULES } from './person-merge.config';
 import { PersonMergeService } from './person-merge.service';
 
@@ -416,8 +416,7 @@ describe('PersonMergeService', () => {
 });
 
 describe('PersonMergeService: la fecha de la nota es la de Buenos Aires (DEF-561, CP-3082)', () => {
-  beforeEach(() => fijarReloj(NOCHE_BUENOS_AIRES));
-  afterEach(() => restaurarReloj());
+  relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
 
   it('CP-3082: a las 22:30 de Buenos Aires la nota dice «el 2026-11-30»', async () => {
     const { db, service } = setup({ person: [person(KEEP), person(A)] });

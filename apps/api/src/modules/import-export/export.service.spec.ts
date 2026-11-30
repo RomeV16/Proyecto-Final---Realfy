@@ -1,7 +1,7 @@
 import { ExportService } from './export.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
-import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, fijarReloj, restaurarReloj } from '../../common/reloj-fijo.testing';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 
 function createMockPrismaService() {
   return {
@@ -143,8 +143,7 @@ describe('ExportService', () => {
 });
 
 describe('ExportService: el día del nombre del archivo es el de Buenos Aires (DEF-561, CP-3080)', () => {
-  beforeEach(() => fijarReloj(NOCHE_BUENOS_AIRES));
-  afterEach(() => restaurarReloj());
+  relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
 
   it('CP-3080: a las 22:30 de Buenos Aires los cuatro nombres llevan el día 30 y no el 1 de diciembre', async () => {
     const prisma = createMockPrismaService();

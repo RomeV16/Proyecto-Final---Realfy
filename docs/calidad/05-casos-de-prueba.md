@@ -2319,7 +2319,7 @@ Banda CP-2920 a CP-2929 (usados todos). Origen: la puerta de calidad de SonarClo
 
 ## Lint de `reduce()` sin valor inicial y del «hoy» en UTC (DEF-560 y DEF-561)
 
-Banda CP-3070 a CP-3089 (usados CP-3070 a CP-3085). Origen: la puerta de calidad de SonarCloud rechazó una rama por `typescript:S6959` (`reduce()` sin valor inicial) y una revisión encontró cinco sitios de producción que sacaban el «hoy» de negocio de `new Date().toISOString()`. Las pruebas de lint corren ESLint con la configuración real de cada paquete.
+Banda CP-3070 a CP-3089 (usados CP-3070 a CP-3086). Origen: la puerta de calidad de SonarCloud rechazó una rama por `typescript:S6959` (`reduce()` sin valor inicial) y una revisión encontró cinco sitios de producción que sacaban el «hoy» de negocio de `new Date().toISOString()`. Las pruebas de lint corren ESLint con la configuración real de cada paquete.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2339,6 +2339,7 @@ Banda CP-3070 a CP-3089 (usados CP-3070 a CP-3085). Origen: la puerta de calidad
 | CP-3083 | Aviso de mensajes vencidos a las 22:30 de Buenos Aires | la clave de deduplicación es `expired-2026-11-02` (día de Buenos Aires) y no la del 3 de UTC | `src/modules/messaging/outbox-dispatcher.service.spec.ts::CP-3083` | verde (30 nov, local) |
 | CP-3084 | Nombre del reporte descargado con el mismo reloj | lleva `2026-11-30`; sin tipo conocido, `reporte-2026-11-30` | `src/modules/reports/reports.controller.spec.ts::CP-3084` | verde (30 nov, local) |
 | CP-3085 | El script `lint` de cada paquete falla con la infracción en un archivo real | con un `.reduce()` sin valor inicial en `src` de la API, del paquete compartido y de la web (y un «hoy» en UTC en los dos últimos), `pnpm run lint` sale con código 1; se revirtió | manual | verde (30 nov, local, verificado a mano) |
+| CP-3086 | Ayudante de reloj fijo de las pruebas de la API | `conRelojFijo` y `relojFijoEnCadaPrueba` fijan solo `Date` y lo restauran siempre, también si la función lanza o rechaza; los temporizadores siguen siendo reales | `src/common/reloj-fijo.testing.spec.ts::CP-3086` | verde (30 nov, local) |
 
 ## «Hoy» de las pruebas en Buenos Aires (DEF-542)
 

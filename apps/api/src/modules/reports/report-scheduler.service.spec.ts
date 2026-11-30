@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ReportSchedulerService } from './report-scheduler.service';
 import { makeTenantCron } from '../../common/scheduler/tenant-cron.testing';
 import { REPORT_REGISTRY, REPORT_KEYS } from './report-registry';
-import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, fijarReloj, restaurarReloj } from '../../common/reloj-fijo.testing';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 
 const definition = REPORT_REGISTRY[REPORT_KEYS[0]];
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
@@ -187,15 +187,14 @@ describe('ReportSchedulerService', () => {
 });
 
 describe('ReportSchedulerService: el día del archivo es el de Buenos Aires (DEF-561, CP-3081)', () => {
+  relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
   const originalEnv = process.env.NODE_ENV;
   beforeEach(() => {
     process.env.NODE_ENV = 'production';
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
-    fijarReloj(NOCHE_BUENOS_AIRES);
   });
   afterEach(() => {
     process.env.NODE_ENV = originalEnv;
-    restaurarReloj();
     jest.restoreAllMocks();
   });
 
