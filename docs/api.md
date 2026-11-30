@@ -95,7 +95,7 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| GET | `/health` | Estado del servicio, de la conexión a la base y de la clave maestra de datos (`files`: `ready` o `unavailable`; el motivo queda en el registro de la API). No se cae si la base no responde: devuelve `degraded`. Responde 503 mientras la clave maestra no esté verificada: falta, es inválida, no abre su testigo o todavía no se pudo verificar (ADR-0021). | Público |
+| GET | `/health` | Estado del servicio, de la conexión a la base, de la clave maestra de datos (`files`: `ready` o `unavailable`; el motivo queda en el registro de la API) y de la revisión de PDF (`pdf`: `ready` si el hilo que revisa los PDF arranca y revisa un PDF mínimo). No se cae si la base no responde: devuelve `degraded`. Responde 503 mientras la clave maestra no esté verificada (falta, es inválida, no abre su testigo o todavía no se pudo verificar, ADR-0021) o la revisión de PDF no esté disponible (ADR-0024). | Público |
 
 ## Archivos privados
 
@@ -144,7 +144,8 @@ entregando como antes en `GET /persons/:id` (con su `url`): `persons.files` toda
    `FILE_STORAGE_UNAVAILABLE`.
 
 Una `variant` o `disposition` con otro valor responde 400 `VALIDATION_ERROR`. La memoria tomada se devuelve cuando la
-respuesta terminó de salir o el cliente cortó.
+respuesta terminó de salir o el cliente cortó; el envío tiene tiempo máximo (15 s más lo que tarda a 128 KB/s, hasta
+3 minutos) y al vencer se corta la conexión.
 
 **Cabeceras de la respuesta.** `Content-Type` del tipo detectado por contenido (nunca el que declaró quien subió);
 `Content-Disposition` con un nombre ASCII de respaldo y `filename*` en UTF-8 (el nombre original saneado con la
@@ -162,15 +163,21 @@ concedidas no); en los metadatos, los rechazos y la entrega del nombre de un doc
 eliminación. Cada fila guarda la inmobiliaria de quien pidió, el id del archivo, quién (tipo, id y rol), la acción
 (`View`, `Download`, `Meta`, `Upload`, `Delete`), el resultado (`Granted`, `Denied`), el motivo (`ROLE`, `POLICY`,
 `NOT_FOUND`, `DELETED`, `NOT_OWNER`, `ORIGIN`, `BUSY`, `VOLUME`, `DECRYPT_FAILED`, `KEY_UNAVAILABLE`, `STORAGE`), la
-IP de confianza (`req.ip`, el salto del proxy de la plataforma, validada) y el navegador; nunca el nombre ni el
+IP de confianza (`req.ip`, según `TRUST_PROXY_HOPS`, validada) y el navegador; nunca el nombre ni el
 contenido. El rechazo por otra inmobiliaria queda en la de quien pidió. No llegan al registro los 400 de parámetros,
-los 401 ni los 429 del limitador, y de los 404 por ids que no existen se guardan a lo sumo 20 por usuario y hora.
+los 401 ni los 429 del limitador; de los 404 por ids que no existen se guardan a lo sumo 20 por usuario y hora, y de
+los 503 `FILES_BUSY`, uno por usuario y minuto (los demás se cuentan en el registro de la API).
 
 **Guardar un archivo** (lo usan los flujos que se muden al almacén; hoy no hay una ruta de subida): el tipo sale del
-contenido (JPEG, PNG, WebP o PDF). Un PDF pasa por el escaneo de bytes y por la revisión estructural con pdf.js; según
-la regla del propósito (hoy todos), se rechaza con 400 y una `cause`: `PDF_ENCRYPTED` (`encrypted`: protegido con
-contraseña), `PDF_ACTIVE_CONTENT` (`actions`, `attachments` o `xfa`) o `PDF_UNVERIFIABLE` (`unverifiable`: no se pudo
-abrir dentro de los topes). El mensaje le dice al usuario qué hacer.
+contenido (JPEG, PNG, WebP o PDF). Topes: 10 MB una imagen; un PDF, según el propósito: 10 MB un documento de persona,
+15 MB un documento del contrato, 5 MB una boleta (413 `FILE_TOO_LARGE`). Un PDF pasa una barrera barata en los bytes y
+después la revisión que decide, en un hilo aparte: la estructura completa del archivo y pdf.js (ADR-0024). Según la
+regla del propósito (hoy todos), se rechaza con 400 y una `cause`: `PDF_ENCRYPTED` (`encrypted`: protegido con
+contraseña), `PDF_ACTIVE_CONTENT` (`actions`: toda acción que no sea ir a una página del documento o un enlace http(s),
+también un enlace `mailto:`, `file:` o relativo; `attachments`; `xfa`) o `PDF_UNVERIFIABLE` (`unverifiable`: no se
+pudo interpretar con certeza dentro de los topes). El mensaje le dice al usuario qué hacer. Cada PDF ocupa un hilo: se
+admiten 20 por minuto por usuario y 60 por inmobiliaria (429 `PDF_UPLOAD_RATE_LIMITED` con `retryAfterSeconds`); con
+los hilos ocupados y la cola llena o 10 s de espera, 503 `FILES_BUSY`.
 
 ## Autenticación
 

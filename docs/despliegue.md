@@ -121,6 +121,8 @@ accesible y la clave maestra de datos está lista, y `"degraded"` cuando la base
 lo está, sin caerse. Si la clave maestra de datos falta, es inválida, no es la que
 cifró lo guardado o todavía no se pudo verificar, responde **503** con
 `"files":"unavailable"`; el motivo no se publica y queda en el registro de la API.
+Si no arranca el hilo que revisa los PDF, también 503, con `"pdf":"unavailable"`
+(ver «Almacén de archivos cifrados»).
 La API sigue atendiendo todo lo demás, pero Railway no da por bueno un despliegue
 nuevo en ese estado (ver «Clave maestra de datos»).
 
@@ -129,6 +131,23 @@ del visitante; sin eso el límite de peticiones se aplicaría en conjunto a todo
 tráfico que entra por el frontend. El límite general es de 600 peticiones por
 minuto, y los endpoints que reciben credenciales tienen el suyo, mucho más
 estricto: 5 por minuto.
+
+Cuántos saltos de proxy son de confianza lo fija `TRUST_PROXY_HOPS` (por defecto
+`1`, el proxy de Railway; un entero de 0 a 5, otro valor no arranca la API). Si
+delante de Railway se pone otro salto (una CDN), se sube a `2`. Confiar de más
+deja que un cliente elija con `X-Forwarded-For` la IP que queda en el registro de
+accesos y con la que cuenta el limitador; confiar de menos deja la del proxy.
+**Cómo comprobarlo** después de cambiarlo o de cambiar lo que hay delante:
+
+1. Desde una máquina cuya IP pública se conoce (`curl https://ifconfig.me`), con
+   una sesión del personal, pedir un archivo que no existe:
+   `curl -H 'Authorization: Bearer <token>' -H 'X-Forwarded-For: 203.0.113.7' https://<api>/api/files/00000000-0000-4000-8000-000000000000`
+   (responde 404).
+2. En la base, la última fila del registro de ese usuario:
+   `SELECT "ipAddress", "createdAt" FROM sensitive_access_logs WHERE "actorId" = '<id del usuario>' ORDER BY "createdAt" DESC LIMIT 1;`
+3. Tiene que ser la IP conocida. Si es `203.0.113.7` (la que escribió el cliente),
+   se confía de más: bajar `TRUST_PROXY_HOPS`. Si es una IP interna o la del
+   proxy, se confía de menos: subirlo.
 
 ### Variables del servicio `api`
 
@@ -149,6 +168,7 @@ Las opcionales, con su valor por defecto:
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `PORT` | `3001` | Puerto de escucha. La plataforma normalmente lo inyecta. |
+| `TRUST_PROXY_HOPS` | `1` | Saltos de proxy de confianza para leer la IP del visitante (0 a 5; otro valor no arranca la API). Cómo comprobarlo, arriba. |
 | `JWT_ACCESS_EXPIRY` | `15m` | Vida del token de acceso. |
 | `JWT_REFRESH_DAYS` | `7` | Vida del token de refresco. |
 | `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión. Se usa cuando la API y la web comparten dominio padre. |
@@ -374,7 +394,7 @@ mc anonymous set-json publica.json realfy/realfy-public
 
 **Qué comprobar después de desplegar:**
 
-1. `curl https://<api>/api/health` responde `"files":"ready"`.
+1. `curl https://<api>/api/health` responde `"files":"ready"` y `"pdf":"ready"`.
 2. `mc anonymous get realfy/realfy-files` dice `none`, y `mc anonymous get-json realfy/realfy-public` muestra solo
    `s3:GetObject` sobre `m/*` (sin `s3:ListBucket`).
 3. `GET /api/files/00000000-0000-4000-8000-000000000000` con una sesión del personal responde 404
@@ -393,14 +413,35 @@ SELECT get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) AS version, c
 FROM stored_files GROUP BY 1 ORDER BY 1;
 ```
 
-**Revisión de los PDF.** Cada PDF que se guarde pasa por pdf.js en un hilo aparte (`worker_threads`) con 10 s y
-256 MB como máximo: el servicio `api` necesita `node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de
-boletas) y permiso para crear hilos, que Node trae por defecto. Lo que no se puede revisar dentro de esos topes se
-rechaza como `PDF_UNVERIFIABLE`.
+**Revisión de los PDF.** Cada PDF que se guarde se revisa en un grupo de dos hilos (`worker_threads`) que corren
+`dist/pdf-inspector.worker.js`, un segundo archivo que deja el build junto a `dist/main.js` (la imagen lleva todo
+`dist`): la estructura completa del archivo y después pdf.js, con 5 s, 256 MB, 200 páginas y 2000 anotaciones como
+máximo por PDF, una cola de 8 y 10 s de espera (al pasarlas, 503 `FILES_BUSY`). El servicio necesita además
+`node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de boletas). Lo que no se puede revisar dentro de
+esos topes se rechaza como `PDF_UNVERIFIABLE`, y el motivo queda en el registro de la API (`PDF rechazado (...)`).
+Al arrancar, la API revisa un PDF mínimo: si el hilo no arranca (falta el archivo del trabajador o `unpdf`),
+`/api/health` responde 503 con `"pdf":"unavailable"` y Railway no reemplaza el despliegue que funciona.
+
+Tiempos medidos con el trabajador compilado, en local (2026-11-30): arrancar un hilo, 0,1 a 1,6 s (se paga una vez);
+un escaneo de 2 páginas, 2 ms; de 30 páginas (12 MB), 40 ms; de 12 páginas a 300 ppp (17 MB), 45 ms; un documento de
+texto de 60 páginas, 0,7 s, y de 150 páginas, 1,3 s (pdf.js tarda unos 9 ms por página). Con 200 páginas como tope, lo
+más lento legítimo queda cerca de 1,7 s; los 5 s dejan tres veces de margen. Topes de tamaño por propósito: 10 MB un
+documento de persona, 15 MB un documento del contrato, 5 MB una boleta. Cada usuario puede guardar 20 PDF por minuto
+y cada inmobiliaria 60 (429 `PDF_UPLOAD_RATE_LIMITED`; con `RATE_LIMIT_DISABLED=1`, solo en desarrollo y pruebas, no
+rige). El límite es por proceso: alcanza con la réplica única de la API.
+
+**Comprobar el build** antes de desplegar un cambio que toque el inspector:
+
+```bash
+pnpm --filter @realfy/api build
+ls apps/api/dist            # main.js y pdf-inspector.worker.js
+```
+
+y, ya desplegado, `curl https://<api>/api/health` responde `"pdf":"ready"`.
 
 **Registro de accesos: crecimiento.** La tabla es de solo inserción y no se purga (el disparador lo impide). Con el
-uso del piloto crece poco; los 404 por ids inexistentes se registran con tope por usuario y hora para que nadie la
-llene. La retención (la IP y el navegador del personal son datos personales) se va a hacer con particiones mensuales
+uso del piloto crece poco; los 404 por ids inexistentes se registran con tope por usuario y hora, y los 503
+`FILES_BUSY`, uno por usuario y minuto, para que nadie la llene. La retención (la IP y el navegador del personal son datos personales) se va a hacer con particiones mensuales
 que el dueño de la base quita con su propio procedimiento, cuando haga falta.
 
 **Pendiente de este almacén:** la API sigue usando las credenciales generales del almacenamiento (el usuario propio
@@ -410,7 +451,7 @@ de lo existente.
 
 **Migración.** `20261130093700_almacen_de_archivos_cifrados` solo agrega: los tipos, `stored_files`,
 `sensitive_access_logs`, seis restricciones de `stored_files` (la clase y el tipo de dueño que corresponden al
-propósito, una miniatura siempre con su original y a lo sumo una por original, la clave del objeto es la de su fila y su
+propósito, también para un propósito que se sume al tipo sin su dueño, una miniatura siempre con su original y a lo sumo una por original, la clave del objeto es la de su fila y su
 inmobiliaria, el sobre tiene 67 bytes y el hash es SHA-256 en hexadecimal) y los disparadores. No toca ninguna fila
 existente, así que el código anterior sigue funcionando si se aplica antes de que el nuevo pase el chequeo de salud.
 

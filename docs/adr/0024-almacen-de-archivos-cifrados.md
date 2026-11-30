@@ -213,8 +213,8 @@ página del documento o un enlace http(s), ni JavaScript, adjuntos, XFA ni anota
     ni los operadores de dibujo: un archivo que aprovecha un error del lector al dibujar una página no se detecta.
   - **Los enlaces web**, que todos los propósitos admiten en una anotación de enlace: un enlace a un sitio engañoso
     pasa (el lector muestra la dirección y pide confirmación antes de abrirla). Los demás enlaces (`mailto:`,
-    `file:`, relativos) se rechazan: de 80 PDF reales de distintos generadores, 67 pasan y los 13 rechazados lo son
-    solo por esos enlaces (3 `mailto:`, 6 `file:`, 4 relativos u otros).
+    `file:`, relativos) se rechazan: de 80 archivos PDF reales de distintos generadores (algunos repetidos), revisados
+    en local, 67 pasan y los 13 rechazados lo son solo por esos enlaces (3 `mailto:`, 6 `file:`, 4 relativos u otros).
   - **Lo que dice el documento**: un texto que engaña a quien lo lee no es contenido activo.
 
   Que el PDF **salga siempre como descarga no protege a un lector de escritorio**: la CSP con `sandbox` y
