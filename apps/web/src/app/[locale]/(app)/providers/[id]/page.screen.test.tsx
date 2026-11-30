@@ -324,3 +324,23 @@ describe('ProviderDetailPage eliminado (CP-1776)', () => {
     expect(screen.getByText('1155550000').closest('a')).toBeNull();
   });
 });
+
+describe('CP-3113: restaurar un proveedor desde su ficha', () => {
+  it('restaurado avisa si quedó pausado y deja de mostrar el aviso de eliminado', async () => {
+    let alive = false;
+    apiClient.mockImplementation((path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST' && path === '/providers/pv-1/restore') {
+        alive = true;
+        return Promise.resolve({ personId: 'pv-1', personRestored: true, profileRestored: true, profilePaused: true });
+      }
+      return Promise.resolve(alive ? provider() : provider({ deletedAt: '2026-11-20T15:00:00.000Z', deletedBy: { id: 'u9', name: 'Gerente Prueba' } }));
+    });
+    renderEs(<ProviderDetailPage />);
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole('button', { name: /^Restaurar / }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar' }));
+    expect(await screen.findByText('Se restauró el proveedor.')).toBeInTheDocument();
+    expect(screen.getByText('Quedó pausado; reactivalo si corresponde.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/solo para consulta/)).not.toBeInTheDocument());
+  });
+});

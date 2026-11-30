@@ -615,3 +615,42 @@ describe('LeadDetailPage', () => {
     expect(apiClient).toHaveBeenCalledWith(expect.stringContaining('/interactions?limit=50&page=2'));
   });
 });
+
+describe('CP-3112: restaurar un interesado desde su ficha', () => {
+  beforeEach(() => {
+    apiClient.mockReset();
+    auth.role = 'Ventas';
+  });
+
+  it('Ventas lo restaura y la ficha vuelve a ofrecer editar', async () => {
+    let alive = false;
+    mockApi({
+      lead: () => (alive ? lead() : lead({ deletedAt: '2026-11-29T10:00:00.000Z' })),
+      mutate: (path: string) => {
+        if (path !== '/leads/l-1/restore') return {};
+        alive = true;
+        return { leadId: 'l-1', stageChanged: true };
+      },
+    });
+    const user = await renderPage();
+    await user.click(screen.getByRole('button', { name: 'Restaurar Luis Inventado' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Restaurar' }));
+    expect(await screen.findByText('Se restauró el interesado.')).toBeInTheDocument();
+    expect(screen.getByText('Su etapa ya no existe: pasó a la etapa por defecto del embudo.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: /Editar datos/ })).toBeInTheDocument());
+  });
+
+  it('con la persona eliminada no ofrece restaurar: enlaza a la persona', async () => {
+    mockApi({
+      lead: () =>
+        lead({
+          deletedAt: '2026-11-29T10:00:00.000Z',
+          person: { id: 'pe-1', firstName: 'Luis', lastName: 'Inventado', deletedAt: '2026-11-29T10:00:00.000Z' },
+        }),
+    });
+    await renderPage();
+    expect(screen.queryByRole('button', { name: /^Restaurar/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/restaurá primero a Luis Inventado/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Abrir la ficha de la persona' }).getAttribute('href')).toContain('/persons/pe-1');
+  });
+});
