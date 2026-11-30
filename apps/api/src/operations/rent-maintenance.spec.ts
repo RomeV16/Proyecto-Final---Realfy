@@ -8,7 +8,7 @@ import {
   type MaintenanceResult,
   type RentMaintenanceDeps,
 } from './rent-maintenance';
-import { readOnlyUrl } from './rent-maintenance.cli';
+import { readOnlyUrl, serverOf } from './rent-maintenance.cli';
 
 const result = (o: Partial<MaintenanceResult> = {}): MaintenanceResult => ({
   dryRun: true,
@@ -175,6 +175,16 @@ describe('mantenimiento de alquileres: el comando de operación', () => {
     expect(readOnlyUrl('postgresql://u:p@db/realfy?options=-c%20statement_timeout%3D5000')).toBe(
       'postgresql://u:p@db/realfy?options=-c%20statement_timeout%3D5000%20-c%20default_transaction_read_only%3Don',
     );
+  });
+
+  it('CP-3235 — de la URL de conexión solo sale el servidor y el puerto, nunca el usuario ni la clave', () => {
+    const url = 'postgresql://usuario_centinela_7f3a:clave_centinela_91be@db.interno.example:6543/realfy_e2e?sslmode=require';
+    expect(serverOf(url)).toEqual({ host: 'db.interno.example', port: '6543' });
+    expect(serverOf('postgresql://usuario_centinela_7f3a:clave_centinela_91be@db.interno.example/realfy')).toEqual({ host: 'db.interno.example', port: '5432' });
+    expect(serverOf('no es una url')).toEqual({ host: 'desconocido', port: '5432' });
+    const line = connectionLines({ ...serverOf(url), database: 'realfy_e2e', readOnly: true, tenants: 1, activeTenants: 1, contracts: 1, codeMigration: null, dbMigration: null, deployment: null, commit: null }).join('\n');
+    expect(line).toMatch(/^Base: db\.interno\.example:6543\/realfy_e2e · sesión de solo lectura$/m);
+    expect(line).not.toContain('centinela');
   });
 
   it('CP-3235 — --base se lee como opción con valor', () => {

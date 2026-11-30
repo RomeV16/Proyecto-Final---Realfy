@@ -509,16 +509,24 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
       await afterDailyRun();
       const { code, out } = await command();
       expect(code).toBe(0);
-      expect(out).toContain(`Base: localhost:5432/${dbName()} · sesión de solo lectura`);
-      expect(out).not.toContain('e2e_runner');
-      expect(out).not.toContain(new URL(process.env.DATABASE_URL!).password);
+      // Sin depender de cómo se llamen el usuario, la clave, la base o el servidor de cada entorno (en el CI el
+      // usuario y la clave son «realfy» y la base «realfy_e2e»): la línea «Base:» tiene exactamente la forma
+      // servidor:puerto/base, y en toda la salida no aparece el par usuario:clave@ ni usuario@.
+      const url = new URL(process.env.DATABASE_URL!);
+      const [user, password] = [decodeURIComponent(url.username), decodeURIComponent(url.password)];
+      const server = `${url.hostname}:${url.port || '5432'}`;
+      expect(out.split('\n').filter((l) => l.startsWith('Base: '))).toEqual([`Base: ${server}/${dbName()} · sesión de solo lectura`]);
+      expect(out).not.toContain(`${user}:${password}@`);
+      expect(out).not.toContain(`${user}@`);
+      // La clave sola, salvo que sea parte del nombre de la base o del servidor (ahí alcanza la línea exacta de arriba).
+      if (password && !dbName().includes(password) && !server.includes(password)) expect(out).not.toContain(password);
       expect(out).toMatch(/Ve: 2 inmobiliarias \(2 activas\) y 2 contratos/);
       expect(out).toMatch(/Versión: última migración del código \d{14}_\w+ · última aplicada en la base \d{14}_\w+/);
       expect(await command('--aplicar')).toMatchObject({ code: 2, out: expect.stringContaining('--base') });
       expect(await command('--aplicar', '--base', 'otra_base')).toMatchObject({ code: 2, out: expect.stringContaining(`conectada es ${dbName()}`) });
       const applied = await command('--aplicar', '--base', dbName());
       expect(applied.code).toBe(0);
-      expect(applied.out).toContain(`Base: localhost:5432/${dbName()} · sesión con escritura`);
+      expect(applied.out.split('\n').filter((l) => l.startsWith('Base: '))).toEqual([`Base: ${server}/${dbName()} · sesión con escritura`]);
     });
 
     it('CP-3236 — sin DATABASE_URL no lee ningún .env: falla con un mensaje claro', async () => {

@@ -91,6 +91,17 @@ function codeMigration(): string | null {
   return null;
 }
 
+/** Servidor y puerto de una URL de conexión: nunca el usuario ni la clave. */
+export function serverOf(url: string): { host: string; port: string } {
+  try {
+    const parsed = new URL(url);
+    return { host: parsed.hostname || 'desconocido', port: parsed.port || '5432' };
+  } catch {
+    // Una URL que no se puede leer: la base igual la dice el servidor.
+    return { host: 'desconocido', port: '5432' };
+  }
+}
+
 /** A qué base se conectó el contexto, sin usuario ni clave, y qué ve. */
 async function connectionOf(app: INestApplicationContext): Promise<ConnectionInfo> {
   const prisma = app.get(PrismaService);
@@ -102,15 +113,7 @@ async function connectionOf(app: INestApplicationContext): Promise<ConnectionInf
     db.tenant.count({ where: { isActive: true } }),
     db.contract.count(),
   ]);
-  let host = 'desconocido';
-  let port = '5432';
-  try {
-    const parsed = new URL(process.env.DATABASE_URL ?? '');
-    host = parsed.hostname || host;
-    port = parsed.port || port;
-  } catch {
-    // Una URL que no se puede leer: la base igual la dice el servidor.
-  }
+  const { host, port } = serverOf(process.env.DATABASE_URL ?? '');
   return {
     host,
     port,
