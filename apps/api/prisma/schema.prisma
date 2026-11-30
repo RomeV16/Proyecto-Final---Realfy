@@ -1385,9 +1385,14 @@ model IndexData {
   isEstimate     Boolean   @default(false)
   estimateSource String?
   createdAt      DateTime  @default(now())
+  /// Eliminación lógica de un valor cargado a mano (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  /// Los valores del sistema no se eliminan. El único sigue completo: cargar otra vez el período reactiva la fila.
+  deletedAt      DateTime?
+  deletedById    String?
 
   @@unique([tenantId, indexType, period])
   @@index([tenantId])
+  @@index([tenantId, deletedAt])
   @@map("index_data")
 }
 
