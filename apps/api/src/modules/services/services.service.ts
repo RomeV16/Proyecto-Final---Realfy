@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { assertPropertyActive } from '../../common/errors/assert-active';
-import { includeDeleted } from '../../common/prisma/soft-delete';
+import { includeDeleted, softDeleteData } from '../../common/prisma/soft-delete';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
@@ -173,6 +173,11 @@ export class ServicesService {
 
   // ─── Soft Delete ────────────────────────────────────
 
+  /**
+   * Eliminación lógica (ADR-0020): `deletedAt` y `deletedById`, y `isActive = false` por la escritura doble (la versión
+   * anterior lo veía dado de baja). Sale de los listados, de la ficha, de la obtención de boletas y de las altas; no
+   * se reactiva. Pausar es `PATCH { isActive: false }`. Las boletas y reglas que ya lo usaban no cambian.
+   */
   async softDelete(id: string) {
     const existing = await this.prisma.client.service.findFirst({
       where: { id },
@@ -187,7 +192,7 @@ export class ServicesService {
 
     const deleted = await this.prisma.client.service.update({
       where: { id },
-      data: { isActive: false },
+      data: { ...softDeleteData(this.tenantContext.getUserId()), isActive: false },
     });
 
     this.logger.log(

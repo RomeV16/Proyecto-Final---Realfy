@@ -106,8 +106,9 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /invoices/certificate': 'ArcaCertificate',
   }),
 
-  // Catálogos y configuración
-  ...pending('isActive=false', 5, {
+  // Servicios y categorías de reclamo: pausar es `PATCH isActive: false` (se reactiva); `DELETE` elimina, sin
+  // restauración. Lo que ya los usaba (boletas, reclamos) no cambia.
+  ...soft({
     'DELETE /services/:id': 'Service',
     'DELETE /ticket-categories/:id': 'TicketCategory',
   }),

@@ -26,11 +26,13 @@ describe('resolveRef', () => {
     }
   });
 
-  it('un servicio no se revisa por actividad y una referencia inexistente da REFERENCE_NOT_FOUND', async () => {
-    const d = db({ id: 's-1' });
+  it('CP-3620 — un servicio también se busca entre lo eliminado: vivo devuelve su id, eliminado es REFERENCE_INACTIVE; una referencia inexistente da REFERENCE_NOT_FOUND', async () => {
+    const d = db({ id: 's-1', deletedAt: null });
     await expect(resolveRef(d, 'service', ctx, 'EXT-2', 'f')).resolves.toBe('s-1');
-    expect(d.service.findFirst.mock.calls[0][0].select).toEqual({ id: true });
-    expect(d.service.findFirst.mock.calls[0][0].where).not.toHaveProperty('deletedAt');
+    expect(d.service.findFirst.mock.calls[0][0].select).toEqual({ id: true, deletedAt: true });
+    expect(typeof d.service.findFirst.mock.calls[0][0].where.deletedAt).toBe('symbol');
+    const gone = await resolveRef(db({ id: 's-1', deletedAt: new Date('2026-11-30') }), 'service', ctx, 'EXT-2', 'serviceRef').catch((e) => e);
+    expect(gone.details[0]).toMatchObject({ code: 'REFERENCE_INACTIVE', field: 'serviceRef' });
     const err = await resolveRef(db(null), 'person', ctx, 'EXT-3', 'f').catch((e) => e);
     expect(err.details[0].code).toBe('REFERENCE_NOT_FOUND');
   });

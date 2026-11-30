@@ -8,6 +8,7 @@ import {
   serviceAppliesToContract,
 } from '../../services/charge-rule-dates';
 import {
+  assertRefNotDeleted,
   changedKeys,
   dec,
   Db,
@@ -49,6 +50,8 @@ function providerAccount(row: ImportServiceRow, existing: ServiceCurrent | null)
 
 async function upsertService(db: Db, ctx: ImportContext, row: ImportServiceRow): Promise<RowOutcome> {
   const propertyId = await resolveRef(db, 'property', ctx, row.propertyRef, 'propertyRef');
+  // Un servicio eliminado con esa referencia no se crea de nuevo ni se reactiva (la referencia sigue única).
+  await assertRefNotDeleted(db, 'service', ctx, row.externalRef);
   const existing = await db.service.findFirst({ where: { tenantId: ctx.tenantId, externalRef: row.externalRef } });
   const fields = { ...serviceFields(row), ...providerAccount(row, existing) };
 
