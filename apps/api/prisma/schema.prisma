@@ -368,13 +368,13 @@ model Tenant {
   ticketCategories TicketCategory[]
   tickets          Ticket[]
 
-  arcaCertificate ArcaCertificate?
-  arcaIssuers     ArcaIssuer[]
-  libroIvaExports LibroIvaExport[]
-  emissionAttempts EmissionAttempt[]
+  arcaCertificate   ArcaCertificate?
+  arcaIssuers       ArcaIssuer[]
+  libroIvaExports   LibroIvaExport[]
+  emissionAttempts  EmissionAttempt[]
   arcaAccessTickets ArcaAccessTicket[]
-  scoreConfigs    TenantScoreConfig[]
-  scores          TenantScore[]
+  scoreConfigs      TenantScoreConfig[]
+  scores            TenantScore[]
 
   reportSchedules ReportSchedule[]
 
@@ -382,17 +382,22 @@ model Tenant {
 }
 
 model User {
-  id           String    @id @default(uuid())
+  id           String     @id @default(uuid())
   email        String
   passwordHash String
   firstName    String
   lastName     String
-  role         UserRole  @default(Lectura)
+  /// Rol principal: el primero de `roles` en el orden Admin, Gerente, Liquidaciones, Ventas, Soporte, Marketing,
+  /// Lectura. Lo mantiene el disparador `users_sync_roles` mientras dure la transición a roles múltiples; el código
+  /// decide los permisos solo con `roles`.
+  role         UserRole   @default(Lectura)
+  /// Roles del usuario (al menos uno, lo exige `users_roles_not_empty`): sus permisos son la unión de los de cada rol.
+  roles        UserRole[] @default([])
   tenantId     String
-  isActive     Boolean   @default(true)
+  isActive     Boolean    @default(true)
   lastLoginAt  DateTime?
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
 
   tenant              Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   refreshTokens       RefreshToken[]
@@ -463,15 +468,18 @@ model AuditLog {
 }
 
 model UserInvitation {
-  id              String    @id @default(uuid())
+  id              String     @id @default(uuid())
   email           String
+  /// Rol principal de la invitación; lo mantiene `user_invitations_sync_roles` (ver `User.role`).
   role            UserRole
+  /// Roles con los que se crea el usuario al aceptar (al menos uno, `user_invitations_roles_not_empty`).
+  roles           UserRole[] @default([])
   tenantId        String
   invitedByUserId String
-  token           String    @unique
+  token           String     @unique
   expiresAt       DateTime
   acceptedAt      DateTime?
-  createdAt       DateTime  @default(now())
+  createdAt       DateTime   @default(now())
 
   tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   invitedBy User   @relation("InvitedByUser", fields: [invitedByUserId], references: [id], onDelete: Cascade)
@@ -786,18 +794,18 @@ model PersonBankAccount {
 }
 
 model ProviderProfile {
-  id            String   @id @default(uuid())
-  personId      String   @unique
+  id            String    @id @default(uuid())
+  personId      String    @unique
   tenantId      String
   rubros        String[]
   coverageZones String[]
-  isActive      Boolean  @default(true)
+  isActive      Boolean   @default(true)
   notes         String?
   /// Baja de la condición de proveedor de una persona que sigue activa con otros roles (ADR-0020).
   deletedAt     DateTime?
   deletedById   String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
 
@@ -1026,27 +1034,27 @@ model Contract {
   previousContract Contract?  @relation("ContractRenewal", fields: [previousContractId], references: [id], onDelete: SetNull)
   renewals         Contract[] @relation("ContractRenewal")
 
-  property        Property                @relation(fields: [propertyId], references: [id], onDelete: Restrict)
-  persons         ContractPerson[]
-  lessors         ContractLessor[]
-  powers          PowerOfAttorney[]
-  guarantees      ContractGuarantee[]
-  adjustments     ContractAdjustment[]
-  schedules       AdjustmentSchedule[]
-  liquidaciones   Liquidacion[]
-  commission      ContractCommission?
-  rendiciones     OwnerRendicion[]
-  closureSummary  ContractClosureSummary?
-  periods         ContractPeriod[]
-  agreements      ContractAgreement[]
-  chargeRules     ContractChargeRule[]
-  billAllocations ServiceBillAllocation[]
-  termsVersions   ContractTermsVersion[]
-  pendingCharges  PendingCharge[]
+  property                  Property                   @relation(fields: [propertyId], references: [id], onDelete: Restrict)
+  persons                   ContractPerson[]
+  lessors                   ContractLessor[]
+  powers                    PowerOfAttorney[]
+  guarantees                ContractGuarantee[]
+  adjustments               ContractAdjustment[]
+  schedules                 AdjustmentSchedule[]
+  liquidaciones             Liquidacion[]
+  commission                ContractCommission?
+  rendiciones               OwnerRendicion[]
+  closureSummary            ContractClosureSummary?
+  periods                   ContractPeriod[]
+  agreements                ContractAgreement[]
+  chargeRules               ContractChargeRule[]
+  billAllocations           ServiceBillAllocation[]
+  termsVersions             ContractTermsVersion[]
+  pendingCharges            PendingCharge[]
   rentDifferenceSettlements RentDifferenceSettlement[]
-  tickets         Ticket[]
-  cashMovements   CashMovement[]
-  ownerLedger     OwnerLedgerEntry[]
+  tickets                   Ticket[]
+  cashMovements             CashMovement[]
+  ownerLedger               OwnerLedgerEntry[]
 
   followUps ContractFollowUp[]
   deposit   ContractDeposit?
@@ -1532,46 +1540,46 @@ enum LiquidacionKind {
 // ─── Liquidacion Models ─────────────────────────────────
 
 model Liquidacion {
-  id            String            @id @default(uuid())
-  tenantId      String
-  contractId    String
-  period        DateTime
-  status        LiquidacionStatus @default(Borrador)
-  dueDate       DateTime
-  subtotal      Decimal           @db.Decimal(15, 2)
-  total         Decimal           @db.Decimal(15, 2)
-  currency      Currency          @default(ARS)
-  notes         String?
-  pdfUrl        String?
-  sentAt        DateTime?
-  paidAt        DateTime?
+  id                                 String            @id @default(uuid())
+  tenantId                           String
+  contractId                         String
+  period                             DateTime
+  status                             LiquidacionStatus @default(Borrador)
+  dueDate                            DateTime
+  subtotal                           Decimal           @db.Decimal(15, 2)
+  total                              Decimal           @db.Decimal(15, 2)
+  currency                           Currency          @default(ARS)
+  notes                              String?
+  pdfUrl                             String?
+  sentAt                             DateTime?
+  paidAt                             DateTime?
   /// «Cerrar sin cobro»: una liquidación sin nada que cobrar quedó Pagada sin pago (no es puntual ni tardía).
-  closedWithoutPaymentAt DateTime?
-  kind          LiquidacionKind   @default(Mensual)
+  closedWithoutPaymentAt             DateTime?
+  kind                               LiquidacionKind   @default(Mensual)
   /// El alquiler usó un ajuste provisional (índice estimado); se corrige después.
-  isProvisional Boolean           @default(false)
+  isProvisional                      Boolean           @default(false)
   /// Número de recibo de la inmobiliaria; se asigna al aprobar.
-  receiptSeq    Int?
+  receiptSeq                         Int?
   /// Huella de los renglones de alquiler y bonificación que corresponden por contrato, con la que se
   /// armaron por última vez los renglones generados (al generar, recalcular o restablecer).
-  expectedRentHash       String?
+  expectedRentHash                   String?
   /// Confirmación explícita de unos importes de alquiler que no coinciden con el contrato: vale
   /// solo mientras la huella del estado actual sea esta.
-  rentConfirmationHash   String?
-  rentConfirmationReason String?
-  rentConfirmedById      String?
-  rentConfirmedAt        DateTime?
+  rentConfirmationHash               String?
+  rentConfirmationReason             String?
+  rentConfirmedById                  String?
+  rentConfirmedAt                    DateTime?
   /// Huella de todos los renglones al aprobar: al enviar se comprueba que no cambiaron.
-  approvedLinesHash      String?
+  approvedLinesHash                  String?
   /// Lo que correspondía por contrato (alquiler menos bonificaciones) al aprobar: la base contra la
   /// que se mide la corrección de un ajuste provisorio de ese mes. Si al confirmar un provisorio ya
   /// corregido se pidió cobrar la diferencia con el definitivo, es el importe confirmado.
-  approvedRentNet        Decimal?          @db.Decimal(15, 2)
-  approvedAt             DateTime?
+  approvedRentNet                    Decimal?          @db.Decimal(15, 2)
+  approvedAt                         DateTime?
   /// Al confirmar un provisorio ya corregido: cobrar la diferencia con el definitivo en la próxima liquidación.
-  rentConfirmationCollectsDifference Boolean @default(false)
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  rentConfirmationCollectsDifference Boolean           @default(false)
+  createdAt                          DateTime          @default(now())
+  updatedAt                          DateTime          @updatedAt
 
   contract        Contract                @relation(fields: [contractId], references: [id], onDelete: Cascade)
   lineItems       LiquidacionLineItem[]
@@ -1633,39 +1641,39 @@ model DocumentSequence {
 }
 
 model Payment {
-  id               String          @id @default(uuid())
-  tenantId         String
-  liquidacionId    String
-  amount           Decimal         @db.Decimal(15, 2)
-  currency         Currency        @default(ARS)
-  method           PaymentMethod
-  reference        String?
-  notes            String?
-  paidAt           DateTime
+  id                String          @id @default(uuid())
+  tenantId          String
+  liquidacionId     String
+  amount            Decimal         @db.Decimal(15, 2)
+  currency          Currency        @default(ARS)
+  method            PaymentMethod
+  reference         String?
+  notes             String?
+  paidAt            DateTime
   /// Quién recibió el dinero: la inmobiliaria (caja, banco o custodia) o el locador directamente.
-  receivedBy       PaymentReceiver @default(Inmobiliaria)
+  receivedBy        PaymentReceiver @default(Inmobiliaria)
   /// Cuenta de la inmobiliaria donde entró (vacía si lo recibió el locador).
-  accountId        String?
+  accountId         String?
   /// Persona del personal que lo recibió en la oficina.
-  receivedByUserId String?
+  receivedByUserId  String?
   /// La parte de los locadores quedó en custodia hasta entregarla.
-  inCustody        Boolean         @default(false)
-  receiptId        String?         @unique
-  externalRef      String?
+  inCustody         Boolean         @default(false)
+  receiptId         String?         @unique
+  externalRef       String?
   /// Reparto del cobro (settlement-engine) al momento de registrarlo.
-  settlement       Json?
+  settlement        Json?
   /// Clave de idempotencia del formulario: un reintento con la misma clave devuelve este cobro.
-  clientRequestId  String?
+  clientRequestId   String?
   /// Huella del pedido normalizado: la misma clave con otro contenido no es un reintento.
-  requestHash      String?
+  requestHash       String?
   /// Anulación: el cobro queda visible pero deja de contar (saldo, caja, cuenta del locador).
-  voidedAt         DateTime?
-  voidedById       String?
-  voidReason       String?
+  voidedAt          DateTime?
+  voidedById        String?
+  voidReason        String?
   /// Renglón Multa que agregó un cobro con punitorios y punitorios que saldó: la anulación los revierte.
   penaltyLineItemId String?
   settledPenaltyIds Json?
-  createdAt        DateTime        @default(now())
+  createdAt         DateTime        @default(now())
 
   liquidacion    Liquidacion       @relation(fields: [liquidacionId], references: [id], onDelete: Restrict)
   account        FinancialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
@@ -1683,16 +1691,16 @@ model Payment {
 
 /// Recibo de un cobro, numerado por serie con DocumentSequence.
 model Receipt {
-  id        String   @id @default(uuid())
+  id        String    @id @default(uuid())
   tenantId  String
   series    String
   number    Int
   issuedAt  DateTime
-  amount    Decimal  @db.Decimal(15, 2)
+  amount    Decimal   @db.Decimal(15, 2)
   currency  Currency
   /// El cobro del recibo se anuló: el número no se reasigna y el recibo se imprime como anulado.
   voidedAt  DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 
   payment Payment?
 
@@ -1898,18 +1906,18 @@ model CashMovement {
 /// Compensación entre locadores: `fromLessor` recibió (o cubre con su saldo)
 /// dinero de un cobro que le corresponde a `toLessor`.
 model Compensation {
-  id           String   @id @default(uuid())
+  id           String    @id @default(uuid())
   tenantId     String
   paymentId    String
   fromLessorId String
   toLessorId   String
-  amount       Decimal  @db.Decimal(15, 2)
+  amount       Decimal   @db.Decimal(15, 2)
   currency     Currency
   note         String?
   createdById  String?
   /// El cobro se anuló: la compensación queda a la vista, anulada, con sus movimientos revertidos.
   voidedAt     DateTime?
-  createdAt    DateTime @default(now())
+  createdAt    DateTime  @default(now())
 
   payment    Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
   fromLessor Person  @relation("CompensationFrom", fields: [fromLessorId], references: [id], onDelete: Restrict)
@@ -2895,16 +2903,16 @@ model TicketQuote {
 }
 
 model TicketComment {
-  id        String   @id @default(uuid())
-  tenantId  String
-  ticketId  String
-  userId    String?
-  personId  String?
-  content   String
+  id           String   @id @default(uuid())
+  tenantId     String
+  ticketId     String
+  userId       String?
+  personId     String?
+  content      String
   /// Nota interna del personal: el portal del inquilino nunca la devuelve.
   internalNote Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   ticket      Ticket             @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   user        User?              @relation("TicketCommentUser", fields: [userId], references: [id], onDelete: Restrict)
@@ -3113,11 +3121,11 @@ model ArcaIssuer {
   createdAt            DateTime             @default(now())
   updatedAt            DateTime             @updatedAt
 
-  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  person        Person?            @relation("PersonDelegatedIssuer", fields: [personId], references: [id], onDelete: Restrict)
-  puntosDeVenta ArcaPuntoDeVenta[]
-  comprobantes  Comprobante[]
-  libroIvaExports LibroIvaExport[]
+  tenant           Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  person           Person?            @relation("PersonDelegatedIssuer", fields: [personId], references: [id], onDelete: Restrict)
+  puntosDeVenta    ArcaPuntoDeVenta[]
+  comprobantes     Comprobante[]
+  libroIvaExports  LibroIvaExport[]
   emissionAttempts EmissionAttempt[]
 
   @@unique([tenantId, cuit])
@@ -3176,68 +3184,68 @@ model ArcaRequestLog {
 /// (issuerId, puntoDeVenta, cbteTipo, numero) key is unique per tenant because
 /// AFIP numbering must have no gaps and no repeats for each issuer.
 model Comprobante {
-  id                      String            @id @default(uuid())
-  tenantId                String
-  paymentId               String?
+  id                       String            @id @default(uuid())
+  tenantId                 String
+  paymentId                String?
   /// ARCA lo autorizó sobre un cobro que se anuló mientras tanto: hay que emitir su nota de crédito.
-  requiresCreditNote      Boolean           @default(false)
+  requiresCreditNote       Boolean           @default(false)
   requiresCreditNoteReason String?
-  issuerId                String
-  clientRequestId         String?
-  type                    ComprobanteType
-  status                  ComprobanteStatus @default(Emitido)
-  cbteTipo                Int
-  puntoDeVenta            Int
-  numero                  Int
+  issuerId                 String
+  clientRequestId          String?
+  type                     ComprobanteType
+  status                   ComprobanteStatus @default(Emitido)
+  cbteTipo                 Int
+  puntoDeVenta             Int
+  numero                   Int
   /// Contra qué se emitió: forma parte de la numeración y decide la marca de prueba.
-  environment             ArcaEnvironment
+  environment              ArcaEnvironment
   /// `externo`: se emitió fuera del sistema y se registró con lo que devolvió ARCA; no entra en cobros ni cuenta corriente.
-  origin                  ComprobanteOrigin @default(plataforma)
+  origin                   ComprobanteOrigin @default(plataforma)
   /// Fecha del comprobante que se informó a ARCA (día calendario de Argentina).
-  cbteFch                 DateTime          @db.Date
-  concepto                Int               @default(2)
-  docTipo                 Int
-  docNro                  String
-  receptorName            String?
-  receptorFiscalCondition FiscalCondition?
-  condicionIVAReceptorId  Int?
-  impTotal                Decimal           @db.Decimal(15, 2)
-  impNeto                 Decimal           @db.Decimal(15, 2)
-  impIva                  Decimal           @db.Decimal(15, 2)
-  impExento               Decimal           @db.Decimal(15, 2)
-  impTotConc              Decimal           @default(0) @db.Decimal(15, 2)
-  impOpEx                 Decimal           @default(0) @db.Decimal(15, 2)
-  impTrib                 Decimal           @default(0) @db.Decimal(15, 2)
-  monId                   String            @default("PES")
-  monCotiz                Decimal           @default(1) @db.Decimal(12, 6)
-  currency                Currency
-  cae                     String
-  caeFchVto               DateTime
-  emittedAt               DateTime
-  fchServDesde            DateTime?
-  fchServHasta            DateTime?
-  fchVtoPago              DateTime?
-  periodoAsocDesde        DateTime?
-  periodoAsocHasta        DateTime?
-  pdfUrl                  String?
-  originalComprobanteId   String?
-  ivaArray                Json?
-  tributos                Json?
-  opcionales              Json?
-  cbtesAsoc               Json?
+  cbteFch                  DateTime          @db.Date
+  concepto                 Int               @default(2)
+  docTipo                  Int
+  docNro                   String
+  receptorName             String?
+  receptorFiscalCondition  FiscalCondition?
+  condicionIVAReceptorId   Int?
+  impTotal                 Decimal           @db.Decimal(15, 2)
+  impNeto                  Decimal           @db.Decimal(15, 2)
+  impIva                   Decimal           @db.Decimal(15, 2)
+  impExento                Decimal           @db.Decimal(15, 2)
+  impTotConc               Decimal           @default(0) @db.Decimal(15, 2)
+  impOpEx                  Decimal           @default(0) @db.Decimal(15, 2)
+  impTrib                  Decimal           @default(0) @db.Decimal(15, 2)
+  monId                    String            @default("PES")
+  monCotiz                 Decimal           @default(1) @db.Decimal(12, 6)
+  currency                 Currency
+  cae                      String
+  caeFchVto                DateTime
+  emittedAt                DateTime
+  fchServDesde             DateTime?
+  fchServHasta             DateTime?
+  fchVtoPago               DateTime?
+  periodoAsocDesde         DateTime?
+  periodoAsocHasta         DateTime?
+  pdfUrl                   String?
+  originalComprobanteId    String?
+  ivaArray                 Json?
+  tributos                 Json?
+  opcionales               Json?
+  cbtesAsoc                Json?
   /// Renglones tal como se cargaron (descripción, cantidad, precio y alícuota).
-  items                   Json?
+  items                    Json?
   /// Copia de los datos del emisor al emitir: el PDF no cambia si después se edita el emisor.
-  issuerCuit              String?
-  issuerName              String?
-  issuerFiscalCondition   FiscalCondition?
-  issuerAddress           String?
-  issuerIibb              String?
-  createdAt               DateTime          @default(now())
+  issuerCuit               String?
+  issuerName               String?
+  issuerFiscalCondition    FiscalCondition?
+  issuerAddress            String?
+  issuerIibb               String?
+  createdAt                DateTime          @default(now())
   /// Cuota de honorario que se factura (D10).
-  feeInstallmentId        String?
+  feeInstallmentId         String?
   /// Estado de cuenta del locador del que sale la factura emitida por su cuenta.
-  ownerStatementId        String?
+  ownerStatementId         String?
 
   payment             Payment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   issuer              ArcaIssuer    @relation(fields: [issuerId], references: [id])
@@ -3263,25 +3271,25 @@ model Comprobante {
 /// Monthly IVA ventas book exported to Excel and parked in object storage, one
 /// row per tenant/period so a regenerated period replaces the previous file.
 model LibroIvaExport {
-  id          String          @id @default(uuid())
-  tenantId    String
+  id            String          @id @default(uuid())
+  tenantId      String
   /// Un libro por emisor: lo emitido por cuenta de un locador va al libro de ese locador. Vacío en los libros viejos,
   /// que mezclaban todos los emisores.
-  issuerId    String?
-  period      String
-  environment ArcaEnvironment @default(produccion)
+  issuerId      String?
+  period        String
+  environment   ArcaEnvironment @default(produccion)
   /// Cada generación es una versión nueva; el archivo anterior se conserva.
-  version     Int             @default(1)
-  rowCount    Int
-  s3Key       String
-  fileUrl     String
+  version       Int             @default(1)
+  rowCount      Int
+  s3Key         String
+  fileUrl       String
   /// Con fecha de presentación el proceso automático no lo regenera y a mano exige confirmar.
-  presentedAt DateTime?
+  presentedAt   DateTime?
   presentedById String?
   /// Libro anterior al cambio de emisión con reserva: mezclaba emisores y ambientes y su ambiente no es confiable.
-  legacy      Boolean         @default(false)
-  generatedAt DateTime        @default(now())
-  createdAt   DateTime        @default(now())
+  legacy        Boolean         @default(false)
+  generatedAt   DateTime        @default(now())
+  createdAt     DateTime        @default(now())
 
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   issuer ArcaIssuer? @relation(fields: [issuerId], references: [id], onDelete: Restrict)
@@ -3293,16 +3301,16 @@ model LibroIvaExport {
 
 /// Ticket de acceso (WSAA) cifrado, por inmobiliaria, servicio y ambiente: se reutiliza entre reinicios e instancias hasta su vencimiento.
 model ArcaAccessTicket {
-  id            String          @id @default(uuid())
-  tenantId      String
-  service       String
-  environment   ArcaEnvironment
+  id              String          @id @default(uuid())
+  tenantId        String
+  service         String
+  environment     ArcaEnvironment
   /// JSON `{ token, sign }` cifrado con el servicio de cifrado de certificados.
   ticketEncrypted Bytes
-  dekWrapped    Bytes
-  expiresAt     DateTime
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  dekWrapped      Bytes
+  expiresAt       DateTime
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -4226,14 +4234,14 @@ model EncryptionKeyCheck {
 /// ajuste provisorio que no tiene liquidación emitida en el sistema (por ejemplo, anterior a la carga
 /// del contrato) no genera diferencia hasta que alguien lo decide, con su motivo.
 model RentDifferenceSettlement {
-  id          String   @id @default(uuid())
-  tenantId    String
-  contractId  String
+  id              String    @id @default(uuid())
+  tenantId        String
+  contractId      String
   /// Mes (primer día, UTC).
-  period      DateTime
-  reason      String
-  settledById String?
-  createdAt   DateTime @default(now())
+  period          DateTime
+  reason          String
+  settledById     String?
+  createdAt       DateTime  @default(now())
   /// Cargo de diferencia cuya anulación dejó el mes saldado (la anulación queda como saldo, que se puede deshacer).
   pendingChargeId String?
   /// Saldo deshecho (borrado lógico): quién, cuándo y por qué. Un mes tiene a lo sumo un saldo vigente.
