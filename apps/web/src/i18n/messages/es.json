@@ -6446,6 +6446,7 @@
    "empty": "Este contrato no tiene locadores cargados",
    "payeeSelf": "Cobra el propio locador",
    "noAccount": "Sin cuenta",
+   "accountHidden": "Oculta por la política de lectura de tu rol",
    "openEnded": "sin fin",
    "columns": {
     "person": "Persona",

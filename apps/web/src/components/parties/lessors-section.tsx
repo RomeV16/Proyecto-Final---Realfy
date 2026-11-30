@@ -70,6 +70,9 @@ export function LessorsSection({ contract, lessors, legacyOwners, canEdit, onSav
           [l.bankAccount.currency, l.bankAccount.bankName, l.bankAccount.alias ?? l.bankAccount.cbu?.slice(-6)]
             .filter(Boolean)
             .join(' · ')
+        ) : l.bankAccountId ? (
+          // Elegida pero sin datos: la política de lectura le oculta las cuentas al rol (no es «sin cuenta»).
+          <span className="text-[var(--color-muted)]">{t('accountHidden')}</span>
         ) : (
           <span className="text-[var(--color-muted)]">{t('noAccount')}</span>
         ),
