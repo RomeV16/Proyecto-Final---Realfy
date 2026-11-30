@@ -11,12 +11,14 @@ import {
   UseInterceptors,
   UploadedFile,
   BadRequestException,
+  HttpCode,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { PropertiesService } from './properties.service';
 import { PropertyOwnershipsService } from './property-ownerships.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
+import { AuditOperation } from '../../common/audit/audit-operation.decorator';
 
 @Controller('properties')
 export class PropertiesController {
@@ -86,6 +88,19 @@ export class PropertiesController {
   @Delete(':id')
   async remove(@Param('id') id: string) {
     return this.propertiesService.softDelete(id);
+  }
+
+  /**
+   * POST /properties/:id/restore — Restaura una propiedad eliminada. Sus operaciones vuelven en el estado que
+   * tenían y sus avisos publicados quedan pausados: no se republica sola.
+   * Admin and Gerente only (los mismos que eliminan).
+   */
+  @Roles(...MANAGEMENT_ROLES)
+  @AuditOperation('properties.restore', 'UPDATE')
+  @Post(':id/restore')
+  @HttpCode(200)
+  async restore(@Param('id') id: string) {
+    return this.propertiesService.restore(id);
   }
 
   // ─── Operations ─────────────────────────────────────
