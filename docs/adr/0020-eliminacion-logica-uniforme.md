@@ -25,9 +25,15 @@ pone un interesado en él lo toma vivo con `FOR SHARE` (`modules/pipelines/pipel
 Los índices cargados a mano también: el SQL directo del listado y del último valor
 filtra `deletedAt`, el cálculo de ajustes lee por la extensión, y el único por
 inmobiliaria, índice y período sigue completo (cargar otra vez el período reactiva la
-fila con un `upsert` que pone `deletedAt: null`). Siguen pendientes servicios y
-categorías de reclamo, emisores, puntos de venta y certificado ARCA, adjuntos y datos de
-persona y propiedad, y borradores de liquidación.
+fila con un `upsert` que pone `deletedAt: null`). También la configuración de
+ARCA: el emisor (con escritura doble en `isActive`, que solo escribía la baja, y la reparación
+al arrancar), el punto de venta y el certificado. Los únicos siguen completos y dar de alta
+otra vez reactiva la fila; los comprobantes leen al emisor por la relación a-uno (sin filtro)
+y guardan el número de punto de venta, así que lo emitido sigue legible. Un emisor con
+comprobantes sigue sin poder darse de baja. El certificado eliminado conserva la fila y su
+registro de accesos pero no su material cifrado: una clave privada eliminada no se guarda.
+Siguen pendientes servicios y categorías de reclamo, adjuntos y datos de persona y
+propiedad, y borradores de liquidación.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa

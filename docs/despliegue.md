@@ -1525,6 +1525,37 @@ sistema sin avisar. `index_data` no tiene `updatedAt`, así que una recarga no s
 volver a la nueva, listar con E3 los eliminados y revisarlos con la inmobiliaria (la auditoría de `POST /index-data`
 dice qué se cargó con la imagen anterior); el que corresponda se vuelve a cargar desde la pantalla.
 
+### Eliminación lógica del emisor, el punto de venta y el certificado ARCA
+
+La migración `20261130225206_eliminacion_logica_emisor_punto_de_venta_y_certificado` agrega `deletedAt` y `deletedById`
+a `arca_issuers`, `arca_puntos_de_venta` y `arca_certificates`, y **rellena** los emisores dados de baja: todo emisor con
+`isActive = false` queda eliminado (su baja era lo único que escribía ese valor), con la fecha y el autor del último
+DELETE de la auditoría con su id, o con `updatedAt` y sin autor si no hay. `isActive` no se toca. Los puntos de venta y
+los certificados se borraban en duro: ninguno nace eliminado (verificación 63). Antes de desplegar, en el ambiente (solo
+lectura, con el esquema viejo):
+
+```sql
+-- A1. Los emisores que quedan eliminados, con su fecha y autor según la auditoría, y sus comprobantes (deberían ser 0).
+SELECT i.id, i."tenantId", i.cuit, i."businessName", i."updatedAt",
+       (SELECT max(l."createdAt") FROM audit_logs l WHERE l."tenantId" = i."tenantId" AND l."entityId" = i.id AND l.action = 'DELETE') AS baja_auditada,
+       (SELECT count(*) FROM comprobantes c WHERE c."issuerId" = i.id) AS comprobantes
+FROM arca_issuers i WHERE i."isActive" = false ORDER BY 2, 4;
+```
+
+Un emisor de la lista con comprobantes (no debería haber: la baja los rechazaba) sigue mostrándolos enteros, pero
+conviene revisarlo con la inmobiliaria.
+
+**Volver a la imagen anterior.** La escritura doble mantiene `isActive` en el emisor, así que el código anterior ve lo
+mismo. Un punto de venta o un certificado eliminado después del despliegue, en cambio, vuelve a verse con el código
+anterior (el certificado, sin material: no se puede usar y hay que subirlo otra vez). Listarlos antes de volver atrás:
+
+```sql
+-- E4. Puntos de venta y certificados eliminados desde el despliegue.
+SELECT 'arca_puntos_de_venta' AS tabla, id, "tenantId", number::text AS detalle, "deletedAt" FROM arca_puntos_de_venta WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'arca_certificates', id, "tenantId", "commonName", "deletedAt" FROM arca_certificates WHERE "deletedAt" IS NOT NULL
+ORDER BY 1, 3;
+```
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,

@@ -1767,9 +1767,15 @@ pestañas que puede usar):
   el cambio de ambiente queda guardado pero no tiene efecto hasta que se desactive.
 - **Emisores.** Se dan de alta, propios o delegados, y se verifica su delegación. *Dar
   de baja* pide confirmación; un emisor que ya emitió comprobantes no se puede dar
-  de baja, y uno dado de baja se vuelve a dar de alta cargando el mismo CUIT.
+  de baja, y uno dado de baja se vuelve a dar de alta cargando el mismo CUIT (vuelve con
+  sus puntos de venta). La baja no borra al emisor: queda guardado con quién y cuándo.
 - **Puntos de venta.** Se sincronizan desde ARCA, se agregan a mano o se dan de baja.
-  Cada acción muestra su error si falla.
+  Cada acción muestra su error si falla. Un punto de venta dado de baja no se usa para
+  emitir, pero lo ya emitido con él conserva su número; cargarlo otra vez (o
+  sincronizarlo) lo recupera.
+- **Eliminar el certificado** (solo Admin) deja de facturar hasta que se suba otro. Queda
+  registrado quién lo eliminó y cuándo, pero no se guarda la clave privada: para volver a
+  facturar hay que subir el certificado y su clave otra vez.
 - **Libro IVA.** Lista los libros IVA Ventas: uno por emisor y por mes (lo que se facturó
   por cuenta de un locador va a su libro y no al de la inmobiliaria), generado solo el
   primer día del mes siguiente. *Generar libro* arma el de un mes y cada generación
