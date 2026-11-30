@@ -2,13 +2,18 @@ import { EventEmitter } from 'node:events';
 import { StreamableFile } from '@nestjs/common';
 import type { FileAccessService, OpenedFile } from '../../common/files/file-access.service';
 import { FilesBusyError } from '../../common/files/semaphore';
-import { FilesController } from './files.controller';
+import { FilesController, sendDeadlineMs } from './files.controller';
 
 /** Respuesta de Express mínima: cabeceras y los eventos de fin y de corte. */
 class FakeResponse extends EventEmitter {
   headers: Record<string, string> = {};
   destroyed = false;
   writableFinished = false;
+  destroy() {
+    this.destroyed = true;
+    this.emit('close');
+    return this;
+  }
   set(values: Record<string, string> | string, value?: string) {
     if (typeof values === 'string') this.headers[values] = value ?? '';
     else Object.assign(this.headers, values);
@@ -71,6 +76,44 @@ describe('CP-3388 — la descarga devuelve su lugar en memoria al terminar o al 
     ).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(FilesBusyError);
     expect(res.headers['Retry-After']).toBe('7');
+  });
+
+  it('CP-3414 — un cliente que lee muy lento no retiene su lugar: al vencer el tiempo de envío se corta y se libera (B-15)', async () => {
+    jest.useFakeTimers();
+    try {
+      const release = jest.fn();
+      const res = new FakeResponse();
+      await call({ open: async () => opened(release) }, res);
+      jest.advanceTimersByTime(sendDeadlineMs(8) - 1);
+      expect(release).not.toHaveBeenCalled();
+      expect(res.destroyed).toBe(false);
+      jest.advanceTimersByTime(1);
+      expect(res.destroyed).toBe(true);
+      expect(release).toHaveBeenCalledTimes(1);
+      res.emit('close');
+      expect(release).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('CP-3414 — el tiempo de envío crece con el tamaño (15 s más 128 KB/s, hasta 3 min) y se cancela al terminar', async () => {
+    expect(sendDeadlineMs(0)).toBe(15_000);
+    expect(sendDeadlineMs(15 * 1024 * 1024)).toBe(15_000 + 120_000);
+    expect(sendDeadlineMs(64 * 1024 * 1024)).toBe(180_000);
+    jest.useFakeTimers();
+    try {
+      const release = jest.fn();
+      const res = new FakeResponse();
+      await call({ open: async () => opened(release) }, res);
+      res.emit('finish');
+      jest.advanceTimersByTime(sendDeadlineMs(8) + 1);
+      expect(res.destroyed).toBe(false);
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('pasa al servicio de dónde viene el pedido (Sec-Fetch-Site y Referer) y el navegador', async () => {
