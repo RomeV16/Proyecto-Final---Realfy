@@ -565,6 +565,20 @@ describe('Importación por lotes (e2e)', () => {
     expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(1);
   });
 
+  it('CP-3323 — un contrato activo que empieza el mismo día en que termina el anterior de la propiedad se rechaza con OVERLAPPING_ACTIVE_CONTRACT y el motivo dice desde cuándo puede empezar; el día siguiente, entra', async () => {
+    const base = portfolio();
+    await post({ dryRun: false, ...base }).expect(201);
+    const row = (startDate: string) =>
+      ({ ...base.contracts[0], externalRef: 'C-3', startDate, endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined }) as any;
+    // C-1 termina el 31/12/2027.
+    const blocked = await post({ dryRun: false, contracts: [row('2027-12-31')] }).expect(201);
+    const error = rowFor(blocked, 'C-3').errors[0];
+    expect(error.code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect(error.message).toContain('until 2027-12-31 inclusive: this one can start on 2028-01-01');
+    const ok = await post({ dryRun: false, contracts: [row('2028-01-01')] }).expect(201);
+    expect(rowFor(ok, 'C-3').errors ?? []).toEqual([]);
+  });
+
   it('consulta de lotes y filas, con filtro por acción', async () => {
     const body = portfolio();
     body.contracts[0].tenants = ['P-NO-EXISTE'];
