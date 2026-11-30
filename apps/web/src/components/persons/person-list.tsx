@@ -10,6 +10,7 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { inputStyles } from '@/components/ui/input';
 import { ExportButtons } from '../import/export-buttons';
+import { PERSON_EXPORT_SENSITIVE_COLUMNS } from '../import/export-columns';
 import { useCan } from '@/lib/permissions';
 import { usePaginatedList } from '@/hooks/use-paginated-list';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -190,7 +191,7 @@ export function PersonList() {
           <p className="mt-0.5 text-sm text-[var(--color-muted)]">{t('subtitle')}</p>
         </div>
         <div className="flex items-center gap-2">
-          <ExportButtons entityPath="persons" />
+          <ExportButtons entityPath="persons" sensitiveColumns={PERSON_EXPORT_SENSITIVE_COLUMNS} />
           {canCreate && (
             <Link
               href={'/persons/new'}

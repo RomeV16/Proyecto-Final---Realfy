@@ -5427,7 +5427,14 @@
    "title": "Export",
    "button": "Export",
    "csv": "Export CSV",
-   "excel": "Export Excel"
+   "excel": "Export Excel",
+   "omittedNotice": "Your role cannot read {columns}: the file is exported without those columns.",
+   "columns": {
+    "cuit": "CUIT/CUIL",
+    "bankName": "Bank",
+    "cbu": "CBU",
+    "bankAlias": "Bank alias"
+   }
   },
   "common": {
    "back": "Back"
