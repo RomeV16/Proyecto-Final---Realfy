@@ -5818,3 +5818,62 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3200 a CP-3209.
 - **Evidencia:** reparto, tiempos estimados con la corrida de `d97ce7d`, YAML validado y una tanda completa en local (CP-3200 a CP-3204); en GitHub, la corrida del pedido #278 sobre `c061bcae`: tres tandas y «API E2E Tests» en verde, tandas de 16,4, 11,4 y 10 minutos, pipeline de 29 minutos hasta el trabajo final y la misma cobertura en el análisis de calidad (CP-3205, CP-3208, CP-3209). Pendientes: una tanda en rojo, las unitarias en rojo y la concurrencia en `main` (CP-3206, CP-3207, CP-3209).
 
+## DEF-575 — El cobro, los renglones manuales y las compensaciones de una liquidación leían el importe sin idioma
+
+- **Requisito afectado:** los importes se leen como se escriben en el idioma de la pantalla.
+- **Origen:** revisión de lo que había quedado con la función vieja.
+- **Caso que lo detecta:** CP-3150, CP-3153.
+- **Severidad:** alta (es el cobro de un alquiler).
+- **Resultado obtenido:** el monto del cobro era un `<input type="number">` y el importe de un renglón o de una compensación pasaba por `toDecimalString`: en español «1.500» terminaba como 1,5 o se rechazaba, y el saldo propuesto se cargaba en el formato de la API.
+- **Causa raíz:** lectura sin idioma y valores de la API puestos tal cual en el campo.
+- **Corrección:** `AmountInput` con el perfil de dinero y la moneda de la liquidación; `editableAmount` para lo propuesto; un solo aviso por error.
+- **Prueba de regresión:** CP-3150 a CP-3154, CP-3159.
+- **Evidencia:** los casos CP-3150 y CP-3153 fallaron en local contra el código anterior y pasan después (vitest de la web).
+
+## DEF-576 — El alta rápida y la carga masiva de cargos leían el importe sin idioma
+
+- **Requisito afectado:** los importes se leen como se escriben en el idioma de la pantalla; la planilla pegada con «1.500,00» da 1500.00.
+- **Origen:** revisión de lo que había quedado con la función vieja.
+- **Caso que lo detecta:** CP-3155, CP-3156.
+- **Severidad:** alta.
+- **Resultado obtenido:** `parseChargeAmount` pasaba por `toDecimalString`: «1.500,00» pegado desde una planilla se rechazaba y «1,5» valía en cualquier idioma; la grilla sin `spec` conservaba esa lectura.
+- **Causa raíz:** lectura sin idioma y columna decimal sin perfil.
+- **Corrección:** `readChargeAmount` y `chargeAmountIssue` con el perfil de dinero con signo; la columna de importe declara su perfil; lo pegado no se reinterpreta. Cero sigue rechazado y los créditos siguen las reglas de `main`.
+- **Prueba de regresión:** CP-3155, CP-3156, CP-3162, CP-3163.
+- **Evidencia:** CP-3155 y CP-3156 fallaron en local contra el código anterior y pasan después (vitest de la web).
+
+## DEF-577 — La diferencia de alquiler se convertía en cargo con el texto del importe sin leer
+
+- **Requisito afectado:** el importe del cargo es el decimal canónico; la sugerencia se edita y vuelve igual.
+- **Origen:** revisión de lo que había quedado con la función vieja.
+- **Caso que lo detecta:** CP-3157, CP-3158.
+- **Severidad:** media.
+- **Resultado obtenido:** el diálogo mandaba el texto escrito sin leerlo («1.500,50» llegaba tal cual a la API) y precargaba la sugerencia en el formato de la API.
+- **Causa raíz:** campo de texto sin lector y valor de la API puesto tal cual.
+- **Corrección:** `AmountInput` con el perfil del cargo, `readChargeAmount` al enviar y `editableAmount` en la sugerencia. No cambia qué diferencia se cobra ni cuándo: solo cómo se lee y se muestra el número.
+- **Prueba de regresión:** CP-3157, CP-3158.
+- **Evidencia:** ambos fallaron en local contra el código anterior y pasan después (vitest de la web).
+
+## DEF-578 — Compensación, pago de reparaciones y renovación no sabían la moneda del campo
+
+- **Requisito afectado:** un símbolo de moneda se acepta solo si el campo conoce su moneda y es el suyo.
+- **Origen:** pendiente de la corrección anterior de símbolos de moneda.
+- **Caso que lo detecta:** CP-3159, CP-3152.
+- **Severidad:** baja.
+- **Resultado obtenido:** esos formularios rechazaban todo símbolo, incluso el de su propia moneda.
+- **Causa raíz:** el esquema no recibía la moneda.
+- **Corrección:** `useZodForm` pasa la moneda al esquema (una por campo en la renovación: la del contrato para el alquiler y la elegida para el honorario).
+- **Prueba de regresión:** CP-3159.
+- **Evidencia:** vitest de la web en local.
+
+## DEF-579 — Quedaban funciones obsoletas que se saltaban el lector
+
+- **Requisito afectado:** un único lector de números en toda la web.
+- **Origen:** la prueba estática CP-2960 listaba pendientes.
+- **Caso que lo detecta:** CP-3161.
+- **Severidad:** baja.
+- **Resultado obtenido:** `parsePositiveAmount`, `parseChargeAmount`, `toDecimalString` y la rama sin `spec` de la grilla seguían disponibles para quien las usara.
+- **Causa raíz:** estaban reservadas por otra rama.
+- **Corrección:** se eliminaron con sus pruebas; `parseRate` y `convertedAmount` piden siempre el idioma; la prueba estática ya no admite pendientes.
+- **Prueba de regresión:** CP-3161, CP-3162.
+- **Evidencia:** vitest de la web en local.

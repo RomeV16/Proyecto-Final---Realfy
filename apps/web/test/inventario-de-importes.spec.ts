@@ -105,6 +105,12 @@ const ROWS: Row[] = [
   { file: 'invoices/new-invoice/step-items.tsx', field: 'Cotización', profile: 'EXCHANGE_RATE', spec: EXCHANGE_RATE_SPEC, api: '`monCotiz`, 6 enteros y 6 decimales (`RATE_RE`)', main: 'libre' },
   { file: 'invoices/new-invoice/step-advanced.tsx', field: 'Base e importe de un tributo', profile: 'MONEY', spec: { ...MONEY, pad: false }, api: '`tributos[].baseImp`, `importe`, 2 decimales', main: 'libre' },
   { file: 'invoices/nc-invoice/nc-invoice-form.tsx', field: 'Importe a acreditar', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`impTotal`, 2 decimales', main: 'libre' },
+  { file: 'liquidaciones/payment-form.tsx', field: 'Monto del cobro de la liquidación', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`amount` positivo, 2 decimales (`liquidacion.schema`)', main: 'dinero' },
+  { file: 'liquidaciones/liquidacion-detail.tsx', field: 'Importe de un renglón manual', profile: 'MONEY', spec: MONEY, api: '`amount` decimal, hasta 13 enteros y 2 decimales', main: 'dinero' },
+  { file: 'liquidaciones/compensation-dialog.tsx', field: 'Importe de la compensación', profile: 'MONEY_POSITIVE', spec: MONEY_POSITIVE, api: '`amount` positivo, 2 decimales (`cash.schema`)', main: 'dinero' },
+  { file: 'charges/charge-quick-add.tsx', field: 'Importe del cargo', profile: 'CHARGE_AMOUNT (MONEY_SIGNED)', spec: MONEY_SIGNED, api: '`amount` con signo, distinto de cero, 2 decimales (`pending-charge.schema`)', main: 'dinero' },
+  { file: 'charges/charge-bulk-entry.tsx', field: 'Importe de cada fila de la carga masiva', profile: 'CHARGE_AMOUNT (MONEY_SIGNED)', spec: MONEY_SIGNED, api: '`amount` con signo, distinto de cero, 2 decimales', main: 'dinero' },
+  { file: 'contracts/rent-differences.tsx', field: 'Importe del cargo por una diferencia de alquiler', profile: 'CHARGE_AMOUNT (MONEY_SIGNED)', spec: MONEY_SIGNED, api: '`amount` con signo, distinto de cero, 2 decimales (`liquidacion.schema`)', main: 'dinero' },
   { file: 'portal-publico/property-filters.tsx', field: 'Precio mínimo y máximo del filtro', profile: 'MONEY (sin relleno)', spec: { ...MONEY, pad: false }, api: 'parámetro de la consulta', main: 'numero' },
 ];
 
@@ -133,7 +139,7 @@ function build(): string {
   });
   const tail = [
     '',
-    'Siguen con la lectura anterior, y se migran después de que entre la otra rama: el formulario de cobro y el de compensaciones de liquidaciones, el detalle de la liquidación y el centro de carga de cargos (`components/liquidaciones/**`, `components/charges/**`).',
+    'Ningún campo de importe, porcentaje o cantidad queda con la lectura anterior: la lista de excepciones de `test/importes-sin-lector-viejo.spec.ts` no tiene pendientes.',
     '',
   ];
   return [...head, ...body, ...tail].join('\n');

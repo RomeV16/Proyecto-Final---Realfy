@@ -2517,8 +2517,30 @@ Banda CP-2930 a CP-2969 (usados CP-2930 a CP-2933, CP-2940 a CP-2944, CP-2950 a 
 | CP-3046 | Locadores del contrato | «60,5» y «39,5» llegan como 60.5 y 39.5; «1.000» (ambiguo) y «60.5» no se leen y el aviso dice por qué | `components/parties/lessors-editor.test.tsx::CP-3046` | verde (30 nov, local) |
 | CP-3047 | Tributos de la factura en pantalla | «1.500,50» (español) y «1,500.50» (inglés) son válidos y suman; «65.5» se explica, no deja pasar a la vista previa y no suma | `components/invoices/new-invoice/step-advanced.amounts.test.tsx` | verde (30 nov, local) |
 | CP-3048 | Símbolo de otra moneda en caja | En una cuenta en pesos, pegar «US$ 1.500,00» muestra el error de moneda y no envía nada; «$ 1.500,00» se envía como 1500.00 | `components/cash/movement-form.amounts.test.tsx` | verde (30 nov, local) |
-Quedan con la función vieja, a propósito, el formulario de cobro y el de compensaciones de liquidaciones, el detalle de la liquidación y el centro de carga de cargos (zonas reservadas de otra rama): se migran después y la prueba CP-2960 las lista.
+Los formularios de liquidaciones, centro de carga y diferencias de alquiler se migraron en la sección «Importes de liquidaciones, centro de carga y diferencias de alquiler» de más abajo.
 ## Rescisión y pendientes del despliegue en demo (verificación por HTTP)
+
+## Importes de liquidaciones, centro de carga y diferencias de alquiler con el lector por idioma (DEF-575 a DEF-579)
+
+Banda CP-3150 a CP-3199 (usados CP-3150 a CP-3163). Origen: lo que había quedado con la función vieja al migrar el resto de la web (cobro y renglones de la liquidación, compensaciones, alta y carga masiva de cargos, diferencias de alquiler). Los casos CP-3150, CP-3153, CP-3155, CP-3156 y CP-3157 se corrieron primero contra el código anterior y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
+
+| ID | Caso | Qué verifica | Archivo | Estado |
+|---|---|---|---|---|
+| CP-3150 | Registrar cobro de una liquidación | «1.500» y «1.234,56» (español) y «1,500» y «1,234.56» (inglés) viajan como 1500.00 y 1234.56; «65.5» en español y «65,5» en inglés se explican con un ejemplo, no se envían y el aviso es uno solo; «65.5» en inglés es 65.50 | `components/liquidaciones/payment-form.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3151 | Saldo propuesto del cobro | el saldo de la API (`150000.20`) se muestra como se escribe en el idioma (`150000,2` / `150000.2`) y, sin tocarlo, se envía `150000.20` | `components/liquidaciones/payment-form.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3152 | Símbolo en el cobro | en una liquidación en pesos «$ 1.500,00» es 1500.00 y «US$ 1.500,00» se rechaza sin enviar; en dólares vale «US$» y no «$»; en inglés los pesos son «ARS» y «$1,500.00» se rechaza | `components/liquidaciones/payment-form.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3153 | Renglón manual de la liquidación | el importe (alta y edición, descuentos y bonificaciones incluidos) se lee por idioma como en CP-3150; un símbolo de otra moneda se rechaza; un solo aviso | `components/liquidaciones/liquidacion-detail.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3154 | Renglón manual: ida y vuelta | un renglón guardado (`16000.5`) se edita como `16000,5` o `16000.5` y guardado sin tocar manda `16000.50` | `components/liquidaciones/liquidacion-detail.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3155 | Alta rápida de un cargo | importe por idioma como en CP-3150; un crédito negativo sigue pidiendo motivo y viaja con él; cero no se envía; símbolo de la moneda del cargo | `components/charges/charge-quick-add.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3156 | Carga masiva de cargos | cada celda de importe se lee por idioma; pegar «1.500,00» (español) y «1,500.00» (inglés) desde una planilla da 1500.00; un punto ambiguo pegado no se reinterpreta y la celda lo explica; negativo aceptado y cero rechazado | `components/charges/charge-bulk-entry.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3157 | Convertir una diferencia de alquiler en cargo | importe por idioma; «65.5» deja el botón inhabilitado; un crédito (`-$ 300,00`) viaja como `-300.00`; cero y un símbolo de otra moneda no se envían | `components/contracts/rent-differences.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3158 | Diferencia sugerida | la sugerencia (`1510.50`) se precarga como `1510,5` o `1510.5` y sin tocarla viaja `1510.50`; con algo «probablemente ya cobrado» el diálogo sigue vacío | `components/contracts/rent-differences.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3159 | Moneda del campo en compensación, pago de reparaciones y renovación | `$ 1.500,00` en pesos vale y `US$` se rechaza con su motivo; sin moneda conocida se rechaza todo símbolo; la renovación usa la moneda del contrato para el alquiler y la elegida para el honorario | `lib/importes-moneda.test.ts` | verde (30 nov, local) |
+| CP-3160 | Perfiles contra el esquema de la API | cobro, renglón, compensación, cargo, diferencia, pago de reparación y renovación: lo que acepta el perfil lo acepta el esquema compartido (bordes de enteros y decimales y el cero) | `lib/amount-profiles.test.ts` | verde (30 nov, local) |
+| CP-3161 | Prueba estática sin pendientes | la lista de excepciones de CP-2960 ya no tiene entradas «pendiente»; `parsePositiveAmount`, `parseChargeAmount` y `toDecimalString` ya no existen | `test/importes-sin-lector-viejo.spec.ts` | verde (30 nov, local) |
+| CP-3162 | Grilla editable sin `spec` | una columna decimal sin `spec` se lee como dinero del idioma: «1.5» se rechaza y «1.500» es mil quinientos; no hay lectura aparte | `hooks/use-editable-grid.test.ts` | verde (30 nov, local) |
+| CP-3163 | Importe de un cargo | `readChargeAmount` y `chargeAmountIssue`: por idioma, con signo, cero rechazado con su mensaje, símbolo de la moneda | `lib/charges.test.ts` | verde (30 nov, local) |
+
 
 Banda CP-2970 a CP-3019 (usados CP-2970 a CP-3016). Origen: el despliegue de `61f0e86a` en el ambiente de demostración y su prueba por HTTP, y la revisión independiente del cambio; DEF-550 a DEF-559. El resultado esperado se fijó antes de corregir y cada caso de un defecto se corrió primero sin la corrección (falló). «Verde» es lo ejecutado en local (Postgres local), todavía sin CI sobre esta rama.
 

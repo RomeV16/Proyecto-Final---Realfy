@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  ChargeRentDifferenceSchema,
   CreateCashMovementSchema,
+  CreateCompensationSchema,
+  CreateLiquidacionLineItemSchema,
+  CreatePaymentSchema,
+  CreatePendingChargeSchema,
   CreateCommissionSchema,
   CreateContractSchema,
   CreateConversionSchema,
@@ -11,6 +16,8 @@ import {
   EmitInvoiceDtoSchema,
   FeeShareInputSchema,
   PenaltyConfigSchema,
+  RegisterProviderPaymentSchema,
+  RenewContractSchema,
   RenglonSchema,
   ReplaceContractLessorsSchema,
   TributoSchema,
@@ -33,6 +40,7 @@ import {
   type AmountSpec,
 } from './amount-input';
 import { FEES_COUNT } from './operational-defaults-input';
+import { CHARGE_AMOUNT } from './charges';
 import { MULTIPLIER, RULE_PERCENT } from './penalty-rule';
 
 /**
@@ -53,6 +61,8 @@ interface Profile {
   schema: (value: string) => boolean;
   /** El esquema no tiene tope de enteros o de valor: el perfil puede ser más estricto. */
   unbounded?: boolean;
+  /** La API rechaza el cero y el formulario también (con su propio aviso, no el del perfil). */
+  nonZero?: boolean;
 }
 
 /** El esquema acepta el campo si ningún error de validación apunta a él (los demás campos del cuerpo no importan). */
@@ -68,11 +78,20 @@ const tributoBase = { id: 1, baseImp: '1', alic: '1', importe: '1' };
 const renglonBase = { descripcion: 'x', cantidad: '1', precioUnitario: '1', alicuotaId: 5 };
 const penaltyBase = { mode: 'daily_percent', value: '0.003', graceDays: 0, maxMultiplier: '2' };
 const defaultsBase = operationalDefaultsToForm(DEFAULT_OPERATIONAL_DEFAULTS);
+const chargeBase = { propertyId: UUID, chargedTo: 'Locador', kind: 'Otro', description: 'x', incurredAt: '2026-01-01' };
 
 const PROFILES: Profile[] = [
   { name: 'MONEY (importe de un tributo)', spec: MONEY, field: 'tributos[].importe', schema: accepts(TributoSchema, tributoBase, 'importe') },
   { name: 'MONEY (base de un tributo)', spec: MONEY, field: 'tributos[].baseImp', schema: accepts(TributoSchema, tributoBase, 'baseImp') },
   { name: 'MONEY_POSITIVE (movimiento de caja)', spec: MONEY_POSITIVE, field: 'amount', schema: accepts(CreateCashMovementSchema, { accountId: UUID, date: '2026-01-01', direction: 'Out', category: 'Gasto' }, 'amount'), unbounded: true },
+  { name: 'MONEY (renglón manual de la liquidación)', spec: MONEY, field: 'amount', schema: accepts(CreateLiquidacionLineItemSchema, { type: 'Extra', description: 'x' }, 'amount') },
+  { name: 'MONEY_POSITIVE (cobro de una liquidación)', spec: MONEY_POSITIVE, field: 'amount', schema: accepts(CreatePaymentSchema, { method: 'Efectivo' }, 'amount') },
+  { name: 'MONEY_POSITIVE (compensación)', spec: MONEY_POSITIVE, field: 'amount', schema: accepts(CreateCompensationSchema, { paymentId: UUID, fromLessorId: UUID, toLessorId: UUID }, 'amount'), unbounded: true },
+  { name: 'CHARGE_AMOUNT (cargo del centro de carga)', spec: CHARGE_AMOUNT, field: 'amount', schema: accepts(CreatePendingChargeSchema, chargeBase, 'amount'), nonZero: true, unbounded: true },
+  { name: 'CHARGE_AMOUNT (diferencia de alquiler en cargo)', spec: CHARGE_AMOUNT, field: 'amount', schema: accepts(ChargeRentDifferenceSchema, { contractId: UUID, period: '2026-01', reason: 'motivo' }, 'amount'), nonZero: true, unbounded: true },
+  { name: 'MONEY_POSITIVE (pago al proveedor de una reparación)', spec: MONEY_POSITIVE, field: 'amount', schema: accepts(RegisterProviderPaymentSchema, { accountId: UUID }, 'amount'), unbounded: true },
+  { name: 'MONEY_POSITIVE (alquiler de una renovación)', spec: MONEY_POSITIVE, field: 'rent', schema: accepts(RenewContractSchema, { start: '2026-01-01', end: '2027-01-01' }, 'rent'), unbounded: true },
+  { name: 'MONEY_POSITIVE (honorario de una renovación)', spec: MONEY_POSITIVE, field: 'fee.amount', schema: accepts(RenewContractSchema, { start: '2026-01-01', end: '2027-01-01', rent: '1' }, 'fee', (value) => ({ amount: value, currency: 'ARS' })), unbounded: true },
   { name: 'PERCENT (comisión)', spec: PERCENT, field: 'percentage', schema: accepts(CreateCommissionSchema, { type: 'FixedPercent' }, 'percentage') },
   { name: 'PERCENT (honorario de reparación)', spec: PERCENT, field: 'repairMgmtFeePct', schema: accepts(CreateCommissionSchema, { type: 'FixedPercent', percentage: '5' }, 'repairMgmtFeePct') },
   { name: 'PERCENT (alícuota de un tributo)', spec: PERCENT, field: 'tributos[].alic', schema: accepts(TributoSchema, tributoBase, 'alic'), unbounded: true },
@@ -111,15 +130,15 @@ function edgeValues(spec: AmountSpec): string[] {
 const isZero = (value: string) => /^0+(\.0*)?$/.test(value);
 
 describe('CP-3033 los perfiles de los formularios coinciden con el esquema de la API', () => {
-  it.each(PROFILES)('$name → $field: lo que acepta el perfil lo acepta el esquema (y al revés, donde la API tiene tope)', ({ spec, schema, unbounded }) => {
+  it.each(PROFILES)('$name → $field: lo que acepta el perfil lo acepta el esquema (y al revés, donde la API tiene tope)', ({ spec, schema, unbounded, nonZero }) => {
     const disagreements: string[] = [];
     for (const value of edgeValues(spec)) {
       // «en»: el punto es el decimal y no hay separador de miles que confundir; el grupo ambiguo no entra en juego.
       const result = readAmountResult(value, 'en', { ...spec, strictGroup: false });
-      const profileAccepts = result.ok === true && !(spec.positive && isZero(value));
+      const profileAccepts = result.ok === true && !(spec.positive && isZero(value)) && !(nonZero && isZero(value));
       const schemaAccepts = schema(value);
       if (profileAccepts && !schemaAccepts) disagreements.push(`${value}: el perfil acepta y la API rechaza`);
-      if (!profileAccepts && schemaAccepts && !unbounded && !(spec.positive && isZero(value))) {
+      if (!profileAccepts && schemaAccepts && !unbounded && !(spec.positive && isZero(value)) && !(nonZero && isZero(value))) {
         disagreements.push(`${value}: la API acepta y el perfil rechaza`);
       }
     }
