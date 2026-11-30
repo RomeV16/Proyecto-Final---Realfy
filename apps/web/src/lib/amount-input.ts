@@ -185,9 +185,14 @@ export function withCurrency(spec: AmountSpec, currency: string | undefined): Am
   return spec.kind === 'money' && currency ? { ...spec, currency } : spec;
 }
 
-/** La moneda del campo que `useZodForm` le pasa a un esquema de formulario (si el formulario la conoce). */
-export function currencyOfContext(context: object | undefined): string | undefined {
-  return (context as { currency?: string } | undefined)?.currency;
+/**
+ * La moneda del campo que `useZodForm` le pasa a un esquema de formulario (si el formulario la conoce). Un formulario
+ * con importes en monedas distintas la pasa por campo (`{ rent: 'ARS', feeAmount: 'USD' }`) y `field` elige la suya.
+ */
+export function currencyOfContext(context: object | undefined, field?: string): string | undefined {
+  const currency = (context as { currency?: string | Record<string, string | undefined> } | undefined)?.currency;
+  if (typeof currency === 'object') return field === undefined ? undefined : currency[field];
+  return currency;
 }
 
 /** El idioma que `useZodForm` le pasa a un esquema de formulario (`es` si quien lo llama no lo informa). */

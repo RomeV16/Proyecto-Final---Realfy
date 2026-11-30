@@ -30,7 +30,7 @@ export function sharedFormSchema(
       const currency = currencyOfContext(context);
       const values = input as Record<string, string>;
       const unreadable = Object.entries(numbers).flatMap(([field, spec]) => {
-        const key = amountIssue(values[field], locale, withCurrency(spec, currency));
+        const key = amountIssue(values[field], locale, withCurrency(spec, currencyOfContext(context, field) ?? currency));
         return key ? [{ path: [field] as PropertyKey[], message: key }] : [];
       });
       const result = shared.safeParse(body(values, locale, currency));

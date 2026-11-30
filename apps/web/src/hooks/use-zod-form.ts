@@ -60,7 +60,7 @@ interface UseZodFormOptions<V extends object, D> {
   /** Traduce el mensaje del esquema (suelen ser claves i18n, como `validation.required`). */
   translate?: (message: string) => string;
   /** Moneda de los importes del formulario según lo cargado (cuenta elegida, moneda del renglón...); sin ella se rechaza todo símbolo de moneda. */
-  currencyOf?: (values: V) => string | undefined;
+  currencyOf?: (values: V) => string | Record<string, string | undefined> | undefined;
 }
 
 /**

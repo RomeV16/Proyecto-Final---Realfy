@@ -7,7 +7,7 @@ import {
   PendingChargeStatus,
 } from '@realfy/shared';
 import type { FormSchema } from '@/hooks/use-zod-form';
-import { toDecimalString } from './index-values';
+import { amountIssue, currencyOfContext, isZeroAmount, localeOfContext, MONEY_SIGNED, readAmount, withCurrency, type NumberLocale } from './amount-input';
 import { parseDateInput } from './service-bills';
 
 /** Un cargo del centro de carga, como lo devuelve la API. */
@@ -68,10 +68,21 @@ export const MANUAL_CHARGE_KINDS = CHARGE_KINDS.filter((kind) => !SYSTEM_ONLY_CH
 export const CHARGE_STATUSES = Object.values(PendingChargeStatus);
 export const CHARGE_BENEFICIARIES = [LineBeneficiary.Locador, LineBeneficiary.Inmobiliaria] as const;
 
-/** Importe con hasta 2 decimales, con signo opcional, o null. Acepta coma decimal. */
-export function parseChargeAmount(raw: string): string | null {
-  const text = toDecimalString(raw);
-  return text !== null && /^-?\d+(\.\d{1,2})?$/.test(text) && Number(text) !== 0 ? text : null;
+/** Importe de un cargo: con signo (un negativo es un crédito) y hasta 2 decimales; el esquema de la API no admite cero. */
+export const CHARGE_AMOUNT = MONEY_SIGNED;
+
+/** El importe de un cargo como decimal canónico («1.500,00» en español → `1500.00`), o null si no se entiende o es cero. */
+export function readChargeAmount(raw: string, locale: NumberLocale, currency?: string): string | null {
+  const value = readAmount(raw, locale, withCurrency(CHARGE_AMOUNT, currency));
+  return value === null || isZeroAmount(value) ? null : value;
+}
+
+/** Clave del mensaje de un importe de cargo no vacío que no sirve (no se entiende, o es cero); `null` si está bien. */
+export function chargeAmountIssue(raw: string, locale: NumberLocale, currency?: string): string | null {
+  if (raw.trim() === '') return null;
+  const issue = amountIssue(raw, locale, withCurrency(CHARGE_AMOUNT, currency));
+  if (issue) return issue;
+  return readChargeAmount(raw, locale, currency) === null ? 'charges.bulk.validation.amount' : null;
 }
 
 const orNull = (value: string): string | null => (value.trim() === '' ? null : value.trim());
@@ -95,13 +106,13 @@ export interface ChargeFormValues {
 }
 
 /** Un importe negativo al inquilino fuera de una devolución: es una nota de crédito y pide motivo. */
-export function isCreditNote(values: Pick<ChargeFormValues, 'chargedTo' | 'kind' | 'amount'>): boolean {
-  const amount = parseChargeAmount(values.amount ?? '');
+export function isCreditNote(values: Pick<ChargeFormValues, 'chargedTo' | 'kind' | 'amount'> & { currency?: string }, locale: NumberLocale): boolean {
+  const amount = readChargeAmount(values.amount ?? '', locale, values.currency);
   return values.chargedTo === 'Inquilino' && values.kind !== 'Devolucion' && !!amount && amount.startsWith('-');
 }
 
-/** Un cargo a partir de los valores de un formulario o de una fila de planilla. */
-export function chargeBody(values: Record<string, string>): Record<string, unknown> {
+/** Un cargo a partir de los valores de un formulario o de una fila de planilla (el importe se lee en el idioma de la pantalla). */
+export function chargeBody(values: Record<string, string>, locale: NumberLocale): Record<string, unknown> {
   const installments = (values.installments ?? '').trim();
   return {
     contractId: orNull(values.contractId ?? ''),
@@ -111,7 +122,7 @@ export function chargeBody(values: Record<string, string>): Record<string, unkno
     lessorPersonId: values.chargedTo === 'Locador' ? orNull(values.lessorPersonId ?? '') : null,
     kind: values.kind,
     description: (values.description ?? '').trim(),
-    amount: parseChargeAmount(values.amount ?? '') ?? '',
+    amount: readChargeAmount(values.amount ?? '', locale, values.currency || undefined) ?? '',
     currency: values.currency || undefined,
     beneficiary: values.beneficiary || undefined,
     incurredAt: parseDateInput(values.incurredAt ?? '') ?? '',
@@ -127,8 +138,23 @@ export function chargeBody(values: Record<string, string>): Record<string, unkno
  * con la clave `charges.errors.<campo>` que `useSchemaMessages` traduce.
  */
 export const chargeFormSchema: FormSchema<Record<string, unknown>> = {
-  safeParse(input) {
-    const result = CreatePendingChargeSchema.safeParse(chargeBody(input as Record<string, string>));
+  safeParse(input, context) {
+    const locale = localeOfContext(context);
+    const values = input as Record<string, string>;
+    const unreadable = chargeAmountIssue(values.amount ?? '', locale, currencyOfContext(context) ?? (values.currency || undefined));
+    const result = CreatePendingChargeSchema.safeParse(chargeBody(values, locale));
+    if (unreadable) {
+      const issues = result.success ? [] : result.error.issues.filter((issue) => issue.path[0] !== 'amount');
+      return {
+        success: false,
+        error: {
+          issues: [
+            { path: ['amount'], message: unreadable },
+            ...issues.map((issue) => ({ path: [issue.path[0] ?? 'propertyId'], message: `charges.errors.${String(issue.path[0] ?? 'propertyId')}` })),
+          ],
+        },
+      };
+    }
     if (result.success) return { success: true, data: result.data as Record<string, unknown> };
     return {
       success: false,

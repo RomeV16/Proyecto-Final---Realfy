@@ -1,19 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { chargeActions, chargeBody, chargeFormSchema, chargeMonth, parseChargeAmount } from './charges';
+import { chargeActions, chargeAmountIssue, chargeBody, chargeFormSchema, chargeMonth, readChargeAmount } from './charges';
 
-describe('parseChargeAmount', () => {
-  it('acepta coma decimal, signo y hasta 2 decimales', () => {
-    expect(parseChargeAmount('8000,50')).toBe('8000.50');
-    expect(parseChargeAmount('-3000')).toBe('-3000');
-    expect(parseChargeAmount(' 12.5 ')).toBe('12.5');
+describe('readChargeAmount', () => {
+  it('lee como se escribe en el idioma, con signo y hasta 2 decimales', () => {
+    expect(readChargeAmount('8000,50', 'es')).toBe('8000.50');
+    expect(readChargeAmount('8.000,50', 'es')).toBe('8000.50');
+    expect(readChargeAmount('-3000', 'es')).toBe('-3000.00');
+    expect(readChargeAmount('1.500', 'es')).toBe('1500.00');
+    expect(readChargeAmount('8,000.50', 'en')).toBe('8000.50');
+    expect(readChargeAmount('-1,500', 'en')).toBe('-1500.00');
   });
 
-  it('rechaza cero, vacío, más de 2 decimales y texto', () => {
-    expect(parseChargeAmount('0')).toBeNull();
-    expect(parseChargeAmount('0,00')).toBeNull();
-    expect(parseChargeAmount('')).toBeNull();
-    expect(parseChargeAmount('1,234')).toBeNull();
-    expect(parseChargeAmount('mucho')).toBeNull();
+  it('rechaza cero, vacío, más de 2 decimales, el punto ambiguo y texto', () => {
+    expect(readChargeAmount('0', 'es')).toBeNull();
+    expect(readChargeAmount('0,00', 'es')).toBeNull();
+    expect(readChargeAmount('', 'es')).toBeNull();
+    expect(readChargeAmount('1,234', 'es')).toBeNull();
+    expect(readChargeAmount('65.5', 'es')).toBeNull();
+    expect(readChargeAmount('65,5', 'en')).toBeNull();
+    expect(readChargeAmount('mucho', 'es')).toBeNull();
+  });
+
+  it('con la moneda del campo, solo vale su símbolo', () => {
+    expect(readChargeAmount('$ 1.500,00', 'es', 'ARS')).toBe('1500.00');
+    expect(readChargeAmount('US$ 1.500,00', 'es', 'ARS')).toBeNull();
+    expect(readChargeAmount('$ 1.500,00', 'es')).toBeNull();
+  });
+
+  it('el mensaje dice por qué: formato, cero o moneda', () => {
+    expect(chargeAmountIssue('65.5', 'es')).toBe('validation.numberSeparator');
+    expect(chargeAmountIssue('0,00', 'es')).toBe('charges.bulk.validation.amount');
+    expect(chargeAmountIssue('US$ 100', 'es', 'ARS')).toBe('validation.numberCurrencyMismatch');
+    expect(chargeAmountIssue('', 'es')).toBeNull();
+    expect(chargeAmountIssue('1.500,00', 'es')).toBeNull();
   });
 });
 
@@ -33,7 +52,7 @@ describe('chargeBody', () => {
       targetPeriod: '2026-11',
       installments: '3',
       notes: '',
-    });
+    }, 'es');
     expect(body).toEqual({
       contractId: 'c1',
       propertyId: undefined,
@@ -53,12 +72,12 @@ describe('chargeBody', () => {
 
   it('el locador solo viaja en un gasto al locador', () => {
     const base = { description: 'x', amount: '1', incurredAt: '2026-10-20', kind: 'Otro', lessorPersonId: 'les-1' };
-    expect(chargeBody({ ...base, chargedTo: 'Locador' }).lessorPersonId).toBe('les-1');
-    expect(chargeBody({ ...base, chargedTo: 'Locador', lessorPersonId: '' }).lessorPersonId).toBeNull();
+    expect(chargeBody({ ...base, chargedTo: 'Locador' }, 'es').lessorPersonId).toBe('les-1');
+    expect(chargeBody({ ...base, chargedTo: 'Locador', lessorPersonId: '' }, 'es').lessorPersonId).toBeNull();
   });
 
   it('lo vacío queda sin valor para que mande el esquema', () => {
-    const body = chargeBody({ chargedTo: 'Locador', kind: 'Otro', description: 'x', amount: '1', incurredAt: '2026-10-20' });
+    const body = chargeBody({ chargedTo: 'Locador', kind: 'Otro', description: 'x', amount: '1', incurredAt: '2026-10-20' }, 'es');
     expect(body).toMatchObject({ contractId: null, propertyId: undefined, currency: undefined, installments: undefined, targetPeriod: null });
   });
 });

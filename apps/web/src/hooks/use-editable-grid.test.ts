@@ -53,36 +53,39 @@ describe('useEditableGrid', () => {
       result.current.setCell('r2', 'note', 'demasiado larga');
     });
     expect(result.current.errors[cellKey('r1', 'amount')]).toBe('validation.required');
-    expect(result.current.errors[cellKey('r2', 'amount')]).toBe('validation.invalidNumber');
+    expect(result.current.errors[cellKey('r2', 'amount')]).toBe('validation.numberFormat');
     expect(result.current.errors[cellKey('r2', 'kind')]).toBe('dataTable.grid.invalidOption');
     expect(result.current.errors[cellKey('r2', 'note')]).toBe('Muy larga');
     expect(result.current.errorCount).toBe(4);
     expect(result.current.isValid).toBe(false);
   });
 
-  it('el decimal acepta coma, porcentaje y negativos', () => {
+  it('el decimal se lee en el idioma de la pantalla: coma decimal y punto de miles; sin símbolos ni negativos', () => {
     const { result } = setup();
     act(() => {
       result.current.setCell('r1', 'amount', '1,5');
-      result.current.setCell('r2', 'amount', '-2%');
+      result.current.setCell('r2', 'amount', '1.500,25');
     });
     expect(result.current.isValid).toBe(true);
+    act(() => result.current.setCell('r2', 'amount', '-2%'));
+    expect(result.current.isValid).toBe(false);
   });
 
-  it('CP-3034 — con `spec` la columna decimal se lee según el idioma; sin `spec` conserva la lectura de siempre', () => {
+  it('CP-3034 — con `spec` la columna decimal se lee según el idioma; sin `spec` se lee como dinero', () => {
     const withSpec: GridColumn[] = [{ key: 'amount', header: 'Importe', type: 'decimal', spec: MONEY }];
     const { result } = renderHook(() => useEditableGrid({ columns: withSpec, initialRows: [{ id: 'r1', values: { amount: '' } }] }));
     act(() => result.current.setCell('r1', 'amount', '1.5'));
     expect(result.current.errors[cellKey('r1', 'amount')]).toBe('validation.numberSeparator');
     act(() => result.current.setCell('r1', 'amount', '1.500'));
     expect(result.current.errors[cellKey('r1', 'amount')]).toBeUndefined();
-    // Sin spec: «1.5» sigue valiendo y «1.500» también (tres decimales), como en main.
+    // Sin spec la columna declara dinero (ya no hay lectura aparte): «1.5» se rechaza y «1.500» es mil quinientos.
     const plain = setup();
     act(() => {
       plain.result.current.setCell('r1', 'amount', '1.5');
       plain.result.current.setCell('r2', 'amount', '1.500');
     });
-    expect(plain.result.current.isValid).toBe(true);
+    expect(plain.result.current.errors[cellKey('r1', 'amount')]).toBe('validation.numberSeparator');
+    expect(plain.result.current.errors[cellKey('r2', 'amount')]).toBeUndefined();
   });
 
   it('los errores se muestran en celdas tocadas y en todas tras validateAll', () => {
