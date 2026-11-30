@@ -846,38 +846,54 @@ model PersonDocument {
 // ─── Pipeline Models ────────────────────────────────────
 
 model Pipeline {
-  id        String       @id @default(uuid())
-  tenantId  String
-  type      PipelineType
-  name      String
-  isActive  Boolean      @default(true)
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  id          String       @id @default(uuid())
+  tenantId    String
+  type        PipelineType
+  name        String
+  /// Pausado: no recibe consultas del micrositio. No significa eliminado.
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt   DateTime?
+  deletedById String?
 
   tenant Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   stages PipelineStage[]
   leads  Lead[]
 
-  @@unique([tenantId, type])
+  /// Un embudo vivo por tipo y inmobiliaria: índice único parcial `pipelines_tenantId_type_key`
+  /// (`WHERE "deletedAt" IS NULL`), creado en la migración `20261130222923_eliminacion_logica_embudos_y_etapas`. Prisma no modela
+  /// índices parciales: no agregar `@@unique([tenantId, type])`, que volvería a contar los eliminados.
   @@index([tenantId])
+  @@index([tenantId, deletedAt])
   @@map("pipelines")
 }
 
 model PipelineStage {
-  id         String   @id @default(uuid())
-  pipelineId String
-  name       String
-  sortOrder  Int
-  staleDays  Int?
-  isDefault  Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  id          String    @id @default(uuid())
+  pipelineId  String
+  name        String
+  sortOrder   Int
+  staleDays   Int?
+  isDefault   Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea; `deletedVia` es el
+  /// embudo cuya eliminación arrastró a la etapa (nulo si se eliminó sola).
+  deletedAt   DateTime?
+  deletedById String?
+  deletedVia  String?
 
   pipeline Pipeline @relation(fields: [pipelineId], references: [id], onDelete: Restrict)
   leads    Lead[]
 
-  @@unique([pipelineId, sortOrder])
+  /// El orden es único entre las etapas vivas del embudo: índice único parcial
+  /// `pipeline_stages_pipelineId_sortOrder_key` (`WHERE "deletedAt" IS NULL`), creado en la migración
+  /// `20261130222923_eliminacion_logica_embudos_y_etapas`. Prisma no modela índices parciales: no agregar
+  /// `@@unique([pipelineId, sortOrder])`, que impediría renumerar las vivas.
   @@index([pipelineId])
+  @@index([pipelineId, deletedAt])
   @@map("pipeline_stages")
 }
 
