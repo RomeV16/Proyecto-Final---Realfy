@@ -163,6 +163,10 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `S3_ACCESS_KEY` | vacío | Cualquier proveedor real rechaza credenciales vacías. |
 | `S3_SECRET_KEY` | vacío | Lo mismo que `S3_ACCESS_KEY`. |
 | `S3_BUCKET` | `realfy-media` | Se usa ese nombre; el servicio crea el bucket al iniciar si no existe. |
+| `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket del almacén de archivos cifrados (ver «Almacén de archivos cifrados»). No se crea solo. |
+| `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas. No se crea solo. |
+| `FILES_A_HOURLY_ALERT` | `30` | Umbral por hora de documentos abiertos por un usuario antes de avisar a los Admin. |
+| `FILES_A_DAILY_LIMIT` | `150` | Tope de documentos distintos por usuario en 24 horas (429 `FILE_VOLUME_LIMIT`). |
 | `RESEND_API_KEY` | sin valor | No se envía ningún correo: los mensajes por mail quedan pendientes en la bandeja de salida con el motivo «falta configurar el proveedor» y la gerencia recibe un aviso por día. |
 | `RESEND_FROM` | `noreply@realfy.com.ar` | Remitente de los correos; tiene que ser del dominio verificado en Resend. Se acepta también el nombre anterior, `RESEND_FROM_ADDRESS`. |
 | `RESEND_WEBHOOK_SECRET` | sin valor | Secreto `whsec_…` del webhook de Resend. Sin él, `POST /api/webhooks/resend` rechaza todo y no se registran entregas, rebotes ni quejas. |
@@ -255,12 +259,9 @@ Una vez verificada la clave, una caída posterior de la base vuelve a dar 200 co
 solo si esa versión nunca cifró nada; si cifró algo, borrarlo no recupera nada y
 hace que lo nuevo se cifre con una clave que no abre lo anterior. Cómo saberlo:
 
-- mientras no existe el almacén de archivos (hoy), ningún archivo usa este
-  cifrado, así que ninguna versión cifró nada;
-- con el almacén, la versión está en la cabecera de cada sobre (bytes 5 y 6). Si
-  esta consulta devuelve 0 para la versión `n`, no la usa ningún archivo:
-  `SELECT count(*) FROM <tabla de archivos> WHERE get_byte(<sobre>, 5) * 256 + get_byte(<sobre>, 6) = n;`
-  (la tabla y la columna las documenta el pedido que agrega el almacén).
+- la versión está en la cabecera de cada sobre (bytes 5 y 6). Si esta consulta
+  devuelve 0 para la versión `n`, no la usa ningún archivo (tampoco uno eliminado):
+  `SELECT count(*) FROM stored_files WHERE get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) = n;`
 
 Entonces, con la clave correcta ya cargada:
 `DELETE FROM encryption_key_checks WHERE version = n;` y reiniciar la API, que
@@ -300,11 +301,10 @@ archivos con claves de datos nuevas: volver a envolver solo protege lo que viene
    leído, para no pisar un cambio de dueño simultáneo (ADR-0021). El recorrido
    por lotes llega con el almacén de archivos.
 5. Cuando ningún archivo use la versión 1 (la consulta de arriba da 0), quitar
-   `DATA_MASTER_KEY_V1` del servicio. Con el almacén de archivos, la API se niega
-   a quedar lista si falta una versión que todavía envuelve archivos, así que
-   quitarla antes de tiempo se nota en el chequeo de salud y no rompe nada; hoy
-   esa comprobación todavía no está conectada porque no hay archivos cifrados. La
-   versión 1 sigue en custodia mientras haya copias que la usen.
+   `DATA_MASTER_KEY_V1` del servicio. La API se niega a quedar lista si falta una
+   versión que todavía envuelve archivos (también eliminados), así que quitarla
+   antes de tiempo se nota en el chequeo de salud y no rompe nada. La versión 1
+   sigue en custodia mientras haya copias que la usen.
 
 **Restaurar una copia en otro ambiente:** el testigo viaja con la base. Restaurar
 la base de `piloto` en una máquina de desarrollo o en `production` deja los
@@ -330,6 +330,70 @@ pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 (solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
 testigo»).
+### Almacén de archivos cifrados
+
+Desde este cambio existe el almacén de archivos privados (ADR-0024): cada archivo se guarda cifrado con su propia
+clave de datos en un bucket privado aparte, con una clave opaca `v1/<inmobiliaria>/<archivo>`, y se lee solo por
+`GET /api/files/:id`, que comprueba la inmobiliaria, el rol, la política de lectura y la entidad dueña, y deja una
+fila en `sensitive_access_logs` por cada acceso y cada rechazo. Hoy ningún flujo guarda todavía ahí: los documentos
+de persona, las fotos de reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los pedidos
+siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes».
+
+**Variables** (servicio `api`):
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket de los objetos cifrados. Sin política anónima. |
+| `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas (lo usa el paso de las fotos de propiedades). Política anónima de solo lectura sobre `m/*`. |
+| `FILES_A_HOURLY_ALERT` | `30` | Archivos distintos de clase A (documentos de personas) que un usuario puede abrir en una hora antes de que se avise a los Admin. |
+| `FILES_A_DAILY_LIMIT` | `150` | Archivos distintos de clase A que un usuario puede abrir en 24 horas; el siguiente responde 429 `FILE_VOLUME_LIMIT`. |
+
+El almacén usa la misma dirección y las mismas credenciales que el resto (`S3_ENDPOINT`, `S3_REGION`,
+`S3_ACCESS_KEY`, `S3_SECRET_KEY`) y es S3 compatible: hoy el MinIO de Railway, y Cloudflare R2 cuando tenga
+credenciales, sin cambiar código. **La API no crea estos buckets al arrancar**: los crea quien opera el ambiente,
+con su política, antes de desplegar el primer flujo que guarde en el almacén. Un valor inválido de los umbrales usa
+el de por defecto.
+
+**Crear los buckets** (con el cliente `mc` contra el almacenamiento del ambiente, con las credenciales de
+administración):
+
+```bash
+mc alias set realfy https://<storage> <usuario-admin> <clave-admin>
+mc mb realfy/realfy-files
+mc anonymous set none realfy/realfy-files
+mc mb realfy/realfy-public
+cat > publica.json <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::realfy-public/m/*"]}]}
+JSON
+mc anonymous set-json publica.json realfy/realfy-public
+```
+
+**Qué comprobar después de desplegar:**
+
+1. `curl https://<api>/api/health` responde `"files":"ready"`.
+2. `mc anonymous get realfy/realfy-files` dice `none`, y `mc anonymous get-json realfy/realfy-public` muestra solo
+   `s3:GetObject` sobre `m/*` (sin `s3:ListBucket`).
+3. `GET /api/files/00000000-0000-4000-8000-000000000000` con una sesión del personal responde 404
+   `FILE_NOT_FOUND`, y sin sesión, 401.
+4. En la base: `SELECT tgname FROM pg_trigger WHERE tgrelid = 'sensitive_access_logs'::regclass AND NOT tgisinternal;`
+   lista `sensitive_access_logs_no_update` y `sensitive_access_logs_no_truncate`. El registro es de solo inserción:
+   un `UPDATE`, `DELETE` o `TRUNCATE` sobre esa tabla falla. El dueño de la base puede quitar el disparador; por eso
+   el registro también viaja en la copia diaria cifrada de la base.
+
+**Versiones de la clave maestra en uso.** Con el almacén, la API se niega a quedar lista si falta una versión de la
+clave maestra que todavía envuelve la clave de algún archivo guardado (también de uno eliminado en forma lógica, que
+se puede restaurar). Para saber qué versiones usan los archivos:
+
+```sql
+SELECT get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) AS version, count(*)
+FROM stored_files GROUP BY 1 ORDER BY 1;
+```
+
+**Migración.** `20261130093700_almacen_de_archivos_cifrados` solo agrega: los tipos, `stored_files`,
+`sensitive_access_logs`, tres restricciones de `stored_files` (la clave del objeto es la de su fila y su
+inmobiliaria, el sobre tiene 67 bytes y el hash es SHA-256 en hexadecimal) y los disparadores. No toca ninguna fila
+existente, así que el código anterior sigue funcionando si se aplica antes de que el nuevo pase el chequeo de salud.
+
 ### Facturación electrónica: migraciones, despliegue, vuelta atrás y bitácora
 
 **Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main` (y una quinta, posterior, completa el cobro de las notas de débito anteriores: ver «Notas de débito anteriores sin cobro»):
@@ -917,9 +981,11 @@ Limitación conocida: con la política aplicada, los enlaces directos a document
 de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
 desde el navegador, hasta que la descarga pase por la API (está planificado).
 
-Lo que sigue pendiente: los archivos privados todavía no se cifran ni se descargan
-solo a través de la API con control de acceso; está planificado y no hay un ADR
-escrito.
+Lo que sigue pendiente: el almacén de archivos cifrados con descarga por la API
+ya existe (ADR-0024, «Almacén de archivos cifrados»), pero estos archivos todavía
+no pasan por él: los documentos de persona, las fotos de reclamos y de
+propiedades, el Libro IVA y las boletas se mudan de a uno en los pedidos
+siguientes, y hasta entonces se leen como dice la tabla de arriba.
 
 En producción hay que apuntar las variables `S3_*` a un servicio durable. Si
 quedan sin definir, la carga de imágenes falla; es la única parte del sistema que
