@@ -302,8 +302,13 @@ describe('Política de lectura por rol (e2e)', () => {
 
       const gated = await get(tokens[UserRole.Admin], `/persons/${personId}/bank-accounts`);
       expect([gated.status, gated.body.error]).toEqual([403, 'READ_FORBIDDEN']);
-      const masked = await get(tokens[UserRole.Admin], `/persons/${personId}`);
+      // Enmascarar no la consulta para el Admin, que lee todo por esquema (CP-3269); los demás roles reciben 403.
+      const asAdmin = await get(tokens[UserRole.Admin], `/persons/${personId}`);
+      expect([asAdmin.status, asAdmin.body.dni]).toEqual([200, '00000001']);
+      const masked = await get(tokens[UserRole.Ventas], `/persons/${personId}`);
       expect([masked.status, masked.body.error]).toEqual([403, 'READ_FORBIDDEN']);
+      // Una lectura sin datos sensibles no necesita la política.
+      await get(tokens[UserRole.Ventas], '/properties').expect(200);
       // las rutas sin política siguen funcionando
       await get(tokens[UserRole.Admin], '/tenants/me').expect(200);
     });
