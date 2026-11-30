@@ -1354,9 +1354,28 @@ REHEARSAL_DB=realfy_ensayo_<tu usuario>_<fecha> \
 
 `DATABASE_URL` apunta a cualquier base del servidor (`postgres`): el script crea `REHEARSAL_DB` y la borra al terminar.
 Si el nombre ya existe, falla sin tocarla. Esperado: la lista de las migraciones nuevas y, al final, «El ensayo de
-migraciones pasó (N verificaciones)», con la 40 y la 48 en `ok`. Con `--despliegue`, si la base no es anterior al commit
+migraciones pasó (N verificaciones)». Con `--despliegue`, si la base no es anterior al commit
 a desplegar (por ejemplo `origin/main` después de integrar), dice **«NO SE ENSAYÓ NADA»** y termina con código 3. No es
-un ensayo que pasó: se corrige la base. Si alguna verificación dice `FALLA`, no desplegar: su nombre dice qué quedó mal.
+un ensayo que pasó: se corrige la base.
+
+**Cómo se leen `ok`, `omite` y `FALLA`** (no dependen de cuántas verificaciones haya: ese N cambia con cada versión):
+
+- Una verificación cuya primera línea es `-- migracion: <carpeta>` **solo corre si esa migración es nueva** respecto de
+  la base del ensayo (el commit que corre hoy en el ambiente). Si no lo es, dice `omite` y la razón: es lo normal para
+  casi todas (con la base de `a022fa71`, las 40 y 48 dicen `omite`: sus migraciones ya estaban aplicadas allí). Las que
+  no tienen esa línea corren siempre.
+- Lo que hay que confirmar es que **cada migración nueva de la lista tenga su verificación en `ok`**, no en `omite`:
+
+  ```bash
+  for m in <las carpetas de «Migraciones nuevas respecto de la base»>; do
+    grep -l "^-- migracion: $m" apps/api/test/migration-data/checks/*.sql
+  done
+  ```
+
+  Cada archivo que sale debe figurar con `ok` en el informe del ensayo (en `a022fa71` → `40912845` es la 53,
+  `meses_a_revisar_guardados`). Una migración nueva sin ningún archivo en esa lista no tiene verificación: se avisa al
+  equipo, no se da por verificada.
+- `FALLA` (con las filas que encontró debajo): no desplegar; el nombre de la verificación dice qué quedó mal.
 
 #### 3. La copia del ambiente, migrada (en la máquina)
 
@@ -1368,8 +1387,9 @@ psql "<URL de la copia>" -f apps/api/test/migration-data/checks/40_diferencias_d
 psql "<URL de la copia>" -f apps/api/test/migration-data/checks/48_un_saldo_vigente_por_mes.sql
 ```
 
-Sin `--no-owner` la restauración puede fallar por los dueños de los objetos. Esperado: las dos verificaciones devuelven
-cero filas; si alguna devuelve filas, no desplegar y avisar con esas filas. Sobre esta copia **migrada** (o después de
+Sin `--no-owner` la restauración puede fallar por los dueños de los objetos. Esperado: las verificaciones de las
+migraciones nuevas (aquí la 40 y la 48 y, con la versión de `40912845`, también la 53; se corren igual con `psql` aunque
+el ensayo las haya dado por `omite`) devuelven cero filas; si alguna devuelve filas, no desplegar y avisar con esas filas. Sobre esta copia **migrada** (o después de
 desplegar, en el ambiente) se corren las consultas que usan columnas nuevas:
 
 1. **Renglones viejos de corrección y cargos tardíos sin mes** (lo que la revisión va a mostrar como ya cobrado o posible):
@@ -1422,11 +1442,17 @@ desplegar, en el ambiente) se corren las consultas que usan columnas nuevas:
    en todas las inmobiliarias y sin credenciales):
 
    ```bash
+   # En una copia recién instalada el build de la API falla solo (TS2307: no encuentra '@realfy/shared'): primero el
+   # cliente de Prisma y el paquete compartido, en el mismo orden que Dockerfile.api.
+   (cd apps/api && ./node_modules/.bin/prisma generate)
+   pnpm --filter @realfy/shared build
    pnpm --filter @realfy/api build
    DATABASE_URL="<URL de la copia>" node apps/api/dist/main.js mantenimiento-alquileres > prueba-copia.txt
    ```
 
-   Se lee como la del paso 5. La primera línea dice a qué base se conectó: tiene que ser la copia. Al terminar se borra
+   Si el build falla, `apps/api/dist/main.js` queda a medias pero existe: no se corre (se borra `apps/api/dist` y se
+   repite). Se lee como la del paso 5. La segunda línea (la primera es el título) dice a qué base se conectó: tiene
+   que ser la copia. La última línea dice cómo terminó (`RESULTADO: …`, ver el paso 5). Al terminar se borra
    la copia (`dropdb realfy_copia_<tu usuario>_<fecha>`).
 
 #### 4. El despliegue, con la API detenida
@@ -1441,8 +1467,10 @@ para la facturación electrónica («Cómo se despliega», en esa sección):
 2. `railway down --service api --environment <ambiente> -y` (actúa sobre lo enlazado: comprobar antes con
    `railway status`). `/api/health` pasa a responder 404.
 3. Desde la copia limpia del commit (`git archive`, ver «Despliegue controlado»):
-   `railway up --service api --environment <ambiente> --detach`, y después el servicio `web`.
-4. Corte esperado: unos **2 minutos** sin API, sin ningún momento con dos versiones a la vez. La web responde, pero sus
+   `railway up --service api --environment <ambiente> --detach`, y el servicio `web` cuando la API ya está en SUCCESS
+   con `/api/health` en 200 (en demo, API nueva y web anterior convivieron más de dos horas sin errores, pero no conviene dejarlo así).
+4. Corte esperado: **entre 1 y 2 minutos** sin API (medido en demo con `40912845`: 72 s de `railway down` a SUCCESS;
+   cuenta el build, así que crece con el tamaño del árbol y de las migraciones), sin ningún momento con dos versiones a la vez. La web responde, pero sus
    pantallas no cargan datos hasta que la API vuelve.
 5. Después: `/api/health` en 200 con `files: ready`, y las migraciones aplicadas iguales a las del commit
    (`SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name`).
@@ -1469,10 +1497,38 @@ esa variable falla con un mensaje). Las primeras líneas dicen **a qué base se 
 usuario ni clave), cuántas inmobiliarias y contratos ve y qué versión corre (la última migración del código y la última
 aplicada en la base; el despliegue y el commit, si Railway los informa). Si no es la base que se esperaba, se corta ahí.
 
+**Cómo saber si salió bien: por la salida, no por el código.** `railway ssh` **no devuelve el código de salida del
+comando** (un 2 llega como 1, un 0 llega como 0) y la salida llega con CRLF. Por eso el comando dice el resultado en la
+salida:
+
+- **En texto**, la **última línea** es `RESULTADO: OK`, `RESULTADO: CON_FALLAS (…)` (alguna inmobiliaria falló: su sección
+  dice cuál y por qué; el código sería 1) o `RESULTADO: ERROR (no se hizo nada)` (error de uso, base equivocada,
+  `--base` que no coincide o sin `DATABASE_URL`; el código sería 2). Si no hay ninguna línea `RESULTADO:` el comando no
+  llegó a terminar (cayó con un error): se trata como falla y se mira lo que imprimió.
+
+  ```bash
+  tail -n 1 prueba-<fecha>.txt | tr -d '\r'
+  ```
+
+- **En JSON** el documento es uno solo y trae `resultado` en la raíz (`OK` o `CON_FALLAS`), además de
+  `totals.failedTenants`. Un error de uso no imprime JSON sino texto (con su `RESULTADO: ERROR`): un `jq` que no puede
+  leerlo es la señal.
+
+  ```bash
+  jq -r '.resultado, "inmobiliarias con error: \(.totals.failedTenants)"' prueba.json
+  ```
+
 **En prueba abre la base en una sesión de solo lectura**: cualquier escritura, de cualquier parte del código, falla en
 lugar de escribir. Tampoco corre la reparación de la eliminación lógica que la API hace al arrancar: al armarse solo
 conecta la base y registra quién hace la cuenta de las diferencias. Se comprobó en local sobre una copia de la base de
 demostración con una fila que esa reparación tocaría: las 109 tablas quedaron iguales.
+
+**Una lectura que escribe (fuera de este comando).** El comando no escribe nada, pero `GET /api/liquidaciones/rent-differences/pending-review`
+(la que lee el diálogo *Generar mes*) **guarda el conteo en `tenants.legacyReviewPending` la primera vez que se la consulta**
+en una inmobiliaria, o con `?refresh=true`, porque todavía no hay nada guardado. Es la única escritura de esa lectura y no
+toca importes, pero cambia esa columna: las huellas de las tablas ya no son idénticas antes y después de abrir ese
+diálogo, y lo guardado queda con la fecha de ese día hasta que lo vuelve a contar el proceso de las 07:00 o un
+«Recalcular». Una prueba que compara huellas se hace con el comando, no con esa ruta.
 
 **Sin el comando** (una inmobiliaria por vez, como Admin de esa inmobiliaria), el token se pide sin que quede en el
 historial del intérprete y **vence a los 15 minutos** (si responde 401, se vuelve a pedir):
@@ -1488,7 +1544,15 @@ curl -sS -X POST "https://<api>/api/liquidaciones/maintenance/recalculate-drafts
 ```
 
 **Cómo se lee.** El informe en texto tiene una sección por inmobiliaria y los totales al final. En el JSON del comando,
-cada inmobiliaria está en `.tenants[].result`; en el de `curl`, la respuesta es directamente ese `result`.
+cada inmobiliaria está en `.tenants[]`, con `.tenant` (`id`, `name`), `.result` (el informe) y, si falló, `.error` con
+`result` en `null`. La respuesta de `curl` es directamente ese `result` de una sola inmobiliaria: para leerla con los
+mismos `jq` de abajo se la envuelve una vez (los filtros no sirven sobre la respuesta cruda, y el primero imprimiría
+«vacío» sin haber mirado nada):
+
+```bash
+jq '{tenants: [{tenant: {id: "<id de la inmobiliaria>", name: "<nombre>"}, result: .}]}' prueba.json > prueba-envuelta.json
+# y se usa prueba-envuelta.json en lugar de prueba.json en los jq de abajo
+```
 
 - **Borradores:** `adopted` = el borrador ya coincide con el contrato y solo se anota su huella (no cambia ningún importe);
   `unchanged` = ya la tenía; `refreshed` = cambiaría sus renglones de alquiler (el detalle está en `changes`, con el total
@@ -1497,8 +1561,9 @@ cada inmobiliaria está en `.tenants[].result`; en el de `curl`, la respuesta es
   moneda. `NOT_EDITABLE`: dejó de ser borrador mientras corría.
 - **`nextDifferences`:** lo que la **próxima** generación de cada contrato cobraría o acreditaría como corrección de un
   provisorio, por contrato y mes, con de dónde sale (corresponde − base − ya cobrado). **Vacío es un resultado válido**
-  (la próxima generación no agrega ninguna corrección): el texto lo dice así, y el `jq` de abajo imprime «vacío». Es lo
-  normal mientras no haya definitivos nuevos.
+  (la próxima generación no agrega ninguna corrección): el texto lo dice así, y el primer `jq` de abajo imprime «vacío».
+  Es lo normal mientras no haya definitivos nuevos. Si alguna inmobiliaria falló, ese `jq` no dice «vacío»: dice
+  `SIN RESULTADO` (una inmobiliaria sin informe no puede dar por vacía su lista).
 - **`toReview`:** `LEGACY_MONTH`, un mes anterior al cambio que un ajuste toca, para revisar a mano. Trae lo emitido, lo
   que corresponde hoy, lo ya cobrado, la sugerencia y el motivo. Trae además **cuándo se emitió** (`issuedAt`) y **cuándo
   se aplicaron** el provisorio, el definitivo y los ajustes tardíos: no hace falta cruzar tablas.
@@ -1506,13 +1571,20 @@ cada inmobiliaria está en `.tenants[].result`; en el de `curl`, la respuesta es
   se publicó).
 
 ```bash
-# El JSON de curl (con el del comando, anteponer .tenants[].result)
-jq -r '.nextDifferences | if length == 0 then "nextDifferences vacío: la próxima generación no agrega correcciones"
-       else .[] | [.contractId, .period, .billedIn, .amount, .expected, .base, .charged] | @tsv end' prueba.json
-jq -r '.toReview[] | select(.kind == "LEGACY_MONTH")
-       | [.contractId, .period, .issuedAt[0:10], .emitted, .expectedNow, .collectedBefore, .suggested,
+# Sobre el JSON del comando (o el de curl ya envuelto). La primera columna es el id de la inmobiliaria.
+jq -r '(([.tenants[] | select(.result == null)] | length) as $fallaron
+       | [.tenants[] | .tenant.id as $t | (.result // empty) | .nextDifferences[]
+          | [$t, .contractId, .period, .billedIn, .amount, .expected, .base, .charged]] as $filas
+       | if ($filas | length) > 0 then ($filas[] | @tsv)
+         elif $fallaron > 0 then "SIN RESULTADO: \($fallaron) inmobiliaria(s) fallaron; no se puede decir que nextDifferences esté vacío"
+         else "nextDifferences vacío: la próxima generación no agrega correcciones" end)' prueba.json
+jq -r '.tenants[] | .tenant.id as $t | (.result // empty) | .toReview[] | select(.kind == "LEGACY_MONTH")
+       | [$t, .contractId, .period, .issuedAt[0:10], .emitted, .expectedNow, .collectedBefore, .suggested,
           ([.lateAdjustments[].appliedAt[0:10]] | join(","))] | @tsv' prueba.json
-jq -r '.skippedDrafts[] | [.id, .contractId, .period, .reason, .detail] | @tsv' prueba.json
+jq -r '.tenants[] | .tenant.id as $t | (.result // empty) | .skippedDrafts[]
+       | [$t, .id, .contractId, .period, .reason, .detail] | @tsv' prueba.json
+# Las inmobiliarias que fallaron (sin informe):
+jq -r '.tenants[] | select(.result == null) | [.tenant.id, "ERROR", .error] | @tsv' prueba.json
 ```
 
 **Esperado:** ningún par (contrato, mes) de `nextDifferences` está en la lista del paso 3.3; cada
@@ -1534,7 +1606,8 @@ railway ssh --service api --environment <ambiente> -- \
 ```
 
 `--base` es obligatorio y tiene que ser el nombre que la prueba mostró en «Base: …»: si no coincide con la base
-conectada, no aplica nada y sale con código 2. (O el mismo `curl` con `{"dryRun": false}`.) Recalcula los borradores de
+conectada, no aplica nada y termina con `RESULTADO: ERROR (no se hizo nada)` (código 2 dentro del contenedor, que
+`railway ssh` no devuelve: se lee la última línea de `aplicado.txt`). (O el mismo `curl` con `{"dryRun": false}`.) Recalcula los borradores de
 `changes` y anota la huella de los `adopted`. Deja una fila de auditoría por borrador recalculado
 (`refresh-rent-lines-maintenance`) y una del total por inmobiliaria (`liquidacion.maintenance.recalculate-drafts`); las del
 comando anotan en `origin` que vinieron de él, con el equipo y el usuario del sistema. Es idempotente: correrlo otra vez
