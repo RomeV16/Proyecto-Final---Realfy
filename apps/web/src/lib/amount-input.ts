@@ -89,7 +89,7 @@ export function currencySymbol(currency: string, locale: NumberLocale): string {
 }
 
 /** Un símbolo o código antes del número (con el signo menos antes o después de él), con el espacio que lo separa. */
-const CURRENCY_PREFIX = /^\s*(-?)\s*([^\d\s\-.,()]+)[\s\u00a0\u202f]*(?=\d)/;
+const CURRENCY_PREFIX = /^\s*(-?)\s*([^\d\s\-+.,()]+)[\s\u00a0\u202f]*(?=\d)/;
 
 /**
  * Quita el símbolo de moneda que está ANTES del número (con el espacio normal, U+00A0 o U+202F que lo separa), solo en
@@ -111,7 +111,8 @@ function withoutCurrency(raw: string, locale: NumberLocale, spec: AmountSpec): {
  * de un campo `strictGroup` se rechaza cuando es ambiguo.
  */
 export function readAmountResult(raw: string | null | undefined, locale: NumberLocale, spec: AmountSpec): AmountReadResult {
-  const stripped = withoutCurrency(raw ?? '', locale, spec);
+  // El signo menos tipográfico (U+2212, como lo pega una planilla o un procesador de texto) es un signo menos.
+  const stripped = withoutCurrency((raw ?? '').replaceAll('\u2212', '-'), locale, spec);
   if ('reason' in stripped) return { ok: false, reason: stripped.reason };
   const result = readUserNumber(stripped.text, locale, spec) as AmountReadResult;
   if (result.ok !== true) return result;

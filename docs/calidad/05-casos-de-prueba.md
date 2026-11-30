@@ -2522,7 +2522,7 @@ Los formularios de liquidaciones, centro de carga y diferencias de alquiler se m
 
 ## Importes de liquidaciones, centro de carga y diferencias de alquiler con el lector por idioma (DEF-575 a DEF-579)
 
-Banda CP-3150 a CP-3199 (usados CP-3150 a CP-3163). Origen: lo que había quedado con la función vieja al migrar el resto de la web (cobro y renglones de la liquidación, compensaciones, alta y carga masiva de cargos, diferencias de alquiler). Los casos CP-3150, CP-3153, CP-3155, CP-3156 y CP-3157 se corrieron primero contra el código anterior y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
+Banda CP-3150 a CP-3199 (usados CP-3150 a CP-3166). Origen: lo que había quedado con la función vieja al migrar el resto de la web (cobro y renglones de la liquidación, compensaciones, alta y carga masiva de cargos, diferencias de alquiler). Los casos CP-3150, CP-3153, CP-3155, CP-3156 y CP-3157 se corrieron primero contra el código anterior y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
 
 | ID | Caso | Qué verifica | Archivo | Estado |
 |---|---|---|---|---|
@@ -2540,6 +2540,9 @@ Banda CP-3150 a CP-3199 (usados CP-3150 a CP-3163). Origen: lo que había quedad
 | CP-3161 | Prueba estática sin pendientes | la lista de excepciones de CP-2960 ya no tiene entradas «pendiente»; `parsePositiveAmount`, `parseChargeAmount` y `toDecimalString` ya no existen | `test/importes-sin-lector-viejo.spec.ts` | verde (30 nov, local) |
 | CP-3162 | Grilla editable sin `spec` | una columna decimal sin `spec` se lee como dinero del idioma: «1.5» se rechaza y «1.500» es mil quinientos; no hay lectura aparte | `hooks/use-editable-grid.test.ts` | verde (30 nov, local) |
 | CP-3163 | Importe de un cargo | `readChargeAmount` y `chargeAmountIssue`: por idioma, con signo, cero rechazado con su mensaje, símbolo de la moneda | `lib/charges.test.ts` | verde (30 nov, local) |
+| CP-3164 | Renovación del contrato | «1.500,50» de alquiler y «100,50» de honorario en dólares llegan como 1500.50 y 100.50; el alquiler vale con «$» y rechaza «US$»; «65.5» no se envía | `components/follow-ups/renew-dialog.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3165 | Compensación | «1.500,50» llega como 1500.50; «US$ 1.500,50» en un cobro en pesos y «65.5» no se envían | `components/liquidaciones/compensation-dialog.amounts.test.tsx` | verde (30 nov, local) |
+| CP-3166 | Signo menos tipográfico | el signo menos U+2212 se lee como menos donde se admiten negativos y da el aviso de «no admite negativos» donde no; «+1.500» se rechaza por formato y no como símbolo de moneda | `lib/amount-input.test.ts` | verde (30 nov, local) |
 
 
 Banda CP-2970 a CP-3019 (usados CP-2970 a CP-3016). Origen: el despliegue de `61f0e86a` en el ambiente de demostración y su prueba por HTTP, y la revisión independiente del cambio; DEF-550 a DEF-559. El resultado esperado se fijó antes de corregir y cada caso de un defecto se corrió primero sin la corrección (falló). «Verde» es lo ejecutado en local (Postgres local), todavía sin CI sobre esta rama.
