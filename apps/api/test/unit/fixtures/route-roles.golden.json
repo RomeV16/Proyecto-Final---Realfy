@@ -1028,6 +1028,12 @@
   ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.findOne": null,
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.payoff": null,
+  "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.pendingLegacyReview": [
+    "Admin",
+    "Gerente",
+    "Lectura",
+    "Liquidaciones"
+  ],
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.getPdf": null,
   "src/modules/liquidaciones/liquidaciones.controller.ts#LiquidacionesController.addLineItem": [
     "Admin",
