@@ -404,13 +404,14 @@ describe('Tickets backoffice (e2e)', () => {
   });
 
   describe('categorías', () => {
-    it('CP-1530 recrear una categoría dada de baja la reactiva; una activa sigue dando DUPLICATE_CATEGORY', async () => {
+    it('CP-1530 recrear una categoría dada de baja (pausada) la reactiva; una activa sigue dando DUPLICATE_CATEGORY', async () => {
       const { tokens } = await agency('cat');
       const admin = tokens[UserRole.Admin];
       const created = (await post(admin, '/ticket-categories', { name: 'Electricidad', color: '#111111' }).expect(201)).body;
       await post(admin, '/ticket-categories', { name: 'Electricidad' }).expect(400);
 
-      await del(admin, `/ticket-categories/${created.id}`).expect(200);
+      // Dar de baja es pausar (PATCH); eliminar (DELETE) libera el nombre y crea otra (CP-3618).
+      await patch(admin, `/ticket-categories/${created.id}`, { isActive: false }).expect(200);
       const hidden = await get(admin, '/ticket-categories').expect(200);
       expect(hidden.body).toHaveLength(0);
 
@@ -426,11 +427,11 @@ describe('Tickets backoffice (e2e)', () => {
       const { tokens } = await agency('cat2');
       const admin = tokens[UserRole.Admin];
       const created = (await post(admin, '/ticket-categories', { name: 'Gas', icon: 'flame', color: '#333333', sortOrder: 7 }).expect(201)).body;
-      await del(admin, `/ticket-categories/${created.id}`).expect(200);
+      await patch(admin, `/ticket-categories/${created.id}`, { isActive: false }).expect(200);
       const same = (await post(admin, '/ticket-categories', { name: 'Gas' }).expect(201)).body;
       expect(same).toMatchObject({ id: created.id, isActive: true, icon: 'flame', color: '#333333', sortOrder: 7 });
 
-      await del(admin, `/ticket-categories/${created.id}`).expect(200);
+      await patch(admin, `/ticket-categories/${created.id}`, { isActive: false }).expect(200);
       const cleared = (await post(admin, '/ticket-categories', { name: 'Gas', icon: null, sortOrder: 2 }).expect(201)).body;
       expect(cleared).toMatchObject({ icon: null, color: '#333333', sortOrder: 2 });
     });

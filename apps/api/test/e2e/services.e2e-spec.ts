@@ -9,6 +9,7 @@ import {
   loginUser,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { rawPrisma } from '../helpers/raw-prisma';
 import {
   UserRole,
   ServiceType,
@@ -203,13 +204,13 @@ describe('Services (e2e)', () => {
         .set('Authorization', `Bearer ${user.accessToken}`)
         .expect(200);
 
-      // Verify soft-deleted
-      const detail = await request(app.getHttpServer())
+      // Eliminación lógica (ADR-0020): la ficha ya no se lee; la fila queda marcada y pausada (CP-3617).
+      await request(app.getHttpServer())
         .get(`/api/services/${created.body.id}`)
         .set('Authorization', `Bearer ${user.accessToken}`)
-        .expect(200);
-
-      expect(detail.body.isActive).toBe(false);
+        .expect(404);
+      const row = await rawPrisma().service.findUniqueOrThrow({ where: { id: created.body.id } });
+      expect([row.deletedAt instanceof Date, row.isActive]).toEqual([true, false]);
     });
   });
 
@@ -225,11 +226,12 @@ describe('Services (e2e)', () => {
       return { user, property, service: created.body };
     }
 
-    it('CP-1370 — PATCH /services/:id con isActive reactiva un servicio dado de baja', async () => {
+    it('CP-1370 — PATCH /services/:id con isActive reactiva un servicio dado de baja (pausado)', async () => {
       const { user, service } = await adminWithService('admin@svc-reactivate.com');
       await request(app.getHttpServer())
-        .delete(`/api/services/${service.id}`)
+        .patch(`/api/services/${service.id}`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ isActive: false })
         .expect(200);
 
       const res = await request(app.getHttpServer())
@@ -240,11 +242,12 @@ describe('Services (e2e)', () => {
       expect(res.body.isActive).toBe(true);
     });
 
-    it('CP-1371 — GET /services?propertyId lista activos y dados de baja; isActive=true solo los activos', async () => {
+    it('CP-1371 — GET /services?propertyId lista activos y dados de baja (pausados); isActive=true solo los activos', async () => {
       const { user, property, service } = await adminWithService('admin@svc-inactive-list.com');
       await request(app.getHttpServer())
-        .delete(`/api/services/${service.id}`)
+        .patch(`/api/services/${service.id}`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ isActive: false })
         .expect(200);
 
       const all = await request(app.getHttpServer())
@@ -280,8 +283,9 @@ describe('Services (e2e)', () => {
     it('CP-1373 — Ventas puede reactivar (PATCH) pero Lectura no', async () => {
       const { user, service } = await adminWithService('admin@svc-reactivate-rbac.com');
       await request(app.getHttpServer())
-        .delete(`/api/services/${service.id}`)
+        .patch(`/api/services/${service.id}`)
         .set('Authorization', `Bearer ${user.accessToken}`)
+        .send({ isActive: false })
         .expect(200);
       await createUserDirect(prisma, user.user.tenantId, {
         email: 'ventas@svc-reactivate-rbac.com',
