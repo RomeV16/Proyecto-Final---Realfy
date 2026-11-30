@@ -6238,3 +6238,38 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3471 a CP-3474.
 - **Evidencia rojo/verde:** CP-3471 no compilaba (sin la función), CP-3472 y CP-3473 devolvían 201 donde se espera 400 y CP-3474 no mostraba ningún aviso contra el código anterior; pasan con la corrección. Ejecutado en local (30 nov).
 
+## DEF-603 — La política de lectura tenía un único valor por defecto para todos los recursos
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** plan de protección de documentos (revisión de la tesis), al agregar el recurso de los archivos.
+- **Casos que lo detectan:** CP-3350, CP-3351.
+- **Severidad:** media (no había forma de agregar un recurso restringido de fábrica).
+- **Resultado obtenido:** el valor por defecto era «todos los roles» para todo recurso; un recurso nuevo que tenía que nacer restringido (abrir el DNI de una persona: Admin y Gerente) habría quedado abierto a todos, también en las inmobiliarias con una política guardada.
+- **Causa raíz:** `DEFAULT_READ_POLICY` se armaba con la misma lista de roles para cada recurso.
+- **Corrección:** valor por defecto por recurso (`persons.files`: Admin y Gerente; el resto, todos). La lectura de una política guardada, ya tolerante, completa con ese valor el recurso que falta; al guardar sigue siendo estricta.
+- **Prueba de regresión:** CP-3350, CP-3351, CP-258.
+- **Evidencia rojo/verde:** CP-3350 y CP-3351 fallaron contra el código anterior (el recurso no existía) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-604 — Retirar una versión de la clave maestra que todavía envuelve archivos no se detectaba
+
+- **Requisito afectado:** clave maestra de datos (ADR-0021): perder una versión es perder los archivos.
+- **Origen:** plan de protección de documentos, al conectar el almacén de archivos.
+- **Casos que lo detectan:** CP-3377.
+- **Severidad:** alta una vez que haya archivos cifrados (hoy no hay ninguno en los ambientes).
+- **Resultado obtenido:** con archivos envueltos por la versión 1, una API configurada solo con la versión 2 quedaba `ready` y respondía 200 en la salud: la rotación podía quitar la versión 1 antes de tiempo y dejar los archivos ilegibles.
+- **Causa raíz:** la comprobación de versiones en uso estaba escrita en `KeyringService`, pero nadie proveía `KEY_VERSIONS_IN_USE`.
+- **Corrección:** un módulo global que depende solo de Prisma lo provee, leyendo la versión de la cabecera de cada sobre de `stored_files`, también de los eliminados.
+- **Prueba de regresión:** CP-3377.
+- **Evidencia rojo/verde:** CP-3377 con el módulo quitado falló (`ready` donde se espera `key-missing`) y pasa con él. Ejecutado en local (30 nov).
+
+## DEF-605 — La firma de PDF se aceptaba en cualquier lugar de los primeros 1024 bytes
+
+- **Requisito afectado:** tipo de archivo por contenido (documentos de persona, boletas).
+- **Origen:** plan de protección de documentos, al escribir la lista blanca del almacén.
+- **Casos que lo detectan:** CP-3353.
+- **Severidad:** menor (el archivo se guarda y se sirve como `application/pdf`, así que un navegador no lo interpreta como HTML).
+- **Resultado obtenido:** `detectFileType` (`common/media/file-signature.ts`) toma por PDF un contenido que menciona `%PDF-` en sus primeros 1024 bytes, como un HTML que lo escribe en el cuerpo.
+- **Causa raíz:** imita la tolerancia de los lectores de PDF, que aceptan basura antes de la firma.
+- **Corrección:** en el almacén nuevo (`common/files/sniff.ts`) la firma tiene que estar en el primer byte y, además, se rechazan los PDF activos o cifrados. **Abierto** en los flujos actuales (documentos de persona y boletas), que siguen usando `detectFileType` hasta que se muden al almacén.
+- **Prueba de regresión:** CP-3353 (el almacén).
+- **Evidencia:** CP-3353 pasa con el almacén (30 nov, local). El comportamiento de `detectFileType` se verificó leyendo el código, no con una prueba.
