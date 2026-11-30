@@ -1,4 +1,4 @@
-import { CallHandler, ExecutionContext, INestApplication } from '@nestjs/common';
+import { CallHandler, Controller, ExecutionContext, Get, INestApplication } from '@nestjs/common';
 import { tap } from 'rxjs';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
@@ -23,6 +23,7 @@ import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleRea
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
 import { S3Service } from '../../src/common/media/s3.service';
+import { NotPersonData } from '../../src/common/read-policy/read-resource.decorator';
 import { REPORT_KEYS } from '../../src/modules/reports/report-registry';
 import { byCode } from '../../src/common/compare';
 
@@ -82,6 +83,11 @@ function findSentinels(text: string): string[] {
  */
 const FISCAL = 'CUIT del emisor y del receptor: datos fiscales del comprobante y del Libro IVA; los gobierna el recurso invoices';
 const AGENCY = 'El CUIT de estas respuestas es el de la inmobiliaria, no el de una persona';
+/**
+ * Lo que puede entregar una ruta `@NotPersonData`: el CUIT de la inmobiliaria nunca es un centinela, así que cualquier
+ * centinela en una ruta así es el dato de una persona en una ruta mal marcada.
+ */
+const AGENCY_KINDS: Kind[] = [];
 /** El receptor de un comprobante es un CUIT o, para un consumidor final, un DNI. */
 const FISCAL_KINDS: Kind[] = ['cuit', 'dni'];
 const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
@@ -100,12 +106,12 @@ const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
   'GET /api/owner-statements/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
   'GET /api/payments/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
   'GET /api/persons/:id/invoicing-settings': { kinds: FISCAL_KINDS, reason: FISCAL },
-  'GET /api/tenants/me': { kinds: ['cuit'], reason: AGENCY },
-  'GET /api/tenants/me/operational-defaults': { kinds: ['cuit'], reason: AGENCY },
-  'GET /api/tenants/me/read-access': { kinds: ['cuit'], reason: AGENCY },
-  'GET /api/tenants/me/read-policy': { kinds: ['cuit'], reason: AGENCY },
+  'GET /api/tenants/me': { kinds: AGENCY_KINDS, reason: AGENCY },
+  'GET /api/tenants/me/operational-defaults': { kinds: AGENCY_KINDS, reason: AGENCY },
+  'GET /api/tenants/me/read-access': { kinds: AGENCY_KINDS, reason: AGENCY },
+  'GET /api/tenants/me/read-policy': { kinds: AGENCY_KINDS, reason: AGENCY },
   'PATCH /api/invoices/issuers/:id': { kinds: FISCAL_KINDS, reason: FISCAL },
-  'PATCH /api/tenants/:id': { kinds: ['cuit'], reason: AGENCY },
+  'PATCH /api/tenants/:id': { kinds: AGENCY_KINDS, reason: AGENCY },
   'POST /api/invoices/:id/void': { kinds: FISCAL_KINDS, reason: FISCAL },
   'POST /api/invoices/emission-attempts/:id/close': { kinds: FISCAL_KINDS, reason: FISCAL },
   'POST /api/invoices/emission-attempts/:id/release': { kinds: FISCAL_KINDS, reason: FISCAL },
@@ -126,8 +132,8 @@ const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
   'POST /api/payments/:id/invoices': { kinds: FISCAL_KINDS, reason: FISCAL },
   'POST /api/persons/:id/invoicing-issuer': { kinds: FISCAL_KINDS, reason: FISCAL },
   'PUT /api/persons/:id/invoicing-settings': { kinds: FISCAL_KINDS, reason: FISCAL },
-  'PUT /api/tenants/me/operational-defaults': { kinds: ['cuit'], reason: AGENCY },
-  'PUT /api/tenants/me/read-policy': { kinds: ['cuit'], reason: AGENCY },
+  'PUT /api/tenants/me/operational-defaults': { kinds: AGENCY_KINDS, reason: AGENCY },
+  'PUT /api/tenants/me/read-policy': { kinds: AGENCY_KINDS, reason: AGENCY },
 };
 
 /**
@@ -138,7 +144,6 @@ const BY_DESIGN: Record<string, { kinds: Kind[]; reason: string }> = {
 const UNREACHED: Record<string, string> = {
   'GET /api/invoices/padron/:cuit': 'consulta del padrón de ARCA: sin certificado de la inmobiliaria ni conexión a ARCA no responde; devuelve el registro público de ARCA, no datos de la base',
   'GET /api/invoices/param-cache/:type': 'parámetros de ARCA (tipos de comprobante, alícuotas): sin certificado no responde y no lleva datos de personas',
-  'GET /api/public/:slug/properties/:id': 'ficha pública de un aviso publicado en el micrositio; la consulta elige columnas de la propiedad sin relaciones con personas, y CP-3243 recorre el resto del micrositio',
   'GET /api/webhooks/whatsapp': 'verificación del webhook de Meta: responde 403 sin el token de verificación y nunca devuelve datos',
 };
 
@@ -190,6 +195,19 @@ interface Hit {
   url: string;
   status: number;
   found: string[];
+}
+
+/** Lo que devuelve la ruta de mentira de CP-3280: el CUIT y el nombre de una persona. */
+const lookalike = { current: null as unknown };
+
+/** Una ruta mal marcada como de la inmobiliaria: entrega el CUIT de una persona sin el enmascarado. */
+@NotPersonData(AGENCY)
+@Controller('prueba-datos-de-la-inmobiliaria')
+class AgencyDataLookalikeController {
+  @Get()
+  get() {
+    return lookalike.current;
+  }
 }
 
 describe('Barrido de datos sensibles por rol (e2e)', () => {
@@ -294,10 +312,10 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
   }
 
   /** Lo que queda de los hallazgos después de las excepciones legítimas por diseño. */
-  function leaks(hits: Hit[]): Hit[] {
+  function leaks(hits: Hit[], exceptions: Record<string, { kinds: Kind[] }> = BY_DESIGN): Hit[] {
     return hits
       .map((h) => {
-        const allowed = BY_DESIGN[h.route]?.kinds ?? [];
+        const allowed = exceptions[h.route]?.kinds ?? [];
         return { ...h, found: h.found.filter((f) => !allowed.includes(f.split(':')[0] as Kind)) };
       })
       .filter((h) => h.found.length > 0);
@@ -319,6 +337,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [(await import('../../src/app.module')).AppModule],
+      controllers: [AgencyDataLookalikeController],
     })
       .overrideProvider(PdfRendererService)
       .useValue(pdfRenderer)
@@ -387,6 +406,24 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     }).expect(201);
     const propertyId = property.body.id;
     await prisma.baseClient.propertyOwnership.create({ data: { tenantId, propertyId, personId: p2, sharePct: '100' } });
+
+    // ── Un aviso publicado en el micrositio, de una propiedad cuyos titulares son las personas 2 y 3 (como CP-3098).
+    const published = await post(A, '/properties', { title: 'Casa publicada', type: PropertyType.Casa, street: 'Calle Ficticia', number: '200', city: 'Cordoba' }).expect(201);
+    await prisma.baseClient.propertyOwnership.create({ data: { tenantId, propertyId: published.body.id, personId: p2, sharePct: '50' } });
+    await prisma.baseClient.propertyOwnership.create({ data: { tenantId, propertyId: published.body.id, personId: p3, sharePct: '50' } });
+    const forSale = await post(A, `/properties/${published.body.id}/operations`, { operationType: 'Venta', price: 90000, currency: 'USD' }).expect(201);
+    await request(app.getHttpServer())
+      .patch(`/api/properties/${published.body.id}/operations/${forSale.body.id}/state`)
+      .set(auth(A))
+      .send({ toState: 'Disponible' })
+      .expect(200);
+    await request(app.getHttpServer())
+      .put(`/api/properties/${published.body.id}/listings`)
+      .set(auth(A))
+      .send({ listings: [{ operationType: 'Venta', portal: 'micrositio', status: 'Publicado' }] })
+      .expect(200);
+    const onSite = (await request(app.getHttpServer()).get(`/api/public/${slug}/properties`).expect(200)).body;
+    expect(JSON.stringify(onSite)).toContain(published.body.id);
 
     const contract = await post(A, '/contracts', {
       propertyId,
@@ -579,7 +616,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       owners: [p2],
       providers: [p2],
       contracts: [contractId],
-      properties: [propertyId],
+      properties: [propertyId, published.body.id],
       liquidaciones: [liqId],
       payments: paymentId ? [paymentId] : [],
       leads: [lead.body.id],
@@ -723,6 +760,28 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     }
   }, 300000);
 
+  it('CP-3280 — una ruta mal marcada con @NotPersonData que devuelve el CUIT de una persona hace fallar el barrido', async () => {
+    await restrict();
+    const person = await prisma.baseClient.person.findUniqueOrThrow({ where: { id: people[0].id } });
+    lookalike.current = { inmobiliaria: 'Barrido', titular: { name: `${person.firstName} ${person.lastName}`, cuit: person.cuit } };
+    const route: SweptRoute = {
+      key: 'test#AgencyDataLookalikeController.get',
+      method: 'GET',
+      path: '/api/prueba-datos-de-la-inmobiliaria',
+      roles: null,
+      isPublic: false,
+      portal: false,
+      unmaskedReason: AGENCY,
+      readResource: null,
+      notPersonData: true,
+    };
+    const { hits } = await sweep([route], tokens[UserRole.Ventas]);
+    expect(hits.flatMap((h) => h.found)).toEqual(['cuit:1']);
+    // Con la excepción que tendría una ruta de la inmobiliaria, el centinela sigue siendo una fuga.
+    const asAgency = { [`GET ${route.path}`]: { kinds: AGENCY_KINDS } };
+    expect(leaks(hits, asAgency).map((h) => `${h.route} → ${h.found.join(', ')}`)).toEqual(['GET /api/prueba-datos-de-la-inmobiliaria → cuit:1']);
+  });
+
   it('CP-3278 — ninguna respuesta del barrido trae un dato centinela en un valor que el enmascarado no recorre (clase, Map, Set, toJSON)', () => {
     expect(opaque.length === 0 ? [] : [...new Set(opaque.map((o) => `${o.route} · ${o.type} → ${o.found.join(', ')}`))]).toEqual([]);
   });
@@ -750,9 +809,11 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const declared = Object.fromEntries(allRoutes.filter((r) => r.unmaskedReason).map((r) => [`${r.method} ${r.path}`, r.unmaskedReason]));
     const listed = Object.fromEntries(Object.entries(BY_DESIGN).map(([route, { reason }]) => [route, reason]));
     expect(listed).toEqual(declared);
-    for (const { reason, kinds } of Object.values(BY_DESIGN)) {
+    const agency = new Set(allRoutes.filter((r) => r.notPersonData).map((r) => `${r.method} ${r.path}`));
+    for (const [route, { reason, kinds }] of Object.entries(BY_DESIGN)) {
       expect(reason.length).toBeGreaterThan(20);
-      expect(kinds.length).toBeGreaterThan(0);
+      // Una ruta que no es de personas no puede dejar pasar ningún dato; una por diseño dice cuáles entrega.
+      expect([route, agency.has(route) ? kinds.length === 0 : kinds.length > 0]).toEqual([route, true]);
     }
   });
 
