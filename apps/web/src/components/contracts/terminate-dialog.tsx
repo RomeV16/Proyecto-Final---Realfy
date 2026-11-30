@@ -14,6 +14,7 @@ import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { PostTerminationCharge, type PostTermination } from './post-termination-charge';
+import { RentDifferences } from './rent-differences';
 
 type Outcome = 'prorated' | 'manual' | 'issued' | 'unchanged' | 'blocking' | 'beforeMinimum';
 
@@ -39,6 +40,8 @@ interface Props {
   contractId: string;
   /** Inicio del contrato: la rescisión no puede ser anterior. */
   startDate?: string;
+  /** Moneda del alquiler, para lo pendiente de las diferencias de alquiler. */
+  currency?: string;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -50,7 +53,7 @@ const REASON_MIN = 3;
  * nunca futura) y el motivo, y antes de confirmar muestra qué pasa con cada liquidación: el mes de la rescisión se
  * prorratea, uno ya emitido no se toca y los borradores de meses posteriores hay que anularlos primero.
  */
-export function TerminateDialog({ contractId, startDate, onClose, onSaved }: Props) {
+export function TerminateDialog({ contractId, startDate, currency, onClose, onSaved }: Props) {
   const t = useTranslations('contracts.termination');
   const tStatus = useTranslations('liquidaciones.statuses');
   const tCommon = useTranslations('common');
@@ -249,6 +252,8 @@ export function TerminateDialog({ contractId, startDate, onClose, onSaved }: Pro
               </>
             )}
           </section>
+          {/* Una diferencia de alquiler pendiente no queda en silencio al rescindir. */}
+          <RentDifferences contractId={contractId} currency={currency} pendingOnly readOnly />
         </DialogBody>
         <DialogFooter>
           <Button type="button" variant="secondary" onClick={onClose} disabled={submitting}>

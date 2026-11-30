@@ -777,6 +777,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
         <TerminateDialog
           contractId={contract.id}
           startDate={contract.startDate}
+          currency={contractCurrency}
           onClose={() => setTerminating(false)}
           onSaved={() => {
             setActionSuccess(t('terminateSuccess'));
@@ -801,12 +802,6 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           <p className="text-sm text-slate-600">
             {t(contract.contractType === 'Alquiler' ? 'activateConfirmBodyRental' : 'activateConfirmBody')}
           </p>
-          {/* Una diferencia de alquiler pendiente no queda en silencio al rescindir. */}
-          {confirming === 'terminate' && (
-            <div className="mt-3">
-              <RentDifferences contractId={contract.id} currency={contractCurrency} pendingOnly readOnly />
-            </div>
-          )}
         </DialogBody>
         <DialogFooter>
           <Button
