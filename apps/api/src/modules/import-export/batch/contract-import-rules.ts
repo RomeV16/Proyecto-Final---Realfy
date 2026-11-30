@@ -8,7 +8,7 @@ import {
   periodToMonths,
   todayInAR,
 } from '@realfy/shared';
-import type { ImportContractRow } from '@realfy/shared';
+import type { ImportContractRow, ImportRowErrorDetail } from '@realfy/shared';
 import { ImportRowError, dayIso } from './import-types';
 
 const CENT = 0.01;
@@ -51,31 +51,40 @@ export function checkAdjustmentHistory(row: ImportContractRow, today: Date = new
     const periodNumber = adjustmentPeriodFor(start, appliedAt, period);
     if (periodNumber === null || appliedAt.getTime() > today.getTime()) {
       const why = periodNumber === null ? `does not fall on a ${period} adjustment period of the contract` : 'is in the future';
-      throw new ImportRowError('ADJUSTMENT_HISTORY_INVALID', `The adjustment dated ${h.appliedAt} ${why}`, `adjustmentsHistory[${i}]`);
+      throw new ImportRowError('ADJUSTMENT_HISTORY_INVALID', `The adjustment dated ${h.appliedAt} ${why}`, `adjustmentsHistory[${i}]`, {
+        kind: periodNumber === null ? 'historyCalendar' : 'historyFuture',
+        date: String(h.appliedAt).slice(0, 10),
+        adjustmentPeriod: String(period),
+      });
     }
     return { ...h, periodNumber };
   });
   const history = dated.sort((a, b) => a.periodNumber - b.periodNumber);
   if (history.length === 0) return history;
 
-  const bad = (message: string, i: number) =>
-    new ImportRowError('ADJUSTMENT_HISTORY_INVALID', message, `adjustmentsHistory[${i}]`);
+  const bad = (message: string, i: number, params?: ImportRowErrorDetail['params']) =>
+    new ImportRowError('ADJUSTMENT_HISTORY_INVALID', message, `adjustmentsHistory[${i}]`, params);
 
   history.forEach((h, i) => {
     if (i > 0 && h.periodNumber === history[i - 1].periodNumber) {
-      throw bad(`Period ${h.periodNumber} is repeated`, i);
+      throw bad(`Period ${h.periodNumber} is repeated`, i, { kind: 'repeated', period: h.periodNumber });
     }
     if (i > 0 && Math.abs(h.previousAmount - history[i - 1].newAmount) > CENT) {
       throw bad(
         `Period ${h.periodNumber} starts from ${h.previousAmount} but the previous adjustment ended at ${history[i - 1].newAmount}`,
         i,
+        { kind: 'chain', period: h.periodNumber, from: h.previousAmount, to: history[i - 1].newAmount },
       );
     }
-    if (Math.abs(adjustmentPercentage(h)) >= 10000) throw bad(`Period ${h.periodNumber} has an out-of-range percentage`, i);
+    if (Math.abs(adjustmentPercentage(h)) >= 10000) throw bad(`Period ${h.periodNumber} has an out-of-range percentage`, i, { kind: 'pct', period: h.periodNumber });
   });
 
   if (row.initialRent !== undefined && Math.abs(history[0].previousAmount - row.initialRent) > CENT) {
-    throw bad(`The first adjustment starts from ${history[0].previousAmount}, not from initialRent ${row.initialRent}`, 0);
+    throw bad(`The first adjustment starts from ${history[0].previousAmount}, not from initialRent ${row.initialRent}`, 0, {
+      kind: 'initial',
+      from: history[0].previousAmount,
+      initial: row.initialRent,
+    });
   }
   const last = history[history.length - 1];
   if (Math.abs(last.newAmount - row.rentAmount) > CENT) {
@@ -83,6 +92,7 @@ export function checkAdjustmentHistory(row: ImportContractRow, today: Date = new
       'RENT_MISMATCH',
       `The adjustment history ends at ${last.newAmount} but rentAmount is ${row.rentAmount}`,
       'rentAmount',
+      { last: last.newAmount, rent: row.rentAmount },
     );
   }
   return history;
@@ -93,10 +103,10 @@ export function assertContractRow(row: ImportContractRow, today: Date = new Date
   const start = new Date(row.startDate);
   const end = new Date(row.endDate);
   if (end.getTime() < start.getTime()) {
-    throw new ImportRowError('INVALID_DATES', 'endDate is before startDate', 'endDate');
+    throw new ImportRowError('INVALID_DATES', 'endDate is before startDate', 'endDate', { kind: 'endBeforeStart' });
   }
   if (row.actualEndDate && new Date(row.actualEndDate).getTime() < start.getTime()) {
-    throw new ImportRowError('INVALID_DATES', 'actualEndDate is before startDate', 'actualEndDate');
+    throw new ImportRowError('INVALID_DATES', 'actualEndDate is before startDate', 'actualEndDate', { kind: 'actualEndBeforeStart' });
   }
   // Un contrato que ya terminó no tiene un fin real ni una entrega futuros (lo dejarían ocupando y facturando).
   if (row.status === ContractStatus.Vencido || row.status === ContractStatus.Rescindido) {
@@ -122,6 +132,7 @@ export function assertContractRow(row: ImportContractRow, today: Date = new Date
         'LESSOR_SHARES_INVALID',
         `Active contracts need lessors adding up to 100%; they add up to ${invalid[0].sum}%`,
         'lessors',
+        { sumPct: invalid[0].sum },
       );
     }
     if (row.contractType === ContractType.Alquiler && (row.tenants ?? []).length === 0) {

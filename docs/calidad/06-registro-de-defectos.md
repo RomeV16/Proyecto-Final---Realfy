@@ -6869,7 +6869,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3492, CP-3496 y CP-3497.
 - **Evidencia rojo/verde:** CP-3492 marcaba 30 pantallas contra el código anterior; CP-3496 fallaba en 6 casos (el motivo de ARCA, la lista de documentos, un importe, un mes, una fecha y una variante) y CP-3497 marcaba 17 lugares sin datos; pasan con la corrección. Ejecutado en local (30 nov).
 - **Pendiente (sin número libre: la banda DEF-631 a DEF-636 está usada, se anota acá):**
-  - Los errores por fila de la importación por lote (`import-batches`, 21 códigos fijos con mensajes armados con la referencia o el campo) y los de la importación de CSV (`step-validation`, sin código) se muestran con el mensaje del servidor; falta darles `params` y traducción.
+  - Los errores de la importación de CSV (`step-validation`, filas sin código) se muestran con el mensaje del servidor; los de la importación por lote están en DEF-675.
   - Los estados (Pendiente, Activo) que viajan en `params` se muestran como los guarda la API (en español).
   - Quedan sin datos, por ser identificadores internos o errores que la web no puede provocar: los «no se encontró» (un id), `INVALID_MAPPING`, `INVALID_PARAM_TYPE`, `UNKNOWN_CHECK`, `INTEGER_REQUIRED`, `MUST_BE_POSITIVE`, `INVALID_STAGE_ID`; y los bloqueos de baja con lista de entidades (`PERSON_HAS_OPEN_CONTRACTS`, `PROPERTY_HAS_ACTIVE_CONTRACTS`), cuya lista ya viaja estructurada en `entities`.
 
@@ -6880,6 +6880,14 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** pasan por `placeholders.*` en los dos idiomas; una prueba estática de heurística impide textos visibles en español fuera de las traducciones.
 - **Prueba de regresión:** CP-3492.
 - **Evidencia rojo/verde:** CP-3492 marcaba los cuatro marcadores contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-675 - Los errores por fila de la importación por lote se mostraban con el mensaje del servidor
+
+- **Síntoma:** el detalle de un lote mostraba, por cada fila rechazada, el código y el mensaje del servidor (en inglés, o en español con la referencia escrita adentro), sin traducción: la importación quedaba a medias en inglés.
+- **Causa raíz:** el error de una fila (`ImportRowError`) solo llevaba `code`, `message` y `field`: la referencia, el período o los importes estaban escritos dentro del mensaje, y el mismo código se usa para varias situaciones.
+- **Corrección:** el error de fila lleva `params` con la situación (`kind`) y sus datos; los 21 códigos tienen su traducción en `errors.rowCodes` (es y en) con una opción por situación, y el detalle del lote los interpola. Una fila sin situación (un error de esquema o una guardada antes del cambio) muestra el texto general y debajo el mensaje original.
+- **Prueba de regresión:** CP-3499.
+- **Evidencia rojo/verde:** el detalle de un lote mostraba el mensaje crudo de la API en las 25 situaciones que manda el importador; con la corrección cada una sale traducida y con sus datos. Las pruebas de fila se escribieron junto con el código (no se corrieron en rojo por separado). Ejecutado en local (30 nov).
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

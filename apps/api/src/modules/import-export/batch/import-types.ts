@@ -10,14 +10,14 @@ export type Db = any;
 export class ImportRowError extends Error {
   readonly details: ImportRowErrorDetail[];
 
-  constructor(code: ImportErrorCode, message: string, field?: string) {
+  constructor(code: ImportErrorCode, message: string, field?: string, params?: ImportRowErrorDetail['params']) {
     super(message);
-    this.details = [{ code, message, ...(field ? { field } : {}) }];
+    this.details = [{ code, message, ...(field ? { field } : {}), ...(params ? { params } : {}) }];
   }
 
   static fromDetails(details: ImportRowErrorDetail[]): ImportRowError {
     const first = details[0];
-    const err = new ImportRowError(first.code, first.message, first.field);
+    const err = new ImportRowError(first.code, first.message, first.field, first.params);
     (err as { details: ImportRowErrorDetail[] }).details = details;
     return err;
   }
@@ -106,6 +106,7 @@ export async function resolveRef(
       'REFERENCE_NOT_FOUND',
       `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" not found`,
       field,
+      { kind: 'externalRef', ref: externalRef },
     );
   }
   if (soft && found.deletedAt) {
@@ -118,6 +119,7 @@ export async function resolveRef(
       'REFERENCE_INACTIVE',
       `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted and cannot be used`,
       field,
+      { kind: 'deleted', ref: externalRef },
     );
   }
   return found.id;
@@ -133,7 +135,7 @@ export function assertDeletedRefsKept(deletedRefs: DeletedRefs, saved: Iterable<
   const had = new Set([...saved].filter(([id]) => !!id).map(([id, role]) => roleKey(id as string, role)));
   for (const [key, { field }] of deletedRefs) {
     if (!had.has(key)) {
-      throw new ImportRowError('REFERENCE_INACTIVE', `The reference in ${field} is deleted and cannot be linked anew`, field);
+      throw new ImportRowError('REFERENCE_INACTIVE', `The reference in ${field} is deleted and cannot be linked anew`, field, { kind: 'linkedDeleted' });
     }
   }
 }
@@ -161,6 +163,7 @@ export async function assertRefNotDeleted(
         ? `Service with externalRef "${externalRef}" was deleted (${deleted.id}): it is not imported again`
         : `${model[0].toUpperCase()}${model.slice(1)} with externalRef "${externalRef}" is deleted (${deleted.id}): restore it instead of importing it again`,
       'externalRef',
+      { ref: externalRef, id: deleted.id },
     );
   }
 }

@@ -87,4 +87,38 @@ describe('los huecos de las traducciones de errores (CP-3497)', () => {
     }
     expect(missing).toEqual([]);
   });
+
+  describe('errores por fila de la importación (CP-3499)', () => {
+    const rowsOf = (messages: unknown): Codes => (messages as { errors: { rowCodes: Codes } }).errors.rowCodes;
+    const IMPORT_SRC = path.join(API_SRC, 'modules/import-export/batch');
+    const shared = readFileSync(fileURLToPath(new URL('../../../../packages/shared/src/schemas/import-batch.schema.ts', import.meta.url)), 'utf8');
+    const importCodes = [...(/IMPORT_ERROR_CODES = \[([\s\S]*?)\] as const/.exec(shared)?.[1] ?? '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]);
+
+    it('cada código de error de fila tiene su traducción en los dos idiomas', () => {
+      expect(importCodes.length).toBeGreaterThan(15);
+      for (const code of importCodes) {
+        expect(rowsOf(es)[code], `es ${code}`).toBeTruthy();
+        expect(rowsOf(en)[code], `en ${code}`).toBeTruthy();
+      }
+    });
+
+    it('español e inglés piden los mismos datos', () => {
+      for (const code of Object.keys(rowsOf(es))) {
+        expect(placeholders(rowsOf(en)[code] ?? '').join(), code).toBe(placeholders(rowsOf(es)[code]).join());
+      }
+    });
+
+    it('cada situación (`kind`) que el importador manda existe como opción en la traducción de su código', () => {
+      const missing: string[] = [];
+      for (const file of readdirSync(IMPORT_SRC).filter((name) => /\.ts$/.test(name) && !/\.(spec|testing)\.ts$/.test(name))) {
+        const text = readFileSync(path.join(IMPORT_SRC, file), 'utf8');
+        for (const m of text.matchAll(/kind: '(\w+)'/g)) {
+          const kind = m[1];
+          const arm = new RegExp(`\\b${kind}\\s*\\{`);
+          if (!Object.values(rowsOf(es)).some((t) => arm.test(t)) || !Object.values(rowsOf(en)).some((t) => arm.test(t))) missing.push(`${file}: ${kind}`);
+        }
+      }
+      expect(missing).toEqual([]);
+    });
+  });
 });

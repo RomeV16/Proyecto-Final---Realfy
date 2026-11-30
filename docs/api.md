@@ -96,7 +96,7 @@ al rechazar un comprobante, el error de la fuente de un índice, el de una plant
 muestra tal cual, debajo del texto traducido. Se agregan con `withParams` y `withDetail`
 (`apps/api/src/common/errors/error-params.ts`). Si una respuesta no trae los datos que pide la traducción, la
 pantalla usa el texto de `errors.codesFallback.<código>` (cuando el mismo código se lanza en otro lugar sin datos) o
-el `message` del servidor. Una prueba (`apps/web/src/i18n/error-params.test.ts`) recorre el código de la API y falla si
+el `message` del servidor. Los errores por fila de una importación por lote (`GET /import/batches/:id/rows`, campo `errors`) llevan además `params` con la situación (`kind`) y sus datos; la pantalla los traduce por código (`errors.rowCodes`). Una prueba (`apps/web/src/i18n/error-params.test.ts`) recorre el código de la API y falla si
 un lugar que lanza un código con huecos no manda sus datos.
 
 Cuando un servicio lanza su propio código de dominio (`EMAIL_EXISTS`,

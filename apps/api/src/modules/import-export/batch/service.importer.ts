@@ -69,6 +69,7 @@ async function upsertService(db: Db, ctx: ImportContext, row: ImportServiceRow):
       'PROPERTY_STATE_CONFLICT',
       `Service "${row.externalRef}" already belongs to another property`,
       'propertyRef',
+      { kind: 'serviceOtherProperty', ref: row.externalRef },
     );
   }
   const diff = changedKeys({ ...existing, amount: dec(existing.amount) }, fields);
@@ -129,11 +130,12 @@ async function upsertChargeRule(db: Db, ctx: ImportContext, row: ImportChargeRul
       'SERVICE_NOT_APPLICABLE',
       `Service "${row.serviceRef}" does not belong to the property of contract "${row.contractRef}"`,
       'serviceRef',
+      { service: row.serviceRef, contract: row.contractRef },
     );
   }
   const validFrom = dayStart(row.validFrom);
   if (validFrom.getTime() < dayOnly(contract.startDate).getTime()) {
-    throw new ImportRowError('INVALID_DATES', 'validFrom must not be before the contract start date', 'validFrom');
+    throw new ImportRowError('INVALID_DATES', 'validFrom must not be before the contract start date', 'validFrom', { kind: 'validFromBeforeStart' });
   }
 
   const fields = chargeRuleFields(row);

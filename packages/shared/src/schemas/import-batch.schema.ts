@@ -65,6 +65,8 @@ export interface ImportRowErrorDetail {
   code: ImportErrorCode;
   message: string;
   field?: string;
+  /** Datos del mensaje (la referencia, el período, un importe) y `kind`, la situación; la pantalla los interpola en su traducción. */
+  params?: Record<string, string | number | string[]>;
 }
 
 /** Fecha `YYYY-MM-DD` o ISO con hora; se guarda en UTC. */

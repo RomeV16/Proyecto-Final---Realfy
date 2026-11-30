@@ -3,7 +3,7 @@
 import { useCallback } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { ApiRequestError } from '@/lib/api-client';
-import { translateApiError, type ErrorsTranslator } from '@/lib/error-text';
+import { translateApiError, translateRowError, type ErrorsTranslator, type RowError } from '@/lib/error-text';
 
 /**
  * Traductor de códigos de error de la API: el texto de `errors.codes.<código>` con los datos (`params`) y el detalle de
@@ -36,4 +36,11 @@ export function useErrorText(): (error: unknown, fallback: string, options?: { a
     },
     [translate],
   );
+}
+
+/** Traductor de los errores por fila de una importación por lote: el texto del código con su situación y sus datos, o `null`. */
+export function useRowErrorTranslator(): (error: RowError) => string | null {
+  const t = useTranslations('errors');
+  const locale = useLocale();
+  return useCallback((error) => translateRowError(t as unknown as ErrorsTranslator, locale, error), [t, locale]);
 }

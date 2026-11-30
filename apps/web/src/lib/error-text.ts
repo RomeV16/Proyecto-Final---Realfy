@@ -41,10 +41,55 @@ export function formatErrorParams(params: Params, locale: string): Record<string
   return Object.fromEntries(Object.entries(params).map(([name, value]) => [name, formatParam(name, value, params, locale)]));
 }
 
-/** Los datos que pide una traducción: `{name}` y `{name, select, …}` (no las opciones de un select). */
-function requiredParams(template: string): string[] {
+/** Cierre de la llave que abre en `from` (que apunta a un `{`), o -1. */
+function closeOf(text: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    if (text[i] === '{') depth += 1;
+    else if (text[i] === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Los datos que pide una traducción para este caso: `{name}`, el dato de un `select` o de un `plural` y, de un
+ * `select`, solo lo que pide la opción que le toca según el valor (las demás no se usan).
+ */
+function requiredParams(template: string, values: Record<string, unknown> = {}): string[] {
   const names = new Set<string>();
-  for (const m of template.matchAll(/\{(\w+)(?:\}|\s*,)/g)) names.add(m[1]);
+  let i = 0;
+  while (i < template.length) {
+    if (template[i] !== '{') {
+      i += 1;
+      continue;
+    }
+    const end = closeOf(template, i);
+    if (end < 0) break;
+    const body = template.slice(i + 1, end);
+    const head = /^(\w+)\s*,\s*(select|plural)\s*,/.exec(body);
+    if (head) {
+      names.add(head[1]);
+      const arms: Record<string, string> = {};
+      let k = head[0].length;
+      while (k < body.length) {
+        const arm = /^\s*([=\w]+)\s*\{/.exec(body.slice(k));
+        if (!arm) break;
+        const open = k + arm[0].length - 1;
+        const close = closeOf(body, open);
+        if (close < 0) break;
+        arms[arm[1]] = body.slice(open + 1, close);
+        k = close + 1;
+      }
+      const chosen = head[2] === 'select' ? (arms[String(values[head[1]])] ?? arms.other) : arms.other;
+      if (chosen) for (const name of requiredParams(chosen, values)) names.add(name);
+    } else if (/^\w+$/.test(body)) {
+      names.add(body);
+    }
+    i = end + 1;
+  }
   return [...names];
 }
 
@@ -57,20 +102,43 @@ export function translateApiError(
   locale: string,
   code: string | undefined,
   body: Record<string, unknown> | undefined,
+  section: 'codes' | 'rowCodes' = 'codes',
 ): string | null {
   if (!code) return null;
-  const key = `codes.${code}`;
+  const key = `${section}.${code}`;
   if (!t.has(key)) return null;
   const rawParams = body?.params;
   const params = rawParams && typeof rawParams === 'object' && !Array.isArray(rawParams) ? (rawParams as Params) : {};
   const values = formatErrorParams(params, locale);
   const template = typeof t.raw(key) === 'string' ? (t.raw(key) as string) : '';
-  if (requiredParams(template).some((name) => !(name in values))) {
+  if (requiredParams(template, values).some((name) => !(name in values))) {
     // La respuesta no trae los datos (otro lugar de la API lanza el mismo código sin ellos): el texto sin datos, si hay.
     const plain = `codesFallback.${code}`;
-    return t.has(plain) ? t(plain) : null;
+    return section === 'codes' && t.has(plain) ? t(plain) : null;
   }
   const text = t(key, values);
   const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
   return detail ? `${text}\n${detail}` : text;
+}
+
+/** El error de una fila de una importación por lote (`code`, `message`, `field` y `params` con la situación y sus datos). */
+export interface RowError {
+  code: string;
+  message: string;
+  params?: Record<string, unknown>;
+}
+
+/**
+ * El texto traducido de un error de fila (`errors.rowCodes.<código>`), o `null` si el código no tiene traducción. Una
+ * fila sin situación (un error de esquema, o una guardada antes de que se mandaran los datos) toma la opción general de
+ * la traducción y muestra debajo el mensaje original, que no se pierde.
+ */
+export function translateRowError(t: ErrorsTranslator, locale: string, error: RowError): string | null {
+  const key = `rowCodes.${error.code}`;
+  if (!t.has(key)) return null;
+  const kind = typeof error.params?.kind === 'string' ? error.params.kind : 'other';
+  const template = typeof t.raw(key) === 'string' ? (t.raw(key) as string) : '';
+  const asksKind = /\{kind\s*,/.test(template);
+  const body = { params: { ...error.params, kind }, ...(asksKind && kind === 'other' && error.message ? { detail: error.message } : {}) };
+  return translateApiError(t, locale, error.code, body, 'rowCodes');
 }

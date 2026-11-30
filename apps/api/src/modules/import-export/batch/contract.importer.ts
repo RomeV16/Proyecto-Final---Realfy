@@ -24,7 +24,7 @@ import {
   PersonRole,
   PropertyOperationType,
 } from '@realfy/shared';
-import type { ImportContractRow } from '@realfy/shared';
+import type { ImportContractRow, ImportRowErrorDetail } from '@realfy/shared';
 import { auditJson } from '../../cash/cash.errors';
 import { lockContract, editableFieldsOf } from '../../contracts/contract-editable-fields';
 import { ensureRole } from '../../persons/person-roles.service';
@@ -84,7 +84,7 @@ async function resolveLessors(db: Db, ctx: ImportContext, row: ImportContractRow
         select: { id: true },
       });
       if (!account) {
-        throw new ImportRowError('REFERENCE_NOT_FOUND', `The lessor has no bank account with CBU ${l.bankAccountCbu}`, `${field}.bankAccountCbu`);
+        throw new ImportRowError('REFERENCE_NOT_FOUND', `The lessor has no bank account with CBU ${l.bankAccountCbu}`, `${field}.bankAccountCbu`, { kind: 'lessorBankAccount', cbu: l.bankAccountCbu });
       }
       bankAccountId = account.id;
     }
@@ -241,6 +241,10 @@ async function assertClosedRowFree(db: Db, ctx: ImportContext, row: ImportContra
       'OVERLAPPING_ACTIVE_CONTRACT',
       `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}: this ${row.status} contract occupies it until ${dayOnly(until)} inclusive (its real end or handover, the later): it must end before ${dayOnly(new Date(clash.startDate))}`,
       row.deliveredAt ? 'deliveredAt' : 'actualEndDate',
+
+      `The property is already occupied in those dates by an active contract, a terminated one whose keys were not returned or a closed one until its handover${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
+      'propertyExternalRef',
+      { kind: clash.externalRef ? 'withRef' : 'other', ref: clash.externalRef ?? '' },
     );
   }
 }
@@ -432,7 +436,7 @@ async function syncSchedule(db: Db, ctx: ImportContext, contractId: string, row:
   return plan.create.length + plan.update.length + plan.remove.length > 0;
 }
 
-const reject = (message: string, field?: string) => new ImportRowError('CONTRACT_NOT_DRAFT', message, field);
+const reject = (message: string, field?: string, params?: ImportRowErrorDetail['params']) => new ImportRowError('CONTRACT_NOT_DRAFT', message, field, params);
 
 /** Campo del lote → campo de la tabla de edición del contrato (`contract-editable-fields`). */
 const PATCH_FIELD_OF: Record<string, string> = {
@@ -465,7 +469,7 @@ async function assertImportAllowed(
   if (existing.status === ContractStatus.Borrador) {
     // Un borrador se activa o se archiva por lote; no se cierra por atajo (rescindir y entregar tienen sus acciones).
     if ([ContractStatus.Rescindido, ContractStatus.Vencido, ContractStatus.Renovado].includes(row.status as ContractStatus)) {
-      throw reject(`A draft contract cannot become ${row.status} by an import`, 'status');
+      throw reject(`A draft contract cannot become ${row.status} by an import`, 'status', { kind: 'draftStatus', status: row.status });
     }
     return;
   }
@@ -478,6 +482,7 @@ async function assertImportAllowed(
       throw reject(
         `A ${existing.status} contract only moves to Archivado by an import: use terminate or the handover action to close it`,
         'status',
+        { kind: 'onlyArchive', status: existing.status },
       );
     }
   }
@@ -496,6 +501,7 @@ async function assertImportAllowed(
     throw reject(
       `A contract that is ${existing.status} does not change ${blocked.join(', ')} by an import: use an adjustment, an agreement, an extension or a renewal`,
       blocked[0],
+      { kind: 'fieldsLocked', status: existing.status, fields: blocked },
     );
   }
 
@@ -506,7 +512,7 @@ async function assertImportAllowed(
       .map((p) => p.personId)
       .sort(byCode)
       .join(',');
-  if (row.tenants && tenants(existing.persons) !== tenants(parties)) throw reject('The tenants of a contract in force do not change by an import', 'tenants');
+  if (row.tenants && tenants(existing.persons) !== tenants(parties)) throw reject('The tenants of a contract in force do not change by an import', 'tenants', { kind: 'tenantsLocked' });
 
   // Alquiler: las entradas previas del historial no cambian; una nueva solo si es posterior al último ajuste aplicado y
   // al último período liquidado, y el alquiler nuevo es el que ella trae.
@@ -516,7 +522,7 @@ async function assertImportAllowed(
   const provisional = new Set(stored.filter((e) => e.isProvisional).map((e) => e.periodNumber));
   for (const entry of history) {
     if (provisional.has(entry.periodNumber)) {
-      throw reject(`Period ${entry.periodNumber} has a provisional adjustment: it is corrected with the true-up, not by an import`, 'adjustmentsHistory');
+      throw reject(`Period ${entry.periodNumber} has a provisional adjustment: it is corrected with the true-up, not by an import`, 'adjustmentsHistory', { kind: 'provisional', period: entry.periodNumber });
     }
   }
   for (const entry of stored.filter((e) => !e.isProvisional && e.appliedAt)) {
@@ -527,17 +533,17 @@ async function assertImportAllowed(
         dec(sent.previousAmount, 2) !== dec(entry.previousAmount, 2) ||
         dec(sent.newAmount, 2) !== dec(entry.newAmount, 2))
     ) {
-      throw reject(`The applied adjustment of period ${entry.periodNumber} does not change by an import`, 'adjustmentsHistory');
+      throw reject(`The applied adjustment of period ${entry.periodNumber} does not change by an import`, 'adjustmentsHistory', { kind: 'appliedLocked', period: entry.periodNumber });
     }
   }
   const known = new Set(stored.map((e) => e.periodNumber));
   const fresh = history.filter((h) => !known.has(h.periodNumber));
   const rentChanged = new Decimal(existing.rentAmount.toString()).cmp(new Decimal(row.rentAmount)) !== 0;
   if (fresh.length > 0 || rentChanged) {
-    if (closed) throw reject('A closed contract does not take new adjustments by an import', 'adjustmentsHistory');
+    if (closed) throw reject('A closed contract does not take new adjustments by an import', 'adjustmentsHistory', { kind: 'closedNoAdjustments' });
     const last = fresh[fresh.length - 1];
     if (rentChanged && (!last || new Decimal(last.newAmount).cmp(new Decimal(row.rentAmount)) !== 0)) {
-      throw reject('The rent of a contract in force changes only with a new entry of the adjustment history', 'rentAmount');
+      throw reject('The rent of a contract in force changes only with a new entry of the adjustment history', 'rentAmount', { kind: 'rentViaHistory' });
     }
     const [lastApplied, lastBilled] = await Promise.all([
       db.contractAdjustment.findFirst({ where: { contractId: existing.id, appliedAt: { not: null } }, orderBy: { adjustmentDate: 'desc' } }),
@@ -549,7 +555,7 @@ async function assertImportAllowed(
     );
     for (const entry of fresh) {
       if (new Date(entry.appliedAt).getTime() <= floor) {
-        throw reject('A new adjustment must be dated after the last applied adjustment and the last settled period', 'adjustmentsHistory');
+        throw reject('A new adjustment must be dated after the last applied adjustment and the last settled period', 'adjustmentsHistory', { kind: 'adjustmentDate' });
       }
     }
   }
@@ -668,7 +674,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
   ];
   // Un contrato cerrado no recibe cambios de piezas por un lote (la fila se deshace con su punto de guardado).
   if (existing && isClosedStatus(existing.status) && steps.some(Boolean)) {
-    throw reject(`A ${existing.status} contract does not change by an import`);
+    throw reject(`A ${existing.status} contract does not change by an import`, undefined, { kind: 'noChange', status: existing.status });
   }
   if (created || steps.some(Boolean)) changed = true;
 
@@ -681,6 +687,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
         'PROPERTY_STATE_CONFLICT',
         `The ${PropertyOperationType.Alquiler} operation of the property is ${result.from} and cannot become rented`,
         'propertyExternalRef',
+        { kind: 'operationState', from: result.from },
       );
     }
   } else if (existing?.status === ContractStatus.Activo && row.status !== ContractStatus.Activo) {
