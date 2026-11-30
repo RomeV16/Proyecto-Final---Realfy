@@ -27,6 +27,9 @@ export type KeyringState = 'ready' | 'key-missing' | 'key-invalid' | 'key-mismat
 /** Entorno del que se leen las variables; en las pruebas se reemplaza. */
 const KEYRING_ENV = Symbol('KEYRING_ENV');
 
+/** Ambientes donde el proveedor de versiones en uso puede faltar (pruebas aisladas del cifrado, desarrollo). */
+const DEVELOPMENT_ENVS = new Set(['test', 'development']);
+
 /**
  * Punto de extensión para el almacén de archivos: un proveedor con este token
  * devuelve las versiones de clave maestra que todavía envuelven algún sobre
@@ -170,13 +173,26 @@ export class KeyringService implements FileKeySource, OnModuleInit, OnModuleDest
       // Una versión sin testigo nunca fue la activa con este almacén: no envolvió nada.
       if (canary && !canaryMatches(keyring, version, canary)) return this.mismatch(version);
     }
-    const inUse = this.versionsInUse ? await this.versionsInUse() : [];
-    const missing = [...new Set(inUse)].filter((version) => !keyring.has(version)).sort((a, b) => a - b);
+    if (!this.versionsInUse && !DEVELOPMENT_ENVS.has(this.env.NODE_ENV ?? '')) {
+      // Un contexto que carga el cifrado sin el almacén (un comando de operación, por ejemplo) no puede saltear la comprobación.
+      this.logger.error('Falta el proveedor de versiones en uso de la clave maestra (KEY_VERSIONS_IN_USE). Los archivos quedan deshabilitados.');
+      return 'key-missing';
+    }
+    const inUse = [...new Set(this.versionsInUse ? await this.versionsInUse() : [])].sort((a, b) => a - b);
+    const missing = inUse.filter((version) => !keyring.has(version));
     if (missing.length) {
       this.logger.error(
         `Hay claves de datos envueltas con versiones de clave maestra no configuradas (${missing.join(', ')}). Los archivos quedan deshabilitados.`,
       );
       return 'key-missing';
+    }
+    const unverifiable = inUse.filter((version) => !byVersion.has(version));
+    if (unverifiable.length) {
+      // Sin testigo no hay forma de saber si la clave configurada es la que envolvió esos archivos.
+      this.logger.error(
+        `La versión ${unverifiable.join(', ')} de la clave maestra envuelve archivos y no tiene testigo en la base. Los archivos quedan deshabilitados.`,
+      );
+      return 'key-mismatch';
     }
     const active = keyring.activeVersion;
     if (!byVersion.has(active)) {
