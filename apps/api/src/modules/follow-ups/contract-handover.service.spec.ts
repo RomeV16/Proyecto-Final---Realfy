@@ -21,6 +21,8 @@ interface Over {
   endEvent?: any;
   extensionEvent?: any;
   afterHandover?: any[];
+  /** Otro alquiler que ocupa la propiedad en los días que agregaría la entrega. */
+  occupant?: { id: string; startDate: Date } | null;
 }
 
 function build(over: Over = {}) {
@@ -40,7 +42,11 @@ function build(over: Over = {}) {
       : over.contract;
   const tx: any = {
     $queryRaw: jest.fn().mockResolvedValue([]),
-    contract: { findFirst: jest.fn().mockResolvedValue(contract), update: jest.fn() },
+    contract: {
+      // La lectura del contrato bloqueado, o la de otro alquiler que ocupa la propiedad (excluye al contrato: ninguno).
+      findFirst: jest.fn().mockImplementation((args: any) => Promise.resolve(args?.where?.id?.not ? (over.occupant ?? null) : contract)),
+      update: jest.fn(),
+    },
     liquidacion: {
       findFirst: jest.fn().mockResolvedValue(over.lastIssued ?? null),
       findMany: jest.fn().mockImplementation((args: any) => {
@@ -117,6 +123,27 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571, CP
       settledMonth: null,
       deposit: { id: 'd1', amount: '100000', currency: 'ARS' },
     });
+  });
+
+  it('CP-3298 — una entrega posterior al fin efectivo no pisa a otro alquiler: bloquea la propiedad, busca en los días que agrega y responde 409 con ese contrato y la última fecha posible', async () => {
+    const ended = { id: 'c1', status: 'Activo', isActive: true, closedAt: null, startDate: utc(2026, 1, 1), endDate: utc(2026, 10, 31), actualEndDate: null, propertyId: 'p1', contractType: 'Alquiler' };
+    const taken = build({ contract: ended, occupant: { id: 'c2', startDate: utc(2026, 11, 10) } });
+    await expect(taken.service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
+      response: { error: 'HANDOVER_OVERLAPS_CONTRACT', contract: { id: 'c2', startDate: '2026-11-10' }, latestHandover: '2026-11-10' },
+    });
+    expect(taken.contracts.lockRentalProperty).toHaveBeenCalledWith(taken.tx, 'p1', 'Alquiler');
+    const where = taken.tx.contract.findFirst.mock.calls.find((c: any[]) => c[0]?.where?.id?.not)[0].where;
+    expect(where).toMatchObject({ propertyId: 'p1', id: { not: 'c1' }, startDate: { lt: utc(2026, 11, 15) } });
+    expect(taken.tx.contract.update).not.toHaveBeenCalled();
+
+    // Un alquiler que ya pisaba antes del fin (dato viejo): la última fecha posible es el fin efectivo.
+    const old = build({ contract: ended, occupant: { id: 'c0', startDate: utc(2026, 9, 1) } });
+    await expect(old.service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({ response: { latestHandover: '2026-10-31' } });
+
+    // Una entrega anterior al fin efectivo no agrega días: no busca.
+    const early = build({ occupant: { id: 'c2', startDate: utc(2026, 11, 10) } });
+    await early.service.register('c1', { deliveredAt: '2026-11-15' });
+    expect(early.tx.contract.findFirst.mock.calls.some((c: any[]) => c[0]?.where?.id?.not)).toBe(false);
   });
 
   it('acepta la fecha real aunque el mes ya esté emitido: no lo toca, lo informa y queda en la auditoría', async () => {

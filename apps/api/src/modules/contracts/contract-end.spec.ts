@@ -1,6 +1,17 @@
 import { ConflictException } from '@nestjs/common';
 import { PENDING_HANDOVER_CONTRACT } from '../../common/errors/assert-person-removable';
-import { PENDING_HANDOVER, assertEndAllowed, assessContractEnd, billingEndDate, closedBillingEnd, endProblem, occupancyAfterEnd } from './contract-end';
+import {
+  PENDING_HANDOVER,
+  assertEndAllowed,
+  assessContractEnd,
+  billingEndDate,
+  closedBillingEnd,
+  endProblem,
+  occupancyAfterEnd,
+  occupiedUntil,
+  occupyingRentalsWhere,
+  rentalOccupyingBetween,
+} from './contract-end';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
@@ -92,5 +103,75 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
 
   it('el rescindido pendiente de entrega se reconoce igual en los contratos y en la baja de personas', () => {
     expect(PENDING_HANDOVER_CONTRACT).toEqual(PENDING_HANDOVER);
+  });
+
+  describe('CP-3300 — un contrato ocupa la propiedad hasta la entrega', () => {
+    /** Evalúa en memoria la forma de `where` que arma `occupyingRentalsWhere` (igualdad, null, not, gt, lt y OR). */
+    function matches(where: Record<string, any>, row: Record<string, any>): boolean {
+      return Object.entries(where).every(([key, cond]) => {
+        if (key === 'OR') return (cond as Record<string, any>[]).some((alt) => matches(alt, row));
+        const value = row[key] ?? null;
+        if (cond === null || typeof cond !== 'object' || cond instanceof Date) return value === cond;
+        if ('not' in cond) return cond.not === null ? value !== null : value !== cond.not;
+        if ('gt' in cond) return value !== null && value.getTime() > cond.gt.getTime();
+        if ('lt' in cond) return value !== null && value.getTime() < cond.lt.getTime();
+        throw new Error(`condición sin evaluar: ${key}`);
+      });
+    }
+    const base = { id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-10-01'), endDate: d('2028-09-30'), actualEndDate: null, deliveredAt: null, terminationDate: null };
+    const rows = {
+      activo: { ...base, status: 'Activo' },
+      activoProrrogado: { ...base, status: 'Activo', actualEndDate: d('2028-12-31') },
+      rescindidoSinLlaves: { ...base, status: 'Rescindido', actualEndDate: d('2026-11-20'), terminationDate: d('2026-11-20') },
+      rescindidoEntregaTardia: { ...base, status: 'Rescindido', actualEndDate: d('2026-11-20'), terminationDate: d('2026-11-20'), deliveredAt: d('2026-11-30') },
+      rescindidoEntregaAntes: { ...base, status: 'Rescindido', actualEndDate: d('2026-11-20'), terminationDate: d('2026-11-20'), deliveredAt: d('2026-11-15') },
+      rescindidoDeAntes: { ...base, status: 'Rescindido', actualEndDate: d('2027-06-30') },
+      vencidoEntregado: { ...base, status: 'Vencido', actualEndDate: d('2026-11-30'), deliveredAt: d('2026-11-30') },
+      vencidoSinDecision: { ...base, status: 'Vencido' },
+      borrador: { ...base, status: 'Borrador' },
+      renovado: { ...base, status: 'Renovado' },
+      archivado: { ...base, status: 'Archivado', actualEndDate: d('2026-12-31') },
+    };
+
+    it('la tabla de hasta cuándo ocupa según el estado', () => {
+      expect(occupiedUntil(rows.activo)).toEqual(d('2028-09-30'));
+      expect(occupiedUntil(rows.activoProrrogado)).toEqual(d('2028-12-31'));
+      expect(occupiedUntil(rows.rescindidoSinLlaves)).toBeNull();
+      expect(occupiedUntil(rows.rescindidoEntregaTardia)).toEqual(d('2026-11-30'));
+      expect(occupiedUntil(rows.rescindidoEntregaAntes)).toEqual(d('2026-11-20'));
+      expect(occupiedUntil(rows.vencidoEntregado)).toEqual(d('2026-11-30'));
+      for (const key of ['rescindidoDeAntes', 'vencidoSinDecision', 'borrador', 'renovado', 'archivado'] as const) {
+        expect(occupiedUntil(rows[key])).toBeUndefined();
+      }
+    });
+
+    it('la consulta de superposición dice lo mismo que la tabla para cada estado y cada inicio del otro contrato', () => {
+      const starts = ['2026-09-15', '2026-11-19', '2026-11-20', '2026-11-25', '2026-11-30', '2026-12-01', '2028-10-01', '2029-01-01'];
+      for (const [name, row] of Object.entries(rows)) {
+        for (const start of starts) {
+          const candidate = { id: 'c2', propertyId: 'p1', contractType: 'Alquiler', startDate: d(start), endDate: d('2030-01-01') };
+          const until = occupiedUntil(row);
+          const expected = until === undefined ? false : until === null ? true : until.getTime() > d(start).getTime();
+          expect({ name, start, occupies: matches(occupyingRentalsWhere(candidate), row) }).toEqual({ name, start, occupies: expected });
+        }
+      }
+      // El contrato no se pisa a sí mismo, ni a otra propiedad, ni a uno que empieza cuando termina el candidato.
+      const self = { id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-25'), endDate: d('2030-01-01') };
+      expect(matches(occupyingRentalsWhere(self), rows.rescindidoEntregaTardia)).toBe(false);
+      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', propertyId: 'p2' }), rows.rescindidoEntregaTardia)).toBe(false);
+      expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-10-01') }), rows.activo)).toBe(false);
+    });
+
+    it('lo que pisaría una entrega o un cargo: solo con días entre las dos fechas', async () => {
+      const findFirst = jest.fn().mockResolvedValue({ id: 'c2', startDate: d('2026-11-25') });
+      const db = { contract: { findFirst } };
+      const contract = { id: 'c1', propertyId: 'p1', contractType: 'Alquiler' };
+      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-20'))).toBeNull();
+      expect(findFirst).not.toHaveBeenCalled();
+      expect(await rentalOccupyingBetween(db, contract, d('2026-11-20'), d('2026-11-30'))).toEqual({ id: 'c2', startDate: d('2026-11-25') });
+      expect(findFirst.mock.calls[0][0].where).toEqual(
+        occupyingRentalsWhere({ id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: d('2026-11-20'), endDate: d('2026-11-30') }),
+      );
+    });
   });
 });

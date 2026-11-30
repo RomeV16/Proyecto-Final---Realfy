@@ -617,6 +617,36 @@ describe('Properties (e2e)', () => {
       expect(opRes.body.state).toBe(PropertyState.Borrador);
     });
 
+    it('CP-3303 — el precio de una operación se toma como el resto de los importes: texto decimal con hasta 2 decimales; un número JSON se sigue aceptando si cabe en esos decimales, y el que no, se rechaza', async () => {
+      const user = await registerUser(app, { email: 'admin@op-price-test.com', password: 'Password123!', firstName: 'Admin', lastName: 'User' });
+      const auth = { Authorization: `Bearer ${user.accessToken}` };
+      const property = async () => (await request(app.getHttpServer()).post('/api/properties').set(auth).send(createPropertyPayload).expect(201)).body.id;
+      const add = async (price: unknown, expected: number) =>
+        request(app.getHttpServer())
+          .post(`/api/properties/${await property()}/operations`)
+          .set(auth)
+          .send({ operationType: PropertyOperationType.Alquiler, price, currency: 'ARS' })
+          .expect(expected);
+
+      expect((await add('150000.50', 201)).body.price).toBe('150000.5');
+      expect((await add('9999999999999.99', 201)).body.price).toBe('9999999999999.99');
+      // Clientes de antes: número JSON con hasta 2 decimales.
+      expect((await add(800, 201)).body.price).toBe('800');
+      expect((await add(1234.5, 201)).body.price).toBe('1234.5');
+      for (const wrong of ['150000.555', '1.500,50', '-10', '0', '', 'abc', '10000000000000', 150000.555, 0.1 + 0.2, -5, 0]) {
+        expect({ wrong, error: (await add(wrong, 400)).body.error }).toEqual({ wrong, error: 'VALIDATION_ERROR' });
+      }
+
+      // La operación inicial del alta de propiedad usa el mismo esquema.
+      const created = await request(app.getHttpServer())
+        .post('/api/properties')
+        .set(auth)
+        .send({ ...createPropertyPayload, initialOperation: { operationType: PropertyOperationType.Venta, price: '95000.25', currency: 'USD' } })
+        .expect(201);
+      const ops = await prisma.baseClient.propertyOperation.findMany({ where: { propertyId: created.body.id } });
+      expect(ops.map((o) => String(o.price))).toEqual(['95000.25']);
+    });
+
     it('rejects duplicate operation type on same property', async () => {
       const user = await registerUser(app, {
         email: 'admin@op-dup-test.com',

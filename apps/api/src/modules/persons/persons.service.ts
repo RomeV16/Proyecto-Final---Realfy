@@ -33,6 +33,7 @@ import {
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
 import { escapeLike, searchWords } from '../../common/validation/search-words';
+import { documentSearchConditions } from './document-search';
 import { rethrowIfDeletedOwnerConflict } from '../../common/validation/external-ref';
 import { includeDeleted } from '../../common/prisma/soft-delete';
 import { assertDeletedFilterAllowed, deletedWhere, withDeletedBy } from '../../common/prisma/deleted-filter';
@@ -135,12 +136,17 @@ export class PersonsService {
     if (filters.personType) where.personType = { in: filters.personType };
 
     // Cada palabra debe aparecer en el nombre, el apellido, el DNI, el CUIT, el email o el teléfono: así
-    // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
+    // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona. Quien puede leer documentos busca además el DNI y el
+    // CUIT por sus dígitos, con o sin guiones, puntos o espacios.
     const words = searchWords(filters.search);
     if (words.length > 0) {
-      const fields = (await this.canReadDocuments()) ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
+      const documents = await this.canReadDocuments();
+      const fields = documents ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
       where.AND = words.map((word) => ({
-        OR: fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+        OR: [
+          ...fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+          ...(documents ? documentSearchConditions(word) : []),
+        ],
       }));
     }
 

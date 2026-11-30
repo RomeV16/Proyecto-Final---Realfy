@@ -6178,3 +6178,38 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** la corrige la restauración de eliminados (pedido #277), que quita el valor del hallazgo para el rol que no lo lee; la prueba de barrido la vigila.
 - **Prueba de regresión:** CP-3247.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3247; rebasada sobre `main` con el pedido #277, verde (30 nov, local).
+## DEF-595 — Después de una entrega tardía se activaba otro alquiler sobre los mismos días
+
+- **Requisito afectado:** ocupación de la propiedad y cierre del contrato (dinero).
+- **Origen:** despliegue de `a022fa71` en el ambiente de demostración, prueba por HTTP (sección 8 del informe del despliegue).
+- **Casos que lo detectan:** CP-3290, CP-3292 a CP-3299.
+- **Severidad:** media (los mismos días quedaban cobrados a dos inquilinos).
+- **Resultado obtenido:** con C1 rescindido al 20/11 sin llaves, la entrega registrada el 30/11 y el cargo por la ocupación del 21 al 30/11, activar C2 desde el 25/11 respondía 201: del 25 al 30/11 se le cobraba al inquilino anterior (cargo) y al nuevo (alquiler). Lo mismo con un activo entregado después de su fin pactado (la entrega deja el fin real en ese día y el último mes se liquida hasta él): un contrato que empezaba antes de la entrega se creaba. Además, la renovación de un contrato activo no controlaba la superposición, y la entrega tardía de un activo cuyo fin pactado ya había pasado se registraba aunque otro alquiler hubiera empezado entretanto.
+- **Causa raíz:** la regla de qué ocupa la propiedad (`occupyingRentalsWhere`) solo miraba los activos por su fin efectivo y los rescindidos sin entrega; un rescindido entregado y un vencido dejaban de ocuparla aunque sus últimos días se le cobraran al inquilino anterior. Contradecía el ADR-0023.
+- **Corrección:** una sola regla (`occupiedUntil` y `occupyingRentalsWhere` en `contracts/contract-end.ts`, ADR-0023 punto 4): un rescindido con la rescisión nueva ocupa la propiedad sin fin mientras no hay entrega y, entregado, hasta la posterior entre su fin real y su entrega; un vencido, hasta la posterior entre su fin real y su entrega (la entrega de un vencido deja el fin real en ese día). La usan crear activo, activar, reactivar, extender por PATCH, prorrogar, renovar (la de un activo ahora la controla), deshacer una entrega y el importador. El problema `OVERLAPPING_CONTRACT` trae hasta cuándo ocupa el otro. La entrega posterior a lo que el contrato ocupaba bloquea la propiedad y responde 409 `HANDOVER_OVERLAPS_CONTRACT` (con el contrato y `latestHandover`) si pisaría a otro alquiler; el cargo por la ocupación posterior responde 409 `POST_TERMINATION_OVERLAPS_CONTRACT` si sus días son de otro contrato.
+- **Prueba de regresión:** CP-3290 a CP-3300.
+- **Evidencia rojo/verde:** CP-3290, CP-3292 a CP-3297 y el primer caso de CP-3298 fallaron contra el código anterior (201 o 200 donde se espera 400 o 409), y también CP-3299 (201 donde se espera 409); CP-3291 y el segundo caso de CP-3298 pasaron ya entonces (con un rescindido pendiente de entrega no hay otro activo que pisar). Pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-596 — Buscar una persona por un CUIT sin guiones no la encontraba
+
+- **Requisito afectado:** búsqueda de personas.
+- **Origen:** observación del despliegue de `a022fa71` en demostración (ya pasaba en `d97ce7d7`).
+- **Casos que lo detectan:** CP-3301.
+- **Severidad:** menor.
+- **Resultado obtenido:** `GET /persons?search=20123456786` no encontraba a una persona con el CUIT guardado `20-12345678-6`, ni siquiera como Admin; tampoco un CUIT guardado sin guiones escrito con ellos, ni un DNI con puntos escrito sin ellos.
+- **Causa raíz:** la búsqueda compara el texto escrito con el texto guardado (`contains`), y el CUIT se guarda en su forma única con guiones (o solo con dígitos, los de antes) y el DNI como vino.
+- **Corrección:** para quien puede leer documentos, cada palabra que es un número de documento se compara además contra las formas guardadas (`persons/document-search.ts`): un CUIT completo por igualdad con sus dos formas (usa el índice único) y un fragmento con cada forma en que puede aparecer; un DNI sin puntos y con los de los miles. No quita los separadores fila por fila. Para el rol que no puede leer documentos no cambia nada: la búsqueda sigue sin mirarlos.
+- **Prueba de regresión:** CP-3301, CP-3302, CP-3131.
+- **Evidencia rojo/verde:** CP-3301 falló contra el código anterior (`20123456786` no encontraba a nadie) y pasa con la corrección; CP-3131 sigue pasando. Ejecutado en local (30 nov).
+
+## DEF-597 — El precio de una operación de la propiedad solo se aceptaba como número JSON
+
+- **Requisito afectado:** API de propiedades (importes).
+- **Origen:** observación del despliegue de `a022fa71` en demostración.
+- **Casos que lo detectan:** CP-3303.
+- **Severidad:** menor (inconsistencia; un número JSON con decimales puede no ser exacto).
+- **Resultado obtenido:** `POST /properties/:id/operations` rechazaba `price: "150000.50"` con 400, mientras el resto de la API toma los importes como texto decimal; el esquema aceptaba un número con más de 2 decimales.
+- **Causa raíz:** el esquema de la operación (`PropertyOperationInputSchema`) declaraba `price` como `z.number()`.
+- **Corrección:** `price` es texto decimal con hasta 13 enteros y 2 decimales, mayor que cero (`operationPriceSchema`); un número JSON se sigue aceptando si su texto cabe en esa forma (clientes de antes) y el que tiene más decimales se rechaza. La web no manda el precio de la operación, así que no cambió. El precio de la propiedad (`price` del alta y la edición) sigue como número: queda fuera de este cambio.
+- **Prueba de regresión:** CP-3303.
+- **Evidencia rojo/verde:** CP-3303 falló contra el código anterior (400 con el texto decimal) y pasa con la corrección. Ejecutado en local (30 nov).

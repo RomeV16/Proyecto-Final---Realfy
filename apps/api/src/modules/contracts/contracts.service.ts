@@ -61,7 +61,7 @@ import {
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
-import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart, occupyingRentalsWhere } from './contract-end';
+import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart, occupiedUntil, occupyingRentalsWhere } from './contract-end';
 import {
   occupiesRentalOperation,
   occupationOf,
@@ -1382,18 +1382,20 @@ export class ContractsService {
     candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
   ): Promise<ActivationProblem[]> {
     const overlapping = await tx.contract.findMany({
-      // Activos en esas fechas y rescindidos cuyas llaves no volvieron (la misma regla que el importador).
+      // Lo que ocupa la propiedad en esas fechas: activos, rescindidos sin llaves y cerrados hasta su entrega (la
+      // misma regla que el importador).
       where: occupyingRentalsWhere(candidate) as any,
-      select: { id: true, startDate: true, endDate: true, actualEndDate: true },
+      select: { id: true, status: true, startDate: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true },
       orderBy: { startDate: 'asc' },
     });
 
     return overlapping.map(
-      (other: { id: string; startDate: Date; endDate: Date; actualEndDate: Date | null }) => ({
+      (other: { id: string; status: string; startDate: Date; endDate: Date; actualEndDate: Date | null; deliveredAt: Date | null; terminationDate: Date | null }) => ({
         code: 'OVERLAPPING_CONTRACT' as const,
         contractId: other.id,
         startDate: other.startDate,
-        endDate: getEffectiveEndDate(other),
+        // Hasta cuándo ocupa (la entrega, si es posterior al fin real); el fin real si sigue sin entrega.
+        endDate: occupiedUntil(other) ?? getEffectiveEndDate(other),
       }),
     );
   }

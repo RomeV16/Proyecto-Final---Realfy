@@ -15,7 +15,16 @@ import { TenantContextService } from '../../common/tenant/tenant-context.service
 import { parseOrThrow } from '../../common/validation/zod';
 import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cash.errors';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
-import { EDITABLE_SETTLEMENT, assertEndAllowed, assessContractEnd, billingEndDate, dayIso, endProblem, type EndAssessment } from '../contracts/contract-end';
+import {
+  EDITABLE_SETTLEMENT,
+  assertEndAllowed,
+  assessContractEnd,
+  billingEndDate,
+  dayIso,
+  endProblem,
+  rentalOccupyingBetween,
+  type EndAssessment,
+} from '../contracts/contract-end';
 import { ContractsService } from '../contracts/contracts.service';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { FollowUpsService } from './follow-ups.service';
@@ -233,8 +242,17 @@ export class ContractTerminationService {
       const end = billingEndDate(contract);
       const occupancy =
         contract.status === ContractStatus.Rescindido && contract.deliveredAt && end ? postTerminationOf(contract, end, contract.deliveredAt) : null;
-      if (!occupancy) {
+      if (!occupancy || !end) {
         throw conflict('NO_POST_TERMINATION_OCCUPANCY', 'The keys were not returned after the termination date: there is nothing to charge');
+      }
+      // Los días del cargo no pueden ser días de otro alquiler (un dato anterior a la regla de ocupación hasta la entrega).
+      const other = await rentalOccupyingBetween(tx, contract, end, new Date(contract.deliveredAt));
+      if (other) {
+        throw new ConflictException({
+          error: 'POST_TERMINATION_OVERLAPS_CONTRACT',
+          message: `Another rental occupies the property since ${dayIso(new Date(other.startDate))}: those days cannot be charged to the previous tenant`,
+          contract: { id: other.id, startDate: dayIso(new Date(other.startDate)) },
+        });
       }
       const existing = await tx.pendingCharge.findFirst({
         where: { contractId, sourceType: POST_TERMINATION_SOURCE, sourceId: contractId, status: { not: 'Anulado' } },

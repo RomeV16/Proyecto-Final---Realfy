@@ -371,7 +371,8 @@ garantes, proveedores, compradores e interesados convertidos son todos registros
 persona. El listado muestra a cada persona con sus roles y sus datos de contacto,
 con accesos para llamarla o escribirle un correo. Se busca por nombre completo
 (nombre y apellido en cualquier orden, sin distinguir mayúsculas), DNI, CUIT, correo o
-teléfono, y se filtra por rol, que admite varios a la vez: la persona entra si tiene
+teléfono (el DNI y el CUIT se encuentran escritos con o sin guiones, puntos o espacios, y
+solo si tu rol puede ver los documentos), y se filtra por rol, que admite varios a la vez: la persona entra si tiene
 cualquiera de los roles elegidos. El orden es alfabético por apellido, y las
 personas eliminadas no aparecen. **Proveedores** (`/providers`) tiene un listado del
 mismo tipo, con filtros por rubro, zona y *Solo activos*, y se busca por nombre o
@@ -639,6 +640,11 @@ sugerido (el alquiler vigente prorrateado), y Admin o Gerente pueden cargarlo co
 inquilino, con el importe que corresponda y su motivo; el cargo lo toma el egreso del
 depósito (si el egreso ya está confirmado, se cobra por fuera). Nunca se cobra solo. Deshacer
 esa entrega vuelve a ocupar la propiedad, salvo que entretanto se haya activado otro alquiler.
+Un contrato cerrado ocupa la propiedad hasta el día de la entrega de las llaves: si las llaves
+volvieron el 30, no se puede activar otro alquiler que empiece antes del 30 (esos días se le
+cobran al inquilino anterior); desde ese día, sí. Con el
+mismo criterio, el cargo por la ocupación posterior no se crea si otro alquiler ya ocupa la
+propiedad en esos días.
 Un contrato rescindido antes de que la rescisión pidiera la fecha factura hasta el día de su
 cierre (aunque tuviera una prórroga de palabra) y puede tener borradores de meses
 posteriores: la ficha los avisa con la acción *Anular*, y no se pueden revisar, aprobar ni
@@ -750,6 +756,8 @@ decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un
 no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
 contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
 ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
+Una entrega tardía (después del fin pactado) no puede ser posterior al inicio de otro alquiler que ya ocupa la
+propiedad: la pantalla lo avisa y hay que corregir la fecha de la entrega o el inicio del otro contrato.
 *Rescindir* es terminar antes de plazo por una decisión de las partes, con su fecha y su motivo, con las mismas reglas del último mes que la entrega (ver más arriba). Una prórroga de palabra
 cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
 si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de

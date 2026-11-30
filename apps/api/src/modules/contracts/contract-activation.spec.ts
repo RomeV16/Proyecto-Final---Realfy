@@ -400,6 +400,14 @@ describe('ContractsService — activación del contrato', () => {
               },
               // R3: un rescindido con las llaves sin devolver sigue ocupando la propiedad.
               { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
+              // Un rescindido entregado y un vencido ocupan hasta la posterior entre su fin real y su entrega.
+              {
+                status: 'Rescindido',
+                terminationDate: { not: null },
+                deliveredAt: { not: null },
+                OR: [{ actualEndDate: { gt: DRAFT.startDate } }, { deliveredAt: { gt: DRAFT.startDate } }],
+              },
+              { status: 'Vencido', OR: [{ actualEndDate: { gt: DRAFT.startDate } }, { deliveredAt: { gt: DRAFT.startDate } }] },
             ],
           },
         }),
