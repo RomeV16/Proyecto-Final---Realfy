@@ -8,7 +8,7 @@ import {
   type EmitInvoiceBody,
   type InvoiceAmounts,
 } from '@realfy/shared';
-import { readAmount, MONEY, PERCENT, RATE, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { readAmount, EXCHANGE_RATE_SPEC, INVOICE_QUANTITY, INVOICE_UNIT_PRICE, MONEY, PERCENT, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 
 /**
  * Lo que el asistente de "Nueva factura" guarda paso a paso. Los importes, las
@@ -18,17 +18,17 @@ import { readAmount, MONEY, PERCENT, RATE, type AmountSpec, type NumberLocale } 
  */
 
 /** Cantidad de un renglón: mayor que cero, hasta 6 decimales. */
-export const QUANTITY: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 9, positive: true };
+export const QUANTITY: AmountSpec = INVOICE_QUANTITY;
 /** Precio unitario: sin signo, hasta 6 decimales. */
-export const UNIT_PRICE: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 13 };
+export const UNIT_PRICE: AmountSpec = INVOICE_UNIT_PRICE;
 /** Importe y base de un tributo, y su alícuota. */
 export const TRIBUTE_AMOUNT: AmountSpec = { ...MONEY, pad: false };
 export const TRIBUTE_RATE: AmountSpec = PERCENT;
 /** Cotización de la moneda: mayor que cero. */
-export const EXCHANGE_RATE: AmountSpec = RATE;
+export const EXCHANGE_RATE: AmountSpec = EXCHANGE_RATE_SPEC;
 
-/** Lo escrito como decimal con punto; lo que no se entiende queda como está (y los controles lo marcan). */
-const canon = (raw: string, locale: NumberLocale, spec: AmountSpec): string => readAmount(raw, locale, spec) ?? raw.trim();
+/** Lo escrito como decimal con punto; lo que no se entiende queda vacío (nunca se reinterpreta con otro idioma). */
+const canon = (raw: string, locale: NumberLocale, spec: AmountSpec): string => readAmount(raw, locale, spec) ?? '';
 
 /** Los renglones y la cotización con los números ya leídos (decimal con punto). */
 export function canonicalItems(items: ItemsStepData, locale: NumberLocale): ItemsStepData {
@@ -126,17 +126,30 @@ export interface WizardState {
 
 /** Suma de los importes de los tributos, en centavos enteros y como texto con dos decimales. */
 export function tributosTotal(tributos: Pick<TributoRow, 'importe'>[], locale: NumberLocale): string {
-  return (tributos.reduce((acc, t) => acc + cents(canon(t.importe, locale, TRIBUTE_AMOUNT)), 0) / 100).toFixed(2);
+  return canonicalTributosTotal(tributos.map((t) => ({ importe: canon(t.importe, locale, TRIBUTE_AMOUNT) })));
+}
+
+/** Lo mismo con los importes ya leídos: un texto que no es un importe no suma. */
+function canonicalTributosTotal(tributos: Pick<TributoRow, 'importe'>[]): string {
+  return (tributos.reduce((acc, t) => acc + cents(t.importe), 0) / 100).toFixed(2);
 }
 
 /** Importes del comprobante con lo que cargó la persona en el paso de renglones y en el de tributos. */
 export function amountsOf(state: Pick<WizardState, 'issuer' | 'items' | 'advanced'>, locale: NumberLocale): InvoiceAmounts {
+  return amountsOfCanonical({
+    issuer: state.issuer,
+    items: canonicalItems(state.items, locale),
+    advanced: { ...state.advanced, tributos: canonicalTributos(state.advanced.tributos, locale) },
+  });
+}
+
+/** Los importes de un estado cuyos números ya son decimales con punto (ya pasó por `canonicalItems` y `canonicalTributos`). */
+function amountsOfCanonical(state: Pick<WizardState, 'issuer' | 'items' | 'advanced'>): InvoiceAmounts {
   const info = voucherTypeInfo(state.issuer.cbteTipo);
-  const items = canonicalItems(state.items, locale);
   return computeInvoiceAmounts(
-    items.items.map((i) => ({ quantity: i.cantidad, unitPrice: i.precioUnitario, alicuotaId: i.alicuotaIvaId })),
+    state.items.items.map((i) => ({ quantity: i.cantidad, unitPrice: i.precioUnitario, alicuotaId: i.alicuotaIvaId })),
     info?.letra ?? 'C',
-    { impTrib: tributosTotal(state.advanced.tributos, locale) },
+    { impTrib: canonicalTributosTotal(state.advanced.tributos) },
   );
 }
 
@@ -171,7 +184,7 @@ export function buildInvoiceBody(typed: WizardState, locale: NumberLocale): Buil
   const { issuer, receptor, items, advanced } = state;
   const info = voucherTypeInfo(issuer.cbteTipo);
   const letra = info?.letra ?? 'C';
-  const amounts = amountsOf(state, 'en');
+  const amounts = amountsOfCanonical(state);
   const services = issuer.concepto !== 1;
 
   const tributos = advanced.tributos
@@ -216,7 +229,7 @@ export function buildInvoiceBody(typed: WizardState, locale: NumberLocale): Buil
     impIVA: amounts.impIVA,
     impTotConc: amounts.impTotConc,
     impOpEx: amounts.impOpEx,
-    impTrib: tributosTotal(tributos, 'en'),
+    impTrib: canonicalTributosTotal(tributos),
     monId: items.monId,
     monCotiz: items.monId === 'PES' ? '1' : (parseDecimal(items.monCotiz)?.toString() ?? '0'),
     ...(letra !== 'C' && amounts.iva.length > 0 ? { iva: amounts.iva } : {}),

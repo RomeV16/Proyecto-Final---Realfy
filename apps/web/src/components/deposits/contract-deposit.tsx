@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
 import { readPositiveAmount } from '@/lib/cash';
-import { COUNT, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, COUNT, editableAmount, MONEY_POSITIVE, readAmount, WHOLE, type NumberLocale } from '@/lib/amount-input';
 import { AmountInput } from '@/components/ui/amount-input';
 import {
   DEPOSIT_CURRENCIES,
@@ -222,6 +222,7 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
   const t = useTranslations('deposits');
   const tCommon = useTranslations('common');
   const tValidation = useTranslations('validation');
+  const tAll = useTranslations();
   const locale = useLocale() as NumberLocale;
   const locked = (deposit?.installmentRows ?? []).some((r) => r.paidAt);
   const [amount, setAmount] = useState(deposit ? editableAmount(deposit.amount, locale) : '');
@@ -254,8 +255,17 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
       refundInstallments: readAmount(refundInstallments, locale, COUNT),
       dueDays: readAmount(dueDays, locale, WHOLE),
     };
-    if (counts.installments === null || counts.refundInstallments === null || counts.dueDays === null) {
-      setFieldError(tValidation('integerOnly'));
+    const wrongCount = (
+      [
+        [installments, COUNT],
+        [refundInstallments, COUNT],
+        [dueDays, WHOLE],
+      ] as const
+    ).find(([text, spec]) => readAmount(text, locale, spec) === null);
+    if (wrongCount) {
+      const [text, spec] = wrongCount;
+      const key = amountIssue(text, locale, spec);
+      setFieldError(key ? tAll(key) : tValidation('required'));
       return;
     }
     setFieldError('');

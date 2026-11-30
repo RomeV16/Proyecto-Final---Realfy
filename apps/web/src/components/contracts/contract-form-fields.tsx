@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { AdjustmentPeriod, AdjustmentType, Currency, GuaranteeType } from '@realfy/shared';
 import { AmountInput } from '@/components/ui/amount-input';
-import { amountIssue, MONEY, PERCENT, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, MONEY, PERCENT_OPEN, type NumberLocale } from '@/lib/amount-input';
 import { GuaranteeBadge } from './guarantee-badge';
 
 /** Campos comunes del alta (asistente) y de la edición del contrato: ajuste y garantías. */
@@ -94,7 +94,7 @@ export function AdjustmentFields({ values, errors = {}, onChange, autoFocusType 
           </label>
           <AmountInput
             id="contract-custom-pct"
-            spec={PERCENT}
+            spec={PERCENT_OPEN}
             aria-invalid={Boolean(errors.customAdjustmentPct)}
             value={values.customAdjustmentPct}
             onChange={(pct) => onChange('customAdjustmentPct', pct)}

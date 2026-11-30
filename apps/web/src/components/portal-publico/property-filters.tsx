@@ -30,7 +30,9 @@ function PriceFilter({
   const [text, setText] = useState(() => editableAmount(initial, locale));
   const apply = () => {
     const value = text.trim() === '' ? '' : readAmount(text, locale, PRICE);
-    if (value !== null) onApply(field, value);
+    // Un enlace con un valor no canónico («1500.50») no navega ni vuelve a la primera página solo por pasar por el campo.
+    const current = initial.trim() === '' ? '' : readAmount(editableAmount(initial, locale), locale, PRICE);
+    if (value !== null && value !== current) onApply(field, value);
   };
   return (
     <div>

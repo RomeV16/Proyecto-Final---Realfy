@@ -8,14 +8,15 @@ import {
   editableAmount,
   localeOfContext,
   MONEY,
+  PERCENT_4,
   WHOLE,
   type AmountSpec,
   type NumberLocale,
   readAmount,
 } from './amount-input';
 
-/** Porcentajes y cantidades con decimales de los valores por defecto (hasta 4 decimales, como las participaciones). */
-const DECIMAL: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 9 };
+/** Cantidad de honorarios de la pauta de adelanto (decimal, no monetaria). */
+const FEES_COUNT: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 4, strictGroup: true, kind: 'quantity' };
 
 /**
  * Qué admite cada campo numérico del formulario de valores por defecto. Todos los demás son listas y casillas.
@@ -25,17 +26,17 @@ export const DEFAULTS_NUMBER_FIELDS: Partial<Record<keyof OperationalDefaultsFor
   dueDay: WHOLE,
   leadDays: WHOLE,
   ipcLagMonths: WHOLE,
-  commissionPct: DECIMAL,
-  feeAlta: DECIMAL,
-  feeRenovacion: DECIMAL,
-  feeVentaConstruido: DECIMAL,
-  feeVentaLote: DECIMAL,
+  commissionPct: PERCENT_4,
+  feeAlta: PERCENT_4,
+  feeRenovacion: PERCENT_4,
+  feeVentaConstruido: PERCENT_4,
+  feeVentaLote: PERCENT_4,
   feeInstallments: WHOLE,
-  feeLessorSharePct: DECIMAL,
-  feeVatPct: DECIMAL,
-  feeStaffCommissionPct: DECIMAL,
+  feeLessorSharePct: PERCENT_4,
+  feeVatPct: PERCENT_4,
+  feeStaffCommissionPct: PERCENT_4,
   valuationUsd: MONEY,
-  upfrontThresholdFees: DECIMAL,
+  upfrontThresholdFees: FEES_COUNT,
   firstReminderDays: WHOLE,
   everyDays: WHOLE,
   collectionsMaxLevel: WHOLE,
@@ -44,7 +45,7 @@ export const DEFAULTS_NUMBER_FIELDS: Partial<Record<keyof OperationalDefaultsFor
   yellowDays: WHOLE,
   ownerStatementCloseDay: WHOLE,
   repairPreauthLimit: MONEY,
-  repairMgmtFeePct: DECIMAL,
+  repairMgmtFeePct: PERCENT_4,
   messagingFromHour: WHOLE,
   messagingUntilHour: WHOLE,
   salesReservationDays: WHOLE,

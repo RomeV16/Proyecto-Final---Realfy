@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useQuery } from '@tanstack/react-query';
-import { PERCENT } from '@/lib/amount-input';
+import { PERCENT_4 } from '@/lib/amount-input';
 import { apiClient } from '@/lib/api-client';
 import type { FeeProposal, SalesOperation } from '@/lib/sales';
 import { Button } from '@/components/ui/button';
@@ -67,7 +67,7 @@ export function SalesFeeSection({ op, canManage, onChanged }: Props) {
             asset: t(`assets.${proposal.data.saleAsset}`),
           })}
           fields={[
-            { name: 'pct', label: t('dialog.pct'), kind: 'amount', spec: { ...PERCENT, positive: true }, required: true },
+            { name: 'pct', label: t('dialog.pct'), kind: 'amount', spec: { ...PERCENT_4, positive: true }, required: true },
             { name: 'baseAmount', label: t('dialog.base', { currency: proposal.data.currency }), kind: 'amount', required: true },
             { name: 'installments', label: t('dialog.installments'), kind: 'number', required: true },
             { name: 'firstDueDate', label: t('dialog.firstDue'), kind: 'date', required: true },

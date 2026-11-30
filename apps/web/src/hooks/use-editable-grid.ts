@@ -3,14 +3,15 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useLocale } from 'next-intl';
 import { parseClipboardGrid } from '@/lib/grid-paste';
-import { amountIssue, INDEX_VALUE, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { toDecimalString } from '@/lib/index-values';
 
 export type GridValues = Record<string, string>;
 
 export interface GridColumn {
   key: string;
   header: string;
-  /** `decimal` se lee con `spec` (por defecto, un decimal con signo) en el idioma de la interfaz; `select` exige una opción de la lista. */
+  /** `decimal` se lee con `spec` en el idioma de la interfaz; sin `spec` se lee como siempre (`toDecimalString`: coma decimal y `%`); `select` exige una opción de la lista. */
   type?: 'text' | 'decimal' | 'select';
   /** Qué admite una columna `decimal` (dinero, cantidad...): ver `lib/amount-input`. */
   spec?: AmountSpec;
@@ -41,6 +42,7 @@ interface Options {
 }
 
 const REQUIRED_MESSAGE = 'validation.required';
+const INVALID_NUMBER_MESSAGE = 'validation.invalidNumber';
 const INVALID_OPTION_MESSAGE = 'dataTable.grid.invalidOption';
 
 export const cellKey = (rowId: string, columnKey: string) => `${rowId}:${columnKey}`;
@@ -53,8 +55,13 @@ function validateCell(column: GridColumn, value: string, row: GridValues, locale
   const text = value.trim();
   if (text === '') return column.required ? REQUIRED_MESSAGE : null;
   if (column.type === 'decimal') {
-    const issue = amountIssue(text, locale, column.spec ?? INDEX_VALUE);
-    if (issue) return issue;
+    if (column.spec) {
+      const issue = amountIssue(text, locale, column.spec);
+      if (issue) return issue;
+    } else if (toDecimalString(text) === null) {
+      // Sin `spec` la columna se lee como siempre (carga masiva de cargos, zona reservada): no sabe de idioma.
+      return INVALID_NUMBER_MESSAGE;
+    }
   }
   if (column.type === 'select' && !column.options?.some((o) => o.value === value)) return INVALID_OPTION_MESSAGE;
   return column.validate?.(value, row) ?? null;

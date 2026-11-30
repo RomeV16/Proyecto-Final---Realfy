@@ -15,7 +15,7 @@ import {
   type RenewFormValues,
 } from '@/lib/follow-ups';
 import { toast } from '@/lib/toast';
-import { editableAmount, MONEY_POSITIVE, PERCENT, type NumberLocale } from '@/lib/amount-input';
+import { editableAmount, MONEY_POSITIVE, PERCENT_OPEN, type NumberLocale } from '@/lib/amount-input';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
@@ -155,7 +155,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
             )}
             {values.adjustmentType === AdjustmentType.FixedPercent && (
               <FormField label={t('rulePct')} error={errors.customPct} required>
-                {(c) => <AmountInput {...c} spec={PERCENT} value={values.customPct} onChange={(v) => set('customPct', v)} />}
+                {(c) => <AmountInput {...c} spec={PERCENT_OPEN} value={values.customPct} onChange={(v) => set('customPct', v)} />}
               </FormField>
             )}
           </div>

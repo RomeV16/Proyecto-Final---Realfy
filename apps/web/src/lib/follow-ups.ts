@@ -10,7 +10,7 @@ import {
   OralExtensionSchema,
   RenewContractSchema,
 } from '@realfy/shared';
-import { MONEY_POSITIVE, PERCENT, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
+import { MONEY_POSITIVE, PERCENT_OPEN, readAmount, type AmountSpec, type NumberLocale } from './amount-input';
 import { readPositiveAmount } from './cash';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
 
@@ -123,7 +123,7 @@ export const renewFormSchema = formSchema(
         adjustment: {
           adjustmentType: values.adjustmentType,
           adjustmentPeriod: values.adjustmentPeriod,
-          ...(values.adjustmentType === AdjustmentType.FixedPercent && { customPct: readAmount(values.customPct, locale, PERCENT) ?? trimmed(values.customPct) }),
+          ...(values.adjustmentType === AdjustmentType.FixedPercent && { customPct: readAmount(values.customPct, locale, PERCENT_OPEN) ?? trimmed(values.customPct) }),
         },
       }),
       ...(values.guarantorPersonIds?.length > 0 && { guarantorPersonIds: values.guarantorPersonIds }),
@@ -134,7 +134,7 @@ export const renewFormSchema = formSchema(
   },
   'end',
   { adjustment: 'adjustmentType', fee: 'feeAmount' },
-  { rent: MONEY_POSITIVE, feeAmount: MONEY_POSITIVE, customPct: PERCENT },
+  { rent: MONEY_POSITIVE, feeAmount: MONEY_POSITIVE, customPct: PERCENT_OPEN },
 );
 
 const DAY_MS = 86_400_000;

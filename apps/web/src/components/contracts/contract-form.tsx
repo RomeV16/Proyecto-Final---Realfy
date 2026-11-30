@@ -28,7 +28,7 @@ import {
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { formatUnitsPct, normalizePct } from '@/components/parties/parties';
 import { AmountInput } from '@/components/ui/amount-input';
-import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT, PERCENT_4, readAmount, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, convertTyped, editableAmount, MONEY, MONEY_POSITIVE, PERCENT_4, PERCENT_OPEN, readAmount, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import {
   ActivationProblems,
   activationProblemsOf,
@@ -52,7 +52,7 @@ interface SelectedLessor {
   payoutPct: string;
 }
 
-interface FormData {
+export interface FormData {
   propertyId: string;
   /** Propiedad elegida, para mostrarla y para recuperarla al volver al asistente. */
   property: PickerProperty | null;
@@ -116,22 +116,42 @@ const INITIAL_FORM: FormData = {
 const draftKeyOf = (user: { id: string; tenantId: string } | null): string | null =>
   user ? `${WIZARD_DRAFT_PREFIX}:${user.tenantId}:${user.id}` : null;
 
-function readDraft(key: string | null): { form: FormData; step: number } | null {
+/**
+ * Los números del asistente se guardan tal como se escribieron: si el idioma cambió (o el borrador es del formato
+ * anterior, sin idioma) se reescriben en el idioma de ahora, solo lo inequívoco.
+ */
+export function reformatFormNumbers(form: FormData, from: NumberLocale | 'legacy', to: NumberLocale): FormData {
+  if (from === to) return form;
+  const conv = (text: string, spec: AmountSpec) => convertTyped(text, from, to, spec);
+  return {
+    ...form,
+    rentAmount: conv(form.rentAmount, MONEY_POSITIVE),
+    depositAmount: conv(form.depositAmount, MONEY),
+    customAdjustmentPct: conv(form.customAdjustmentPct, PERCENT_OPEN),
+    repairPreauthLimit: conv(form.repairPreauthLimit, MONEY_POSITIVE),
+    lessors: form.lessors.map((l) => ({ ...l, payoutPct: conv(l.payoutPct, PERCENT_4) })),
+    guarantees: form.guarantees.map((g) => ({ ...g, amount: conv(g.amount, MONEY) })),
+  };
+}
+
+function readDraft(key: string | null, locale: NumberLocale): { form: FormData; step: number } | null {
   try {
     if (!key) return null;
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { form?: FormData; step?: number };
-    return parsed.form ? { form: { ...INITIAL_FORM, ...parsed.form }, step: parsed.step ?? 0 } : null;
+    const parsed = JSON.parse(raw) as { form?: FormData; step?: number; locale?: NumberLocale };
+    if (!parsed.form) return null;
+    const form = reformatFormNumbers({ ...INITIAL_FORM, ...parsed.form }, parsed.locale ?? 'legacy', locale);
+    return { form, step: parsed.step ?? 0 };
   } catch {
     return null;
   }
 }
 
-function writeDraft(key: string | null, form: FormData, step: number) {
+function writeDraft(key: string | null, form: FormData, step: number, locale: NumberLocale) {
   try {
     if (!key) return;
-    window.sessionStorage.setItem(key, JSON.stringify({ form, step }));
+    window.sessionStorage.setItem(key, JSON.stringify({ form, step, locale }));
   } catch {
     /* sin almacenamiento disponible: el asistente funciona igual, sin recuperar el borrador */
   }
@@ -223,7 +243,7 @@ export function ContractForm() {
   // Si se salió a cargar una propiedad o una persona, lo escrito se recupera al volver.
   const draftKey = draftKeyOf(user);
   useEffect(() => {
-    const draft = readDraft(draftKey);
+    const draft = readDraft(draftKey, locale);
     if (!draft) return;
     setForm(draft.form);
     setStep(draft.step);
@@ -236,8 +256,17 @@ export function ContractForm() {
   // Ya creado el contrato, el borrador no se vuelve a guardar (el asistente se cierra).
   const saved = useRef(false);
   useEffect(() => {
-    if (submitting === '' && !saved.current) writeDraft(draftKey, form, step);
-  }, [form, step, submitting, draftKey]);
+    if (submitting === '' && !saved.current) writeDraft(draftKey, form, step, locale);
+  }, [form, step, submitting, draftKey, locale]);
+
+  // Un cambio de idioma con el asistente abierto reescribe lo ya escrito (lo inequívoco) en lugar de dar error.
+  const lastLocale = useRef(locale);
+  useEffect(() => {
+    if (lastLocale.current === locale) return;
+    const from = lastLocale.current;
+    lastLocale.current = locale;
+    setForm((prev) => reformatFormNumbers(prev, from, locale));
+  }, [locale]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -338,9 +367,12 @@ export function ContractForm() {
       }
       const depositIssue = form.depositAmount.trim() ? amountIssue(form.depositAmount, locale, MONEY) : null;
       if (depositIssue) errors.depositAmount = tAll(depositIssue);
+      // El límite de reparaciones es opcional, pero si se escribió y no se entiende no se descarta: se corrige.
+      const limitIssue = form.repairPreauthLimit.trim() ? amountIssue(form.repairPreauthLimit, locale, MONEY_POSITIVE) : null;
+      if (limitIssue) errors.repairPreauthLimit = tAll(limitIssue);
       if (!form.adjustmentType) errors.adjustmentType = t('validation.adjustmentType');
       if (!form.adjustmentPeriod) errors.adjustmentPeriod = t('validation.adjustmentPeriod');
-      if (needsAdjustmentPct(form.adjustmentType) && !(Number(readAmount(form.customAdjustmentPct, locale, { ...PERCENT, positive: true })) > 0)) {
+      if (needsAdjustmentPct(form.adjustmentType) && !(Number(readAmount(form.customAdjustmentPct, locale, { ...PERCENT_OPEN, positive: true })) > 0)) {
         errors.customAdjustmentPct = t('validation.customPct');
       }
     } else if (s === 3) {
@@ -387,7 +419,7 @@ export function ContractForm() {
     setError(null);
     setActivationProblems(null);
     // Importe como se escribe en el idioma, hasta dos decimales; lo demás no viaja (rige el de la inmobiliaria).
-    const repairLimit = readAmount(form.repairPreauthLimit, locale, MONEY_POSITIVE) ?? '';
+    const repairLimit = readAmount(form.repairPreauthLimit, locale, MONEY_POSITIVE);
 
     try {
       const payload: Record<string, unknown> = {
@@ -405,7 +437,7 @@ export function ContractForm() {
         // Importes como texto decimal: nunca pasan por coma flotante.
         customAdjustmentPct:
           needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct
-            ? (readAmount(form.customAdjustmentPct, locale, PERCENT) ?? undefined)
+            ? (readAmount(form.customAdjustmentPct, locale, PERCENT_OPEN) ?? undefined)
             : undefined,
         // Solo viaja lo que ya tiene valor: lo demás toma el valor por defecto de la inmobiliaria.
         liquidationRules: {
@@ -765,7 +797,7 @@ export function ContractForm() {
             />
 
             {/* Convenciones de liquidación pactables */}
-            <details className="group border-t border-slate-100 pt-4">
+            <details className="group border-t border-slate-100 pt-4" open={stepErrors.repairPreauthLimit ? true : undefined}>
               <summary className="cursor-pointer list-none rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden">
                 <span className="flex items-center justify-between gap-3">
                   <span className="text-sm font-semibold text-slate-900">{tConv('title')}</span>
@@ -857,6 +889,7 @@ export function ContractForm() {
                       className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                     />
                   </div>
+                  {stepErrors.repairPreauthLimit && <p className="mt-1 text-xs text-red-600">{stepErrors.repairPreauthLimit}</p>}
                   <p className="mt-1 text-xs text-slate-400">{tConv('repairPreauthLimit.hint')}</p>
                 </div>
               </div>

@@ -51,6 +51,7 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
   const [step, setStep] = useState<Step>('loading');
   const [date, setDate] = useState(today());
   const [rate, setRate] = useState('');
+  const [rateError, setRateError] = useState('');
   const [preview, setPreview] = useState<MoveOutPreview | null>(null);
   const [items, setItems] = useState<MoveOutItem[]>([]);
   const [notes, setNotes] = useState('');
@@ -84,9 +85,10 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
   async function load() {
     const parsedRate = rate.trim() ? readRate(rate) : null;
     if (rate.trim() && !parsedRate) {
-      setError(new Error(t('rateInvalid')));
+      setRateError(t('rateInvalid'));
       return;
     }
+    setRateError('');
     setBusy(true);
     setError(null);
     try {
@@ -198,8 +200,8 @@ export function MoveOutWizard({ contractId, onClose, onDone }: Props) {
             <FormField label={t('date')} hint={t('dateHint')} required>
               {(c) => <Input {...c} type="date" value={date} onChange={(e) => setDate(e.target.value)} />}
             </FormField>
-            <FormField label={t('rate')} hint={t('rateHint')}>
-              {(c) => <AmountInput {...c} spec={RATE} value={rate} onChange={setRate} />}
+            <FormField label={t('rate')} hint={t('rateHint')} error={rateError || undefined}>
+              {(c) => <AmountInput {...c} spec={RATE} value={rate} onChange={(next) => { setRate(next); setRateError(''); }} />}
             </FormField>
           </div>
         )}

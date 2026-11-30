@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { editableAmount, type NumberLocale } from '@/lib/amount-input';
 import { apiClient } from '@/lib/api-client';
 import { formatDateTime } from '@/lib/format';
 import {
@@ -36,10 +37,11 @@ interface Props {
 export function RepairAuthorization({ ticket, people, canManage, onChanged }: Props) {
   const t = useTranslations('tickets.repair');
   const translate = useSchemaMessages();
+  const locale = useLocale() as NumberLocale;
 
   const estimate = useZodForm({
     schema: estimateFormSchema,
-    initialValues: { amount: ticket.estimatedAmount ?? '', currency: 'ARS' },
+    initialValues: { amount: editableAmount(ticket.estimatedAmount, locale), currency: 'ARS' },
     translate,
   });
   const preauth = useZodForm({

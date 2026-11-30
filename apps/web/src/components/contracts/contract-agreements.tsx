@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { AmountInput } from '@/components/ui/amount-input';
-import { amountIssue, MONEY, PERCENT, readAmount, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, MONEY, PERCENT, PERCENT_OPEN, readAmount, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import {
   AdjustmentBase,
   AdjustmentPeriod,
@@ -38,7 +38,7 @@ const KINDS = Object.values(ContractAgreementKind).filter(
 
 /** Qué admite cada importe o porcentaje que un convenio puede cambiar. */
 const DECIMAL_SPECS: Record<'customPct' | 'rentOverride' | 'discountPct' | 'discountAmount', AmountSpec> = {
-  customPct: PERCENT,
+  customPct: PERCENT_OPEN,
   rentOverride: MONEY,
   discountPct: PERCENT,
   discountAmount: MONEY,
@@ -285,7 +285,7 @@ export function AgreementDialog({ contractId, open, agreement, onClose, onSaved 
                   )}
                 </FormField>
                 <FormField label={tRules('customPct')} error={errors.customPct}>
-                  {(c) => <AmountInput {...c} spec={PERCENT} value={form.customPct} placeholder={t('unchanged')} onChange={(v) => set('customPct', v)} />}
+                  {(c) => <AmountInput {...c} spec={PERCENT_OPEN} value={form.customPct} placeholder={t('unchanged')} onChange={(v) => set('customPct', v)} />}
                 </FormField>
                 <FormField label={tRules('dueDay')} error={errors.dueDay}>
                   {(c) => <Input {...c} inputMode="numeric" value={form.dueDay} placeholder={t('unchanged')} onChange={(e) => set('dueDay', e.target.value.replace(/\D/g, ''))} />}

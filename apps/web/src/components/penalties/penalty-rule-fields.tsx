@@ -9,7 +9,7 @@ import { Select } from '@/components/ui/select';
 import {
   BNA_OPTION_FIELDS,
   MULTIPLIER,
-  RULE_VALUE,
+  ruleValueSpec,
   PENALTY_RULE_MODES,
   PENALTY_RULE_OPTIONS,
   isPercentMode,
@@ -54,7 +54,7 @@ export function PenaltyRuleFields({ values, onChange, errors = {}, disabled }: P
         {(c) => (
           <AmountInput
             {...c}
-            spec={RULE_VALUE}
+            spec={ruleValueSpec(values.mode)}
             value={values.value}
             disabled={disabled}
             onChange={(v) => set('value', v)}

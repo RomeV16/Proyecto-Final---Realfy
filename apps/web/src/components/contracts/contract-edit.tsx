@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import { AmountInput } from '@/components/ui/amount-input';
-import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT, readAmount, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, editableAmount, MONEY, MONEY_POSITIVE, PERCENT_OPEN, readAmount, type NumberLocale } from '@/lib/amount-input';
 import { ContractType, GuaranteeStatus, PersonRole } from '@realfy/shared';
 import { Link, useRouter } from '@/i18n/navigation';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
@@ -217,7 +217,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     if (isDraft) {
       if (!f.adjustmentType) found.adjustmentType = tw('validation.adjustmentType');
       if (!f.adjustmentPeriod) found.adjustmentPeriod = tw('validation.adjustmentPeriod');
-      if (needsAdjustmentPct(f.adjustmentType) && !(Number(readAmount(f.customAdjustmentPct, locale, PERCENT)) > 0)) {
+      if (needsAdjustmentPct(f.adjustmentType) && !(Number(readAmount(f.customAdjustmentPct, locale, PERCENT_OPEN)) > 0)) {
         found.customAdjustmentPct = tw('validation.customPct');
       }
     }
@@ -244,7 +244,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
       if (form.adjustmentType !== original.adjustmentType) body.adjustmentType = form.adjustmentType;
       if (form.adjustmentPeriod !== original.adjustmentPeriod) body.adjustmentPeriod = form.adjustmentPeriod;
       if (needsAdjustmentPct(form.adjustmentType) && form.customAdjustmentPct.trim() !== original.customAdjustmentPct) {
-        body.customAdjustmentPct = readAmount(form.customAdjustmentPct, locale, PERCENT);
+        body.customAdjustmentPct = readAmount(form.customAdjustmentPct, locale, PERCENT_OPEN);
       }
     }
     if (form.endDate !== original.endDate) body.endDate = form.endDate;
@@ -334,7 +334,8 @@ export function ContractEdit({ contractId }: { contractId: string }) {
               body: JSON.stringify({
                 ...guaranteeBody(g, locale),
                 description: g.description.trim() || undefined,
-                amount: g.amount.trim() || undefined,
+                // El importe ya viene leído (decimal con punto) de `guaranteeBody`: no se pisa con el texto escrito.
+                amount: readAmount(g.amount, locale, MONEY) ?? undefined,
                 currency: g.amount.trim() ? g.currency : undefined,
                 issuer: g.issuer.trim() || undefined,
                 policyNumber: g.policyNumber.trim() || undefined,

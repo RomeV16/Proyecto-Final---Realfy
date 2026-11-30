@@ -9,7 +9,7 @@ import {
   type PenaltyConfig,
   type PenaltyMode,
 } from '@realfy/shared';
-import { editableAmount, readAmount, WHOLE, type AmountSpec, type NumberLocale } from './amount-input';
+import { editableAmount, MONEY, readAmount, WHOLE, type AmountSpec, type NumberLocale } from './amount-input';
 
 /** Opciones pactables de la regla y sus valores, el primero es el por defecto. */
 export const PENALTY_RULE_OPTIONS = {
@@ -46,10 +46,14 @@ export interface PenaltyRuleForm {
   missingRateBehavior: string;
 }
 
-/** Valor de la regla (tasa diaria en % o monto): hasta 6 decimales. */
-export const RULE_VALUE: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 9 };
-/** Multiplicadores: decimales, mayores que cero. */
-export const MULTIPLIER: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 6, positive: true };
+/** Tasa diaria en %: hasta 6 decimales y como máximo 100 (un punitorio diario de 1000 % no es una tasa). */
+export const RULE_PERCENT: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 3, max: '100', strictGroup: true, kind: 'percent' };
+/** Monto fijo por día: es dinero, con la regla del idioma («1.500» es mil quinientos). */
+export const RULE_AMOUNT: AmountSpec = { ...MONEY, pad: false };
+/** Valor de la regla según el modo. */
+export const ruleValueSpec = (mode: PenaltyMode): AmountSpec => (isPercentMode(mode) ? RULE_PERCENT : RULE_AMOUNT);
+/** Multiplicadores (tope y tasa BNA): mayores que cero y de una o dos cifras enteras. */
+export const MULTIPLIER: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 2, positive: true, strictGroup: true, kind: 'quantity' };
 
 const defaultPenaltyRuleForm = (locale: NumberLocale): PenaltyRuleForm => ({
   mode: 'max_bna_or_daily',
@@ -106,7 +110,7 @@ export type RuleFormResult =
 /** Valida el formulario con el mismo esquema de la API; los mensajes son claves del namespace `penaltyRule.errors`. */
 export function formToRule(form: PenaltyRuleForm, locale: NumberLocale): RuleFormResult {
   const read = (raw: string, spec: AmountSpec): string => readAmount(raw, locale, spec) ?? '';
-  const value = read(form.value, RULE_VALUE);
+  const value = read(form.value, ruleValueSpec(form.mode));
   const candidate: Record<string, unknown> = {
     mode: form.mode,
     value: isPercentMode(form.mode) ? shiftDecimal(value, -2) : value,

@@ -5937,7 +5937,10 @@
   },
   "outOfRange": "El valor está fuera del rango permitido",
   "numberFormat": "Escribí el número así: 1.500,25 (punto para los miles, coma para los decimales).",
-  "numberNegative": "No puede ser negativo."
+  "numberNegative": "No puede ser negativo.",
+  "numberGroupAmbiguous": "Es ambiguo: «25.123» puede ser 25,123 o 25123. Escribí «25,123» para veinticinco con decimales, o «25123» (sin separador) para veinticinco mil ciento veintitrés.",
+  "numberTooLargePercent": "El porcentaje es demasiado grande (hasta 100).",
+  "numberTooLargeQuantity": "La cantidad es demasiado grande."
  },
  "payments": {
   "title": "Pagos y deuda",
