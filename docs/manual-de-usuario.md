@@ -480,24 +480,30 @@ de lo que volvió.
   vencieron; para que vuelva a ingresar hay que enviarle una invitación nueva. Una
   persona que se unió con otra (en *Calidad de datos*) no se restaura: figura como
   «Unida con {nombre}» y sus datos están en esa ficha. Si mientras tanto se cargó
-  otra persona activa con el mismo CUIT o DNI, no se restaura y el aviso dice cuál
-  es: primero hay que resolver el duplicado.
+  otra persona activa con el mismo CUIT, no se restaura y el aviso dice cuál es: si
+  son personas distintas, corregí el CUIT que esté mal; si es la misma, quitale el
+  CUIT a la otra desde su ficha, restaurá esta y uní las dos desde *Calidad de
+  datos*. Un DNI repetido no impide restaurar (el DNI se puede repetir): el resumen
+  avisa que otra persona tiene el mismo DNI para que revises si son la misma.
 - **Propiedad:** vuelve con sus fotos, titulares, servicios y operaciones en el
   estado que tenían. **No se republica sola**: los avisos que estaban publicados (en
   el micrositio o en un portal) quedan pausados, y hay que volver a publicarlos desde
   la tarjeta de publicación cuando corresponda.
 - **Interesado:** vuelve al embudo en su etapa. Si su persona está eliminada no se
-  puede restaurar solo: la ficha lo dice y enlaza a la persona, que al restaurarse
-  trae de vuelta a los interesados que cayeron con ella.
+  puede restaurar solo: la ficha y la fila de la vista de eliminados enlazan a la
+  persona, que al restaurarse trae de vuelta a los interesados que cayeron con ella.
 - **Proveedor:** vuelve con su persona, si estaba eliminada. Si estaba pausado sigue
   pausado (el resumen avisa «Quedó pausado; reactivalo si corresponde») y no recibe
-  tickets hasta que alguien lo reactive.
+  tickets hasta que alguien lo reactive. A quien había dejado de ser proveedor antes
+  de que lo eliminaran no se le devuelve el perfil ni el rol: se restaura desde
+  *Personas*.
 
 **Cargar de nuevo a alguien eliminado.** Si al dar de alta una persona o un
 proveedor el CUIT, el DNI o la referencia externa ya son de una persona eliminada,
 el formulario no carga un duplicado: dice de quién es y ofrece *Restaurar* (a quien
 no puede restaurar le indica que se lo pida a un Admin o a un Gerente), con el
-enlace a su ficha. Restaurada, vuelve con toda su historia y se usa en lugar de
+enlace a su ficha. Si tu rol no puede ver los documentos de las personas, el aviso
+no dice de quién es: solo que se lo pidas a un Admin o a un Gerente. Restaurada, vuelve con toda su historia y se usa en lugar de
 cargarla otra vez.
 
 Toda restauración queda en la auditoría, con quién y cuándo.

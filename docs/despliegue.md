@@ -1184,6 +1184,27 @@ DELETE FROM "_prisma_migrations"
   WHERE migration_name = '20261129051805_eliminacion_logica_personas_propiedades_interesados';
 COMMIT;
 ```
+### Antes de habilitar la restauración de eliminados
+
+La restauración (`POST /persons|properties|leads|providers/:id/restore`) no tiene migración. Lo único que conviene
+revisar en un ambiente con datos es si quedaron **personas unidas antes de que existiera `mergedIntoId`**: la unión de
+entonces solo dejó la nota «Unida con …». La restauración ya rechaza (409 `PERSON_MERGED`) a una persona cuya nota
+tiene la línea exacta de la unión («Unida con Apellido, Nombre (id) el aaaa-mm-dd»); una nota con otro texto no
+alcanza para saberlo, y esa ficha se podría restaurar como una copia vacía de la conservada. Consulta de solo lectura:
+
+```sql
+-- R1. Eliminadas con la nota de una unión y sin mergedIntoId: revisar una por una.
+SELECT id, "tenantId", "firstName", "lastName", "deletedAt", notes,
+       notes ~ '(^|\n)Unida con .+ \([0-9a-f-]{36}\) el [0-9]{4}-[0-9]{2}-[0-9]{2}($|\n)' AS la_restauracion_la_rechaza
+FROM persons
+WHERE "deletedAt" IS NOT NULL AND "mergedIntoId" IS NULL AND notes LIKE '%Unida con %'
+ORDER BY "tenantId", "deletedAt";
+```
+
+Las filas con `la_restauracion_la_rechaza = false` son las que se podrían restaurar por error: si son uniones, se
+completa `mergedIntoId` a mano (con la copia previa de `despliegue`, «Copias de seguridad y restauración») o se le avisa a
+la inmobiliaria que no las restaure.
+
 ### Después de desplegar el alquiler del borrador frente al contrato
 
 El recálculo anterior, al aplicarse un ajuste, salteaba los borradores con un renglón de
