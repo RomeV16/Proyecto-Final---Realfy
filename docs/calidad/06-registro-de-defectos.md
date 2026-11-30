@@ -493,6 +493,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-572 | La marca «(eliminado)» de los históricos no lleva a la ficha | Baja | — | CP-3107 | — | Corregido (30 nov) |
 | DEF-573 | Restaurar se bloquea por un DNI repetido o de relleno, y el aviso propone unir a una eliminada | Media | — | CP-3094, CP-3127 | — | Corregido (30 nov) |
 | DEF-574 | Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada | Media | — | CP-3102, CP-3117, CP-3124 | — | Corregido (30 nov) |
+| DEF-646 | Eliminar una plantilla de contrato, una plantilla de correo o un envío programado los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3580, CP-3583, CP-3584, CP-3585 | — | Corregido (30 nov) |
+| DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
 
 ---
 
@@ -6451,3 +6453,26 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** un símbolo suelto o un cierre que no corresponde no se pueden verificar; la forma que se compara con pdf.js incluye los diccionarios de acciones anidados (`/A`, `/OpenAction`, `/AA`, `/Next`, `/PA`); la opinión de pdf.js recorre los marcadores; topes de un millón de claves y 150 000 objetos, y menos valores guardados; el analizador cuenta sus pasos y las pruebas de rendimiento miden pasos y búsquedas, con el reloj solo como red holgada.
 - **Prueba de regresión:** CP-3382, CP-3408, CP-3418, CP-3428 a CP-3431.
 - **Evidencia rojo/verde:** las pruebas nuevas no compilaban antes de la corrección (no había contador ni simulación); los casos del revisor pasaban. Con la corrección pasan, las de rendimiento 40 veces seguidas (20 en serie y 20 con dos procesos, a la vez, con la máquina cargada) y los 80 PDF reales con el build siguen dando 67 aceptados. Ejecutado en local (30 nov).
+
+## DEF-646 — Eliminar una plantilla de contrato, una plantilla de correo o un envío programado los borra en duro
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** revisión del profesor y plan técnico de la eliminación lógica, PR 5 (catálogos y configuración), primera parte.
+- **Casos que lo detectan:** CP-3580, CP-3583, CP-3584, CP-3585.
+- **Severidad:** media (no hay dinero en juego, pero se pierde la historia de quién eliminó qué y no hay forma de recuperarlo).
+- **Resultado obtenido:** `DELETE /contract-templates/:id`, `/email-templates/:id` y `/report-schedules/:id` borraban la fila con `delete`; la auditoría guardaba solo el id. La política de borrado los tenía como pendientes (`pending`, PR 5).
+- **Causa raíz:** los tres modelos no estaban en la lista de eliminación lógica (`SOFT_DELETE_MODELS`) ni tenían columnas.
+- **Corrección:** `deletedAt` y `deletedById` en las tres tablas (migración `20261130220843_eliminacion_logica_plantillas_y_envios_programados`), los modelos en la lista y sus rutas en `soft`; eliminar escribe `softDeleteData(usuario)`. El único de nombre de las plantillas pasa a parcial (solo entre las vivas) con el mismo nombre, para que una eliminada no bloquee crear otra y el 400 `TEMPLATE_NAME_EXISTS` siga igual (ADR-0020, «Índices únicos»). `isActive` conserva su sentido de pausa. Sin restauración en la interfaz (decisión de producto).
+- **Prueba de regresión:** CP-3580 a CP-3586.
+- **Evidencia rojo/verde:** los 6 casos e2e fallaron contra `main` (la fila no existía después del `DELETE`; el `delete` desde `baseClient` se resolvía) y pasan con la corrección; el ensayo de migraciones pasa con la verificación 59. Ejecutado en local (30 nov).
+
+## DEF-647 — Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar
+
+- **Requisito afectado:** textos de la interfaz (glosario: confirmación con la consecuencia, sin «¿Estás seguro…?»).
+- **Origen:** el mismo cambio que DEF-646: con la eliminación lógica, «Esta acción no se puede deshacer» deja de ser lo importante; lo que cambia para el usuario es que la plantilla deja de ofrecerse y su nombre queda libre.
+- **Casos que lo detectan:** revisión de textos (CP-3581 y CP-3583 fijan el comportamiento que los textos describen).
+- **Severidad:** baja.
+- **Resultado obtenido:** «¿Estás seguro de que querés eliminar esta plantilla? Esta acción no se puede deshacer.» (correo), «… Esta acción no se puede deshacer.» (contrato) y «¿Eliminar esta programación?» sin consecuencia (envío).
+- **Corrección:** las tres confirmaciones dicen qué deja de pasar y qué no cambia, en español y en inglés.
+- **Prueba de regresión:** la prueba del glosario de la web (`test/i18n-glosario.spec.ts`) y las de pantalla de configuración y reportes siguen en verde.
+- **Evidencia:** vitest de la web en local (30 nov).

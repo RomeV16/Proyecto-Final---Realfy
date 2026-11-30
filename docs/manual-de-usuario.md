@@ -509,6 +509,13 @@ cargarla otra vez.
 
 Toda restauración queda en la auditoría, con quién y cuándo.
 
+**Plantillas y envíos programados.** Eliminar una plantilla de contrato, una plantilla
+de correo o un envío programado tampoco los borra: quedan guardados con quién y cuándo
+los eliminó, pero no tienen restauración en la pantalla. Dejan de aparecer y de usarse
+(una plantilla eliminada no genera documentos ni se ofrece para enviar correos; un envío
+eliminado no se manda más), y el nombre de una plantilla eliminada queda libre para
+crear otra. Lo que ya se generó o se envió con ellos no cambia.
+
 ### Cargar un contrato
 
 **Contratos** (`/contracts`) lista los contratos en filas, con el inquilino y el
@@ -656,8 +663,10 @@ contrato activo pasa a vencido con la entrega de la propiedad (ver *Registrar en
 Desde *Configuración*, *Plantillas de contrato* (Admin y Gerente) se crean, editan
 y borran las plantillas con las que se genera el documento de un contrato. Una
 inmobiliaria nueva ya trae las plantillas predeterminadas (alquiler, alquiler temporario y
-compraventa); a una que se registró antes, el botón *Cargar plantillas predeterminadas*
-se las agrega (no repite las que ya están). Una
+compraventa); a una que se registró antes, o a una que eliminó todas las predeterminadas, el
+botón *Cargar plantillas predeterminadas* se las agrega (no repite las que ya están). Eliminar
+una plantilla pide confirmación: deja de ofrecerse para generar documentos, su nombre queda
+libre y los documentos ya generados no cambian (ver *Restaurar algo eliminado*). Una
 plantilla es un texto con variables entre llaves dobles, como
 `{{contrato.monto}}`. Al lado del cuerpo está el catálogo de variables, con qué es
 cada una; un clic en una variable la inserta donde está el cursor. Una variable sin
@@ -2375,7 +2384,9 @@ el envío de correos frenado, el envío queda *retenido*: no se arma el archivo,
 fecha siguiente y el motivo se ve en la lista. Editar un envío conserva los filtros que
 no se muestran en el formulario. Un estado de cuenta falla si el locador ya no existe,
 está dado de baja o dejó de ser propietario. La pantalla es de Admin, Gerente y
-Liquidaciones; programar un envío periódico es de Admin y Gerente.
+Liquidaciones; programar un envío periódico es de Admin y Gerente. Eliminar un envío pide
+confirmación: deja de enviarse y los reportes ya enviados no cambian; para frenarlo un tiempo
+sin perderlo, se lo desactiva.
 
 ## El portal del inquilino
 
@@ -2513,7 +2524,8 @@ plantilla tiene nombre, asunto y cuerpo en HTML, con variables entre llaves dobl
 formulario detecta las variables, deja probar la vista previa con valores de ejemplo (el
 cuerpo se muestra en un marco aislado, sin scripts) y avisa de una variable que no es
 conocida. Se pueden dejar inactivas: el rol Ventas ve y usa solo las activas, y no puede
-crear ni cambiar plantillas. Eliminar pide confirmación.
+crear ni cambiar plantillas. Eliminar pide confirmación: la plantilla deja de ofrecerse para
+enviar y su nombre queda libre para otra.
 
 Con el envío apagado en el servidor (`MESSAGING_MODE=off`, como en producción y en el piloto),
 *Enviar correo* responde que el mensaje **no se envió** y no deja registrada una

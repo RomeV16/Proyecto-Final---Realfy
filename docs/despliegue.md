@@ -1344,6 +1344,30 @@ Las filas con `la_restauracion_la_rechaza = false` son las que se podrían resta
 completa `mergedIntoId` a mano (con la copia previa de `despliegue`, «Copias de seguridad y restauración») o se le avisa a
 la inmobiliaria que no las restaure.
 
+### Eliminación lógica de plantillas y envíos programados
+
+La migración `20261130220843_eliminacion_logica_plantillas_y_envios_programados` agrega `deletedAt` y `deletedById` a
+`contract_templates`, `email_templates` y `report_schedules`, y cambia el único de nombre de las dos tablas de plantillas
+por uno parcial con el mismo nombre (`WHERE "deletedAt" IS NULL`). No transforma datos: lo borrado antes ya no existe y
+ninguna fila nace eliminada (verificación 59 del ensayo). No hace falta revisar nada antes.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: las plantillas y los envíos eliminados después
+del despliegue vuelven a listarse, y un envío eliminado vuelve a mandarse en la corrida siguiente. Antes de volver atrás,
+listar lo eliminado y decidir con la inmobiliaria (solo lectura):
+
+```sql
+-- E1. Eliminado desde el despliegue, por tabla.
+SELECT 'contract_templates' AS tabla, id, "tenantId", name AS detalle, "deletedAt" FROM contract_templates WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'email_templates', id, "tenantId", name, "deletedAt" FROM email_templates WHERE "deletedAt" IS NOT NULL
+UNION ALL SELECT 'report_schedules', id, "tenantId", "reportType", "deletedAt" FROM report_schedules WHERE "deletedAt" IS NOT NULL
+ORDER BY 1, 3, 5;
+```
+
+Si hay que deshacer la migración a mano (solo con la copia previa de «Copias de seguridad y restauración»): un nombre de
+plantilla que se repite entre una eliminada y una viva impide volver al único completo, así que las eliminadas se borran
+primero (`DELETE … WHERE "deletedAt" IS NOT NULL`, después de guardarlas con E1), y recién entonces se recrean los índices
+`…_tenantId_name_key` sin predicado y se quitan las columnas y los índices `…_tenantId_deletedAt_idx`.
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,
