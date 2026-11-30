@@ -6627,8 +6627,8 @@
  },
  "permissions": {
   "title": "Permisos de lectura",
-  "subtitle": "Elegí qué roles pueden leer los datos sensibles de la inmobiliaria. Por defecto todos los roles del equipo leen todo.",
-  "cardSubtitle": "Qué roles leen documentos, cuentas bancarias, comisiones y finanzas",
+  "subtitle": "Elegí qué roles pueden leer los datos sensibles de la inmobiliaria. Por defecto todos los roles del equipo leen todo, salvo los archivos de documentos de personas, que abren solo el administrador y el gerente.",
+  "cardSubtitle": "Qué roles leen documentos, archivos de personas, cuentas bancarias, comisiones y finanzas",
   "readOnly": "Solo el administrador puede cambiar los permisos de lectura.",
   "table": {
    "resource": "Dato",
@@ -6642,6 +6642,10 @@
    "persons_document": {
     "label": "Documento (DNI y CUIT)",
     "hint": "Sin acceso, el rol ve la persona sin los números de documento."
+   },
+   "persons_files": {
+    "label": "Archivos de documentos de personas",
+    "hint": "Abrir la imagen del DNI, los recibos de sueldo, las garantías y demás archivos de una persona, y ver su nombre. Sin acceso, el rol ve el tipo, la fecha y el tamaño. Por defecto, solo el administrador y el gerente."
    },
    "contracts_commission": {
     "label": "Comisión de la inmobiliaria",
@@ -6666,16 +6670,16 @@
   },
   "save": "Guardar cambios",
   "saving": "Guardando…",
-  "reset": "Abrir todo",
+  "reset": "Valores por defecto",
   "dirty": "Hay cambios sin guardar",
   "saved": "Permisos guardados",
   "confirm": {
    "title": "¿Guardar los permisos de lectura?",
    "body": "El cambio rige desde el próximo pedido de cada persona del equipo. Los roles sin acceso dejarán de ver esos datos.",
    "confirm": "Guardar",
-   "resetTitle": "¿Abrir todo el acceso de lectura?",
-   "resetBody": "Todos los roles volverán a leer todos los datos sensibles. Todavía tenés que guardar para aplicarlo.",
-   "resetConfirm": "Abrir todo"
+   "resetTitle": "¿Volver a los valores por defecto?",
+   "resetBody": "Todos los roles volverán a leer los datos sensibles, salvo los archivos de documentos de personas, que quedan para el administrador y el gerente. Todavía tenés que guardar para aplicarlo.",
+   "resetConfirm": "Volver a los valores por defecto"
   },
   "loadError": "No se pudieron cargar los permisos"
  },
