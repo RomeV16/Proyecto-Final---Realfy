@@ -1,6 +1,7 @@
 import {
   Injectable,
   Logger,
+  Optional,
   BadRequestException,
   NotFoundException,
   ConflictException,
@@ -9,6 +10,7 @@ import { revokePortalSessions } from '../portal-auth/portal-sessions';
 import { assertNotDeleted, assertPersonsActive, assertPropertyActive } from '../../common/errors/assert-active';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { MediaService } from '../../common/media/media.service';
 import { S3Service } from '../../common/media/s3.service';
@@ -26,6 +28,7 @@ import {
   PersonFilterSchema,
   AssignPersonRoleSchema,
   PersonRole,
+  canReadResource,
   personName,
 } from '@realfy/shared';
 import { parseOrThrow } from '../../common/validation/zod';
@@ -45,6 +48,7 @@ import { ensureRole } from './person-roles.service';
 import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
+  hideDeletedOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
   withoutUnchangedCuit,
@@ -95,7 +99,15 @@ export class PersonsService {
     private readonly media: MediaService,
     private readonly s3: S3Service,
     private readonly audit: AuditService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
   ) {}
+
+  /** Si el rol del usuario puede leer los documentos (DNI y CUIT) según la política de lectura de la inmobiliaria. */
+  private async canReadDocuments(): Promise<boolean> {
+    if (!this.readPolicy) return true;
+    const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
+    return canReadResource(policy, 'persons.document', this.tenantContext.getUserRole());
+  }
 
   // ─── List ───────────────────────────────────────────
 
@@ -182,7 +194,12 @@ export class PersonsService {
 
   // ─── Create ─────────────────────────────────────────
 
+  /** Alta de una persona. El 409 por un dato de una persona eliminada no trae su id a quien no puede leer documentos. */
   async create(data: unknown) {
+    return hideDeletedOwnerUnlessReadable(() => this.createPerson(data), () => this.canReadDocuments());
+  }
+
+  private async createPerson(data: unknown) {
     const validated: any = parseOrThrow(CreatePersonSchema, data, 'Invalid person data');
 
     const tenantId = this.tenantContext.getTenantId()!;
@@ -225,7 +242,12 @@ export class PersonsService {
 
   // ─── Update ─────────────────────────────────────────
 
+  /** Edición de una persona; el 409 por un dato de una eliminada sigue la misma regla que el alta. */
   async update(id: string, data: unknown) {
+    return hideDeletedOwnerUnlessReadable(() => this.updatePerson(id, data), () => this.canReadDocuments());
+  }
+
+  private async updatePerson(id: string, data: unknown) {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
 
     const existing = await this.prisma.client.person.findFirst({
