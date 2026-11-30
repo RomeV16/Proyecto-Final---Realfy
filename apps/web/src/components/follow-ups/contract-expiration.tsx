@@ -230,7 +230,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
               {t('card.handover')}
             </Button>
           )}
-          {contract.status === 'Activo' && contract.actualEndDate && (
+          {(contract.status === 'Activo' || expiredPendingKeys) && contract.actualEndDate && (
             <Button type="button" variant="ghost" onClick={() => void undoExtension()}>
               {t('card.undoExtension')}
             </Button>
