@@ -45,15 +45,15 @@ SELECT 'el registro acepta DELETE', ''
 WHERE NOT pg_temp.rechaza($$DELETE FROM "sensitive_access_logs" WHERE "id" = 'ensayo-55'$$)
 
 UNION ALL
-SELECT 'el registro acepta TRUNCATE', ''
-WHERE NOT pg_temp.rechaza($$TRUNCATE "sensitive_access_logs"$$)
-
-UNION ALL
 SELECT 'stored_files acepta una clave de objeto ajena', ''
 WHERE NOT EXISTS (
   SELECT 1 FROM pg_constraint
   WHERE conname = 'stored_files_objectKey_check'
     AND pg_get_constraintdef(oid) LIKE '%v1/%tenantId%id%'
 );
+
+-- Aparte: TRUNCATE no se puede probar en una sentencia que además lee la tabla.
+SELECT 'el registro acepta TRUNCATE', ''
+WHERE NOT pg_temp.rechaza($$TRUNCATE "sensitive_access_logs"$$);
 
 ROLLBACK;
