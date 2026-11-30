@@ -10477,6 +10477,7 @@
    },
    "leadsRestored": "{count, plural, one {Volvió # interesado que se había eliminado con ella.} other {Volvieron # interesados que se habían eliminado con ella.}}",
    "leadsNotRestored": "{count, plural, one {# interesado sigue eliminado porque se había eliminado por separado: restauralo desde Interesados si corresponde.} other {# interesados siguen eliminados porque se habían eliminado por separado: restauralos desde Interesados si corresponde.}}",
+   "leadsPipelineDeleted": "{count, plural, one {# interesado sigue eliminado porque su embudo se eliminó: no se puede restaurar.} other {# interesados siguen eliminados porque su embudo se eliminó: no se pueden restaurar.}}",
    "profileRestored": "Volvió su perfil de proveedor.",
    "profilePaused": "Quedó pausado; reactivalo si corresponde.",
    "portalNeedsInvite": "El acceso al portal no volvió: para que vuelva a ingresar, enviale una invitación nueva.",

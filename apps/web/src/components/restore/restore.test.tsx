@@ -192,6 +192,26 @@ describe('CP-3107: ficha de un eliminado y resumen de lo restaurado', () => {
     expect(onDismiss).toHaveBeenCalled();
   });
 
+  it('CP-3615: los interesados de un embudo eliminado se cuentan aparte, con su motivo', () => {
+    renderEs(
+      <RestoreSummary
+        kind="person"
+        result={{
+          leadsRestored: [{ id: 'l1' }],
+          leadsNotRestored: [
+            { id: 'l3', reason: 'deleted-separately' },
+            { id: 'l4', reason: 'pipeline-deleted' },
+            { id: 'l5', reason: 'pipeline-deleted' },
+          ],
+          portalAccess: 'none',
+        }}
+      />,
+    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('1 interesado sigue eliminado porque se había eliminado por separado');
+    expect(status).toHaveTextContent('2 interesados siguen eliminados porque su embudo se eliminó: no se pueden restaurar.');
+  });
+
   it('propiedad, proveedor e interesado tienen sus propias líneas', () => {
     function Lines({ kind, result }: { kind: 'person' | 'property' | 'provider' | 'lead'; result: Record<string, unknown> }) {
       const t = useTranslations('restore.summary');

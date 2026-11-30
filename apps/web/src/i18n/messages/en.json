@@ -10477,6 +10477,7 @@
    },
    "leadsRestored": "{count, plural, one {# lead deleted along with them came back.} other {# leads deleted along with them came back.}}",
    "leadsNotRestored": "{count, plural, one {# lead stays deleted because it was deleted on its own: restore it from Leads if needed.} other {# leads stay deleted because they were deleted on their own: restore them from Leads if needed.}}",
+   "leadsPipelineDeleted": "{count, plural, one {# lead stays deleted because its pipeline was deleted: it cannot be restored.} other {# leads stay deleted because their pipeline was deleted: they cannot be restored.}}",
    "profileRestored": "Their provider profile came back.",
    "profilePaused": "It stayed paused; reactivate it if needed.",
    "portalNeedsInvite": "Portal access did not come back: send them a new invitation so they can sign in again.",
