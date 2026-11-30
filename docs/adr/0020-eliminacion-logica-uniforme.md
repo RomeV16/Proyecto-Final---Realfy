@@ -12,6 +12,14 @@ volver atrás; los datos existentes se migraron desde `isActive` (lo eliminado l
 decide el estado actual, y la auditoría solo aporta fecha y autor), y la API repara al
 arrancar las filas que una versión anterior eliminó solo con `isActive`.
 
+Avance (30 de noviembre): plantillas de contrato, plantillas de correo y envíos
+programados de reportes también están en la lista. Hasta acá se borraban en duro, así
+que no hubo relleno; su `isActive` sigue significando "pausado". No se restauran desde
+la interfaz. El nombre de una plantilla pasó a ser único solo entre las vivas (ver
+«Índices únicos» abajo). Siguen pendientes los embudos y sus etapas, servicios y
+categorías de reclamo, emisores, puntos de venta y certificado ARCA, índices cargados a
+mano, adjuntos y datos de persona y propiedad, y borradores de liquidación.
+
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa
 `includeDeleted()`, porque lo eliminado sigue existiendo para su historia; la
@@ -176,6 +184,21 @@ texto literal) fallan en lugar de dejarla pasar.
 `rawPrisma()` (`apps/api/test/helpers/raw-prisma.ts`), un cliente sin extensiones que
 vive en `test/` y que el entorno de Jest cierra al terminar cada archivo. El código
 de producción nunca borra en duro un modelo de la lista y no tiene ese cliente.
+
+**Índices únicos.** Un identificador del mundo real (CUIT y referencia externa de una
+persona, referencia de una propiedad o de un servicio, CUIT de un emisor, número de
+punto de venta, índice por período) sigue con su único completo: una fila eliminada
+sigue ocupándolo y el alta choca con ella, que es lo que permite ofrecer restaurarla en
+lugar de cargar un duplicado. Un nombre que elige el usuario (plantilla de contrato,
+plantilla de correo; más adelante categoría de reclamo, tipo de embudo, orden de una
+etapa) pasa a un único **parcial** (`WHERE "deletedAt" IS NULL`): una plantilla eliminada
+no impide crear otra con su nombre. El índice parcial conserva el nombre del completo, así
+que el código que traduce P2002 a 400 `TEMPLATE_NAME_EXISTS` no cambia. Prisma no modela
+índices parciales: el `@@unique` sale del esquema, un comentario `///` en el modelo
+apunta a la migración que lo crea, y el control de deriva del CI no lo ve (la consulta de
+índices del motor de Prisma descarta los parciales), así que no aparece como diferencia.
+La verificación 59 del ensayo de migraciones comprueba que el índice exista con su
+predicado y que no quede un único completo sobre el nombre.
 
 **Restauración.** Personas, propiedades, interesados y proveedores se restauran
 desde la interfaz (`POST /<entidad>/:id/restore`, los mismos roles que eliminan); lo

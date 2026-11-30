@@ -79,6 +79,13 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
     'DELETE /leads/:id': 'Lead',
   }),
 
+  // Plantillas y envíos programados: sin restauración; el nombre de una plantilla eliminada queda libre
+  ...soft({
+    'DELETE /contract-templates/:id': 'ContractTemplate',
+    'DELETE /email-templates/:id': 'EmailTemplate',
+    'DELETE /report-schedules/:id': 'ReportSchedule',
+  }),
+
   // Catálogos y configuración
   ...pending('isActive=false', 5, {
     'DELETE /services/:id': 'Service',
@@ -88,9 +95,6 @@ export const DELETE_ENDPOINTS: Readonly<Record<string, DeleteEndpointPolicy>> = 
   ...pending('borrado físico', 5, {
     'DELETE /pipelines/:id': 'Pipeline',
     'DELETE /pipelines/:pipelineId/stages/:stageId': 'PipelineStage',
-    'DELETE /contract-templates/:id': 'ContractTemplate',
-    'DELETE /email-templates/:id': 'EmailTemplate',
-    'DELETE /report-schedules/:id': 'ReportSchedule',
     'DELETE /index-data/:id': 'IndexData',
     'DELETE /invoices/pdv/:id': 'ArcaPuntoDeVenta',
     'DELETE /invoices/certificate': 'ArcaCertificate',

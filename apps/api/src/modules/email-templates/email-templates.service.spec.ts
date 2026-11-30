@@ -187,17 +187,23 @@ describe('EmailTemplatesService', () => {
   });
 
   describe('remove', () => {
-    it('deletes an existing template', async () => {
+    it('marca la plantilla como eliminada con el usuario, sin borrarla (ADR-0020)', async () => {
       (prisma.client.emailTemplate.findFirst as jest.Mock).mockResolvedValue({
         id: 't1',
         name: 'X',
         tenantId: TENANT_ID,
       });
-      (prisma.client.emailTemplate.delete as jest.Mock).mockResolvedValue({});
+      (tenantContext.getUserId as jest.Mock).mockReturnValue('user-1');
+      (prisma.client.emailTemplate.update as jest.Mock).mockResolvedValue({});
 
       const result = await service.remove('t1');
 
       expect(result).toEqual({ deleted: true });
+      expect(prisma.client.emailTemplate.update).toHaveBeenCalledWith({
+        where: { id: 't1' },
+        data: { deletedAt: expect.any(Date), deletedById: 'user-1' },
+      });
+      expect(prisma.client.emailTemplate.delete).not.toHaveBeenCalled();
     });
   });
 

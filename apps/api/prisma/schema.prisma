@@ -1385,14 +1385,22 @@ model ContractTemplate {
   body         String
   variables    String[]
   isDefault    Boolean      @default(false)
+  /// Pausada: no se ofrece para generar documentos. No significa eliminada.
   isActive     Boolean      @default(true)
   createdAt    DateTime     @default(now())
   updatedAt    DateTime     @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt    DateTime?
+  deletedById  String?
 
-  @@unique([tenantId, name])
+  /// El nombre es único entre las plantillas vivas de la inmobiliaria con el índice parcial
+  /// `contract_templates_tenantId_name_key` (`WHERE "deletedAt" IS NULL`), creado en la migración
+  /// `20261130220843_eliminacion_logica_plantillas_y_envios_programados`. Prisma no modela índices
+  /// parciales: no agregar `@@unique([tenantId, name])`, que volvería a contar las eliminadas.
   @@index([tenantId])
   @@index([tenantId, contractType])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@map("contract_templates")
 }
 
@@ -2559,19 +2567,27 @@ enum NotificationType {
 }
 
 model EmailTemplate {
-  id        String   @id @default(uuid())
-  tenantId  String
-  name      String
-  subject   String
-  body      String
-  variables String[]
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String    @id @default(uuid())
+  tenantId    String
+  name        String
+  subject     String
+  body        String
+  variables   String[]
+  /// Pausada: no se usa para enviar. No significa eliminada.
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt   DateTime?
+  deletedById String?
 
-  @@unique([tenantId, name])
+  /// El nombre es único entre las plantillas vivas de la inmobiliaria con el índice parcial
+  /// `email_templates_tenantId_name_key` (`WHERE "deletedAt" IS NULL`), creado en la migración
+  /// `20261130220843_eliminacion_logica_plantillas_y_envios_programados`. Prisma no modela índices
+  /// parciales: no agregar `@@unique([tenantId, name])`, que volvería a contar las eliminadas.
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@map("email_templates")
 }
 
@@ -3395,30 +3411,35 @@ model PropertyValuation {
 // ─── Report Models ──────────────────────────────────────
 
 model ReportSchedule {
-  id         String    @id @default(uuid())
-  tenantId   String
-  reportType String
-  frequency  String // 'daily' | 'weekly' | 'monthly'
-  filters    Json?
-  recipients String[]
-  format     String    @default("excel")
-  isActive   Boolean   @default(true)
+  id            String    @id @default(uuid())
+  tenantId      String
+  reportType    String
+  frequency     String // 'daily' | 'weekly' | 'monthly'
+  filters       Json?
+  recipients    String[]
+  format        String    @default("excel")
+  /// Pausado (o desactivado por un locador que ya no está): no se envía. No significa eliminado.
+  isActive      Boolean   @default(true)
   /// Última vez que el envío salió bien (a todos o a alguno de los destinatarios).
-  lastRunAt  DateTime?
-  nextRunAt  DateTime
+  lastRunAt     DateTime?
+  nextRunAt     DateTime
   /// Último intento, haya salido bien o no.
   lastAttemptAt DateTime?
   /// Resultado del último intento: ok, partial (llegó a algunos), failed o held (retenido por el modo de mensajería del ambiente: no se arma ni se envía y el cronograma avanza).
-  lastStatus String?
+  lastStatus    String?
   /// Motivo del último intento fallido o parcial; nulo si salió bien.
-  lastError  String?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  lastError     String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt     DateTime?
+  deletedById   String?
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
   @@index([isActive, nextRunAt])
+  @@index([tenantId, deletedAt])
   @@map("report_schedules")
 }
 

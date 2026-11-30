@@ -8,6 +8,7 @@ import {
   createUserDirect,
   loginUser,
 } from '../helpers/test-utils';
+import { rawPrisma } from '../helpers/raw-prisma';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import {
   UserRole,
@@ -44,7 +45,8 @@ describe('Contract Templates (e2e)', () => {
 
   /** El registro ya crea las plantillas predeterminadas: estas pruebas parten de una inmobiliaria sin plantillas. */
   async function withoutTemplates(tenantId: string) {
-    await prisma.baseClient.contractTemplate.deleteMany({ where: { tenantId } });
+    // Cliente sin extensiones: las plantillas tienen eliminación lógica y no se borran en duro desde el código (ADR-0020).
+    await rawPrisma().contractTemplate.deleteMany({ where: { tenantId } });
   }
 
   async function setupContext(emailPrefix = 'ct-test') {
