@@ -1504,6 +1504,21 @@ viva ni un embudo eliminado el tipo de uno vivo: las etapas eliminadas no tienen
 eliminarlas) y se pueden borrar; un embudo eliminado con interesados eliminados adentro no se puede borrar, y su tipo hay
 que resolverlo con la inmobiliaria.
 
+### Eliminación lógica de los índices cargados a mano
+
+La migración `20261130224413_eliminacion_logica_indices_cargados_a_mano` agrega `deletedAt` y `deletedById` a
+`index_data`. No transforma datos ni cambia ningún valor (verificación 62), así que el cálculo de ajustes lee lo mismo
+antes y después. No hace falta revisar nada antes.
+
+**Volver a la imagen anterior.** El código anterior no filtra `deletedAt`: un valor eliminado después del despliegue
+vuelve a tapar al del sistema en el cálculo de ajustes. Antes de volver atrás, listar los eliminados (solo lectura) y
+borrarlos a mano con la copia previa, o decidir con la inmobiliaria:
+
+```sql
+-- E3. Índices eliminados desde el despliegue.
+SELECT id, "tenantId", "indexType", period, value, "deletedAt" FROM index_data WHERE "deletedAt" IS NOT NULL ORDER BY 2, 3, 4;
+```
+
 ### Antes de desplegar la política de lectura sobre lo fiscal y el enmascarado por defecto
 
 Desde este cambio, todo lo fiscal (comprobantes, emisión, emisores, puntos de venta, intentos de emisión, Libro IVA,

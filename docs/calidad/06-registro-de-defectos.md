@@ -497,6 +497,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
 | DEF-648 | Eliminar una etapa o un embudo los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3588, CP-3590, CP-3593 | — | Corregido (30 nov) |
 | DEF-649 | Un embudo con un interesado eliminado no se puede eliminar nunca | Baja | — | CP-3590, CP-1597 | — | Corregido (30 nov) |
+| DEF-650 | Eliminar un índice cargado a mano lo borra en duro: no queda quién eliminó el valor que movía los ajustes | Media | RF-14 | CP-3599, CP-3601, CP-3602 | — | Corregido (30 nov) |
 | DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
@@ -6661,6 +6662,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** después de bloquear a la persona toma vivo (FOR SHARE, en orden de id) cada embudo de los arrastrados: los de un embudo eliminado siguen eliminados y se informan con `reason: "pipeline-deleted"`; los de una etapa eliminada de un embudo vivo vuelven en la etapa por defecto (`stageChanged`). El resumen de la web los cuenta aparte. De paso (observaciones menores): el bloqueo del embudo filtra la inmobiliaria, agregar una etapa toma el embudo en una transacción y editar una etapa o un embudo eliminados en el medio responde 404 (CP-3616).
 - **Prueba de regresión:** CP-3613 a CP-3616.
 - **Evidencia rojo/verde:** CP-3613 y CP-3614 fallaron contra la rama revisada (el interesado volvía en `leadsRestored`) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-650 — Eliminar un índice cargado a mano lo borra en duro
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020; RF-14 (índices).
+- **Origen:** plan técnico de la eliminación lógica, PR 5 (catálogos y configuración), tercera parte.
+- **Casos que lo detectan:** CP-3599, CP-3601, CP-3602.
+- **Severidad:** media (el valor movía ajustes de alquiler y no quedaba ni la fila ni quién la eliminó).
+- **Resultado obtenido:** `DELETE /index-data/:id` borraba la fila con `delete`: no quedaba el valor que se había usado ni quién lo eliminó.
+- **Causa raíz:** `IndexData` no estaba en la lista de eliminación lógica ni tenía columnas.
+- **Corrección:** `deletedAt` y `deletedById` (migración `20261130224413_eliminacion_logica_indices_cargados_a_mano`); el modelo en la lista y su ruta en `soft`; el SQL directo del listado y del último valor filtra `deletedAt`; el `upsert` de la carga manual reactiva la fila del período (el único sigue completo) y el del lector del sistema nombra `deletedAt`. El cálculo de ajustes no cambia: lee por la extensión y vuelve al valor del sistema.
+- **Prueba de regresión:** CP-3599 a CP-3604.
+- **Evidencia rojo/verde:** CP-3599, CP-3601 y CP-3602 fallaron contra la rama anterior y pasan con la corrección; CP-3600 pasa antes y después; el ensayo pasa con la verificación 62. Ejecutado en local (30 nov).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 

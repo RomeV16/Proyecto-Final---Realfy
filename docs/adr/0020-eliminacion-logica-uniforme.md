@@ -22,9 +22,12 @@ sus etapas con `deletedVia`; el tipo de embudo y el orden de etapa son únicos s
 los vivos. Como la clave foránea de un interesado ya no frena un alta o un cambio de etapa
 que llega a la vez que la eliminación, quien elimina toma el embudo con `FOR UPDATE` y quien
 pone un interesado en él lo toma vivo con `FOR SHARE` (`modules/pipelines/pipeline-lock.ts`).
-Siguen pendientes servicios y categorías de reclamo, emisores, puntos de venta y
-certificado ARCA, índices cargados a mano, adjuntos y datos de persona y propiedad, y
-borradores de liquidación.
+Los índices cargados a mano también: el SQL directo del listado y del último valor
+filtra `deletedAt`, el cálculo de ajustes lee por la extensión, y el único por
+inmobiliaria, índice y período sigue completo (cargar otra vez el período reactiva la
+fila con un `upsert` que pone `deletedAt: null`). Siguen pendientes servicios y
+categorías de reclamo, emisores, puntos de venta y certificado ARCA, adjuntos y datos de
+persona y propiedad, y borradores de liquidación.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa

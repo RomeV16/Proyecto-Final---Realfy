@@ -2789,7 +2789,9 @@ que todas estén bien.
 
 Un valor cargado a mano tiene prioridad sobre el del sistema para el mismo
 índice y período, y vale solo para la inmobiliaria que lo cargó. Si después se
-lo borra, el ajuste vuelve a usar el valor del sistema.
+lo elimina, el ajuste vuelve a usar el valor del sistema; los ajustes ya aplicados no
+cambian. El valor eliminado no se borra: queda guardado con quién y cuándo, y cargar otra
+vez ese índice y período lo reemplaza con el valor nuevo.
 
 ### Perfil
 
