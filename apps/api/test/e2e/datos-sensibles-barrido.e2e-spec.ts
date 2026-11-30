@@ -1,6 +1,7 @@
 import { CallHandler, Controller, ExecutionContext, Get, INestApplication } from '@nestjs/common';
 import { tap } from 'rxjs';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ClsService } from 'nestjs-cls';
 import request from 'supertest';
 import { writeFileSync } from 'node:fs';
 import {
@@ -23,6 +24,10 @@ import { concretePaths, discoverRoutes, pdfDefinitionText, responseText, roleRea
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { PdfRendererService } from '../../src/common/pdf/pdf-renderer.service';
 import { S3Service } from '../../src/common/media/s3.service';
+import { FileService } from '../../src/common/files/file.service';
+import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
+import { TenantContextService } from '../../src/common/tenant/tenant-context.service';
+import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { NotPersonData } from '../../src/common/read-policy/read-resource.decorator';
 import { REPORT_KEYS } from '../../src/modules/reports/report-registry';
 import { byCode } from '../../src/common/compare';
@@ -37,7 +42,7 @@ import { byCode } from '../../src/common/compare';
 
 const PASSWORD = 'Password123!';
 
-type Kind = 'cuit' | 'dni' | 'cbu' | 'alias' | 'banco';
+type Kind = 'cuit' | 'dni' | 'cbu' | 'alias' | 'banco' | 'archivo';
 
 /** Personas con datos inconfundibles y ficticios (prefijo 99, banco 999). Las tres primeras son las del barrido; la 4 y
  * la 5 las cargan los roles restringidos en las pruebas de escritura. */
@@ -50,6 +55,12 @@ const SENTINELS = [
 ] as const;
 const FIXTURE = SENTINELS.slice(0, 3);
 
+/**
+ * Nombre original de un documento de la persona 1 guardado en el almacén de archivos (ADR-0024). Lo leen solo los
+ * roles con `persons.files`: el almacén no lo entrega a los demás y el enmascarado por defecto lo tapa.
+ */
+const FILE_NAME_SENTINEL = 'DOCUMENTO.CENTINELA.UNO';
+
 const dotted = (dni: string) => `${dni.slice(0, 2)}.${dni.slice(2, 5)}.${dni.slice(5)}`;
 
 /** Formas en que cada dato puede salir escrito. El CUIT se busca antes que el DNI (lo contiene). */
@@ -59,6 +70,7 @@ const FORMS: Array<{ kind: Kind; person: number; forms: string[] }> = [
   ...SENTINELS.map((s) => ({ kind: 'dni' as Kind, person: s.n, forms: [s.dni, dotted(s.dni)] })),
   ...SENTINELS.map((s) => ({ kind: 'alias' as Kind, person: s.n, forms: [s.alias] })),
   ...SENTINELS.map((s) => ({ kind: 'banco' as Kind, person: s.n, forms: [s.bank] })),
+  { kind: 'archivo', person: 1, forms: [FILE_NAME_SENTINEL] },
 ];
 
 /** Datos centinela que aparecen en un texto, como `cuit:2`, `cbu:1`... */
@@ -343,6 +355,8 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       .useValue(pdfRenderer)
       .overrideProvider(S3Service)
       .useValue(memoryS3)
+      .overrideProvider(OBJECT_STORAGE)
+      .useValue(new FakeObjectStorage())
       .compile();
     app = moduleFixture.createNestApplication({ rawBody: true });
     app.setGlobalPrefix('api');
@@ -607,6 +621,19 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const billDocument = await prisma.baseClient.billDocument.create({
       data: { tenantId, channel: 'Archivo', sha256: 'barrido-sensible', storageKey: 'bills/barrido.pdf' } as never,
     });
+    // Un documento de la persona 1 en el almacén de archivos, con un nombre centinela: el barrido abre el archivo y
+    // sus metadatos con cada rol (GET /files/:id y /files/:id/meta).
+    const adminUser = await prisma.baseClient.user.findFirstOrThrow({ where: { tenantId, role: UserRole.Admin } });
+    const storedDocument = await app.get(ClsService).run(async () => {
+      app.get(TenantContextService).setTenantId(tenantId);
+      app.get(TenantContextService).setUserId(adminUser.id);
+      return app.get(FileService).store({
+        purpose: 'PersonDocument',
+        ownerId: p1,
+        content: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n', 'latin1'),
+        originalName: `${FILE_NAME_SENTINEL}.pdf`,
+      });
+    });
     const receipts = await prisma.baseClient.receipt.findMany({ where: { tenantId }, select: { id: true } });
     const accounts = await prisma.baseClient.financialAccount.findMany({ where: { tenantId }, select: { id: true } });
     const statements = await prisma.baseClient.ownerStatement.findMany({ where: { tenantId }, select: { id: true } });
@@ -647,6 +674,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       conversations: [conversation.id],
       documents: [billDocument.id],
       'move-outs': [moveOut.id],
+      files: [storedDocument.id],
     });
 
     // ── Portal de la inquilina (persona 1).
@@ -682,7 +710,10 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     const exposing = new Set(hits.map((h) => h.route));
     expect(exposing).toContain('GET /api/persons/:id');
     expect(exposing).toContain('GET /api/persons/export/csv');
-    expect(hits.flatMap((h) => h.found)).toEqual(expect.arrayContaining(['dni:1', 'cuit:2', 'cbu:2', 'alias:3', 'banco:1']));
+    expect(hits.flatMap((h) => h.found)).toEqual(expect.arrayContaining(['dni:1', 'cuit:2', 'cbu:2', 'alias:3', 'banco:1', 'archivo:1']));
+    // El archivo y sus metadatos se recorren: el Admin abre el documento y ve su nombre original.
+    expect(reached).toContain('GET /api/files/:id');
+    expect(reached).toContain('GET /api/files/:id/meta');
   }, 600000);
 
   /** Política de la prueba: documentos y datos bancarios, solo Admin y Gerente. */
@@ -713,13 +744,23 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
     // Los que sí pueden leer siguen viendo todo.
     const gerente = await get(tokens[UserRole.Gerente], `/persons/${ids.persons[0]}`).expect(200);
     expect(gerente.body.dni).toBe(SENTINELS[0].dni);
+    // Sin persons.files, los metadatos del documento llegan sin el nombre y el archivo no se abre.
+    const [fileId] = ids.files;
+    expect((await get(tokens[UserRole.Ventas], `/files/${fileId}/meta`).expect(200)).body).toMatchObject({ canOpen: false, originalName: null });
+    await get(tokens[UserRole.Ventas], `/files/${fileId}`).expect(403);
+    expect((await get(tokens[UserRole.Gerente], `/files/${fileId}/meta`).expect(200)).body.originalName).toBe(`${FILE_NAME_SENTINEL}.pdf`);
   }, 1200000);
 
   it('CP-3247 — con la política que le oculta todo al Gerente, tampoco las rutas de gestión le entregan un centinela', async () => {
     await request(app.getHttpServer())
       .put('/api/tenants/me/read-policy')
       .set(auth(tokens[UserRole.Admin]))
-      .send({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin], 'persons.bankAccounts': [UserRole.Admin] })
+      .send({
+        ...DEFAULT_READ_POLICY,
+        'persons.document': [UserRole.Admin],
+        'persons.bankAccounts': [UserRole.Admin],
+        'persons.files': [UserRole.Admin],
+      })
       .expect(200);
     try {
       const { hits } = await sweep(staffRoutes().filter((r) => roleReaches(r, UserRole.Gerente)), tokens[UserRole.Gerente]);
