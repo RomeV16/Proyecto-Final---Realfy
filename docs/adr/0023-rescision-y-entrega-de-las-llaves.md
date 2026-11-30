@@ -46,7 +46,32 @@ esa regla (DEF-556):
    motivo. Es un cargo del sistema que toma el egreso del depósito; con el egreso ya confirmado no se crea y la
    respuesta dice que se cobre por fuera. Nunca se cobra solo. Deshacer la entrega vuelve a ocupar la propiedad,
    con control de superposición.
-4. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
+4. **La propiedad queda ocupada hasta la entrega.** Liberarla con las llaves no alcanza: un rescindido entregado
+   tarde sigue ocupándola hasta ese día, porque sus días se le cobran al inquilino anterior (el cargo por la
+   ocupación posterior). Sin esta regla se activaba otro alquiler que empezaba antes de la entrega y los mismos días
+   quedaban cobrados a dos inquilinos (DEF-595, la prueba del despliegue en demostración). Hasta cuándo ocupa cada
+   uno lo decide una sola función (`occupiedUntil` y `occupyingRentalsWhere` en `contract-end.ts`):
+
+   | Estado del contrato | Ocupa la propiedad hasta |
+   |---|---|
+   | Borrador, Renovado, Archivado | no la ocupa |
+   | Activo | su fin efectivo: el fin real o la prórroga de palabra, y si no el pactado |
+   | Rescindido con la rescisión nueva, sin entrega | sin fin, hasta «Registrar entrega» |
+   | Rescindido con la rescisión nueva, entregado | la posterior entre su fin real (la fecha de la rescisión) y la entrega |
+   | Vencido | la posterior entre su fin real y su entrega; la entrega de un vencido deja el fin real en ese día |
+   | Vencido sin fin real (importado «sin decisión») | no la ocupa: no se factura después de su fin pactado |
+   | Rescindido con la rescisión anterior, sin fecha de rescisión | no la ocupa: esa rescisión liberaba la propiedad |
+
+   Lo usan todos los caminos que ocupan la propiedad: crear un contrato activo, activar un borrador, reactivar un
+   vencido, extender el fin por PATCH, la prórroga de palabra, la renovación (la de un activo no miraba la
+   superposición y ahora sí), deshacer una entrega y el importador en lote. Que un contrato termine el día en que
+   empieza el siguiente no es pisarse, como antes. Además, una entrega posterior a lo que el contrato ocupaba (una
+   entrega tardía de un activo cuyo fin pactado ya pasó) no puede pisar a otro alquiler que ya empezó: 409
+   `HANDOVER_OVERLAPS_CONTRACT` con ese contrato y la última fecha posible. Con un rescindido pendiente de entrega
+   no puede pasar (la propiedad seguía ocupada), pero el control es el mismo. Y el cargo por la ocupación
+   posterior no se crea si sus días pisan los de otro contrato (un dato de antes de esta regla): 409
+   `POST_TERMINATION_OVERLAPS_CONTRACT`.
+5. **Lo de antes, sin inventar.** Los rescindidos con la rescisión anterior facturan hasta el menor entre su fin
    real y el día de su cierre en Buenos Aires (la rescisión anterior no tocaba el fin real de una prórroga de
    palabra). La migración los fecha solo si la auditoría del pedido lo respalda y ninguna liquidación lo
    contradice, y completa la entrega solo si de hecho se entregó (la propiedad ya no figura ocupada o tiene otro
@@ -54,8 +79,8 @@ esa regla (DEF-556):
 
 ## Consecuencias
 
-- Ningún día se factura dos veces (el fin no se mueve y la propiedad no se libera sin las llaves) y ninguno se
-  pierde en silencio (se informan y se ofrecen como cargo).
+- Ningún día se factura dos veces (el fin no se mueve, la propiedad no se libera sin las llaves y queda ocupada
+  hasta la entrega) y ninguno se pierde en silencio (se informan y se ofrecen como cargo).
 - Una rescisión nunca deja una liquidación aprobable posterior al fin real: con borradores posteriores no
   termina, la generación relee el fin con el contrato bloqueado y una liquidación posterior al fin de un contrato
   cerrado no pasa a revisión, aprobada ni enviada.
