@@ -6,7 +6,7 @@ import {
   findTransitionPath,
 } from '@realfy/shared';
 import { applyOperationTransition } from '../properties/operation-state';
-import { lockPropertyRow } from '../properties/property-lock';
+import { lockPropertyRow, lockPropertyRowEvenIfDeleted } from '../properties/property-lock';
 import { PENDING_HANDOVER } from './contract-end';
 
 /** Qué operación ocupa cada tipo de contrato y en qué estado la deja. La venta no ocupa nada. */
@@ -87,7 +87,10 @@ export async function releaseRentalOperation(
 ): Promise<{ operationId: string; from: PropertyState } | null> {
   const target = OCCUPATION[contract.contractType];
   if (!target) return null;
-  await lockPropertyRow(tx, contract.propertyId);
+  // Una propiedad eliminada (con un rescindido de antes, pendiente de entrega) también se libera, y bajo el mismo
+  // bloqueo de su fila: si no, dos entregas simultáneas se verían ocupando la una a la otra y ninguna la liberaría,
+  // y una restauración simultánea no se turnaría con la entrega.
+  if (!(await lockPropertyRow(tx, contract.propertyId))) await lockPropertyRowEvenIfDeleted(tx, contract.propertyId);
 
   const stillActive = await tx.contract.count({
     where: {

@@ -420,6 +420,17 @@ export class PropertiesService {
           where: { id: { in: published.map((l: { id: string }) => l.id) } },
           data: { status: ListingStatus.Pausado, updatedByUserId: userId ?? null },
         });
+        // Cada aviso deja su registro, como la baja deja el de cada parte que cae.
+        for (const l of published as Array<{ id: string; portal: string; operationType: string }>) {
+          await this.audit.record(tx, {
+            action: 'UPDATE',
+            entity: 'PropertyListing',
+            entityId: l.id,
+            before: { id: l.id, portal: l.portal, operationType: l.operationType, status: ListingStatus.Publicado },
+            after: { id: l.id, portal: l.portal, operationType: l.operationType, status: ListingStatus.Pausado },
+            metadata: { operation: 'properties.restore-cascade', propertyId: id },
+          });
+        }
       }
       const listingsPaused = published.map((l: { id: string; portal: string; operationType: string }) => ({
         id: l.id,

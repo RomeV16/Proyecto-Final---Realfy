@@ -19,6 +19,7 @@ import { PropertyOwnershipsService } from './property-ownerships.service';
 import { Roles } from '../../common/auth/roles.decorator';
 import { MANAGEMENT_ROLES, SALES_ROLES } from '../../common/auth/role-groups';
 import { AuditOperation } from '../../common/audit/audit-operation.decorator';
+import { MaskReads } from '../../common/read-policy/read-resource.decorator';
 
 @Controller('properties')
 export class PropertiesController {
@@ -95,6 +96,7 @@ export class PropertiesController {
    * tenían y sus avisos publicados quedan pausados: no se republica sola.
    * Admin and Gerente only (los mismos que eliminan).
    */
+  @MaskReads('persons.document', 'persons.bankAccounts')
   @Roles(...MANAGEMENT_ROLES)
   @AuditOperation('properties.restore', 'UPDATE')
   @Post(':id/restore')
