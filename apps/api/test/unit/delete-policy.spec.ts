@@ -118,6 +118,7 @@ const NON_PRISMA_RECEIVERS: Record<string, string> = {
   uploadStore: 'archivos subidos en memoria (Map) del importador',
   enCurso: 'cálculos en curso (Set) de las prioridades',
   s3: 'almacenamiento de objetos; lo trata la política de archivos (plan §5), no la de filas',
+  storage: 'almacenamiento de objetos del almacén de archivos (ADR-0024): borra el objeto recién escrito cuya fila no se pudo guardar',
   indexDataService: 'método del servicio de índices llamado desde su controlador',
 };
 

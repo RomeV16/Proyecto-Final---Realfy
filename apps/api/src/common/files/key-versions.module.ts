@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 export function keyVersionsInUse(prisma: Pick<PrismaService, 'baseClient'>): KeyVersionsInUse {
   return async () => {
     const rows = await prisma.baseClient.$queryRaw<Array<{ v: number }>>`
+      -- incluye eliminados: un archivo eliminado se puede restaurar y sigue necesitando su versión de clave.
       SELECT DISTINCT (get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6))::int AS v FROM "stored_files"`;
     return rows.map((row) => row.v);
   };

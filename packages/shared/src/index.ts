@@ -1564,6 +1564,9 @@ export {
   KeyHolder,
 } from './enums';
 export { salesMachine, OPEN_SALES_STATUSES } from './state-machine/sales-state-machine';
+
+// ─── Almacén de archivos cifrados (ADR-0024) ─────────────
+export { FileClass, FileOwnerType, FilePurpose, FileVariant, FileStatus, PortalAudience } from './enums';
 export {
   SALES_DOC_TEMPLATE,
   SALES_DOC_CODES,

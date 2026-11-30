@@ -84,6 +84,7 @@ export class AccessLogService {
    */
   async distinctSensitiveOpens(tenantId: string, actorId: string, since: Date, exceptFileId: string | null): Promise<number> {
     const rows = await this.prisma.baseClient.$queryRaw<Array<{ n: number }>>(Prisma.sql`
+      -- incluye eliminados: lo que el usuario abrió cuenta para el volumen aunque el archivo se haya eliminado después.
       SELECT count(DISTINCT l."subjectId")::int AS n
       FROM "sensitive_access_logs" l
       JOIN "stored_files" f ON f."id" = l."subjectId" AND f."tenantId" = l."tenantId"
