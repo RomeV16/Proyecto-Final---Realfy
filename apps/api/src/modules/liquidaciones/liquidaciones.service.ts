@@ -2125,7 +2125,8 @@ export class LiquidacionesService implements OnModuleInit {
     ];
     const finals = adjustments.filter((a) => a.trueUpOfId);
     if (finals.length === 0) return [];
-    const from = monthOf(finals.map((f) => f.adjustmentDate).reduce((a, b) => (b < a ? b : a)));
+    // El definitivo más temprano (hay al menos uno: el arreglo vacío ya volvió).
+    const from = monthOf(finals.map((f) => f.adjustmentDate).reduce((a, b) => (b < a ? b : a), finals[0].adjustmentDate));
     if (from.getTime() >= upTo.getTime()) return [];
     const range = { gte: from, lt: upTo };
     const [liqs, lines, charges, settlements] = await Promise.all([
@@ -2459,7 +2460,7 @@ export class LiquidacionesService implements OnModuleInit {
   private async reportAfter(contractId: string, period: string) {
     const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
     // El más tardío de los tres meses (`YYYY-MM` se ordena como texto).
-    const latest = [period, periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a));
+    const latest = [periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a), period);
     return this.rentDifferenceReport(contractId, latest);
   }
 
