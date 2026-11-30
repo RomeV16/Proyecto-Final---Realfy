@@ -1,7 +1,8 @@
 'use client';
 
+import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { FiscalCondition, PayoutMethod, PersonType } from '@realfy/shared';
+import { FiscalCondition, PERSON_CREATE_ROLES, PayoutMethod, PersonType } from '@realfy/shared';
 import { personFormSchema } from '@realfy/shared/schemas';
 import { apiClient } from '@/lib/api-client';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -55,6 +56,11 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   const t = useTranslations('persons');
   const tForm = useTranslations('persons.form');
   const tCommon = useTranslations('common');
+  const tRoles = useTranslations('persons.roles');
+  // Roles del alta (varios a la vez); en la edición se cambian en la sección de roles de la ficha.
+  const [roles, setRoles] = useState<string[]>([]);
+  const toggleRole = (role: string) =>
+    setRoles((prev) => (prev.includes(role) ? prev.filter((r) => r !== role) : PERSON_CREATE_ROLES.filter((r) => r === role || prev.includes(r))));
   const { values: form, set, errors, formError, submitting, submit } = useZodForm({
     schema: personFormSchema,
     initialValues: { ...EMPTY_PERSON, ...initialData },
@@ -91,6 +97,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
       ...(mode === 'create'
         ? { bankName: text(form.bankName), cbu: text(form.cbu), bankAlias: text(form.bankAlias) }
         : {}),
+      ...(mode === 'create' && roles.length > 0 ? { roles } : {}),
     });
     if (mode === 'create') {
       const res = await apiClient<{ id: string }>('/persons', { method: 'POST', body: JSON.stringify(body) });
@@ -133,6 +140,30 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
           </FormField>
         </div>
       </FormShell.Section>
+      {mode === 'create' && (
+        <FormShell.Section title={tForm('roles')} className="max-w-sm sm:max-w-none">
+          <fieldset aria-describedby="person-roles-hint">
+            <legend className="sr-only">{tForm('roles')}</legend>
+            <p id="person-roles-hint" className="mb-2 text-xs text-[var(--color-muted)]">
+              {tForm('rolesHint')}
+            </p>
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {PERSON_CREATE_ROLES.map((role) => (
+                <label key={role} className="inline-flex items-center gap-2 text-sm text-[var(--color-text)]">
+                  <input
+                    type="checkbox"
+                    checked={roles.includes(role)}
+                    onChange={() => toggleRole(role)}
+                    disabled={submitting}
+                    className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-brand-500)]"
+                  />
+                  {tRoles(role)}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </FormShell.Section>
+      )}
       <FormShell.Section title={tForm('partyData')} className="max-w-sm sm:max-w-none">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <FormField label={tForm('personType')} error={errors.personType}>

@@ -40,7 +40,8 @@ const cbuSchema = z.string().regex(/^\d{22}$/, 'CBU must be exactly 22 digits');
 /** Identificador de otro sistema (legado, planilla); único por inmobiliaria. */
 export const externalRefSchema = z.string().trim().min(1).max(100);
 
-export const CreatePersonSchema = z.object({
+/** Los datos de la ficha de una persona (sin sus roles). */
+export const PersonFieldsSchema = z.object({
   firstName: z.string().min(1).max(200),
   lastName: z.string().min(1).max(200),
   email: z.string().email().max(300).optional().nullable(),
@@ -63,7 +64,29 @@ export const CreatePersonSchema = z.object({
   notes: z.string().max(5000).optional().nullable(),
 });
 
-export const UpdatePersonSchema = CreatePersonSchema.partial();
+/**
+ * Roles que se pueden elegir al dar de alta una persona. Proveedor e interesado necesitan su perfil o su consulta, que
+ * nacen en sus propias pantallas: la API los rechaza con `ROLE_REQUIRES_OWN_FLOW`.
+ */
+export const PERSON_CREATE_ROLES: readonly PersonRole[] = [
+  PersonRole.Propietario,
+  PersonRole.Inquilino,
+  PersonRole.Garante,
+  PersonRole.Comprador,
+  PersonRole.Apoderado,
+];
+
+/** Alta: los datos de la ficha más, opcionalmente, sus roles (sin repetidos). */
+export const CreatePersonSchema = PersonFieldsSchema.extend({
+  roles: z
+    .array(z.nativeEnum(PersonRole))
+    .max(Object.values(PersonRole).length)
+    .refine((roles) => new Set(roles).size === roles.length, { message: 'Roles must not repeat' })
+    .optional(),
+});
+
+/** Edición de la ficha: los roles se cambian en `/persons/:id/roles`, no acá. */
+export const UpdatePersonSchema = PersonFieldsSchema.partial();
 
 // ─── Person Filtering ───────────────────────────────────
 

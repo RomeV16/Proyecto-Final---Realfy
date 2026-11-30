@@ -24,6 +24,7 @@ import {
 } from '../../common/media/file-signature';
 import {
   CreatePersonSchema,
+  PERSON_CREATE_ROLES,
   UpdatePersonSchema,
   PersonFilterSchema,
   AssignPersonRoleSchema,
@@ -218,7 +219,18 @@ export class PersonsService {
 
     const tenantId = this.tenantContext.getTenantId()!;
 
-    const { rest: body, bank } = splitBankShortcut(validated as Record<string, any>);
+    const { roles: wantedRoles, ...fields } = validated as Record<string, any>;
+    const roles = (wantedRoles ?? []) as PersonRole[];
+    const ownFlow = roles.find((role) => !PERSON_CREATE_ROLES.includes(role));
+    if (ownFlow) {
+      throw new BadRequestException({
+        error: 'ROLE_REQUIRES_OWN_FLOW',
+        message: `The ${ownFlow} role is assigned from its own screen (provider profile or lead), not when creating a person`,
+        role: ownFlow,
+      });
+    }
+
+    const { rest: body, bank } = splitBankShortcut(fields);
     const rest = pickPersonFields(body);
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
@@ -226,21 +238,29 @@ export class PersonsService {
 
     let person;
     try {
-      person = await this.prisma.client.person.create({
-        data: {
-          ...rest,
-          tenantId,
-          bankAccounts: defaultAccountForCreate(
+      // La persona y sus roles en la misma transacción: si el alta falla, no queda ningún rol suelto.
+      person = await this.prisma.client.$transaction(async (tx: any) => {
+        const created = await tx.person.create({
+          data: {
+            ...rest,
             tenantId,
-            bank,
-            personName(rest as { firstName: string; lastName: string }),
-          ),
-        } as any,
-        include: {
-          roles: true,
-          documents: true,
-          bankAccounts: BANK_ACCOUNTS_INCLUDE,
-        },
+            bankAccounts: defaultAccountForCreate(
+              tenantId,
+              bank,
+              personName(rest as { firstName: string; lastName: string }),
+            ),
+          } as any,
+          select: { id: true },
+        });
+        for (const role of roles) await ensureRole(tx, created.id, role);
+        return tx.person.findFirst({
+          where: { id: created.id },
+          include: {
+            roles: true,
+            documents: true,
+            bankAccounts: BANK_ACCOUNTS_INCLUDE,
+          },
+        });
       });
     } catch (err) {
       await rethrowIfDeletedOwnerConflict(err, this.prisma.client.person, rest, DELETED_OWNER_CODES, 'personId');
@@ -248,7 +268,7 @@ export class PersonsService {
     }
 
     this.logger.log(
-      `Person created: personId=${person.id} name=${person.firstName} ${person.lastName} tenantId=${tenantId}`,
+      `Person created: personId=${person.id} name=${person.firstName} ${person.lastName} tenantId=${tenantId} roles=${roles.join(',')}`,
     );
 
     return person;

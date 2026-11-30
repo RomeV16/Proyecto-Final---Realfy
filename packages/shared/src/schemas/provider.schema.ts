@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CreatePersonSchema } from './person.schema';
+import { PersonFieldsSchema } from './person.schema';
 import { DeletedFilterSchema } from './deleted-filter.schema';
 
 // ─── Provider Profile CRUD ──────────────────────────────
@@ -27,7 +27,7 @@ export const UpdateProviderProfileSchema = z.object({
  * resto es de la persona. Cualquier otro campo se rechaza: nada que no esté
  * listado llega a la base.
  */
-const providerPersonFields = CreatePersonSchema.omit({ notes: true });
+const providerPersonFields = PersonFieldsSchema.omit({ notes: true });
 
 export const CreateProviderSchema = providerPersonFields
   .extend({

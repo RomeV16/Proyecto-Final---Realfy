@@ -1470,6 +1470,8 @@
    "updating": "Updating person…",
    "error": "Could not save the person. Try again.",
    "partyData": "Identity and address",
+   "roles": "Roles",
+   "rolesHint": "You can check several. Providers and leads are added from their own screens.",
    "personType": "Person type",
    "personTypePlaceholder": "Select a type",
    "dni": "Document (ID)",
