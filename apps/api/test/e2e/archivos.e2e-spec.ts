@@ -509,6 +509,45 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
     });
   });
 
+  describe('restricciones de la base (B3 de la revisión del PR #284)', () => {
+    /** Inserta una fila directamente en la base, como haría quien tiene escritura en ella. */
+    const insert = (overrides: Record<string, unknown>) => {
+      const id = randomUUID();
+      return rawPrisma().storedFile.create({
+        data: {
+          id,
+          tenantId: tenantA,
+          ownerType: 'Person',
+          ownerId: personA,
+          purpose: 'PersonDocument',
+          dataClass: 'Sensible',
+          objectKey: `v1/${tenantA}/${id}`,
+          mimeType: 'application/pdf',
+          sizeBytes: 1,
+          storedBytes: 34,
+          storedSha256: 'a'.repeat(64),
+          dekWrapped: new Uint8Array(67),
+          ...overrides,
+        } as never,
+      });
+    };
+
+    it('CP-3402 — la clase y el tipo de dueño los fija el propósito, la miniatura tiene padre y cada original a lo sumo una', async () => {
+      await expect(insert({ dataClass: 'Interno' })).rejects.toThrow(/stored_files_purpose_class_check/);
+      await expect(insert({ purpose: 'PropertyPhoto', ownerType: 'Property', dataClass: 'Sensible' })).rejects.toThrow(/stored_files_purpose_class_check/);
+      await expect(insert({ ownerType: 'Ticket' })).rejects.toThrow(/stored_files_purpose_owner_check/);
+      await expect(insert({ variant: 'Miniatura' })).rejects.toThrow(/stored_files_variant_parent_check/);
+      const property = await rawPrisma().property.create({ data: { tenantId: tenantA, title: 'Casa de la prueba', type: 'Casa' } as never });
+      const photo = { purpose: 'PropertyPhoto', ownerType: 'Property', ownerId: property.id, dataClass: 'Interno', mimeType: 'image/jpeg' };
+      const original = await insert(photo);
+      await expect(insert({ ...photo, parentId: original.id })).rejects.toThrow(/stored_files_variant_parent_check/);
+      await insert({ ...photo, variant: 'Miniatura', parentId: original.id });
+      await expect(insert({ ...photo, variant: 'Miniatura', parentId: original.id })).rejects.toThrow(/Unique constraint|parentId/);
+      await rawPrisma().storedFile.deleteMany({ where: { parentId: original.id } });
+      await rawPrisma().storedFile.deleteMany({ where: { id: original.id } });
+    });
+  });
+
   describe('registro de solo inserción', () => {
     it('CP-3375 — UPDATE, DELETE y TRUNCATE sobre sensitive_access_logs fallan en la base', async () => {
       const [row] = await logsOf(tenantA, (await rawPrisma().storedFile.findFirstOrThrow({ where: { tenantId: tenantA } })).id);
