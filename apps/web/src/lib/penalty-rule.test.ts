@@ -6,10 +6,15 @@ describe('penalty-rule', () => {
     const rule = { mode: 'daily_percent' as const, value: '0.0035', graceDays: 3, maxMultiplier: '2.5' };
     expect(ruleToForm(rule, 'es')).toMatchObject({ value: '0,35', maxMultiplier: '2,5' });
     expect(ruleToForm(rule, 'en')).toMatchObject({ value: '0.35', maxMultiplier: '2.5' });
-    const typedEs = { ...ruleToForm(rule, 'es'), value: '1,5', maxMultiplier: '1.500' };
-    expect(formToRule(typedEs, 'es')).toMatchObject({ ok: true, value: { value: '0.015', maxMultiplier: '1500' } });
+    const typedEs = { ...ruleToForm(rule, 'es'), value: '1,5', maxMultiplier: '1,5' };
+    expect(formToRule(typedEs, 'es')).toMatchObject({ ok: true, value: { value: '0.015', maxMultiplier: '1.5' } });
     const ambiguous = formToRule({ ...ruleToForm(rule, 'es'), value: '1.5' }, 'es');
     expect(ambiguous.ok).toBe(false);
+    // CP-3032: «1.000» de tasa diaria y «2.000» de tope no son 1000 % ni 2000 veces.
+    expect(formToRule({ ...ruleToForm(rule, 'es'), value: '1.000' }, 'es').ok).toBe(false);
+    expect(formToRule({ ...ruleToForm(rule, 'es'), maxMultiplier: '2.000' }, 'es').ok).toBe(false);
+    expect(formToRule({ ...ruleToForm(rule, 'es'), value: '101' }, 'es').ok).toBe(false);
+    expect(formToRule({ ...ruleToForm(rule, 'es'), maxMultiplier: '100' }, 'es').ok).toBe(false);
   });
 
   it('CP-2941 — correr la coma decimal es exacto, sin coma flotante', () => {

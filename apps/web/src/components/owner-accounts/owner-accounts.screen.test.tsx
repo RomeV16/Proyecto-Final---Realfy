@@ -422,13 +422,15 @@ describe('Locadores: cuenta corriente', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Registrar pago' }));
     expect(await within(dialog).findByText('Elegí la cuenta de donde sale el dinero.')).toBeInTheDocument();
 
+    await user.clear(within(dialog).getByLabelText(/Importe/));
+    await user.type(within(dialog).getByLabelText(/Importe/), '45.000,50');
     await user.selectOptions(account, CAJA);
     await user.selectOptions(within(dialog).getByLabelText(/Forma de pago/), 'EntregaEfectivo');
     await user.type(within(dialog).getByLabelText(/Nota/), 'adelanto');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar pago' }));
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/owners/${ANA}/payouts`);
-    expect(bodyOf(0)).toMatchObject({ accountId: CAJA, method: 'EntregaEfectivo', amount: '46000.00', note: 'adelanto' });
+    expect(bodyOf(0)).toMatchObject({ accountId: CAJA, method: 'EntregaEfectivo', amount: '45000.50', note: 'adelanto' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith(expect.stringContaining('Pago registrado')));
   });
 

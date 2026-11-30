@@ -238,12 +238,12 @@ describe('Renovar', () => {
     const { user, dialog, onChanged } = await openRenew();
     const rent = dialog.getByLabelText(/Alquiler nuevo/);
     await user.clear(rent);
-    await user.type(rent, '200000');
+    await user.type(rent, '200.000');
     await user.selectOptions(dialog.getByLabelText('Regla de ajuste'), 'FixedPercent');
     await user.selectOptions(dialog.getByLabelText('Cada cuánto'), 'Semestral');
     await user.type(dialog.getByLabelText(/Porcentaje por ajuste/), '12');
     await user.click(dialog.getByLabelText('Gabriel Garante'));
-    await user.type(dialog.getByLabelText('Honorarios de renovación'), '96000');
+    await user.type(dialog.getByLabelText('Honorarios de renovación'), '96.000');
     await user.selectOptions(dialog.getByLabelText('Moneda'), 'USD');
     await user.type(dialog.getByLabelText('Notas'), 'Dos años');
     await user.click(dialog.getByRole('button', { name: 'Renovar' }));

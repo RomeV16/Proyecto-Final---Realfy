@@ -197,7 +197,7 @@ describe('alta', () => {
   it('valida con el esquema compartido y devuelve el primer campo con error', () => {
     expect(checkDraft(draft({ payers: [] }), 'es')).toEqual({ ok: false, field: 'payers' });
     expect(checkDraft(draft({ installments: '0' }), 'es')).toEqual({ ok: false, field: 'installments' });
-    expect(checkDraft(draft({ baseAmount: 'abc' }), 'es')).toMatchObject({ ok: false, field: 'baseAmount' });
+    expect(checkDraft(draft({ baseAmount: 'abc' }), 'es')).toEqual({ ok: false, field: 'baseAmount', message: 'validation.numberFormat' });
   });
 
   it('CP-2952 — los importes y porcentajes del honorario se leen según el idioma', () => {

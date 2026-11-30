@@ -138,7 +138,7 @@ describe('PropertyOwnerships', () => {
     await user.click(await within(dialog).findByRole('button', { name: /Beto Cotitular/ }));
     await user.type(within(dialog).getByLabelText('Porcentaje (opcional)'), '150');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(await within(dialog).findByText(/Ingresá un porcentaje mayor que 0/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/El porcentaje es demasiado grande \(hasta 100\)/)).toBeInTheDocument();
     expect(mutations()).toHaveLength(0);
 
     await user.clear(within(dialog).getByLabelText('Porcentaje (opcional)'));

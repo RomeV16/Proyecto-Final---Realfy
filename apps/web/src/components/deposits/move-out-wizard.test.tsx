@@ -209,7 +209,7 @@ describe('MoveOutWizard', () => {
     setup();
     await userEvent.type(await screen.findByLabelText(/Tipo de cambio/), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Ver la liquidación' }));
-    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(calls('').filter(([p]) => String(p).includes('preview'))).toHaveLength(0);
     await userEvent.clear(screen.getByLabelText(/Tipo de cambio/));
     await userEvent.type(screen.getByLabelText(/Tipo de cambio/), '1200,5');

@@ -83,7 +83,7 @@ describe('NcInvoiceForm', () => {
     await user.type(await screen.findByLabelText(/Motivo/), 'Error en el importe');
     const amount = screen.getByLabelText(/Importe a acreditar/);
     await user.clear(amount);
-    await user.type(amount, '1000,50');
+    await user.type(amount, '1.000,50');
     await user.click(screen.getByRole('button', { name: 'Emitir nota de crédito' }));
 
     await waitFor(() => expect(push).toHaveBeenCalledWith('/es/invoices/nc-9'));

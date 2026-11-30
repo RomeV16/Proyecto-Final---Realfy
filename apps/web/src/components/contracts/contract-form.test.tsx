@@ -24,7 +24,21 @@ vi.mock('next/navigation', async (importOriginal) => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
-import { ContractForm } from './contract-form';
+import { ContractForm, type FormData as WizardForm } from './contract-form';
+
+const INITIAL_FOR_TEST = {
+  propertyId: 'p-1',
+  property: { id: 'p-1', title: 'Depto de prueba', street: 'Calle Ficticia' },
+  contractType: 'Alquiler',
+  startDate: '2026-01-01',
+  endDate: '2027-12-31',
+  currency: 'ARS',
+  adjustmentType: 'IPC',
+  adjustmentPeriod: 'Trimestral',
+  persons: [],
+  lessors: [],
+  guarantees: [],
+} as unknown as WizardForm;
 
 const PROPERTY = { id: 'p-1', title: 'Depto de prueba', street: 'Calle Ficticia' };
 const PERSONS = [
@@ -436,16 +450,17 @@ describe('ContractForm — convenciones de liquidación', () => {
     });
   });
 
-  it('un límite de reparaciones inválido no se manda', async () => {
+  it('CP-3031 — un límite de reparaciones que no se entiende no deja avanzar', async () => {
     const user = await toPriceStep();
     await user.type(await screen.findByLabelText('Límite de reparaciones propio'), 'mucho');
     await user.type(screen.getAllByPlaceholderText('0.00')[0], '100000');
     await user.selectOptions(screen.getByLabelText(/^Índice o tipo de ajuste/), 'IPC');
     await user.selectOptions(screen.getByLabelText(/^Cada cuánto se ajusta/), 'Trimestral');
     await user.click(screen.getByRole('button', { name: 'Siguiente' }));
-    await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
-    await waitFor(() => expect(router.push).toHaveBeenCalled());
-    expect(lastPost().body.liquidationRules).not.toHaveProperty('repairPreauthLimitAmount');
+    // CP-3031: un valor que no se entiende no se convierte en «vacío»: el paso no avanza y el campo lo explica.
+    expect((await screen.findAllByText(/Escribí el número así/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Guardar como borrador' })).not.toBeInTheDocument();
+    expect(apiClient.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
   });
 
   it('si no se pueden leer los valores por defecto, no envía convenciones y rige el de la inmobiliaria', async () => {
@@ -632,3 +647,86 @@ describe('ContractForm — selectores, recuperación y validaciones (CP-1990 a C
     expect(window.sessionStorage.getItem('realfy.contract-wizard:t1:u1')).toBeNull();
   });
 });
+
+describe('ContractForm — importes según el idioma (CP-3036)', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    apiClient.mockReset();
+    router.push.mockReset();
+    postResult = () => Promise.resolve({ id: 'c-77' });
+    tenantDefaults = () => ({});
+    mockApi();
+  });
+
+  async function toPrice(user: ReturnType<typeof userEvent.setup>) {
+    const { container } = renderEs(<ContractForm />);
+    await user.type(screen.getByPlaceholderText('Buscar propiedad'), 'Depto');
+    await user.click(await screen.findByRole('button', { name: /Depto de prueba/ }));
+    await user.selectOptions(screen.getAllByRole('combobox')[0], 'Alquiler');
+    fireEvent.change(container.querySelector('#contract-start')!, { target: { value: '2026-01-01' } });
+    fireEvent.change(container.querySelector('#contract-end')!, { target: { value: '2027-12-31' } });
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await pickLessor(user, 'Propietaria', /Ana Propietaria/);
+    await pickTenant(user);
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+  }
+
+  it('«1.500» en español: alquiler, depósito, límite de reparaciones, garantía y locadores llegan como texto decimal exacto', async () => {
+    const user = userEvent.setup({ delay: null });
+    await toPrice(user);
+    await user.type(screen.getByLabelText(/^Alquiler mensual/), '1.500');
+    await user.type(screen.getByLabelText(/Depósito/), '2.000,50');
+    await user.type(await screen.findByLabelText('Límite de reparaciones propio'), '1.500');
+    await user.selectOptions(screen.getByLabelText(/^Índice o tipo de ajuste/), 'IPC');
+    await user.selectOptions(screen.getByLabelText(/^Cada cuánto se ajusta/), 'Trimestral');
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    await user.click(screen.getByRole('button', { name: /Agregar garantía/ }));
+    await user.selectOptions(
+      screen.getAllByRole('combobox').find((el) => el.textContent?.includes('Elegí el tipo'))!,
+      'Seguro_de_caucion',
+    );
+    await user.type(screen.getAllByPlaceholderText('0.00')[0], '3.000');
+    await user.click(screen.getByRole('button', { name: 'Guardar como borrador' }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    const { body } = lastPost();
+    expect(body).toMatchObject({ rentAmount: '1500.00', depositAmount: '2000.50' });
+    expect(body.liquidationRules).toMatchObject({ repairPreauthLimitAmount: '1500.00' });
+    expect(body.guarantees[0]).toMatchObject({ amount: '3000.00' });
+    expect(body.lessors).toEqual([{ personId: 'o-1', payoutPct: '100' }]);
+  });
+
+  it('«65.5» en español no pasa del paso de precio y se explica', async () => {
+    const user = userEvent.setup({ delay: null });
+    await toPrice(user);
+    await user.type(screen.getByLabelText(/^Alquiler mensual/), '65.5');
+    await user.selectOptions(screen.getByLabelText(/^Índice o tipo de ajuste/), 'IPC');
+    await user.selectOptions(screen.getByLabelText(/^Cada cuánto se ajusta/), 'Trimestral');
+    await user.click(screen.getByRole('button', { name: 'Siguiente' }));
+    expect((await screen.findAllByText(/Usá coma para los decimales y punto para los miles/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Guardar como borrador' })).not.toBeInTheDocument();
+  });
+
+  it('CP-3037 — un borrador del formato anterior (punto decimal, sin idioma) se reescribe al restaurarlo', async () => {
+    window.sessionStorage.setItem(
+      'realfy.contract-wizard:t1:u1',
+      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '1500.5', depositAmount: '2000', customAdjustmentPct: '12,5' }, step: 2 }),
+    );
+    renderEs(<ContractForm />);
+    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('1500,5');
+    expect(screen.getByLabelText(/Depósito/)).toHaveValue('2000');
+  });
+
+  it('CP-3037 — un borrador guardado en inglés se reescribe en español y guarda el idioma', async () => {
+    window.sessionStorage.setItem(
+      'realfy.contract-wizard:t1:u1',
+      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '1,500.50', depositAmount: '2,000' }, step: 2, locale: 'en' }),
+    );
+    renderEs(<ContractForm />);
+    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('1500,5');
+    expect(screen.getByLabelText(/Depósito/)).toHaveValue('2000');
+    await waitFor(() => {
+      expect(JSON.parse(window.sessionStorage.getItem('realfy.contract-wizard:t1:u1')!).locale).toBe('es');
+    });
+  });
+});
+

@@ -7,7 +7,7 @@ import { renderLocale, type TestLocale } from '@/components/ui/amount-test-utils
 import { StepItems } from './step-items';
 import type { ItemsStepData } from './invoice-wizard-state';
 
-const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
+const nb = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
 function Harness({ initial }: { initial: ItemsStepData }) {
   const [value, setValue] = useState(initial);
@@ -33,10 +33,16 @@ async function typePrice(locale: TestLocale, text: string) {
 const next = (locale: TestLocale) => screen.getByRole('button', { name: locale === 'es' ? /Siguiente/ : /Next/ });
 
 describe('CP-2950 factura: el precio unitario se lee según el idioma', () => {
-  it('es: «1.500» son mil quinientos (2 x 1.500 = 3.000,00)', async () => {
-    await typePrice('es', '1.500');
+  it('es: «1.500,00» son mil quinientos (2 x 1.500 = 3.000,00)', async () => {
+    await typePrice('es', '1.500,00');
     expect(nb(document.body.textContent)).toContain('Subtotal: $ 3.000,00');
     expect(next('es')).toBeEnabled();
+  });
+
+  it('es: «1.500» en el precio es ambiguo (¿1,5 o 1500?) y no deja seguir', async () => {
+    await typePrice('es', '1.500');
+    expect((await screen.findAllByText(/Es ambiguo/)).length).toBeGreaterThan(0);
+    expect(next('es')).toBeDisabled();
   });
 
   it('es: «1.234,56»', async () => {
@@ -50,8 +56,8 @@ describe('CP-2950 factura: el precio unitario se lee según el idioma', () => {
     expect(next('es')).toBeDisabled();
   });
 
-  it('en: «1,500» son mil quinientos', async () => {
-    await typePrice('en', '1,500');
+  it('en: «1,500.00» son mil quinientos', async () => {
+    await typePrice('en', '1,500.00');
     expect(nb(document.body.textContent)).toMatch(/Subtotal: \$ 3[.,]000[.,]00/);
     expect(next('en')).toBeEnabled();
   });

@@ -96,7 +96,7 @@ describe('CP-1906: StepItems', () => {
 
   it('no arrastra residuos de coma flotante en los importes', async () => {
     const user = userEvent.setup();
-    render(<Harness initial={data({ items: [{ descripcion: 'A', cantidad: '3', precioUnitario: '1.10', alicuotaIvaId: 3 }] })} />);
+    render(<Harness initial={data({ items: [{ descripcion: 'A', cantidad: '3', precioUnitario: '1,10', alicuotaIvaId: 3 }] })} />);
     expect(nb(document.body.textContent)).toContain('Total: $ 3,30');
     const price = screen.getByLabelText('Precio unitario');
     await user.clear(price);

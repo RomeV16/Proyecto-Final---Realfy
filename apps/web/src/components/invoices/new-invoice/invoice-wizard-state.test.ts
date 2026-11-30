@@ -95,3 +95,28 @@ describe('CP-1900: buildInvoiceBody: el cuerpo del asistente es el que valida el
     expect(tributosTotal([{ importe: '0.1' }, { importe: '0.2' }], 'en')).toBe('0.30');
   });
 });
+
+describe('CP-3039 tributos y texto inválido', () => {
+  const base = cases[5].state;
+  const withTributo = (importe: string, baseImp = '1.000,01') =>
+    ({
+      ...base,
+      items: { ...base.items, items: base.items.items.map((i) => ({ ...i, cantidad: '1', precioUnitario: '1.000,01' })) },
+      advanced: { ...base.advanced, tributos: [{ id: '99', desc: 'IIBB', baseImp, alic: '3', importe }] },
+    }) as WizardState;
+
+  it('un tributo escrito «1.500,50» en español viaja como 1500.50 y suma en el total de tributos', () => {
+    const { body } = buildInvoiceBody(withTributo('1.500,50'), 'es');
+    expect(body.tributos).toEqual([expect.objectContaining({ importe: '1500.50', baseImp: '1000.01', alic: '3.00' })]);
+    expect(body.impTrib).toBe('1500.50');
+    expect(tributosTotal([{ importe: '1.500,50' }], 'es')).toBe('1500.50');
+    expect(tributosTotal([{ importe: '1,500.50' }], 'en')).toBe('1500.50');
+  });
+
+  it('un importe que no se entiende no se reinterpreta con otro idioma ni suma', () => {
+    // «0.1» en español es ambiguo: no vale 0,10 ni 0.1.
+    expect(tributosTotal([{ importe: '0.1' }, { importe: '2,5' }], 'es')).toBe('2.50');
+    expect(buildInvoiceBody(withTributo('1.5'), 'es').body.impTrib).toBe('0.00');
+  });
+});
+

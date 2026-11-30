@@ -273,6 +273,8 @@ describe('Honorarios: cuotas', () => {
     expect(dialog.queryByRole('option', { name: 'Banco Dólares' })).not.toBeInTheDocument();
     await user.selectOptions(dialog.getByLabelText(/^Cuenta/), CAJA_ID);
     await user.selectOptions(dialog.getByLabelText(/Medio de pago/), 'Transferencia');
+    await user.clear(dialog.getByLabelText(/Importe/));
+    await user.type(dialog.getByLabelText(/Importe/), '33.000');
     await user.click(dialog.getByRole('button', { name: 'Registrar cobro' }));
 
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Cobro registrado con el recibo 00000042.'));
@@ -536,7 +538,7 @@ describe('Honorarios: alta', () => {
 
     const base = dialog.getByLabelText('Base');
     await user.clear(base);
-    await user.type(base, '100000');
+    await user.type(base, '100.000');
     await user.type(dialog.getByLabelText('Agregar quién paga'), 'Car');
     await user.click(await dialog.findByRole('button', { name: /^Carla Compradora/ }));
     await user.selectOptions(dialog.getByLabelText('Agregar como'), 'Vendedor');

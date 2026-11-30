@@ -36,7 +36,10 @@ describe('service-bills', () => {
 
   it('CP-2932 — consumo: hasta tres decimales, según el idioma', () => {
     expect(parseConsumptionInput('120,5', 'es')).toBe('120.5');
-    expect(parseConsumptionInput('1.200', 'es')).toBe('1200');
+    // «1.200» es ambiguo (¿1,200 o 1200?): se rechaza; sin ambigüedad se lee.
+    expect(parseConsumptionInput('1.200', 'es')).toBeNull();
+    expect(parseConsumptionInput('1.200,5', 'es')).toBe('1200.5');
+    expect(parseConsumptionInput('1200', 'es')).toBe('1200');
     expect(parseConsumptionInput('120.5', 'en')).toBe('120.5');
     expect(parseConsumptionInput('1,2345', 'es')).toBeNull();
   });

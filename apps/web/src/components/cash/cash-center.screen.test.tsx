@@ -571,7 +571,7 @@ describe('Caja: movimientos', () => {
     expect(await within(dialog).findByText('Elegí una cuenta de destino de otra moneda')).toBeInTheDocument();
 
     await user.selectOptions(to, BANCO_USD);
-    await user.type(within(dialog).getByLabelText(/^Importe que sale ARS/), '120000');
+    await user.type(within(dialog).getByLabelText(/^Importe que sale ARS/), '120.000');
     await user.type(within(dialog).getByLabelText(/^Tipo de cambio/), '0,0008');
     expect(nb(within(dialog).getByText(/^Entran/).textContent)).toContain('US$ 96,00');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
@@ -619,7 +619,7 @@ describe('Caja: custodia', () => {
     const amount = within(dialog).getByLabelText(/Importe a entregar/);
     expect(amount).toHaveValue('46500');
     await user.clear(amount);
-    await user.type(amount, '1000');
+    await user.type(amount, '1.000');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar entrega' }));
 
     await waitFor(() => expect(writes()).toHaveLength(1));
@@ -758,7 +758,7 @@ describe('Caja: saldo inicial de una cuenta', () => {
     const user = userEvent.setup();
     const dialog = await openFor(user, 'Custodia Beto');
     expect(within(dialog).getByText('Saldo inicial de Custodia Beto (Beto Prueba)')).toBeInTheDocument();
-    await user.type(within(dialog).getByLabelText(/Importe en USD/), '800,50');
+    await user.type(within(dialog).getByLabelText(/Importe en USD/), '1.800,50');
     await user.type(within(dialog).getByLabelText('Fecha de corte'), '2026-10-31');
     await user.type(within(dialog).getByLabelText(/Motivo/), 'Custodia al corte de octubre');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar saldo inicial' }));
@@ -768,7 +768,7 @@ describe('Caja: saldo inicial de una cuenta', () => {
 
     await waitFor(() => expect(writes()).toHaveLength(1));
     expect(writes()[0][0]).toBe(`/financial-accounts/${CUST_BETO}/opening-balance`);
-    expect(bodyOf(0)).toEqual({ amount: '800.50', date: '2026-10-31', reason: 'Custodia al corte de octubre' });
+    expect(bodyOf(0)).toEqual({ amount: '1800.50', date: '2026-10-31', reason: 'Custodia al corte de octubre' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Saldo inicial guardado.'));
   });
 

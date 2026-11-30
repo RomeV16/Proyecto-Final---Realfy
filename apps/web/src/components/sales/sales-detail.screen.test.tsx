@@ -149,18 +149,18 @@ describe('Ventas: detalle', () => {
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     expect(await dialog().findByText('Cada parte tiene que ser mayor a cero.')).toBeInTheDocument();
     const shareNora = dialog().getByLabelText('Parte de Nora Nueva');
-    await userEvent.type(shareNora, '40');
+    await userEvent.type(shareNora, '33,3333');
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     expect(await dialog().findByText('Las partes de Vendedor tienen que sumar 100 %.')).toBeInTheDocument();
     const shareVera = dialog().getByLabelText('Parte de Vera Sintético');
     await userEvent.clear(shareVera);
-    await userEvent.type(shareVera, '60');
+    await userEvent.type(shareVera, '66,6667');
     await userEvent.click(dialog().getByRole('button', { name: 'Guardar partes' }));
     await waitFor(() => expect(lastWrite()).toMatchObject({ path: `/sales-operations/${OP_ID}/parties`, method: 'PUT' }));
     expect(lastWrite().body.parties).toEqual([
-      { role: 'Vendedor', personId: SELLER_ID, sharePct: '60' },
+      { role: 'Vendedor', personId: SELLER_ID, sharePct: '66.6667' },
       { role: 'Comprador', personId: BUYER_ID, sharePct: '100' },
-      { role: 'Vendedor', personId: 'new-person', sharePct: '40' },
+      { role: 'Vendedor', personId: 'new-person', sharePct: '33.3333' },
     ]);
   });
 

@@ -129,6 +129,17 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
     expect(toast.success).toHaveBeenCalledWith('Cambios guardados');
   });
 
+  it('CP-3038 — «1.500» de alquiler en español se manda como 1500.00 y lo guardado se muestra en el idioma', async () => {
+    const user = await renderEdit();
+    const rent = screen.getByLabelText(/^Alquiler mensual/);
+    expect(rent).toHaveValue('100000');
+    await user.clear(rent);
+    await user.type(rent, '1.500');
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(writes[0].body).toEqual({ rentAmount: '1500.00' });
+  });
+
   it('CP-1998 — cambia la propiedad con el selector y la manda por su id', async () => {
     const user = await renderEdit();
     await user.click(screen.getByRole('button', { name: /Cambiar la propiedad/ }));
@@ -213,6 +224,18 @@ describe('ContractEdit — borrador (CP-1997 a CP-2004)', () => {
     await waitFor(() =>
       expect(writes).toContainEqual({ path: '/contracts/c-1/guarantees/gu-1', method: 'DELETE', body: undefined }),
     );
+  });
+
+  it('CP-3030 — una garantía nueva con «1.500,50» en español se envía como 1500.50', async () => {
+    const user = await renderEdit();
+    await user.click(screen.getByRole('button', { name: /Agregar garantía/ }));
+    const types = screen.getAllByRole('combobox').filter((el) => el.textContent?.includes('Elegí el tipo'));
+    await user.selectOptions(types[types.length - 1], 'Seguro_de_caucion');
+    const amounts = screen.getAllByPlaceholderText('0.00');
+    await user.type(amounts[amounts.length - 1], '1.500,50');
+    await user.click(screen.getAllByRole('button', { name: 'Agregar garantía' }).at(-1)!);
+    await waitFor(() => expect(writes.filter((w) => w.method === 'POST' && w.path.endsWith('/guarantees'))).toHaveLength(1));
+    expect(writes.find((w) => w.method === 'POST' && w.path.endsWith('/guarantees'))!.body).toMatchObject({ amount: '1500.50' });
   });
 
   it('CP-2004 — una lectura que falla se avisa con reintento y no como "no existe"', async () => {
