@@ -11,8 +11,13 @@ import { deflateSync } from 'node:zlib';
  * - `notype`: el flujo de objetos sin `/Type /ObjStm` (pdf.js no lo exige).
  * - `predictor`: comprimido con el predictor PNG «Up» (`/DecodeParms << /Predictor 12 /Columns 8 >>`).
  */
-export type PdfVariant = 'normal' | 'objkey' | 'cr' | 'notype' | 'predictor';
+export type PdfVariant = 'normal' | 'objkey' | 'cr' | 'notype' | 'predictor' | 'hexflate';
+/** Las cuatro evasiones del revisor y la normal. */
 export const PDF_VARIANTS: readonly PdfVariant[] = ['normal', 'objkey', 'cr', 'notype', 'predictor'];
+/**
+ * `hexflate`: el flujo de objetos con dos filtros encadenados (`[/ASCIIHexDecode /FlateDecode]`). El escaneo de bytes
+ * no descomprime cadenas de filtros: solo la ve la revisión estructural con pdf.js.
+ */
 
 const CATALOG_WITH_JS = '<< /Type /Catalog /Pages 2 0 R /OpenAction << /S /JavaScript /JS (app.alert\\(1\\)) >> >>';
 const CATALOG_PLAIN = '<< /Type /Catalog /Pages 2 0 R >>';
@@ -57,7 +62,9 @@ export function objectStreamPdf(variant: PdfVariant, options: { active?: boolean
     raw = pngUp(raw, 8);
     decodeParms = ' /DecodeParms << /Predictor 12 /Columns 8 >>';
   }
-  const packed = deflateSync(raw);
+  const deflated = deflateSync(raw);
+  const packed = variant === 'hexflate' ? Buffer.from(`${deflated.toString('hex')}>`, 'latin1') : deflated;
+  const filter = variant === 'hexflate' ? '[/ASCIIHexDecode /FlateDecode]' : '/FlateDecode';
   const first = Buffer.byteLength(header, 'latin1');
   const typePart = variant === 'notype' ? '' : '/Type /ObjStm ';
   const extra = variant === 'objkey' ? ' /Xobj true' : '';
@@ -66,7 +73,7 @@ export function objectStreamPdf(variant: PdfVariant, options: { active?: boolean
   const off4 = pdf.length;
   pdf = Buffer.concat([
     pdf,
-    Buffer.from(`4 0 obj\n<< ${typePart}/N 3 /First ${first} /Length ${packed.length} /Filter /FlateDecode${decodeParms}${extra} >>\n${keyword}`, 'latin1'),
+    Buffer.from(`4 0 obj\n<< ${typePart}/N 3 /First ${first} /Length ${packed.length} /Filter ${filter}${decodeParms}${extra} >>\n${keyword}`, 'latin1'),
     packed,
     Buffer.from('\nendstream\nendobj\n', 'latin1'),
   ]);

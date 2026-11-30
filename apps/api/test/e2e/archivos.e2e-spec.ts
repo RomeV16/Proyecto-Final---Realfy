@@ -12,12 +12,14 @@ import { KEY_VERSIONS_IN_USE, KeyringService, type KeyVersionsInUse } from '../.
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { TenantContextService } from '../../src/common/tenant/tenant-context.service';
+import { PDF_VARIANTS, objectStreamPdf, plainPdf } from '../../src/common/files/pdf-samples.testing';
 import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { cleanDatabase, createUserDirect, loginUser, registerUser } from '../helpers/test-utils';
 
 const PASSWORD = 'Password123!';
-const PDF = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n', 'latin1');
+/** Un PDF de una página, sin nada activo: lo abre pdf.js (la revisión estructural lo exige). */
+const PDF = plainPdf();
 const MISSING_ID = '00000000-0000-4000-8000-000000000000';
 
 const testKey = (label: string) => createHash('sha256').update(`realfy/test-key/${label}`).digest().toString('base64');
@@ -187,6 +189,27 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
       expect(await attempt({ content: big })).toBe('FILE_TOO_LARGE');
       expect(await attempt({ ownerId: personB })).toBe('FILE_OWNER_NOT_FOUND');
       expect({ rows: await rawPrisma().storedFile.count(), objects: storage.objects.size }).toEqual(before);
+    });
+
+    it('CP-3386 — el almacén pasa cada PDF por las dos capas: las evasiones del revisor, una cadena de filtros que solo ve pdf.js y un PDF que pdf.js no abre se rechazan sin guardar nada', async () => {
+      const before = { rows: await rawPrisma().storedFile.count(), objects: storage.objects.size };
+      const attempt = async (content: Buffer) => {
+        try {
+          await store({ purpose: 'PersonDocument', ownerId: personA, content });
+          return 'guardado';
+        } catch (err) {
+          const body = (err as { getResponse?: () => { error?: string; cause?: string } }).getResponse?.();
+          return `${body?.error}/${body?.cause}`;
+        }
+      };
+      for (const variant of PDF_VARIANTS) expect([variant, await attempt(objectStreamPdf(variant))]).toEqual([variant, 'PDF_ACTIVE_CONTENT/actions']);
+      expect(await attempt(objectStreamPdf('hexflate'))).toBe('PDF_ACTIVE_CONTENT/actions');
+      expect(await attempt(Buffer.from('%PDF-1.4\nesto no es un documento\n', 'latin1'))).toBe('PDF_UNVERIFIABLE/unverifiable');
+      expect(await attempt(objectStreamPdf('hexflate', { active: false }))).toBe('guardado');
+      expect({ rows: await rawPrisma().storedFile.count(), objects: storage.objects.size }).toEqual({
+        rows: before.rows + 1,
+        objects: before.objects + 1,
+      });
     });
   });
 

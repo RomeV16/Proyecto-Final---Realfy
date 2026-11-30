@@ -27,6 +27,7 @@ import { S3Service } from '../../src/common/media/s3.service';
 import { FileService } from '../../src/common/files/file.service';
 import { OBJECT_STORAGE } from '../../src/common/storage/object-storage';
 import { TenantContextService } from '../../src/common/tenant/tenant-context.service';
+import { plainPdf } from '../../src/common/files/pdf-samples.testing';
 import { FakeObjectStorage } from '../helpers/fake-object-storage';
 import { NotPersonData } from '../../src/common/read-policy/read-resource.decorator';
 import { REPORT_KEYS } from '../../src/modules/reports/report-registry';
@@ -630,7 +631,7 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       return app.get(FileService).store({
         purpose: 'PersonDocument',
         ownerId: p1,
-        content: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n', 'latin1'),
+        content: plainPdf(),
         originalName: `${FILE_NAME_SENTINEL}.pdf`,
       });
     });
