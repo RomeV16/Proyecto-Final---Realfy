@@ -76,7 +76,7 @@ describe('CP-3411 — el almacén aplica el tope del propósito, el límite por 
       const { files, inspect, take, exists } = service({ inspection: { ok: false, cause } });
       expect(await failureOf(files.store({ purpose: 'ContractDocument', ownerId: 'c1', content: plainPdf() }))).toEqual({ status: 400, error, cause });
       expect(take).toHaveBeenCalledWith('t1', 'staff:u1');
-      expect(inspect).toHaveBeenCalledWith(expect.any(Buffer), PURPOSE_RULES.ContractDocument.pdf);
+      expect(inspect).toHaveBeenCalledWith(expect.any(Buffer), PURPOSE_RULES.ContractDocument.pdf, { tenant: 't1' });
       expect(exists).not.toHaveBeenCalled();
     }
   });

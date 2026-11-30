@@ -92,7 +92,7 @@ export class FileService {
       // Cada PDF ocupa un hilo de revisión: primero el límite por minuto (429), después el hilo (503 si está lleno).
       this.uploadLimiter.take(tenantId, this.actorKey(input));
       // La revisión que decide: la estructura completa y pdf.js, en un hilo aparte con tiempo máximo.
-      const inspection = await this.pdfInspector.inspect(input.content, rule.pdf);
+      const inspection = await this.pdfInspector.inspect(input.content, rule.pdf, { tenant: tenantId });
       if (!inspection.ok) throw pdfRejection(inspection.cause);
     }
     if (!(await this.owners.exists(rule.ownerType, input.ownerId, tenantId))) {

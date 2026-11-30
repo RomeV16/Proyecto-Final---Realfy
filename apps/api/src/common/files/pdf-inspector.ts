@@ -3,23 +3,26 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import type { InspectionRequest, InspectionResponse } from './pdf-inspector.worker';
-import type { PdfStructureCause, PdfStructureRules } from './pdf-structure';
+import type { PdfStructureCause, PdfStructureRules, PdfStructureSimulation } from './pdf-structure';
 import { FilesBusyError } from './semaphore';
 
 /**
- * Revisión de un PDF fuera del hilo de los pedidos (ADR-0024; N2 y N4 de la segunda pasada del revisor del PR #284).
+ * Revisión de un PDF fuera del hilo de los pedidos (ADR-0024).
  *
  * Un grupo de hilos persistentes (`worker_threads`) corre `pdf-inspector.worker.ts`: el análisis de la estructura
- * (`pdf-structure.ts`, que decide) y, si pasa, pdf.js (`unpdf`) como segunda opinión. Cada hilo revisa de a un PDF;
- * los demás esperan en una cola con tope y espera máxima (al pasarlas, 503 `FILES_BUSY`, reintentable). Cada revisión
- * tiene un tiempo máximo real: al vencer se termina el hilo (y se arranca otro para la siguiente) y el PDF no se puede
- * verificar. El hilo tiene tope de memoria; si se pasa, también termina. Lo que no se puede revisar es un rechazo.
+ * (`pdf-structure.ts`, que decide), pdf.js (`unpdf`) y la comparación de lo que leyeron los dos. Cada hilo revisa de a
+ * un PDF; los demás esperan en una cola con tope y espera máxima (al pasarlas, 503 `FILES_BUSY`, reintentable). Una
+ * inmobiliaria no ocupa más que `poolSize - 1` hilos a la vez ni más de la mitad de la cola: las demás siempre tienen
+ * lugar. Cada revisión tiene un tiempo máximo real: al vencer se termina el hilo (y se arranca otro para la siguiente)
+ * y el PDF no se puede verificar. El hilo tiene tope de memoria; si se pasa, también termina. Lo que no se puede revisar
+ * es un rechazo.
  *
  * El trabajador es su propio punto de entrada del build (`dist/pdf-inspector.worker.js`, ver `webpack.config.js`); en
- * las pruebas y en desarrollo sin build, el `.ts` con ts-node. `check()` revisa un PDF mínimo: si el hilo no arranca
- * (falta el archivo del trabajador o `unpdf`), la salud lo dice en lugar de rechazar todos los PDF en silencio.
+ * las pruebas y en desarrollo sin build, el `.ts` con ts-node, nunca en producción. `check()` revisa un PDF mínimo: si
+ * el hilo no arranca (falta el archivo del trabajador o `unpdf`, o pdf.js no es el esperado), la salud lo dice en lugar
+ * de rechazar todos los PDF en silencio.
  */
-export type PdfInspection = { ok: true } | { ok: false; cause: PdfStructureCause };
+export type PdfInspection = { ok: true } | { ok: false; cause: PdfStructureCause; detail?: string };
 export type PdfInspectorState = 'ready' | 'unavailable';
 
 export interface PdfInspectorOptions {
@@ -38,6 +41,17 @@ export interface PdfInspectorOptions {
   workerFile?: string;
 }
 
+export interface InspectOptions {
+  /** La inmobiliaria del pedido, para el cupo del grupo de hilos. */
+  tenant?: string;
+  /** Solo pdf.js, sin la estructura ni la comparación (pruebas). */
+  readerOnly?: boolean;
+  /** Solo pruebas: el analizador lee como la versión de la tercera pasada. */
+  simulate?: PdfStructureSimulation;
+  /** Devuelve también el motivo del rechazo (pruebas; en la API queda en el registro). */
+  withDetail?: boolean;
+}
+
 export const PDF_INSPECTOR_OPTIONS = Symbol('PDF_INSPECTOR_OPTIONS');
 
 /**
@@ -48,6 +62,7 @@ export const PDF_INSPECTOR_OPTIONS = Symbol('PDF_INSPECTOR_OPTIONS');
  */
 const DEFAULTS = { timeoutMs: 5_000, poolSize: 2, maxQueue: 8, waitTimeoutMs: 10_000, maxPages: 200, maxAnnotations: 2_000 };
 const WORKER_MEMORY = { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 48 };
+const NO_TENANT = '-';
 
 /** Un PDF mínimo de una página, para comprobar que el hilo arranca. */
 const PROBE = Buffer.from(
@@ -58,6 +73,8 @@ const PROBE_RULES: PdfStructureRules = { rejectEncrypted: true, rejectActive: tr
 
 interface Job {
   request: Omit<InspectionRequest, 'id'>;
+  tenant: string;
+  withDetail: boolean;
   resolve: (result: PdfInspection) => void;
   reject: (err: Error) => void;
   waitTimer?: NodeJS.Timeout;
@@ -76,12 +93,17 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
   private readonly options: Required<Omit<PdfInspectorOptions, 'workerFile'>> & { workerFile?: string };
   private readonly slots: Slot[];
   private readonly queue: Job[] = [];
+  private readonly running = new Map<string, number>();
+  private readonly maxRunningPerTenant: number;
+  private readonly maxQueuedPerTenant: number;
   private sequence = 0;
   private checking: Promise<PdfInspectorState> | null = null;
 
   constructor(@Optional() @Inject(PDF_INSPECTOR_OPTIONS) options: PdfInspectorOptions = {}) {
     this.options = { ...DEFAULTS, ...options };
     this.slots = Array.from({ length: this.options.poolSize }, () => ({ worker: null, job: null, id: 0 }));
+    this.maxRunningPerTenant = Math.max(1, this.options.poolSize - 1);
+    this.maxQueuedPerTenant = Math.max(1, Math.floor(this.options.maxQueue / 2));
   }
 
   onModuleInit(): void {
@@ -104,7 +126,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
       .catch((): PdfInspectorState => 'unavailable')
       .then((state) => {
         if (state === 'unavailable') {
-          this.logger.error('La revisión de PDF no está disponible (no arranca el hilo o falta unpdf): todo PDF se rechaza.');
+          this.logger.error('La revisión de PDF no está disponible (no arranca el hilo, falta unpdf o pdf.js no es el esperado): todo PDF se rechaza.');
           this.checking = null;
         }
         return state;
@@ -112,8 +134,17 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
     return this.checking;
   }
 
+  /** Revisiones de la inmobiliaria en curso y en espera. */
+  runningFor(tenant: string): number {
+    return this.running.get(tenant) ?? 0;
+  }
+
+  queuedFor(tenant: string): number {
+    return this.queue.filter((job) => job.tenant === tenant).length;
+  }
+
   /** Revisa un PDF. Lanza `FilesBusyError` con la cola llena o la espera vencida; cualquier otro problema es «no verificable». */
-  inspect(content: Buffer, rules: PdfStructureRules, options: { readerOnly?: boolean } = {}): Promise<PdfInspection> {
+  inspect(content: Buffer, rules: PdfStructureRules, options: InspectOptions = {}): Promise<PdfInspection> {
     return new Promise<PdfInspection>((resolve, reject) => {
       const job: Job = {
         request: {
@@ -122,16 +153,19 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
           maxPages: this.options.maxPages,
           maxAnnotations: this.options.maxAnnotations,
           readerOnly: options.readerOnly === true,
+          simulate: options.simulate,
         },
+        tenant: options.tenant ?? NO_TENANT,
+        withDetail: options.withDetail === true,
         resolve,
         reject,
       };
       const free = this.slots.find((slot) => slot.job === null);
-      if (free) {
+      if (free && this.runningFor(job.tenant) < this.maxRunningPerTenant) {
         this.dispatch(free, job);
         return;
       }
-      if (this.queue.length >= this.options.maxQueue) {
+      if (this.queue.length >= this.options.maxQueue || this.queuedFor(job.tenant) >= this.maxQueuedPerTenant) {
         reject(this.busy());
         return;
       }
@@ -151,12 +185,13 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
 
   private dispatch(slot: Slot, job: Job): void {
     slot.job = job;
+    this.running.set(job.tenant, this.runningFor(job.tenant) + 1);
     if (!slot.worker) {
       try {
         slot.worker = this.spawn(slot);
       } catch (err) {
         this.logger.error(`No arranca el hilo de revisión de PDF: ${(err as Error).message}`);
-        this.finish(slot, { ok: false, cause: 'unverifiable' });
+        this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'no arranca el hilo' });
         return;
       }
     }
@@ -164,7 +199,7 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
     slot.timer = setTimeout(() => {
       this.logger.warn(`PDF no verificable: más de ${this.options.timeoutMs} ms; se termina el hilo`);
       void this.retire(slot);
-      this.finish(slot, { ok: false, cause: 'unverifiable' });
+      this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'tiempo máximo' });
     }, this.options.timeoutMs);
     slot.timer.unref();
     slot.worker.postMessage({ ...job.request, id: slot.id } satisfies InspectionRequest);
@@ -174,9 +209,22 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
     clearTimeout(slot.timer);
     const job = slot.job;
     slot.job = null;
-    job?.resolve(result);
-    const next = this.queue.shift();
-    if (next) {
+    if (job) {
+      const left = this.runningFor(job.tenant) - 1;
+      if (left > 0) this.running.set(job.tenant, left);
+      else this.running.delete(job.tenant);
+      job.resolve(result.ok || job.withDetail ? result : { ok: false, cause: result.cause });
+    }
+    this.pump();
+  }
+
+  /** Reparte la cola en los hilos libres, en orden, salteando a quien ya ocupa su cupo. */
+  private pump(): void {
+    for (const slot of this.slots) {
+      if (slot.job !== null) continue;
+      const index = this.queue.findIndex((job) => this.runningFor(job.tenant) < this.maxRunningPerTenant);
+      if (index < 0) return;
+      const [next] = this.queue.splice(index, 1);
       clearTimeout(next.waitTimer);
       this.dispatch(slot, next);
     }
@@ -191,30 +239,30 @@ export class PdfInspector implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** El trabajador compilado junto al build; si no está, el fuente con ts-node (pruebas y desarrollo). */
+  /** El trabajador compilado junto al build; si no está, el fuente con ts-node (pruebas y desarrollo, nunca producción). */
   private spawn(slot: Slot): Worker {
     const compiled = this.options.workerFile ?? join(__dirname, 'pdf-inspector.worker.js');
     const source = join(__dirname, 'pdf-inspector.worker.ts');
     let worker: Worker;
     if (existsSync(compiled)) {
       worker = new Worker(compiled, { resourceLimits: WORKER_MEMORY });
-    } else if (!this.options.workerFile && existsSync(source)) {
+    } else if (!this.options.workerFile && process.env.NODE_ENV !== 'production' && existsSync(source)) {
       const bootstrap = `require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'commonjs' } }); require(${JSON.stringify(source)});`;
       worker = new Worker(bootstrap, { eval: true, resourceLimits: { ...WORKER_MEMORY, maxOldGenerationSizeMb: 512 } });
     } else {
-      throw new Error('no está el archivo del trabajador');
+      throw new Error('no está el archivo compilado del trabajador');
     }
     worker.unref();
     worker.on('message', (response: InspectionResponse) => {
       if (slot.worker !== worker || response.id !== slot.id) return;
       if (!response.ok && response.detail) this.logger.warn(`PDF rechazado (${response.cause}): ${response.detail}`);
-      this.finish(slot, response.ok ? { ok: true } : { ok: false, cause: response.cause });
+      this.finish(slot, response.ok ? { ok: true } : { ok: false, cause: response.cause, detail: response.detail });
     });
     const failed = (reason: string) => {
       if (slot.worker !== worker) return;
       this.logger.warn(`El hilo de revisión de PDF terminó: ${reason}`);
       slot.worker = null;
-      if (slot.job) this.finish(slot, { ok: false, cause: 'unverifiable' });
+      if (slot.job) this.finish(slot, { ok: false, cause: 'unverifiable', detail: 'el hilo terminó' });
     };
     worker.on('error', (err) => failed(err.name));
     worker.on('exit', (code) => failed(`código ${code}`));
