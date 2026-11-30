@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { canReadResource, ReadResource, UserRole } from '@realfy/shared';
-import { Observable, from, map, switchMap } from 'rxjs';
+import { Observable, from, map, of, switchMap } from 'rxjs';
 import { MASK_READS_KEY, UNMASKED_READS_KEY } from './read-resource.decorator';
 import { ReadPolicyService } from './read-policy.service';
 import { DEFAULT_MASKED_RESOURCES, fieldsToMask, hasMaskedField, maskFields } from './mask';
@@ -19,12 +19,15 @@ const STAFF_ROLES = new Set<string>(Object.values(UserRole));
 
 /**
  * Enmascara la respuesta según la política de lectura de la inmobiliaria:
- * - `@MaskReads(...)`: pone en null los campos de esos recursos que el rol no puede leer (también sin usuario). Si la
- *   política no se puede cargar, la lectura se deniega (falla cerrado).
- * - Sin `@MaskReads`, a todo pedido del personal se le aplican los documentos y los datos bancarios de las personas
- *   (`DEFAULT_MASKED_RESOURCES`), salvo que la ruta los entregue por diseño (`@UnmaskedReads(motivo)`). La política
- *   se consulta solo si la respuesta trae alguno de esos campos; si no se puede cargar, se enmascara todo (falla
- *   cerrado sin deshacer una escritura que ya se hizo).
+ * - A todo pedido del personal se le aplican los documentos y los datos bancarios de las personas
+ *   (`DEFAULT_MASKED_RESOURCES`), salvo que la ruta los entregue por diseño (`@UnmaskedReads(motivo)`), más los
+ *   recursos que la ruta pida con `@MaskReads(...)`: un `@MaskReads` se suma, nunca reemplaza a los de por defecto.
+ * - El Admin lee todo por esquema (`ReadPolicySchema` lo exige en cada recurso): no se le enmascara ni se consulta la
+ *   política.
+ * - Para los demás roles, una lectura (GET) consulta la política solo si la respuesta trae algún campo de los recursos
+ *   por defecto; una escritura o una ruta con `@MaskReads`, antes de ejecutarse. Si la política no se puede cargar,
+ *   403 `READ_FORBIDDEN` (falla cerrado; en una escritura, sin haber escrito).
+ * - Sin usuario del personal (portal, lo público) solo rige `@MaskReads`, que tapa todo lo pedido.
  *
  * Un 409 que identifica a otra persona por un documento del pedido lo resuelve el alta o el cambio
  * (`hideDocumentOwnerUnlessReadable`), que sabe qué datos vienen en el pedido.
@@ -40,45 +43,48 @@ export class ReadMaskInterceptor implements NestInterceptor {
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
     const targets = [context.getHandler(), context.getClass()];
-    const resources = this.reflector.getAllAndOverride<ReadResource[] | undefined>(MASK_READS_KEY, targets);
-    const user = context.switchToHttp().getRequest().user as RequestUser;
+    const explicit = this.reflector.getAllAndOverride<ReadResource[] | undefined>(MASK_READS_KEY, targets) ?? [];
+    const request = context.switchToHttp().getRequest() as { user?: RequestUser; method?: string };
+    const user = request.user;
 
-    if (resources?.length) {
-      return from(this.restricted(resources, user)).pipe(
-        switchMap((restricted) =>
-          next.handle().pipe(
-            map((body: unknown) => (restricted.length ? maskFields(body, fieldsToMask(restricted)) : body)),
-          ),
+    if (!this.isStaff(user)) {
+      if (!explicit.length) return next.handle();
+      const fields = fieldsToMask(explicit);
+      return next.handle().pipe(map((body: unknown) => maskFields(body, fields)));
+    }
+    if (user.role === UserRole.Admin) return next.handle();
+
+    const unmasked = !!this.reflector.getAllAndOverride<string | undefined>(UNMASKED_READS_KEY, targets);
+    const resources = [...new Set([...(unmasked ? [] : DEFAULT_MASKED_RESOURCES), ...explicit])];
+    if (!resources.length) return next.handle();
+
+    const isRead = (request.method ?? 'GET').toUpperCase() === 'GET';
+    if (!explicit.length && isRead) {
+      // Lectura sin @MaskReads: la política se consulta solo si hay algo que tapar.
+      const fields = fieldsToMask(resources);
+      return next.handle().pipe(
+        switchMap((body: unknown) =>
+          hasMaskedField(body, fields)
+            ? from(this.restricted(resources, user)).pipe(map((restricted) => this.mask(body, restricted)))
+            : of(body),
         ),
       );
     }
-
-    if (!this.isStaff(user)) return next.handle();
-    if (this.reflector.getAllAndOverride<string | undefined>(UNMASKED_READS_KEY, targets)) return next.handle();
-    return next.handle().pipe(switchMap((body: unknown) => from(this.maskByDefault(body, user))));
+    return from(this.restricted(resources, user)).pipe(
+      switchMap((restricted) => next.handle().pipe(map((body: unknown) => this.mask(body, restricted)))),
+    );
   }
 
   private isStaff(user: RequestUser): user is { role: string; tenantId: string } {
     return !!user?.role && !!user.tenantId && STAFF_ROLES.has(user.role);
   }
 
-  private async maskByDefault(body: unknown, user: { role: string; tenantId: string }): Promise<unknown> {
-    if (!hasMaskedField(body, fieldsToMask(DEFAULT_MASKED_RESOURCES))) return body;
-    let restricted: ReadResource[];
-    try {
-      const policy = await this.policies.getPolicy(user.tenantId);
-      restricted = DEFAULT_MASKED_RESOURCES.filter((r) => !canReadResource(policy, r, user.role));
-    } catch (err) {
-      this.logger.error(
-        `No se pudo cargar la política de lectura (tenant=${user.tenantId}): ${(err as Error).message}`,
-      );
-      restricted = [...DEFAULT_MASKED_RESOURCES];
-    }
+  private mask(body: unknown, restricted: readonly ReadResource[]): unknown {
     return restricted.length ? maskFields(body, fieldsToMask(restricted)) : body;
   }
 
-  private async restricted(resources: ReadResource[], user: RequestUser): Promise<ReadResource[]> {
-    if (!user?.role || !user.tenantId) return resources;
+  /** De los recursos dados, los que el rol no puede leer. Si la política no se puede cargar, 403 (falla cerrado). */
+  private async restricted(resources: ReadResource[], user: { role: string; tenantId: string }): Promise<ReadResource[]> {
     try {
       const policy = await this.policies.getPolicy(user.tenantId);
       return resources.filter((r) => !canReadResource(policy, r, user.role));
