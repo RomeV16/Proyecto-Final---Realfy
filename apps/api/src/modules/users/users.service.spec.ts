@@ -44,6 +44,7 @@ function build(opts: { role?: UserRole; mailConfigured?: boolean; mailOk?: boole
   };
   // La transacción del cerrojo de los Admin corre sobre el mismo cliente simulado.
   (client as any).$queryRaw = jest.fn().mockResolvedValue([{ locked: '' }]);
+  (client as any).$executeRaw = jest.fn().mockResolvedValue(0);
   (client as any).$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));
   const prisma: any = { client, baseClient: base };
   const tenantContext: any = {
@@ -292,6 +293,26 @@ describe('UsersService', () => {
       await service.deactivate('a');
       expect((client as any).$queryRaw).toHaveBeenCalledTimes(2);
       expect(client.user.count).toHaveBeenCalledTimes(2);
+    });
+
+    it('CP-3547 — la espera del cerrojo tiene tope y la transacción un plazo explícito; agotarlos responde 409 TEAM_CHANGE_BUSY', async () => {
+      const { service, client } = build();
+      client.user.findFirst.mockResolvedValue({ id: 'v', email: 'v@x.com', role: 'Ventas', roles: ['Ventas'], isActive: true, tenantId: 't1' });
+      await service.updateRole('v', { role: 'Gerente' });
+      expect((client as any).$executeRaw.mock.calls[0][0].sql).toMatch(/SET LOCAL lock_timeout = '5s'/);
+      expect((client as any).$executeRaw.mock.invocationCallOrder[0]).toBeLessThan((client as any).$queryRaw.mock.invocationCallOrder[0]);
+      expect((client as any).$queryRaw.mock.calls[0][0].sql).toMatch(/pg_advisory_xact_lock/);
+      expect((client as any).$transaction.mock.calls[0][1]).toEqual({ maxWait: 5_000, timeout: 15_000 });
+
+      const lockTimeout = Object.assign(new Error('canceling statement due to lock timeout'), { code: 'P2010', meta: { code: '55P03' } });
+      (client as any).$transaction.mockRejectedValueOnce(lockTimeout);
+      await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toMatchObject({ response: { error: 'TEAM_CHANGE_BUSY' }, status: 409 });
+      const expired = Object.assign(new Error('Transaction already closed'), { code: 'P2028' });
+      (client as any).$transaction.mockRejectedValueOnce(expired);
+      await expect(service.deactivate('v')).rejects.toMatchObject({ response: { error: 'TEAM_CHANGE_BUSY' } });
+      // Otro error no se disfraza.
+      (client as any).$transaction.mockRejectedValueOnce(new Error('otra cosa'));
+      await expect(service.updateRole('v', { role: 'Gerente' })).rejects.toThrow('otra cosa');
     });
 
     it('promover o repetir el rol no consulta el último Admin', async () => {

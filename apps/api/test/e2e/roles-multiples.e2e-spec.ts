@@ -223,6 +223,31 @@ describe('Roles múltiples del equipo (e2e)', () => {
       expect(admins).toBe(1);
     });
 
+    it('CP-3547 — si otra operación del equipo retiene el cerrojo de los Admin más de lo que se espera, responde 409 TEAM_CHANGE_BUSY sin escribir', async () => {
+      const { tenantId, admin, users } = await agency('ocupado', { vendedor: [Ventas] });
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let locked: () => void = () => undefined;
+      const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+      const holder = prisma.baseClient.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`realfy:admins:${tenantId}`}))::text AS locked`;
+          locked();
+          await held;
+        },
+        { timeout: 30_000 },
+      );
+      await lockTaken;
+      const res = await http().patch(`/api/users/${users.vendedor.id}`).set(auth(admin.accessToken)).send({ role: Gerente });
+      release();
+      await holder;
+      expect(res.status).toBe(409);
+      expect(res.body.error).toBe('TEAM_CHANGE_BUSY');
+      expect(await prisma.baseClient.user.findUnique({ where: { id: users.vendedor.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
+      // Liberado el cerrojo, el mismo cambio entra.
+      await http().patch(`/api/users/${users.vendedor.id}`).set(auth(admin.accessToken)).send({ role: Gerente }).expect(200);
+    }, 30_000);
+
     it('CP-3530 — desactivar a un usuario con Admin entre otros roles cuenta como quitar un Admin', async () => {
       const { tenantId, admin, users } = await agency('baja', { mixto: [Gerente, Admin] });
       // Con dos Admin (el registrado y el mixto) se puede dar de baja al mixto...
@@ -312,6 +337,21 @@ describe('Roles múltiples del equipo (e2e)', () => {
       await expect(prisma.baseClient.$executeRaw`UPDATE user_invitations SET roles = '{}' WHERE id = ${invitation.id}`).rejects.toThrow(
         /user_invitations_roles_not_empty/,
       );
+    });
+
+    it('CP-3546 — la base rechaza una lista de roles con un nulo o con un rol repetido, también en las invitaciones', async () => {
+      const { tenantId } = await agency('lista', {});
+      const user = await createUserDirect(prisma, tenantId, { email: 'lista@lista.test', roles: [Ventas] });
+      await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = ARRAY['Ventas', NULL]::"UserRole"[] WHERE id = ${user.id}`).rejects.toThrow(/users_roles_not_empty/);
+      await expect(prisma.baseClient.$executeRaw`UPDATE users SET roles = '{Ventas,Ventas}' WHERE id = ${user.id}`).rejects.toThrow(/users_roles_not_empty/);
+      await expect(createUserDirect(prisma, tenantId, { email: 'dup@lista.test', roles: [Gerente, Gerente] })).rejects.toThrow(/users_roles_not_empty/);
+      const invitation = await prisma.baseClient.userInvitation.create({
+        data: { email: 'inv@lista.test', role: Ventas, tenantId, invitedByUserId: user.id, token: 'hash-lista', expiresAt: new Date(Date.now() + 86_400_000) },
+      });
+      await expect(prisma.baseClient.$executeRaw`UPDATE user_invitations SET roles = '{Soporte,Soporte}' WHERE id = ${invitation.id}`).rejects.toThrow(
+        /user_invitations_roles_not_empty/,
+      );
+      expect(await prisma.baseClient.user.findUnique({ where: { id: user.id }, select: { roles: true } })).toEqual({ roles: [Ventas] });
     });
 
     it('CP-3532 — aceptar una invitación crea el usuario con los roles de la invitación', async () => {
