@@ -109,6 +109,19 @@ describe('política de lectura', () => {
     expect(ReadPolicySchema.safeParse(withoutAudit()).success).toBe(false);
   });
 
+  it('CP-3521 — con varios roles vale la unión: lee si alguno de sus roles está en la política', () => {
+    const policy = resolveReadPolicy({
+      ...DEFAULT_READ_POLICY,
+      renditions: [UserRole.Admin, UserRole.Liquidaciones],
+    });
+    expect(canReadResource(policy, 'renditions', [UserRole.Ventas, UserRole.Liquidaciones])).toBe(true);
+    expect(canReadResource(policy, 'renditions', [UserRole.Ventas])).toBe(false);
+    expect(canReadResource(policy, 'renditions', [UserRole.Lectura, UserRole.Ventas])).toBe(false);
+    expect(canReadResource(policy, 'renditions', [])).toBe(false);
+    // Un rol suelto sigue valiendo como lista de uno.
+    expect(canReadResource(policy, 'renditions', UserRole.Liquidaciones)).toBe(true);
+  });
+
   it('sin rol no se puede leer', () => {
     expect(canReadResource(DEFAULT_READ_POLICY, 'audit', null)).toBe(false);
   });

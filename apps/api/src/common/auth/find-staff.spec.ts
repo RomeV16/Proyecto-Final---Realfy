@@ -3,7 +3,7 @@ import { findStaff } from './find-staff';
 import { MANAGEMENT_ROLES } from './role-groups';
 
 describe('findStaff', () => {
-  it('filtra por inmobiliaria, usuarios activos y los roles del grupo', async () => {
+  it('CP-3526 — filtra por inmobiliaria, usuarios activos y con alguno de los roles del grupo entre los suyos', async () => {
     const findMany = jest.fn().mockResolvedValue([{ id: 'u1' }]);
     const prisma = { baseClient: { user: { findMany } } };
 
@@ -14,7 +14,7 @@ describe('findStaff', () => {
       where: {
         tenantId: 't1',
         isActive: true,
-        role: { in: [UserRole.Admin, UserRole.Gerente] },
+        roles: { hasSome: [UserRole.Admin, UserRole.Gerente] },
       },
       select: { id: true },
     });

@@ -38,7 +38,7 @@ function policies(impl: () => Promise<unknown>): ReadPolicyService {
 }
 
 describe('ReadPolicyGuard', () => {
-  const user = (role: UserRole) => ({ role, tenantId: 't1' });
+  const user = (...roles: UserRole[]) => ({ roles, tenantId: 't1' });
 
   it('deja pasar las rutas sin @ReadResource', async () => {
     const guard = new ReadPolicyGuard(reflectorFor({}), policies(async () => RESTRICTED));
@@ -100,6 +100,21 @@ describe('ReadPolicyGuard', () => {
     );
     await expect(guard.canActivate(ctx({}))).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('CP-3524 — con varios roles lee si alguno está en la política; el Admin entre otros roles lee sin consultarla; solo `role` no alcanza', async () => {
+    const onlyBilling = policies(async () => ({ ...DEFAULT_READ_POLICY, renditions: [UserRole.Admin, UserRole.Liquidaciones] }));
+    const guard = new ReadPolicyGuard(reflectorFor({ [READ_RESOURCE_KEY]: 'renditions' }), onlyBilling);
+    await expect(guard.canActivate(ctx({}, user(UserRole.Ventas, UserRole.Liquidaciones)))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx({}, user(UserRole.Ventas, UserRole.Lectura)))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(ctx({}, { role: UserRole.Liquidaciones, tenantId: 't1' }))).rejects.toBeInstanceOf(ForbiddenException);
+
+    const broken = policies(async () => {
+      throw new Error('no carga');
+    });
+    const admin = new ReadPolicyGuard(reflectorFor({ [READ_RESOURCE_KEY]: 'renditions' }), broken);
+    await expect(admin.canActivate(ctx({}, user(UserRole.Lectura, UserRole.Admin)))).resolves.toBe(true);
+    expect(broken.getPolicy).not.toHaveBeenCalled();
+  });
 });
 
 describe('ReadMaskInterceptor', () => {
@@ -113,7 +128,7 @@ describe('ReadMaskInterceptor', () => {
       policies(async () => DEFAULT_READ_POLICY),
     );
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never,
     );
     expect(out).toEqual(body);
   });
@@ -124,7 +139,7 @@ describe('ReadMaskInterceptor', () => {
       policies(async () => ({ ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin] })),
     );
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never,
     );
     expect(out).toEqual({ ...body, dni: null, cuit: null });
   });
@@ -135,7 +150,7 @@ describe('ReadMaskInterceptor', () => {
       policies(async () => RESTRICTED),
     );
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Admin], tenantId: 't1' }), handler()) as never,
     );
     expect(out).toEqual(body);
   });
@@ -144,7 +159,7 @@ describe('ReadMaskInterceptor', () => {
     const i = new ReadMaskInterceptor(reflectorFor({}), policies(async () => RESTRICTED));
     const nested = { id: 'l1', contract: { persons: [{ person: body }], lessors: [{ bankAccount: { cbu: 'x', alias: 'a.b' } }] } };
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(nested)) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler(nested)) as never,
     );
     expect(out).toEqual({
       id: 'l1',
@@ -154,7 +169,7 @@ describe('ReadMaskInterceptor', () => {
       },
     });
     const liquidaciones = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Liquidaciones, tenantId: 't1' }), handler(nested)) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Liquidaciones], tenantId: 't1' }), handler(nested)) as never,
     );
     expect(liquidaciones).toMatchObject({ contract: { persons: [{ person: { dni: null, cbu: 'x' } }] } });
   });
@@ -163,11 +178,11 @@ describe('ReadMaskInterceptor', () => {
     const loaded = policies(async () => RESTRICTED);
     const plain = new ReadMaskInterceptor(reflectorFor({}), loaded);
     expect(
-      await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never),
+      await firstValueFrom(plain.intercept(ctx({}, { roles: [UserRole.Admin], tenantId: 't1' }), handler()) as never),
     ).toEqual(body);
     const nothing = { id: 'x', items: [{ name: 'A', dni: null }] };
     expect(
-      await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(nothing)) as never),
+      await firstValueFrom(plain.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler(nothing)) as never),
     ).toBe(nothing);
     expect(
       await firstValueFrom(plain.intercept(ctx({}, { personId: 'p1', tenantId: 't1' }), handler()) as never),
@@ -177,7 +192,7 @@ describe('ReadMaskInterceptor', () => {
 
     const byDesign = new ReadMaskInterceptor(reflectorFor({ [UNMASKED_READS_KEY]: 'dato fiscal' }), loaded);
     expect(
-      await firstValueFrom(byDesign.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never),
+      await firstValueFrom(byDesign.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never),
     ).toBe(body);
   });
 
@@ -199,7 +214,7 @@ describe('ReadMaskInterceptor', () => {
       }),
     );
     const err = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler()) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler()) as never,
     ).catch((e) => e);
     expect(err).toBeInstanceOf(ForbiddenException);
     expect((err as ForbiddenException).getResponse()).toMatchObject({ error: 'READ_FORBIDDEN' });
@@ -210,9 +225,9 @@ describe('ReadMaskInterceptor', () => {
       throw new Error('db caída');
     });
     const plain = new ReadMaskInterceptor(reflectorFor({}), broken);
-    expect(await firstValueFrom(plain.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never)).toEqual(body);
+    expect(await firstValueFrom(plain.intercept(ctx({}, { roles: [UserRole.Admin], tenantId: 't1' }), handler()) as never)).toEqual(body);
     const explicit = new ReadMaskInterceptor(reflectorFor({ [MASK_READS_KEY]: resources }), broken);
-    expect(await firstValueFrom(explicit.intercept(ctx({}, { role: UserRole.Admin, tenantId: 't1' }), handler()) as never)).toEqual(body);
+    expect(await firstValueFrom(explicit.intercept(ctx({}, { roles: [UserRole.Admin], tenantId: 't1' }), handler()) as never)).toEqual(body);
     expect(broken.getPolicy).not.toHaveBeenCalled();
   });
 
@@ -223,7 +238,7 @@ describe('ReadMaskInterceptor', () => {
     );
     const withCommission = { ...body, commission: { percentage: 5 } };
     const out = await firstValueFrom(
-      i.intercept(ctx({}, { role: UserRole.Ventas, tenantId: 't1' }), handler(withCommission)) as never,
+      i.intercept(ctx({}, { roles: [UserRole.Ventas], tenantId: 't1' }), handler(withCommission)) as never,
     );
     expect(out).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null, commission: null });
   });
@@ -239,7 +254,7 @@ describe('ReadMaskInterceptor', () => {
     const write = {
       getHandler: () => () => undefined,
       getClass: () => class {},
-      switchToHttp: () => ({ getRequest: () => ({ user: { role: UserRole.Ventas, tenantId: 't1' }, method: 'POST' }) }),
+      switchToHttp: () => ({ getRequest: () => ({ user: { roles: [UserRole.Ventas], tenantId: 't1' }, method: 'POST' }) }),
     } as unknown as ExecutionContext;
     const err = await firstValueFrom(i.intercept(write, { handle: run }) as never).catch((e) => e);
     expect(err).toBeInstanceOf(ForbiddenException);
@@ -255,7 +270,7 @@ describe('ReadMaskInterceptor', () => {
     );
     await expect(
       firstValueFrom(
-        i.intercept(ctx({}, { role: UserRole.Gerente, tenantId: 't1' }), handler()) as never,
+        i.intercept(ctx({}, { roles: [UserRole.Gerente], tenantId: 't1' }), handler()) as never,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
@@ -267,6 +282,20 @@ describe('ReadMaskInterceptor', () => {
     );
     const out = await firstValueFrom(i.intercept(ctx({}), handler()) as never);
     expect(out).toMatchObject({ dni: null, cuit: null, cbu: null, bankAccounts: null });
+  });
+
+  it('CP-3524 — con varios roles un campo se enmascara solo si ninguno de sus roles lo lee; el Admin entre otros no se enmascara', async () => {
+    const policy = policies(async () => ({
+      ...DEFAULT_READ_POLICY,
+      'persons.document': [UserRole.Admin, UserRole.Liquidaciones],
+      'persons.bankAccounts': [UserRole.Admin],
+    }));
+    const i = new ReadMaskInterceptor(reflectorFor({}), policy);
+    const run = (roles: UserRole[]) =>
+      firstValueFrom(i.intercept(ctx({}, { roles, tenantId: 't1' }), handler()) as never);
+    expect(await run([UserRole.Ventas, UserRole.Liquidaciones])).toEqual({ ...body, cbu: null, bankAccounts: null });
+    expect(await run([UserRole.Ventas])).toEqual({ ...body, dni: null, cuit: null, cbu: null, bankAccounts: null });
+    expect(await run([UserRole.Lectura, UserRole.Admin])).toEqual(body);
   });
 });
 
@@ -341,8 +370,8 @@ describe('hasMaskedField y la lectura del usuario actual', () => {
     expect(hasMaskedField(new Date(), fields)).toBe(false);
 
     const service = { unreadable: jest.fn(async () => ['persons.document']) } as unknown as ReadPolicyService;
-    const staff = { getUserRole: () => UserRole.Ventas, getTenantId: () => 't1' } as never;
-    const system = { getUserRole: () => undefined, getTenantId: () => 't1' } as never;
+    const staff = { getUserRoles: () => [UserRole.Ventas], getTenantId: () => 't1' } as never;
+    const system = { getUserRoles: () => [], getTenantId: () => 't1' } as never;
     expect(await unreadableForCurrentUser(service, staff)).toEqual(['persons.document']);
     expect(await unreadableForCurrentUser(service, system)).toEqual([]);
     expect(await unreadableForCurrentUser(undefined, staff)).toEqual([]);
@@ -395,10 +424,23 @@ describe('ReadPolicyService.unreadable', () => {
     const restricted = { ...DEFAULT_READ_POLICY, 'persons.document': [UserRole.Admin] };
     const ok = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => ({ readPolicy: restricted })) } } } as never);
     const both = ['persons.document', 'persons.bankAccounts'] as const;
-    expect(await ok.unreadable('t1', UserRole.Ventas, both)).toEqual(['persons.document']);
-    expect(await ok.unreadable('t1', UserRole.Admin, both)).toEqual([]);
-    expect(await ok.unreadable(undefined, UserRole.Admin, both)).toEqual([...both]);
+    expect(await ok.unreadable('t1', [UserRole.Ventas], both)).toEqual(['persons.document']);
+    expect(await ok.unreadable('t1', [UserRole.Admin], both)).toEqual([]);
+    expect(await ok.unreadable(undefined, [UserRole.Admin], both)).toEqual([...both]);
+    expect(await ok.unreadable('t1', [], both)).toEqual([...both]);
     const broken = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => { throw new Error('db'); }) } } } as never);
-    expect(await broken.unreadable('t1', UserRole.Admin, both)).toEqual([...both]);
+    expect(await broken.unreadable('t1', [UserRole.Admin], both)).toEqual([...both]);
+  });
+
+  it('CP-3524 — con varios roles se oculta solo lo que ninguno de sus roles lee', async () => {
+    const restricted = {
+      ...DEFAULT_READ_POLICY,
+      'persons.document': [UserRole.Admin, UserRole.Liquidaciones],
+      'persons.bankAccounts': [UserRole.Admin],
+    };
+    const ok = new ReadPolicyService({ baseClient: { tenant: { findUnique: jest.fn(async () => ({ readPolicy: restricted })) } } } as never);
+    const both = ['persons.document', 'persons.bankAccounts'] as const;
+    expect(await ok.unreadable('t1', [UserRole.Ventas, UserRole.Liquidaciones], both)).toEqual(['persons.bankAccounts']);
+    expect(await ok.unreadable('t1', [UserRole.Ventas], both)).toEqual([...both]);
   });
 });
