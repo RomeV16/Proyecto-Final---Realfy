@@ -16,7 +16,7 @@ import type {
 } from '@realfy/shared';
 import { CsvParserService, ParsedCsv } from './csv-parser.service';
 import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-bank-fields';
-import { assertCuitAvailable, isCuitConflict, pickPersonFields } from '../persons/person-write';
+import { assertCuitAvailable, assertDniNotOfDeleted, isCuitConflict, pickPersonFields } from '../persons/person-write';
 
 /** In-memory store for uploaded CSV data (keyed by fileId), bound to the uploading tenant. */
 const uploadStore = new Map<
@@ -193,6 +193,7 @@ export class ImportExportService {
           const { rest: body, bank } = splitBankShortcut(result.data as Record<string, any>);
           const rest = pickPersonFields(body);
           await assertCuitAvailable(this.prisma.baseClient, tenantId, rest.cuit);
+          await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, rest.dni);
           await this.prisma.client.person.create({
             data: {
               ...rest,
@@ -214,6 +215,15 @@ export class ImportExportService {
             field: 'cuit',
             message: 'Ya hay otra persona con ese CUIT/CUIL',
             value: mapped['cuit'],
+          });
+          continue;
+        }
+        if (err?.response?.error === 'PERSON_DNI_BELONGS_TO_DELETED') {
+          errors.push({
+            row: i + 1,
+            field: 'dni',
+            message: 'Ya hay una persona eliminada con ese DNI: restaurala en lugar de importarla otra vez',
+            value: mapped['dni'],
           });
           continue;
         }

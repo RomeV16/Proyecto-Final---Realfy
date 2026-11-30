@@ -1,7 +1,7 @@
 import { ImportEntity, ImportPersonSchema, PersonRole, PersonType, personName } from '@realfy/shared';
 import type { ImportPersonRow } from '@realfy/shared';
 import { ensureRole } from '../../persons/person-roles.service';
-import { assertCuitAvailable, isCuitConflict, cuitDigitsChanged } from '../../persons/person-write';
+import { assertCuitAvailable, assertDniNotOfDeleted, isCuitConflict, cuitDigitsChanged } from '../../persons/person-write';
 import { assertRefNotDeleted, changedKeys, Db, EntityImporter, ImportContext, ImportRowError, RowOutcome } from './import-types';
 
 /** Campos de la persona que informa la fila; los ausentes no se tocan al actualizar. */
@@ -111,6 +111,18 @@ async function assertCuitFree(db: Db, ctx: ImportContext, cuit: string | undefin
   }
 }
 
+/** El DNI de la fila no puede ser el de una persona eliminada: se ofrece restaurarla en lugar de importarla otra vez. */
+async function assertDniFree(db: Db, ctx: ImportContext, dni: string | null | undefined) {
+  try {
+    await assertDniNotOfDeleted(db, ctx.tenantId, dni);
+  } catch (err) {
+    if ((err as { response?: { error?: string } }).response?.error === 'PERSON_DNI_BELONGS_TO_DELETED') {
+      throw new ImportRowError('DUPLICATE_KEY', 'A deleted person already has that DNI: restore it instead of importing it again', 'dni');
+    }
+    throw err;
+  }
+}
+
 async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): Promise<RowOutcome> {
   const fields = personFields(row);
   const existing = await db.person.findFirst({
@@ -121,6 +133,7 @@ async function upsertPerson(db: Db, ctx: ImportContext, row: ImportPersonRow): P
   if (!existing) {
     await assertRefNotDeleted(db, 'person', ctx, row.externalRef);
     await assertCuitFree(db, ctx, fields.cuit);
+    await assertDniFree(db, ctx, fields.dni);
     const data = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
     const created = await db.person.create({
       data: { lastName: '', ...data, tenantId: ctx.tenantId, externalRef: row.externalRef },
