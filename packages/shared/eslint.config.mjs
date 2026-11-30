@@ -20,6 +20,26 @@ export default tseslint.config(
     },
   },
   {
+    // Orden y azar: se rechazan en el lint local y en el job «Lint» antes de llegar a Sonar (S2871, S2245).
+    files: ['src/**/*.ts'],
+    ignores: ['**/*.spec.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[arguments.length=0][callee.type='MemberExpression'][callee.property.name=/^(sort|toSorted)$/]",
+          message:
+            'sort()/toSorted() sin comparador ordena como texto y depende del motor: pasá un comparador explícito ((a, b) => a - b para números; comparación por código de carácter para ids y claves).',
+        },
+        {
+          selector: "MemberExpression[object.name='Math'][property.name='random']",
+          message: 'Math.random() no es aleatorio criptográfico: usá randomInt o randomUUID de node:crypto.',
+        },
+      ],
+    },
+  },
+  {
     // Las pruebas quedan fuera del tsconfig de compilacion.
     files: ['src/**/*.spec.ts'],
     extends: [
