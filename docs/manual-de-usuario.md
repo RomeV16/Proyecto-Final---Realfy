@@ -28,8 +28,14 @@ la aplicación, y quien recibe la invitación define su contraseña al aceptarla
 
 El sistema tiene siete roles internos, definidos en un único enum
 (`packages/shared/src/enums.ts` y el enum `UserRole` del esquema de Prisma). Un
-usuario tiene exactamente un rol. Al crearse sin especificar rol, un usuario
-queda en Lectura, que es el más restringido.
+usuario tiene al menos un rol y puede tener varios: en ese caso puede hacer todo
+lo que permite cualquiera de ellos y ver cualquier dato sensible que alguno de
+ellos pueda leer. Los permisos se suman y ningún rol resta: Lectura junto a otro
+rol no lo limita. Al elegir un rol en la pantalla del equipo (al invitar o al
+cambiar el rol), el usuario queda con ese único rol. Un cambio de roles rige
+desde el próximo pedido de esa persona, sin que tenga que volver a iniciar
+sesión. Al crearse sin especificar rol, un usuario queda en Lectura, que es el
+más restringido.
 
 | Rol | Para quién es |
 |---|---|
