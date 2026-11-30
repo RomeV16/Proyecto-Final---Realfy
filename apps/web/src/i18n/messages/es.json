@@ -1795,7 +1795,7 @@
    "usePerson": "Usar esta persona",
    "acknowledge": "Es otra persona: crearla igual",
    "fields": {
-    "cuit": "CUIT/CUIL",
+    "cuit": "CUIT / CUIL",
     "dni": "DNI",
     "email": "correo",
     "phone": "teléfono"

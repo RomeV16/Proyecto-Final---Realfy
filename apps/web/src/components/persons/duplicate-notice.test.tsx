@@ -34,7 +34,7 @@ describe('DuplicateNotice (CP-3649)', () => {
         onAcknowledge={vi.fn()}
       />,
     );
-    expect(screen.getByRole('alert')).toHaveTextContent('Ya hay una persona eliminada con ese CUIT/CUIL: Ida Vieja.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Ya hay una persona eliminada con ese CUIT / CUIL: Ida Vieja.');
     expect(screen.getByRole('link', { name: 'Ver ficha para restaurarla' })).toHaveAttribute('href', '/es/persons/p-3');
     unmount2();
 
