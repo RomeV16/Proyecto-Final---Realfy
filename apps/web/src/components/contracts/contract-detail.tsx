@@ -800,6 +800,7 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
           contractId={contract.id}
           startDate={contract.startDate}
           currency={contractCurrency}
+          actualEndDate={contract.actualEndDate}
           onClose={() => setTerminating(false)}
           onSaved={() => {
             setActionSuccess(t('terminateSuccess'));

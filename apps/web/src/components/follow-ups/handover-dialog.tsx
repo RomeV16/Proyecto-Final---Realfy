@@ -43,6 +43,8 @@ interface Props {
   contractId: string;
   /** Inicio del contrato: la entrega no puede ser anterior. */
   startDate?: string;
+  /** Fecha propuesta: el fin real ya decidido y pasado (el que se fijó al cargar el contrato siguiente), no hoy. */
+  defaultDate?: string;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -51,11 +53,11 @@ interface Props {
  * Entrega de la propiedad: el inquilino se fue y devolvió las llaves. La fecha queda como fin real (el último mes se
  * prorratea hasta ella), el contrato pasa a Vencido y deja de ocupar la propiedad. No es lo mismo que rescindir.
  */
-export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Props) {
+export function HandoverDialog({ contractId, startDate, defaultDate, onClose, onSaved }: Props) {
   const t = useTranslations('followUps.handover');
   const tCommon = useTranslations('common');
   const locale = useLocale();
-  const [deliveredAt, setDeliveredAt] = useState('');
+  const [deliveredAt, setDeliveredAt] = useState(defaultDate ?? '');
   const [note, setNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -175,7 +177,13 @@ export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Prop
               </Link>
             </p>
           )}
-          <FormField label={t('deliveredAt')} hint={t('deliveredAtHint')} error={dateError} required>
+          <FormField
+            label={t('deliveredAt')}
+            hint={defaultDate ? t('deliveredAtFromRealEnd', { date: formatDate(defaultDate, 'numeric', locale) }) : t('deliveredAtHint')}
+            // Sin error, la ayuda: un texto vacío la taparía.
+            error={dateError || undefined}
+            required
+          >
             {(c) => (
               <Input
                 {...c}

@@ -42,6 +42,8 @@ interface Props {
   startDate?: string;
   /** Moneda del alquiler, para lo pendiente de las diferencias de alquiler. */
   currency?: string;
+  /** Fin real ya decidido (por ejemplo, al cargar el contrato siguiente): si ya pasó, la fecha propuesta es esa, no hoy. */
+  actualEndDate?: string | null;
   onClose: () => void;
   onSaved: () => void;
 }
@@ -53,13 +55,14 @@ const REASON_MIN = 3;
  * nunca futura) y el motivo, y antes de confirmar muestra qué pasa con cada liquidación: el mes de la rescisión se
  * prorratea, uno ya emitido no se toca y los borradores de meses posteriores hay que anularlos primero.
  */
-export function TerminateDialog({ contractId, startDate, currency, onClose, onSaved }: Props) {
+export function TerminateDialog({ contractId, startDate, currency, actualEndDate, onClose, onSaved }: Props) {
   const t = useTranslations('contracts.termination');
   const tStatus = useTranslations('liquidaciones.statuses');
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const max = today();
-  const [date, setDate] = useState(max);
+  const realEnd = actualEndDate?.slice(0, 10);
+  const [date, setDate] = useState(realEnd && realEnd < max ? realEnd : max);
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState('');
   const [preview, setPreview] = useState<TerminationPreview | null>(null);

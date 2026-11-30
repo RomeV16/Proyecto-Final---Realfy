@@ -394,6 +394,15 @@ describe('Entrega: informe, deshacer y motivos reales (CP-2666, CP-2674)', () =>
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('CP-3454 — un vencido al llegar su fin real (inactivo, sin cierre ni entrega) ofrece registrar la entrega con su fin real propuesto, y no deshacerla', async () => {
+    const user = userEvent.setup();
+    setup({ status: 'Vencido', isActive: false, closedAt: null, deliveredAt: null, actualEndDate: '2026-10-31T00:00:00.000Z' });
+    expect(screen.queryByRole('button', { name: 'Deshacer la entrega' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Registrar entrega' }));
+    expect(((await screen.findByLabelText(/Fecha de entrega/)) as HTMLInputElement).value).toBe('2026-10-31');
+    expect(screen.getByText(/Propuesta: el fin real ya decidido del contrato/)).toBeInTheDocument();
+  });
+
   it('CP-2666 — un vencido sin decisión (activo y sin cierre) ofrece la entrega; uno cerrado por entrega ofrece deshacerla', async () => {
     const user = userEvent.setup();
     const { onChanged } = setup({ status: 'Vencido', isActive: true, closedAt: null });
