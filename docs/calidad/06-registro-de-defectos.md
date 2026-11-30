@@ -6726,7 +6726,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Evidencia rojo/verde:** la prueba se escribió antes del código (no compilaba sin `REFRESH_THROTTLE`) y pasa con la corrección. Ejecutado en local (1 dic).
 ## DEF-637 — Dos Admin que se quitaban el rol uno al otro a la vez dejaban a la inmobiliaria sin Admin
 
-- **Requisito afectado:** RF-02 (usuarios y roles), seguridad.
+- **Requisito afectado:** gestión del equipo (usuarios y roles), seguridad.
 - **Origen:** plan de personas y usuarios (§3.7), al revisar la regla del último Admin para los roles múltiples.
 - **Casos que lo detectan:** CP-3530.
 - **Severidad:** media: la inmobiliaria queda sin quien configure, invite o restablezca contraseñas, y solo se recupera desde la base. Requiere dos acciones simultáneas de dos Admin.
