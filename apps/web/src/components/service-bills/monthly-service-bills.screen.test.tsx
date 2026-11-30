@@ -146,7 +146,7 @@ describe('Boletas del mes', () => {
     expect(body).toEqual([
       expect.objectContaining({
         serviceId: 's1',
-        amount: '12345.5',
+        amount: '12345.50',
         consumption: '120',
         installmentLabel: expect.stringMatching(/^\d{2}\/\d{4}$/),
         dueDate: expect.stringMatching(/^\d{4}-\d{2}-10$/),
@@ -174,7 +174,7 @@ describe('Boletas del mes', () => {
     const body = JSON.parse(bulkCalls()[0][1].body);
     expect(body[0]).toMatchObject({ serviceId: 's1', amount: '1000.50', dueDate: '2026-11-05', consumption: '30' });
     // La boleta ya cargada conserva su cuota aunque la fila se edite.
-    expect(body[1]).toMatchObject({ serviceId: 's2', installmentLabel: '11/2026', amount: '2000', dueDate: '2026-11-06' });
+    expect(body[1]).toMatchObject({ serviceId: 's2', installmentLabel: '11/2026', amount: '2000.00', dueDate: '2026-11-06' });
   });
 
   it('valida cada celda y no guarda con errores', async () => {
@@ -189,9 +189,9 @@ describe('Boletas del mes', () => {
     await user.clear(screen.getByLabelText('Cuota 2'));
     await user.type(screen.getByLabelText('Cuota 2'), 'otra');
 
-    expect(await screen.findByText('Ingresá un importe válido (hasta 2 decimales)')).toBeInTheDocument();
+    expect(await screen.findByText('Tiene demasiados decimales.')).toBeInTheDocument();
     expect(screen.getByText('Fecha inválida (AAAA-MM-DD o D/M/AAAA)')).toBeInTheDocument();
-    expect(screen.getByText('Ingresá un número válido')).toBeInTheDocument();
+    expect(screen.getByText(/Escribí el número así/)).toBeInTheDocument();
     expect(screen.getByText('La cuota de una boleta cargada no se cambia')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Guardar/ }));

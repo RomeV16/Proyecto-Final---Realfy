@@ -1,10 +1,57 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { PropertyType, PropertyOperationType } from '@realfy/shared';
+import { AmountInput } from '@/components/ui/amount-input';
 import { inputStyles } from '@/components/ui/input';
+import { editableAmount, MONEY, readAmount, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import { Select } from '@/components/ui/select';
+
+/** Precio del filtro: se escribe como en el idioma de la interfaz y a la dirección va como decimal con punto. */
+const PRICE: AmountSpec = { ...MONEY, pad: false };
+
+/** Un precio mínimo o máximo: se aplica al salir del campo o con Enter; un texto que no se entiende no se aplica. */
+function PriceFilter({
+  field,
+  initial,
+  label,
+  placeholder,
+  onApply,
+}: {
+  field: 'minPrice' | 'maxPrice';
+  initial: string;
+  label: string;
+  placeholder: string;
+  onApply: (field: 'minPrice' | 'maxPrice', value: string) => void;
+}) {
+  const locale = useLocale() as NumberLocale;
+  const [text, setText] = useState(() => editableAmount(initial, locale));
+  const apply = () => {
+    const value = text.trim() === '' ? '' : readAmount(text, locale, PRICE);
+    if (value !== null) onApply(field, value);
+  };
+  return (
+    <div>
+      <label htmlFor={`filter-${field}`} className="mb-1 block text-xs font-medium text-[var(--color-muted)]">
+        {label}
+      </label>
+      <AmountInput
+        id={`filter-${field}`}
+        spec={PRICE}
+        value={text}
+        onChange={setText}
+        placeholder={placeholder}
+        onBlur={apply}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') apply();
+        }}
+        className={inputStyles()}
+      />
+    </div>
+  );
+}
 
 /**
  * Filtros de la grilla pública. Al cambiar, actualizan la query string y
@@ -104,24 +151,14 @@ export function PropertyFilters({
         </div>
 
         {(['minPrice', 'maxPrice'] as const).map((key) => (
-          <div key={key}>
-            <label htmlFor={`filter-${key}`} className="mb-1 block text-xs font-medium text-[var(--color-muted)]">
-              {tFilters(`${key}Label`)}
-            </label>
-            <input
-              id={`filter-${key}`}
-              type="number"
-              min={0}
-              inputMode="numeric"
-              defaultValue={key === 'minPrice' ? initialMinPrice : initialMaxPrice}
-              placeholder={tFilters('pricePlaceholder')}
-              onBlur={(e) => applyFilter(key, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') applyFilter(key, e.currentTarget.value);
-              }}
-              className={inputStyles()}
-            />
-          </div>
+          <PriceFilter
+            key={`${key}-${key === 'minPrice' ? initialMinPrice : initialMaxPrice}`}
+            field={key}
+            initial={key === 'minPrice' ? initialMinPrice : initialMaxPrice}
+            label={tFilters(`${key}Label`)}
+            placeholder={tFilters('pricePlaceholder')}
+            onApply={applyFilter}
+          />
         ))}
 
         {hasFilters && (

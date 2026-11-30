@@ -1,7 +1,8 @@
 'use client';
 
 import { useId, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import type { NumberLocale } from '@/lib/amount-input';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { formatMoneyFixed } from '@/lib/format';
 import {
@@ -37,6 +38,7 @@ interface Props {
  */
 export function UnitConsumptionsPanel({ row, period, title, values, check, amount, consumption, showMissing, onChange }: Props) {
   const t = useTranslations('serviceBills.units');
+  const locale = useLocale() as NumberLocale;
   const tSkipped = useTranslations('serviceBills.units.skipped');
   const headingId = useId();
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
@@ -52,14 +54,14 @@ export function UnitConsumptionsPanel({ row, period, title, values, check, amoun
     row.rules.find((r) => r.contractId === contractId)?.propertyTitle || contractId;
 
   async function loadPreview() {
-    const parsedAmount = parseAmountInput(amount);
+    const parsedAmount = parseAmountInput(amount, locale);
     if (parsedAmount === null) {
       setState('noAmount');
       return;
     }
     setState('loading');
     try {
-      const parsedTotal = consumption.trim() === '' ? null : parseConsumptionInput(consumption);
+      const parsedTotal = consumption.trim() === '' ? null : parseConsumptionInput(consumption, locale);
       setPreview(
         await apiClient<PreviewResponse>('/service-bills/preview', {
           method: 'POST',

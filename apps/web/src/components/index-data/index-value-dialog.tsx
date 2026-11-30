@@ -1,10 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { IndexType } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { toast } from '@/lib/toast';
+import { amountIssue, editableAmount, INDEX_VALUE, type NumberLocale } from '@/lib/amount-input';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +15,7 @@ import {
   MANUAL_SOURCE,
   granularityOf,
   isPercent,
-  toDecimalString,
+  readIndexValue,
   toPeriodIso,
 } from '@/lib/index-values';
 
@@ -37,6 +38,8 @@ interface IndexValueDialogProps {
 export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogProps) {
   const t = useTranslations('indexData');
   const tCommon = useTranslations('common');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
 
   const [indexType, setIndexType] = useState<IndexType>(INDEX_TYPES[0]);
   const [period, setPeriod] = useState('');
@@ -48,9 +51,9 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
     if (!draft) return;
     setIndexType(draft.indexType);
     setPeriod(draft.period);
-    setValue(draft.value);
+    setValue(editableAmount(draft.value, locale));
     setErrors({});
-  }, [draft]);
+  }, [draft, locale]);
 
   const granularity = granularityOf(indexType);
   const percent = isPercent(indexType);
@@ -64,10 +67,11 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const periodIso = toPeriodIso(period, granularity);
-    const decimal = toDecimalString(value);
+    const decimal = readIndexValue(value, locale);
+    const issue = amountIssue(value.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
     const nextErrors = {
       period: periodIso ? undefined : t('form.invalidPeriod'),
-      value: decimal !== null ? undefined : t('form.invalidValue'),
+      value: decimal !== null ? undefined : issue ? tAll(issue) : t('form.invalidValue'),
     };
     setErrors(nextErrors);
     if (!periodIso || decimal === null) return;
@@ -135,6 +139,10 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
             hint={percent ? t('form.valuePercentHint') : t('form.valueLevelHint')}
             value={value}
             onChange={(e) => setValue(e.target.value)}
+            onBlur={() => {
+              const issue = amountIssue(value.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
+              setErrors((prev) => ({ ...prev, value: issue ? tAll(issue) : undefined }));
+            }}
             disabled={saving}
             error={errors.value}
             autoFocus={draft?.editing}

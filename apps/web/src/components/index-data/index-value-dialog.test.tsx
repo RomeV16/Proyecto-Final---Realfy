@@ -96,10 +96,10 @@ describe('IndexValueDialog', () => {
 
   it('valida período y valor sin llamar a la API', async () => {
     const { user } = setup(NEW_IPC);
-    await user.type(screen.getByLabelText('Variación mensual (%)'), '2.176,21');
+    await user.type(screen.getByLabelText('Variación mensual (%)'), '65.5');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(screen.getByText('Período inválido para este índice')).toBeInTheDocument();
-    expect(screen.getByText(/Número inválido/)).toBeInTheDocument();
+    expect(screen.getByText(/Usá coma para los decimales y punto para los miles/)).toBeInTheDocument();
     expect(apiClient).not.toHaveBeenCalled();
   });
 

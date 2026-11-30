@@ -81,7 +81,7 @@ describe('DEF-107 / CP-1139 — corregir una boleta cargada no pierde sus otros 
     await waitFor(() => expect(apiClient.mock.calls.some(([p]) => p === '/service-bills/bulk')).toBe(true));
     const call = apiClient.mock.calls.find(([p]) => p === '/service-bills/bulk')!;
     expect(JSON.parse(call[1].body)[0]).toMatchObject({
-      amount: '1100',
+      amount: '1100.00',
       nominalAmount: '1200',
       notes: 'Factura del bimestre',
       unitConsumptions: [

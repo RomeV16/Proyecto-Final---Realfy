@@ -86,12 +86,12 @@ describe('CP-1906: StepItems', () => {
     expect(nb(document.body.textContent)).toContain('Subtotal: $ 3.000,00');
     const price = screen.getByLabelText('Precio unitario');
     await user.clear(price);
-    await user.type(price, '100.10');
+    await user.type(price, '100,10');
     expect(nb(document.body.textContent)).toContain('Subtotal: $ 300,30');
     await user.selectOptions(screen.getByLabelText('Alícuota IVA'), '4');
     expect(nb(document.body.textContent)).toContain('IVA: $ 31,53');
     const last = spy.mock.calls.at(-1)![0] as ItemsStepData;
-    expect(last.items[0]).toEqual({ descripcion: 'Honorarios de prueba', cantidad: '3', precioUnitario: '100.10', alicuotaIvaId: 4 });
+    expect(last.items[0]).toEqual({ descripcion: 'Honorarios de prueba', cantidad: '3', precioUnitario: '100,10', alicuotaIvaId: 4 });
   });
 
   it('no arrastra residuos de coma flotante en los importes', async () => {
@@ -165,10 +165,10 @@ describe('CP-1906: StepItems', () => {
     const cotiz = screen.getByLabelText(/Cotización/);
     expect(cotiz).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
-    await user.type(cotiz, '1200.5');
+    await user.type(cotiz, '1200,5');
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeEnabled();
     const last = spy.mock.calls.at(-1)![0] as ItemsStepData;
-    expect(last).toMatchObject({ monId: 'DOL', monCotiz: '1200.5' });
+    expect(last).toMatchObject({ monId: 'DOL', monCotiz: '1200,5' });
     // al volver a pesos la cotización es 1
     await user.selectOptions(screen.getByLabelText('Moneda'), 'PES');
     expect((spy.mock.calls.at(-1)![0] as ItemsStepData).monCotiz).toBe('1');
@@ -195,6 +195,7 @@ describe('CP-1906: StepItems', () => {
     const price = screen.getByLabelText('Precio unitario');
     await user.clear(price);
     await user.type(price, 'abc');
+    await user.tab();
     expect(price).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
   });

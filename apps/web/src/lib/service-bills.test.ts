@@ -24,17 +24,21 @@ describe('service-bills', () => {
     expect(proposedDueDate('2026-02', 31)).toBe('2026-02-28');
   });
 
-  it('importes: coma decimal, hasta dos decimales y sin signo', () => {
-    expect(parseAmountInput('12345,5')).toBe('12345.5');
-    expect(parseAmountInput('100.25')).toBe('100.25');
-    expect(parseAmountInput('100,255')).toBeNull();
-    expect(parseAmountInput('-5')).toBeNull();
-    expect(parseAmountInput('abc')).toBeNull();
+  it('CP-2932 — importes: según el idioma, hasta dos decimales y sin signo', () => {
+    expect(parseAmountInput('12345,5', 'es')).toBe('12345.50');
+    expect(parseAmountInput('1.500', 'es')).toBe('1500.00');
+    expect(parseAmountInput('100.25', 'en')).toBe('100.25');
+    expect(parseAmountInput('100.25', 'es')).toBeNull();
+    expect(parseAmountInput('100,255', 'es')).toBeNull();
+    expect(parseAmountInput('-5', 'es')).toBeNull();
+    expect(parseAmountInput('abc', 'es')).toBeNull();
   });
 
-  it('consumo: hasta tres decimales', () => {
-    expect(parseConsumptionInput('120,5')).toBe('120.5');
-    expect(parseConsumptionInput('1,2345')).toBeNull();
+  it('CP-2932 — consumo: hasta tres decimales, según el idioma', () => {
+    expect(parseConsumptionInput('120,5', 'es')).toBe('120.5');
+    expect(parseConsumptionInput('1.200', 'es')).toBe('1200');
+    expect(parseConsumptionInput('120.5', 'en')).toBe('120.5');
+    expect(parseConsumptionInput('1,2345', 'es')).toBeNull();
   });
 
   it('fechas: ISO y día/mes/año, solo las que existen', () => {
@@ -73,13 +77,14 @@ describe('consumo por unidad', () => {
   });
 
   it('arranca con los consumos que la boleta ya trae', () => {
-    expect(initialUnitValues(null)).toEqual({});
+    expect(initialUnitValues(null, 'es')).toEqual({});
     const bill = { unitConsumptions: [{ propertyId: 'a', consumption: '100.000' }, { propertyId: 'b', consumption: '2.5' }] } as ServiceBill;
-    expect(initialUnitValues(bill)).toEqual({ a: '100', b: '2.5' });
+    expect(initialUnitValues(bill, 'es')).toEqual({ a: '100', b: '2,5' });
+    expect(initialUnitValues(bill, 'en')).toEqual({ a: '100', b: '2.5' });
   });
 
   it('suma sin errores de coma flotante y arma lo que se envía', () => {
-    const check = checkUnitConsumptions(row([{ propertyId: 'a' }, { propertyId: 'b' }]), { a: '0,1', b: '0.2', c: '' }, '');
+    const check = checkUnitConsumptions(row([{ propertyId: 'a' }, { propertyId: 'b' }]), { a: '0,1', b: '0,2', c: '' }, '', 'es');
     expect(check.sum).toBe('0.3');
     expect(check.entries).toEqual([
       { propertyId: 'a', consumption: '0.1' },
@@ -91,19 +96,19 @@ describe('consumo por unidad', () => {
   });
 
   it('marca el consumo inválido y el que falta cuando varias unidades se reparten por consumo', () => {
-    const check = checkUnitConsumptions(row([{ propertyId: 'a' }, { propertyId: 'b' }, { propertyId: 'c', splitMode: 'Fijo' }]), { a: 'mucho' }, '');
+    const check = checkUnitConsumptions(row([{ propertyId: 'a' }, { propertyId: 'b' }, { propertyId: 'c', splitMode: 'Fijo' }]), { a: 'mucho' }, '', 'es');
     expect(check.errors).toEqual({ a: 'invalid', b: 'missing' });
   });
 
   it('con una sola unidad por consumo no exige su consumo', () => {
-    expect(checkUnitConsumptions(row([{ propertyId: 'a' }]), {}, '').errors).toEqual({});
+    expect(checkUnitConsumptions(row([{ propertyId: 'a' }]), {}, '', 'es').errors).toEqual({});
     expect(consumptionRuleProperties(row([{ propertyId: 'a' }, { propertyId: 'b', splitMode: 'Fijo' }]))).toEqual(['a']);
   });
 
   it('compara con el consumo total de la boleta', () => {
     const r = row([{ propertyId: 'a' }, { propertyId: 'b' }]);
-    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, '250')).toMatchObject({ totalBelowSum: true, untransferred: null });
-    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, '400')).toMatchObject({ totalBelowSum: false, untransferred: '100' });
-    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, 'x')).toMatchObject({ totalBelowSum: false, untransferred: null });
+    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, '250', 'es')).toMatchObject({ totalBelowSum: true, untransferred: null });
+    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, '400', 'es')).toMatchObject({ totalBelowSum: false, untransferred: '100' });
+    expect(checkUnitConsumptions(r, { a: '100', b: '200' }, 'x', 'es')).toMatchObject({ totalBelowSum: false, untransferred: null });
   });
 });

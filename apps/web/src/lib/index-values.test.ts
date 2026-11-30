@@ -82,15 +82,21 @@ describe('toDecimalString', () => {
 });
 
 describe('parseBulk', () => {
-  it('lee líneas con distintos separadores y coma decimal', () => {
-    const text = [
-      '2026-06;1,9',
-      '2026-07\t2.1',
-      '2026-08 2,3%',
-      '2026-09,1,9',
-      '2026-10,2.5',
-    ].join('\n');
-    const { rows, errors } = parseBulk(text, IndexType.IPC);
+  it('CP-2943 — en español lee líneas con distintos separadores y coma decimal', () => {
+    const text = ['2026-06;1,9', '2026-08 2,3%', '2026-09,1,9', '2026-10;1.234,5'].join('\n');
+    const { rows, errors } = parseBulk(text, IndexType.IPC, 'es');
+    expect(errors).toEqual([]);
+    expect(rows.map((r) => [r.period.slice(0, 7), r.value])).toEqual([
+      ['2026-06', '1.9'],
+      ['2026-08', '2.3'],
+      ['2026-09', '1.9'],
+      ['2026-10', '1234.5'],
+    ]);
+  });
+
+  it('CP-2943 — en inglés lee el punto decimal y rechaza la coma decimal', () => {
+    const text = ['2026-06;1.9', '2026-07\t2.1', '2026-08 2.3%', '2026-09,1.9', '2026-10,2.5'].join('\n');
+    const { rows, errors } = parseBulk(text, IndexType.IPC, 'en');
     expect(errors).toEqual([]);
     expect(rows.map((r) => [r.period.slice(0, 7), r.value])).toEqual([
       ['2026-06', '1.9'],
@@ -99,19 +105,27 @@ describe('parseBulk', () => {
       ['2026-09', '1.9'],
       ['2026-10', '2.5'],
     ]);
+    expect(parseBulk('2026-06;1,9', IndexType.IPC, 'en').errors).toEqual([{ line: 1, text: '2026-06;1,9', reason: 'value' }]);
+    // «1.9» en español es ambiguo: no se adivina.
+    expect(parseBulk('2026-06;1.9', IndexType.IPC, 'es').errors).toEqual([{ line: 1, text: '2026-06;1.9', reason: 'value' }]);
+  });
+
+  it('las filas leídas tienen el origen manual', () => {
+    const { rows } = parseBulk('2026-06;1,9', IndexType.IPC, 'es');
     expect(rows.every((r) => r.indexType === IndexType.IPC && r.source === 'manual')).toBe(true);
   });
 
   it('ignora líneas vacías, soporta CRLF y numera desde la línea original', () => {
-    const { rows, errors } = parseBulk('2026-01;1\r\n\r\nbasura\r\n2026-02;2', IndexType.CER);
+    const { rows, errors } = parseBulk('2026-01;1\r\n\r\nbasura\r\n2026-02;2', IndexType.CER, 'es');
     expect(rows).toHaveLength(2);
     expect(errors).toEqual([{ line: 3, text: 'basura', reason: 'format' }]);
   });
 
   it('informa período inválido, valor inválido y duplicados', () => {
     const { rows, errors } = parseBulk(
-      ['2026-13;1', '2026-01;1', '01/2026;2', '2026-02;1.1234567'].join('\n'),
+      ['2026-13;1', '2026-01;1', '01/2026;2', '2026-02;1,1234567'].join('\n'),
       IndexType.IPC,
+      'es',
     );
     expect(rows).toHaveLength(1);
     expect(errors.map((e) => [e.line, e.reason])).toEqual([
@@ -122,14 +136,14 @@ describe('parseBulk', () => {
   });
 
   it('usa día para índices diarios', () => {
-    const { rows, errors } = parseBulk('2026-09-15;1500,25\n15/09/2026;1', IndexType.UVA);
+    const { rows, errors } = parseBulk('2026-09-15;1500,25\n15/09/2026;1', IndexType.UVA, 'es');
     expect(rows[0]).toMatchObject({ period: '2026-09-15T00:00:00.000Z', value: '1500.25' });
     expect(errors).toEqual([{ line: 2, text: '15/09/2026;1', reason: 'duplicate' }]);
-    expect(parseBulk('2026-09;1', IndexType.ICL).errors[0].reason).toBe('period');
+    expect(parseBulk('2026-09;1', IndexType.ICL, 'es').errors[0].reason).toBe('period');
   });
 
   it('texto vacío no produce nada', () => {
-    expect(parseBulk('  \n\n', IndexType.IPC)).toEqual({ rows: [], errors: [] });
+    expect(parseBulk('  \n\n', IndexType.IPC, 'es')).toEqual({ rows: [], errors: [] });
   });
 });
 

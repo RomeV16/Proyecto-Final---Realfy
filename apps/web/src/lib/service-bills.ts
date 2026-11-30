@@ -1,4 +1,4 @@
-import { toDecimalString } from './index-values';
+import { editableAmount, MONEY, QUANTITY_3, readAmount, type NumberLocale } from './amount-input';
 
 /** Una boleta cargada, como la devuelve la API. */
 export interface ServiceBill {
@@ -115,16 +115,14 @@ export function proposedDueDate(period: string, dueDay: number): string {
   return `${period}-${String(Math.min(dueDay, last)).padStart(2, '0')}`;
 }
 
-/** Importe con hasta 2 decimales y sin signo, o null. Acepta coma decimal. */
-export function parseAmountInput(raw: string): string | null {
-  const text = toDecimalString(raw);
-  return text !== null && /^\d+(\.\d{1,2})?$/.test(text) ? text : null;
+/** Importe con hasta 2 decimales y sin signo, escrito como en el idioma de la interfaz, o null. */
+export function parseAmountInput(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, MONEY);
 }
 
-/** Consumo con hasta 3 decimales y sin signo, o null. Acepta coma decimal. */
-export function parseConsumptionInput(raw: string): string | null {
-  const text = toDecimalString(raw);
-  return text !== null && /^\d+(\.\d{1,3})?$/.test(text) ? text : null;
+/** Consumo con hasta 3 decimales y sin signo, escrito como en el idioma de la interfaz, o null. */
+export function parseConsumptionInput(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, QUANTITY_3);
 }
 
 /** Fecha escrita `AAAA-MM-DD` o `D/M/AAAA` (como sale de una planilla argentina) -> `AAAA-MM-DD`, o null si no existe. */
@@ -147,8 +145,8 @@ export function parseDateInput(raw: string): string | null {
 export type UnitValues = Record<string, string>;
 
 /** Los consumos que la boleta ya trae, listos para editar. */
-export function initialUnitValues(bill?: ServiceBill | null): UnitValues {
-  return Object.fromEntries((bill?.unitConsumptions ?? []).map((u) => [u.propertyId, String(Number(u.consumption))]));
+export function initialUnitValues(bill: ServiceBill | null | undefined, locale: NumberLocale): UnitValues {
+  return Object.fromEntries((bill?.unitConsumptions ?? []).map((u) => [u.propertyId, editableAmount(u.consumption, locale)]));
 }
 
 const thousandths = (value: string) => Math.round(Number(value) * 1000);
@@ -175,13 +173,13 @@ export function consumptionRuleProperties(row: SheetRow): string[] {
 }
 
 /** Valida y arma el consumo por unidad de una boleta; `total` es el consumo total escrito (puede estar vacío). */
-export function checkUnitConsumptions(row: SheetRow, values: UnitValues, total: string): UnitCheck {
+export function checkUnitConsumptions(row: SheetRow, values: UnitValues, total: string, locale: NumberLocale): UnitCheck {
   const errors: UnitCheck['errors'] = {};
   const entries: UnitConsumption[] = [];
   let sum = 0;
   for (const [propertyId, raw] of Object.entries(values)) {
     if (raw.trim() === '') continue;
-    const parsed = parseConsumptionInput(raw);
+    const parsed = parseConsumptionInput(raw, locale);
     if (parsed === null) errors[propertyId] = 'invalid';
     else {
       entries.push({ propertyId, consumption: parsed });
@@ -194,7 +192,7 @@ export function checkUnitConsumptions(row: SheetRow, values: UnitValues, total: 
       if (!errors[propertyId] && !entries.some((e) => e.propertyId === propertyId)) errors[propertyId] = 'missing';
     }
   }
-  const totalParsed = total.trim() === '' ? null : parseConsumptionInput(total);
+  const totalParsed = total.trim() === '' ? null : parseConsumptionInput(total, locale);
   const totalValue = totalParsed === null ? null : thousandths(totalParsed);
   return {
     entries,
