@@ -83,8 +83,12 @@ export class ProvidersService {
 
     // Volver a dar de alta a quien ya existe (por CUIT) reutiliza la persona y reactiva su perfil: no duplica.
     // Una persona eliminada con ese CUIT no se reutiliza: la comprobación siguiente responde con su id.
-    const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes }, bank ? ['bankAccounts'] : []);
-    if (reused) return reused;
+    // Reutilizar devuelve la ficha de quien tiene el CUIT: a un rol que no puede leer documentos le confirmaría de quién
+    // es un CUIT supuesto. Para ese rol no se reutiliza: el control siguiente responde 409 sin decir quién es.
+    if (await this.canReadDocuments()) {
+      const reused = await this.reuseByCuit(tenantId, personFields, { rubros, coverageZones, notes }, bank ? ['bankAccounts'] : []);
+      if (reused) return reused;
+    }
 
     await assertCuitAvailable(this.prisma.baseClient, tenantId, personFields.cuit);
     await assertDniNotOfDeleted(this.prisma.baseClient, tenantId, personFields.dni);
