@@ -6105,7 +6105,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Severidad:** media.
 - **Resultado obtenido:** `PERSON_CUIT_EXISTS` (alta y edición de personas y proveedores) llevaba el `personId` de la otra persona y `PROVIDER_ALREADY_EXISTS` el `providerId`: con el listado, alcanzaban para saber de quién era el CUIT.
 - **Causa raíz:** los errores de duplicado no pasaban por la política de lectura.
-- **Corrección:** el interceptor de la política saca ese id del 409 a quien no lee documentos y deja el aviso de pedírselo a un Admin o a un Gerente. El DNI, el correo y el teléfono no identifican a nadie en sus avisos; el CUIT y el DNI de una persona eliminada los resuelve DEF-565 y siguientes (restauración).
+- **Corrección:** el ayudante que ya envuelve el alta y el cambio de personas y proveedores para el CUIT o el DNI de una persona eliminada (`hideDocumentOwnerUnlessReadable`) saca también este id del 409 a quien no lee documentos y deja el aviso de pedírselo a un Admin o a un Gerente. El DNI, el correo y el teléfono no identifican a nadie en sus avisos; el CUIT y el DNI de una persona eliminada los resuelve DEF-565 y siguientes (restauración).
 - **Prueba de regresión:** CP-3246, CP-3255, CP-3259.
 - **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3246; con la corrección, verde (30 nov, local).
 
@@ -6172,4 +6172,4 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Causa raíz:** el hallazgo guarda el valor como texto, fuera de los campos que se enmascaran por nombre.
 - **Corrección:** la corrige la restauración de eliminados (pedido #277), que quita el valor del hallazgo para el rol que no lo lee; la prueba de barrido la vigila.
 - **Prueba de regresión:** CP-3247.
-- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3247; con la corrección, rojo hasta que entre el pedido #277.
+- **Evidencia:** la prueba de barrido contra el código anterior (30 nov, local) falló en CP-3247; rebasada sobre `main` con el pedido #277, verde (30 nov, local).
