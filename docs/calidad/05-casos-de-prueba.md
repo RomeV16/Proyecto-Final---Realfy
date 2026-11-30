@@ -2451,7 +2451,7 @@ Banda CP-2800 a CP-2829 (usados CP-2800 a CP-2821; CP-2817 a CP-2821 por la nove
 
 ## Importes con el lector de números por idioma (revisión de las fichas)
 
-Banda CP-2930 a CP-2969 (usados CP-2930 a CP-2933, CP-2940 a CP-2944, CP-2950 a CP-2952 y CP-2960 a CP-2965) y CP-3030 a CP-3039; DEF-545 a DEF-549. Origen: la revisión de las fichas encontró que los formularios de importes seguían con la función vieja, que no sabe de idioma («1.500» terminaba como 1,5). Los casos CP-2930, CP-2940 y CP-2950 (cobros, contratos y facturación) se corrieron primero sin la corrección y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
+Banda CP-2930 a CP-2969 (usados CP-2930 a CP-2933, CP-2940 a CP-2944, CP-2950 a CP-2952 y CP-2960 a CP-2965) y CP-3030 a CP-3040; DEF-545 a DEF-549. Origen: la revisión de las fichas encontró que los formularios de importes seguían con la función vieja, que no sabe de idioma («1.500» terminaba como 1,5). Los casos CP-2930, CP-2940 y CP-2950 (cobros, contratos y facturación) se corrieron primero sin la corrección y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
 
 | ID | Caso | Resultado esperado | Automatización | Estado |
 |---|---|---|---|---|
@@ -2483,6 +2483,7 @@ Banda CP-2930 a CP-2969 (usados CP-2930 a CP-2933, CP-2940 a CP-2944, CP-2950 a 
 | CP-3037 | Borrador del asistente | un borrador del formato anterior (punto decimal, sin idioma) o de otro idioma se reescribe al restaurarlo y el borrador guarda su idioma | `components/contracts/contract-form.test.tsx::CP-3037` | verde (30 nov, local) |
 | CP-3038 | Edición del contrato | «1.500» de alquiler llega como `1500.00`; lo guardado se muestra en el idioma | `components/contracts/contract-edit.test.tsx::CP-3038` | verde (30 nov, local) |
 | CP-3039 | Tributos y texto inválido | un tributo «1.500,50» llega como `1500.50` y suma; un texto que no se entiende no suma ni se reinterpreta con otro idioma | `components/invoices/new-invoice/invoice-wizard-state.test.ts` | verde (30 nov, local) |
+| CP-3040 | Compatibilidad de `parseRate` y `convertedAmount` | sin el parámetro de idioma conservan la lectura de siempre, así que quien todavía no migró (la rama de alquileres) compila y se comporta como en `main` | `lib/cash.test.ts::CP-3040` | verde (30 nov, local) |
 
 Quedan con la función vieja, a propósito, el formulario de cobro y el de compensaciones de liquidaciones, el detalle de la liquidación y el centro de carga de cargos (zonas reservadas de otra rama): se migran después y la prueba CP-2960 las lista.
 

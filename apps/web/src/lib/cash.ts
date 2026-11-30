@@ -154,14 +154,20 @@ export function parsePositiveAmount(raw: string): string | null {
   return text !== null && /^\d+(\.\d{1,2})?$/.test(text) && Number(text) > 0 ? text : null;
 }
 
-/** Tipo de cambio positivo con hasta 6 decimales, leído como se escribe en el idioma, o null. */
-export function parseRate(raw: string, locale: NumberLocale): string | null {
-  return readAmount(raw, locale, RATE);
+/**
+ * Tipo de cambio positivo con hasta 6 decimales, o null. Con `locale` se lee como se escribe en el idioma («1.250,5»
+ * en español); sin `locale` conserva la lectura de siempre (`toDecimalString`) para quien todavía no la migró (la rama
+ * de alquileres y las zonas reservadas).
+ */
+export function parseRate(raw: string, locale?: NumberLocale): string | null {
+  if (locale) return readAmount(raw, locale, RATE);
+  const text = toDecimalString(raw ?? '');
+  return text !== null && /^\d+(\.\d{1,6})?$/.test(text) && Number(text) > 0 ? text : null;
 }
 
-/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos. */
-export function convertedAmount(amount: string, rate: string, locale: NumberLocale): string | null {
-  const a = readPositiveAmount(amount, locale);
+/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos (`locale` como en `parseRate`). */
+export function convertedAmount(amount: string, rate: string, locale?: NumberLocale): string | null {
+  const a = locale ? readPositiveAmount(amount, locale) : parsePositiveAmount(amount);
   const r = parseRate(rate, locale);
   if (a === null || r === null) return null;
   return convertAmount(a, r).toFixed(2);

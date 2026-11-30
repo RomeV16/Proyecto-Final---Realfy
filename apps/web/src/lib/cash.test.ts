@@ -63,6 +63,13 @@ describe('importes y tipo de cambio', () => {
     expect(parseRate('', 'es')).toBeNull();
   });
 
+  it('CP-3040 — sin idioma parseRate y convertedAmount conservan la lectura de siempre (quien todavía no migró no se rompe)', () => {
+    expect(parseRate('1250,5')).toBe('1250.5');
+    expect(parseRate('0')).toBeNull();
+    expect(convertedAmount('100', '1250,5')).toBe('125050.00');
+    expect(convertedAmount('', '1000')).toBeNull();
+  });
+
   it('calcula el importe de destino de una conversión redondeado al centavo', () => {
     expect(convertedAmount('100', '1250,5', 'es')).toBe('125050.00');
     expect(convertedAmount('10,01', '0,333333', 'es')).toBe('3.34');
