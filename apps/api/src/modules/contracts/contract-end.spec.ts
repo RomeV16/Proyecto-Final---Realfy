@@ -8,6 +8,9 @@ import {
   closedBillingEnd,
   endProblem,
   occupancyAfterEnd,
+  UNDECIDED_EXPIRED,
+  deducedDelivery,
+  isUndecidedExpired,
   occupiedUntil,
   occupyingRentalsWhere,
   rentalOccupyingBetween,
@@ -137,7 +140,8 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
       // Rescindido de antes: el fin que se le factura es el menor entre su fin real y el día de su cierre.
       rescindidoDeAntes: { ...base, status: 'Rescindido', actualEndDate: d('2027-06-30'), closedAt: new Date('2026-11-20T15:00:00Z') },
       vencidoEntregado: { ...base, status: 'Vencido', actualEndDate: d('2026-11-30'), deliveredAt: d('2026-11-30') },
-      vencidoSinDecision: { ...base, status: 'Vencido' },
+      vencidoSinDecision: { ...base, status: 'Vencido', isActive: true },
+      vencidoCerradoSinFechas: { ...base, status: 'Vencido', isActive: false, closedAt: new Date('2026-11-01T12:00:00Z') },
       borrador: { ...base, status: 'Borrador' },
       renovado: { ...base, status: 'Renovado' },
       archivado: { ...base, status: 'Archivado', actualEndDate: d('2026-12-31') },
@@ -155,7 +159,9 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
       expect(occupiedUntil(rows.rescindidoEntregaAntes, today)).toEqual(d('2026-11-20'));
       expect(occupiedUntil(rows.rescindidoDeAntes, today)).toEqual(d('2026-11-20'));
       expect(occupiedUntil(rows.vencidoEntregado, today)).toEqual(d('2026-11-30'));
-      for (const key of ['vencidoSinDecision', 'borrador', 'renovado', 'archivado'] as const) {
+      // El vencido sin decisión no se factura pero el inquilino puede seguir adentro: ocupa sin fin (CP-3330).
+      expect(occupiedUntil(rows.vencidoSinDecision, today)).toBeNull();
+      for (const key of ['vencidoCerradoSinFechas', 'borrador', 'renovado', 'archivado'] as const) {
         expect(occupiedUntil(rows[key], today)).toBeUndefined();
       }
     });
@@ -176,6 +182,18 @@ describe('contract-end — el fin real que comparten la entrega y la rescisión 
       expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', propertyId: 'p2' }, today), rows.rescindidoEntregaTardia)).toBe(false);
       expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-09-30') }, today), rows.activo)).toBe(false);
       expect(matches(occupyingRentalsWhere({ ...self, id: 'c2', startDate: d('2026-01-01'), endDate: d('2026-10-01') }, today), rows.activo)).toBe(true);
+    });
+
+    it('el vencido sin decisión y la entrega deducida o sugerida (el menor entre su fin pactado y el día anterior al siguiente)', () => {
+      expect(isUndecidedExpired(rows.vencidoSinDecision)).toBe(true);
+      for (const key of ['vencidoCerradoSinFechas', 'vencidoEntregado', 'activo', 'rescindidoSinLlaves'] as const) {
+        expect(isUndecidedExpired(rows[key])).toBe(false);
+      }
+      expect(matches(UNDECIDED_EXPIRED, rows.vencidoSinDecision)).toBe(true);
+      expect(matches(UNDECIDED_EXPIRED, rows.vencidoCerradoSinFechas)).toBe(false);
+      expect(deducedDelivery(d('2026-08-31'), d('2026-11-15'))).toEqual(d('2026-08-31'));
+      expect(deducedDelivery(d('2026-08-31'), d('2026-08-01'))).toEqual(d('2026-07-31'));
+      expect(deducedDelivery(d('2026-08-31'), d('2026-09-01'))).toEqual(d('2026-08-31'));
     });
 
     it('lo que pisaría una entrega o un cargo: desde el día siguiente al que ocupaba hasta la fecha, inclusive', async () => {

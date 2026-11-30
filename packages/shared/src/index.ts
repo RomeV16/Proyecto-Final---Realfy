@@ -257,6 +257,7 @@ export type { LessorShareRow, InvalidShareDate } from './parties/lessor-shares';
 // Schemas — contratos
 export {
   CreateContractSchema,
+  ClosePreviousSchema,
   UpdateContractSchema,
   ContractFilterSchema,
   CreateGuaranteeSchema,

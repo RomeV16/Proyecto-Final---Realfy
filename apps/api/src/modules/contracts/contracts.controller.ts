@@ -92,8 +92,9 @@ export class ContractsController {
    */
   @Roles(...SALES_ROLES)
   @Post(':id/activate')
-  async activate(@Param('id') id: string) {
-    return this.contractsService.activate(id);
+  async activate(@Param('id') id: string, @Body() body: Record<string, unknown> = {}) {
+    // `closePrevious` cierra en el mismo paso el vencido sin decisión de la propiedad (solo Admin y Gerente).
+    return this.contractsService.activate(id, body ?? {});
   }
 
   /**

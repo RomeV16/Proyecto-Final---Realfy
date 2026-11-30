@@ -37,9 +37,17 @@ export interface ImportContext {
 
 export type UpsertAction = 'Creado' | 'Actualizado' | 'SinCambios';
 
+/** Algo que la fila hizo y conviene saber, sin ser un error (por ejemplo, una entrega deducida). */
+export interface ImportRowNotice {
+  code: 'EXPIRED_DELIVERY_DEDUCED';
+  message: string;
+  field?: string;
+}
+
 export interface RowOutcome {
   action: UpsertAction;
   entityId: string;
+  notices?: ImportRowNotice[];
 }
 
 /** Una entrada del registro de importadores: esquema de la fila y su upsert por referencia externa. */

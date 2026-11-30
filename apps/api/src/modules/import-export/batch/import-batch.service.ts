@@ -23,7 +23,7 @@ import { propertyImporter } from './property.importer';
 import { chargeRuleImporter, serviceImporter } from './service.importer';
 import { buildCsv, type TabularColumn } from '../../../common/export/tabular';
 import { AuditService } from '../../../common/audit/audit.service';
-import { Db, EntityImporter, ImportContext, ImportRowError, rawExternalRef } from './import-types';
+import { Db, EntityImporter, ImportContext, ImportRowError, ImportRowNotice, rawExternalRef } from './import-types';
 
 /** Registro de importadores por entidad: esquema de la fila y upsert por referencia externa. */
 export const ENTITY_IMPORTERS: readonly EntityImporter[] = [
@@ -48,6 +48,8 @@ export interface RowResult {
   action: ImportRowAction;
   entityId: string | null;
   errors: ImportRowErrorDetail[] | null;
+  /** Lo que la fila hizo y conviene saber sin ser un error (una entrega deducida); va solo en la respuesta del lote. */
+  notices?: ImportRowNotice[];
 }
 
 const ROWS_CSV_COLUMNS: TabularColumn[] = [
@@ -238,7 +240,13 @@ export class ImportBatchService {
     }
     const outcome = await item.importer.upsert(db, ctx, parsed.data);
     seen.add(key);
-    return { ...base, action: outcome.action as ImportRowAction, entityId: outcome.entityId, errors: null };
+    return {
+      ...base,
+      action: outcome.action as ImportRowAction,
+      entityId: outcome.entityId,
+      errors: null,
+      ...(outcome.notices?.length ? { notices: outcome.notices } : {}),
+    };
   }
 
   private failed(item: WorkItem, err: unknown): RowResult {

@@ -24,6 +24,7 @@ import {
   monthStart,
   occupancyAfterEnd,
   OPEN_END,
+  isUndecidedExpired,
   rentalOccupyingBetween,
 } from '../contracts/contract-end';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
@@ -84,7 +85,12 @@ export class ContractHandoverService {
     private readonly contracts: ContractsService,
     private readonly followUps: FollowUpsService,
     private readonly liquidaciones: LiquidacionesService,
-  ) {}
+  ) {
+    // Crear o activar un contrato puede cerrar, en la misma transacción, el vencido sin decisión de la propiedad.
+    this.contracts.registerPreviousCloser((tx, tenantId, previousId, deliveredOn, next) =>
+      this.closeUndecidedInTx(tx, tenantId, previousId, deliveredOn, next),
+    );
+  }
 
   async register(contractId: string, data: unknown) {
     const input = parseOrThrow(HandoverSchema, data, 'Invalid handover data');
@@ -103,95 +109,141 @@ export class ContractHandoverService {
     }
 
     // Primero el contrato (bloqueado) y el estado releído; después liquidaciones, seguimientos y propiedad.
-    const report = await runLocked(this.prisma, async (tx: any): Promise<HandoverReport> => {
-      const contract = await lockContract(tx, tenantId, contractId);
-      if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
-      // Activo, o vencido sin decisión (heredado de una importación: sigue activo y sin fecha de cierre), o rescindido
-      // y todavía sin la devolución de las llaves.
-      const undecided = contract.status === ContractStatus.Vencido && contract.isActive && !contract.closedAt;
-      const rescinded = contract.status === ContractStatus.Rescindido && !contract.deliveredAt;
-      if (contract.status !== ContractStatus.Activo && !undecided && !rescinded) {
-        throw conflict(
-          'CONTRACT_NOT_ACTIVE',
-          'Only an active contract, an expired one without a decision or a terminated one without its handover can be handed over',
-        );
-      }
-      if (deliveredAt.getTime() < contract.startDate.getTime()) {
-        throw badRequest('HANDOVER_BEFORE_START', 'The handover cannot be before the contract starts');
-      }
-      // Lo que ocupaba hasta hoy: el fin efectivo, o el fin de la facturación de un rescindido (pendiente de entrega, la
-      // propiedad seguía ocupada). Una entrega posterior no puede pisar a otro alquiler que ya empezó.
-      await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
-      const reported = reportedAt ? await this.reportedHandover(tx, contract, deliveredAt, reportedAt) : null;
-      if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, input.note ?? null, reported);
-
-      // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
-      const end = await assessContractEnd(tx, contractId, deliveredAt);
-      assertEndAllowed(end, 'HANDOVER_TOO_EARLY', 'handover');
-      const deliveryMonth = end.month;
-      const issuedThatMonth = end.issuedThatMonth;
-
-      const oldEnd = getEffectiveEndDate(contract);
-      const skippedSchedule: { id: string }[] = await tx.adjustmentSchedule.findMany({
-        where: { contractId, status: ScheduleStatus.Pending },
-        select: { id: true },
-      });
-      await tx.contract.update({
-        where: { id: contractId },
-        data: { actualEndDate: deliveredAt, deliveredAt, status: ContractStatus.Vencido, isActive: false, closedAt: new Date() },
-      });
-      await tx.adjustmentSchedule.updateMany({
-        where: { contractId, status: ScheduleStatus.Pending },
-        data: { status: ScheduleStatus.Skipped },
-      });
-      const closedFollowUps = await this.followUps.closeOpenIds(tx, contractId, FollowUpOutcome.Devuelto);
-      await this.contracts.releaseProperty(tx, contract);
-      // El borrador del mes de la entrega pasa al alquiler prorrateado hasta la fecha, en la misma transacción.
-      const drafts = await this.liquidaciones.recalculateDraftRent(tx, tenantId, contractId, deliveryMonth, 'handover-prorate');
-
-      const report: HandoverReport = {
-        recalculatedPeriods: drafts.recalculated,
-        keptPeriods: drafts.kept,
-        settledMonth: issuedThatMonth
-          ? { liquidacionId: issuedThatMonth.id, period: dayIso(new Date(issuedThatMonth.period)), status: issuedThatMonth.status }
-          : null,
-        deposit: await pendingDeposit(tx, contractId),
-        ...reported,
-      };
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        entity: 'Contract',
-        entityId: contractId,
-        before: auditJson({ status: contract.status, isActive: contract.isActive, actualEndDate: contract.actualEndDate, endDate: contract.endDate }),
-        after: auditJson({ status: ContractStatus.Vencido, isActive: false, actualEndDate: deliveredAt, endDate: contract.endDate }),
-        metadata: {
-          operation: 'handover',
-          previousEffectiveEnd: oldEnd,
-          note: input.note ?? null,
-          followUpsClosed: closedFollowUps.length,
-          // Para deshacer la entrega: lo que ésta salteó y cerró, y cómo estaba el contrato.
-          followUpIds: closedFollowUps,
-          skippedScheduleIds: skippedSchedule.map((s) => s.id),
-          previous: auditJson({
-            status: contract.status,
-            isActive: contract.isActive,
-            actualEndDate: contract.actualEndDate,
-            closedAt: contract.closedAt,
-            deliveredAt: contract.deliveredAt ?? null,
-          }),
-          recalculatedPeriods: report.recalculatedPeriods,
-          // La liquidación del mes de la entrega ya emitida por el mes completo queda como estaba: constancia.
-          fullMonthSettlement: report.settledMonth,
-          depositPending: report.deposit,
-          ...reported,
-        },
-      });
-      return report;
-    });
+    const report = await runLocked(this.prisma, (tx: any) => this.registerInTx(tx, tenantId, contractId, deliveredAt, input.note ?? null, reportedAt));
 
     this.contracts.summarizeClosure(tenantId, contractId);
     this.logger.log('Handover recorded', { contractId, tenantId, deliveredAt: input.deliveredAt });
     return { ...(await this.contracts.findOne(contractId)), handover: report };
+  }
+
+  /**
+   * «Registrar entrega» dentro de una transacción ya abierta: bloquea el contrato (primer paso), relee su estado y hace
+   * todo lo de la entrega. La usan la entrega y el cierre del vencido sin decisión al cargar el contrato siguiente
+   * (`closeUndecidedInTx`), así que las dos tienen las mismas validaciones, bloqueos, auditoría y seguimientos.
+   */
+  private async registerInTx(
+    tx: any,
+    tenantId: string,
+    contractId: string,
+    deliveredAt: Date,
+    note: string | null,
+    reportedAt: Date | null,
+    nextContractId: string | null = null,
+  ): Promise<HandoverReport> {
+    const contract = await lockContract(tx, tenantId, contractId);
+    if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
+    // Activo, o vencido sin decisión (heredado de una importación: sigue activo y sin fecha de cierre), o rescindido
+    // y todavía sin la devolución de las llaves.
+    const undecided = contract.status === ContractStatus.Vencido && contract.isActive && !contract.closedAt;
+    const rescinded = contract.status === ContractStatus.Rescindido && !contract.deliveredAt;
+    if (contract.status !== ContractStatus.Activo && !undecided && !rescinded) {
+      throw conflict(
+        'CONTRACT_NOT_ACTIVE',
+        'Only an active contract, an expired one without a decision or a terminated one without its handover can be handed over',
+      );
+    }
+    if (deliveredAt.getTime() < contract.startDate.getTime()) {
+      throw badRequest('HANDOVER_BEFORE_START', 'The handover cannot be before the contract starts');
+    }
+    // Lo que ocupaba hasta hoy: el fin efectivo, o el fin de la facturación de un rescindido (pendiente de entrega, la
+    // propiedad seguía ocupada). Una entrega posterior no puede pisar a otro alquiler que ya empezó.
+    await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
+    const reported = reportedAt ? await this.reportedHandover(tx, contract, deliveredAt, reportedAt) : null;
+    if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, note, reported);
+
+    // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
+    const end = await assessContractEnd(tx, contractId, deliveredAt);
+    assertEndAllowed(end, 'HANDOVER_TOO_EARLY', 'handover');
+    const deliveryMonth = end.month;
+    const issuedThatMonth = end.issuedThatMonth;
+
+    const oldEnd = getEffectiveEndDate(contract);
+    const skippedSchedule: { id: string }[] = await tx.adjustmentSchedule.findMany({
+      where: { contractId, status: ScheduleStatus.Pending },
+      select: { id: true },
+    });
+    await tx.contract.update({
+      where: { id: contractId },
+      data: { actualEndDate: deliveredAt, deliveredAt, status: ContractStatus.Vencido, isActive: false, closedAt: new Date() },
+    });
+    await tx.adjustmentSchedule.updateMany({
+      where: { contractId, status: ScheduleStatus.Pending },
+      data: { status: ScheduleStatus.Skipped },
+    });
+    const closedFollowUps = await this.followUps.closeOpenIds(tx, contractId, FollowUpOutcome.Devuelto);
+    await this.contracts.releaseProperty(tx, contract);
+    // El borrador del mes de la entrega pasa al alquiler prorrateado hasta la fecha, en la misma transacción.
+    const drafts = await this.liquidaciones.recalculateDraftRent(tx, tenantId, contractId, deliveryMonth, 'handover-prorate');
+
+    const report: HandoverReport = {
+      recalculatedPeriods: drafts.recalculated,
+      keptPeriods: drafts.kept,
+      settledMonth: issuedThatMonth
+        ? { liquidacionId: issuedThatMonth.id, period: dayIso(new Date(issuedThatMonth.period)), status: issuedThatMonth.status }
+        : null,
+      deposit: await pendingDeposit(tx, contractId),
+      ...reported,
+    };
+    await this.audit.record(tx, {
+      action: 'UPDATE',
+      entity: 'Contract',
+      entityId: contractId,
+      before: auditJson({ status: contract.status, isActive: contract.isActive, actualEndDate: contract.actualEndDate, endDate: contract.endDate }),
+      after: auditJson({ status: ContractStatus.Vencido, isActive: false, actualEndDate: deliveredAt, endDate: contract.endDate }),
+      metadata: {
+        operation: 'handover',
+        ...(nextContractId ? { closedForNextContract: nextContractId } : {}),
+        previousEffectiveEnd: oldEnd,
+        note,
+        followUpsClosed: closedFollowUps.length,
+        // Para deshacer la entrega: lo que ésta salteó y cerró, y cómo estaba el contrato.
+        followUpIds: closedFollowUps,
+        skippedScheduleIds: skippedSchedule.map((s) => s.id),
+        previous: auditJson({
+          status: contract.status,
+          isActive: contract.isActive,
+          actualEndDate: contract.actualEndDate,
+          closedAt: contract.closedAt,
+          deliveredAt: contract.deliveredAt ?? null,
+        }),
+        recalculatedPeriods: report.recalculatedPeriods,
+        // La liquidación del mes de la entrega ya emitida por el mes completo queda como estaba: constancia.
+        fullMonthSettlement: report.settledMonth,
+        depositPending: report.deposit,
+        ...reported,
+      },
+    });
+    return report;
+  }
+
+  /**
+   * El vencido sin decisión que se cierra en el mismo paso en que se crea o activa el contrato siguiente de la
+   * propiedad (`closePrevious`): tiene que seguir sin decisión con el contrato bloqueado, y la entrega tiene que ser
+   * anterior al inicio del siguiente y no futura. Lo demás es «Registrar entrega».
+   */
+  async closeUndecidedInTx(
+    tx: any,
+    tenantId: string,
+    previousId: string,
+    deliveredOn: Date,
+    next: { id: string | null; startDate: Date; propertyId: string; contractType: string },
+  ): Promise<HandoverReport> {
+    if (deliveredOn.getTime() > todayInAR().getTime()) {
+      throw badRequest('HANDOVER_IN_FUTURE', 'The handover date cannot be in the future');
+    }
+    if (deliveredOn.getTime() >= next.startDate.getTime()) {
+      throw badRequest('PREVIOUS_DELIVERY_NOT_BEFORE_START', 'The handover of the previous contract must be before the new contract starts');
+    }
+    const previous = await lockContract(tx, tenantId, previousId);
+    const undecided =
+      previous &&
+      isUndecidedExpired(previous) &&
+      previous.propertyId === next.propertyId &&
+      previous.contractType === next.contractType;
+    if (!undecided) {
+      throw conflict('PREVIOUS_CONTRACT_MISMATCH', 'That contract is not the undecided expired contract of this property (it may have been closed already)');
+    }
+    return this.registerInTx(tx, tenantId, previousId, deliveredOn, 'Entrega registrada al cargar el contrato siguiente', null, next.id);
   }
 
   /**

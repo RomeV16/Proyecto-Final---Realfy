@@ -173,7 +173,8 @@ describe('ContractsController', () => {
     it('activa el contrato y devuelve el detalle', async () => {
       const result = await controller.activate(CONTRACT_ID);
       expect(result).toMatchObject({ status: 'Activo' });
-      expect(mocks.contractsService.activate).toHaveBeenCalledWith(CONTRACT_ID);
+      // Sin cuerpo: sin `closePrevious`.
+      expect(mocks.contractsService.activate).toHaveBeenCalledWith(CONTRACT_ID, {});
     });
 
     it('propaga los motivos por los que no se puede activar', async () => {

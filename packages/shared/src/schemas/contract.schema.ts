@@ -73,6 +73,19 @@ export const AddContractPersonSchema = z.object({
   role: z.enum([PersonRole.Inquilino, PersonRole.Garante]),
 });
 
+/**
+ * Cerrar el vencido «sin decisión» de la propiedad en el mismo paso en que se crea o activa el contrato siguiente: el
+ * contrato anterior y la fecha de su entrega (anterior al inicio del nuevo y no futura). Lo registra quien puede
+ * registrar una entrega, con el mismo código que «Registrar entrega».
+ */
+export const ClosePreviousSchema = z
+  .object({
+    contractId: z.string().uuid(),
+    deliveredOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD'),
+  })
+  .strict();
+export type ClosePreviousInput = z.infer<typeof ClosePreviousSchema>;
+
 // ─── Create Contract ────────────────────────────────────
 
 export const CreateContractSchema = z

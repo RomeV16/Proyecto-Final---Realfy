@@ -73,6 +73,7 @@ function build(over: Over = {}) {
   const prisma = { client: { $transaction: jest.fn((fn: any) => fn(tx)) } };
   const audit = { record: jest.fn() };
   const contracts = {
+    registerPreviousCloser: jest.fn(),
     releaseProperty: jest.fn(),
     occupyProperty: jest.fn(),
     lockRentalProperty: jest.fn(),

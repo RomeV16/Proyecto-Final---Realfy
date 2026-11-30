@@ -9,7 +9,8 @@ import { generatedContracts } from '../liquidaciones/liquidaciones.service';
 import { billingEndDate, occupiedUntil, occupyingRentalsWhere } from './contract-end';
 
 /**
- * CP-3324: un contrato ocupa la propiedad todos los días que el sistema le puede facturar. Para cada combinación de
+ * CP-3324: un contrato ocupa la propiedad todos los días que el sistema le puede facturar (en un solo sentido: puede
+ * ocupar de más, como el vencido sin decisión, que no se factura y ocupa sin fin). Para cada combinación de
  * estado, fechas, prórroga, rescisión, entrega y día de hoy, se corre la facturación real (el filtro de la generación,
  * `generatedContracts`, y el armado, `buildLiquidation` con el fin de `billingEndDate`) mes por mes, y ningún día
  * facturado puede quedar sin ocupar según `occupiedUntil` ni según la consulta de superposición.
@@ -147,6 +148,17 @@ describe('CP-3324 — un contrato ocupa la propiedad todos los días que el sist
       }
     }
     expect(billedMonths).toBeGreaterThan(100);
+  });
+});
+
+describe('CP-3324 — la excepción documentada: el vencido sin decisión ocupa sin facturarse', () => {
+  it('no se le factura ningún mes y ocupa sin fin (el inquilino puede seguir adentro); la equivalencia vale en un solo sentido', () => {
+    const undecided = combinations().filter((r) => r.status === 'Vencido' && r.isActive && !r.closedAt && !r.actualEndDate && !r.deliveredAt);
+    expect(undecided.length).toBeGreaterThan(0);
+    for (const row of undecided) {
+      for (let y = 2026; y <= 2028; y += 1) for (let m = 0; m < 12; m += 1) expect(lastBilledDay(row, new Date(Date.UTC(y, m, 1)))).toBeNull();
+      expect(occupiedUntil(row, d('2026-11-30'))).toBeNull();
+    }
   });
 });
 

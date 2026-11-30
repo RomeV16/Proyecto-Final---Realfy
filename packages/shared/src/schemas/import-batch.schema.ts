@@ -210,6 +210,11 @@ export const ImportContractSchema = z
     startDate: importDate,
     endDate: importDate,
     actualEndDate: importDate.optional(),
+    /**
+     * Fecha de entrega de las llaves de un contrato ya terminado. Un Vencido sin ella ni fin real entra «sin decisión»
+     * (ocupa la propiedad) salvo que el lote o la base tenga un contrato posterior de la misma propiedad: ahí se deduce.
+     */
+    deliveredAt: importDate.optional(),
     rentAmount: money,
     currency: z.nativeEnum(Currency).default(Currency.ARS),
     initialRent: money.optional(),

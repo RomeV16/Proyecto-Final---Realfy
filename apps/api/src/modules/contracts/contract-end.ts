@@ -204,6 +204,41 @@ export function occupancyAfterEnd(
   return { from: dayIso(new Date(end.getTime() + DAY_MS)), to: dayIso(deliveredAt), days, suggestedAmount: amount.toFixed(2) };
 }
 
+/**
+ * Un vencido «sin decisión»: sigue activo y sin fecha de cierre, sin fin real ni entrega (así entran los vencidos de una
+ * cartera importada). El inquilino puede seguir adentro: ocupa la propiedad sin fin, como un rescindido pendiente de
+ * entrega, hasta que se registre su entrega (también en el mismo paso en que se carga el contrato siguiente) o se
+ * prorrogue o renueve.
+ */
+export const UNDECIDED_EXPIRED = {
+  status: ContractStatus.Vencido,
+  isActive: true,
+  closedAt: null,
+  actualEndDate: null,
+  deliveredAt: null,
+};
+
+/** Si la fila (ya leída) es un vencido sin decisión: la misma condición que {@link UNDECIDED_EXPIRED}. */
+export function isUndecidedExpired(contract: {
+  status?: string | null;
+  isActive?: boolean | null;
+  closedAt?: Date | null;
+  actualEndDate?: Date | null;
+  deliveredAt?: Date | null;
+}): boolean {
+  return contract.status === ContractStatus.Vencido && contract.isActive === true && !contract.closedAt && !contract.actualEndDate && !contract.deliveredAt;
+}
+
+/**
+ * La entrega que se deduce o se sugiere para un vencido sin decisión cuando la propiedad tiene un contrato posterior: el
+ * menor entre su fin pactado y el día anterior al inicio de ese contrato. La usan la migración de los vencidos, el
+ * importador y la sugerencia del alta y la activación.
+ */
+export function deducedDelivery(endDate: Date, nextStart: Date): Date {
+  const dayBefore = new Date(nextStart.getTime() - DAY_MS);
+  return endDate.getTime() <= dayBefore.getTime() ? new Date(endDate) : dayBefore;
+}
+
 /** Fin abierto: un contrato que ocupa la propiedad sin fecha de fin (pendiente de entrega o con el plazo vencido). */
 export const OPEN_END = new Date(Date.UTC(9999, 11, 31));
 
@@ -230,7 +265,9 @@ const AR_DAY_START_MS = 3 * 3_600_000;
  * - Rescindido de antes, sin fecha de rescisión: hasta el fin que se le factura ({@link billingEndDate}: el menor
  *   entre su fin real y el día de su cierre).
  * - Vencido: hasta la posterior entre su fin real y su entrega (la entrega de un vencido deja el fin real en ese día).
- *   Uno sin fin real («sin decisión», importado así) no se factura y no la ocupa.
+ *   Uno «sin decisión» (activo, sin cierre, sin fin real ni entrega) no se factura pero ocupa sin fin: el inquilino puede
+ *   seguir adentro (es la única excepción de «ocupa lo que se factura», en el sentido de ocupar de más). Uno cerrado sin
+ *   fin real ni entrega no la ocupa.
  * - Borrador, renovado o archivado: no la ocupan (no se facturan).
  */
 export function occupiedUntil(
@@ -241,6 +278,7 @@ export function occupiedUntil(
     deliveredAt?: Date | null;
     terminationDate?: Date | null;
     closedAt?: Date | null;
+    isActive?: boolean | null;
   },
   today: Date = todayInAR(),
 ): Date | null | undefined {
@@ -257,6 +295,7 @@ export function occupiedUntil(
       if (!contract.terminationDate) return billingEndDate(contract) ?? undefined;
       return delivered ? later(actual, delivered) : null;
     case ContractStatus.Vencido:
+      if (!actual && !delivered && contract.isActive && !contract.closedAt) return null;
       return later(actual, delivered) ?? undefined;
     default:
       return undefined;
@@ -311,6 +350,8 @@ export function occupyingRentalsWhere(
         ],
       },
       { status: ContractStatus.Vencido, OR: reachesStart },
+      // Vencido sin decisión: el inquilino puede seguir adentro, ocupa sin fin hasta que se registre su entrega.
+      UNDECIDED_EXPIRED,
     ],
   };
 }

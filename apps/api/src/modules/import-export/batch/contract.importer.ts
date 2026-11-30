@@ -1,5 +1,13 @@
 import { byCode } from '../../../common/compare';
-import { activeOccupancyEnd, dayIso as dayOnly, nextDay, occupiedUntil, occupyingRentalsWhere } from '../../contracts/contract-end';
+import {
+  UNDECIDED_EXPIRED,
+  activeOccupancyEnd,
+  dayIso as dayOnly,
+  deducedDelivery,
+  nextDay,
+  occupiedUntil,
+  occupyingRentalsWhere,
+} from '../../contracts/contract-end';
 import Decimal from 'decimal.js';
 import {
   ContractPeriodKind,
@@ -37,6 +45,7 @@ import {
   EntityImporter,
   ImportContext,
   ImportRowError,
+  ImportRowNotice,
   resolveRef,
   RowOutcome,
 } from './import-types';
@@ -106,14 +115,59 @@ const partyKey = (p: { role: string; personId: string }) => `${p.role}|${p.perso
 const lessorKey = (l: ResolvedLessor) =>
   [l.personId, l.capacity, dec(l.payoutPct, 4), l.payeePersonId, l.bankAccountId, l.needsReview].join('|');
 
+/**
+ * Un vencido sin decisión de la base cuya propiedad tiene un contrato posterior: el inquilino de hecho se fue. Se le
+ * completa la entrega y el fin real con el menor entre su fin pactado y el día anterior al inicio de ese contrato (la
+ * misma deducción que la migración de los vencidos), con auditoría, y la fila lo informa. Nunca se cierra un vencido sin
+ * un contrato posterior en el lote o en la base.
+ */
+async function deduceDelivery(
+  db: Db,
+  ctx: ImportContext,
+  previous: { id: string; externalRef: string | null; endDate: Date },
+  next: { externalRef: string | null; startDate: Date },
+): Promise<ImportRowNotice> {
+  const delivered = deducedDelivery(new Date(previous.endDate), new Date(next.startDate));
+  await db.contract.update({ where: { id: previous.id }, data: { deliveredAt: delivered, actualEndDate: delivered } });
+  await ctx.audit.record(db, {
+    action: 'UPDATE',
+    entity: 'Contract',
+    entityId: previous.id,
+    before: auditJson({ deliveredAt: null, actualEndDate: null }),
+    after: auditJson({ deliveredAt: delivered, actualEndDate: delivered }),
+    metadata: { operation: 'import.contract.expired-delivery-deduced', batchId: ctx.batchId, nextContract: next.externalRef, nextStart: dayOnly(new Date(next.startDate)) },
+  });
+  return {
+    code: 'EXPIRED_DELIVERY_DEDUCED',
+    message: `Expired contract ${previous.externalRef ?? previous.id} had no handover: delivered on ${dayOnly(delivered)}, deduced from the next contract ${next.externalRef ?? ''} starting on ${dayOnly(new Date(next.startDate))}`.trim(),
+    field: 'deliveredAt',
+  };
+}
+
 async function assertNoOverlap(
   db: Db,
   ctx: ImportContext,
   row: ImportContractRow,
   propertyId: string,
   selfId: string | null,
-) {
-  if (row.status !== ContractStatus.Activo || row.contractType !== ContractType.Alquiler) return;
+): Promise<ImportRowNotice[]> {
+  if (row.status !== ContractStatus.Activo || row.contractType !== ContractType.Alquiler) return [];
+  // El contrato de esta fila es posterior a los vencidos sin decisión de la propiedad: se deduce su entrega.
+  const start = new Date(row.startDate);
+  const undecided = await db.contract.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      propertyId,
+      contractType: row.contractType,
+      ...(selfId ? { id: { not: selfId } } : {}),
+      ...UNDECIDED_EXPIRED,
+      startDate: { lt: start },
+    },
+    select: { id: true, externalRef: true, endDate: true },
+    orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+  });
+  const notices: ImportRowNotice[] = [];
+  for (const previous of undecided) notices.push(await deduceDelivery(db, ctx, previous, { externalRef: row.externalRef, startDate: start }));
   // La misma regla que activar o crear por la API: los activos en esas fechas, los rescindidos cuyas llaves no volvieron
   // (siguen ocupando la propiedad hasta «Registrar entrega») y los cerrados hasta su entrega.
   const clash = await db.contract.findFirst({
@@ -128,7 +182,7 @@ async function assertNoOverlap(
         endDate: activeOccupancyEnd(new Date(row.endDate), row.actualEndDate ? new Date(row.actualEndDate) : null),
       }),
     },
-    select: { externalRef: true, status: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true, closedAt: true },
+    select: { externalRef: true, status: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true, closedAt: true, isActive: true },
     orderBy: { startDate: 'asc' },
   });
   if (clash) {
@@ -142,6 +196,7 @@ async function assertNoOverlap(
       'propertyExternalRef',
     );
   }
+  return notices;
 }
 
 /** Reemplaza el conjunto de partes o de locadores del contrato si difiere; devuelve si cambió. */
@@ -493,7 +548,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
       [l.payeePersonId, 'Cobrador'] as const,
     ]),
   ]);
-  await assertNoOverlap(db, ctx, row, propertyId, existing?.id ?? null);
+  const notices = await assertNoOverlap(db, ctx, row, propertyId, existing?.id ?? null);
 
   const fields = {
     propertyId,
@@ -502,6 +557,7 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     startDate: new Date(row.startDate),
     endDate: new Date(row.endDate),
     actualEndDate: row.actualEndDate ? new Date(row.actualEndDate) : undefined,
+    deliveredAt: row.deliveredAt ? new Date(row.deliveredAt) : undefined,
     rentAmount: row.rentAmount,
     rentCurrency: row.currency,
     depositAmount: row.depositAmount,
@@ -585,7 +641,36 @@ async function upsertContract(db: Db, ctx: ImportContext, row: ImportContractRow
     await releaseRentalOperation(db, { id: contractId, propertyId: existing.propertyId, contractType: existing.contractType });
   }
 
-  return { action: created ? 'Creado' : changed ? 'Actualizado' : 'SinCambios', entityId: contractId };
+  // Un vencido sin fechas de fin ni de entrega entra sin decisión (ocupa la propiedad), salvo que la base ya tenga un
+  // contrato posterior de la misma propiedad: entonces se deduce su entrega. Si el posterior viene después en el lote,
+  // lo deduce esa fila.
+  if (row.status === ContractStatus.Vencido && !row.actualEndDate && !row.deliveredAt) {
+    const undecided = await db.contract.findFirst({ where: { id: contractId, ...UNDECIDED_EXPIRED }, select: { id: true, externalRef: true, endDate: true, startDate: true } });
+    const next = undecided
+      ? await db.contract.findFirst({
+          where: {
+            tenantId: ctx.tenantId,
+            propertyId,
+            contractType: row.contractType,
+            id: { not: contractId },
+            status: { not: ContractStatus.Borrador },
+            startDate: { gt: undecided.startDate },
+          },
+          select: { externalRef: true, startDate: true },
+          orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
+        })
+      : null;
+    if (undecided && next) {
+      notices.push(await deduceDelivery(db, ctx, undecided, next));
+      changed = true;
+    }
+  }
+
+  return {
+    action: created ? 'Creado' : changed ? 'Actualizado' : 'SinCambios',
+    entityId: contractId,
+    ...(notices.length > 0 ? { notices } : {}),
+  };
 }
 
 export const contractImporter: EntityImporter<typeof ImportContractSchema> = {
