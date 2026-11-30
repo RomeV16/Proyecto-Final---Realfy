@@ -340,7 +340,18 @@
    "IMAGE_TOO_LARGE": "La imagen tiene demasiados píxeles. Subí una foto más chica.",
    "INVALID_IMAGE": "No se pudo leer la imagen. Probá con otra foto.",
    "REFERENCE_INACTIVE": "La persona o la propiedad de la referencia está eliminada y no se puede usar.",
-   "PERSON_CUIT_BELONGS_TO_DELETED": "Ya existe una persona eliminada con ese CUIT: no se puede cargar otra con el mismo.",
+   "PERSON_CUIT_BELONGS_TO_DELETED": "Ya existe una persona eliminada con ese CUIT: restaurala en lugar de cargarla otra vez.",
+   "PERSON_DNI_BELONGS_TO_DELETED": "Ya existe una persona eliminada con ese DNI: restaurala en lugar de cargarla otra vez.",
+   "PERSON_NOT_DELETED": "La persona no está eliminada: no hay nada que restaurar.",
+   "PERSON_MERGED": "La persona se unió con otra: no se restaura. Sus datos están en la persona con la que se unió.",
+   "PERSON_RESTORE_CONFLICT": "Otra persona activa ya tiene ese CUIT o DNI: resolvé el duplicado (uní las fichas o corregí el dato) antes de restaurar.",
+   "RESTORE_CONFLICT": "Otro registro activo ya usa un dato único de este: no se pudo restaurar.",
+   "PROPERTY_NOT_DELETED": "La propiedad no está eliminada: no hay nada que restaurar.",
+   "PROPERTY_RESTORE_CONFLICT": "Otra propiedad activa ya usa esa referencia externa: resolvelo antes de restaurar.",
+   "PROVIDER_NOT_DELETED": "El proveedor no está eliminado: no hay nada que restaurar.",
+   "LEAD_NOT_DELETED": "El interesado no está eliminado: no hay nada que restaurar.",
+   "LEAD_PERSON_DELETED": "La persona del interesado está eliminada: restaurá primero a la persona.",
+   "LEAD_PIPELINE_DELETED": "El embudo del interesado ya no existe: no se puede restaurar.",
    "PERSON_EXTERNAL_REF_BELONGS_TO_DELETED": "Ya existe una persona eliminada con esa referencia externa: no se puede cargar otra con la misma.",
    "PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED": "Ya existe una propiedad eliminada con esa referencia externa: no se puede cargar otra con la misma.",
    "EXTERNAL_REF_DELETED": "La referencia es de una persona o propiedad eliminada: no se importa otra con la misma.",
@@ -608,6 +619,7 @@
   "cancel": "Cancelar",
   "delete": "Eliminar",
   "deletedSuffix": "(eliminado)",
+  "deletedMarkLink": "Ver la ficha: desde ahí se puede restaurar.",
   "deletedNotice": {
    "readOnly": "Registro eliminado: se muestra solo para consulta y no se puede modificar.",
    "on": "Eliminado el {date}.",
@@ -10362,6 +10374,56 @@
    "repairPreauthLimit": "Límite de reparaciones propio",
    "lessorPct": "Porcentaje de cobro de {name}",
    "guaranteeAmount": "Importe de la garantía {n}"
+  }
+ },
+ "restore": {
+  "viewLabel": "Qué registros mostrar",
+  "active": "Activos",
+  "deleted": "Eliminados",
+  "action": "Restaurar",
+  "actionFor": "Restaurar {name}",
+  "busy": "Restaurando…",
+  "error": "No se pudo restaurar",
+  "done": "{name}: restaurado",
+  "deletedOn": "Eliminado el {date} por {user}",
+  "deletedOnNoUser": "Eliminado el {date}",
+  "mergedInto": "Unida con {name}",
+  "mergedIntoHint": "Se unió con {name}: no se restaura, sus datos están en esa ficha.",
+  "leadPersonDeleted": "Su persona está eliminada: restaurá primero a {name} desde su ficha.",
+  "openPerson": "Abrir la ficha de la persona",
+  "confirmTitle": "¿Restaurar {name}?",
+  "confirm": {
+   "person": "Vuelve a estar activa, con su perfil de proveedor y los interesados que se eliminaron junto con ella. Lo que se había eliminado antes, por separado, sigue eliminado. El acceso al portal no vuelve: hay que volver a invitarla.",
+   "property": "Vuelve a estar activa con sus fotos, servicios y operaciones en el estado que tenían. No se republica sola: sus avisos publicados quedan pausados y hay que volver a publicarlos.",
+   "lead": "Vuelve al embudo en su etapa. Si su persona está eliminada, primero hay que restaurarla.",
+   "provider": "Vuelve a estar activo, con su persona si estaba eliminada. Si estaba pausado sigue pausado y no recibe tickets hasta que lo reactives. El acceso al portal no vuelve solo."
+  },
+  "summary": {
+   "title": {
+    "person": "Se restauró la persona.",
+    "property": "Se restauró la propiedad.",
+    "lead": "Se restauró el interesado.",
+    "provider": "Se restauró el proveedor."
+   },
+   "leadsRestored": "{count, plural, one {Volvió # interesado que se había eliminado con ella.} other {Volvieron # interesados que se habían eliminado con ella.}}",
+   "leadsNotRestored": "{count, plural, one {# interesado sigue eliminado porque se había eliminado por separado: restauralo desde Interesados si corresponde.} other {# interesados siguen eliminados porque se habían eliminado por separado: restauralos desde Interesados si corresponde.}}",
+   "profileRestored": "Volvió su perfil de proveedor.",
+   "profilePaused": "Quedó pausado; reactivalo si corresponde.",
+   "portalNeedsInvite": "El acceso al portal no volvió: para que vuelva a ingresar, enviale una invitación nueva.",
+   "listingsPaused": "{count, plural, one {Su aviso publicado quedó pausado: volvé a publicarlo si corresponde.} other {Sus # avisos publicados quedaron pausados: volvé a publicarlos si corresponde.}}",
+   "notRepublished": "No se publicó en ningún lado: publicala cuando corresponda.",
+   "parentDeleted": "Su edificio sigue eliminado.",
+   "stageChanged": "Su etapa ya no existe: pasó a la etapa por defecto del embudo.",
+   "dismiss": "Cerrar"
+  },
+  "ownerDeleted": {
+   "PERSON_CUIT_BELONGS_TO_DELETED": "Ese CUIT es de {name}, que está eliminada. En lugar de cargarla otra vez, restaurala: vuelve con toda su historia.",
+   "PERSON_DNI_BELONGS_TO_DELETED": "Ese DNI es de {name}, que está eliminada. En lugar de cargarla otra vez, restaurala: vuelve con toda su historia.",
+   "PERSON_EXTERNAL_REF_BELONGS_TO_DELETED": "Esa referencia externa es de {name}, que está eliminada. En lugar de cargarla otra vez, restaurala: vuelve con toda su historia.",
+   "unknownName": "una persona",
+   "askAdmin": "Pedile a un Admin o a un Gerente que la restaure.",
+   "viewRecord": "Ver la ficha",
+   "restoredHint": "{name} se restauró: ya está activa. Buscala y usala en lugar de cargarla otra vez."
   }
  }
 }
