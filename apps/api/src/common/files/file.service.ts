@@ -13,7 +13,8 @@ import type { PortalAudience } from './file-access.policy';
 import { FileOwners } from './file-owners';
 import { MAX_PDF_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
 import { downloadName } from './download-headers';
-import { sniffFile } from './sniff';
+import { PdfInspector } from './pdf-inspector';
+import { pdfActiveContentError, pdfUnverifiableError, sniffFile } from './sniff';
 
 export interface StoreFileInput {
   purpose: FilePurpose;
@@ -50,7 +51,8 @@ const IMAGE_INPUTS = ['jpeg', 'png', 'webp'] as const;
  * privado, con una clave opaca, y deja en `stored_files` lo necesario para abrirlo y decidir quién puede.
  *
  * - El tipo sale del contenido (lista blanca de `sniff.ts`); las imágenes se recodifican siempre (sin EXIF ni GPS,
- *   y sin lo que un archivo políglota traiga escondido).
+ *   y sin lo que un archivo políglota traiga escondido). Un PDF pasa por dos capas: el escaneo de bytes y la revisión
+ *   estructural con pdf.js en un hilo aparte (`pdf-inspector.ts`), según la regla de PDF del propósito.
  * - La clase, el tipo de dueño, los tipos admitidos y la miniatura los fija el propósito en el código.
  * - El nombre original se sanea, toma la extensión del tipo detectado y se guarda cifrado con la clave de datos.
  * - La inmobiliaria es la del pedido (o del proceso) en curso: nunca un dato de quien llama.
@@ -68,6 +70,7 @@ export class FileService {
     private readonly crypto: FileCryptoService,
     private readonly media: MediaService,
     private readonly owners: FileOwners,
+    private readonly pdfInspector: PdfInspector,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
@@ -79,8 +82,13 @@ export class FileService {
     }
     // El tope mayor antes de mirar el contenido: no se recorre un archivo que de todos modos se rechaza.
     if (input.content && input.content.length > MAX_PDF_BYTES) throw new FileTooLargeError(MAX_PDF_BYTES);
-    const sniffed = sniffFile(input.content, rule.kinds);
+    const sniffed = sniffFile(input.content, rule.kinds, rule.pdf);
     if (input.content.length > maxBytesFor(sniffed.kind)) throw new FileTooLargeError(maxBytesFor(sniffed.kind));
+    if (sniffed.kind === 'pdf' && rule.pdf.rejectActive) {
+      // Segunda capa: pdf.js en un hilo aparte, con tiempo máximo. Lo que no puede abrir no se guarda.
+      const inspection = await this.pdfInspector.inspect(input.content);
+      if (!inspection.ok) throw inspection.cause === 'unverifiable' ? pdfUnverifiableError() : pdfActiveContentError(inspection.cause);
+    }
     if (!(await this.owners.exists(rule.ownerType, input.ownerId, tenantId))) {
       throw new NotFoundException({ error: 'FILE_OWNER_NOT_FOUND', message: 'No se encontró a quién pertenece el archivo.' });
     }

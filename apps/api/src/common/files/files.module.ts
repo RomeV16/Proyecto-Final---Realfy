@@ -5,6 +5,7 @@ import { AccessLogService } from './access-log.service';
 import { FileAccessService } from './file-access.service';
 import { FileOwners } from './file-owners';
 import { FileService } from './file.service';
+import { PdfInspector } from './pdf-inspector';
 
 /**
  * Almacén de archivos cifrados (ADR-0024): guardar (`FileService`), abrir y describir (`FileAccessService`) y el
@@ -18,6 +19,7 @@ import { FileService } from './file.service';
     { provide: OBJECT_STORAGE, useClass: S3ObjectStorage },
     AccessLogService,
     FileOwners,
+    PdfInspector,
     FileService,
     FileAccessService,
   ],

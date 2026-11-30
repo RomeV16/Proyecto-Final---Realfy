@@ -1,7 +1,7 @@
 import type { ReadResource, UserRole } from '@realfy/shared';
 import { BILLING_READ_ROLES } from '../auth/role-groups';
 import type { FileOwnerType, FilePurpose } from '../file-crypto/envelope';
-import type { StoredFileKind } from './sniff';
+import { STRICT_PDF_RULES, type PdfRules, type StoredFileKind } from './sniff';
 
 /** Clase del dato (ADR-0024): A sensible, B interno. La C (pública) es una copia aparte, nunca una fila privada. */
 export type FileDataClass = 'Sensible' | 'Interno';
@@ -18,6 +18,12 @@ export interface PurposeRule {
   kinds: readonly StoredFileKind[];
   /** Si se guarda además una miniatura (fila propia). Los documentos de clase A no tienen. */
   thumbnail: boolean;
+  /**
+   * Qué se rechaza de un PDF: cifrado (también solo con contraseña de propietario) y contenido activo (acciones,
+   * adjuntos, XFA). Hoy todos los propósitos rechazan los dos. Las boletas (S7) tendrán que decidirlo: llegan de
+   * empresas de servicios, a veces protegidas o con formularios, y rechazarlas deja la boleta sin cargar.
+   */
+  pdf: PdfRules;
   /** Roles del personal que alcanzan el archivo; `null` = todo el personal. */
   staffRoles: readonly UserRole[] | null;
   /** Recurso de la política de lectura que además tiene que permitir al rol. */
@@ -41,6 +47,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'Person',
     kinds: DOCUMENTS,
     thumbnail: false,
+    pdf: STRICT_PDF_RULES,
     staffRoles: null,
     readResource: 'persons.files',
     portal: 'owner-shared',
@@ -50,6 +57,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'Contract',
     kinds: DOCUMENTS,
     thumbnail: false,
+    pdf: STRICT_PDF_RULES,
     staffRoles: null,
     readResource: 'persons.files',
     portal: 'contract-shared',
@@ -59,6 +67,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'Ticket',
     kinds: IMAGES,
     thumbnail: true,
+    pdf: STRICT_PDF_RULES,
     staffRoles: null,
     readResource: null,
     portal: 'ticket',
@@ -68,6 +77,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'Property',
     kinds: IMAGES,
     thumbnail: true,
+    pdf: STRICT_PDF_RULES,
     staffRoles: null,
     readResource: null,
     portal: 'none',
@@ -77,6 +87,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'Tenant',
     kinds: [],
     thumbnail: false,
+    pdf: STRICT_PDF_RULES,
     staffRoles: BILLING_READ_ROLES,
     readResource: 'invoices',
     portal: 'none',
@@ -86,6 +97,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     ownerType: 'BillDocument',
     kinds: ['pdf'],
     thumbnail: false,
+    pdf: STRICT_PDF_RULES,
     staffRoles: BILLING_READ_ROLES,
     readResource: null,
     portal: 'none',
