@@ -71,7 +71,7 @@ describe('Almacén de archivos y GET /files/:id (e2e)', () => {
       app.get(TenantContextService).setTenantId(tenantId);
       if (userId) {
         app.get(TenantContextService).setUserId(userId);
-        app.get(TenantContextService).setUserRole(UserRole.Admin);
+        app.get(TenantContextService).setUserRoles([UserRole.Admin]);
       }
       return fn();
     });
