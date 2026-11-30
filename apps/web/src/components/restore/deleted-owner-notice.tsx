@@ -17,12 +17,16 @@ const DELETED_OWNER_CODES = [
 
 type DeletedOwnerCode = (typeof DELETED_OWNER_CODES)[number];
 
-/** La persona eliminada dueña del CUIT, el DNI o la referencia, si el error es uno de esos rechazos. */
-export function deletedOwnerOf(error: unknown): { code: DeletedOwnerCode; personId: string } | null {
+/**
+ * La persona eliminada dueña del CUIT, el DNI o la referencia, si el error es uno de esos rechazos. `personId` es
+ * `null` cuando la API no lo manda: el rol no puede leer documentos y solo se le dice a quién pedírselo.
+ */
+export function deletedOwnerOf(error: unknown): { code: DeletedOwnerCode; personId: string | null } | null {
   if (!(error instanceof ApiRequestError)) return null;
   const code = DELETED_OWNER_CODES.find((c) => c === error.errorCode);
+  if (!code) return null;
   const personId = error.details.personId;
-  return code && typeof personId === 'string' ? { code, personId } : null;
+  return { code, personId: typeof personId === 'string' ? personId : null };
 }
 
 /**
@@ -57,6 +61,15 @@ export function DeletedOwnerNotice({ error }: { error: unknown }) {
   }, [personId]);
 
   if (!owner) return null;
+  if (!owner.personId) {
+    return (
+      <div role="alert" className="space-y-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-sm text-[var(--color-text)]">
+        <p>{t('hidden')}</p>
+        <p className="text-[var(--color-muted)]">{t('askAdmin')}</p>
+      </div>
+    );
+  }
+  const ownerId = owner.personId;
   const shown = name || t('unknownName');
 
   return (
@@ -65,11 +78,11 @@ export function DeletedOwnerNotice({ error }: { error: unknown }) {
       <div className="flex flex-wrap items-center gap-3">
         {!restored &&
           (canRestore ? (
-            <RestoreButton kind="person" id={owner.personId} name={shown} variant="primary" onRestored={() => setRestored(true)} />
+            <RestoreButton kind="person" id={ownerId} name={shown} variant="primary" onRestored={() => setRestored(true)} />
           ) : (
             <span className="text-[var(--color-muted)]">{t('askAdmin')}</span>
           ))}
-        <Link href={`/persons/${owner.personId}`} className="text-brand-600 underline-offset-2 hover:underline">
+        <Link href={`/persons/${ownerId}`} className="text-brand-600 underline-offset-2 hover:underline">
           {t('viewRecord')}
         </Link>
       </div>

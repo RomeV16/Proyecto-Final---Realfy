@@ -61,7 +61,7 @@ describe('CP-3105: botón «Restaurar» con confirmación', () => {
     await user().click(within(dialog).getByRole('button', { name: 'Restaurar' }));
     await waitFor(() => expect(onRestored).toHaveBeenCalledWith({ personId: 'p1', portalAccess: 'needs-invite' }));
     expect(apiClient).toHaveBeenCalledWith('/persons/p1/restore', { method: 'POST' });
-    expect(toastSuccess).toHaveBeenCalledWith('Ana Prueba: restaurado');
+    expect(toastSuccess).toHaveBeenCalledWith('Persona restaurada: Ana Prueba');
   });
 
   it('la propiedad avisa que no se republica sola; cancelar no manda nada', async () => {
@@ -175,7 +175,7 @@ describe('CP-3107: ficha de un eliminado y resumen de lo restaurado', () => {
   });
 
   it('propiedad, proveedor e interesado tienen sus propias líneas', () => {
-    function Lines({ kind, result }: { kind: 'property' | 'provider' | 'lead'; result: Record<string, unknown> }) {
+    function Lines({ kind, result }: { kind: 'person' | 'property' | 'provider' | 'lead'; result: Record<string, unknown> }) {
       const t = useTranslations('restore.summary');
       return <p>{restoreSummaryLines(kind, result, t).join(' | ')}</p>;
     }
@@ -183,13 +183,15 @@ describe('CP-3107: ficha de un eliminado y resumen de lo restaurado', () => {
       <>
         <Lines kind="property" result={{ listingsPaused: [{ id: 'a', portal: 'micrositio', operationType: 'Alquiler' }], parentDeleted: true }} />
         <Lines kind="property" result={{ listingsPaused: [] }} />
-        <Lines kind="provider" result={{ profilePaused: true, portalAccess: 'none' }} />
+        <Lines kind="provider" result={{ profilePaused: true, portalAccess: 'none', roleRestored: true }} />
+        <Lines kind="person" result={{ dniTwin: { id: 'p2', name: 'Otra Dni' } }} />
         <Lines kind="lead" result={{ stageChanged: true }} />
       </>,
     );
     expect(screen.getByText(/Su aviso publicado quedó pausado.*\| Su edificio sigue eliminado\./)).toBeInTheDocument();
     expect(screen.getByText('No se publicó en ningún lado: publicala cuando corresponda.')).toBeInTheDocument();
-    expect(screen.getByText('Quedó pausado; reactivalo si corresponde.')).toBeInTheDocument();
+    expect(screen.getByText('Volvió a ser proveedor: se le devolvieron el perfil y el rol. | Quedó pausado; reactivalo si corresponde.')).toBeInTheDocument();
+    expect(screen.getByText(/Otra persona tiene el mismo DNI \(Otra Dni\)/)).toBeInTheDocument();
     expect(screen.getByText('Su etapa ya no existe: pasó a la etapa por defecto del embudo.')).toBeInTheDocument();
   });
 
@@ -242,6 +244,16 @@ describe('CP-3108: alta con el CUIT o el DNI de una persona eliminada', () => {
     expect(alert).toHaveTextContent('Ese DNI es de una persona, que está eliminada.');
     expect(alert).toHaveTextContent('Pedile a un Admin o a un Gerente que la restaure.');
     expect(within(alert).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('CP-3127: sin el id de la eliminada (el rol no puede leer documentos) no ofrece restaurar ni enlaza: dice a quién pedírselo', () => {
+    renderEs(<DeletedOwnerNotice error={new ApiRequestError(409, 'PERSON_CUIT_BELONGS_TO_DELETED', 'x', { error: 'PERSON_CUIT_BELONGS_TO_DELETED' })} />);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Ese dato es de una persona eliminada');
+    expect(alert).toHaveTextContent('Pedile a un Admin o a un Gerente que la restaure.');
+    expect(within(alert).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(alert).queryByRole('link')).not.toBeInTheDocument();
+    expect(apiClient).not.toHaveBeenCalled();
   });
 
   it('otro error no muestra este aviso', () => {

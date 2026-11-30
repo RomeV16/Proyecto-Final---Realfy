@@ -40,6 +40,8 @@ export interface RestoreResult {
   listingsPaused?: Array<{ id: string; portal: string; operationType: string }>;
   parentDeleted?: boolean;
   stageChanged?: boolean;
+  dniTwin?: { id: string; name: string } | null;
+  roleRestored?: boolean;
   [key: string]: unknown;
 }
 
@@ -75,7 +77,7 @@ export function RestoreButton({ kind, id, name, onRestored, size = 'sm', variant
     setBusy(true);
     try {
       const result = await apiClient<RestoreResult>(`/${PATH[kind]}/${id}/restore`, { method: 'POST' });
-      toast.success(t('done', { name }));
+      toast.success(t(`done.${kind}`, { name }));
       onRestored?.(result);
     } catch (err) {
       toast.error(errorText(err, t('error')));

@@ -31,6 +31,7 @@ interface LeadPerson {
   lastName: string;
   email?: string;
   phone?: string;
+  deletedAt?: string | null;
 }
 
 interface LeadPipeline {
@@ -205,6 +206,7 @@ function LeadRow({
   const tCard = useTranslations('leads.card');
   const tNext = useTranslations('leads.next');
   const tSources = useTranslations('leads.sources');
+  const tRestore = useTranslations('restore');
   const elapsed = useElapsedText();
 
   const fullName = `${lead.person.firstName} ${lead.person.lastName}`;
@@ -238,6 +240,14 @@ function LeadRow({
             deletedAt={lead.deletedAt}
             deletedBy={lead.deletedBy}
             onRestored={onRestored}
+            blocked={
+              lead.person.deletedAt ? (
+                // Con la persona eliminada el interesado no se restaura: primero va la persona (como en la ficha).
+                <Link href={`/persons/${lead.person.id}`} className="relative z-[2] text-brand-600 underline-offset-2 hover:underline">
+                  {tRestore('openPerson')}
+                </Link>
+              ) : undefined
+            }
             className="mt-1"
           />
         </div>

@@ -11,7 +11,11 @@ interface RestoreSummaryProps {
 }
 
 /** Las líneas del resumen: qué volvió con la restauración y qué hay que hacer a mano. */
-export function restoreSummaryLines(kind: RestoreKind, result: RestoreResult, t: (key: string, values?: Record<string, number>) => string): string[] {
+export function restoreSummaryLines(
+  kind: RestoreKind,
+  result: RestoreResult,
+  t: (key: string, values?: Record<string, string | number>) => string,
+): string[] {
   const lines: string[] = [];
   const restored = result.leadsRestored?.length ?? 0;
   const notRestored = result.leadsNotRestored?.length ?? 0;
@@ -23,7 +27,9 @@ export function restoreSummaryLines(kind: RestoreKind, result: RestoreResult, t:
     lines.push(t('profileRestored'));
     if (result.providerProfilePaused) lines.push(t('profilePaused'));
   }
+  if (kind === 'provider' && result.roleRestored) lines.push(t('roleRestored'));
   if (kind === 'provider' && result.profilePaused) lines.push(t('profilePaused'));
+  if ((kind === 'person' || kind === 'provider') && result.dniTwin) lines.push(t('dniTwin', { name: result.dniTwin.name }));
   if ((kind === 'person' || kind === 'provider') && result.portalAccess === 'needs-invite') lines.push(t('portalNeedsInvite'));
   if (kind === 'property') {
     const paused = result.listingsPaused?.length ?? 0;

@@ -139,6 +139,29 @@ describe('CP-3109: «Activos / Eliminados» en los cuatro listados', () => {
     await restoreRow('Carla Interesada', '/leads/le-1/restore');
   });
 
+  it('CP-3126: interesados: la fila de un interesado cuya persona está eliminada no ofrece Restaurar, enlaza a la persona', async () => {
+    const lead = {
+      id: 'le-2',
+      source: 'WebInquiry',
+      status: 'Nuevo',
+      person: { id: 'pe-9', firstName: 'Beto', lastName: 'Borrado', deletedAt: '2026-11-20T15:00:00.000Z' },
+      pipeline: { id: 'pi-1', name: 'Alquiler', type: 'Alquiler' },
+      currentStage: { id: 'st-1', name: 'Nuevo' },
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
+      ...deleted,
+    };
+    apiClient.mockImplementation(async (path: string) => {
+      if (path.startsWith('/leads?')) return path.includes('deleted=only') ? page([lead]) : page([]);
+      return [];
+    });
+    renderEs(<LeadList />);
+    await user().click(await screen.findByRole('radio', { name: 'Eliminados' }));
+    const link = await screen.findByRole('link', { name: 'Abrir la ficha de la persona' });
+    expect(link.getAttribute('href')).toContain('/persons/pe-9');
+    expect(screen.queryByRole('button', { name: 'Restaurar Beto Borrado' })).not.toBeInTheDocument();
+  });
+
   it('proveedores: la vista de eliminados pide deleted=only y restaura', async () => {
     apiClient.mockImplementation(async (path: string, init?: RequestInit) => {
       if (init?.method === 'POST') return { personId: 'pv-1', profilePaused: false };

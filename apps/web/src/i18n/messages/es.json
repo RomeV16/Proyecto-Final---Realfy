@@ -344,7 +344,7 @@
    "PERSON_DNI_BELONGS_TO_DELETED": "Ya existe una persona eliminada con ese DNI: restaurala en lugar de cargarla otra vez.",
    "PERSON_NOT_DELETED": "La persona no está eliminada: no hay nada que restaurar.",
    "PERSON_MERGED": "La persona se unió con otra: no se restaura. Sus datos están en la persona con la que se unió.",
-   "PERSON_RESTORE_CONFLICT": "Otra persona activa ya tiene ese CUIT o DNI: resolvé el duplicado (uní las fichas o corregí el dato) antes de restaurar.",
+   "PERSON_RESTORE_CONFLICT": "Otra persona activa ya tiene ese CUIT. Si es otra persona, corregí el CUIT que esté mal; si es la misma, quitale el CUIT desde su ficha, restaurá esta y uní las dos desde Calidad de datos.",
    "RESTORE_CONFLICT": "Otro registro activo ya usa un dato único de este: no se pudo restaurar.",
    "PROPERTY_NOT_DELETED": "La propiedad no está eliminada: no hay nada que restaurar.",
    "PROPERTY_RESTORE_CONFLICT": "Otra propiedad activa ya usa esa referencia externa: resolvelo antes de restaurar.",
@@ -352,6 +352,7 @@
    "LEAD_NOT_DELETED": "El interesado no está eliminado: no hay nada que restaurar.",
    "LEAD_PERSON_DELETED": "La persona del interesado está eliminada: restaurá primero a la persona.",
    "LEAD_PIPELINE_DELETED": "El embudo del interesado ya no existe: no se puede restaurar.",
+   "LEAD_CHANGED": "El interesado cambió de persona mientras se restauraba: volvé a intentarlo.",
    "PERSON_EXTERNAL_REF_BELONGS_TO_DELETED": "Ya existe una persona eliminada con esa referencia externa: no se puede cargar otra con la misma.",
    "PROPERTY_EXTERNAL_REF_BELONGS_TO_DELETED": "Ya existe una propiedad eliminada con esa referencia externa: no se puede cargar otra con la misma.",
    "EXTERNAL_REF_DELETED": "La referencia es de una persona o propiedad eliminada: no se importa otra con la misma.",
@@ -10384,7 +10385,12 @@
   "actionFor": "Restaurar {name}",
   "busy": "Restaurando…",
   "error": "No se pudo restaurar",
-  "done": "{name}: restaurado",
+  "done": {
+   "person": "Persona restaurada: {name}",
+   "property": "Propiedad restaurada: {name}",
+   "lead": "Interesado restaurado: {name}",
+   "provider": "Proveedor restaurado: {name}"
+  },
   "deletedOn": "Eliminado el {date} por {user}",
   "deletedOnNoUser": "Eliminado el {date}",
   "mergedInto": "Unida con {name}",
@@ -10414,6 +10420,8 @@
    "notRepublished": "No se publicó en ningún lado: publicala cuando corresponda.",
    "parentDeleted": "Su edificio sigue eliminado.",
    "stageChanged": "Su etapa ya no existe: pasó a la etapa por defecto del embudo.",
+   "dniTwin": "Otra persona tiene el mismo DNI ({name}): revisá si son la misma y unilas desde Calidad de datos.",
+   "roleRestored": "Volvió a ser proveedor: se le devolvieron el perfil y el rol.",
    "dismiss": "Cerrar"
   },
   "ownerDeleted": {
@@ -10423,7 +10431,8 @@
    "unknownName": "una persona",
    "askAdmin": "Pedile a un Admin o a un Gerente que la restaure.",
    "viewRecord": "Ver la ficha",
-   "restoredHint": "{name} se restauró: ya está activa. Buscala y usala en lugar de cargarla otra vez."
+   "restoredHint": "{name} se restauró: ya está activa. Buscala y usala en lugar de cargarla otra vez.",
+   "hidden": "Ese dato es de una persona eliminada: no se puede cargar otra con el mismo."
   }
  }
 }
