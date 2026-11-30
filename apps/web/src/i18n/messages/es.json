@@ -5935,7 +5935,9 @@
   "cuit": {
    "invalid": "El CUIT/CUIL ingresado no es válido"
   },
-  "outOfRange": "El valor está fuera del rango permitido"
+  "outOfRange": "El valor está fuera del rango permitido",
+  "numberFormat": "Escribí el número así: 1.500,25 (punto para los miles, coma para los decimales).",
+  "numberNegative": "No puede ser negativo."
  },
  "payments": {
   "title": "Pagos y deuda",

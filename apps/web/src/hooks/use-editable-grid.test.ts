@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+
+// Los hooks leen el idioma de la interfaz; acá no hay proveedor.
+vi.mock('next-intl', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next-intl')>()),
+  useLocale: () => 'es',
+}));
 import { cellKey, useEditableGrid, type GridColumn } from './use-editable-grid';
 
 const columns: GridColumn[] = [
@@ -46,20 +52,24 @@ describe('useEditableGrid', () => {
       result.current.setCell('r2', 'note', 'demasiado larga');
     });
     expect(result.current.errors[cellKey('r1', 'amount')]).toBe('validation.required');
-    expect(result.current.errors[cellKey('r2', 'amount')]).toBe('validation.invalidNumber');
+    expect(result.current.errors[cellKey('r2', 'amount')]).toBe('validation.numberFormat');
     expect(result.current.errors[cellKey('r2', 'kind')]).toBe('dataTable.grid.invalidOption');
     expect(result.current.errors[cellKey('r2', 'note')]).toBe('Muy larga');
     expect(result.current.errorCount).toBe(4);
     expect(result.current.isValid).toBe(false);
   });
 
-  it('el decimal acepta coma, porcentaje y negativos', () => {
+  it('el decimal se lee según el idioma: acepta coma y negativos; «1.5» es ambiguo', () => {
     const { result } = setup();
     act(() => {
       result.current.setCell('r1', 'amount', '1,5');
-      result.current.setCell('r2', 'amount', '-2%');
+      result.current.setCell('r2', 'amount', '-2');
     });
     expect(result.current.isValid).toBe(true);
+    act(() => result.current.setCell('r1', 'amount', '1.5'));
+    expect(result.current.errors[cellKey('r1', 'amount')]).toBe('validation.numberSeparator');
+    act(() => result.current.setCell('r1', 'amount', '1.500'));
+    expect(result.current.errors[cellKey('r1', 'amount')]).toBeUndefined();
   });
 
   it('los errores se muestran en celdas tocadas y en todas tras validateAll', () => {

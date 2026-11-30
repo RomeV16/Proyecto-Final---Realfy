@@ -365,7 +365,7 @@ describe('EditableDataTable', () => {
       renderEs(<Harness />);
       await user.click(amount(1));
       await user.paste('abc\tAgua');
-      expect(amount(1)).toHaveAccessibleDescription('Ingresá un número válido');
+      expect(amount(1)).toHaveAccessibleDescription(/Escribí el número así/);
       expect(screen.getByRole('combobox', { name: 'Servicio 1' })).toHaveAccessibleDescription('Elegí una opción de la lista');
       expect(screen.getByText('2 celdas con error')).toBeInTheDocument();
     });

@@ -1,16 +1,19 @@
 'use client';
 
 import { useCallback, useMemo, useRef, useState } from 'react';
+import { useLocale } from 'next-intl';
 import { parseClipboardGrid } from '@/lib/grid-paste';
-import { toDecimalString } from '@/lib/index-values';
+import { amountIssue, INDEX_VALUE, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 
 export type GridValues = Record<string, string>;
 
 export interface GridColumn {
   key: string;
   header: string;
-  /** `decimal` valida con `toDecimalString` (acepta coma decimal y `%`); `select` exige una opción de la lista. */
+  /** `decimal` se lee con `spec` (por defecto, un decimal con signo) en el idioma de la interfaz; `select` exige una opción de la lista. */
   type?: 'text' | 'decimal' | 'select';
+  /** Qué admite una columna `decimal` (dinero, cantidad...): ver `lib/amount-input`. */
+  spec?: AmountSpec;
   options?: { value: string; label: string }[];
   required?: boolean;
   /** Se muestra pero no se edita ni recibe pegado (por ejemplo, la propiedad de una fila ya cargada). */
@@ -38,7 +41,6 @@ interface Options {
 }
 
 const REQUIRED_MESSAGE = 'validation.required';
-const INVALID_NUMBER_MESSAGE = 'validation.invalidNumber';
 const INVALID_OPTION_MESSAGE = 'dataTable.grid.invalidOption';
 
 export const cellKey = (rowId: string, columnKey: string) => `${rowId}:${columnKey}`;
@@ -47,10 +49,13 @@ function blankValues(columns: GridColumn[]): GridValues {
   return Object.fromEntries(columns.map((c) => [c.key, '']));
 }
 
-function validateCell(column: GridColumn, value: string, row: GridValues): string | null {
+function validateCell(column: GridColumn, value: string, row: GridValues, locale: NumberLocale): string | null {
   const text = value.trim();
   if (text === '') return column.required ? REQUIRED_MESSAGE : null;
-  if (column.type === 'decimal' && toDecimalString(text) === null) return INVALID_NUMBER_MESSAGE;
+  if (column.type === 'decimal') {
+    const issue = amountIssue(text, locale, column.spec ?? INDEX_VALUE);
+    if (issue) return issue;
+  }
   if (column.type === 'select' && !column.options?.some((o) => o.value === value)) return INVALID_OPTION_MESSAGE;
   return column.validate?.(value, row) ?? null;
 }
@@ -68,6 +73,7 @@ function validateCell(column: GridColumn, value: string, row: GridValues): strin
  *   nuevas y filas quitadas.
  */
 export function useEditableGrid({ columns, initialRows, newRowValues, allowAddRows = true }: Options) {
+  const locale = useLocale() as NumberLocale;
   const initial = useRef(new Map(initialRows.map((r) => [r.id, r.values])));
   const counter = useRef(0);
   const [rows, setRows] = useState<GridRow[]>(() => initialRows.map((r) => ({ ...r, isNew: false })));
@@ -163,12 +169,12 @@ export function useEditableGrid({ columns, initialRows, newRowValues, allowAddRo
     const found: Record<string, string> = {};
     for (const row of filledRows) {
       for (const column of editable) {
-        const error = validateCell(column, row.values[column.key] ?? '', row.values);
+        const error = validateCell(column, row.values[column.key] ?? '', row.values, locale);
         if (error) found[cellKey(row.id, column.key)] = error;
       }
     }
     return found;
-  }, [filledRows, editable]);
+  }, [filledRows, editable, locale]);
 
   const dirtyCells = useMemo(() => {
     const dirty = new Set<string>();
