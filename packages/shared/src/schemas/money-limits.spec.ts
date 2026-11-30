@@ -30,6 +30,22 @@ describe('CP-2468: importes que entran en la columna Decimal(15, 2)', () => {
     expect(CreateValuationSchema.safeParse({ ...valuation, value: TOO_BIG }).success).toBe(false);
   });
 
+  it('CP-3303: el precio de una operación viaja como texto decimal; un número se acepta solo si cabe en 2 decimales', () => {
+    const op = { operationType: PropertyOperationType.Venta };
+    const price = (value: unknown) => {
+      const res = PropertyOperationInputSchema.safeParse({ ...op, price: value });
+      return res.success ? res.data.price : 'rechazado';
+    };
+    expect(price('150000.50')).toBe('150000.50');
+    expect(price('9999999999999.99')).toBe('9999999999999.99');
+    expect(price(800)).toBe('800');
+    expect(price(1234.5)).toBe('1234.5');
+    expect(price(undefined)).toBeUndefined();
+    for (const wrong of ['150000.555', '1.500,50', '1,5', '-10', '0', '0.00', '', ' 10', 'abc', '10000000000000', '1e5', 150000.555, 0.1 + 0.2, -5, 0, 1e21]) {
+      expect({ wrong, price: price(wrong) }).toEqual({ wrong, price: 'rechazado' });
+    }
+  });
+
   it('el formulario rechaza más de 13 cifras enteras en el precio', () => {
     const schema = createPropertyFormSchema('es');
     const base = { title: 'Casa', type: PropertyType.Casa, currency: 'ARS', amenities: [] };

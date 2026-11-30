@@ -15,11 +15,21 @@ import { multiEnum } from './multi-value';
 /** Estados en los que una operación puede nacer: el resto lo fijan un contrato o una venta. */
 export const INITIAL_OPERATION_STATES = [PropertyState.Borrador, PropertyState.Disponible] as const;
 
+/**
+ * Precio de una operación, como el resto de los importes de la API: texto decimal con punto, hasta 13 enteros y 2
+ * decimales, mayor que cero, y viaja como texto (sin coma flotante). Un número JSON se sigue aceptando si su texto cabe
+ * en esa forma (los clientes de antes lo mandaban así); con más decimales, o uno que no se escribe exacto, se rechaza.
+ */
+export const operationPriceSchema = z
+  .union([z.string(), z.number().transform(String)])
+  .pipe(z.string().regex(/^\d{1,13}(\.\d{1,2})?$/, 'Must be a decimal with up to 13 integer digits and 2 places'))
+  .refine((v) => /[1-9]/.test(v), 'Price must be positive');
+
 /** Datos de una operación nueva; el alta de propiedad los acepta como `initialOperation`. */
 export const PropertyOperationInputSchema = z.object({
   operationType: z.nativeEnum(PropertyOperationType),
   state: z.enum(INITIAL_OPERATION_STATES).optional(),
-  price: z.number().positive().max(MAX_MONEY_AMOUNT).optional(),
+  price: operationPriceSchema.optional(),
   currency: z.nativeEnum(Currency).default(Currency.ARS),
 });
 
