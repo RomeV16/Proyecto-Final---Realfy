@@ -1066,13 +1066,14 @@ Un objeto cifrado del bucket privado: una fila por objeto (la miniatura de una f
 - `dekWrapped`: la clave de datos del archivo envuelta por la clave maestra (sobre `RFYK` de 67 bytes; una restricción de la base exige el largo). La versión de la clave maestra no tiene columna: está en los bytes 5 y 6 del sobre. `nameEnc`: el nombre original saneado, cifrado con la misma clave de datos (`RFYN`); en la base no queda «DNI de Fulano.jpg» en claro.
 - `sharedWith` (lista de `PortalAudience`: `Inquilino`, `Propietario`), `publicKey` (único) y `publishedAt` (copia pública de una foto publicada), `uploadedById` (usuario, sin clave foránea), `uploadedByPersonId` (subida desde el portal), `createdAt`.
 - `deletedAt`, `deletedById`: eliminación lógica (ADR-0020). Un archivo eliminado responde 404 y su objeto queda hasta la purga.
-- La clase, el tipo de dueño, los tipos admitidos y si lleva miniatura los fija el propósito en el código (`common/files/file-purposes.ts`). Ningún documento de clase A tiene miniatura.
+- La clase, el tipo de dueño, los tipos admitidos, si lleva miniatura y qué PDF se rechazan los fija el propósito en el código (`common/files/file-purposes.ts`). Ningún documento de clase A tiene miniatura.
+- Restricciones de la base: la clase y el tipo de dueño tienen que ser los del propósito; `variant = 'Miniatura'` si y solo si hay `parentId`; `parentId` es único (a lo sumo una miniatura por original); la clave del objeto es `v1/<tenantId>/<id>`; el sobre tiene 67 bytes y el hash es SHA-256 en hexadecimal.
 
 ### SensitiveAccessLog
 
-Registro de **solo inserción** de cada acceso y cada rechazo a un dato sensible: un disparador de la base rechaza `UPDATE`, `DELETE` y `TRUNCATE`. No tiene relaciones, así que ninguna cascada lo borra.
+Registro de **solo inserción** de los accesos y los rechazos a un dato sensible (qué se registra y qué no: ADR-0024): un disparador de la base rechaza `UPDATE`, `DELETE` y `TRUNCATE`. No tiene relaciones, así que ninguna cascada lo borra.
 
-- `id`, `tenantId` (la inmobiliaria de quien pidió), `resource` (`file` hoy), `subjectId` (id del archivo, sin clave foránea), `actorType` (`Staff`, `Portal`, `System`, `Operator`), `actorId`, `actorRole`, `action` (`View`, `Download`, `Upload`, `Delete`; reservadas `Share`, `Unshare`, `Rewrap`, `Purge`, `Export`), `outcome` (`Granted`, `Denied`), `reason` (`ROLE`, `POLICY`, `NOT_FOUND`, `DELETED`, `NOT_OWNER`, `VOLUME`, `DECRYPT_FAILED`, `KEY_UNAVAILABLE`, `STORAGE`), `ipAddress`, `userAgent`, `createdAt`.
+- `id`, `tenantId` (la inmobiliaria de quien pidió), `resource` (`file` hoy), `subjectId` (id del archivo, sin clave foránea), `actorType` (`Staff`, `Portal`, `System`, `Operator`), `actorId`, `actorRole`, `action` (`View`, `Download`, `Meta`, `Upload`, `Delete`; reservadas `Share`, `Unshare`, `Rewrap`, `Purge`, `Export`), `outcome` (`Granted`, `Denied`), `reason` (`ROLE`, `POLICY`, `NOT_FOUND`, `DELETED`, `NOT_OWNER`, `ORIGIN`, `BUSY`, `VOLUME`, `DECRYPT_FAILED`, `KEY_UNAVAILABLE`, `STORAGE`), `ipAddress` (la de confianza, validada), `userAgent`, `createdAt`.
 - No guarda nombres ni contenidos. El control de volumen cuenta, por usuario, los archivos de clase A distintos que abrió.
 
 ### EncryptionKeyCheck
@@ -1098,4 +1099,4 @@ Testigo de cada versión de la clave maestra de datos (ADR-0021): `version` (cla
 - `Ticket` N-1 `Property`, N-1 `TicketCategory`, N-1 `Contract` (opcional) y N-1 `Person` en el rol de proveedor y en el de quien preautoriza (opcionales); 1-N `TicketQuote`. Los pagos al proveedor (`CashMovement`) y el gasto imputado (`PendingCharge`) apuntan al ticket por origen, sin clave foránea. `TicketAttachment` cuelga de `TicketComment`.
 - `InquilinoCredential` 1-1 `Person`, con el rol de inquilino asignado por `PersonRoleAssignment`.
 - `RefreshToken` y `PipelineStage` son las dos únicas tablas sin `tenantId`: se aíslan por su padre, `User` y `Pipeline` respectivamente.
-- `StoredFile` 1-N `StoredFile` (original y miniatura, por `parentId`). Su dueño (`ownerType`, `ownerId`) y las filas del registro de accesos (`SensitiveAccessLog.subjectId`) apuntan sin clave foránea; `StoredFile` y `SensitiveAccessLog` llevan `tenantId` y pasan por el filtro de inmobiliaria.
+- `StoredFile` 1-1 `StoredFile` (original y su miniatura, por `parentId` único). Su dueño (`ownerType`, `ownerId`) y las filas del registro de accesos (`SensitiveAccessLog.subjectId`) apuntan sin clave foránea; `StoredFile` y `SensitiveAccessLog` llevan `tenantId` y pasan por el filtro de inmobiliaria.

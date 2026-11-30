@@ -334,10 +334,12 @@ testigo»).
 
 Desde este cambio existe el almacén de archivos privados (ADR-0024): cada archivo se guarda cifrado con su propia
 clave de datos en un bucket privado aparte, con una clave opaca `v1/<inmobiliaria>/<archivo>`, y se lee solo por
-`GET /api/files/:id`, que comprueba la inmobiliaria, el rol, la política de lectura y la entidad dueña, y deja una
-fila en `sensitive_access_logs` por cada acceso y cada rechazo. Hoy ningún flujo guarda todavía ahí: los documentos
-de persona, las fotos de reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los pedidos
-siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes».
+`GET /api/files/:id`, que comprueba la inmobiliaria, el origen del pedido, el rol, la política de lectura y la
+entidad dueña, y deja una fila en `sensitive_access_logs` por cada apertura concedida y por los rechazos (el detalle de
+qué se registra y qué no está en `docs/api.md`, «Archivos privados»). Hoy ningún flujo guarda todavía ahí: los
+documentos de persona, las fotos de reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los
+pedidos siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes» (los documentos de persona
+ya cargados los sigue viendo todo rol que ve la ficha: el permiso `persons.files` todavía no los alcanza).
 
 **Variables** (servicio `api`):
 
@@ -347,6 +349,8 @@ siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes
 | `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas (lo usa el paso de las fotos de propiedades). Política anónima de solo lectura sobre `m/*`. |
 | `FILES_A_HOURLY_ALERT` | `30` | Archivos distintos de clase A (documentos de personas) que un usuario puede abrir en una hora antes de que se avise a los Admin. |
 | `FILES_A_DAILY_LIMIT` | `150` | Archivos distintos de clase A que un usuario puede abrir en 24 horas; el siguiente responde 429 `FILE_VOLUME_LIMIT`. |
+| `S3_TIMEOUT_MS` | `30000` | Tiempo máximo de cada operación del almacenamiento (pedido y cuerpo); conectar tiene 5 s. Al vencer, 502 `FILE_STORAGE_UNAVAILABLE`. |
+| `CORS_ORIGINS` | `http://localhost:3000` | Ya existía (CORS). Además, un pedido de archivo con un `Referer` que no es uno de estos orígenes se rechaza: tiene que incluir el de la web del ambiente. |
 
 El almacén usa la misma dirección y las mismas credenciales que el resto (`S3_ENDPOINT`, `S3_REGION`,
 `S3_ACCESS_KEY`, `S3_SECRET_KEY`) y es S3 compatible: hoy el MinIO de Railway, y Cloudflare R2 cuando tenga
@@ -389,8 +393,24 @@ SELECT get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) AS version, c
 FROM stored_files GROUP BY 1 ORDER BY 1;
 ```
 
+**Revisión de los PDF.** Cada PDF que se guarde pasa por pdf.js en un hilo aparte (`worker_threads`) con 10 s y
+256 MB como máximo: el servicio `api` necesita `node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de
+boletas) y permiso para crear hilos, que Node trae por defecto. Lo que no se puede revisar dentro de esos topes se
+rechaza como `PDF_UNVERIFIABLE`.
+
+**Registro de accesos: crecimiento.** La tabla es de solo inserción y no se purga (el disparador lo impide). Con el
+uso del piloto crece poco; los 404 por ids inexistentes se registran con tope por usuario y hora para que nadie la
+llene. La retención (la IP y el navegador del personal son datos personales) se va a hacer con particiones mensuales
+que el dueño de la base quita con su propio procedimiento, cuando haga falta.
+
+**Pendiente de este almacén:** la API sigue usando las credenciales generales del almacenamiento (el usuario propio
+`realfy-api`, limitado a sus buckets, llega con el cambio de proveedor), y si el proceso muere entre la escritura de un
+objeto y la de su fila queda un objeto suelto que no se puede abrir: el barrido que los limpia llega con la migración
+de lo existente.
+
 **Migración.** `20261130093700_almacen_de_archivos_cifrados` solo agrega: los tipos, `stored_files`,
-`sensitive_access_logs`, tres restricciones de `stored_files` (la clave del objeto es la de su fila y su
+`sensitive_access_logs`, seis restricciones de `stored_files` (la clase y el tipo de dueño que corresponden al
+propósito, una miniatura siempre con su original y a lo sumo una por original, la clave del objeto es la de su fila y su
 inmobiliaria, el sobre tiene 67 bytes y el hash es SHA-256 en hexadecimal) y los disparadores. No toca ninguna fila
 existente, así que el código anterior sigue funcionando si se aplica antes de que el nuevo pase el chequeo de salud.
 

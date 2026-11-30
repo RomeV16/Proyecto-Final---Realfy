@@ -102,12 +102,13 @@ el registro del servidor, junto con el método, la ruta, el estado, el
 Los archivos del almacén cifrado (ADR-0024) se leen solo por estas rutas: ninguna respuesta lleva una dirección del
 almacenamiento. Hoy ningún flujo del usuario guarda todavía en el almacén (los documentos de persona, las fotos de
 reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los pedidos siguientes); las rutas ya
-existen y su comportamiento es el que sigue.
+existen y su comportamiento es el que sigue. **Mientras tanto, los documentos de persona ya cargados se siguen
+entregando como antes en `GET /persons/:id` (con su `url`): `persons.files` todavía no los oculta.**
 
 | Método | Ruta | Para qué | Acceso |
 |---|---|---|---|
-| GET | `/files/:id` | El contenido descifrado. `?variant=thumb` pide la miniatura (solo fotos de clase B; un documento no tiene); `?disposition=inline` lo muestra en lugar de descargarlo. Sin rangos (`Accept-Ranges: none`). | Autenticado, según el propósito del archivo (tabla de abajo); 120 por minuto |
-| GET | `/files/:id/meta` | Lo que se puede saber sin abrirlo: `id`, `purpose`, `dataClass`, `mimeType`, `sizeBytes`, `width`, `height`, `createdAt`, `hasThumbnail`, `sharedWith`, `canOpen` y `originalName`. El nombre original llega solo si el rol puede abrir el archivo; si no, `null` y `canOpen: false`. Nunca trae la clave del objeto, el sobre, el hash ni la inmobiliaria. No deja fila en el registro de accesos. | Autenticado, según el propósito; 120 por minuto |
+| GET | `/files/:id` | El contenido descifrado. `?variant=thumb` pide la miniatura (solo fotos de clase B; un documento no tiene); `?disposition=inline` muestra una imagen en lugar de descargarla (un PDF se descarga siempre). Sin rangos (`Accept-Ranges: none`). | Autenticado, según el propósito del archivo (tabla de abajo); 120 por minuto |
+| GET | `/files/:id/meta` | Lo que se puede saber sin abrirlo: `id`, `purpose`, `dataClass`, `mimeType`, `sizeBytes`, `width`, `height`, `createdAt`, `hasThumbnail`, `sharedWith`, `canOpen` y `originalName`. El nombre original llega solo si el rol puede abrir el archivo; si no, `null` y `canOpen: false`. Nunca trae la clave del objeto, el sobre, el hash ni la inmobiliaria. Registra sus rechazos y la entrega del nombre de un documento (acción `Meta`); no cuenta para el volumen. | Autenticado, según el propósito; 120 por minuto |
 
 **Quién abre cada archivo** (lo decide `FileAccessPolicy` por el propósito, que fija el código y no quien sube):
 
@@ -120,33 +121,56 @@ existen y su comportamiento es el que sigue.
 | `LibroIva` | B | Admin, Gerente, Liquidaciones, Lectura **y** el recurso `invoices` | no |
 | `BillPdf` | B | Admin, Gerente, Liquidaciones, Lectura | no |
 
-**Orden de las comprobaciones y respuestas.** 1) La fila con el filtro de inmobiliaria: un archivo de otra
-inmobiliaria, inexistente, eliminado, pendiente o con un id mal formado responde el mismo 404 `FILE_NOT_FOUND`
-(«El archivo no existe.»), con la misma consulta, antes que cualquier otra respuesta. 2) La clave maestra lista; si
-no, 503 `FILES_KEY_UNAVAILABLE` sin tocar nada. 3) El rol del propósito (403 `FORBIDDEN`) y la política de lectura
-(403 `READ_FORBIDDEN` con `resource`). 4) La entidad dueña viva en la inmobiliaria (404 `FILE_NOT_FOUND`). 5) El
-volumen de documentos (clase A) del usuario: más de `FILES_A_DAILY_LIMIT` (150) archivos distintos en 24 horas
-responde 429 `FILE_VOLUME_LIMIT`, también al Admin; pasar `FILES_A_HOURLY_ALERT` (30) en una hora deja una línea
-`ALERTA` en el registro de la API (solo ids) y un aviso `SystemAlert` a los Admin de la inmobiliaria, uno por usuario
-cada 24 horas. 6) El objeto: su hash y su descifrado; si no verifica, 500 `FILE_INTEGRITY_ERROR`; si falta, 500
-`FILE_STORAGE_ERROR`; si el almacenamiento no responde, 502 `FILE_STORAGE_UNAVAILABLE`. 7) La fila `Granted` del
-registro de accesos antes del primer byte: si no se puede escribir, 503 `ACCESS_LOG_UNAVAILABLE` y no se entrega nada.
-Una `variant` o `disposition` con otro valor responde 400 `VALIDATION_ERROR`.
+**Orden de las comprobaciones y respuestas de `GET /files/:id`.**
+
+1. La fila original con el filtro de inmobiliaria: un archivo de otra inmobiliaria, inexistente, eliminado, pendiente
+   o con un id mal formado responde el mismo 404 `FILE_NOT_FOUND` («El archivo no existe.»), con la misma consulta,
+   antes que cualquier otra respuesta.
+2. La clave maestra lista; si no, 503 `FILES_KEY_UNAVAILABLE` sin tocar nada.
+3. De dónde viene el pedido: `Sec-Fetch-Site: cross-site` o un `Referer` que no es un origen de la web
+   (`CORS_ORIGINS`), por ejemplo un micrositio, responde 403 `FILE_ORIGIN_FORBIDDEN`.
+4. El rol del propósito (403 `FORBIDDEN`) y la política de lectura (403 `READ_FORBIDDEN` con `resource`), sobre el
+   original también cuando se pide la miniatura.
+5. La entidad dueña viva en la inmobiliaria (404 `FILE_NOT_FOUND`); después, la miniatura si se pidió (404 si no hay).
+6. Un lugar en la memoria de descargas en vuelo (64 MB para originales, 16 MB aparte para miniaturas): con la cola
+   llena o 10 s de espera, 503 `FILES_BUSY` con `Retry-After`.
+7. La fila `Granted` del registro antes de leer el objeto, en una transacción con un bloqueo por usuario que primero
+   cuenta los documentos (clase A) distintos de las últimas 24 horas: al pasar `FILES_A_DAILY_LIMIT` (150) responde 429
+   `FILE_VOLUME_LIMIT`, también al Admin, y pedidos simultáneos no lo pasan. Si la fila no se puede escribir, 503
+   `ACCESS_LOG_UNAVAILABLE` y no se lee nada. Pasar `FILES_A_HOURLY_ALERT` (30) en una hora deja una línea `ALERTA`
+   en el registro de la API (solo ids) y un aviso `SystemAlert` a los Admin, uno por usuario cada 24 horas.
+8. El objeto: su hash y su descifrado; si no verifica, 500 `FILE_INTEGRITY_ERROR` (y una fila `DECRYPT_FAILED`); si
+   falta, 500 `FILE_STORAGE_ERROR`; si el almacenamiento no responde dentro de `S3_TIMEOUT_MS`, 502
+   `FILE_STORAGE_UNAVAILABLE`.
+
+Una `variant` o `disposition` con otro valor responde 400 `VALIDATION_ERROR`. La memoria tomada se devuelve cuando la
+respuesta terminó de salir o el cliente cortó.
 
 **Cabeceras de la respuesta.** `Content-Type` del tipo detectado por contenido (nunca el que declaró quien subió);
-`Content-Disposition: attachment` (o `inline` si se pidió) con un nombre ASCII de respaldo y `filename*` en UTF-8: el
-nombre original saneado con la extensión del tipo detectado (`archivo.<ext>` si no hay); `X-Content-Type-Options:
-nosniff`; `Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox`;
-`Cache-Control: no-store` para los documentos (clase A) y lo que no es imagen, `private, max-age=3600, immutable`
-para las imágenes de clase B; `Cross-Origin-Resource-Policy: same-site` (la web, en otro subdominio del mismo sitio,
-las muestra con la cookie de sesión) y `Referrer-Policy: no-referrer`.
+`Content-Disposition` con un nombre ASCII de respaldo y `filename*` en UTF-8 (el nombre original saneado con la
+extensión del tipo detectado, `archivo.<ext>` si no hay): `attachment` por defecto y siempre para un PDF, `inline` solo
+para una imagen que lo pide; `X-Content-Type-Options: nosniff`; `Content-Security-Policy: default-src 'none'; img-src
+'self'; style-src 'unsafe-inline'; sandbox`; `Cache-Control: no-store` para los documentos (clase A) y lo que no es
+imagen, `private, max-age=3600, immutable` para las imágenes de clase B (una copia ya guardada puede verse hasta una
+hora después de desactivar al usuario o eliminar la foto); `Cross-Origin-Resource-Policy: same-site` (la web, en otro
+subdominio del mismo sitio, las muestra con la cookie de sesión) y `Referrer-Policy: no-referrer`. Lo de los
+navegadores no se verificó en uno real.
 
-**Registro de accesos** (`sensitive_access_logs`, de solo inserción): de un documento (clase A), cada apertura y cada
-rechazo; de un archivo de clase B, los rechazos y las aperturas del original (las miniaturas concedidas no). También
-cada subida y cada eliminación. Cada fila guarda la inmobiliaria de quien pidió, el id del archivo, quién (tipo, id y
-rol), la acción (`View`, `Download`, `Upload`, `Delete`), el resultado (`Granted`, `Denied`), el motivo (`ROLE`,
-`POLICY`, `NOT_FOUND`, `DELETED`, `NOT_OWNER`, `VOLUME`, `DECRYPT_FAILED`, `KEY_UNAVAILABLE`, `STORAGE`), la IP y el
-navegador; nunca el nombre ni el contenido. El rechazo por otra inmobiliaria queda en la de quien pidió.
+**Registro de accesos** (`sensitive_access_logs`, de solo inserción): de un documento (clase A), las aperturas
+concedidas y los rechazos; de un archivo de clase B, los rechazos y las aperturas del original (las miniaturas
+concedidas no); en los metadatos, los rechazos y la entrega del nombre de un documento. También cada subida y cada
+eliminación. Cada fila guarda la inmobiliaria de quien pidió, el id del archivo, quién (tipo, id y rol), la acción
+(`View`, `Download`, `Meta`, `Upload`, `Delete`), el resultado (`Granted`, `Denied`), el motivo (`ROLE`, `POLICY`,
+`NOT_FOUND`, `DELETED`, `NOT_OWNER`, `ORIGIN`, `BUSY`, `VOLUME`, `DECRYPT_FAILED`, `KEY_UNAVAILABLE`, `STORAGE`), la
+IP de confianza (`req.ip`, el salto del proxy de la plataforma, validada) y el navegador; nunca el nombre ni el
+contenido. El rechazo por otra inmobiliaria queda en la de quien pidió. No llegan al registro los 400 de parámetros,
+los 401 ni los 429 del limitador, y de los 404 por ids que no existen se guardan a lo sumo 20 por usuario y hora.
+
+**Guardar un archivo** (lo usan los flujos que se muden al almacén; hoy no hay una ruta de subida): el tipo sale del
+contenido (JPEG, PNG, WebP o PDF). Un PDF pasa por el escaneo de bytes y por la revisión estructural con pdf.js; según
+la regla del propósito (hoy todos), se rechaza con 400 y una `cause`: `PDF_ENCRYPTED` (`encrypted`: protegido con
+contraseña), `PDF_ACTIVE_CONTENT` (`actions`, `attachments` o `xfa`) o `PDF_UNVERIFIABLE` (`unverifiable`: no se pudo
+abrir dentro de los topes). El mensaje le dice al usuario qué hacer.
 
 ## Autenticación
 
@@ -168,7 +192,7 @@ navegador; nunca el nombre ni el contenido. El rechazo por otra inmobiliaria que
 | GET | `/tenants/me` | Datos de la inmobiliaria de la sesión. | Autenticado |
 | PATCH | `/tenants/:id` | Edita nombre, provincia, colores de marca, logo, matrícula (`licenseNumber`), domicilio (`address`), CUIT (`cuit`) e identificador del micrositio (`slug`) de la inmobiliaria. La matrícula, el domicilio, el CUIT y el logo, vacíos o `null`, se borran. El CUIT es opcional: el registro no inventa uno y, mientras falta, un documento cuya plantilla lo imprime responde 400 `TENANT_CUIT_REQUIRED` en lugar de salir con uno falso (la comprobación exige formato y dígito verificador válidos, no solo que no esté vacío); si se carga, se valida el formato `XX-XXXXXXXX-X` y el dígito verificador (400 `VALIDATION_ERROR`). El `slug` admite minúsculas, números y guiones simples (3 a 60 caracteres) y es único: uno tomado responde 409 `SLUG_ALREADY_TAKEN`; uno reservado de la plataforma (`www`, `app`, `api`, `demo`, `admin`, `sitios`, `soporte`, `realfy` y similares) responde 400 `SLUG_RESERVED`; se puede cambiar una vez cada 24 horas (409 `SLUG_CHANGE_TOO_SOON`) y una inmobiliaria conserva como máximo 5 identificadores anteriores (409 `SLUG_HISTORY_LIMIT`); repetir el vigente no cuenta como cambio; al cambiarlo, el anterior queda en el historial: ninguna otra inmobiliaria lo puede tomar (409 `SLUG_ALREADY_TAKEN`, también ante una carrera), la dueña original sí puede volver a él, y la dirección pública, el micrositio, el correo entrante (`consultas+<slug>@`, `boletas+<slug>@`) y el WhatsApp configurado por identificador siguen resolviéndolo. | Admin, Gerente |
 | GET | `/tenants/me/read-policy` | Política de lectura por rol: un objeto con un arreglo de roles por recurso (`persons.bankAccounts`, `persons.document`, `persons.files`, `contracts.commission`, `renditions`, `reports.financial`, `invoices`, `audit`). Sin configurar devuelve la de por defecto: todos los roles leen todo, salvo `persons.files` (abrir los archivos de los documentos de una persona y ver su nombre), que leen el Admin y el Gerente. Una política guardada antes de que existiera un recurso lo devuelve con su valor por defecto. | Admin |
-| PUT | `/tenants/me/read-policy` | Reemplaza la política completa. Debe traer los ocho recursos, solo roles válidos y al Admin en cada uno; si no, 400 `VALIDATION_ERROR`. Rige desde el pedido siguiente. | Admin |
+| PUT | `/tenants/me/read-policy` | Reemplaza la política completa. Debe traer los ocho recursos, solo roles válidos y al Admin en cada uno; si no, 400 `VALIDATION_ERROR`. Si falta solo `persons.files` (una web anterior a ese recurso), se conserva su valor vigente. Rige desde el pedido siguiente. | Admin |
 | GET | `/tenants/me/operational-defaults` | Valores por defecto de la operación: `dueDay`, `leadDays`, `ipcLagMonths`, `allowProvisional` (pago a cuenta con índice estimado, activo de fábrica), `skippedAdjustmentsMode` (`NoRecuperar` de fábrica o `Recuperar`: qué hacer con la inflación de los períodos de ajuste salteados al importar un contrato; el contrato la pacta en `liquidationRules.skippedAdjustmentsMode` al crearlo o en un convenio), `commissionPct`, `fees` (`alta`, `renovacion`, `ventaConstruido`, `ventaLote`, y para los honorarios: `installments` 1, `adjustInstallments` activo, `payer` `Inquilino`/`Locador`/`Ambos`, `lessorSharePct` 50, `contractTotalMode` `ConAjustesConocidos`/`AlquilerInicial`, `vatMode` `NoAplica`, `vatPct` 21, `staffCommissionPct` 0 y `staffCommissionBase` `Neto`/`Bruto`), `valuationUsd`, `upfrontThresholdFees`, `collectionCadence` (`firstReminderDays`, `everyDays`), `collections` (`enabled` apagado de fábrica, `maxLevel` 3, `repeatLastLevel` activo y `letterTermDays` 10, de la cobranza escalonada), `expiryLight` (`redDays`, `yellowDays`) `upfrontBasis` (`ComisionPactada`, `PorcentajePorDefecto`: con qué comisión mensual se mide `upfrontThresholdFees`) y las cuatro convenciones de liquidación: `prorationMode` (`DiasReales`, `Mes30`, `SinProrrateo`), `midMonthAdjustmentMode` (`DesdePeriodoSiguiente`, `Prorrateado`, `DesdeEsePeriodo`), `firstDueMode` (`DiaDeInicio`, `VencimientoMesSiguiente`, `AlFirmar`) y `fixedDiscountProration` (`Proporcional`, `Completo`), y `lateAdjustmentBilling` (`Retroactivo`, `SinRetroactivo`: si un ajuste que se aplica después de emitida la liquidación del mes deja la diferencia como cargo para la próxima; pactable por contrato), y `cash` con las convenciones de caja y cobros (ADR-0012): `lessorDirectOwes` (`TodoLoAjeno`, `SoloInmobiliaria`), `partialAllocation` (`Proporcional`, `InmobiliariaPrimero`), `custodyInAgencyBalance` (`false`), `receiptSeries` (`Unica`, `PorMoneda`, `PorCuenta`), `receiptWhenLessorReceives` (`false`) y `compensationScope` (`CualquierLocador`, `MismoContrato`) (`lessorDirectOwes` se puede pactar por contrato), y `ownerAccounts` con las del estado de cuenta del locador (ADR-0009): `statementCloseDay` (`null` = fin de mes, o 1 a 28) y `lessorChargeTiming` (`AlGenerarEstado`, `AlEmitirEstado`). y `repairs` con `preauthLimit` (importe en pesos hasta el que la inmobiliaria actúa sin consultar al locador; de fábrica 0: siempre se consulta) y `managementFeePct` (porcentaje del honorario por gestión de una reparación que se propone al imputar; de fábrica 0). Sin configurar devuelve los del código (10, 10, 2, activo, 7, 5/5/3/5, 100, 2, 5/5, 30/60). | Autenticado |
 | PUT | `/tenants/me/operational-defaults` | Reemplaza los valores; lo que falte toma el del código. 400 `VALIDATION_ERROR` ante un valor fuera de rango, un campo desconocido o `yellowDays` menor que `redDays`. Un contrato nuevo nace con `dueDay`, `ipcLagMonths` y las cuatro convenciones de liquidación de acá (una opción desconocida responde 400 `VALIDATION_ERROR`). | Admin, Gerente |
 | GET | `/tenants/me/read-access` | Qué recursos puede leer el rol del usuario actual: `{ role, resources: { <recurso>: boolean } }`. Lo usa la web para ocultar secciones. | Autenticado |
@@ -222,7 +246,7 @@ La política por defecto deja leer todo a todos los roles del personal, salvo lo
 | Cambios de la auditoría (`GET /audit-logs`) | Admin, Gerente (con `audit`) | lo guardado queda completo y se enmascara al leerlo según el rol de quien consulta. |
 | Hallazgos de calidad de datos con DNI, CUIT o CBU repetidos | Admin, Gerente | el valor repetido se quita del hallazgo para el rol que no lo lee (ver «Calidad de datos»). |
 | Filas de un lote de importación (`GET /import/batches/:id/rows` y su CSV) | Admin | correcto: solo Admin, que siempre lee todo. Los rechazos del importador repiten lo que trajo el archivo, no datos de otra persona. |
-| Archivos del almacén (`GET /files/:id` y `/files/:id/meta`) | los documentos (DNI, recibos, garantías): quien lee `persons.files`; las fotos de reclamos y de propiedades: todo el personal; el Libro IVA y las boletas: los roles de facturación | quien no abre un documento ve su tipo, fecha y tamaño, sin el nombre original (que el enmascarado por defecto también tapa); cada apertura y cada rechazo quedan registrados (ver «Archivos privados»). |
+| Archivos del almacén (`GET /files/:id` y `/files/:id/meta`; los documentos de persona ya cargados todavía no están en él) | los documentos (DNI, recibos, garantías): quien lee `persons.files`; las fotos de reclamos y de propiedades: todo el personal; el Libro IVA y las boletas: los roles de facturación | quien no abre un documento ve su tipo, fecha y tamaño, sin el nombre original (que el enmascarado por defecto también tapa); cada apertura y cada rechazo quedan registrados (ver «Archivos privados»). |
 | Portal del inquilino | la persona del portal | ve sus contratos, liquidaciones y tickets; nunca documentos ni cuentas de otras personas. |
 | Micrositio público | cualquiera | ningún documento ni cuenta. |
 | Mensajes y adjuntos | la persona destinataria | las plantillas no interpolan documentos ni cuentas; los adjuntos (recibo, estado de cuenta, comprobante) son documentos de la propia destinataria. |
