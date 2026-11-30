@@ -7,6 +7,7 @@ import {
   registerUser,
   createUserDirect,
   loginUser,
+  listeningUrl,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
@@ -43,7 +44,12 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
     await cleanDatabase(prisma);
   });
 
-  const http = () => request(app.getHttpServer());
+  // Un servidor que escucha una sola vez: varias pruebas lanzan pedidos a la vez (ver `listeningUrl`).
+  let url: string;
+  beforeAll(async () => {
+    url = await listeningUrl(app);
+  });
+  const http = () => request(url);
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function context(prefix: string) {

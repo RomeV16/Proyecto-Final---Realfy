@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
+import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser, listeningUrl } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { AdjustmentPeriod, AdjustmentType, ContractStatus, ContractType, PersonRole, PropertyType, UserRole } from '@realfy/shared';
 
@@ -27,7 +27,12 @@ describe('Contratos: el vencido sin decisión y el contrato siguiente (e2e)', ()
     await cleanDatabase(prisma);
   });
 
-  const http = () => request(app.getHttpServer());
+  // Un servidor que escucha una sola vez: CP-3334 lanza dos altas a la vez (ver `listeningUrl`).
+  let url: string;
+  beforeAll(async () => {
+    url = await listeningUrl(app);
+  });
+  const http = () => request(url);
   const iso = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 
   async function context(prefix: string) {
@@ -147,10 +152,15 @@ describe('Contratos: el vencido sin decisión y el contrato siguiente (e2e)', ()
     const ctx = await context('carrera');
     const prev = await undecided(ctx);
     const close = { closePrevious: { contractId: prev.id, deliveredOn: '2026-11-10' } };
-    const [a, b] = await Promise.all([
+    // Las dos terminan antes de seguir (aunque una falle), así nada de esta prueba queda en curso para la siguiente.
+    const settled = await Promise.allSettled([
       create(ctx, '2026-11-15', '2028-11-14', ContractStatus.Activo, close),
       create(ctx, '2026-11-15', '2028-11-14', ContractStatus.Activo, close),
     ]);
+    const [a, b] = settled.map((s) => {
+      if (s.status === 'rejected') throw s.reason;
+      return s.value;
+    });
     expect([a.status, b.status].filter((s) => s === 201)).toHaveLength(1);
     expect([400, 409]).toContain([a.status, b.status].find((s) => s !== 201));
     expect(await prisma.baseClient.contract.count({ where: { propertyId: ctx.property.id, status: 'Activo' } })).toBe(1);
