@@ -14,20 +14,19 @@ vi.mock('@/lib/today', () => ({ today: () => '2026-11-30' }));
 import { ApiRequestError } from '@/lib/api-client';
 import { PreviousContractUndecided, previousUndecidedOf } from './previous-contract-undecided';
 
-const INFO = {
-  previous: { id: 'prev-1', startDate: '2025-09-01', endDate: '2026-08-31', tenants: ['Ana Prueba'] },
-  suggestedDeliveredOn: '2026-08-31',
-};
+const PREVIOUS = { id: 'prev-1', startDate: '2025-09-01', endDate: '2026-08-31', tenants: ['Ana Prueba'] };
+const INFO = { kind: 'undecided' as const, previous: PREVIOUS, suggested: '2026-08-31' };
 
 beforeEach(() => {
   auth.role = 'Admin';
 });
 
 describe('previousUndecidedOf', () => {
-  it('lee el 409 PREVIOUS_CONTRACT_UNDECIDED y nada más', () => {
-    expect(previousUndecidedOf(new ApiRequestError(409, 'PREVIOUS_CONTRACT_UNDECIDED', 'x', INFO))).toEqual(INFO);
+  it('lee los 409 PREVIOUS_CONTRACT_UNDECIDED y PREVIOUS_CONTRACT_OPEN, y nada más', () => {
+    expect(previousUndecidedOf(new ApiRequestError(409, 'PREVIOUS_CONTRACT_UNDECIDED', 'x', { previous: PREVIOUS, suggestedDeliveredOn: '2026-08-31' }))).toEqual(INFO);
+    expect(previousUndecidedOf(new ApiRequestError(409, 'PREVIOUS_CONTRACT_OPEN', 'x', { previous: PREVIOUS, suggestedEndsOn: '2026-08-31' }))).toEqual({ ...INFO, kind: 'open' });
     expect(previousUndecidedOf(new ApiRequestError(409, 'PREVIOUS_CONTRACT_UNDECIDED', 'x', {}))).toBeNull();
-    expect(previousUndecidedOf(new ApiRequestError(400, 'CONTRACT_NOT_ACTIVATABLE', 'x', INFO))).toBeNull();
+    expect(previousUndecidedOf(new ApiRequestError(400, 'CONTRACT_NOT_ACTIVATABLE', 'x', { previous: PREVIOUS, suggestedDeliveredOn: '2026-08-31' }))).toBeNull();
     expect(previousUndecidedOf(new Error('x'))).toBeNull();
   });
 });
@@ -58,6 +57,20 @@ describe('PreviousContractUndecided (CP-3337)', () => {
     await user.click(screen.getByRole('button', { name: 'Registrar' }));
     expect(screen.getByText('Tiene que ser anterior al inicio de este contrato.')).toBeInTheDocument();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it('CP-3345 — con un activo sin fin real dice que termina en la fecha sugerida, deja elegir una futura y manda `endsOn`', async () => {
+    const onConfirm = vi.fn();
+    const user = userEvent.setup();
+    renderEs(
+      <PreviousContractUndecided info={{ kind: 'open', previous: { ...PREVIOUS, endDate: '2026-12-31' }, suggested: '2026-12-31' }} startDate="2027-01-01" actionLabel="Registrar" onConfirm={onConfirm} />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('termina el 31/12/2026 y no tiene decidido su final');
+    const date = screen.getByLabelText(/Fin del contrato vigente/) as HTMLInputElement;
+    expect(date.value).toBe('2026-12-31');
+    await user.click(screen.getByRole('checkbox', { name: /el contrato vigente termina en esa fecha/ }));
+    await user.click(screen.getByRole('button', { name: 'Registrar' }));
+    expect(onConfirm).toHaveBeenCalledWith({ contractId: 'prev-1', endsOn: '2026-12-31' });
   });
 
   it('a quien no puede registrar una entrega le dice a quién pedírselo', () => {
