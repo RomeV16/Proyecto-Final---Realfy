@@ -9,6 +9,7 @@ import {
   isInsideSendingWindow,
   nextSendingWindowStart,
   redactMessageVars,
+  todayIsoInAR,
   type MessageTemplateKey,
   type SendingWindow,
 } from '@realfy/shared';
@@ -196,7 +197,7 @@ export class OutboxDispatcherService extends CronBaseService {
       title: 'Mensajes vencidos sin enviar',
       message: `${count} mensaje(s) llevaban más tiempo retenidos que el máximo y no se mandaron. Revisalos en la cola de mensajes y reenvialos a mano si corresponde.`,
       entityType: 'Messaging',
-      entityId: `expired-${now.toISOString().slice(0, 10)}`,
+      entityId: `expired-${todayIsoInAR(now)}`,
     });
   }
 

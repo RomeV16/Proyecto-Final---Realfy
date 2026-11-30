@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
-import { AR_TIME_ZONE, PersonRole, parseReportScheduleFilters, type ReportScheduleType } from '@realfy/shared';
+import { AR_TIME_ZONE, PersonRole, parseReportScheduleFilters, todayIsoInAR, type ReportScheduleType } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { ReportsService } from './reports.service';
 import { ReportExcelService } from './report-excel.service';
@@ -128,7 +128,7 @@ export class ReportSchedulerService extends CronBaseService {
               : await this.excelService.generateExcel(reportData);
 
           const meta = FORMAT_META[format] ?? FORMAT_META.excel;
-          const dateStr = new Date().toISOString().slice(0, 10);
+          const dateStr = todayIsoInAR();
           const filename = `${definition.fileName}-${dateStr}.${meta.ext}`;
 
           // Email to each recipient

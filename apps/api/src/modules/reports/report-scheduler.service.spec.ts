@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { ReportSchedulerService } from './report-scheduler.service';
 import { makeTenantCron } from '../../common/scheduler/tenant-cron.testing';
 import { REPORT_REGISTRY, REPORT_KEYS } from './report-registry';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 
 const definition = REPORT_REGISTRY[REPORT_KEYS[0]];
 const OWNER_ID = '11111111-1111-4111-8111-111111111111';
@@ -182,5 +183,28 @@ describe('ReportSchedulerService', () => {
     const [call] = prisma.client.reportSchedule.update.mock.calls;
     expect(call[0].data).toMatchObject({ lastStatus: 'partial', lastError: 'EMAIL_REJECTED: 1 of 2 recipients' });
     expect(call[0].data.nextRunAt).toBeInstanceOf(Date);
+  });
+});
+
+describe('ReportSchedulerService: el día del archivo es el de Buenos Aires (DEF-561, CP-3081)', () => {
+  relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
+  const originalEnv = process.env.NODE_ENV;
+  beforeEach(() => {
+    process.env.NODE_ENV = 'production';
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    process.env.NODE_ENV = originalEnv;
+    jest.restoreAllMocks();
+  });
+
+  it('CP-3081: a las 22:30 de Buenos Aires el adjunto lleva el día 30 y no el 1 de diciembre', async () => {
+    const { scheduler, email } = build({ t1: [schedule('s1')] });
+    await scheduler.handleScheduledReports();
+    expect(email.send).toHaveBeenCalledTimes(1);
+    const sent = email.send.mock.calls[0][0];
+    expect(sent.attachments[0].filename).toContain(`-${DIA_BUENOS_AIRES}.`);
+    expect(sent.attachments[0].filename).not.toContain('2026-12-01');
+    expect(sent.html).toContain(`generado el ${DIA_BUENOS_AIRES}`);
   });
 });

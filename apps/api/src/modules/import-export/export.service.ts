@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { todayIsoInAR } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import { buildCsv, buildXlsx, type TabularColumn } from '../../common/export/tabular';
@@ -52,7 +53,7 @@ export class ExportService {
   async exportPropertiesCsv(): Promise<{ buffer: Buffer; fileName: string }> {
     const data = await this.fetchProperties();
     const csv = buildCsv(data, PROPERTY_COLUMNS);
-    const fileName = `propiedades-${new Date().toISOString().slice(0, 10)}.csv`;
+    const fileName = `propiedades-${todayIsoInAR()}.csv`;
 
     this.logger.log(`Properties CSV export: ${data.length} rows`);
 
@@ -62,7 +63,7 @@ export class ExportService {
   async exportPropertiesExcel(): Promise<{ buffer: Buffer; fileName: string }> {
     const data = await this.fetchProperties();
     const buffer = await buildXlsx([{ name: 'Propiedades', columns: PROPERTY_COLUMNS, rows: data }]);
-    const fileName = `propiedades-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const fileName = `propiedades-${todayIsoInAR()}.xlsx`;
 
     this.logger.log(`Properties Excel export: ${data.length} rows`);
 
@@ -74,7 +75,7 @@ export class ExportService {
   async exportPersonsCsv(): Promise<{ buffer: Buffer; fileName: string }> {
     const data = await this.fetchPersons();
     const csv = buildCsv(data, PERSON_COLUMNS);
-    const fileName = `personas-${new Date().toISOString().slice(0, 10)}.csv`;
+    const fileName = `personas-${todayIsoInAR()}.csv`;
 
     this.logger.log(`Persons CSV export: ${data.length} rows`);
 
@@ -84,7 +85,7 @@ export class ExportService {
   async exportPersonsExcel(): Promise<{ buffer: Buffer; fileName: string }> {
     const data = await this.fetchPersons();
     const buffer = await buildXlsx([{ name: 'Personas', columns: PERSON_COLUMNS, rows: data }]);
-    const fileName = `personas-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    const fileName = `personas-${todayIsoInAR()}.xlsx`;
 
     this.logger.log(`Persons Excel export: ${data.length} rows`);
 

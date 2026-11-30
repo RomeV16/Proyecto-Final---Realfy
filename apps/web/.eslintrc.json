@@ -11,13 +11,39 @@
       {
         "selector": "MemberExpression[object.name='Math'][property.name='random']",
         "message": "Math.random() no es aleatorio criptográfico: usá crypto.getRandomValues o crypto.randomUUID."
+      },
+      {
+        "selector": "CallExpression[arguments.length=1][callee.type='MemberExpression'][callee.property.name=/^(reduce|reduceRight)$/]",
+        "message": "reduce()/reduceRight() sin valor inicial lanza TypeError con un arreglo vacío (S6959): pasá el valor inicial como segundo argumento (0, '', new Decimal(0)…); si el arreglo puede estar vacío, decidí qué devuelve."
+      },
+      {
+        "selector": "CallExpression[callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10][callee.object.callee.property.name='toISOString'][callee.object.callee.object.type='NewExpression'][callee.object.callee.object.callee.name='Date'][callee.object.callee.object.arguments.length=0]",
+        "message": "El «hoy» de negocio no se saca de new Date().toISOString() (es UTC y entre las 21:00 y las 24:00 de Buenos Aires da el día siguiente): usá today() de lib/today.ts."
+      },
+      {
+        "selector": "MemberExpression[computed=true][property.value=0][object.callee.property.name='split'][object.arguments.0.value='T'][object.callee.object.callee.property.name='toISOString'][object.callee.object.callee.object.type='NewExpression'][object.callee.object.callee.object.callee.name='Date'][object.callee.object.callee.object.arguments.length=0]",
+        "message": "El «hoy» de negocio no se saca de new Date().toISOString() (es UTC y entre las 21:00 y las 24:00 de Buenos Aires da el día siguiente): usá today() de lib/today.ts."
       }
     ]
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.spec.tsx", "test/**/*.ts"],
-      "rules": { "no-restricted-syntax": "off" }
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "test/**/*.ts"
+      ],
+      "rules": {
+        "no-restricted-syntax": [
+          "error",
+          {
+            "selector": "CallExpression[arguments.length=1][callee.type='MemberExpression'][callee.property.name=/^(reduce|reduceRight)$/]",
+            "message": "reduce()/reduceRight() sin valor inicial lanza TypeError con un arreglo vacío (S6959): pasá el valor inicial como segundo argumento (0, '', new Decimal(0)…); si el arreglo puede estar vacío, decidí qué devuelve."
+          }
+        ]
+      }
     }
   ]
 }

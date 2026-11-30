@@ -4,6 +4,7 @@ import {
   type MergePersonsPlan,
   type MergePersonsPlanItem,
   type MergePersonsResult,
+  todayIsoInAR,
 } from '@realfy/shared';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../../common/audit/audit.service';
@@ -102,7 +103,7 @@ export class PersonMergeService {
 
       // El CUIT es único por inmobiliaria, también entre lo eliminado: se libera en la unida
       // antes de pasarlo (el original queda en el `before` de la auditoría).
-      const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${new Date().toISOString().slice(0, 10)}`;
+      const note = `Unida con ${keep.lastName}, ${keep.firstName} (${keepId}) el ${todayIsoInAR()}`;
       const removal = softDeleteData(this.tenantContext.getUserId());
       for (const m of merged) {
         await tx.person.update({

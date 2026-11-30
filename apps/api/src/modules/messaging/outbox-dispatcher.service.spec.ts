@@ -480,3 +480,17 @@ describe('OutboxDispatcherService', () => {
     });
   });
 });
+
+describe('clave del aviso de mensajes vencidos (DEF-561, CP-3083)', () => {
+  it('CP-3083: a las 22:30 de Buenos Aires la clave lleva el día de Buenos Aires (2 de noviembre) y no el 3 de UTC', async () => {
+    const viejo = new Date(NIGHT.getTime() - 3 * 24 * 60 * 60 * 1000);
+    const { dispatcher, notifications } = build({
+      rows: [message({ scheduledAt: viejo, firstHeldAt: viejo, statusReason: 'MESSAGING_OFF', idempotencyKey: 'k-viejo' })],
+    });
+    const summary = await dispatcher.dispatchTenant('t-1', NIGHT);
+    expect(summary.expired).toBe(1);
+    expect(notifications.createNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'SystemAlert', entityId: 'expired-2026-11-02' }),
+    );
+  });
+});

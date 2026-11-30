@@ -1,5 +1,12 @@
 import tseslint from 'typescript-eslint';
 
+// reduce() sin valor inicial lanza TypeError con un arreglo vacío (S6959). Rige también en las pruebas.
+const REDUCE_SIN_INICIAL = {
+  selector: "CallExpression[arguments.length=1][callee.type='MemberExpression'][callee.property.name=/^(reduce|reduceRight)$/]",
+  message:
+    "reduce()/reduceRight() sin valor inicial lanza TypeError con un arreglo vacío (S6959): pasá el valor inicial como segundo argumento (new Decimal(0), 0, ''…); si el arreglo puede estar vacío, decidí qué devuelve.",
+};
+
 export default tseslint.config(
   {
     files: ['src/**/*.ts'],
@@ -17,6 +24,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-require-imports': 'off',
+      'no-restricted-syntax': ['error', REDUCE_SIN_INICIAL],
     },
   },
   {
@@ -37,6 +45,15 @@ export default tseslint.config(
           selector: "MemberExpression[object.name='Math'][property.name='random']",
           message: 'Math.random() no es aleatorio criptográfico: usá randomInt o randomUUID de node:crypto.',
         },
+        REDUCE_SIN_INICIAL,
+        {
+          selector: "CallExpression[callee.property.name='slice'][arguments.0.value=0][arguments.1.value=10][callee.object.callee.property.name='toISOString'][callee.object.callee.object.type='NewExpression'][callee.object.callee.object.callee.name='Date'][callee.object.callee.object.arguments.length=0]",
+          message: 'El «hoy» de negocio no se saca de new Date().toISOString() (es UTC y entre las 21:00 y las 24:00 de Buenos Aires da el día siguiente): usá todayIsoInAR de @realfy/shared.',
+        },
+        {
+          selector: "MemberExpression[computed=true][property.value=0][object.callee.property.name='split'][object.arguments.0.value='T'][object.callee.object.callee.property.name='toISOString'][object.callee.object.callee.object.type='NewExpression'][object.callee.object.callee.object.callee.name='Date'][object.callee.object.callee.object.arguments.length=0]",
+          message: 'El «hoy» de negocio no se saca de new Date().toISOString() (es UTC y entre las 21:00 y las 24:00 de Buenos Aires da el día siguiente): usá todayIsoInAR de @realfy/shared.',
+        },
       ],
     },
   },
@@ -55,6 +72,7 @@ export default tseslint.config(
       '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-unused-vars': ['warn', { argsIgnorePattern: '^_' }],
       '@typescript-eslint/no-require-imports': 'off',
+      'no-restricted-syntax': ['error', REDUCE_SIN_INICIAL],
     },
   },
   {

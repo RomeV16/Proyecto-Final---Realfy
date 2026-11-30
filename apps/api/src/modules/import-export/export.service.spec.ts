@@ -1,6 +1,7 @@
 import { ExportService } from './export.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, relojFijoEnCadaPrueba } from '../../common/reloj-fijo.testing';
 
 function createMockPrismaService() {
   return {
@@ -138,5 +139,21 @@ describe('ExportService', () => {
       expect(buffer.length).toBeGreaterThan(0);
       expect(fileName).toMatch(/^personas-\d{4}-\d{2}-\d{2}\.xlsx$/);
     });
+  });
+});
+
+describe('ExportService: el día del nombre del archivo es el de Buenos Aires (DEF-561, CP-3080)', () => {
+  relojFijoEnCadaPrueba(NOCHE_BUENOS_AIRES);
+
+  it('CP-3080: a las 22:30 de Buenos Aires los cuatro nombres llevan el día 30 y no el 1 de diciembre', async () => {
+    const prisma = createMockPrismaService();
+    (prisma.client.property.findMany as jest.Mock).mockResolvedValue([MOCK_PROPERTY]);
+    (prisma.client.person.findMany as jest.Mock).mockResolvedValue([MOCK_PERSON]);
+    const service = new ExportService(prisma as any, createMockTenantContext() as any);
+
+    expect((await service.exportPropertiesCsv()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.csv`);
+    expect((await service.exportPropertiesExcel()).fileName).toBe(`propiedades-${DIA_BUENOS_AIRES}.xlsx`);
+    expect((await service.exportPersonsCsv()).fileName).toBe(`personas-${DIA_BUENOS_AIRES}.csv`);
+    expect((await service.exportPersonsExcel()).fileName).toBe(`personas-${DIA_BUENOS_AIRES}.xlsx`);
   });
 });
