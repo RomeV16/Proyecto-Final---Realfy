@@ -250,4 +250,63 @@ describe('Eliminación lógica de embudos y etapas (e2e)', () => {
     expect((await base.pipeline.findFirst({ where: { id: venta.id, ...includeDeleted() } }))?.id).toBe(venta.id);
     expect(await base.pipelineStage.count({ where: { pipelineId: venta.id, ...includeDeleted() } })).toBe(venta.stages.length);
   });
+
+  it('CP-3613 — restaurar una persona no revive a su interesado en un embudo eliminado: lo informa y sigue eliminado', async () => {
+    const { accessToken: token } = await admin('cp3613');
+    const venta = await embudo(token, PipelineType.Venta);
+    const lead = await interesado(token, venta.id, 'Julia');
+    await http().delete(`/api/persons/${lead.personId}`).set(auth(token)).expect(200);
+    expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: lead.id } })).deletedVia).toBe(lead.personId);
+    // El embudo ya no tiene interesados vivos: se elimina.
+    await http().delete(`/api/pipelines/${venta.id}`).set(auth(token)).expect(200);
+
+    const res = await http().post(`/api/persons/${lead.personId}/restore`).set(auth(token)).expect(200);
+    expect(res.body.leadsRestored).toEqual([]);
+    expect(res.body.leadsNotRestored).toEqual([{ id: lead.id, reason: 'pipeline-deleted' }]);
+    const fila = await rawPrisma().lead.findUniqueOrThrow({ where: { id: lead.id } });
+    expect(fila.deletedAt).toBeInstanceOf(Date);
+    // La persona sí volvió.
+    expect((await rawPrisma().person.findUniqueOrThrow({ where: { id: lead.personId } })).deletedAt).toBeNull();
+  });
+
+  it('CP-3614 — lo mismo al restaurar un proveedor; y un interesado en una etapa eliminada de un embudo vivo vuelve en la etapa por defecto', async () => {
+    const { accessToken: token } = await admin('cp3614');
+    const venta = await embudo(token, PipelineType.Venta);
+    const alquiler = await embudo(token, PipelineType.Alquiler);
+    const prov = (
+      await http()
+        .post('/api/providers')
+        .set(auth(token))
+        .send({ firstName: 'Pro', lastName: 'Veedor', rubros: ['Plomería'], coverageZones: ['CABA'] })
+        .expect(201)
+    ).body;
+    const personId = prov.personId ?? prov.person?.id ?? prov.id;
+    const enVenta = (
+      await http().post('/api/leads').set(auth(token)).send({ personId, pipelineId: venta.id, source: 'WebInquiry' }).expect(201)
+    ).body;
+    const etapas = [...alquiler.stages].sort((a: any, b: any) => a.sortOrder - b.sortOrder);
+    const enAlquiler = (
+      await http()
+        .post('/api/leads')
+        .set(auth(token))
+        .send({ personId, pipelineId: alquiler.id, currentStageId: etapas[1].id, source: 'WebInquiry' })
+        .expect(201)
+    ).body;
+    await http().delete(`/api/providers/${prov.id}`).set(auth(token)).expect(200);
+    await http().delete(`/api/pipelines/${venta.id}`).set(auth(token)).expect(200);
+    // Una etapa eliminada que todavía tiene al interesado arrastrado (datos de antes de exigir moverlos).
+    await rawPrisma().pipelineStage.update({ where: { id: etapas[1].id }, data: { deletedAt: new Date() } });
+
+    const res = await http().post(`/api/providers/${prov.id}/restore`).set(auth(token)).expect(200);
+    const resumen = res.body.person ?? res.body;
+    expect(resumen.leadsNotRestored).toEqual([{ id: enVenta.id, reason: 'pipeline-deleted' }]);
+    expect(resumen.leadsRestored.map((l: any) => l.id)).toEqual([enAlquiler.id]);
+    expect((await rawPrisma().lead.findUniqueOrThrow({ where: { id: enVenta.id } })).deletedAt).toBeInstanceOf(Date);
+    const vuelto = await rawPrisma().lead.findUniqueOrThrow({ where: { id: enAlquiler.id } });
+    expect(vuelto.deletedAt).toBeNull();
+    const porDefecto = etapas.find((e: any) => e.isDefault) ?? etapas[0];
+    expect(vuelto.currentStageId).toBe(porDefecto.id);
+    // Se puede mover: está en una etapa viva de un embudo vivo.
+    await http().patch(`/api/leads/${enAlquiler.id}/stage`).set(auth(token)).send({ newStageId: etapas[2].id }).expect(200);
+  });
 });
