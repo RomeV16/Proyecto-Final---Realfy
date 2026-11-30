@@ -106,7 +106,7 @@ export function TeamManager() {
       render: (m) =>
         m.invitationExpired ? (
           <Badge variant="warning" dot>
-            {t('invitationExpired')}
+            {m.invitationExpiredReason === 'EMAIL_REGISTERED' ? t('invitationExpiredEmailRegistered') : t('invitationExpired')}
           </Badge>
         ) : (
           <StatusBadge domain="usuario" status={m.status} />
