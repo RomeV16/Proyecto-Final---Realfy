@@ -530,7 +530,9 @@ export class LeadsService {
    * Restaura un interesado eliminado (ADR-0020), en una transacción. Bloquea primero a la persona (FOR SHARE) y
    * después al interesado (FOR UPDATE): es el orden de la baja de una persona, que bloquea su fila y después
    * marca a sus interesados, así que las dos no se cruzan. Una restauración de la persona simultánea termina
-   * antes, y esta ve al interesado ya vivo (409 `LEAD_NOT_DELETED`); un doble clic, lo mismo.
+   * antes, y esta ve al interesado ya vivo (409 `LEAD_NOT_DELETED`); un doble clic, lo mismo. Si una unión movió al
+   * interesado a otra persona entre la lectura y el bloqueo, se bloquea a la nueva y se vuelve a mirar una vez; si
+   * vuelve a cambiar, 409 `LEAD_CHANGED`.
    *
    * - Con la persona eliminada: 409 `LEAD_PERSON_DELETED`; primero hay que restaurar a la persona (que trae de
    *   vuelta a los interesados que cayeron con ella).
@@ -545,15 +547,31 @@ export class LeadsService {
     const outcome = await this.prisma.client.$transaction(async (tx: any) => {
       const head = await tx.lead.findFirst({ where: { id, ...includeDeleted() }, select: { personId: true } });
       if (!head) throw new NotFoundException({ error: 'LEAD_NOT_FOUND', message: 'Lead not found' });
-      await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id; si la persona está eliminada lo decide la consulta siguiente.
-        SELECT id FROM persons WHERE id = ${head.personId} AND "tenantId" = ${tenantId} FOR SHARE`);
+      // Si una unión movió al interesado a otra persona entre la lectura y el bloqueo, se bloquea a la nueva y se
+      // vuelve a mirar (una vez): la persona que se comprueba es siempre la que está bloqueada. El interesado se
+      // bloquea recién después, para respetar el orden persona → interesado de la baja de una persona.
+      let lockedPersonId: string = head.personId;
+      let stable = false;
+      for (let attempt = 0; attempt < 2 && !stable; attempt++) {
+        await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id; si la persona está eliminada lo decide la consulta siguiente.
+          SELECT id FROM persons WHERE id = ${lockedPersonId} AND "tenantId" = ${tenantId} FOR SHARE`);
+        const now = await tx.lead.findFirst({ where: { id, ...includeDeleted() }, select: { personId: true } });
+        stable = now.personId === lockedPersonId;
+        if (!stable) lockedPersonId = now.personId;
+      }
       await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id del interesado que se restaura.
         SELECT id FROM leads WHERE id = ${id} AND "tenantId" = ${tenantId} FOR UPDATE`);
-
       const lead = await tx.lead.findFirst({
         where: { id, ...includeDeleted() },
         include: { person: { select: { id: true, firstName: true, lastName: true, deletedAt: true } } },
       });
+      if (!stable || lead.personId !== lockedPersonId) {
+        throw new ConflictException({
+          error: 'LEAD_CHANGED',
+          message: 'El interesado cambió de persona mientras se restauraba: volvé a intentarlo.',
+          leadId: id,
+        });
+      }
       if (!lead.deletedAt) {
         throw new ConflictException({ error: 'LEAD_NOT_DELETED', message: 'El interesado no está eliminado: no hay nada que restaurar.', leadId: id });
       }
