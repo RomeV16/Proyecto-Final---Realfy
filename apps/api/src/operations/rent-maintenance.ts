@@ -258,6 +258,22 @@ function tenantSection(t: TenantReport): string[] {
   return lines;
 }
 
+/** Cómo se llama cada código de salida del comando: 0 bien, 1 alguna inmobiliaria falló, 2 no se hizo nada. */
+export function resultName(code: number): 'OK' | 'CON_FALLAS' | 'ERROR' {
+  if (code === 0) return 'OK';
+  return code === 1 ? 'CON_FALLAS' : 'ERROR';
+}
+
+/**
+ * La última línea de toda salida en texto. `railway ssh` no devuelve el código del comando (un 2 llega como 1),
+ * así que el resultado se lee de acá y no del código.
+ */
+export function resultLine(code: number): string {
+  const name = resultName(code);
+  const detail = { OK: '', CON_FALLAS: ' (alguna inmobiliaria falló: ver su sección)', ERROR: ' (no se hizo nada)' }[name];
+  return `RESULTADO: ${name}${detail}`;
+}
+
 /** El informe legible: por inmobiliaria y, al final, los totales. */
 export function formatRentMaintenanceReport(report: RentMaintenanceReport): string {
   const mode = report.dryRun ? 'PRUEBA (no escribió nada)' : 'APLICADO (recalculó los borradores)';
