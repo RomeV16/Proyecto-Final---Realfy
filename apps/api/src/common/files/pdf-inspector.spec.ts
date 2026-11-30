@@ -105,10 +105,15 @@ describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo m
     expect(await inspector.inspect(pdfWithLinkAction('<< /S /URI /URI (https://example.com/) >>'), RULES)).toEqual({ ok: true });
   });
 
-  it('el PDF lento del revisor (300 páginas con 1000 enlaces cada una) se corta por el tope de anotaciones en segundos', async () => {
+  it('el PDF lento del revisor (páginas que comparten 1000 enlaces) se corta por el tope de anotaciones en segundos', async () => {
     const started = Date.now();
-    expect(await inspector.inspect(slowPdf(300, 1000), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
+    expect(await inspector.inspect(slowPdf(150, 1000), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
     expect(Date.now() - started).toBeLessThan(4000);
+  });
+
+  it('el tope de páginas es 200 (lo más lento legítimo medido: 150 páginas de texto en 1,3 s, con 5 s de tiempo máximo)', async () => {
+    expect(await inspector.inspect(slowPdf(200, 1), RULES)).toEqual({ ok: true });
+    expect(await inspector.inspect(slowPdf(201, 1), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
   });
 
   it('con el tiempo máximo vencido, el hilo se termina, el PDF no se puede verificar y la siguiente revisión anda', async () => {
