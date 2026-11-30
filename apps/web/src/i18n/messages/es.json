@@ -813,7 +813,19 @@
    "NO_PROVIDER_PAYMENTS": "El ticket no tiene pagos al proveedor para imputar.",
    "UNSUPPORTED_IMAGE_TYPE": "Solo se aceptan imágenes JPEG, PNG, WebP, GIF, AVIF o TIFF.",
    "USER_CANNOT_MANAGE_TICKETS": "El usuario no puede gestionar tickets.",
-   "TICKET_HAS_PAYMENTS": "Un ticket con pagos al proveedor no se puede cancelar."
+   "TICKET_HAS_PAYMENTS": "Un ticket con pagos al proveedor no se puede cancelar.",
+   "FILE_ORIGIN_FORBIDDEN": "El archivo solo se abre desde la aplicación.",
+   "ACCESS_LOG_UNAVAILABLE": "No se pudo registrar el acceso: el archivo no se entrega.",
+   "FILE_VOLUME_LIMIT": "Abriste demasiados documentos hoy. Probá de nuevo mañana.",
+   "FILE_PURPOSE_NOT_ENABLED": "Este tipo de archivo todavía no se puede guardar.",
+   "FILE_OWNER_NOT_FOUND": "No se encontró a quién pertenece el archivo.",
+   "FILES_BUSY": "Hay muchos archivos descargándose: probá de nuevo en unos segundos.",
+   "PDF_ACTIVE_CONTENT": "El PDF tiene contenido activo (archivos adjuntos, acciones o scripts) y no se admite. Exportalo de nuevo como PDF simple.",
+   "PDF_UNVERIFIABLE": "No se pudo verificar el PDF: puede estar dañado o tener un formato que no se admite. Exportalo de nuevo como PDF y volvé a subirlo.",
+   "PDF_ENCRYPTED": "El PDF está protegido con contraseña o cifrado. Quitale la protección (o imprimilo como PDF) y volvé a subirlo.",
+   "PDF_UPLOAD_RATE_LIMITED": "Se subieron demasiados PDF en poco tiempo. Probá de nuevo en unos segundos.",
+   "FILE_STORAGE_ERROR": "El archivo no está disponible.",
+   "FILE_STORAGE_UNAVAILABLE": "El almacenamiento de archivos no respondió. Volvé a intentar."
   },
   "segment": {
    "loading": "Cargando…",

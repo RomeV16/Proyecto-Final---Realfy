@@ -813,7 +813,19 @@
    "NO_PROVIDER_PAYMENTS": "The ticket has no provider payments to charge.",
    "UNSUPPORTED_IMAGE_TYPE": "Only JPEG, PNG, WebP, GIF, AVIF or TIFF images are accepted.",
    "USER_CANNOT_MANAGE_TICKETS": "The user cannot manage tickets.",
-   "TICKET_HAS_PAYMENTS": "A ticket with provider payments cannot be cancelled."
+   "TICKET_HAS_PAYMENTS": "A ticket with provider payments cannot be cancelled.",
+   "FILE_ORIGIN_FORBIDDEN": "The file can only be opened from the application.",
+   "ACCESS_LOG_UNAVAILABLE": "The access could not be logged: the file is not delivered.",
+   "FILE_VOLUME_LIMIT": "You opened too many documents today. Try again tomorrow.",
+   "FILE_PURPOSE_NOT_ENABLED": "This type of file cannot be saved yet.",
+   "FILE_OWNER_NOT_FOUND": "The record the file belongs to was not found.",
+   "FILES_BUSY": "Many files are being downloaded: try again in a few seconds.",
+   "PDF_ACTIVE_CONTENT": "The PDF has active content (attachments, actions or scripts) and is not accepted. Export it again as a plain PDF.",
+   "PDF_UNVERIFIABLE": "The PDF could not be verified: it may be damaged or in an unsupported format. Export it again as a PDF and upload it again.",
+   "PDF_ENCRYPTED": "The PDF is password-protected or encrypted. Remove the protection (or print it to PDF) and upload it again.",
+   "PDF_UPLOAD_RATE_LIMITED": "Too many PDFs were uploaded in a short time. Try again in a few seconds.",
+   "FILE_STORAGE_ERROR": "The file is not available.",
+   "FILE_STORAGE_UNAVAILABLE": "File storage did not respond. Try again."
   },
   "segment": {
    "loading": "Loading…",
