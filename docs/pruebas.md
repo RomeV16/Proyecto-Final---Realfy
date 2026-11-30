@@ -317,6 +317,7 @@ piloto.
 | `e2e/clave-maestra-de-datos.e2e-spec.ts` | Arranque con la clave maestra de datos: el testigo se guarda y la salud queda lista; otra clave contra la misma base da 503 sin cortar el resto de la API. |
 | `e2e/users-management.e2e-spec.ts` | Usuarios, invitaciones, roles, baja, cambio y recupero de contraseña. |
 | `e2e/read-policy.e2e-spec.ts` | La política de lectura por rol: qué datos sensibles ve cada rol y que falla cerrado. |
+| `e2e/datos-sensibles-barrido.e2e-spec.ts` | Barrido de datos sensibles: con documentos y cuentas ocultos a los roles restringidos, recorre cada ruta GET que el registro de roles les permite (JSON, CSV, Excel y el texto de los PDF) y falla si aparece un DNI, CUIT, CBU, alias o banco centinela fuera de las excepciones declaradas con `@UnmaskedReads`; también el portal, lo público y las altas con un CUIT ajeno. |
 | `e2e/persons-datos.e2e-spec.ts` | Datos de persona, cuentas bancarias y referencias externas. |
 | `e2e/locadores-apoderados.e2e-spec.ts` | Locadores con porcentaje de cobro, apoderados y titularidad. |
 | `e2e/contract-activation.e2e-spec.ts` | Activación del contrato, con sus permisos y su aislamiento. |
