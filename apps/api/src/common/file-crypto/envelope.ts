@@ -89,11 +89,13 @@ function objectAad(ctx: FileCryptoContext, header: Buffer): Buffer {
 }
 
 /**
- * El nombre queda atado a la inmobiliaria y al registro, con su propia etiqueta de dominio y su propia marca: no se
- * puede leer como contenido ni pasar a otro archivo. No lleva el dueño, por la misma razón que el objeto.
+ * El nombre queda atado a la inmobiliaria, al registro, al propósito y a la variante, como el objeto, con su propia
+ * etiqueta de dominio y su propia marca: no se puede leer como contenido, pasar a otro archivo ni mostrarse si alguien
+ * con escritura en la base le cambia el propósito (por ejemplo, de documento a foto, que lee todo el personal). No
+ * lleva el dueño, por la misma razón que el objeto.
  */
 function nameAad(ctx: FileCryptoContext, header: Buffer): Buffer {
-  return encodeAad(AAD_LABEL.name, [header, ctx.tenantId, ctx.fileId]);
+  return encodeAad(AAD_LABEL.name, [header, ctx.tenantId, ctx.fileId, ctx.purpose, ctx.variant]);
 }
 
 function nameBytes(name: string): Buffer {
