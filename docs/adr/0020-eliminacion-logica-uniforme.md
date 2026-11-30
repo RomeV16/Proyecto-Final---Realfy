@@ -16,9 +16,15 @@ Avance (30 de noviembre): plantillas de contrato, plantillas de correo y envíos
 programados de reportes también están en la lista. Hasta acá se borraban en duro, así
 que no hubo relleno; su `isActive` sigue significando "pausado". No se restauran desde
 la interfaz. El nombre de una plantilla pasó a ser único solo entre las vivas (ver
-«Índices únicos» abajo). Siguen pendientes los embudos y sus etapas, servicios y
-categorías de reclamo, emisores, puntos de venta y certificado ARCA, índices cargados a
-mano, adjuntos y datos de persona y propiedad, y borradores de liquidación.
+«Índices únicos» abajo). También embudos y etapas: una etapa se elimina después de mover
+a sus interesados (también los eliminados), y un embudo sin interesados vivos arrastra a
+sus etapas con `deletedVia`; el tipo de embudo y el orden de etapa son únicos solo entre
+los vivos. Como la clave foránea de un interesado ya no frena un alta o un cambio de etapa
+que llega a la vez que la eliminación, quien elimina toma el embudo con `FOR UPDATE` y quien
+pone un interesado en él lo toma vivo con `FOR SHARE` (`modules/pipelines/pipeline-lock.ts`).
+Siguen pendientes servicios y categorías de reclamo, emisores, puntos de venta y
+certificado ARCA, índices cargados a mano, adjuntos y datos de persona y propiedad, y
+borradores de liquidación.
 
 Criterio para los servicios: una búsqueda por id que lee o que opera sobre algo que ya
 existe (un contrato, una cuenta corriente, un honorario, un documento) usa
@@ -190,15 +196,15 @@ persona, referencia de una propiedad o de un servicio, CUIT de un emisor, númer
 punto de venta, índice por período) sigue con su único completo: una fila eliminada
 sigue ocupándolo y el alta choca con ella, que es lo que permite ofrecer restaurarla en
 lugar de cargar un duplicado. Un nombre que elige el usuario (plantilla de contrato,
-plantilla de correo; más adelante categoría de reclamo, tipo de embudo, orden de una
-etapa) pasa a un único **parcial** (`WHERE "deletedAt" IS NULL`): una plantilla eliminada
+plantilla de correo, tipo de embudo, orden de una etapa; más adelante categoría de
+reclamo) pasa a un único **parcial** (`WHERE "deletedAt" IS NULL`): una plantilla eliminada
 no impide crear otra con su nombre. El índice parcial conserva el nombre del completo, así
 que el código que traduce P2002 a 400 `TEMPLATE_NAME_EXISTS` no cambia. Prisma no modela
 índices parciales: el `@@unique` sale del esquema, un comentario `///` en el modelo
 apunta a la migración que lo crea, y el control de deriva del CI no lo ve (la consulta de
 índices del motor de Prisma descarta los parciales), así que no aparece como diferencia.
-La verificación 59 del ensayo de migraciones comprueba que el índice exista con su
-predicado y que no quede un único completo sobre el nombre.
+Las verificaciones 59 y 60 del ensayo de migraciones comprueban que cada índice exista
+con su predicado y que no quede un único completo.
 
 **Restauración.** Personas, propiedades, interesados y proveedores se restauran
 desde la interfaz (`POST /<entidad>/:id/restore`, los mismos roles que eliminan); lo

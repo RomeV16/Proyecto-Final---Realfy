@@ -495,6 +495,8 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-574 | Carreras de la restauración: dos fichas eliminadas con el mismo CUIT, un interesado movido por una unión y la entrega sobre una propiedad eliminada | Media | — | CP-3102, CP-3117, CP-3124 | — | Corregido (30 nov) |
 | DEF-646 | Eliminar una plantilla de contrato, una plantilla de correo o un envío programado los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3580, CP-3583, CP-3584, CP-3585 | — | Corregido (30 nov) |
 | DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
+| DEF-648 | Eliminar una etapa o un embudo los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3588, CP-3590, CP-3593 | — | Corregido (30 nov) |
+| DEF-649 | Un embudo con un interesado eliminado no se puede eliminar nunca | Baja | — | CP-3590, CP-1597 | — | Corregido (30 nov) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -6624,6 +6626,29 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3456, CP-3460 a CP-3463.
 - **Evidencia rojo/verde:** CP-3456, CP-3460, CP-3461, CP-3462 y CP-3463 fallaron contra el código anterior y pasan con la corrección. Ejecutado en local (30 nov).
 
+## DEF-648 — Eliminar una etapa o un embudo los borra en duro
+
+- **Requisito afectado:** eliminación lógica y recuperable (revisión del profesor); ADR-0020.
+- **Origen:** plan técnico de la eliminación lógica, PR 5 (catálogos y configuración), segunda parte.
+- **Casos que lo detectan:** CP-3588, CP-3590, CP-3593.
+- **Severidad:** media (se pierde la historia de la configuración del embudo; ningún interesado se perdía, porque la baja exigía moverlos).
+- **Resultado obtenido:** `DELETE /pipelines/:id` y `DELETE /pipelines/:pipelineId/stages/:stageId` borraban las filas con `delete`/`deleteMany`; la política de borrado los tenía como pendientes (PR 5).
+- **Causa raíz:** los dos modelos no estaban en la lista de eliminación lógica ni tenían columnas.
+- **Corrección:** `deletedAt` y `deletedById` en las dos tablas, `deletedVia` en las etapas (migración `20261130222923_eliminacion_logica_embudos_y_etapas`); los únicos de tipo y de orden pasan a parciales con el mismo nombre. La etapa se marca después de mover a sus interesados; el embudo arrastra a sus etapas vivas con `deletedVia` y deja su auditoría con `stageIds`. Como la clave foránea de un interesado ya no frena un alta o un cambio de etapa simultáneo, la eliminación toma el embudo con `FOR UPDATE` y el alta, el cambio de etapa, la restauración y la consulta del micrositio lo toman vivo con `FOR SHARE` (`pipeline-lock.ts`); la eliminación vuelve a contar a los interesados con el embudo tomado.
+- **Prueba de regresión:** CP-3588 a CP-3598.
+- **Evidencia rojo/verde:** los 6 casos e2e fallaron contra la rama anterior (la fila no existía después del `DELETE`; las columnas no existían) y pasan con la corrección; el ensayo de migraciones pasa con la verificación 60. Ejecutado en local (30 nov).
+
+## DEF-649 — Un embudo con un interesado eliminado no se puede eliminar nunca
+
+- **Requisito afectado:** eliminación lógica (ADR-0020), plan §3.1.
+- **Origen:** el mismo cambio que DEF-648: con la eliminación lógica los interesados eliminados no desaparecen nunca, así que la regla «ningún interesado, activo o eliminado» bloqueaba para siempre la baja de un embudo que alguna vez tuvo uno.
+- **Casos que lo detectan:** CP-3590 y CP-1597 (`::CP-1597b`, cambiado).
+- **Severidad:** baja (había una salida: desactivarlo).
+- **Resultado obtenido:** 409 `PIPELINE_HAS_LEADS` contando también los eliminados, con el mensaje «activos o eliminados».
+- **Corrección:** solo los interesados sin eliminar impiden la baja; los eliminados quedan en el embudo eliminado y restaurarlos responde 409 `LEAD_PIPELINE_DELETED`. El mensaje y el aviso de la web (es/en) dicen «sin eliminar».
+- **Prueba de regresión:** CP-3590, CP-1597.
+- **Evidencia rojo/verde:** CP-3590 respondía 409 con 2 (vivo y eliminado) contra la rama anterior; con la corrección, 409 con 1 y, sin el vivo, 200. Ejecutado en local (30 nov).
+
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).
@@ -6659,4 +6684,3 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** las tres pruebas arman sus fechas desde `todayInAR()`: el convenio y el contrato empiezan el 1 del mes siguiente y la liquidación es la del mes de hoy en Buenos Aires.
 - **Prueba de regresión:** las mismas pruebas.
 - **Evidencia rojo/verde:** rojo en la ejecución 46540010777; verde en local a las 0:20 UTC del 1 de diciembre, dentro de la franja en que fallaban (1 dic).
-
