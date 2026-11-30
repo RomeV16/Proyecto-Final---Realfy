@@ -9,7 +9,6 @@ import { PrismaService } from '../prisma/prisma.service';
 import { softDeleteData } from '../prisma/soft-delete';
 import { OBJECT_STORAGE, type ObjectStorage, privateObjectKey } from '../storage/object-storage';
 import { TenantContextService } from '../tenant/tenant-context.service';
-import { AccessLogService } from './access-log.service';
 import type { PortalAudience } from './file-access.policy';
 import { FileOwners } from './file-owners';
 import { MAX_PDF_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
@@ -69,7 +68,6 @@ export class FileService {
     private readonly crypto: FileCryptoService,
     private readonly media: MediaService,
     private readonly owners: FileOwners,
-    private readonly accessLog: AccessLogService,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
