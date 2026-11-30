@@ -132,16 +132,6 @@ export function readIndexValue(raw: string, locale: NumberLocale): string | null
   return readAmount(raw.trim().replace(/%$/, '').trim(), locale, INDEX_VALUE);
 }
 
-/**
- * @deprecated No sabe de idioma: en español lee «1.500» como 1,5. Usar `readIndexValue` (índices) o
- * `readAmount` de `lib/amount-input`. Solo la usan la liquidación y los cargos (zonas reservadas, pendientes de migrar).
- */
-export function toDecimalString(raw: string): string | null {
-  const text = raw.trim().replace(/%$/, '').trim().replace(',', '.');
-  if (!/^-?\d+(\.\d{1,6})?$/.test(text)) return null;
-  return text;
-}
-
 export type BulkLineError = 'format' | 'period' | 'value' | 'duplicate';
 
 export interface BulkParseResult {

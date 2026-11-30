@@ -13,7 +13,6 @@ import {
   MANUAL_CASH_CATEGORIES,
 } from '@realfy/shared';
 import { sharedFormSchema, type SharedSchema } from './form-schema';
-import { toDecimalString } from './index-values';
 import { MONEY_POSITIVE, MONEY_SIGNED, RATE, readAmount, withCurrency, type AmountSpec, type NumberLocale } from './amount-input';
 
 /* ──────────── Lo que devuelve la API ──────────── */
@@ -145,29 +144,14 @@ export function readPositiveAmount(raw: string, locale: NumberLocale, currency?:
   return readAmount(raw, locale, withCurrency(MONEY_POSITIVE, currency));
 }
 
-/**
- * @deprecated No sabe de idioma: en español lee «1.50» como 1,5 y rechaza «1.500». Usar `readPositiveAmount`.
- * Solo la usa el formulario de cobro de liquidaciones (zona reservada, pendiente de migrar).
- */
-export function parsePositiveAmount(raw: string): string | null {
-  const text = toDecimalString(raw ?? '');
-  return text !== null && /^\d+(\.\d{1,2})?$/.test(text) && Number(text) > 0 ? text : null;
+/** Tipo de cambio positivo con hasta 6 decimales, leído como se escribe en el idioma («1.250,5» en español), o null. */
+export function parseRate(raw: string, locale: NumberLocale): string | null {
+  return readAmount(raw, locale, RATE);
 }
 
-/**
- * Tipo de cambio positivo con hasta 6 decimales, o null. Con `locale` se lee como se escribe en el idioma («1.250,5»
- * en español); sin `locale` conserva la lectura de siempre (`toDecimalString`) para quien todavía no la migró (la rama
- * de alquileres y las zonas reservadas).
- */
-export function parseRate(raw: string, locale?: NumberLocale): string | null {
-  if (locale) return readAmount(raw, locale, RATE);
-  const text = toDecimalString(raw ?? '');
-  return text !== null && /^\d+(\.\d{1,6})?$/.test(text) && Number(text) > 0 ? text : null;
-}
-
-/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos (`locale` como en `parseRate`). */
-export function convertedAmount(amount: string, rate: string, locale?: NumberLocale, currency?: string): string | null {
-  const a = locale ? readPositiveAmount(amount, locale, currency) : parsePositiveAmount(amount);
+/** Importe de destino de una conversión, o null si el importe o el tipo de cambio no son válidos (ambos se leen en el idioma de la pantalla). */
+export function convertedAmount(amount: string, rate: string, locale: NumberLocale, currency?: string): string | null {
+  const a = readPositiveAmount(amount, locale, currency);
   const r = parseRate(rate, locale);
   if (a === null || r === null) return null;
   return convertAmount(a, r).toFixed(2);
@@ -298,22 +282,19 @@ export interface CompensationFormValues {
   note: string;
 }
 
-/**
- * Compensación de un cobro que recibió otro locador; sin importe, la parte del locador compensado en ese cobro.
- * Todavía lee el importe con `parsePositiveAmount` (sin idioma): la usa solo el diálogo de compensaciones de
- * liquidaciones (zona reservada, pendiente de migrar a `readPositiveAmount`).
- */
+/** Compensación de un cobro que recibió otro locador; sin importe, la parte del locador compensado en ese cobro. */
 export function compensationFormSchema(paymentId: string, fromCustody: boolean) {
   return formSchema(
     CreateCompensationSchema,
-    (v) => ({
+    (v, locale, currency) => ({
       paymentId,
       fromLessorId: v.fromLessorId,
       toLessorId: v.toLessorId,
-      ...((v.amount ?? '').trim() === '' ? {} : { amount: parsePositiveAmount(v.amount) ?? v.amount }),
+      ...((v.amount ?? '').trim() === '' ? {} : { amount: readPositiveAmount(v.amount, locale, currency) ?? v.amount }),
       ...(fromCustody ? { fromCustody: true } : {}),
       ...(orNull(v.note) ? { note: orNull(v.note) } : {}),
     }),
     'toLessorId',
+    { amount: MONEY_POSITIVE },
   );
 }

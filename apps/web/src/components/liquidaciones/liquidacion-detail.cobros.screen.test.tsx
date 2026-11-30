@@ -94,7 +94,7 @@ describe('LiquidacionDetail: cobros coherentes', () => {
     expect(nb(document.body.textContent)).toContain('$ 150.000,20');
     await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText(/Monto/)).toHaveValue(150000.2);
+    expect(within(dialog).getByLabelText(/Monto/)).toHaveValue('150000,2');
     expect(nb(dialog.textContent)).toContain('$ 150.000,20');
   });
 
@@ -181,22 +181,22 @@ describe('LiquidacionDetail: cobros coherentes', () => {
     expect(await screen.findByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
-  it('CP-1827 — un concepto se guarda con el importe como texto decimal (acepta coma) y rechaza más de 2 decimales', async () => {
+  it('CP-1827 — un concepto se guarda con el importe como texto decimal (en español, con coma) y rechaza más de 2 decimales', async () => {
     const user = await mount(() => liquidacion({ status: 'Borrador', payments: [], paidAmount: '0.00', balance: '250000.30' }));
     await user.click(screen.getByRole('button', { name: /Agregar concepto/ }));
     const dialog = await screen.findByRole('dialog');
     await user.selectOptions(within(dialog).getByLabelText('Tipo de concepto'), 'Extra');
     await user.type(within(dialog).getByLabelText('Descripción'), 'Llave');
-    await user.type(within(dialog).getByLabelText(/Importe|Monto/), '1500.555');
+    await user.type(within(dialog).getByLabelText(/Importe|Monto/), '1500,555');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
-    expect(await screen.findByText('El importe tiene que ser un número con hasta 2 decimales.')).toBeInTheDocument();
+    expect(await screen.findByText('Tiene demasiados decimales.')).toBeInTheDocument();
     await user.clear(within(dialog).getByLabelText(/Importe|Monto/));
-    await user.type(within(dialog).getByLabelText(/Importe|Monto/), '1500.5');
+    await user.type(within(dialog).getByLabelText(/Importe|Monto/), '1500,5');
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
     await waitFor(() =>
       expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/line-items', {
         method: 'POST',
-        body: JSON.stringify({ type: 'Extra', description: 'Llave', amount: '1500.5' }),
+        body: JSON.stringify({ type: 'Extra', description: 'Llave', amount: '1500.50' }),
       }),
     );
   });
