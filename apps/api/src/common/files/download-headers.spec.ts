@@ -16,7 +16,7 @@ describe('CP-3378 — cabeceras de una descarga', () => {
     expect(downloadName('../../etc/passwd', 'application/pdf')).toBe('passwd.pdf');
     expect(downloadName('contrato', 'application/pdf')).toBe('contrato.pdf');
     expect(downloadName(null, 'image/png')).toBe('archivo.png');
-    expect(downloadName('‮gpj.exe', 'image/webp')).toBe('gpj.webp');
+    expect(downloadName('\u202Egpj.exe', 'image/webp')).toBe('gpj.webp');
   });
 
   it('caché: no-store para la clase A y para lo que no es imagen; privada e inmutable para imágenes de clase B', () => {
