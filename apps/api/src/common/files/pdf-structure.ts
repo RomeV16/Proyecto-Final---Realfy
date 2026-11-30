@@ -70,6 +70,8 @@ const ACTION_TYPES = new Set([
   'RichMediaExecute',
 ]);
 
+const MULTIMEDIA_ANNOTATIONS = new Set(['3D', 'Movie', 'Sound']);
+
 class Unverifiable extends Error {}
 class Rejected extends Error {
   constructor(readonly cause: PdfStructureCause) {
@@ -402,13 +404,16 @@ function checkDictionary(a: Analysis, e: Map<string, Value>): void {
     a.encrypted = true;
   }
   if (!rules.rejectActive) return;
-  if (e.has('JS') || e.has('JavaScript')) throw new Rejected('actions');
+  // `/OnInstantiate` es el guion de una vista 3D, que un lector de escritorio corre sin pasar por una acción.
+  if (e.has('JS') || e.has('JavaScript') || e.has('OnInstantiate')) throw new Rejected('actions');
   if (e.has('XFA')) throw new Rejected('xfa');
   if (e.has('EmbeddedFiles') || e.has('EF') || e.has('RichMediaContent')) throw new Rejected('attachments');
   const type = e.get('Type');
   const subtype = e.get('Subtype');
   if (type?.k === 'name' && type.v === 'EmbeddedFile') throw new Rejected('attachments');
   if (subtype?.k === 'name' && (subtype.v === 'FileAttachment' || subtype.v === 'RichMedia')) throw new Rejected('attachments');
+  // Anotaciones multimedia: el lector las reproduce o las corre al activarlas, sin una acción que se pueda revisar.
+  if (subtype?.k === 'name' && MULTIMEDIA_ANNOTATIONS.has(subtype.v)) throw new Rejected('actions');
   const s = e.get('S');
   if (s) {
     if (s.k === 'ref') throw new Unverifiable('tipo de acción por referencia');
