@@ -86,11 +86,14 @@ describe('Contratos: sin días compartidos y ocupación de lo que se factura (e2
   const post = (ctx: Ctx, path: string, body: Record<string, unknown> = {}) => http().post(`/api/${path}`).set(ctx.auth).send(body);
   const overlap = (res: request.Response, id: string) => res.body.problems.find((p: any) => p.code === 'OVERLAPPING_CONTRACT' && p.contractId === id);
   const day = (value: string | null | undefined) => (value ? value.slice(0, 10) : value);
+  /** El fin real decidido (un activo sin fin real ocupa sin fin: ADR-0023). */
+  const withRealEnd = (id: string, date: string) => prisma.baseClient.contract.update({ where: { id }, data: { actualEndDate: d(date) } });
 
   describe('borde de día: el otro contrato empieza el día siguiente al último ocupado', () => {
     it('CP-3310 — crear un activo que empieza el mismo día en que termina el anterior se rechaza y el rechazo dice hasta cuándo ocupa y desde cuándo puede empezar; el día siguiente, entra', async () => {
       const ctx = await context('crear');
       const c1 = (await contract(ctx, '2026-11-01', '2027-12-31', 201)).body;
+      await withRealEnd(c1.id, '2027-12-31');
       const res = await contract(ctx, '2027-12-31', '2029-12-30', 400);
       const problem = overlap(res, c1.id);
       expect({ occupiedUntil: day(problem.occupiedUntil), availableFrom: day(problem.availableFrom) }).toEqual({ occupiedUntil: '2027-12-31', availableFrom: '2028-01-01' });
@@ -100,15 +103,20 @@ describe('Contratos: sin días compartidos y ocupación de lo que se factura (e2
     it('CP-3311 — activar un borrador que empieza el día del fin del anterior se rechaza', async () => {
       const ctx = await context('activar');
       const c1 = (await contract(ctx, '2026-11-01', '2027-12-31', 201)).body;
+      await withRealEnd(c1.id, '2027-12-31');
       const c2 = (await contract(ctx, '2027-12-31', '2029-12-30', 201, ContractStatus.Borrador)).body;
       expect(overlap(await post(ctx, `contracts/${c2.id}/activate`).expect(400), c1.id)).toBeDefined();
     });
 
     describe('extender el anterior hasta el día en que empieza el siguiente', () => {
+      /**
+       * C1 hasta el 31/12/2027 sin fin real y C2 desde el 01/01/2028. Con C1 sin fin real, C2 ya no se crea por la API sin
+       * decidir el fin de C1 (CP-3338): es un dato de antes. Extender C1 controla desde el día siguiente a su fin pactado.
+       */
       async function consecutive(prefix: string) {
         const ctx = await context(prefix);
         const c1 = (await contract(ctx, '2026-11-01', '2027-12-31', 201)).body;
-        const c2 = (await contract(ctx, '2028-01-01', '2029-12-31', 201)).body;
+        const c2 = await legacyActive(ctx, '2028-01-01', '2029-12-31');
         return { ctx, c1, c2 };
       }
 
@@ -148,24 +156,26 @@ describe('Contratos: sin días compartidos y ocupación de lo que se factura (e2
       expect(res.body).toMatchObject({ error: 'POST_TERMINATION_OVERLAPS_CONTRACT', contract: { id: c2.id } });
     });
 
-    it('CP-3317 — un par de antes que ya comparte el día no queda bloqueado: se editan las notas de los dos, se prorroga el segundo y se entrega el primero en su fecha real', async () => {
+    it('CP-3317 — un par de antes que ya comparte el día no queda bloqueado: se editan las notas de los dos, se entrega el primero en su fecha real y después se prorroga el segundo', async () => {
       const ctx = await context('par-viejo');
       const c1 = (await contract(ctx, '2026-11-01', '2027-12-31', 201)).body;
       const c2 = await legacyActive(ctx, '2027-12-31', '2029-12-30');
       await http().patch(`/api/contracts/${c1.id}`).set(ctx.auth).send({ notes: 'Nota del primero' }).expect(200);
       await http().patch(`/api/contracts/${c2.id}`).set(ctx.auth).send({ notes: 'Nota del segundo' }).expect(200);
-      await post(ctx, `contracts/${c2.id}/oral-extension`, { until: '2030-06-30', note: 'Se queda más' }).expect(201);
-      // El primero se entrega en su fecha real, hoy o antes de su fin.
+      // El primero se entrega en su fecha real, hoy o antes de su fin (mientras siga activo sin fin real ocupa sin fin y
+      // la prórroga del segundo lo pisaría: la salida es decidir su final).
       await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      await post(ctx, `contracts/${c2.id}/oral-extension`, { until: '2030-06-30', note: 'Se queda más' }).expect(201);
     });
   });
 
   describe('un activo cuyo fin pactado ya pasó sin cerrarse ocupa sin fin', () => {
-    it('CP-3318 — el escenario del revisor: C1 con fin pactado el 31/10 sigue activo; un C2 desde el 15/11 se rechaza (los dos se liquidarían en noviembre) y el rechazo dice que ocupa sin fin', async () => {
+    it('CP-3318 — el escenario del revisor: C1 con fin pactado el 31/10 sigue activo; un C2 desde el 15/11 se rechaza (los dos se liquidarían en noviembre) con 409 y el fin sugerido', async () => {
       const ctx = await context('revisor');
       const c1 = (await contract(ctx, '2026-09-01', '2026-10-31', 201)).body;
-      const res = await contract(ctx, '2026-11-15', '2028-11-14', 400);
-      expect(overlap(res, c1.id)).toMatchObject({ occupiedUntil: null, availableFrom: null });
+      // Sigue activo sin fin real: hay que decidir su final en el mismo pedido (CP-3338) o registrar su entrega.
+      const res = await contract(ctx, '2026-11-15', '2028-11-14', 409);
+      expect(res.body).toMatchObject({ error: 'PREVIOUS_CONTRACT_OPEN', previous: { id: c1.id }, suggestedEndsOn: '2026-10-31' });
       // Cerrado con la entrega, ocupa hasta ese día: desde el siguiente se puede.
       await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-14' }).expect(201);
       await contract(ctx, '2026-11-15', '2028-11-14', 201);

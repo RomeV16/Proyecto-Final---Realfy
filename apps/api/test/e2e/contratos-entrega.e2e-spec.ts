@@ -450,7 +450,8 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
         .$transaction(
           async (tx: any) => {
             await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${target.id} FOR UPDATE`;
-            batch = Promise.resolve(send(true, [row(), later]));
+            // C-1 con su fin real decidido: un activo sin fin real ocuparía sin fin y C-2 no entraría (ADR-0023).
+            batch = Promise.resolve(send(true, [row({ actualEndDate: '2028-12-31' }), later]));
             await untilWaiting();
             await tx.$queryRaw`SELECT set_config('lock_timeout', '3000ms', true)`;
             try {

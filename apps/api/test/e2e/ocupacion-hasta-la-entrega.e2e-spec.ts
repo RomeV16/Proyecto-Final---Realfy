@@ -130,11 +130,11 @@ describe('Contratos: ocupación hasta la entrega (e2e)', () => {
         return { ctx, c0, c1 };
       }
 
-      it('CP-3293 — un contrato anterior con el fin pactado vencido y sin cerrar ocupa sin fin: el rescindido ni se crea, así que el PATCH sobre sus días no se puede armar (el camino del PATCH lo prueba CP-3312)', async () => {
+      it('CP-3293 — un contrato anterior activo sin fin real ocupa sin fin: el rescindido de la prueba no se crea sin decidir su final, así que el PATCH sobre sus días no se puede armar (el camino del PATCH lo prueba CP-3312)', async () => {
         const ctx = await context('patch');
         const c0 = (await contract(ctx, '2024-10-01', '2026-09-30', 201)).body;
-        const res = await contract(ctx, '2026-10-01', '2028-09-30', 400);
-        expect(res.body.problems).toEqual(overlapWith(c0.id));
+        const res = await contract(ctx, '2026-10-01', '2028-09-30', 409);
+        expect(res.body).toMatchObject({ error: 'PREVIOUS_CONTRACT_OPEN', previous: { id: c0.id }, suggestedEndsOn: '2026-09-30' });
       });
 
       it('CP-3294 — la prórroga de palabra se rechaza', async () => {
