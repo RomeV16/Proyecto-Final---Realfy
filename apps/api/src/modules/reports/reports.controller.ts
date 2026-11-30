@@ -7,6 +7,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { todayIsoInAR } from '@realfy/shared';
 import { ReportsService } from './reports.service';
 import { ReportExcelService } from './report-excel.service';
 import { ReportPdfService } from './report-pdf.service';
@@ -18,8 +19,8 @@ import { REPORT_KEYS, findReport } from './report-registry';
 import { reportLangOf } from './report-labels';
 
 /** Nombre del archivo descargado: prefijo del reporte y fecha del día. */
-function reportFileName(type: string, ext: string): string {
-  return `${findReport(type)?.fileName ?? 'reporte'}-${new Date().toISOString().slice(0, 10)}.${ext}`;
+export function reportFileName(type: string, ext: string): string {
+  return `${findReport(type)?.fileName ?? 'reporte'}-${todayIsoInAR()}.${ext}`;
 }
 
 @Controller('reports')

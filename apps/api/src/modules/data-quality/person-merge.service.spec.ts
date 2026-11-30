@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { DIA_BUENOS_AIRES, NOCHE_BUENOS_AIRES, fijarReloj, restaurarReloj } from '../../common/reloj-fijo.testing';
 import { MERGE_RULES } from './person-merge.config';
 import { PersonMergeService } from './person-merge.service';
 
@@ -411,5 +412,18 @@ describe('PersonMergeService', () => {
     expect(preview.items).toContainEqual({ entity: 'contractPeriod', field: 'guarantorPersonIds', count: 2 });
     await service.merge({ keepId: KEEP, mergeIds: [A, B] });
     expect(db.tables.contractPeriod.map((p: Row) => p.guarantorPersonIds)).toEqual([[KEEP, 'otro'], [KEEP], ['otro']]);
+  });
+});
+
+describe('PersonMergeService: la fecha de la nota es la de Buenos Aires (DEF-561, CP-3082)', () => {
+  beforeEach(() => fijarReloj(NOCHE_BUENOS_AIRES));
+  afterEach(() => restaurarReloj());
+
+  it('CP-3082: a las 22:30 de Buenos Aires la nota dice «el 2026-11-30»', async () => {
+    const { db, service } = setup({ person: [person(KEEP), person(A)] });
+    await service.merge({ keepId: KEEP, mergeIds: [A] });
+    const merged = db.tables.person.find((r: Row) => r.id === A);
+    expect(merged.notes).toContain(`(${KEEP}) el ${DIA_BUENOS_AIRES}`);
+    expect(merged.notes).not.toContain('2026-12-01');
   });
 });
