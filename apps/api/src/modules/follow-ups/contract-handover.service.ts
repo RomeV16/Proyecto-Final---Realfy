@@ -271,10 +271,8 @@ export class ContractHandoverService {
     const latest = dayBefore.getTime() > from.getTime() ? dayBefore : from;
     throw new ConflictException({
       error: 'HANDOVER_OVERLAPS_CONTRACT',
+      params: { startDate: dayIso(start), latestDate: dayIso(latest) },
       message: `Another rental occupies the property since ${dayIso(start)}: the handover can be on ${dayIso(latest)} at the latest (send the real date as reportedDeliveredAt)`,
-
-      error: 'HANDOVER_OVERLAPS_CONTRACT', params: { startDate: dayIso(start) },
-      message: `Another rental occupies the property since ${dayIso(start)}: the handover cannot be after that day`,
       contract: { id: other.id, startDate: dayIso(start) },
       latestHandover: dayIso(latest),
     });

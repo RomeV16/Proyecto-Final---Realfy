@@ -1,4 +1,4 @@
--- migracion: 20261130222711_idioma_guardado_por_usuario
+-- migracion: 20261130235618_idioma_guardado_por_usuario
 -- Las cuentas que ya existían (staff y acceso del inquilino) quedan en español, el idioma con el que se usaban, y ninguna
 -- toma un idioma que la aplicación no tenga. Devuelve filas SOLO si algo salió mal.
 

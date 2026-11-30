@@ -49,7 +49,7 @@ describe('errores con datos variables (CP-3496)', () => {
   });
 
   it('una fecha se escribe sin ambigüedad en inglés', () => {
-    const body = { params: { startDate: '2026-12-03' } };
+    const body = { params: { startDate: '2026-12-03', latestDate: '2026-12-02' } };
     expect(text('es', 'HANDOVER_OVERLAPS_CONTRACT', body)).toContain('03/12/2026');
     expect(text('en', 'HANDOVER_OVERLAPS_CONTRACT', body)).toContain('03 Dec 2026');
   });

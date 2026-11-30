@@ -204,6 +204,11 @@ async function assertNoOverlap(
       'OVERLAPPING_ACTIVE_CONTRACT',
       `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}${when}`,
       'propertyExternalRef',
+      isOpenActive(clash)
+        ? { kind: 'openActive', ref }
+        : until
+          ? { kind: 'untilDate', ref, untilDate: dayOnly(until), nextDate: dayOnly(nextDay(until)) }
+          : { kind: 'noEnd', ref },
     );
   }
   return notices;
@@ -241,10 +246,13 @@ async function assertClosedRowFree(db: Db, ctx: ImportContext, row: ImportContra
       'OVERLAPPING_ACTIVE_CONTRACT',
       `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}: this ${row.status} contract occupies it until ${dayOnly(until)} inclusive (its real end or handover, the later): it must end before ${dayOnly(new Date(clash.startDate))}`,
       row.deliveredAt ? 'deliveredAt' : 'actualEndDate',
-
-      `The property is already occupied in those dates by an active contract, a terminated one whose keys were not returned or a closed one until its handover${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
-      'propertyExternalRef',
-      { kind: clash.externalRef ? 'withRef' : 'other', ref: clash.externalRef ?? '' },
+      {
+        kind: 'closedRow',
+        ref: clash.externalRef ?? '',
+        status: String(row.status),
+        untilDate: dayOnly(until),
+        beforeDate: dayOnly(new Date(clash.startDate)),
+      },
     );
   }
 }

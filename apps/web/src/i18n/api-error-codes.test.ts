@@ -16,7 +16,9 @@ const API_SRC = fileURLToPath(new URL('../../../api/src/', import.meta.url));
  * Códigos que la API emite y que a propósito no se traducen, cada uno con su razón. Un código nuevo sin traducción
  * hace fallar la prueba: se traduce, o se agrega acá con la razón.
  */
-const SIN_TRADUCCION: Record<string, string> = {};
+const SIN_TRADUCCION: Record<string, string> = {
+  EXPIRED_DELIVERY_DEDUCED: 'es un aviso de una fila de la importación (`ImportRowNotice`), no un error: viaja en la respuesta de la API y la web no lo muestra',
+};
 
 const CODE = `'([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)'`;
 // El cuerpo del error (`error:`, `errorCode:`, `code:`) o el primer argumento de las funciones que arman un error HTTP.
