@@ -5111,3 +5111,15 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `no-restricted-syntax` como error en `apps/api`, `packages/shared` y `apps/web` (llamadas a `sort`/`toSorted` sin argumentos y `Math.random`), con mensajes que indican qué usar; sin dependencias nuevas ni lint con información de tipos. Los archivos de prueba quedan fuera. En la web, las cuatro apariciones de `Math.random()` pasaron a `crypto.getRandomValues` (uuid v4 de la clave de idempotencia) y a `newRequestId` (identificador temporal de una subida); la API y el paquete compartido no tenían infracciones.
 - **Prueba de regresión:** CP-2920 a CP-2929.
 - **Evidencia:** ejecutado en local: el lint de cada paquete sale en rojo con una infracción introducida a mano en un archivo real (revertida) y en verde sin ella. Sin CI sobre esta rama todavía.
+
+## DEF-542 — Dos pruebas calculaban «hoy» en UTC y fallaban entre las 21:00 y las 24:00 de Buenos Aires
+
+- **Requisito afectado:** que las pruebas no dependan de la hora a la que corren.
+- **Origen:** el CI de todas las ramas se puso en rojo entre las 00:00 y las 03:00 UTC.
+- **Caso que lo detecta:** CP-3020 y CP-3021.
+- **Severidad:** media (frena todas las integraciones durante tres horas por día).
+- **Resultado obtenido:** `move-out-wizard.test.tsx` esperaba `/move-out/preview?date=` con la fecha UTC de hoy, pero el componente pide la de Buenos Aires (`lib/today.ts`); y el e2e de la auditoría filtraba `from`/`to` con la fecha UTC cuando el servicio interpreta esos días en Buenos Aires (UTC-3).
+- **Causa raíz:** el valor esperado se calculaba con `new Date().toISOString().slice(0, 10)`, que adelanta un día a partir de las 21:00 de Buenos Aires.
+- **Corrección:** la prueba web fija el reloj en 2026-12-01T01:30Z (todavía 30/11 en Buenos Aires) y comprueba que se pide el 30/11 y no el 1/12; el e2e usa `todayIsoInAR()`. Se revisaron las demás pruebas con el patrón: el resto compara contra datos fijos, contra `todayInAR()` o usa la fecha como dato de entrada dentro de la ventana que el servicio tolera.
+- **Prueba de regresión:** CP-3020 y CP-3021.
+- **Evidencia:** ambas fallaron en local a las 00:2x UTC antes de la corrección (`expected +0 to be 1` y `Expected: 2 Received: 0`) y pasan después. Sin CI sobre esta rama todavía.

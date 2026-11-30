@@ -2316,3 +2316,12 @@ Banda CP-2920 a CP-2929 (usados todos). Origen: la puerta de calidad de SonarClo
 | CP-2927 | Web: `Math.random()` | error en el código de la aplicación; sin error en `*.test.ts(x)` y `test/` | `test/lint-orden-y-azar.spec.ts::CP-2927` | verde (30 nov, local) |
 | CP-2928 | Clave de idempotencia sin `crypto.randomUUID` (contexto no seguro) | uuid v4 válido y distinto cada vez, armado con `crypto.getRandomValues` | `lib/money.test.ts::CP-2928` | verde (30 nov, local) |
 | CP-2929 | El script `lint` de cada paquete falla con la infracción en un archivo real | con un `.sort()` y un `Math.random()` en un archivo de `src` de la API, del paquete compartido y de la web, `pnpm run lint` sale con código 1 y dos errores; se revirtió | manual | ejecutado en local el 30 nov (rojo, revertido); sin CI sobre esta rama todavía |
+
+## «Hoy» de las pruebas en Buenos Aires (DEF-542)
+
+Banda CP-3020 a CP-3029 (usados CP-3020 y CP-3021; la banda CP-2920 a CP-2929 ya estaba completa). Origen: pruebas que dependían de la hora de corrida.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3020 | Entrega: la vista previa pide la fecha de hoy de Buenos Aires | con el reloj en 01/12 01:30 UTC (30/11 en Buenos Aires) pide `date=2026-11-30` y no `2026-12-01` | `components/deposits/move-out-wizard.test.tsx::CP-3020` | verde (30 nov, local) |
+| CP-3021 | Auditoría: filtro por fechas con el día de hoy | `from=hoy&to=hoy` con el día de Buenos Aires devuelve los registros de hoy | `e2e/comercial-y-configuracion.e2e-spec.ts::CP-3021` | verde (30 nov, local) |
