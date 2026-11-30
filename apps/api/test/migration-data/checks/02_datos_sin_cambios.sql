@@ -9,14 +9,14 @@ FROM (
   UNION ALL SELECT 'persons', 20, (SELECT count(*) FROM "persons")
   UNION ALL SELECT 'person_role_assignments', 7, (SELECT count(*) FROM "person_role_assignments")
   UNION ALL SELECT 'properties', 6, (SELECT count(*) FROM "properties")
-  UNION ALL SELECT 'contracts', 16, (SELECT count(*) FROM "contracts")
+  UNION ALL SELECT 'contracts', 25, (SELECT count(*) FROM "contracts")
   UNION ALL SELECT 'contract_persons', 13, (SELECT count(*) FROM "contract_persons")
   UNION ALL SELECT 'liquidaciones', 12, (SELECT count(*) FROM "liquidaciones")
   UNION ALL SELECT 'liquidacion_line_items', 12, (SELECT count(*) FROM "liquidacion_line_items")
   UNION ALL SELECT 'payments', 2, (SELECT count(*) FROM "payments")
   UNION ALL SELECT 'comprobantes', 11, (SELECT count(*) FROM "comprobantes")
   UNION ALL SELECT 'leads', 5, (SELECT count(*) FROM "leads")
-  UNION ALL SELECT 'audit_logs', 27, (SELECT count(*) FROM "audit_logs" WHERE "changes" ->> 'operation' NOT LIKE 'payment.invoicing-claim.%' OR "changes" ->> 'operation' IS NULL)
+  UNION ALL SELECT 'audit_logs', 29, (SELECT count(*) FROM "audit_logs" WHERE "changes" ->> 'operation' NOT LIKE 'payment.invoicing-claim.%' OR "changes" ->> 'operation' IS NULL)
 ) c
 WHERE c.esperado <> c.hay
 

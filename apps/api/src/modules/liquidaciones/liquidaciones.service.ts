@@ -448,7 +448,7 @@ function attributeOldCorrections(adjustments: any[], lines: any[], charges: any[
  * fin real desde ese mes (un contrato que terminó liquida hasta su fin). La prueba del mantenimiento
  * usa el mismo filtro.
  */
-function generatedContracts(period: Date, monthEnd: Date) {
+export function generatedContracts(period: Date, monthEnd: Date) {
   return {
     status: { not: ContractStatus.Borrador },
     startDate: { lte: monthEnd },

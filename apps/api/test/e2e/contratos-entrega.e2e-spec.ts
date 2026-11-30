@@ -7,6 +7,7 @@ import {
   registerUser,
   createUserDirect,
   loginUser,
+  listeningUrl,
 } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { FollowUpsScheduler } from '../../src/modules/follow-ups/follow-ups.scheduler';
@@ -43,7 +44,12 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
     await cleanDatabase(prisma);
   });
 
-  const http = () => request(app.getHttpServer());
+  // Un servidor que escucha una sola vez: varias pruebas lanzan pedidos a la vez (ver `listeningUrl`).
+  let url: string;
+  beforeAll(async () => {
+    url = await listeningUrl(app);
+  });
+  const http = () => request(url);
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   async function context(prefix: string) {
@@ -450,7 +456,8 @@ describe('Contratos: entrega, bloqueo y cruces (e2e)', () => {
         .$transaction(
           async (tx: any) => {
             await tx.$queryRaw`SELECT id FROM contracts WHERE id = ${target.id} FOR UPDATE`;
-            batch = Promise.resolve(send(true, [row(), later]));
+            // C-1 con su fin real decidido: un activo sin fin real ocuparía sin fin y C-2 no entraría (ADR-0023).
+            batch = Promise.resolve(send(true, [row({ actualEndDate: '2028-12-31' }), later]));
             await untilWaiting();
             await tx.$queryRaw`SELECT set_config('lock_timeout', '3000ms', true)`;
             try {

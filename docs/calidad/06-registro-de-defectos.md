@@ -6476,3 +6476,147 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** las tres confirmaciones dicen qué deja de pasar y qué no cambia, en español y en inglés.
 - **Prueba de regresión:** la prueba del glosario de la web (`test/i18n-glosario.spec.ts`) y las de pantalla de configuración y reportes siguen en verde.
 - **Evidencia:** vitest de la web en local (30 nov).
+
+## DEF-598 — Dos contratos de la misma propiedad podían compartir un día y se facturaba dos veces
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** revisión independiente de la ocupación hasta la entrega (DEF-595); ya estaba en `main`.
+- **Casos que lo detectan:** CP-3310 a CP-3316, CP-3323, CP-3324.
+- **Severidad:** media (el día compartido entraba en el alquiler o el cargo del anterior y en el alquiler del nuevo).
+- **Resultado obtenido:** con un contrato hasta el 31/12 se aceptaba otro desde el 31/12 por cualquier camino (crear, activar, PATCH, prórroga, renovación, importador); la entrega tardía y el cargo por la ocupación posterior aceptaban el día en que empezaba otro alquiler.
+- **Causa raíz:** la facturación cuenta los dos extremos (del día de inicio al del fin real, ambos incluidos; el cargo, hasta el día de la entrega inclusive) y el control de superposición era estricto (`fin > inicio`).
+- **Corrección:** `occupyingRentalsWhere` y `rentalOccupyingBetween` (`contracts/contract-end.ts`) cuentan los dos extremos: otro alquiler empieza, como mínimo, el día siguiente al último día ocupado. `OVERLAPPING_CONTRACT` trae `occupiedUntil` y `availableFrom`, y la pantalla y el importador lo dicen («ocupa hasta el ... inclusive: este puede empezar el ...»); `latestHandover` es el día anterior al inicio del otro. Extender, prorrogar o renovar controlan solo los días que agregan, así que un par de antes que ya comparte un día no queda bloqueado; los pares existentes se listan con una consulta de solo lectura de `docs/despliegue.md` y no se tocan.
+- **Prueba de regresión:** CP-3310 a CP-3317, CP-3323, CP-3324, CP-3326.
+- **Evidencia rojo/verde:** CP-3310 a CP-3316 y CP-3323 fallaron contra el código anterior (201 o 200 donde se espera 400 o 409); CP-3324 falló en el borde (un contrato que empieza el último día facturado no se superponía). Pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-599 — Un contrato sin final decidido no ocupaba la propiedad todo lo que se le factura: el activo sin fin real y el vencido sin decisión
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** revisión independiente de la ocupación hasta la entrega (DEF-595); ya estaba en `main`.
+- **Casos que lo detectan:** CP-3318, CP-3319, CP-3324, CP-3329 a CP-3336, CP-3338 a CP-3344.
+- **Severidad:** media (del 15 al 30/11 se cobraba dos veces y la entrega posterior del primero se rechazaba).
+- **Resultado obtenido:** C1 con fin pactado el 31/10, sin prórroga ni entrega, seguía Activo y se liquidaba en noviembre por el mes entero; se aceptaba un C2 desde el 15/11, que también se liquidaba; después la entrega de C1 el 30/11 respondía `HANDOVER_OVERLAPS_CONTRACT`.
+- **Causa raíz:** la ocupación de un activo terminaba en su fin pactado, mientras que la facturación lo sigue liquidando hasta que se cierre (decisión vigente).
+- **Corrección:** un activo sin fin real cuyo fin pactado ya pasó (contra el día de Buenos Aires) ocupa sin fin hasta que se registre su entrega o se rescinda, también como candidato (`activeOccupancyEnd`). La regla «un contrato ocupa la propiedad todos los días que el sistema le puede facturar» queda en un solo lugar (`occupiedUntil`) y una prueba de propiedades la compara con la facturación real. Las propiedades que hoy tienen un activo así y otro contrato posterior se listan con una consulta de solo lectura de `docs/despliegue.md`; se resuelven registrando la entrega del anterior.
+- **Prueba de regresión:** CP-1974, CP-3318 a CP-3320, CP-3324, CP-3329 a CP-3345.
+- **Evidencia rojo/verde:** CP-3318 y CP-3319 fallaron contra el código anterior (201 donde se espera 400) y CP-3325 también (el fin pactado pasado seguía acotando la ocupación). Pasan con la corrección; CP-3320 (el propio contrato) pasa antes y después. Ejecutado en local (30 nov).
+- **El vencido sin decisión** (sigue activo, sin cierre, sin fin real ni entrega; así entran los vencidos de una cartera importada) tampoco ocupaba la propiedad aunque el inquilino puede seguir adentro, y contaba como contrato abierto para las bajas. Hacerlo ocupar sin fin a secas habría rechazado al reenviar el lote los activos de las propiedades que también tienen un vencido así. **Corrección:** ocupa sin fin; la migración `20261130222327_entrega_de_vencidos_sin_decision` le completa la entrega al que tiene un contrato posterior (el menor entre su fin pactado y el día anterior a ese contrato), con auditoría y sin tocar estados ni liquidaciones; el importador hace la misma deducción y la informa en la fila; y crear o activar otro contrato sobre esa propiedad responde 409 `PREVIOUS_CONTRACT_UNDECIDED` con la entrega sugerida y acepta `closePrevious` para registrarla en la misma transacción con el código de «Registrar entrega», con la confirmación en pantalla. **Evidencia rojo/verde:** CP-3330 a CP-3334 y CP-3336 fallaron contra el código anterior (201 donde se espera 409 o 400; el vencido del lote quedaba sin entrega) y la verificación 60, sin la migración, devolvía los dos vencidos sin deducir; pasan con la corrección. CP-3335 pasa antes y después. Ejecutado en local (30 nov).
+
+- **Revisión independiente de la corrección:** la primera versión hacía ocupar sin fin solo al activo cuyo fin pactado ya había pasado; mientras no llegaba, ocupaba hasta ese fin, pero el generador lo sigue liquidando también después (decisión vigente: hasta que alguien decide su final). Cargado con anticipación el contrato siguiente desde el día posterior al fin pactado, ese mes se facturaba a los dos y la entrega del anterior quedaba trabada; la prueba de propiedades lo excluía como excepción. Además, extender, prorrogar o renovar un activo con el fin pactado vencido controlaba la superposición desde un fin abierto (no controlaba nada), la migración y el importador contaban un archivado (un borrador descartado) como contrato posterior, el alta con `closePrevious` usaba el tiempo de transacción por defecto sin convertir los errores de bloqueo, y `closePrevious` en un borrador se ignoraba. **Corrección:** un activo sin fin real ocupa sin fin, siempre, también como candidato; el alta y la activación sobre él responden 409 `PREVIOUS_CONTRACT_OPEN` con el fin sugerido y `closePrevious.endsOn` fija su fin real en la misma transacción (con auditoría, el cronograma rehecho y rechazo con la lista si hay liquidaciones que cubren días posteriores); desde el día siguiente no se liquida. Extender controla desde el día siguiente al último día acordado. El posterior que cuenta es uno que estuvo vigente (Activo, Vencido, Rescindido o Renovado), en la migración (corregida en su misma carpeta) y en el importador, que además rechaza una fila activa sobre otro activo sin fin real con el motivo. El alta usa el tiempo y la conversión de errores de la entrega; `closePrevious` en un borrador responde 400. **Evidencia rojo/verde:** CP-3324 sin la excepción falló contra la corrección anterior (meses facturados fuera de la ocupación); CP-3338 a CP-3344 fallaron (201 donde se espera 409 o 400, `VALIDATION_ERROR` por el campo nuevo, el vencido deducido de un archivado) y la verificación 60 con el archivado posterior devolvió el vencido deducido sin poder; pasan con la corrección. Pruebas existentes ajustadas por la regla: CP-1974, CP-2694 y CP-1460 a CP-1462 (cargaban el contrato siguiente sin decidir el final del activo anterior; ahora lo deciden en el mismo pedido o el activo tiene su fin real). Ejecutado en local (30 nov).
+## DEF-600 — Un rescindido de antes facturaba días que no ocupaba
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** la prueba de propiedades de esta corrección (CP-3324).
+- **Casos que lo detectan:** CP-3324.
+- **Severidad:** menor (solo afecta a un contrato nuevo que empiece antes del día de cierre de un rescindido de antes).
+- **Resultado obtenido:** un rescindido sin fecha de rescisión (la rescisión anterior) se factura hasta el menor entre su fin real y el día de su cierre, pero no ocupaba la propiedad ningún día: se podía crear otro alquiler sobre esos días.
+- **Causa raíz:** la regla de ocupación lo excluía porque la rescisión anterior liberaba la propiedad, sin mirar lo que se le factura.
+- **Corrección:** ocupa hasta el fin que se le factura (`billingEndDate`), con el día de cierre en Buenos Aires.
+- **Prueba de regresión:** CP-3324, CP-3300.
+- **Evidencia rojo/verde:** CP-3324 falla sin la cláusula del rescindido de antes y pasa con ella. Ejecutado en local (30 nov).
+
+## DEF-601 — El cargo por la ocupación posterior leía los otros alquileres sin bloquear la propiedad
+
+- **Requisito afectado:** concurrencia del cierre del contrato.
+- **Origen:** revisión independiente de la ocupación hasta la entrega.
+- **Casos que lo detectan:** CP-3322.
+- **Severidad:** menor.
+- **Resultado obtenido:** con otra transacción reteniendo la fila de la propiedad y dejando activo un alquiler sobre esos días, el cargo leía el estado anterior y se creaba.
+- **Causa raíz:** el control de los días del cargo se hacía con el contrato bloqueado, pero sin el bloqueo de la propiedad que toman los caminos que la ocupan.
+- **Corrección:** el cargo toma el bloqueo de la propiedad (orden contrato → propiedad) antes de leer los otros alquileres.
+- **Prueba de regresión:** CP-3322.
+- **Evidencia rojo/verde:** CP-3322 falló contra el código anterior (201 donde se espera 409) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-602 — Una entrega adelantada por un dato viejo perdía la fecha real
+
+- **Requisito afectado:** cierre del contrato (entrega de la propiedad).
+- **Origen:** revisión independiente de la ocupación hasta la entrega.
+- **Casos que lo detectan:** CP-3321, CP-3327.
+- **Severidad:** menor.
+- **Resultado obtenido:** cuando otro alquiler de antes ya ocupaba la propiedad, la entrega solo se podía registrar en `latestHandover`; la pantalla no lo explicaba y la fecha real que conocía la persona no quedaba en ningún lado (el pedido rechazaba un campo para guardarla).
+- **Causa raíz:** el 409 `HANDOVER_OVERLAPS_CONTRACT` no tenía una salida guiada ni un lugar para la fecha real.
+- **Corrección:** la entrega acepta `reportedDeliveredAt` (posterior a la registrada y no futura), lo devuelve con el contrato que obligó a adelantarla y lo guarda en la auditoría; el diálogo explica el caso, enlaza al otro contrato y ofrece «Registrar la entrega el ... y guardar la fecha real».
+- **Prueba de regresión:** CP-3321, CP-3327.
+- **Evidencia rojo/verde:** CP-3321 falló contra el código anterior (la entrega adelantada no aceptaba la fecha real y `latestHandover` era el día de inicio del otro) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-620 — Rescindir el anterior después de su fin fijado lo volvía a hacer ocupar y facturar encima del siguiente
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** segunda revisión independiente de la ocupación (DEF-599).
+- **Casos que lo detectan:** CP-3346.
+- **Severidad:** alta (los días del siguiente se le volvían a facturar al anterior y quedaba ocupando sin fin).
+- **Resultado obtenido:** con C1 con el fin fijado el 31/10 al cargar C2 desde el 01/11, rescindir C1 con la fecha por defecto (hoy) se aceptaba: C1 quedaba pendiente de entrega (sin fin) encima de C2, y su último mes se facturaba hasta hoy.
+- **Causa raíz:** la rescisión no controlaba a otros alquileres cuando su fecha, su entrega o quedar pendiente de entrega agrandaba lo que el contrato ocupaba; la entrega sí.
+- **Corrección:** la rescisión toma el bloqueo de la propiedad y responde 409 `TERMINATION_OVERLAPS_CONTRACT` (con el contrato, `latestDate` y `needsDelivery`) si la ocupación que resulta pasa de la que ya tenía y pisa a otro contrato; la pantalla propone el fin real ya decidido y pasado, no hoy.
+- **Prueba de regresión:** CP-3346, CP-3455.
+- **Evidencia rojo/verde:** CP-3346 falló contra el código anterior (201 donde se espera 409) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-621 — Deshacer la prórroga del anterior lo dejaba sin fin real encima del siguiente
+
+- **Requisito afectado:** ocupación de la propiedad y facturación (dinero).
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3347.
+- **Severidad:** media.
+- **Resultado obtenido:** deshacer la primera prórroga dejaba el fin real nulo, que con la regla de ocupación es «sin fin», aunque la propiedad ya tuviera un contrato posterior.
+- **Causa raíz:** el fin real nulo antes significaba «hasta el fin pactado».
+- **Corrección:** con un contrato posterior en la propiedad, el fin real vuelve al fin pactado (nunca nulo) y, si eso también pisa al posterior, 409 `EXTENSION_UNDO_OVERLAPS_CONTRACT`.
+- **Prueba de regresión:** CP-3347.
+- **Evidencia rojo/verde:** CP-3347 falló contra el código anterior (el fin real quedaba nulo) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-622 — Un activo con el fin real pasado seguía activo para siempre
+
+- **Requisito afectado:** vencimientos y cierre del contrato.
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3348, CP-3451.
+- **Severidad:** media (producto: quedaba «abierto» a la vista y la acción natural, rescindir, llevaba a DEF-620).
+- **Resultado obtenido:** ningún proceso pasaba a Vencido a un activo cuyo fin real (una prórroga terminada o el fin fijado) ya había pasado.
+- **Corrección:** el proceso diario de vencimientos lo pasa a Vencido (solo si tiene en la propiedad un contrato posterior ya vigente, CP-3456; DEF-624 y DEF-630), inactivo y sin fecha de cierre (su final está decidido), sin cambiar lo que se factura ni lo que ocupa, con auditoría; una prórroga vigente no cambia. Ya no se rescinde; «Registrar entrega» propone su fin real, guarda la entrega y lo cierra sin mover el fin ni tocar liquidaciones, y una entrega posterior al inicio del siguiente se registra en ese fin con la fecha real informada.
+- **Prueba de regresión:** CP-3348, CP-3451, CP-3454.
+- **Evidencia rojo/verde:** CP-3348 y CP-3451 fallaron contra el código anterior (el contrato seguía Activo) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-623 — Fijar el fin del anterior dejaba sus ajustes posteriores
+
+- **Requisito afectado:** ajustes del alquiler.
+- **Origen:** segunda revisión independiente de la ocupación.
+- **Casos que lo detectan:** CP-3349.
+- **Severidad:** baja (sin efecto en la facturación: ya no hay meses).
+- **Resultado obtenido:** un ajuste calculado con fecha posterior al fin fijado quedaba aplicable.
+- **Corrección:** al fijar el fin se quitan los ajustes calculados y programados posteriores (el mismo criterio que acortar el fin), y la auditoría guarda cuáles.
+- **Prueba de regresión:** CP-3349.
+- **Evidencia rojo/verde:** CP-3349 falló contra el código anterior (el ajuste seguía) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-624 — El paso a Vencido salteaba el ajuste atrasado de un mes ya facturado
+
+- **Requisito afectado:** RF-12 (ajustes de alquiler), dinero.
+- **Origen:** tercera revisión independiente de la ocupación (DEF-622).
+- **Casos que lo detectan:** CP-3457, CP-3458.
+- **Severidad:** alta (corría solo y a todos los contratos con el fin real pasado en la primera corrida).
+- **Resultado obtenido:** con una prórroga hasta el 31/10 y el ajuste del 01/10 esperando el índice, el proceso diario lo pasaba a Vencido y marcaba ese ajuste como salteado: cuando llegaba el índice, el barrido no lo calculaba nunca y la diferencia de octubre no aparecía en ningún lado.
+- **Causa raíz:** el paso a Vencido salteaba todos los cronogramas pendientes; además, el barrido de ajustes, el ajuste en lote y el aviso de ajuste pendiente solo miran contratos activos.
+- **Corrección:** el paso a Vencido saltea solo los ajustes fechados después del fin real; con un ajuste hasta el fin real pendiente o calculado sin aplicar, el contrato espera Activo (el barrido lo calcula, la generación recalcula el borrador) y pasa en una corrida siguiente. No se abrió el barrido a los vencidos: tocaría los vencidos importados con ajustes atrasados. Fijar el fin del anterior (`dropAdjustmentsBeyond`) ya quitaba solo lo posterior al fin: queda probado.
+- **Prueba de regresión:** CP-3457, CP-3458.
+- **Evidencia rojo/verde:** CP-3457 falló contra el código anterior (el contrato pasaba a Vencido con el ajuste salteado) y pasa con la corrección; CP-3458 pasaba ya (guarda). Ejecutado en local (30 nov).
+
+## DEF-629 — Una fila importada Vencida o Rescindida con fin real no pasaba por el control de ocupación
+
+- **Requisito afectado:** importación de la cartera, ocupación y facturación (dinero).
+- **Origen:** tercera revisión independiente de la ocupación (inventario de escrituras).
+- **Casos que lo detectan:** CP-3459.
+- **Severidad:** media (doble cobro de los meses superpuestos).
+- **Resultado obtenido:** con C2 Activo desde el 01/01/2025, una fila nueva Vencida de la misma propiedad con fin real el 31/03/2025 entraba sin error y se facturaba encima de C2; también entraba un Vencido con fin real futuro.
+- **Causa raíz:** el control de superposición del importador solo miraba filas Activas.
+- **Corrección:** una fila nueva Vencida o Rescindida con fin real o entrega pasa por el mismo control con su ocupación según `occupiedUntil`, y un Vencido o Rescindido no acepta un fin real ni una entrega futuros (`INVALID_DATES`).
+- **Prueba de regresión:** CP-3459.
+- **Evidencia rojo/verde:** CP-3459 falló contra el código anterior (la fila entraba sin error) y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-630 — El paso a Vencido cambiaba contratos sin posterior y les quitaba dos correcciones
+
+- **Requisito afectado:** vencimientos, entrega y prórroga de palabra.
+- **Origen:** tercera revisión independiente de la ocupación (DEF-622).
+- **Casos que lo detectan:** CP-3456, CP-3460 a CP-3463.
+- **Severidad:** media.
+- **Resultado obtenido:** (1) toda prórroga vencida pasaba a Vencido en la primera corrida, aunque ningún contrato posterior lo motivara; (2) ya Vencido, la entrega con fecha anterior al fin real no prorrateaba el último mes (octubre quedaba en 100.000 y no en 48.387,10) y la prórroga cargada por error ya no se podía deshacer; (3) sus seguimientos abiertos quedaban abiertos sin que nada los administrara.
+- **Causa raíz:** el alcance del paso a Vencido no exigía un contrato posterior; la entrega y deshacer la prórroga solo aceptaban un activo o lo trataban como cerrado.
+- **Corrección:** solo pasa a Vencido con un contrato posterior ya vigente que empezó después del fin real; la entrega anterior a su fin real sigue las reglas de la entrega de un activo (con su deshacer) y deshacer la prórroga lo acepta (sigue Vencido con el fin anterior); al pasar se cierran sus seguimientos abiertos sin resultado, como en la rescisión. El portal lo muestra con el criterio de cualquier contrato inactivo (liquidaciones impagas o de los últimos 60 días).
+- **Prueba de regresión:** CP-3456, CP-3460 a CP-3463.
+- **Evidencia rojo/verde:** CP-3456, CP-3460, CP-3461, CP-3462 y CP-3463 fallaron contra el código anterior y pasan con la corrección. Ejecutado en local (30 nov).

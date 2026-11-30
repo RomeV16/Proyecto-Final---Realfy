@@ -535,6 +535,8 @@ describe('Portal Tickets (e2e)', () => {
           { personId: inquilinoB.id, role: PersonRole.Inquilino },
         ],
         guarantees: [],
+        // El contrato de A no tiene fin real (ocupa sin fin): el de B decide que termina en su fin pactado (ADR-0023).
+        closePrevious: { contractId: setup.contract.id, endsOn: '2027-01-01' },
       })
       .expect(201);
     const invitation = await createPortalInvitation(app, token, inquilinoB.id);

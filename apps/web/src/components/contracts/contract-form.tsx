@@ -34,6 +34,7 @@ import {
   activationProblemsOf,
   type ActivationProblem,
 } from './activation-problems';
+import { PreviousContractUndecided, previousUndecidedOf, type ClosePrevious, type PreviousUndecided } from './previous-contract-undecided';
 
 /* ──────────── Types ──────────── */
 
@@ -257,6 +258,8 @@ export function ContractForm() {
   const [submitting, setSubmitting] = useState<'' | 'draft' | 'activate'>('');
   const [error, setError] = useState<unknown>(null);
   const [activationProblems, setActivationProblems] = useState<ActivationProblem[] | null>(null);
+  // El contrato anterior de la propiedad, vencido sin la entrega registrada: se cierra en el mismo paso.
+  const [previousUndecided, setPreviousUndecided] = useState<PreviousUndecided | null>(null);
   const [stepErrors, setStepErrors] = useState<Record<string, string>>({});
   // Mientras nadie edite un porcentaje, agregar o quitar un locador reparte en partes iguales.
   const [sharesEdited, setSharesEdited] = useState(false);
@@ -443,7 +446,7 @@ export function ContractForm() {
    * operación: si la API lo rechaza (falta una parte, se pisa con otro
    * alquiler…), no queda nada creado y se muestran los motivos acá mismo.
    */
-  async function save(mode: 'draft' | 'activate') {
+  async function save(mode: 'draft' | 'activate', closePrevious?: ClosePrevious) {
     // Se revisan todos los pasos: lo que quedó mal en uno anterior no llega a la API como un 400 genérico.
     for (let i = 0; i < STEPS.length; i++) {
       if (!validateStep(i)) {
@@ -454,6 +457,7 @@ export function ContractForm() {
     setSubmitting(mode);
     setError(null);
     setActivationProblems(null);
+    setPreviousUndecided(null);
     // Importe como se escribe en el idioma, hasta dos decimales; lo demás no viaja (rige el de la inmobiliaria).
     const repairLimit = readAmount(form.repairPreauthLimit, locale, limitSpec);
 
@@ -503,7 +507,7 @@ export function ContractForm() {
 
       const created = await apiClient<{ id: string }>('/contracts', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(closePrevious ? { ...payload, closePrevious } : payload),
       });
 
       saved.current = true;
@@ -515,7 +519,10 @@ export function ContractForm() {
       );
     } catch (err) {
       const problems = activationProblemsOf(err);
-      if (problems) {
+      const previous = previousUndecidedOf(err);
+      if (previous) {
+        setPreviousUndecided(previous);
+      } else if (problems) {
         setActivationProblems(problems);
       } else if (err instanceof ApiRequestError) {
         setError(err);
@@ -1005,6 +1012,15 @@ export function ContractForm() {
         {/* Navigation buttons */}
         {step === STEPS.length - 1 && (
           <p className="text-sm text-slate-500">{t('finishHint')}</p>
+        )}
+        {previousUndecided && (
+          <PreviousContractUndecided
+            info={previousUndecided}
+            startDate={form.startDate}
+            busy={submitting !== ''}
+            actionLabel={t('previousUndecidedSave')}
+            onConfirm={(close) => void save('activate', close)}
+          />
         )}
         {activationProblems && (
           <ActivationProblems

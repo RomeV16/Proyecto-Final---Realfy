@@ -647,9 +647,30 @@ sugerido (el alquiler vigente prorrateado), y Admin o Gerente pueden cargarlo co
 inquilino, con el importe que corresponda y su motivo; el cargo lo toma el egreso del
 depósito (si el egreso ya está confirmado, se cobra por fuera). Nunca se cobra solo. Deshacer
 esa entrega vuelve a ocupar la propiedad, salvo que entretanto se haya activado otro alquiler.
-Un contrato cerrado ocupa la propiedad hasta el día de la entrega de las llaves: si las llaves
-volvieron el 30, no se puede activar otro alquiler que empiece antes del 30 (esos días se le
-cobran al inquilino anterior); desde ese día, sí. Con el
+Un contrato ocupa la propiedad todos los días que se le pueden facturar, incluido el último:
+uno cerrado, hasta el día de la entrega de las llaves. Si las llaves volvieron el 30, no se
+puede activar otro alquiler que empiece el 30 o antes (esos días se le cobran al inquilino
+anterior); desde el día siguiente, sí. Lo mismo entre dos contratos seguidos: si uno termina
+el 31/12, el siguiente empieza, como mínimo, el 1/1, y el aviso dice hasta qué día ocupa el
+otro y desde cuándo puede empezar este. Un contrato activo sin fin real se sigue liquidando todos
+los meses hasta que alguien decide su final (aunque su plazo no haya terminado), así que ocupa la
+propiedad sin fin. Para cargar con anticipación al inquilino siguiente, al crear el contrato nuevo
+ya activo (o al activarlo) la pantalla avisa «El contrato vigente de esta propiedad termina el ...
+y no tiene decidido su final: confirmá que termina ese día para cargar el siguiente», con la fecha
+sugerida (su fin pactado, o el día anterior al inicio del nuevo) que se puede cambiar; con la
+casilla de confirmación fija ese fin y crea o activa el nuevo en el mismo paso (Admin y Gerente).
+Desde el día siguiente el contrato anterior deja de liquidarse. Cuando pasa ese día y ya empezó el
+contrato siguiente, el proceso diario lo pasa a *Vencido* (su final ya está decidido) y cierra sus
+seguimientos abiertos; si todavía espera el índice de un ajuste de un mes que se le facturó, sigue
+*Activo* hasta que el ajuste se calcula. Una prórroga de palabra que terminó sin un contrato
+siguiente queda *Activa*, como siempre. Ya vencido no se puede rescindir, y en *Vencimientos* quedan
+*Registrar entrega*, que propone su fin real, y *Deshacer la prórroga*, si se cargó por error. Si
+las llaves volvieron antes de su fin real, la entrega prorratea el último mes, como la de un
+contrato activo; si volvieron después de que empezó el contrato siguiente, se registra en ese fin
+real y la fecha real queda guardada como informada. Rescindir un contrato con
+el fin real ya decidido propone ese día (no hoy), y no puede dejarlo ocupando la propiedad encima
+del contrato siguiente: la pantalla avisa la última fecha posible, con las llaves devueltas. Si ya tiene liquidaciones que cubren días posteriores a esa fecha, la pantalla dice
+cuáles: hay que anularlas antes o elegir un fin posterior. Con el
 mismo criterio, el cargo por la ocupación posterior no se crea si otro alquiler ya ocupa la
 propiedad en esos días.
 Un contrato rescindido antes de que la rescisión pidiera la fecha factura hasta el día de su
@@ -762,11 +783,20 @@ lo avisa y, si corresponde devolver días, se registra el crédito en el egreso 
 emitir esa liquidación. Si el contrato tiene un depósito por devolver, la pantalla lo recuerda con un enlace al
 depósito, donde se hace el egreso. La entrega vale desde un contrato activo y también desde un *Vencido sin
 decisión* (el que se importó ya vencido y sigue sin renovación ni cierre); un Vencido que ya tiene su fecha de cierre
-no se entrega otra vez. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
+no se entrega otra vez. Un *Vencido sin decisión* sigue ocupando la propiedad (el inquilino puede seguir adentro): para
+cargar al inquilino siguiente no hace falta ir primero a su ficha. Al crear el contrato nuevo ya activo, o al activarlo,
+la pantalla avisa «El contrato anterior de esta propiedad (inquilino ..., vencido el ...) no tiene registrada la
+entrega», propone una fecha (su fin pactado o el día anterior al inicio del nuevo, la que sea anterior) que se puede
+cambiar, y con la casilla de confirmación registra esa entrega y crea o activa el contrato nuevo en el mismo paso (Admin
+y Gerente; Ventas ve el aviso y se lo pide a ellos). Al importar una cartera, un vencido sin fecha de fin ni de entrega
+que tiene un contrato posterior en la misma propiedad queda entregado el día anterior a ese contrato (o en su fin
+pactado, si es antes), y el resultado de la fila lo informa; uno sin contrato posterior queda sin decisión. Una entrega cargada por error se deshace con *Deshacer la entrega* (Admin y Gerente): el
 contrato vuelve exactamente a como estaba (estado, fin real, cronograma de ajustes, seguimiento y propiedad
 ocupada); no se puede si ya hay liquidaciones generadas después de la entrega o si otro alquiler ocupa la propiedad.
-Una entrega tardía (después del fin pactado) no puede ser posterior al inicio de otro alquiler que ya ocupa la
-propiedad: la pantalla lo avisa y hay que corregir la fecha de la entrega o el inicio del otro contrato.
+Una entrega tardía (después del fin pactado) no puede caer en el día en que empieza otro alquiler que ya ocupa la
+propiedad, ni después: la pantalla lo avisa, enlaza a ese contrato y ofrece *Registrar la entrega el ... y guardar la
+fecha real*, que registra la entrega el día anterior al inicio del otro y deja la fecha real que se cargó como
+informada en el historial del contrato (es el caso de datos cargados antes de esta regla).
 *Rescindir* es terminar antes de plazo por una decisión de las partes, con su fecha y su motivo, con las mismas reglas del último mes que la entrega (ver más arriba). Una prórroga de palabra
 cargada por error se deshace con *Deshacer la prórroga* (solo si no hay liquidaciones más allá del fin anterior);
 si esa prórroga había reactivado un contrato vencido, al deshacerla el contrato vuelve a *Vencido* con su fecha de

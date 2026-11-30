@@ -140,7 +140,7 @@ describe('ContractRenewalService', () => {
     const expired = { id: 'c1', status: 'Vencido', endDate: utc(2026, 12, 31), actualEndDate: null, rentAmount: '100000' };
     const { service, tx, contracts, audit } = build({ contract: expired });
     await service.renew('c1', input);
-    expect(contracts.reactivateExpired).toHaveBeenCalledWith(tx, expired, utc(2028, 12, 31));
+    expect(contracts.reactivateExpired).toHaveBeenCalledWith(tx, expired, utc(2028, 12, 31), null);
     const entry = audit.record.mock.calls[0][1];
     expect(entry.before.status).toBe('Vencido');
     expect(entry.after.status).toBe('Activo');
@@ -153,7 +153,15 @@ describe('ContractRenewalService', () => {
     const active = { id: 'c1', status: 'Activo', endDate: utc(2026, 12, 31), actualEndDate: null, rentAmount: '100000', propertyId: 'p1', contractType: 'Alquiler', startDate: utc(2025, 1, 1) };
     const ok = build({ contract: active });
     await ok.service.renew('c1', input);
-    expect(ok.contracts.assertNoOverlap).toHaveBeenCalledWith(ok.tx, { id: 'c1', propertyId: 'p1', contractType: 'Alquiler', startDate: utc(2025, 1, 1), endDate: utc(2028, 12, 31) });
+    // Solo los días que agrega: desde el día siguiente a su fin pactado (CP-3317).
+    expect(ok.contracts.assertNoOverlap).toHaveBeenCalledWith(ok.tx, {
+      id: 'c1',
+      propertyId: 'p1',
+      contractType: 'Alquiler',
+      startDate: utc(2027, 1, 1),
+      endDate: utc(2028, 12, 31),
+      actualEndDate: null,
+    });
 
     const taken = build({ contract: active });
     taken.contracts.assertNoOverlap.mockRejectedValue(Object.assign(new Error('overlap'), { response: { error: 'CONTRACT_NOT_ACTIVATABLE' } }));

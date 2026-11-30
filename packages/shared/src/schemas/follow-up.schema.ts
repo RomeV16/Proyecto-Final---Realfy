@@ -56,6 +56,11 @@ export const HandoverSchema = z
   .object({
     deliveredAt: dateOnly,
     note: z.string().trim().max(1000).optional(),
+    /**
+     * La fecha real de entrega cuando se registra una anterior: la última posible porque otro alquiler ya ocupa la
+     * propiedad desde antes (un dato viejo). Queda en la respuesta y en la auditoría; no se pierde.
+     */
+    reportedDeliveredAt: dateOnly.optional(),
   })
   .strict();
 

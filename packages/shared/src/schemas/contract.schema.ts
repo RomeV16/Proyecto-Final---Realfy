@@ -73,6 +73,25 @@ export const AddContractPersonSchema = z.object({
   role: z.enum([PersonRole.Inquilino, PersonRole.Garante]),
 });
 
+const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD');
+
+/**
+ * Decidir el final del contrato anterior de la propiedad en el mismo paso en que se crea o activa el siguiente (lo
+ * decide quien puede registrar una entrega):
+ * - `deliveredOn`, para un vencido «sin decisión»: registra su entrega con el código de «Registrar entrega»;
+ * - `endsOn`, para un activo sin fin real: fija su fin real (deja de facturarse y de ocupar desde el día siguiente).
+ * La fecha es anterior al inicio del nuevo. Va una de las dos, la que corresponde al anterior.
+ */
+export const ClosePreviousSchema = z
+  .object({
+    contractId: z.string().uuid(),
+    deliveredOn: isoDay.optional(),
+    endsOn: isoDay.optional(),
+  })
+  .strict()
+  .refine((v) => (v.deliveredOn === undefined) !== (v.endsOn === undefined), { message: 'Send deliveredOn or endsOn, not both', path: ['endsOn'] });
+export type ClosePreviousInput = z.infer<typeof ClosePreviousSchema>;
+
 // ─── Create Contract ────────────────────────────────────
 
 export const CreateContractSchema = z

@@ -16,6 +16,7 @@ import { FollowUpDrawer } from './follow-up-drawer';
 import { OralExtensionDialog } from './oral-extension-dialog';
 import { RenewDialog, type RenewGuarantor } from './renew-dialog';
 import { HandoverDialog } from './handover-dialog';
+import { today } from '@/lib/today';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useErrorText } from '@/components/cash/use-cash-data';
 
@@ -65,7 +66,12 @@ export function ContractExpiration({ contract, onChanged }: Props) {
   const canAct = contract.status === 'Activo' || contract.status === 'Vencido';
   // La entrega vale desde un contrato activo o desde un vencido sin decisión (activo y sin fecha de cierre).
   const undecided = contract.status === 'Vencido' && contract.isActive === true && !contract.closedAt;
-  const canHandover = contract.status === 'Activo' || undecided;
+  // Vencido al llegar su fin real (su final ya estaba decidido): falta registrar la entrega de las llaves, que lo cierra.
+  const expiredPendingKeys = contract.status === 'Vencido' && contract.isActive === false && !contract.closedAt && !contract.deliveredAt;
+  const canHandover = contract.status === 'Activo' || undecided || expiredPendingKeys;
+  // Con el fin real decidido y ya pasado, la entrega propone ese día (no hoy).
+  const realEnd = contract.actualEndDate?.slice(0, 10);
+  const handoverDefault = realEnd && realEnd < today() && (expiredPendingKeys || contract.status === 'Activo') ? realEnd : undefined;
   // Un vencido ya cerrado (con su fecha de cierre) puede ser el de una entrega: el servidor dice si se puede deshacer.
   const closedByHandover = contract.status === 'Vencido' && contract.isActive === false && !!contract.closedAt;
   // Un rescindido registra después la entrega de las llaves (una vez) y la puede deshacer.
@@ -224,7 +230,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
               {t('card.handover')}
             </Button>
           )}
-          {contract.status === 'Activo' && contract.actualEndDate && (
+          {(contract.status === 'Activo' || expiredPendingKeys) && contract.actualEndDate && (
             <Button type="button" variant="ghost" onClick={() => void undoExtension()}>
               {t('card.undoExtension')}
             </Button>
@@ -276,7 +282,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
         />
       )}
       {dialog === 'handover' && (
-        <HandoverDialog contractId={contract.id} onClose={() => setDialog('')} onSaved={changed} />
+        <HandoverDialog contractId={contract.id} defaultDate={handoverDefault} onClose={() => setDialog('')} onSaved={changed} />
       )}
       {dialog === 'followUp' && followUp && (
         <FollowUpDrawer followUp={followUp} onClose={() => setDialog('')} onChanged={setFollowUp} />

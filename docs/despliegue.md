@@ -696,6 +696,118 @@ WHERE c.status = 'Rescindido' AND c."terminationDate" IS NOT NULL AND c."deliver
 ORDER BY c."tenantId", c."terminationDate";
 ```
 
+**Ocupación de lo que se factura** (sin migración: los datos no se tocan). Un contrato ocupa la propiedad todos los días
+que se le pueden facturar, los dos extremos incluidos (ADR-0023): otro alquiler empieza, como mínimo, el día siguiente al
+último día ocupado, y un activo sin fin real ocupa sin fin (se lo liquida hasta que alguien decide su final; para cargar
+al siguiente con anticipación, el alta o la activación fija su fin real en el mismo paso). Los pares de antes que no
+cumplen la regla quedan como están: el sistema los lee, se pueden editar y cerrar el primero (si su entrega real pisa al
+otro, se registra el día anterior al inicio del otro y la fecha real queda informada); cerrado el primero, se prorroga o
+renueva el segundo. Solo no se crean pares nuevos. Consultas de solo lectura, para revisar con la inmobiliaria antes o después de desplegar:
+
+Pares de contratos de una misma propiedad que comparten el último día (el siguiente empieza el día en que termina el
+anterior; ese día se factura a los dos):
+
+```sql
+WITH ocupa AS (
+  SELECT c.id, c."tenantId", c."propertyId", c."contractType", c.status,
+    GREATEST(COALESCE(c."actualEndDate", c."endDate"), COALESCE(c."deliveredAt", c."actualEndDate", c."endDate")) AS ultimo_dia
+  FROM contracts c
+  WHERE c.status IN ('Activo', 'Vencido', 'Rescindido') AND c."contractType" IN ('Alquiler', 'AlquilerTemporario')
+)
+SELECT a."tenantId", a."propertyId", a.id AS anterior, a.status AS estado_anterior, a.ultimo_dia,
+  b.id AS siguiente, b.status AS estado_siguiente, b."startDate" AS inicio_siguiente
+FROM ocupa a
+JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."contractType" AND b.id <> a.id
+  AND b.status <> 'Borrador' AND b."startDate" = a.ultimo_dia
+ORDER BY a."tenantId", a."propertyId", a.ultimo_dia;
+```
+
+Propiedades con un contrato sin final decidido, que ocupa sin fin, y otro contrato posterior vigente: un activo sin fin
+real (se lo sigue liquidando todos los meses, aunque su fin pactado no haya llegado: si el posterior ya empezó, los dos se
+facturan en los mismos meses, que son los dobles cobros que ya existan) y un vencido sin fin real ni entrega. Se resuelven
+fijando el fin real del activo o registrando la entrega del anterior:
+
+```sql
+SELECT a."tenantId", a."propertyId", a.id AS sin_cerrar, a.status, a."endDate" AS fin_pactado,
+  CASE WHEN a.status = 'Activo' THEN 'activo sin fin real' ELSE 'vencido sin decisión' END AS caso,
+  b.id AS posterior, b.status AS estado_posterior, b."startDate" AS inicio_posterior
+FROM contracts a
+JOIN contracts b ON b."propertyId" = a."propertyId" AND b."contractType" = a."contractType" AND b.id <> a.id
+  AND b.status IN ('Activo', 'Vencido', 'Rescindido') AND b."startDate" > a."startDate"
+WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDate" IS NULL AND a."deliveredAt" IS NULL
+  AND (a.status = 'Activo' OR (a.status = 'Vencido' AND a."isActive" AND a."closedAt" IS NULL))
+ORDER BY a."tenantId", a."propertyId", b."startDate";
+```
+
+**Activos con el fin real ya pasado y un contrato posterior** (sin migración). Desde este cambio el proceso diario de
+vencimientos (05:30 de Buenos Aires) pasa a `Vencido` al activo cuyo fin real ya pasó y que tiene en la misma propiedad
+otro contrato ya vigente que empezó después de ese fin, inactivo y todavía sin fecha de cierre: no cambia lo que se
+factura ni lo que ocupa, cierra sus seguimientos abiertos, deja una fila `expired-at-real-end` en la auditoría y la
+entrega queda por registrar. Una prórroga vencida sin un contrato posterior queda Activa, como hasta ahora; uno con un
+ajuste de un mes facturado todavía sin calcular espera Activo y pasa cuando se calcula. Consulta de solo lectura para
+saber cuántos pasa la primera corrida por inmobiliaria (y avisarle que van a aparecer como vencidos con la entrega
+pendiente):
+
+```sql
+SELECT c."tenantId", count(*) AS pasan_a_vencido
+FROM contracts c
+WHERE c.status = 'Activo'
+  AND c."actualEndDate" < (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date
+  AND EXISTS (
+    SELECT 1 FROM contracts o
+    WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o.id <> c.id
+      AND o.status IN ('Activo', 'Vencido', 'Rescindido', 'Renovado')
+      AND o."startDate" > c."actualEndDate"
+      AND o."startDate" <= (now() AT TIME ZONE 'America/Argentina/Buenos_Aires')::date)
+  AND NOT EXISTS (
+    SELECT 1 FROM adjustment_schedules s
+    WHERE s."contractId" = c.id AND s.status IN ('Pending', 'Calculated') AND s."nextAdjustmentDate" <= c."actualEndDate")
+GROUP BY c."tenantId"
+ORDER BY c."tenantId";
+```
+
+**Vencidos sin decisión** (migración `20261130222327_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
+activo, sin fecha de cierre, sin fin real ni entrega; así entran todos los vencidos de una cartera importada) ocupa la
+propiedad sin fin desde este cambio. La migración le completa la entrega y el fin real al que tiene un contrato posterior
+en la misma propiedad que estuvo vigente (Activo, Vencido, Rescindido o Renovado; nunca un borrador ni un archivado) (el
+menor entre su fin pactado y el día anterior al inicio de ese contrato), con
+una fila `expired-delivery-backfill` en la auditoría, sin tocar el estado, el cierre, la ocupación ni las liquidaciones;
+se ensaya con la verificación 60 y es idempotente. Los demás quedan sin decisión. Consultas de solo lectura:
+
+Antes de desplegar (y después, para ver lo que queda): vencidos sin decisión por inmobiliaria, con y sin un contrato
+posterior en la propiedad (los primeros los fecha la migración; los segundos quedan ocupando la propiedad):
+
+```sql
+SELECT c."tenantId",
+  count(*) FILTER (WHERE siguiente.inicio IS NOT NULL) AS con_posterior,
+  count(*) FILTER (WHERE siguiente.inicio IS NULL) AS sin_posterior
+FROM contracts c
+LEFT JOIN LATERAL (
+  SELECT min(o."startDate") AS inicio FROM contracts o
+  WHERE o."propertyId" = c."propertyId" AND o."contractType" = c."contractType" AND o.id <> c.id
+    AND o.status IN ('Activo', 'Vencido', 'Rescindido', 'Renovado') AND o."startDate" > c."startDate"
+) siguiente ON true
+WHERE c.status = 'Vencido' AND c."isActive" AND c."closedAt" IS NULL AND c."actualEndDate" IS NULL AND c."deliveredAt" IS NULL
+GROUP BY c."tenantId"
+ORDER BY c."tenantId";
+```
+
+Después de desplegar: los que fechó la migración, con la fecha y el contrato posterior que la dio:
+
+```sql
+SELECT a."tenantId", a."entityId" AS contrato, a."changes" ->> 'deliveredAt' AS entrega,
+  a."changes" ->> 'nextContractId' AS contrato_posterior, a."changes" ->> 'nextContractStart' AS inicio_posterior
+FROM audit_logs a
+WHERE a."changes" ->> 'operation' = 'expired-delivery-backfill'
+ORDER BY a."tenantId", a."changes" ->> 'deliveredAt';
+```
+
+**Aviso a la inmobiliaria** (antes de desplegar, con los números de la primera consulta): «Los contratos vencidos que
+nadie cerró ahora cuentan como que el inquilino sigue en la propiedad. Los que ya tienen un contrato posterior quedan
+cerrados el día anterior a ese contrato (o en su fin pactado). Para los otros, el día que carguen un inquilino nuevo en
+esa propiedad la pantalla les va a pedir confirmar la fecha en que se entregaron las llaves del anterior, en el mismo
+paso; si ya saben que se fue, pueden registrar la entrega antes desde *Vencimientos*.»
+
 **Depuración de la bitácora (`audit_logs`).** Antes de este cambio, el interceptor guardaba el cuerpo completo de
 `POST /invoices/certificate` en `changes`. Búsqueda, solo lectura y sin imprimir contenido (solo ids, fechas, inmobiliaria y
 qué campo aparece), sobre todas las inmobiliarias:

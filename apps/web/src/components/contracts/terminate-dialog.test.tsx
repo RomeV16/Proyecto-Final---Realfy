@@ -35,6 +35,12 @@ function setup(answer: (path: string) => unknown) {
 beforeEach(() => apiClient.mockReset());
 
 describe('TerminateDialog (CP-2984)', () => {
+  it('CP-3455 — con el fin real ya decidido y pasado, la fecha propuesta es ese fin, no hoy', async () => {
+    apiClient.mockImplementation(async () => preview({}));
+    renderEs(<TerminateDialog contractId="c1" startDate="2026-10-01T00:00:00.000Z" actualEndDate="2026-10-31T00:00:00.000Z" onClose={vi.fn()} onSaved={vi.fn()} />);
+    expect(((await screen.findByLabelText(/Fecha efectiva/)) as HTMLInputElement).value).toBe('2026-10-31');
+  });
+
   it('el mes ya emitido se informa con su enlace y el depósito por devolver se recuerda', async () => {
     setup(() =>
       preview({

@@ -22,9 +22,12 @@ import {
   billingEndDate,
   dayIso,
   endProblem,
+  OPEN_END,
+  occupiedUntil,
   rentalOccupyingBetween,
   type EndAssessment,
 } from '../contracts/contract-end';
+import { occupiesRentalOperation } from '../contracts/property-occupancy';
 import { ContractsService } from '../contracts/contracts.service';
 import { LiquidacionesService } from '../liquidaciones/liquidaciones.service';
 import { FollowUpsService } from './follow-ups.service';
@@ -132,6 +135,8 @@ export class ContractTerminationService {
       if (!contract) throw notFound('CONTRACT_NOT_FOUND', 'Contract not found');
       this.assertTerminable(contract, date);
       const deliveredAt = this.deliveredAtOf(input.deliveredAt, contract);
+      // La rescisión no puede agrandar la ocupación encima de otro alquiler: el mismo control que «Registrar entrega».
+      await this.assertTerminationFree(tx, contract, date, deliveredAt);
       // Con el contrato bloqueado: lo que se decide es lo que queda (una generación o una entrega a la vez esperan).
       const end: EndAssessment = await assessContractEnd(tx, contractId, date);
       assertEndAllowed(end, 'TERMINATION_TOO_EARLY', 'termination');
@@ -231,6 +236,33 @@ export class ContractTerminationService {
    * inquilino de un contrato cerrado. Con el egreso ya confirmado no hay dónde cobrarlo y se rechaza con lo que hay
    * que hacer. Uno por contrato.
    */
+  /**
+   * Una rescisión puede agrandar lo que el contrato ocupa: sin las llaves queda pendiente de entrega (sin fin), y con
+   * ellas ocupa hasta la posterior entre la fecha y la entrega. Si eso pasa del día que ya ocupaba (su fin real, por
+   * ejemplo el que se fijó al cargar el contrato siguiente) y pisa a otro alquiler de la propiedad, 409
+   * `TERMINATION_OVERLAPS_CONTRACT` con ese contrato y la última fecha posible (el día anterior a su inicio), como la
+   * entrega. Un contrato que ya ocupaba sin fin no agranda nada. Orden de bloqueos: contrato (ya tomado) → propiedad.
+   */
+  private async assertTerminationFree(tx: any, contract: any, date: Date, deliveredAt: Date | null): Promise<void> {
+    if (!occupiesRentalOperation(contract.contractType)) return;
+    const prior = occupiedUntil(contract);
+    if (!prior) return;
+    const newEnd = deliveredAt ? (deliveredAt.getTime() > date.getTime() ? deliveredAt : date) : OPEN_END;
+    await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
+    const other = await rentalOccupyingBetween(tx, contract, prior, newEnd);
+    if (!other) return;
+    const start = new Date(other.startDate);
+    const dayBefore = new Date(start.getTime() - 86_400_000);
+    const latest = dayBefore.getTime() > prior.getTime() ? dayBefore : prior;
+    throw new ConflictException({
+      error: 'TERMINATION_OVERLAPS_CONTRACT',
+      message: `Another rental occupies the property since ${dayIso(start)}: terminate on ${dayIso(latest)} at the latest, with the keys returned by then`,
+      contract: { id: other.id, startDate: dayIso(start) },
+      latestDate: dayIso(latest),
+      needsDelivery: !deliveredAt,
+    });
+  }
+
   async createPostTerminationCharge(contractId: string, data: unknown) {
     const input = parseOrThrow(PostTerminationChargeSchema, data ?? {}, 'Invalid charge data');
     const tenantId = this.tenantContext.getTenantId()!;
@@ -246,6 +278,8 @@ export class ContractTerminationService {
         throw conflict('NO_POST_TERMINATION_OCCUPANCY', 'The keys were not returned after the termination date: there is nothing to charge');
       }
       // Los días del cargo no pueden ser días de otro alquiler (un dato anterior a la regla de ocupación hasta la entrega).
+      // Se leen con la propiedad bloqueada (orden: contrato → propiedad), como los caminos que la ocupan.
+      await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
       const other = await rentalOccupyingBetween(tx, contract, end, new Date(contract.deliveredAt));
       if (other) {
         throw new ConflictException({

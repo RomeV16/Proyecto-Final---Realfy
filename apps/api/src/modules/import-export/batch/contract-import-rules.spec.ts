@@ -168,6 +168,14 @@ describe('assertContractRow', () => {
     expect(codeOf(() => assertContractRow(row({ lessors: [] })))).toBe('LESSOR_SHARES_INVALID');
   });
 
+  it('CP-3459 — un Vencido o Rescindido no trae un fin real ni una entrega futuros; un activo sí puede traer un fin real futuro', () => {
+    for (const status of [ContractStatus.Vencido, ContractStatus.Rescindido]) {
+      expect(codeOf(() => assertContractRow(row({ status, actualEndDate: '2099-01-31' })))).toBe('INVALID_DATES');
+      expect(codeOf(() => assertContractRow(row({ status, deliveredAt: '2099-01-31' })))).toBe('INVALID_DATES');
+    }
+    expect(() => assertContractRow(row({ actualEndDate: '2099-01-31' }))).not.toThrow();
+  });
+
   it('un contrato no vigente puede traer locadores que no suman 100 (historial)', () => {
     const lessors = [{ personExternalRef: 'L-1', capacity: 'Propietario', payoutPct: 50 }] as ImportContractRow['lessors'];
     expect(() => assertContractRow(row({ status: ContractStatus.Vencido, lessors }))).not.toThrow();

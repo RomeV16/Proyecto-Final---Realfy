@@ -17,6 +17,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { ContractRulesService } from '../contracts/contract-rules.service';
 import { ContractsService } from '../contracts/contracts.service';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
+import { lastAgreedDay, nextDay } from '../contracts/contract-end';
 import { FollowUpsService } from './follow-ups.service';
 import { FeesService } from '../fees/fees.service';
 import { assertPersonsActive } from '../../common/errors/assert-active';
@@ -121,16 +122,18 @@ export class ContractRenewalService {
             })
           : [];
         if (wasExpiredNow) {
-          await this.contracts.reactivateExpired(tx, locked, end);
+          // La renovación deja el fin real en `null`: corre hasta el fin pactado nuevo.
+          await this.contracts.reactivateExpired(tx, locked, end, null);
         } else {
-          // Un activo que se renueva extiende su ocupación: no puede pisar a otro alquiler de la propiedad (la misma
-          // regla que la prórroga; el vencido la controla al reactivarse).
+          // Un activo que se renueva extiende su ocupación: los días que agrega no pueden pisar a otro alquiler de la
+          // propiedad (la misma regla que la prórroga; el vencido la controla al reactivarse).
           await this.contracts.assertNoOverlap(tx, {
             id: contractId,
             propertyId: locked.propertyId,
             contractType: locked.contractType,
-            startDate: locked.startDate,
+            startDate: nextDay(lastAgreedDay(locked.endDate, locked.actualEndDate)),
             endDate: end,
+            actualEndDate: null,
           });
         }
         // El fin pactado pasa a ser el del período; la prórroga de palabra queda absorbida.

@@ -1,5 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
+import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
@@ -210,6 +211,26 @@ export async function cleanDatabase(_prisma?: PrismaService): Promise<void> {
 /**
  * Tear down the test app.
  */
+/**
+ * La dirección de la aplicación escuchando una sola vez, para las pruebas que lanzan pedidos simultáneos. Sobre un
+ * servidor que no escucha, supertest abre su propio `listen(0)` por pedido y lo cierra al terminar: el primero que
+ * termina cierra el servidor y el otro pedido, todavía en curso, recibe `ECONNRESET`. Con el servidor ya escuchando,
+ * supertest lo usa tal cual y no lo cierra; `teardownTestApp` lo cierra con la aplicación.
+ */
+export async function listeningUrl(target: INestApplication): Promise<string> {
+  const server = target.getHttpServer();
+  if (!server.address()) {
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+  }
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
 export async function teardownTestApp(): Promise<void> {
   if (app) {
     await app.close();

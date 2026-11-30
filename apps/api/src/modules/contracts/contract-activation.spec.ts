@@ -8,6 +8,7 @@ import { AuditService } from '../../common/audit/audit.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { DEFAULT_OPERATIONAL_DEFAULTS } from '@realfy/shared';
 import { ContractsService } from './contracts.service';
+import { OPEN_END, occupyingRentalsWhere } from './contract-end';
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -360,8 +361,10 @@ describe('ContractsService — activación del contrato', () => {
   describe('superposición con otro alquiler activo', () => {
     const OTHER = {
       id: 'con-vigente',
-      startDate: new Date('2025-06-01T12:00:00.000Z'),
-      endDate: new Date('2027-06-01T12:00:00.000Z'),
+      status: 'Activo',
+      startDate: new Date('2025-06-01T00:00:00.000Z'),
+      endDate: new Date('2027-06-01T00:00:00.000Z'),
+      actualEndDate: null,
     };
 
     it('rechaza si otro alquiler activo de la propiedad se pisa con las fechas', async () => {
@@ -375,6 +378,9 @@ describe('ContractsService — activación del contrato', () => {
           contractId: OTHER.id,
           startDate: OTHER.startDate,
           endDate: OTHER.endDate,
+          // Un activo sin fin real ocupa sin fin: no hay día desde el que pueda empezar otro.
+          occupiedUntil: null,
+          availableFrom: null,
         },
       ]);
       expect(mocks.client.propertyOperation.update).not.toHaveBeenCalled();
@@ -385,31 +391,9 @@ describe('ContractsService — activación del contrato', () => {
 
       expect(mocks.client.contract.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            propertyId: PROPERTY_ID,
-            contractType: 'Alquiler',
-            id: { not: CONTRACT_ID },
-            startDate: { lt: DRAFT.endDate },
-            OR: [
-              {
-                status: 'Activo',
-                OR: [
-                  { actualEndDate: null, endDate: { gt: DRAFT.startDate } },
-                  { actualEndDate: { gt: DRAFT.startDate } },
-                ],
-              },
-              // R3: un rescindido con las llaves sin devolver sigue ocupando la propiedad.
-              { status: 'Rescindido', deliveredAt: null, terminationDate: { not: null } },
-              // Un rescindido entregado y un vencido ocupan hasta la posterior entre su fin real y su entrega.
-              {
-                status: 'Rescindido',
-                terminationDate: { not: null },
-                deliveredAt: { not: null },
-                OR: [{ actualEndDate: { gt: DRAFT.startDate } }, { deliveredAt: { gt: DRAFT.startDate } }],
-              },
-              { status: 'Vencido', OR: [{ actualEndDate: { gt: DRAFT.startDate } }, { deliveredAt: { gt: DRAFT.startDate } }] },
-            ],
-          },
+          // La regla de ocupación de `contract-end.ts` (los dos extremos incluidos), sin contarse a sí mismo; el borrador
+          // sin fin real ocupará sin fin.
+          where: occupyingRentalsWhere({ id: CONTRACT_ID, propertyId: PROPERTY_ID, contractType: 'Alquiler', startDate: DRAFT.startDate, endDate: OPEN_END }),
         }),
       );
     });

@@ -118,18 +118,23 @@ describe('Contratos: ocupación hasta la entrega (e2e)', () => {
     });
 
     describe('extender un contrato anterior sobre los días del rescindido', () => {
-      /** C0, del 01/10/2024 al 30/09/2026, sigue Activo (sin entrega) cuando empieza C1. */
+      /**
+       * C0, del 01/10/2024 con fin pactado el 30/06/2026 y prorrogado de palabra hasta el 30/09/2026, sigue Activo cuando
+       * empieza C1: ocupa hasta la prórroga (un activo con el fin pactado vencido y sin prórroga ocuparía sin fin, CP-3318).
+       */
       async function withPrevious(prefix: string) {
         const ctx = await context(prefix);
-        const c0 = (await contract(ctx, '2024-10-01', '2026-09-30', 201)).body;
+        const c0 = (await contract(ctx, '2024-10-01', '2026-06-30', 201)).body;
+        await post(ctx, `contracts/${c0.id}/oral-extension`, { until: '2026-09-30', note: 'Hablado' }).expect(201);
         const c1 = await lateDelivered(ctx);
         return { ctx, c0, c1 };
       }
 
-      it('CP-3293 — un PATCH que extiende el fin pactado se rechaza', async () => {
-        const { ctx, c0, c1 } = await withPrevious('patch');
-        const res = await http().patch(`/api/contracts/${c0.id}`).set(ctx.auth).send({ endDate: '2026-11-25' }).expect(400);
-        expect(res.body.problems).toEqual(overlapWith(c1.id));
+      it('CP-3293 — un contrato anterior activo sin fin real ocupa sin fin: el rescindido de la prueba no se crea sin decidir su final, así que el PATCH sobre sus días no se puede armar (el camino del PATCH lo prueba CP-3312)', async () => {
+        const ctx = await context('patch');
+        const c0 = (await contract(ctx, '2024-10-01', '2026-09-30', 201)).body;
+        const res = await contract(ctx, '2026-10-01', '2028-09-30', 409);
+        expect(res.body).toMatchObject({ error: 'PREVIOUS_CONTRACT_OPEN', previous: { id: c0.id }, suggestedEndsOn: '2026-09-30' });
       });
 
       it('CP-3294 — la prórroga de palabra se rechaza', async () => {
@@ -143,7 +148,8 @@ describe('Contratos: ocupación hasta la entrega (e2e)', () => {
         const res = await post(ctx, `contracts/${c0.id}/renew`, { start: '2026-10-01', end: '2028-09-30', rent: '100000' }).expect(400);
         expect(res.body.problems).toEqual(overlapWith(c1.id));
         const row = await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c0.id } });
-        expect(row.endDate.toISOString().slice(0, 10)).toBe('2026-09-30');
+        expect(row.endDate.toISOString().slice(0, 10)).toBe('2026-06-30');
+        expect(row.actualEndDate!.toISOString().slice(0, 10)).toBe('2026-09-30');
       });
     });
   });
@@ -167,14 +173,17 @@ describe('Contratos: ocupación hasta la entrega (e2e)', () => {
     it('CP-3298 — registrar una entrega posterior al inicio de otro alquiler ya activo responde 409 con ese contrato y la última fecha posible; ese día, se registra', async () => {
       const ctx = await context('entrega-tardia');
       const c1 = (await contract(ctx, '2026-09-01', '2026-10-31', 201)).body;
-      // Terminado el pactado sin entrega, la propiedad se libera para otro desde el día siguiente al fin.
-      const c2 = (await contract(ctx, '2026-11-15', '2028-11-14', 201)).body;
+      // Terminado el pactado sin entrega, C1 sigue ocupando sin fin y no se crea otro: el otro es un dato de antes.
+      const draft = (await contract(ctx, '2026-11-15', '2028-11-14', 201, ContractStatus.Borrador)).body;
+      await prisma.baseClient.contract.update({ where: { id: draft.id }, data: { status: 'Activo', isActive: true } });
+      const c2 = draft;
 
       const res = await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-30' }).expect(409);
-      expect(res.body).toMatchObject({ error: 'HANDOVER_OVERLAPS_CONTRACT', contract: { id: c2.id, startDate: '2026-11-15' }, latestHandover: '2026-11-15' });
+      // El otro ocupa desde su inicio, inclusive: la última fecha posible es el día anterior.
+      expect(res.body).toMatchObject({ error: 'HANDOVER_OVERLAPS_CONTRACT', contract: { id: c2.id, startDate: '2026-11-15' }, latestHandover: '2026-11-14' });
       expect((await prisma.baseClient.contract.findUniqueOrThrow({ where: { id: c1.id } })).status).toBe('Activo');
 
-      await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-15' }).expect(201);
+      await post(ctx, `contracts/${c1.id}/handover`, { deliveredAt: '2026-11-14' }).expect(201);
     });
 
     it('CP-3298 — con un rescindido pendiente de entrega no hay otro activo que pisar: la propiedad sigue ocupada y la entrega tardía se registra', async () => {

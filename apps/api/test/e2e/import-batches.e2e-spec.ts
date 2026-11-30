@@ -565,6 +565,114 @@ describe('Importación por lotes (e2e)', () => {
     expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(1);
   });
 
+  it('CP-3323 — un contrato activo que empieza el mismo día en que termina el anterior de la propiedad se rechaza con OVERLAPPING_ACTIVE_CONTRACT y el motivo dice desde cuándo puede empezar; el día siguiente, entra', async () => {
+    const base = portfolio();
+    await post({ dryRun: false, ...base }).expect(201);
+    const row = (startDate: string) =>
+      ({ ...base.contracts[0], externalRef: 'C-3', startDate, endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined }) as any;
+    // C-1 termina el 31/12/2027, con el fin real decidido (un activo sin fin real ocupa sin fin: CP-3343).
+    await prisma.baseClient.contract.updateMany({ where: { externalRef: 'C-1' }, data: { actualEndDate: new Date('2027-12-31T00:00:00.000Z') } });
+    const blocked = await post({ dryRun: false, contracts: [row('2027-12-31')] }).expect(201);
+    const error = rowFor(blocked, 'C-3').errors[0];
+    expect(error.code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect(error.message).toContain('until 2027-12-31 inclusive: this one can start on 2028-01-01');
+    const ok = await post({ dryRun: false, contracts: [row('2028-01-01')] }).expect(201);
+    expect(rowFor(ok, 'C-3').errors ?? []).toEqual([]);
+  });
+
+  describe('CP-3336 — el vencido viejo y el activo de la misma propiedad, como en una cartera real (sin fechas de fin ni de entrega)', () => {
+    const iso = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
+    const old = () => prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-OLD' } });
+
+    it('entran los dos y el vencido queda entregado con la fecha deducida (el menor entre su fin pactado y el día anterior al activo); la fila lo informa', async () => {
+      const res = await post({ dryRun: false, ...portfolio() }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      const row = await old();
+      expect({ status: row.status, deliveredAt: iso(row.deliveredAt), actualEndDate: iso(row.actualEndDate) }).toEqual({ status: 'Vencido', deliveredAt: '2024-12-31', actualEndDate: '2024-12-31' });
+      expect(rowFor(res, 'C-OLD').notices).toEqual([expect.objectContaining({ code: 'EXPIRED_DELIVERY_DEDUCED' })]);
+    });
+
+    it('con el vencido antes que el activo en el lote, el activo lo cierra por la misma deducción y su fila lo informa', async () => {
+      const body = portfolio();
+      body.contracts = [body.contracts[1], body.contracts[0]];
+      const res = await post({ dryRun: false, ...body }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      expect(iso((await old()).deliveredAt)).toBe('2024-12-31');
+      expect(rowFor(res, 'C-1').notices).toEqual([expect.objectContaining({ code: 'EXPIRED_DELIVERY_DEDUCED' })]);
+    });
+
+    it('sin un contrato posterior en el lote ni en la base, el vencido entra sin decisión; un lote siguiente con el activo lo cierra', async () => {
+      const body = portfolio();
+      await post({ dryRun: false, ...body, contracts: [body.contracts[1]] }).expect(201);
+      expect(await old()).toMatchObject({ status: 'Vencido', isActive: true, closedAt: null, deliveredAt: null, actualEndDate: null });
+      const res = await post({ dryRun: false, contracts: [portfolio().contracts[0]] }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      expect(iso((await old()).deliveredAt)).toBe('2024-12-31');
+    });
+
+    it('con la fecha de entrega en la fila, se usa esa y no se deduce nada', async () => {
+      const body = portfolio();
+      (body.contracts[1] as any).deliveredAt = '2024-11-30';
+      (body.contracts[1] as any).actualEndDate = '2024-11-30';
+      const res = await post({ dryRun: false, ...body }).expect(201);
+      expect(res.body.counts.errors).toBe(0);
+      const row = await old();
+      expect({ deliveredAt: iso(row.deliveredAt), actualEndDate: iso(row.actualEndDate) }).toEqual({ deliveredAt: '2024-11-30', actualEndDate: '2024-11-30' });
+      expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
+    });
+  });
+
+  it('CP-3343 — una fila activa sobre una propiedad con otro activo sin fin real (del lote o de la base) se rechaza con el motivo: no se deduce el final de un activo', async () => {
+    const base = portfolio();
+    const later = { ...base.contracts[0], externalRef: 'C-3', startDate: '2028-01-01', endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    const res = await post({ dryRun: false, ...base, contracts: [base.contracts[0], later] }).expect(201);
+    const error = rowFor(res, 'C-3').errors[0];
+    expect(error.code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect(error.message).toContain('C-1 is active with no real end date');
+    expect(await prisma.baseClient.contract.count({ where: { externalRef: 'C-3' } })).toBe(0);
+    expect((await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } })).actualEndDate).toBeNull();
+  });
+
+  it('CP-3344 — un Archivado (un borrador descartado) no cuenta como contrato posterior: el vencido sin fechas queda sin decisión', async () => {
+    const base = portfolio();
+    const archived = { ...base.contracts[0], status: 'Archivado', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    const res = await post({ dryRun: false, ...base, contracts: [archived, base.contracts[1]] }).expect(201);
+    expect(res.body.counts.errors).toBe(0);
+    expect(await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-OLD' } })).toMatchObject({ deliveredAt: null, actualEndDate: null });
+    expect(rowFor(res, 'C-OLD').notices ?? []).toEqual([]);
+  });
+
+  it('CP-3453 — reenviar un contrato activo ya cargado con un fin real que pisa al posterior se rechaza con OVERLAPPING_ACTIVE_CONTRACT y no cambia nada', async () => {
+    const base = portfolio();
+    await post({ dryRun: false, ...base }).expect(201);
+    await prisma.baseClient.contract.updateMany({ where: { externalRef: 'C-1' }, data: { actualEndDate: new Date('2027-12-31T00:00:00.000Z') } });
+    const later = { ...base.contracts[0], externalRef: 'C-3', startDate: '2028-01-01', endDate: '2029-12-31', adjustmentsHistory: undefined, initialRent: undefined, commission: undefined } as any;
+    expect(rowFor(await post({ dryRun: false, contracts: [later] }).expect(201), 'C-3').errors ?? []).toEqual([]);
+
+    const res = await post({ dryRun: false, contracts: [{ ...base.contracts[0], actualEndDate: '2028-06-30' }] }).expect(201);
+    expect(rowFor(res, 'C-1').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    expect((await prisma.baseClient.contract.findFirstOrThrow({ where: { externalRef: 'C-1' } })).actualEndDate!.toISOString().slice(0, 10)).toBe('2027-12-31');
+  });
+
+  it('CP-3459 — una fila nueva Vencida o Rescindida con fin real o entrega pasa por el control de ocupación, y no acepta un fin real ni una entrega futuros', async () => {
+    const base = portfolio();
+    expect(rowFor(await post({ dryRun: false, ...base, contracts: [base.contracts[0]] }).expect(201), 'C-1').errors ?? []).toEqual([]);
+    const old = { ...base.contracts[1], startDate: '2023-01-01', endDate: '2024-06-30' } as any;
+
+    const overlapping = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-V', actualEndDate: '2025-03-31' }] }).expect(201);
+    expect(rowFor(overlapping, 'C-V').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    // Un rescindido importado (sin fecha de rescisión) ocupa y se factura hasta su fin real, como cualquier rescindido de antes.
+    const rescinded = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-R', status: 'Rescindido', actualEndDate: '2025-03-31' }] }).expect(201);
+    expect(rowFor(rescinded, 'C-R').errors[0].code).toBe('OVERLAPPING_ACTIVE_CONTRACT');
+    const future = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-F', actualEndDate: '2099-01-31' }] }).expect(201);
+    expect(rowFor(future, 'C-F').errors[0].code).toBe('INVALID_DATES');
+    expect(await prisma.baseClient.contract.count({ where: { externalRef: { in: ['C-V', 'C-R', 'C-F'] } } })).toBe(0);
+
+    // Hasta el día anterior al activo, entra.
+    const fits = await post({ dryRun: false, contracts: [{ ...old, externalRef: 'C-V', actualEndDate: '2024-12-31' }] }).expect(201);
+    expect(rowFor(fits, 'C-V').errors ?? []).toEqual([]);
+  });
+
   it('consulta de lotes y filas, con filtro por acción', async () => {
     const body = portfolio();
     body.contracts[0].tenants = ['P-NO-EXISTE'];

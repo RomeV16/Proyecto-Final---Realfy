@@ -137,6 +137,34 @@ describe('ContractDetailView — activación', () => {
     expect(dialog).not.toHaveTextContent('alquilada');
   });
 
+  it('CP-3337 — con el contrato anterior vencido sin entrega, muestra el aviso con la fecha sugerida y, confirmado, activa registrando esa entrega en el mismo pedido', async () => {
+    let calls = 0;
+    mockApi(
+      () => contract(),
+      () =>
+        ++calls === 1
+          ? Promise.reject(
+              new ApiRequestError(409, 'PREVIOUS_CONTRACT_UNDECIDED', 'x', {
+                previous: { id: 'prev-1', startDate: '2024-01-01', endDate: '2025-12-31', tenants: ['Ana Prueba'] },
+                suggestedDeliveredOn: '2025-12-31',
+              }),
+            )
+          : Promise.resolve({}),
+    );
+    const user = await renderDetail();
+    await user.click(activateButton()!);
+    await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
+    expect(await screen.findByText(/inquilino Ana Prueba, vencido el 31\/12\/2025/)).toBeInTheDocument();
+    await user.click(screen.getByRole('checkbox'));
+    await user.click(screen.getByRole('button', { name: 'Registrar la entrega y activar' }));
+    await waitFor(() =>
+      expect(apiClient).toHaveBeenCalledWith('/contracts/c-1/activate', {
+        method: 'POST',
+        body: JSON.stringify({ closePrevious: { contractId: 'prev-1', deliveredOn: '2025-12-31' } }),
+      }),
+    );
+  });
+
   it('cancelar cierra el diálogo sin llamar a la API', async () => {
     mockApi(() => contract());
     const user = await renderDetail();
