@@ -63,8 +63,9 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     };
     const gerente = await login(UserRole.Gerente);
     const ventas = await login(UserRole.Ventas);
+    const liquidaciones = await login(UserRole.Liquidaciones);
     await rawPrisma().tenant.update({ where: { id: admin.user.tenantId }, data: { name: `Inmobiliaria ${tag}` } });
-    return { tenantId: admin.user.tenantId as string, admin: admin.accessToken as string, gerente, ventas };
+    return { tenantId: admin.user.tenantId as string, admin: admin.accessToken as string, gerente, ventas, liquidaciones };
   }
 
   async function createContract(token: string) {
@@ -365,5 +366,75 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     expect(await command('--borrar')).toMatchObject({ code: 2, out: expect.stringContaining('Opción desconocida: --borrar') });
     expect(await command('--inmobiliaria')).toMatchObject({ code: 2 });
     expect((await command('--ayuda')).out).toContain('Por defecto es una PRUEBA');
+  });
+
+  describe('el cargo del mecanismo anterior que descontó la revisión de un mes', () => {
+    /** B con el definitivo: diciembre emitido con 100.000, cargo viejo de 4.550 sin mes; sugiere 510. */
+    async function caseB() {
+      const b = await scenarioB();
+      await officialOctober(b.tenantId);
+      await app.get(AdjustmentsScheduler).run();
+      const [dec] = await review(b.admin, b.contract.id);
+      expect(dec).toMatchObject({ period: '2026-12', collectedBefore: `${P - 100000}.00`, suggested: '510.00' });
+      return b;
+    }
+    const cancel = (token: string, id: string, body: object = {}) => post(token, `/charges/${id}/cancel`, body);
+    const reason = { reason: 'La inmobiliaria no lo reconoce' };
+    /** Lo que el inquilino termina pagando por diciembre: lo emitido más los cargos vigentes de ese mes y los viejos. */
+    async function decemberTotal(b: { contract: { id: string }; dec: { id: string } }) {
+      const charges = await rawPrisma().pendingCharge.findMany({ where: { contractId: b.contract.id, status: { not: 'Anulado' } } });
+      return 100000 + charges.reduce((sum, c) => sum + Number(c.amount), 0);
+    }
+
+    it('CP-3230 — anularlo es de Admin o Gerente con motivo; con el mes ya saldado responde 409 y, deshecho el saldo, el mes vuelve con la sugerencia sin descontarlo', async () => {
+      const b = await caseB();
+      expect((await cancel(b.liquidaciones, b.oldCharge.id, reason).expect(403)).body.error).toBe('OLD_CHARGE_CANCEL_NEEDS_MANAGER');
+      await cancel(b.admin, b.oldCharge.id).expect(400);
+      await post(b.gerente, '/liquidaciones/rent-differences/settle', { contractId: b.contract.id, period: '2026-12', reason: 'Revisado con la inmobiliaria' }).expect(200);
+      // Saldado contando el cargo viejo: anularlo ahora perdería 4.550 sin aviso.
+      const refused = (await cancel(b.gerente, b.oldCharge.id, reason).expect(409)).body;
+      expect(refused).toMatchObject({ error: 'OLD_CHARGE_MONTH_RESOLVED', periods: ['2026-12'], message: expect.stringContaining('deshacé') });
+      expect((await rawPrisma().pendingCharge.findUniqueOrThrow({ where: { id: b.oldCharge.id } })).status).toBe('Pendiente');
+      // El orden correcto: deshacer el saldo, anular el cargo viejo y resolver otra vez.
+      await post(b.admin, '/liquidaciones/rent-differences/unsettle', { contractId: b.contract.id, period: '2026-12', reason: 'Falta anular el cargo viejo' }).expect(200);
+      await cancel(b.gerente, b.oldCharge.id, reason).expect(200);
+      const [dec] = await review(b.admin, b.contract.id);
+      expect(dec).toMatchObject({ period: '2026-12', collectedBefore: '0.00', suggested: `${D - 100000}.00` });
+      const audit = await rawPrisma().auditLog.findFirstOrThrow({ where: { entityId: b.oldCharge.id, changes: { path: ['operation'], equals: 'pending-charge-cancel-old-mechanism' } } });
+      expect(audit.changes).toMatchObject({ reason: reason.reason, periods: ['2026-12'] });
+      await post(b.gerente, '/liquidaciones/rent-differences/charge', { contractId: b.contract.id, period: '2026-12', amount: String(D - 100000), reason: 'Sin el cargo viejo' }).expect(200);
+      expect(await decemberTotal(b)).toBe(D);
+    });
+
+    it('CP-3231 — con el mes convertido en cargo responde 409; anular ese cargo devuelve el mes a la lista (sin saldarlo) y la cuenta termina exacta', async () => {
+      const b = await caseB();
+      await post(b.gerente, '/liquidaciones/rent-differences/charge', { contractId: b.contract.id, period: '2026-12', amount: '510', reason: 'Revisado con la inmobiliaria' }).expect(200);
+      expect(await review(b.admin, b.contract.id)).toEqual([]);
+      expect((await cancel(b.admin, b.oldCharge.id, reason).expect(409)).body).toMatchObject({ error: 'OLD_CHARGE_MONTH_RESOLVED', periods: ['2026-12'] });
+      // Anular el cargo de la diferencia de un mes anterior al cambio deshace la conversión: no lo deja saldado.
+      const difference = await rawPrisma().pendingCharge.findFirstOrThrow({ where: { contractId: b.contract.id, forPeriod: new Date('2026-12-01T00:00:00.000Z') } });
+      await cancel(b.liquidaciones, difference.id, { reason: 'Se rehace' }).expect(403);
+      await cancel(b.gerente, difference.id, { reason: 'Se rehace' }).expect(200);
+      expect(await rawPrisma().rentDifferenceSettlement.count({ where: { contractId: b.contract.id, revokedAt: null } })).toBe(0);
+      expect(await review(b.admin, b.contract.id)).toEqual([expect.objectContaining({ period: '2026-12', suggested: '510.00' })]);
+      await cancel(b.gerente, b.oldCharge.id, reason).expect(200);
+      expect(await review(b.admin, b.contract.id)).toEqual([expect.objectContaining({ period: '2026-12', collectedBefore: '0.00', suggested: `${D - 100000}.00` })]);
+      await post(b.gerente, '/liquidaciones/rent-differences/charge', { contractId: b.contract.id, period: '2026-12', amount: String(D - 100000), reason: 'Sin el cargo viejo' }).expect(200);
+      expect(await decemberTotal(b)).toBe(D);
+    });
+
+    it('CP-3232 — sin resolver el mes, el cargo viejo se anula y la sugerencia deja de descontarlo; un cargo viejo sin mes atribuible también pide motivo', async () => {
+      const b = await caseB();
+      await cancel(b.gerente, b.oldCharge.id, reason).expect(200);
+      expect(await review(b.admin, b.contract.id)).toEqual([expect.objectContaining({ period: '2026-12', suggested: `${D - 100000}.00` })]);
+      const propertyId = (await rawPrisma().contract.findUniqueOrThrow({ where: { id: b.contract.id } })).propertyId;
+      const loose = await rawPrisma().pendingCharge.create({
+        data: { tenantId: b.tenantId, propertyId, contractId: b.contract.id, chargedTo: 'Inquilino', kind: 'AjusteRetroactivo', description: 'Ajuste retroactivo', amount: '100', incurredAt: new Date('2026-12-20T00:00:00.000Z'), sourceType: 'ContractAdjustment', sourceId: 'mecanismo-anterior' } as any,
+      });
+      await post(b.gerente, '/liquidaciones/rent-differences/settle', { contractId: b.contract.id, period: '2026-12', reason: 'Revisado' }).expect(200);
+      // Sin mes en la descripción podría ser de cualquier mes a revisar: con uno resuelto, también 409.
+      expect((await cancel(b.admin, loose.id, reason).expect(409)).body).toMatchObject({ error: 'OLD_CHARGE_MONTH_RESOLVED', periods: ['2026-12'] });
+      await cancel(b.liquidaciones, loose.id, reason).expect(403);
+    });
   });
 });
