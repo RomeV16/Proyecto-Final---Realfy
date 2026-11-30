@@ -6,6 +6,7 @@ import { FileAccessService } from './file-access.service';
 import { FileOwners } from './file-owners';
 import { FileService } from './file.service';
 import { PdfInspector } from './pdf-inspector';
+import { PdfUploadLimiter } from './upload-limiter';
 
 /**
  * Almacén de archivos cifrados (ADR-0024): guardar (`FileService`), abrir y describir (`FileAccessService`) y el
@@ -20,9 +21,10 @@ import { PdfInspector } from './pdf-inspector';
     AccessLogService,
     FileOwners,
     PdfInspector,
+    PdfUploadLimiter,
     FileService,
     FileAccessService,
   ],
-  exports: [OBJECT_STORAGE, AccessLogService, FileService, FileAccessService],
+  exports: [OBJECT_STORAGE, AccessLogService, FileService, FileAccessService, PdfInspector],
 })
 export class FilesModule {}

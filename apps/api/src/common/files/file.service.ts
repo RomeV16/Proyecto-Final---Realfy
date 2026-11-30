@@ -11,10 +11,11 @@ import { OBJECT_STORAGE, type ObjectStorage, privateObjectKey } from '../storage
 import { TenantContextService } from '../tenant/tenant-context.service';
 import type { PortalAudience } from './file-access.policy';
 import { FileOwners } from './file-owners';
-import { MAX_PDF_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
+import { MAX_UPLOAD_BYTES, PURPOSE_RULES, maxBytesFor } from './file-purposes';
 import { downloadName } from './download-headers';
 import { PdfInspector } from './pdf-inspector';
-import { pdfActiveContentError, pdfUnverifiableError, sniffFile } from './sniff';
+import { pdfRejection, sniffFile } from './sniff';
+import { PdfUploadLimiter } from './upload-limiter';
 
 export interface StoreFileInput {
   purpose: FilePurpose;
@@ -51,8 +52,9 @@ const IMAGE_INPUTS = ['jpeg', 'png', 'webp'] as const;
  * privado, con una clave opaca, y deja en `stored_files` lo necesario para abrirlo y decidir quién puede.
  *
  * - El tipo sale del contenido (lista blanca de `sniff.ts`); las imágenes se recodifican siempre (sin EXIF ni GPS,
- *   y sin lo que un archivo políglota traiga escondido). Un PDF pasa por dos capas: el escaneo de bytes y la revisión
- *   estructural con pdf.js en un hilo aparte (`pdf-inspector.ts`), según la regla de PDF del propósito.
+ *   y sin lo que un archivo políglota traiga escondido). Un PDF pasa una barrera barata en los bytes y después la
+ *   revisión que decide, en un hilo aparte (`pdf-inspector.ts`): la estructura completa y pdf.js, según la regla de
+ *   PDF del propósito. Tiene su tope por propósito y un límite de PDF por minuto por usuario y por inmobiliaria.
  * - La clase, el tipo de dueño, los tipos admitidos y la miniatura los fija el propósito en el código.
  * - El nombre original se sanea, toma la extensión del tipo detectado y se guarda cifrado con la clave de datos.
  * - La inmobiliaria es la del pedido (o del proceso) en curso: nunca un dato de quien llama.
@@ -71,6 +73,7 @@ export class FileService {
     private readonly media: MediaService,
     private readonly owners: FileOwners,
     private readonly pdfInspector: PdfInspector,
+    private readonly uploadLimiter: PdfUploadLimiter,
     @Inject(OBJECT_STORAGE) private readonly storage: ObjectStorage,
   ) {}
 
@@ -81,13 +84,16 @@ export class FileService {
       throw new BadRequestException({ error: 'FILE_PURPOSE_NOT_ENABLED', message: 'Este tipo de archivo todavía no se puede guardar.' });
     }
     // El tope mayor antes de mirar el contenido: no se recorre un archivo que de todos modos se rechaza.
-    if (input.content && input.content.length > MAX_PDF_BYTES) throw new FileTooLargeError(MAX_PDF_BYTES);
+    if (input.content && input.content.length > MAX_UPLOAD_BYTES) throw new FileTooLargeError(MAX_UPLOAD_BYTES);
     const sniffed = sniffFile(input.content, rule.kinds, rule.pdf);
-    if (input.content.length > maxBytesFor(sniffed.kind)) throw new FileTooLargeError(maxBytesFor(sniffed.kind));
-    if (sniffed.kind === 'pdf' && rule.pdf.rejectActive) {
-      // Segunda capa: pdf.js en un hilo aparte, con tiempo máximo. Lo que no puede abrir no se guarda.
-      const inspection = await this.pdfInspector.inspect(input.content);
-      if (!inspection.ok) throw inspection.cause === 'unverifiable' ? pdfUnverifiableError() : pdfActiveContentError(inspection.cause);
+    const limit = maxBytesFor(rule, sniffed.kind);
+    if (input.content.length > limit) throw new FileTooLargeError(limit);
+    if (sniffed.kind === 'pdf') {
+      // Cada PDF ocupa un hilo de revisión: primero el límite por minuto (429), después el hilo (503 si está lleno).
+      this.uploadLimiter.take(tenantId, this.actorKey(input));
+      // La revisión que decide: la estructura completa y pdf.js, en un hilo aparte con tiempo máximo.
+      const inspection = await this.pdfInspector.inspect(input.content, rule.pdf);
+      if (!inspection.ok) throw pdfRejection(inspection.cause);
     }
     if (!(await this.owners.exists(rule.ownerType, input.ownerId, tenantId))) {
       throw new NotFoundException({ error: 'FILE_OWNER_NOT_FOUND', message: 'No se encontró a quién pertenece el archivo.' });
@@ -191,6 +197,13 @@ export class FileService {
         },
       });
     });
+  }
+
+  /** Quién sube, para el límite por minuto: la persona del portal, el usuario del personal o el sistema. */
+  private actorKey(input: StoreFileInput): string {
+    if (input.uploadedByPersonId) return `portal:${input.uploadedByPersonId}`;
+    const userId = this.tenantContext.getUserId();
+    return userId ? `staff:${userId}` : 'system';
   }
 
   private requireTenant(): string {

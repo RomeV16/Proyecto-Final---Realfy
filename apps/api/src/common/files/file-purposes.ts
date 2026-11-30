@@ -19,11 +19,22 @@ export interface PurposeRule {
   /** Si se guarda además una miniatura (fila propia). Los documentos de clase A no tienen. */
   thumbnail: boolean;
   /**
-   * Qué se rechaza de un PDF: cifrado (también solo con contraseña de propietario) y contenido activo (acciones,
-   * adjuntos, XFA). Hoy todos los propósitos rechazan los dos. Las boletas (S7) tendrán que decidirlo: llegan de
-   * empresas de servicios, a veces protegidas o con formularios, y rechazarlas deja la boleta sin cargar.
+   * Qué se rechaza de un PDF: cifrado (también solo con contraseña de propietario) y contenido activo (toda acción
+   * que no sea ir a una página del mismo documento, adjuntos, XFA). Hoy todos los propósitos rechazan los dos. Las
+   * boletas (S7) tendrán que decidirlo: llegan de empresas de servicios, a veces protegidas o con formularios, y
+   * rechazarlas deja la boleta sin cargar.
+   *
+   * `allowWebLinks`: hoy todos admiten un enlace http(s) en una anotación de enlace (nunca al abrir ni con un evento).
+   * Un recibo de sueldo, un extracto bancario, un contrato o una boleta traen enlaces al sitio de quien los emite, y
+   * rechazarlos deja afuera documentos legítimos; un enlace web no ejecuta nada y el lector lo muestra antes de abrirlo.
    */
   pdf: PdfRules;
+  /**
+   * Tope de un PDF (0 si el propósito no admite PDF). Un documento de persona (DNI, recibos, garantías) no necesita
+   * más de 10 MB; un contrato escaneado de muchas páginas puede llegar a 15 MB; una boleta de servicios pesa menos
+   * de 1 MB y se le dejan 5 MB.
+   */
+  maxPdfBytes: number;
   /** Roles del personal que alcanzan el archivo; `null` = todo el personal. */
   staffRoles: readonly UserRole[] | null;
   /** Recurso de la política de lectura que además tiene que permitir al rol. */
@@ -31,6 +42,7 @@ export interface PurposeRule {
   portal: PortalRule;
 }
 
+const MB = 1024 * 1024;
 const IMAGES: readonly StoredFileKind[] = ['jpeg', 'png', 'webp'];
 const DOCUMENTS: readonly StoredFileKind[] = [...IMAGES, 'pdf'];
 
@@ -48,6 +60,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: DOCUMENTS,
     thumbnail: false,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 10 * MB,
     staffRoles: null,
     readResource: 'persons.files',
     portal: 'owner-shared',
@@ -58,6 +71,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: DOCUMENTS,
     thumbnail: false,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 15 * MB,
     staffRoles: null,
     readResource: 'persons.files',
     portal: 'contract-shared',
@@ -68,6 +82,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: IMAGES,
     thumbnail: true,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 0,
     staffRoles: null,
     readResource: null,
     portal: 'ticket',
@@ -78,6 +93,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: IMAGES,
     thumbnail: true,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 0,
     staffRoles: null,
     readResource: null,
     portal: 'none',
@@ -88,6 +104,7 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: [],
     thumbnail: false,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 0,
     staffRoles: BILLING_READ_ROLES,
     readResource: 'invoices',
     portal: 'none',
@@ -98,13 +115,18 @@ export const PURPOSE_RULES: Readonly<Record<FilePurpose, PurposeRule>> = {
     kinds: ['pdf'],
     thumbnail: false,
     pdf: STRICT_PDF_RULES,
+    maxPdfBytes: 5 * MB,
     staffRoles: BILLING_READ_ROLES,
     readResource: null,
     portal: 'none',
   },
 };
 
-/** Topes de subida (plan de documentos, §3.4): un contrato escaneado puede pasar los 10 MB. */
-export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-export const MAX_PDF_BYTES = 15 * 1024 * 1024;
-export const maxBytesFor = (kind: StoredFileKind): number => (kind === 'pdf' ? MAX_PDF_BYTES : MAX_IMAGE_BYTES);
+/** Tope de una imagen (plan de documentos, §3.4): se recodifica siempre, así que lo que se guarda es menor. */
+export const MAX_IMAGE_BYTES = 10 * MB;
+
+/** El tope del contenido según el propósito y el tipo detectado. */
+export const maxBytesFor = (rule: PurposeRule, kind: StoredFileKind): number => (kind === 'pdf' ? rule.maxPdfBytes : MAX_IMAGE_BYTES);
+
+/** El mayor tope de todos: se controla antes de mirar el contenido, para no recorrer un archivo que se rechaza igual. */
+export const MAX_UPLOAD_BYTES = Math.max(MAX_IMAGE_BYTES, ...Object.values(PURPOSE_RULES).map((rule) => rule.maxPdfBytes));
