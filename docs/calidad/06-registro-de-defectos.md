@@ -6273,3 +6273,82 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** en el almacén nuevo (`common/files/sniff.ts`) la firma tiene que estar en el primer byte y, además, se rechazan los PDF activos o cifrados. **Abierto** en los flujos actuales (documentos de persona y boletas), que siguen usando `detectFileType` hasta que se muden al almacén.
 - **Prueba de regresión:** CP-3353 (el almacén).
 - **Evidencia:** CP-3353 pasa con el almacén (30 nov, local). El comportamiento de `detectFileType` se verificó leyendo el código, no con una prueba.
+
+
+## DEF-606 — Un PDF armado bloqueaba el proceso durante minutos u horas
+
+- **Requisito afectado:** disponibilidad de la API (almacén de archivos).
+- **Origen:** revisión de seguridad del pedido #284 (H1).
+- **Casos que lo detectan:** CP-3382.
+- **Severidad:** alta (cuando un flujo guarde en el almacén; hoy ninguno lo hace).
+- **Resultado obtenido:** `sniffFile` sobre `stream`/`endstream` repetidos sin ningún `obj` tardaba 25 s por MB al cuadrado (unas 1,5 horas para 15 MB) en el hilo principal, y aceptaba el archivo.
+- **Causa raíz:** por cada flujo se buscaba `obj` hacia atrás y se recorría el prefijo entero.
+- **Corrección:** escaneo de una sola pasada, con el diccionario tomado por `<<…>>` balanceado en una ventana de 4 KB y topes de flujos y de bytes descomprimidos (pasarlos es `PDF_UNVERIFIABLE`).
+- **Prueba de regresión:** CP-3382.
+- **Evidencia rojo/verde:** con el arnés del revisor sobre el código anterior, 0,125 / 0,25 / 0,5 / 1 MB tardaron 0,44 / 1,6 / 6 / 25 s; con la corrección, 2 MB se resuelven en 33 ms. Ejecutado en local (30 nov).
+
+## DEF-607 — El detector de contenido activo en PDF se esquivaba de cuatro formas
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** revisión de seguridad del pedido #284 (H2).
+- **Casos que lo detectan:** CP-3383, CP-3385, CP-3386.
+- **Severidad:** alta.
+- **Resultado obtenido:** un catálogo con `/OpenAction` JavaScript dentro de un flujo de objetos se aceptaba si el diccionario tenía una clave con `obj`, si `stream` iba seguido solo de CR, sin `/Type /ObjStm` o con predictor PNG; pdf.js los lee con la acción intacta. El ADR afirmaba lo contrario.
+- **Causa raíz:** un escaneo de bytes que dependía de la forma del diccionario y solo descomprimía los flujos marcados como de objetos, sin predictor.
+- **Corrección:** (a) el escaneo acepta CR, toma el diccionario balanceado, descomprime todo flujo `FlateDecode` que no sea una imagen y deshace el predictor PNG; (b) segunda capa con pdf.js en un hilo aparte, con tiempo y memoria máximos, que rechaza acciones, adjuntos, XFA y lo que no puede abrir. Regla de PDF por propósito y mensaje con la causa. El ADR dice qué no se garantiza (un lector propietario).
+- **Prueba de regresión:** CP-3383 a CP-3386.
+- **Evidencia rojo/verde:** con el arnés del revisor, las cuatro variantes se aceptaban; CP-3386 guardaba la variante de filtros encadenados. Pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-608 — La memoria de las descargas no estaba acotada y una lectura colgada retenía el semáforo
+
+- **Requisito afectado:** disponibilidad de la API.
+- **Origen:** revisión de seguridad del pedido #284 (M1).
+- **Casos que lo detectan:** CP-3387 a CP-3389.
+- **Severidad:** media.
+- **Resultado obtenido:** el semáforo de 4 descifrados se liberaba antes de enviar la respuesta (el búfer seguía en memoria), el cliente S3 no tenía tiempos máximos, la cola no tenía tope y las miniaturas esperaban detrás de documentos grandes.
+- **Corrección:** memoria tomada por bytes (cifrado más descifrado) en dos carriles (64 MB originales, 16 MB miniaturas), devuelta al terminar o cortarse la respuesta; cola con tope y espera de 10 s (503 `FILES_BUSY` con `Retry-After`); tiempo máximo de cada operación del almacenamiento.
+- **Prueba de regresión:** CP-3387 a CP-3389.
+- **Evidencia rojo/verde:** CP-3389 quedaba colgado contra el código anterior y CP-3387/CP-3388 no compilaban (no existía el semáforo por bytes); pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-609 — La pantalla de permisos y el manual prometían ocultar los documentos que todavía no están en el almacén
+
+- **Requisito afectado:** documentación y textos de la interfaz.
+- **Origen:** revisión de seguridad del pedido #284 (M2).
+- **Casos que lo detectan:** CP-3381.
+- **Severidad:** media (un Admin podía creer que Ventas no ve los DNI ya cargados, y los ve).
+- **Corrección:** la fila, el manual, el ADR, la referencia de la API y el despliegue dicen que `persons.files` rige hoy solo para el almacén cifrado y que los documentos ya cargados pasan a él en la próxima versión.
+- **Prueba de regresión:** CP-3381.
+- **Evidencia rojo/verde:** CP-3381 falló con el texto anterior y pasa con el nuevo. Ejecutado en local (30 nov).
+
+## DEF-610 — La IP del registro de accesos y de la auditoría la elegía el cliente
+
+- **Requisito afectado:** trazabilidad (registro de accesos, auditoría).
+- **Origen:** revisión de seguridad del pedido #284 (M3).
+- **Casos que lo detectan:** CP-3401.
+- **Severidad:** media.
+- **Resultado obtenido:** se guardaba el primer valor de `X-Forwarded-For`, que escribe el cliente, sin validar ni acotar.
+- **Corrección:** `req.ip` (con `trust proxy` en 1, el mismo criterio del limitador), validada como IP y de a lo sumo 64 caracteres.
+- **Prueba de regresión:** CP-3401.
+- **Evidencia rojo/verde:** CP-3401 falló contra el código anterior y pasa con la corrección. Ejecutado en local (30 nov).
+
+## DEF-611 — Orden, atomicidad y alcance del registro de la apertura
+
+- **Requisito afectado:** autorización y registro de los archivos.
+- **Origen:** revisión de seguridad del pedido #284 (B1, B2, B6, B8, B10, B12).
+- **Casos que lo detectan:** CP-3390, CP-3391, CP-3392, CP-3395, CP-3396, CP-3397.
+- **Severidad:** baja.
+- **Resultado obtenido:** `/meta` no registraba rechazos ni la entrega del nombre; pedidos simultáneos pasaban el tope de volumen; con `?variant=thumb` la miniatura se buscaba antes de la política; un PDF podía pedirse en línea (el visor de Chromium no corre con la CSP `sandbox`); un micrositio podía hacer pedidos con la cookie del personal; cada 404 por un id inventado agregaba una fila sin tope; la fila `Granted` se escribía después de leer el objeto.
+- **Corrección:** `/meta` registra (acción `Meta`); la fila `Granted` se escribe antes de leer, en una transacción con bloqueo por usuario que cuenta el volumen; la política va antes de la miniatura; un PDF se descarga siempre; `Sec-Fetch-Site: cross-site` y un `Referer` ajeno a la web dan 403 `FILE_ORIGIN_FORBIDDEN`; los 404 por ids inexistentes se registran hasta 20 por usuario y hora.
+- **Prueba de regresión:** CP-3390 a CP-3397.
+- **Evidencia rojo/verde:** CP-3390, CP-3391, CP-3392, CP-3395, CP-3396 y CP-3397 fallaron contra el código anterior (CP-3393 ya pasaba); pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-612 — Integridad del almacén que dependía de no tener escritura en la base
+
+- **Requisito afectado:** almacén de archivos, clave maestra y política de lectura.
+- **Origen:** revisión de seguridad del pedido #284 (B3, B4, B5, B7, B11, B14).
+- **Casos que lo detectan:** CP-3398, CP-3399, CP-3400, CP-3402, CP-3404.
+- **Severidad:** baja.
+- **Resultado obtenido:** la base aceptaba un documento marcado de clase B (salía del control de volumen) y un dueño que no correspondía al propósito; el nombre cifrado se abría con otro propósito o variante; un sustituto UTF-16 suelto hacía lanzar a `Content-Disposition`; una versión de clave en uso sin testigo se aceptaba y el proveedor de versiones en uso era opcional; la verificación 55 miraba las restricciones solo por su nombre; una web anterior al recurso nuevo recibía 400 al guardar la política.
+- **Corrección:** restricciones de la base (clase y dueño por propósito, miniatura con original y única) y la clase tomada del propósito en el código; propósito y variante en los datos asociados del nombre; nombres bien formados y cortados por puntos de código; versión en uso sin testigo en `key-mismatch` y proveedor obligatorio fuera de pruebas; verificación 55 por comportamiento; `persons.files` faltante al guardar conserva su valor.
+- **Prueba de regresión:** CP-3398 a CP-3400, CP-3402, CP-3404.
+- **Evidencia rojo/verde:** cada caso falló contra el código anterior y pasa con la corrección; la verificación 55 nueva devolvió filas con restricciones cambiadas a propósito dentro de una transacción. Ejecutado en local (30 nov).
