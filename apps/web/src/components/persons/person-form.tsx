@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
-import { useCanRead } from '@/lib/permissions';
+import { useReadAccessForWrite } from '@/lib/permissions';
 import { optionalText, withoutUndefined } from '@/lib/form-body';
 import { formatCuitInput } from '@/lib/cuit';
 
@@ -62,9 +62,12 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
   });
 
   // A quien la política le oculta los documentos, la ficha le llega sin DNI ni CUIT: al editar no se mandan vacíos
-  // (borrarían los guardados); solo se mandan si los escribe.
-  const canReadDocument = useCanRead('persons.document');
+  // (borrarían los guardados); solo se mandan si los escribe. Mientras la política carga, cuenta como oculto y no se
+  // deja guardar.
+  const { canRead: canReadDocument, loading: policyLoading } = useReadAccessForWrite('persons.document');
+  const waitingPolicy = mode === 'edit' && policyLoading;
   const handleSubmit = submit(async () => {
+    if (waitingPolicy) return;
     const text = (value: string) => optionalText(value, mode);
     const document = (value: string) => (mode === 'edit' && !canReadDocument && !value.trim() ? undefined : text(value));
     const body: Record<string, unknown> = withoutUndefined({
@@ -102,7 +105,7 @@ export function PersonForm({ mode, initialData, personId, onSuccess, onCancel }:
     <FormShell
       onSubmit={handleSubmit}
       submitLabel={submitting ? (mode === 'create' ? tForm('creating') : tForm('updating')) : tForm('submit')}
-      submitBusy={submitting}
+      submitBusy={submitting || waitingPolicy}
       secondaryAction={onCancel ? { label: tCommon('cancel'), onClick: onCancel } : undefined}
     >
       {formError != null &&

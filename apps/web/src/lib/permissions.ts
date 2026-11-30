@@ -214,6 +214,16 @@ export function useCan(action: Action): boolean {
 }
 
 /**
+ * Lectura de un recurso sensible para decidir qué se ESCRIBE (no qué se muestra): mientras la política se consulta
+ * cuenta como «no puede leer» y `loading` es verdadero, para que un formulario no mande vacío un dato que le llegó
+ * oculto ni deje guardar antes de saberlo.
+ */
+export function useReadAccessForWrite(resource: ReadResource): { canRead: boolean; loading: boolean } {
+  const access = useReadAccess();
+  return { canRead: access?.[resource] === true, loading: access === null };
+}
+
+/**
  * `true` si la política de lectura de la inmobiliaria deja al rol del usuario
  * leer el recurso sensible. Mientras se consulta se asume que sí: la API es la
  * que niega (403 `READ_FORBIDDEN`) o enmascara el dato, y la web solo oculta.

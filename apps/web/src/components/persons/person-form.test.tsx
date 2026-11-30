@@ -4,11 +4,11 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderEs } from '../index-data/test-utils';
 
-const { apiClient, readAccess } = vi.hoisted(() => ({ apiClient: vi.fn(), readAccess: { document: true } }));
+const { apiClient, readAccess } = vi.hoisted(() => ({ apiClient: vi.fn(), readAccess: { document: true, loading: false } }));
 
 // La política de lectura del rol: por defecto lo lee todo; un caso la cierra para los documentos.
 vi.mock('@/lib/read-access', () => ({
-  useReadAccess: () => ({ 'persons.document': readAccess.document, 'persons.bankAccounts': true }),
+  useReadAccess: () => (readAccess.loading ? null : { 'persons.document': readAccess.document, 'persons.bankAccounts': true }),
 }));
 
 vi.mock('@/lib/api-client', async (importOriginal) => ({
@@ -40,6 +40,17 @@ describe('PersonForm', () => {
   beforeEach(() => {
     apiClient.mockReset();
     readAccess.document = true;
+    readAccess.loading = false;
+  });
+
+  it('CP-3132 — mientras la política de lectura carga, la edición no se puede guardar (no manda nada)', async () => {
+    readAccess.loading = true;
+    const user = userEvent.setup({ delay: null });
+    renderEs(<PersonForm mode="edit" personId="pe-1" initialData={{ ...existing, cuit: '' }} onSuccess={vi.fn()} />);
+    const save = screen.getByRole('button', { name: /Guardar persona|Actualizando|Guardando/ });
+    expect(save).toBeDisabled();
+    await user.click(save);
+    expect(apiClient).not.toHaveBeenCalled();
   });
 
   it('CP-3128 — sin permiso para ver documentos, al editar no manda vacíos el DNI ni el CUIT ocultos (los borraría); si los escribe, sí', async () => {

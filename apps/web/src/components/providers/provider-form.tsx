@@ -4,7 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { isValidCuit } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { useCanRead } from '@/lib/permissions';
+import { useReadAccessForWrite } from '@/lib/permissions';
 import { formatCuitInput } from '@/lib/cuit';
 import { Link } from '@/i18n/navigation';
 import { optionalText, withoutUndefined, type FormMode } from '@/lib/form-body';
@@ -74,7 +74,9 @@ interface ProviderFormProps {
 export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, cancelSlot }: ProviderFormProps) {
   const tForm = useTranslations('providers.form');
   const tCommon = useTranslations('common');
-  const canReadDocument = useCanRead('persons.document');
+  // Mientras la política de lectura carga, el CUIT cuenta como oculto (no se manda vacío) y no se deja guardar.
+  const { canRead: canReadDocument, loading: policyLoading } = useReadAccessForWrite('persons.document');
+  const waitingPolicy = mode === 'edit' && policyLoading;
 
   const [values, setValues] = useState<ProviderFormValues>({ ...EMPTY, ...initial });
   const [submitting, setSubmitting] = useState(false);
@@ -95,6 +97,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (waitingPolicy) return;
     if (!canSubmit) {
       setError(tForm('requiredFields'));
       return;
@@ -259,7 +262,7 @@ export function ProviderForm({ mode, providerId, initial, onSaved, onCancel, can
       </div>
 
       <div className="flex items-center gap-3">
-        <Button type="submit" variant="primary" disabled={submitting}>
+        <Button type="submit" variant="primary" disabled={submitting || waitingPolicy}>
           {submitting ? (
             <>
               <Spinner className="h-4 w-4 text-white" />
