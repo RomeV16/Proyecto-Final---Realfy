@@ -8,8 +8,9 @@ lectura y la detección de tipo por contenido. Ningún flujo del usuario guarda 
 de persona, los del contrato, las fotos de reclamos, las de propiedades (con su copia pública), el Libro IVA y las
 boletas se mudan de a uno en pedidos posteriores, sin volver a tocar estas decisiones. **Hasta que se muden, los
 documentos de persona ya cargados se siguen leyendo como antes (con su dirección directa, para todo rol que ve la
-ficha): `persons.files` todavía no los oculta.** La revisión de seguridad del pedido (#284) cambió la revisión de los
-PDF, la memoria de las descargas, el registro y varias restricciones; este texto describe el resultado.
+ficha): `persons.files` todavía no los oculta.** Las dos pasadas de la revisión de seguridad del pedido (#284)
+cambiaron la revisión de los PDF, la memoria y el envío de las descargas, el registro y varias restricciones; este
+texto describe el resultado.
 
 ## Fecha
 
@@ -51,33 +52,57 @@ versionada; falta dónde se guardan los objetos, cómo se leen y quién puede.
   firma de PDF tiene que estar en el primer byte). Se rechazan SVG, HTML, GIF, TIFF y todo lo demás. Las imágenes se
   recodifican siempre a JPEG (sin EXIF ni GPS, con la orientación aplicada). El tipo guardado y el de la respuesta es
   el detectado.
-- **Un PDF pasa por dos capas**, según la regla de PDF del propósito (`pdf` en `file-purposes.ts`; hoy todos
-  rechazan cifrados y contenido activo):
-  1. **Escaneo de bytes** (`sniff.ts`), de una sola pasada y con topes (20 000 flujos, 16 MB descomprimidos por flujo y
-     48 MB en total; pasarlos es `PDF_UNVERIFIABLE`). Busca, también con escapes `#xx`, los nombres `/JavaScript`,
-     `/JS`, `/Launch`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/RichMedia`, archivos adjuntos, `/XFA` y
-     `/Encrypt`, en el texto del archivo y dentro de todo flujo `FlateDecode` que no sea una imagen (con o sin
-     `/Type /ObjStm`, con fin de línea CR, LF o CRLF, con el diccionario tomado por `<<…>>` balanceado en una ventana
-     de 4 KB, y con el predictor PNG deshecho; un predictor TIFF no se puede verificar). No descomprime cadenas de
-     filtros ni otros filtros: eso queda para la segunda capa.
-  2. **Revisión estructural con pdf.js** (`pdf-inspector.ts`, la biblioteca `unpdf` que ya lee las boletas), en un
-     hilo aparte (`worker_threads`) con tiempo máximo real de 10 s (al vencer se termina el hilo), 256 MB de memoria del
-     hilo, a lo sumo dos revisiones a la vez, sin ejecutar guiones, sin fuentes del sistema ni de la web y sin XFA.
-     Rechaza JavaScript del documento, de las páginas o de los campos (incluye `/OpenAction` y `/AA` con guion),
-     adjuntos (también como anotación), enlaces que abren un programa u otro archivo (`Launch`, `GoToR`: un destino que
-     no es `http`, `https` ni `mailto`), XFA, más de 300 páginas y todo lo que pdf.js no puede abrir. Corre en un hilo
-     porque pdf.js es síncrono por tramos y no tiene tiempo máximo propio (una revisión dura del orden de 90 ms con el
-     arranque del hilo, pero un archivo armado podría ocuparlo mucho más).
+- **Un PDF se revisa como lo lee un lector**, según la regla de PDF del propósito (`pdf` en `file-purposes.ts`; hoy
+  todos rechazan cifrados y contenido activo, y admiten enlaces web):
+  1. **Primera barrera barata** (`sniff.ts`), en el hilo del pedido: busca en los bytes, sin copiarlos ni pasarlos a
+     texto, `/Encrypt` y los nombres activos escritos en claro (`/JavaScript`, `/JS`, `/Launch`, `/SubmitForm`,
+     `/ImportData`, `/GoToR`, `/GoToE`, `/RichMedia`, `/EmbeddedFile(s)`, `/XFA`). Corta lo obvio sin ocupar un hilo;
+     15 MB se recorren en milisegundos. No decide nada más: no decodifica escapes ni descomprime.
+  2. **La revisión que decide**, en un grupo de dos hilos persistentes (`pdf-inspector.ts` y
+     `pdf-inspector.worker.ts`, su propio punto de entrada del build):
+     - **La estructura** (`pdf-structure.ts`): un analizador de una sola pasada sobre el `Buffer` que separa los
+       objetos, salta los datos de los flujos y descomprime los flujos de objetos —todo flujo con `/N` y `/First`, que
+       es lo que pdf.js exige para leerlos, sin importar `/Subtype` ni lo que haya entre `>>` y `stream`— con Flate,
+       ASCIIHex, ASCII85 y el predictor PNG. Revisa **cada diccionario de cada objeto**, también los de las
+       actualizaciones incrementales y los que una tabla de referencias rota deja sin referencia (un lector que
+       repara el archivo los encuentra), con los nombres ya sin escapes `#xx`. Y exige que **todo lugar desde donde
+       pdf.js puede leer un objeto sea uno que el analizador leyó**: cada `n g obj` y cada `trailer` que encontraría la
+       reparación de pdf.js (que los busca en todo el texto, también dentro de los datos de un flujo, de un texto o de
+       un comentario, y se queda con el último), cada posición a la que salta (entradas de las tablas y de los flujos
+       de referencias, `startxref`, `/Prev`, `/XRefStm`, la tabla de un archivo linealizado) y cada posición de la
+       cabecera de un flujo de objetos; si no, el PDF no se puede verificar. Rechaza toda acción que no sea `GoTo`
+       (un destino del mismo documento) o un `URI` http(s) en un enlace, y en el `/OpenAction` o un `/AA` (los que se
+       disparan solos) solo admite un destino o un `GoTo`, también por referencia; además `/JS`, `/JavaScript`, el
+       guion de una vista 3D, las anotaciones 3D, de película y de sonido, los adjuntos (`/EmbeddedFiles`, `/EF`,
+       `FileAttachment`, `RichMedia`), XFA y `/Encrypt`. **No se puede verificar** —y se rechaza— un flujo de objetos
+       con otro filtro o que no descomprime, un predictor TIFF, la palabra `stream` sin diccionario, un tipo de acción
+       o una dirección escritos como referencia, un disparador que apunta a un objeto que no está, y pasar cualquier
+       tope (4 millones de símbolos, 64 KB por símbolo, 100 niveles, 20 000 flujos, 16 MB descomprimidos por flujo y
+       48 MB en total). No copia el archivo ni lo pasa a texto: un PDF de 15 MB armado con escapes se resuelve en
+       30 ms.
+     - **pdf.js** (`unpdf`, la biblioteca que ya lee las boletas), si la estructura pasa, como segunda opinión: guiones
+       del documento, de las páginas y de los campos, adjuntos (`getAttachments()` devuelve un `Map`), XFA, enlaces a
+       algo que no es http(s), más de 200 páginas, más de 2000 anotaciones y todo lo que no puede abrir. pdf.js no
+       expone las acciones que no son JavaScript (un `Launch` en el `/OpenAction`, un botón con `SubmitForm`): por eso
+       decide la estructura, no pdf.js.
+     - Cada hilo revisa de a un PDF con 5 s de tiempo máximo real (al vencer se termina el hilo y se arranca otro) y
+       256 MB de memoria; la cola tiene tope (8) y espera máxima (10 s): al pasarlos, 503 `FILES_BUSY` reintentable.
+       Lo más lento legítimo que se midió es un documento de texto de 150 páginas, 1,3 s; un escaneo de 30 páginas
+       (12 MB), 40 ms. La salud (`/api/health`, campo `pdf`) revisa un PDF mínimo: si el hilo no arranca, 503.
 
   Los rechazos dicen la causa (`cause`: `encrypted`, `actions`, `attachments`, `xfa`, `unverifiable`) y un mensaje
   que le dice al usuario qué hacer (quitar la contraseña, imprimirlo de nuevo como PDF). Las boletas (S7), que llegan
-  de empresas de servicios, tendrán que decidir su propia regla: rechazarlas deja la boleta sin cargar.
-- **Topes**: 10 MB para imágenes y 15 MB para PDF, en memoria (el cifrado es de una pasada, ADR-0021).
+  de empresas de servicios, tendrán que decidir su propia regla: rechazarlas deja la boleta sin cargar. Cada PDF
+  ocupa un hilo: se admiten 20 por minuto por usuario y 60 por inmobiliaria (429 `PDF_UPLOAD_RATE_LIMITED`).
+- **Topes**, en memoria (el cifrado es de una pasada, ADR-0021): 10 MB para imágenes; para un PDF, según el
+  propósito: 10 MB un documento de persona (un DNI, recibos, una garantía), 15 MB un contrato escaneado de muchas
+  páginas, 5 MB una boleta.
 - **Memoria de las descargas**: cada apertura toma su tamaño (cifrado más descifrado) de un semáforo por bytes —64 MB
   para los originales y 16 MB aparte para las miniaturas, que así no esperan detrás de documentos grandes— y lo
   devuelve cuando la respuesta terminó o el cliente cortó. La cola tiene tope (32 y 64 pedidos) y la espera, 10 s; al
   pasarlos, 503 `FILES_BUSY` con `Retry-After`. Cada operación del almacenamiento tiene tiempo máximo (`S3_TIMEOUT_MS`,
-  30 s, y 5 s para conectar): una lectura colgada no retiene memoria ni un lugar para siempre.
+  30 s, y 5 s para conectar), y el envío también: 15 s más lo que tarda a 128 KB/s, hasta 3 minutos; al vencer se corta
+  la conexión. Una lectura colgada o un cliente que lee de a pocos bytes no retienen memoria ni un lugar para siempre.
 
 ### Nombre original cifrado y hash del objeto cifrado
 
@@ -145,11 +170,13 @@ aunque una ruta futura lo traiga por error, no le llega a quien no abre document
 
 `sensitive_access_logs` guarda las aperturas concedidas y los rechazos de un documento, los rechazos y las aperturas
 del original de un archivo B, la entrega del nombre de un documento en los metadatos (acción `Meta`) y sus rechazos,
-cada subida y cada eliminación: quién (con la IP de confianza, la que deja el proxy de la plataforma), qué archivo, la
-acción, el resultado y el motivo, nunca el nombre ni el contenido. No todo rechazo deja fila: los 400 de parámetros,
-los 401 y los 429 del limitador no llegan al servicio; un rechazo cuya fila no se pudo escribir sigue siendo un
-rechazo; y de los 404 de ids que no existen se registran a lo sumo 20 por usuario y hora, para que nadie llene la
-tabla. El código solo inserta, y un disparador de la base rechaza `UPDATE`, `DELETE` y `TRUNCATE`. La tabla no tiene
+cada subida y cada eliminación: quién (con la IP de confianza, la que deja el proxy de la plataforma; los saltos de
+confianza se fijan con `TRUST_PROXY_HOPS`, 1 por defecto), qué archivo, la acción, el resultado y el motivo, nunca el
+nombre ni el contenido. No todo rechazo deja fila: los 400 de parámetros, los 401 y los 429 del limitador no llegan
+al servicio; un rechazo cuya fila no se pudo escribir sigue siendo un rechazo; de los 404 de ids que no existen se
+registran a lo sumo 20 por usuario y hora, para que nadie llene la tabla; y de los 503 `FILES_BUSY`, uno por usuario y
+minuto (con el servicio saturado, una fila por rechazo cargaría la base justo cuando sobra), con los demás contados en
+el registro de la API. El código solo inserta, y un disparador de la base rechaza `UPDATE`, `DELETE` y `TRUNCATE`. La tabla no tiene
 relaciones: ninguna cascada la borra. Las pruebas no la vacían: sus filas quedan separadas por inmobiliaria.
 
 **Crecimiento y retención:** el disparador impide toda purga, también una por retención (la IP y el navegador del
@@ -171,14 +198,28 @@ sin el almacén (un comando de operación) no puede saltear la comprobación.
 sus copias o el repositorio no puede leer el contenido ni el nombre de ningún archivo, ni hacer pasar un objeto por
 otro (ADR-0021). Otra inmobiliaria no puede saber si un archivo existe. Ningún rol abre un archivo del almacén de un
 documento sin `persons.files`, y cada apertura concedida queda registrada antes de leer el objeto. Un PDF armado no
-bloquea el proceso: el escaneo de bytes es lineal y con topes, y pdf.js corre en un hilo aparte con tiempo máximo.
+bloquea el proceso: la barrera del hilo del pedido es lineal y no copia el archivo, y la revisión corre en un hilo
+aparte con tiempo, memoria, cola y trabajo acotados. Un PDF guardado no tiene, en ningún objeto que el analizador
+separa (también los de los flujos de objetos y los que una tabla rota deja sueltos), una acción que no sea ir a una
+página del documento o un enlace http(s), ni JavaScript, adjuntos, XFA ni anotaciones multimedia.
 
 **Solo se mitiga:**
-- El contenido activo de un PDF. Las dos capas rechazan lo que pdf.js ve como acción, adjunto o XFA y lo que el
-  escaneo encuentra por nombre, pero **no se garantiza lo que haga un lector propietario** (Acrobat u otro de
-  escritorio), que puede interpretar distinto un archivo armado; tampoco se ve una acción no JavaScript en el
-  `/OpenAction` del catálogo si va en un flujo con filtros encadenados (pdf.js no la expone y el escaneo no descomprime
-  esa cadena). La CSP con `sandbox` protege la pestaña del navegador, no a quien descarga el archivo.
+- Lo que un lector de escritorio haga con un PDF. Lo que queda, exactamente:
+  - **Un lector que lea el archivo distinto que pdf.js.** La revisión cierra los lugares desde donde pdf.js 6 lee
+    un objeto (lo comprobó con objetos escondidos en los datos de un flujo, en un comentario, en un texto y dentro de
+    un flujo de objetos, que pdf.js carga y la revisión rechaza). Otro lector puede reparar un archivo roto con otras
+    reglas y encontrar un objeto en un lugar que pdf.js no mira; no se probó con Acrobat ni con otros de escritorio.
+  - **Los errores del propio lector.** La revisión mira la estructura, no las fuentes, las imágenes (JBIG2, JPEG 2000)
+    ni los operadores de dibujo: un archivo que aprovecha un error del lector al dibujar una página no se detecta.
+  - **Los enlaces web**, que todos los propósitos admiten en una anotación de enlace: un enlace a un sitio engañoso
+    pasa (el lector muestra la dirección y pide confirmación antes de abrirla). Los demás enlaces (`mailto:`,
+    `file:`, relativos) se rechazan: de 80 PDF reales de distintos generadores, 67 pasan y los 13 rechazados lo son
+    solo por esos enlaces (3 `mailto:`, 6 `file:`, 4 relativos u otros).
+  - **Lo que dice el documento**: un texto que engaña a quien lo lee no es contenido activo.
+
+  Que el PDF **salga siempre como descarga no protege a un lector de escritorio**: la CSP con `sandbox` y
+  `attachment` protegen la pestaña del navegador; quien guarda el archivo y lo abre en Acrobat queda expuesto a lo
+  de arriba como con cualquier PDF que recibe.
 - El volumen: detecta y frena una descarga masiva con una cuenta robada, no la impide del todo.
 - El origen del pedido: un micrositio que suprime el `Referer` a propósito no queda bloqueado (el navegador lo marca
   `same-site`); su pedido igual queda registrado y cuenta para el volumen, y no puede leer la imagen sin CORS.
@@ -211,9 +252,16 @@ almacenamiento; el usuario propio limitado a sus buckets queda para el cambio de
   deja cambiarlo sin tocar el almacén.
 - **Descifrado por partes, en flujo:** con los topes de 10 y 15 MB no hace falta; el byte de formato del ADR-0021
   deja sumarlo.
-- **Solo el escaneo de bytes para los PDF:** la revisión del pedido mostró cuatro formas triviales de esquivarlo; pdf.js
-  ve lo que ve un lector.
+- **15 MB para todo PDF:** un documento de persona no los necesita; un tope más chico achica lo que un archivo armado
+  puede pedir de memoria y de tiempo.
+- **Un escaneo de bytes como capa que decide:** la revisión del pedido lo esquivó dos veces (primero con cuatro
+  formas de escribir el flujo de objetos; después con `/Subtype /Image` o un comentario entre `>>` y `stream`) y un
+  archivo de escapes lo hacía tardar segundos y pedir cientos de MB. Queda solo como barrera barata.
+- **pdf.js como capa que decide:** no expone las acciones que no son JavaScript (`Launch`, `SubmitForm`, `GoToR` en un
+  `/OpenAction`, en un `/AA` o en un botón) ni el diccionario crudo: sus clases internas no se exportan. Leerlas por
+  otro camino de la biblioteca no es posible sin depender de su código interno.
 - **pdf.js en el hilo del pedido:** no tiene tiempo máximo propio y bloquearía toda la API mientras trabaja.
+- **Un hilo nuevo por PDF:** arrancarlo cuesta de 0,1 a 1,6 s; el grupo de hilos persistentes lo paga una vez.
 - **Mostrar los PDF en línea:** el visor de Chromium no corre con la CSP `sandbox`, y sacar `sandbox` para los PDF
   dejaría correr lo que el archivo traiga en un visor que no controlamos.
 - **Un semáforo por cantidad de descifrados:** el búfer vive hasta que la respuesta termina de salir, así que contar
@@ -228,5 +276,7 @@ almacenamiento; el usuario propio limitado a sus buckets queda para el cambio de
   rige solo para el almacén cifrado, y su botón vuelve a los valores por defecto.
 - La migración solo agrega tablas, tipos, restricciones y disparadores: se aplica antes de que el código nuevo pase
   el chequeo de salud sin afectar al anterior.
+- El build deja dos archivos, `dist/main.js` y `dist/pdf-inspector.worker.js`, y la imagen tiene que llevar los dos: sin
+  el segundo, la salud responde 503 (`pdf: unavailable`) y el despliegue no reemplaza al que funciona.
 - `test/unit/storage-url-policy.spec.ts` lleva la lista de lo que todavía usa direcciones del almacenamiento y el SDK
   fuera del almacén; se achica en cada mudanza y queda vacía cuando se retiren las direcciones.
