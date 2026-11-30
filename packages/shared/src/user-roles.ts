@@ -35,6 +35,12 @@ export function hasAnyUserRole(roles: readonly string[] | null | undefined, allo
   return roles.some((role) => allowed.includes(role));
 }
 
+/** Los roles como texto para un registro (`Liquidaciones,Ventas`), en orden de prioridad; sin roles, `null`. */
+export function userRolesLabel(roles: readonly unknown[]): string | null {
+  const sorted = sortUserRoles(roles);
+  return sorted.length ? sorted.join(',') : null;
+}
+
 /**
  * Los roles de un usuario autenticado, leídos solo de su lista `roles`. Un objeto con el `role` único de antes y sin
  * `roles` no tiene permisos: así ningún camino viejo decide con un solo rol sin que se note.

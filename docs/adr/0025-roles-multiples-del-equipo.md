@@ -69,6 +69,10 @@ deciden con él.
 
 **`GET /auth/me`.** Devuelve los roles vigentes, para que la web actualice lo que muestra.
 
+**Archivos privados (ADR-0024).** La apertura de un archivo del almacén sigue la misma regla: alguno de los roles tiene
+que alcanzar el propósito y alguno tiene que estar en la política (`persons.files`, `invoices`). El registro de
+accesos anota todos los roles del usuario (`Liquidaciones,Ventas`) en `actorRole`.
+
 **Nunca sin un Admin.** Quitar Admin o dar de baja a quien lo tiene cuenta los demás usuarios activos con Admin entre
 sus roles. La cuenta y la escritura van en una transacción que primero toma el cerrojo
 `pg_advisory_xact_lock(hashtext('realfy:admins:' || tenantId))`. Así, dos Admin que se quitan el rol uno al otro a la

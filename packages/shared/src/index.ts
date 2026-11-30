@@ -144,6 +144,7 @@ export {
   primaryUserRole,
   hasAnyUserRole,
   userRolesOf,
+  userRolesLabel,
 } from './user-roles';
 
 // Schemas — inmobiliarias (tenants)
