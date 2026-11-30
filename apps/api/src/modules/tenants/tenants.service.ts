@@ -207,8 +207,15 @@ export class TenantsService {
   }
 
   async updateReadPolicy(data: unknown) {
-    const validated = parseOrThrow(ReadPolicySchema, data, 'Invalid read policy');
-    return this.readPolicies.setPolicy(this.requireTenantId(), validated);
+    const tenantId = this.requireTenantId();
+    // Una web anterior al recurso de los archivos de documentos manda la política sin él: se conserva el valor vigente
+    // (no se abre ni se cierra nada sin que el Admin lo vea). Cualquier otro recurso faltante sigue siendo un 400.
+    let body = data;
+    if (data && typeof data === 'object' && !Array.isArray(data) && !('persons.files' in data)) {
+      body = { ...data, 'persons.files': (await this.readPolicies.getPolicy(tenantId))['persons.files'] };
+    }
+    const validated = parseOrThrow(ReadPolicySchema, body, 'Invalid read policy');
+    return this.readPolicies.setPolicy(tenantId, validated);
   }
 
   /** Valores por defecto vigentes de la inmobiliaria (los del código si no guardó nada). */
