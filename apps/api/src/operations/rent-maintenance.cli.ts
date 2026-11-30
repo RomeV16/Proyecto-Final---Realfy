@@ -44,7 +44,7 @@ import {
 export class RentMaintenanceCliModule {}
 
 /** Las piezas del comando sobre un contexto de la aplicación ya creado (el del comando o el de una prueba). */
-export function rentMaintenanceDeps(app: INestApplicationContext): RentMaintenanceDeps {
+function rentMaintenanceDeps(app: INestApplicationContext): RentMaintenanceDeps {
   const prisma = app.get(PrismaService);
   const cls = app.get(ClsService);
   const tenantContext = app.get(TenantContextService);

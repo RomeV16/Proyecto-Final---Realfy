@@ -15,7 +15,7 @@ import {
 import { AdjustmentTrueUpService, TrueUpApplied, TrueUpWaiting } from './adjustment-trueup.service';
 
 /** El aviso diario de los meses a revisar a mano: su `entityType` lleva a la pantalla de generar. */
-export const LEGACY_PENDING_ENTITY = 'LegacyRentReviewPending';
+const LEGACY_PENDING_ENTITY = 'LegacyRentReviewPending';
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `${n} ${one}` : `${n} ${many}`);
 
