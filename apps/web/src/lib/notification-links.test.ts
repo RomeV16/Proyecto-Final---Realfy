@@ -9,6 +9,8 @@ describe('notificationHref (CP-2016)', () => {
     ['Contract', 'c1', '/contracts/c1'],
     // CP-2821: los meses para revisar a mano se ven en la pestaña Ajustes del contrato.
     ['ContractRentReview', 'c2', '/contracts/c2?tab=ajustes'],
+    // CP-3214: el aviso diario de los que siguen sin resolver lleva a la pantalla de generar.
+    ['LegacyRentReviewPending', '2026-12-01', '/liquidaciones?generar=1'],
     ['Property', 'p1', '/properties/p1'],
     ['Person', 'pe1', '/persons/pe1'],
     ['Lead', 'le1', '/leads/le1'],

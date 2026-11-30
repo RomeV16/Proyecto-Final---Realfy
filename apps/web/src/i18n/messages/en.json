@@ -2583,7 +2583,10 @@
    "submit": "Generate",
    "cancel": "Cancel",
    "selectMonth": "Select month",
-   "selectYear": "Select year"
+   "selectYear": "Select year",
+   "legacyPending": "{count, plural, one {# month before the change} other {# months before the change}} still unresolved in {contracts, plural, one {# contract} other {# contracts}}: they are never charged or credited automatically.",
+   "legacyPendingHint": "Generating does not include them. Resolve each one in the contract's Adjustments tab (turn it into a charge or mark it as settled):",
+   "legacyPendingContract": "Contract"
   },
   "lineItemForm": {
    "title": "New line item",

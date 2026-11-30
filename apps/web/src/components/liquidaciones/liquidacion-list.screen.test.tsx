@@ -345,6 +345,23 @@ describe('LiquidacionList', () => {
     expect(screen.getByRole('link', { name: 'Contrato' }).getAttribute('href')).toContain('/contracts/c-9?tab=ajustes');
   });
 
+  it('CP-3214 — la pantalla de generar avisa los meses anteriores al cambio que siguen sin resolver; el aviso diario la abre con ?generar=1', async () => {
+    mockList((path) =>
+      path === '/liquidaciones/rent-differences/pending-review'
+        ? { count: 2, contracts: [{ contractId: 'c-9', property: 'Unidad 9', periods: ['2026-11', '2026-12'] }] }
+        : page([item('l-1')]),
+    );
+    window.history.pushState({}, '', '/es/liquidaciones?generar=1');
+    try {
+      await mount();
+      expect(await screen.findByText('Generar liquidaciones del mes')).toBeInTheDocument();
+      expect(await screen.findByText('2 meses anteriores al cambio sin resolver en 1 contrato: no se cobran ni se acreditan solos.')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Unidad 9' }).getAttribute('href')).toContain('/contracts/c-9?tab=ajustes');
+    } finally {
+      window.history.pushState({}, '', '/es/liquidaciones');
+    }
+  });
+
   it('CP-1263 — informa las liquidaciones bloqueadas por un ajuste pendiente al generar', async () => {
     mockList(() => page([item('l-1')]), () => Promise.resolve({ created: 3, skipped: 0, adjustmentPending: 2 }));
     const user = await mount();

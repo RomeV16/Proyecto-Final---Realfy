@@ -8,6 +8,8 @@ const ENTITY_ROUTES: Record<string, (id: string) => string> = {
   contract: (id) => `/contracts/${id}`,
   // Meses aprobados antes del cambio para revisar a mano: la pestaña Ajustes del contrato.
   contractrentreview: (id) => `/contracts/${id}?tab=ajustes`,
+  // El aviso diario de los meses que siguen sin resolver: la pantalla de generar los lista con sus enlaces.
+  legacyrentreviewpending: () => '/liquidaciones?generar=1',
   property: (id) => `/properties/${id}`,
   person: (id) => `/persons/${id}`,
   lead: (id) => `/leads/${id}`,
