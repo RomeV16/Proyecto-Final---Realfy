@@ -70,6 +70,12 @@ describe('CP-3352 — nombre original cifrado con la clave de datos del archivo'
     }
   });
 
+  it('CP-3399 — el nombre queda atado al propósito y a la variante: con otro propósito u otra variante no abre (B4)', () => {
+    const a = sealFile(Buffer.from('a'), ctxA, keys, { name: 'DNI.jpg' });
+    expect(integrityReason(() => openFileName(a.name!, a.envelope, { ...ctxA, purpose: 'PropertyPhoto' }, keys))).toBe('authentication');
+    expect(integrityReason(() => openFileName(a.name!, a.envelope, { ...ctxA, variant: 'Miniatura' }, keys))).toBe('authentication');
+  });
+
   it('el nombre no se lee como contenido ni el contenido como nombre: la marca es distinta', () => {
     const a = sealFile(Buffer.from('contenido'), ctxA, keys, { name: 'a.pdf' });
     expect(integrityReason(() => openFile(a.name!, a.envelope, ctxA, keys))).toBe('malformed');
