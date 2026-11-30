@@ -78,3 +78,63 @@ describe('lint del orden y del azar en el paquete compartido (DEF-541, CP-2924 y
     expect(restricted(code, 'src/ejemplo.spec.ts', SHARED_ROOT)).toEqual([]);
   });
 });
+
+describe('lint de reduce sin valor inicial y del «hoy» en UTC (DEF-560, DEF-561, CP-3070 a CP-3075)', () => {
+  const src = 'src/common/ejemplo.ts';
+
+  it('CP-3070: reduce() y reduceRight() con un solo argumento son un error y el mensaje pide el valor inicial', () => {
+    const code = 'export const a = [1, 2].reduce((x, y) => x + y);\nexport const b = [1, 2].reduceRight(\n  (x, y) => x + y,\n);\n';
+    const messages = restricted(code, src);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('valor inicial');
+  });
+
+  it('CP-3071: con valor inicial no hay error', () => {
+    const code = 'export const a = [1, 2].reduce((x, y) => x + y, 0);\nexport const b = [1, 2].reduceRight((x, y) => x + y, 0);\n';
+    expect(restricted(code, src)).toEqual([]);
+  });
+
+  it('CP-3072: reduce() sin valor inicial también es un error en las pruebas (a diferencia de sort y Math.random)', () => {
+    const code = 'export const a = [1, 2].reduce((x, y) => x + y);\n';
+    expect(restricted(code, 'src/common/ejemplo.spec.ts')).toHaveLength(1);
+    expect(restricted(code, 'src/common/ejemplo.testing.ts')).toHaveLength(1);
+    expect(restricted(code, 'test/unit/ejemplo.spec.ts')).toHaveLength(1);
+  });
+
+  it('CP-3073: new Date().toISOString().slice(0, 10) y .split("T")[0] son un error y el mensaje nombra el helper', () => {
+    const code = 'export const a = new Date().toISOString().slice(0, 10);\nexport const b = new Date().toISOString().split("T")[0];\n';
+    const messages = restricted(code, src);
+    expect(messages).toHaveLength(2);
+    expect(messages[0]).toContain('todayIsoInAR');
+  });
+
+  it('CP-3074: la aritmética sobre una fecha dada o un reloj inyectado no se marca', () => {
+    const code =
+      'export const f = (d: Date) => d.toISOString().slice(0, 10);\n' +
+      'export const g = (d: Date) => d.toISOString().split("T")[0];\n' +
+      'export const h = new Date(0).toISOString().slice(0, 10);\n' +
+      'export const i = new Date().toISOString().slice(0, 7);\n';
+    expect(restricted(code, src)).toEqual([]);
+  });
+
+  it('CP-3075: el «hoy» en UTC no se marca en las pruebas', () => {
+    const code = 'export const a = new Date().toISOString().slice(0, 10);\n';
+    expect(restricted(code, 'src/common/ejemplo.spec.ts')).toEqual([]);
+    expect(restricted(code, 'test/unit/ejemplo.spec.ts')).toEqual([]);
+  });
+});
+
+describe('lint de reduce y del «hoy» en el paquete compartido (DEF-560, DEF-561, CP-3076 y CP-3077)', () => {
+  it('CP-3076: reduce() sin valor inicial es un error, también en las pruebas; con valor inicial no', () => {
+    const code = 'export const a = [1, 2].reduce((x, y) => x + y);\n';
+    expect(restricted(code, 'src/ejemplo.ts', SHARED_ROOT)).toHaveLength(1);
+    expect(restricted(code, 'src/ejemplo.spec.ts', SHARED_ROOT)).toHaveLength(1);
+    expect(restricted('export const a = [1, 2].reduce((x, y) => x + y, 0);\n', 'src/ejemplo.ts', SHARED_ROOT)).toEqual([]);
+  });
+
+  it('CP-3077: el «hoy» en UTC es un error en producción y no en las pruebas', () => {
+    const code = 'export const a = new Date().toISOString().slice(0, 10);\nexport const b = new Date().toISOString().split("T")[0];\n';
+    expect(restricted(code, 'src/ejemplo.ts', SHARED_ROOT)).toHaveLength(2);
+    expect(restricted(code, 'src/ejemplo.spec.ts', SHARED_ROOT)).toEqual([]);
+  });
+});
