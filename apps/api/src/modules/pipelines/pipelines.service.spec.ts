@@ -27,6 +27,7 @@ function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolea
       ]),
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      create: jest.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'nueva', ...data })),
     },
     pipeline: {
       findFirst: jest.fn().mockResolvedValue({ id: PIPELINE, stages: [{ id: 'a' }, { id: 'b' }] }),
@@ -34,8 +35,8 @@ function build(opts: { leads?: number; target?: boolean; stageIsDefault?: boolea
     },
   };
   const client: any = {
-    pipeline: { findFirst: jest.fn().mockResolvedValue({ id: PIPELINE }) },
-    pipelineStage: { findFirst: jest.fn().mockImplementation(stageLookup) },
+    pipeline: { findFirst: jest.fn().mockResolvedValue({ id: PIPELINE }), update: jest.fn().mockResolvedValue({ id: PIPELINE }) },
+    pipelineStage: { findFirst: jest.fn().mockImplementation(stageLookup), update: jest.fn().mockResolvedValue({ id: STAGE }) },
     lead: {
       count: jest.fn().mockResolvedValue(leads),
       groupBy: jest.fn().mockResolvedValue([{ currentStageId: 'a', _count: { _all: 2 } }]),
@@ -213,6 +214,45 @@ describe('CP-1602: PipelinesService elimina sin perder interesados', () => {
       tx.pipeline.update.mockRejectedValue(new Error('boom'));
       await expect(service.remove(PIPELINE)).rejects.toThrow('boom');
     });
+  });
+});
+
+describe('CP-3616: bloqueos y carreras del embudo (revisión de la eliminación lógica)', () => {
+  const sqlOf = (call: any[]) => (call[0].strings ?? []).join('?');
+
+  it('el bloqueo del embudo filtra la inmobiliaria: uno ajeno no se bloquea y responde 404', async () => {
+    const { service, tx } = build();
+    tx.pipeline.findFirst.mockResolvedValue(null);
+    const err: any = await service.remove(PIPELINE).catch((e) => e);
+    expect(err.getResponse().error).toBe('PIPELINE_NOT_FOUND');
+    expect(sqlOf(tx.$queryRaw.mock.calls[0])).toContain('"tenantId" = ?');
+    expect(tx.$queryRaw.mock.calls[0][0].values).toEqual([PIPELINE, 't1']);
+  });
+
+  it('agregar una etapa toma el embudo y relee vivo dentro de la transacción', async () => {
+    const { service, tx } = build();
+    await expect(service.addStage(PIPELINE, { name: 'Nueva', sortOrder: 1 })).resolves.toMatchObject({ id: 'nueva', sortOrder: 1 });
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.pipeline.findFirst.mock.invocationCallOrder[0]);
+    expect(tx.pipelineStage.create).toHaveBeenCalled();
+    // Embudo eliminado mientras esperaba el bloqueo: 404 y nada escrito.
+    const gone = build();
+    gone.tx.pipeline.findFirst.mockResolvedValue(null);
+    const err: any = await gone.service.addStage(PIPELINE, { name: 'Nueva', sortOrder: 0 }).catch((e) => e);
+    expect(err.getResponse().error).toBe('PIPELINE_NOT_FOUND');
+    expect(gone.tx.pipelineStage.create).not.toHaveBeenCalled();
+  });
+
+  it('editar una etapa o un embudo eliminados en el medio responde 404, no 500', async () => {
+    const p2025 = Object.assign(new Error('gone'), { code: 'P2025' });
+    const { service, client } = build();
+    client.pipelineStage.update.mockRejectedValue(p2025);
+    const stage: any = await service.updateStage(PIPELINE, STAGE, { name: 'x' }).catch((e) => e);
+    expect(stage.getResponse().error).toBe('STAGE_NOT_FOUND');
+    client.pipeline.update.mockRejectedValue(p2025);
+    const pipeline: any = await service.update(PIPELINE, { name: 'x' }).catch((e) => e);
+    expect(pipeline.getResponse().error).toBe('PIPELINE_NOT_FOUND');
+    client.pipeline.update.mockRejectedValue(new Error('boom'));
+    await expect(service.update(PIPELINE, { name: 'x' })).rejects.toThrow('boom');
   });
 });
 

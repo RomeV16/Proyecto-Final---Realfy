@@ -14,10 +14,13 @@ import { Prisma } from '@prisma/client';
 
 type RawClient = { $queryRaw: (query: Prisma.Sql) => Promise<unknown> };
 
-/** Bloquea el embudo hasta el fin de la transacción: dos cambios de etapas del mismo embudo no se pisan. */
-export async function lockPipeline(tx: RawClient, pipelineId: string): Promise<void> {
+/**
+ * Bloquea el embudo de la inmobiliaria hasta el fin de la transacción: dos cambios de etapas del mismo embudo no se
+ * pisan. Uno de otra inmobiliaria no se bloquea (quien llama lo vuelve a leer con el filtro y responde 404).
+ */
+export async function lockPipeline(tx: RawClient, pipelineId: string, tenantId: string): Promise<void> {
   await tx.$queryRaw(Prisma.sql`-- incluye eliminados: bloqueo por id; quien lo toma vuelve a leer el embudo con el filtro.
-    SELECT id FROM pipelines WHERE id = ${pipelineId} FOR UPDATE`);
+    SELECT id FROM pipelines WHERE id = ${pipelineId} AND "tenantId" = ${tenantId} FOR UPDATE`);
 }
 
 /**

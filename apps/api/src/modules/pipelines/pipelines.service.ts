@@ -73,6 +73,14 @@ function pipelineHasLeads(count: number) {
   });
 }
 
+/** Traduce el P2025 de un update sobre una fila que se eliminó en el medio al 404 del recurso. */
+function notFoundOnP2025(notFound: () => NotFoundException) {
+  return (err: unknown): never => {
+    if ((err as { code?: string })?.code === 'P2025') throw notFound();
+    throw err;
+  };
+}
+
 function pipelineNotFound() {
   return new NotFoundException({
     error: 'PIPELINE_NOT_FOUND',
@@ -220,13 +228,16 @@ export class PipelinesService {
       });
     }
 
-    const pipeline = await this.prisma.client.pipeline.update({
-      where: { id },
-      data: validated,
-      include: {
-        stages: { orderBy: { sortOrder: 'asc' } },
-      },
-    });
+    // Una baja simultánea deja la fila eliminada y la extensión la saca del update (P2025): 404, como si no existiera.
+    const pipeline = await this.prisma.client.pipeline
+      .update({
+        where: { id },
+        data: validated,
+        include: {
+          stages: { orderBy: { sortOrder: 'asc' } },
+        },
+      })
+      .catch(notFoundOnP2025(pipelineNotFound));
 
     this.logger.log(`Updated pipeline`, {
       pipelineId: pipeline.id,
@@ -249,8 +260,9 @@ export class PipelinesService {
    */
   async remove(id: string) {
     const userId = this.tenantContext.getUserId();
+    const tenantId = this.tenantContext.getTenantId()!;
     await this.prisma.client.$transaction(async (tx: any) => {
-      await lockPipeline(tx, id);
+      await lockPipeline(tx, id, tenantId);
       const existing = await tx.pipeline.findFirst({ where: { id } });
       if (!existing) throw pipelineNotFound();
 
@@ -285,45 +297,44 @@ export class PipelinesService {
 
   // ─── Add Stage ────────────────────────────────────────
 
+  /**
+   * Agrega una etapa con el embudo tomado (`FOR UPDATE`) y releído vivo: una baja del embudo a la vez espera o es
+   * esperada, así que nunca queda una etapa viva en un embudo eliminado (ADR-0020).
+   */
   async addStage(pipelineId: string, data: unknown) {
     const validated: any = parseOrThrow(CreatePipelineStageSchema, data, 'Invalid stage data');
+    const tenantId = this.tenantContext.getTenantId()!;
 
-    const pipeline = await this.prisma.client.pipeline.findFirst({
-      where: { id: pipelineId },
-      include: { stages: { orderBy: { sortOrder: 'asc' } } },
-    });
-
-    if (!pipeline) {
-      throw new NotFoundException({
-        error: 'PIPELINE_NOT_FOUND',
-        message: 'Pipeline not found',
+    const stage = await this.prisma.client.$transaction(async (tx: any) => {
+      await lockPipeline(tx, pipelineId, tenantId);
+      const pipeline = await tx.pipeline.findFirst({
+        where: { id: pipelineId },
+        include: { stages: { orderBy: { sortOrder: 'asc' } } },
       });
-    }
 
-    // Shift existing stages down to make room for the new sortOrder
-    const existingAtOrAfter = pipeline.stages.filter(
-      (s: any) => s.sortOrder >= validated.sortOrder,
-    );
+      if (!pipeline) throw pipelineNotFound();
 
-    if (existingAtOrAfter.length > 0) {
+      // Shift existing stages down to make room for the new sortOrder
+      const existingAtOrAfter = pipeline.stages.filter((s: any) => s.sortOrder >= validated.sortOrder);
+
       // Shift stages in reverse order to avoid unique constraint violations
       for (let i = existingAtOrAfter.length - 1; i >= 0; i--) {
-        const stage = existingAtOrAfter[i];
-        await this.prisma.client.pipelineStage.update({
-          where: { id: stage.id },
-          data: { sortOrder: stage.sortOrder + 1 },
+        const current = existingAtOrAfter[i];
+        await tx.pipelineStage.update({
+          where: { id: current.id },
+          data: { sortOrder: current.sortOrder + 1 },
         });
       }
-    }
 
-    const stage = await this.prisma.client.pipelineStage.create({
-      data: {
-        pipelineId,
-        name: validated.name,
-        sortOrder: validated.sortOrder,
-        staleDays: validated.staleDays ?? null,
-        isDefault: validated.isDefault ?? false,
-      },
+      return tx.pipelineStage.create({
+        data: {
+          pipelineId,
+          name: validated.name,
+          sortOrder: validated.sortOrder,
+          staleDays: validated.staleDays ?? null,
+          isDefault: validated.isDefault ?? false,
+        },
+      });
     });
 
     this.logger.log(`Added stage to pipeline`, {
@@ -365,10 +376,13 @@ export class PipelinesService {
       });
     }
 
-    const updated = await this.prisma.client.pipelineStage.update({
-      where: { id: stageId },
-      data: validated,
-    });
+    // Una baja simultánea de la etapa o del embudo: 404 (P2025), no 500.
+    const updated = await this.prisma.client.pipelineStage
+      .update({
+        where: { id: stageId },
+        data: validated,
+      })
+      .catch(notFoundOnP2025(stageNotFound));
 
     this.logger.log(`Updated pipeline stage`, {
       stageId,
@@ -433,7 +447,7 @@ export class PipelinesService {
     let moved = 0;
     try {
       moved = await this.prisma.client.$transaction(async (tx: any) => {
-        await lockPipeline(tx, pipelineId);
+        await lockPipeline(tx, pipelineId, this.tenantContext.getTenantId()!);
         // Lo leído antes del bloqueo puede haber cambiado: se vuelve a mirar con el embudo tomado.
         if (!(await tx.pipelineStage.findFirst({ where: { id: stageId, pipelineId } }))) throw stageNotFound();
         if (moveLeadsTo && !(await tx.pipelineStage.findFirst({ where: { id: moveLeadsTo, pipelineId } }))) {
@@ -514,7 +528,7 @@ export class PipelinesService {
     const stageIds: string[] = validated.stageIds;
 
     await this.prisma.client.$transaction(async (tx: any) => {
-      await lockPipeline(tx, pipelineId);
+      await lockPipeline(tx, pipelineId, this.tenantContext.getTenantId()!);
 
       const pipeline = await tx.pipeline.findFirst({
         where: { id: pipelineId },
