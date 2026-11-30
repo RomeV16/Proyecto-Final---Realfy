@@ -292,3 +292,15 @@ INSERT INTO "index_data" ("id", "tenantId", "indexType", "period", "value", "sou
   ('ix-sys', '__system__', 'IPC', '2026-05-01 00:00:00', 2.100000, 'INDEC'),
   ('ix-a1', 'tenant-a', 'IPC', '2026-05-01 00:00:00', 2.700000, 'Carga manual'),
   ('ix-b1', 'tenant-b', 'ICL', '2026-05-15 00:00:00', 25.123456, NULL);
+
+-- Emisores dados de baja, para la eliminación lógica de ARCA (verificación 63): iss-a2 con su DELETE en la auditoría
+-- (y uno anterior a su alta, que no cuenta), iss-a3 sin auditoría; y un punto de venta vivo de iss-a. iss-a, iss-b y
+-- los certificados de arriba siguen vivos.
+INSERT INTO "arca_issuers" ("id", "tenantId", "cuit", "businessName", "fiscalCondition", "isActive", "createdAt", "updatedAt") VALUES
+  ('iss-a2', 'tenant-a', '20000000033', 'Persona Tres', 'Monotributista', false, '2026-06-01 10:00:00', '2026-07-01 10:00:00'),
+  ('iss-a3', 'tenant-a', '20000000044', 'Persona Cuatro', 'Monotributista', false, '2026-06-01 10:00:00', '2026-08-10 10:00:00');
+INSERT INTO "arca_puntos_de_venta" ("id", "tenantId", "issuerId", "number", "updatedAt") VALUES
+  ('pdv-a1', 'tenant-a', 'iss-a', 1, '2026-06-01 10:00:00');
+INSERT INTO "audit_logs" ("id", "tenantId", "userId", "action", "entity", "entityId", "changes", "createdAt") VALUES
+  ('aud-iss-1', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-05-01 10:00:00'),
+  ('aud-iss-2', 'tenant-a', 'user-a', 'DELETE', 'Comprobante', 'iss-a2', NULL, '2026-06-20 10:00:00');
