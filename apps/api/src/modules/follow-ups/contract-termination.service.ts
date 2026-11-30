@@ -246,6 +246,8 @@ export class ContractTerminationService {
         throw conflict('NO_POST_TERMINATION_OCCUPANCY', 'The keys were not returned after the termination date: there is nothing to charge');
       }
       // Los días del cargo no pueden ser días de otro alquiler (un dato anterior a la regla de ocupación hasta la entrega).
+      // Se leen con la propiedad bloqueada (orden: contrato → propiedad), como los caminos que la ocupan.
+      await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
       const other = await rentalOccupyingBetween(tx, contract, end, new Date(contract.deliveredAt));
       if (other) {
         throw new ConflictException({

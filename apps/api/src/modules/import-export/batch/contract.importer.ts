@@ -1,5 +1,5 @@
 import { byCode } from '../../../common/compare';
-import { occupyingRentalsWhere } from '../../contracts/contract-end';
+import { activeOccupancyEnd, dayIso as dayOnly, nextDay, occupiedUntil, occupyingRentalsWhere } from '../../contracts/contract-end';
 import Decimal from 'decimal.js';
 import {
   ContractPeriodKind,
@@ -124,16 +124,21 @@ async function assertNoOverlap(
         propertyId,
         contractType: ContractType.Alquiler,
         startDate: new Date(row.startDate),
-        endDate: new Date(row.actualEndDate ?? row.endDate),
+        // Un activo con el fin pactado ya pasado y sin fin real se sigue liquidando: ocupa sin fin.
+        endDate: activeOccupancyEnd(new Date(row.endDate), row.actualEndDate ? new Date(row.actualEndDate) : null),
       }),
     },
-    select: { externalRef: true },
+    select: { externalRef: true, status: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true, closedAt: true },
     orderBy: { startDate: 'asc' },
   });
   if (clash) {
+    const until = occupiedUntil(clash);
+    const when = until
+      ? `: the other contract occupies it until ${dayOnly(until)} inclusive: this one can start on ${dayOnly(nextDay(until))}`
+      : ': the other contract occupies it with no end until it is closed (handover or termination)';
     throw new ImportRowError(
       'OVERLAPPING_ACTIVE_CONTRACT',
-      `The property is already occupied in those dates by an active contract, a terminated one whose keys were not returned or a closed one until its handover${clash.externalRef ? ` (${clash.externalRef})` : ''}`,
+      `The property is already occupied in those dates${clash.externalRef ? ` by ${clash.externalRef}` : ''}${when}`,
       'propertyExternalRef',
     );
   }

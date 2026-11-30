@@ -61,7 +61,16 @@ import {
 import { getApoderadosAt } from './contract-parties';
 import { assertLessorRefs } from './lessor-rules';
 import { getEffectiveEndDate } from './contract-terms';
-import { EDITABLE_SETTLEMENT, closedBillingEnd, monthStart, occupiedUntil, occupyingRentalsWhere } from './contract-end';
+import {
+  EDITABLE_SETTLEMENT,
+  activeOccupancyEnd,
+  closedBillingEnd,
+  dayIso,
+  monthStart,
+  nextDay,
+  occupiedUntil,
+  occupyingRentalsWhere,
+} from './contract-end';
 import {
   occupiesRentalOperation,
   occupationOf,
@@ -95,6 +104,12 @@ export interface ActivationProblem {
   personIds?: string[];
   startDate?: Date;
   endDate?: Date;
+  /**
+   * Para OVERLAPPING_CONTRACT: último día que el otro ocupa la propiedad, inclusive (`null`: sin fin, hasta que se
+   * cierre) y el primer día en que puede empezar otro alquiler (`null` mientras no tenga fin).
+   */
+  occupiedUntil?: string | null;
+  availableFrom?: string | null;
   /** Para LESSOR_SHARES_INVALID: fechas en que los locadores vigentes no suman 100 %. */
   invalidDates?: InvalidShareDate[];
 }
@@ -106,9 +121,17 @@ export interface ActivationCandidate {
   contractType: string;
   startDate: Date;
   endDate: Date;
+  /**
+   * Fin real con el que queda (una prórroga de palabra). Sin él, un fin pactado ya pasado ocupa la propiedad sin fin
+   * (se sigue liquidando hasta que se cierre): ver `occupiedUntil`.
+   */
+  actualEndDate?: Date | null;
   /** Roles de las partes que no son locadores (inquilino, garante...). */
   roles: string[];
 }
+
+/** Lo que el control de superposición necesita del candidato. */
+type OverlapCandidate = Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate' | 'actualEndDate'>;
 
 /** Locadores sin vigencia cerrada antes de `at`: los vigentes en esa fecha o que entran después. */
 function currentLessorWhere(at: Date) {
@@ -749,12 +772,15 @@ export class ContractsService {
     if (active && endChanged && newEffectiveEnd.getTime() > oldEffectiveEnd.getTime() && occupiesRentalOperation(existing.contractType)) {
       // Orden de bloqueos: contrato (ya tomado) → propiedad → control de superposición.
       await this.lockRentalProperty(tx, existing.propertyId, existing.contractType);
+      // Solo los días que agrega: los que ya ocupaba se controlaron antes (un par de antes que comparte un día no se
+      // bloquea al extender el segundo).
       await this.assertNoOverlap(tx, {
         id,
         propertyId: existing.propertyId,
         contractType: existing.contractType,
-        startDate: existing.startDate,
-        endDate: newEffectiveEnd,
+        startDate: nextDay(activeOccupancyEnd(existing.endDate, existing.actualEndDate)),
+        endDate: newEnd,
+        actualEndDate: existing.actualEndDate,
       });
     }
 
@@ -1174,6 +1200,7 @@ export class ContractsService {
           contractType: locked.contractType,
           startDate: locked.startDate,
           endDate: getEffectiveEndDate(locked),
+          actualEndDate: locked.actualEndDate,
           roles: (locked.persons ?? []).map((p: { role: string }) => p.role),
         };
         await this.assertActivatable(tx, candidate);
@@ -1203,6 +1230,8 @@ export class ContractsService {
     tx: any,
     contract: { id: string; status: string; propertyId: string; contractType: string; startDate: Date },
     effectiveEnd: Date,
+    /** El fin real con el que vuelve a correr (la prórroga); la renovación lo deja en `null`. */
+    actualEndDate: Date | null = effectiveEnd,
   ): Promise<void> {
     this.assertTransition(contract.status, ContractStatus.Activo);
     await this.lockRentalProperty(tx, contract.propertyId, contract.contractType);
@@ -1227,6 +1256,7 @@ export class ContractsService {
       contractType: contract.contractType,
       startDate: contract.startDate,
       endDate: effectiveEnd,
+      actualEndDate,
     });
     await tx.contract.update({
       where: { id: contract.id },
@@ -1377,27 +1407,29 @@ export class ContractsService {
    * contrato. Se pisan si uno empieza antes de que el otro termine; que uno
    * termine el mismo día en que empieza el siguiente no es pisarse.
    */
-  private async overlapProblems(
-    tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
-  ): Promise<ActivationProblem[]> {
+  private async overlapProblems(tx: any, candidate: OverlapCandidate): Promise<ActivationProblem[]> {
+    // Hasta cuándo ocuparía el candidato: un fin pactado ya pasado sin fin real es sin fin (se sigue liquidando).
+    const end = activeOccupancyEnd(candidate.endDate, candidate.actualEndDate ?? null);
+    if (candidate.startDate.getTime() > end.getTime()) return [];
     const overlapping = await tx.contract.findMany({
-      // Lo que ocupa la propiedad en esas fechas: activos, rescindidos sin llaves y cerrados hasta su entrega (la
-      // misma regla que el importador).
-      where: occupyingRentalsWhere(candidate) as any,
-      select: { id: true, status: true, startDate: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true },
+      // Lo que ocupa la propiedad algún día de ese período, los dos extremos incluidos (la misma regla que el importador).
+      where: occupyingRentalsWhere({ ...candidate, endDate: end }) as any,
+      select: { id: true, status: true, startDate: true, endDate: true, actualEndDate: true, deliveredAt: true, terminationDate: true, closedAt: true },
       orderBy: { startDate: 'asc' },
     });
 
-    return overlapping.map(
-      (other: { id: string; status: string; startDate: Date; endDate: Date; actualEndDate: Date | null; deliveredAt: Date | null; terminationDate: Date | null }) => ({
+    return overlapping.map((other: any) => {
+      // Hasta cuándo ocupa el otro (`null`: sin fin, hasta que se cierre) y desde cuándo puede empezar uno nuevo.
+      const until = occupiedUntil(other) ?? null;
+      return {
         code: 'OVERLAPPING_CONTRACT' as const,
         contractId: other.id,
         startDate: other.startDate,
-        // Hasta cuándo ocupa (la entrega, si es posterior al fin real); el fin real si sigue sin entrega.
-        endDate: occupiedUntil(other) ?? getEffectiveEndDate(other),
-      }),
-    );
+        endDate: until ?? getEffectiveEndDate(other),
+        occupiedUntil: until ? dayIso(until) : null,
+        availableFrom: until ? dayIso(nextDay(until)) : null,
+      };
+    });
   }
 
   private throwNotActivatable(problems: ActivationProblem[]): never {
@@ -1416,10 +1448,7 @@ export class ContractsService {
     if (problems.length > 0) this.throwNotActivatable(problems);
   }
 
-  async assertNoOverlap(
-    tx: any,
-    candidate: Pick<ActivationCandidate, 'id' | 'propertyId' | 'contractType' | 'startDate' | 'endDate'>,
-  ): Promise<void> {
+  async assertNoOverlap(tx: any, candidate: OverlapCandidate): Promise<void> {
     const problems = await this.overlapProblems(tx, candidate);
     if (problems.length > 0) this.throwNotActivatable(problems);
   }

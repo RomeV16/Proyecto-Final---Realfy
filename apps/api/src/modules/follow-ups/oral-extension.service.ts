@@ -13,6 +13,7 @@ import { auditJson, badRequest, conflict, dayStart, notFound } from '../cash/cas
 import { ContractsService } from '../contracts/contracts.service';
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
+import { activeOccupancyEnd, nextDay } from '../contracts/contract-end';
 import { FollowUpsService } from './follow-ups.service';
 
 /**
@@ -54,12 +55,14 @@ export class OralExtensionService {
       await this.contracts.lockRentalProperty(tx, contract.propertyId, contract.contractType);
       // Otro alquiler de la propiedad no se pisa, tampoco el de un contrato vencido que vuelve a correr.
       if (!wasExpired) {
+        // Solo los días que agrega: un par de antes que comparte un día no se bloquea al prorrogar el segundo.
         await this.contracts.assertNoOverlap(tx, {
           id: contractId,
           propertyId: contract.propertyId,
           contractType: contract.contractType,
-          startDate: contract.startDate,
+          startDate: nextDay(activeOccupancyEnd(contract.endDate, contract.actualEndDate)),
           endDate: until,
+          actualEndDate: until,
         });
       }
 

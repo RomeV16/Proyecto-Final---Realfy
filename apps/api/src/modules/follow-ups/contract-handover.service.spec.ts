@@ -129,11 +129,12 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571, CP
     const ended = { id: 'c1', status: 'Activo', isActive: true, closedAt: null, startDate: utc(2026, 1, 1), endDate: utc(2026, 10, 31), actualEndDate: null, propertyId: 'p1', contractType: 'Alquiler' };
     const taken = build({ contract: ended, occupant: { id: 'c2', startDate: utc(2026, 11, 10) } });
     await expect(taken.service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
-      response: { error: 'HANDOVER_OVERLAPS_CONTRACT', contract: { id: 'c2', startDate: '2026-11-10' }, latestHandover: '2026-11-10' },
+      // El otro ocupa desde su inicio, inclusive: la última fecha posible es el día anterior (CP-3315).
+      response: { error: 'HANDOVER_OVERLAPS_CONTRACT', contract: { id: 'c2', startDate: '2026-11-10' }, latestHandover: '2026-11-09' },
     });
     expect(taken.contracts.lockRentalProperty).toHaveBeenCalledWith(taken.tx, 'p1', 'Alquiler');
     const where = taken.tx.contract.findFirst.mock.calls.find((c: any[]) => c[0]?.where?.id?.not)[0].where;
-    expect(where).toMatchObject({ propertyId: 'p1', id: { not: 'c1' }, startDate: { lt: utc(2026, 11, 15) } });
+    expect(where).toMatchObject({ propertyId: 'p1', id: { not: 'c1' }, startDate: { lte: utc(2026, 11, 15) } });
     expect(taken.tx.contract.update).not.toHaveBeenCalled();
 
     // Un alquiler que ya pisaba antes del fin (dato viejo): la última fecha posible es el fin efectivo.

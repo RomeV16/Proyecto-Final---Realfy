@@ -204,31 +204,57 @@ export function occupancyAfterEnd(
   return { from: dayIso(new Date(end.getTime() + DAY_MS)), to: dayIso(deliveredAt), days, suggestedAmount: amount.toFixed(2) };
 }
 
+/** Fin abierto: un contrato que ocupa la propiedad sin fecha de fin (pendiente de entrega o con el plazo vencido). */
+export const OPEN_END = new Date(Date.UTC(9999, 11, 31));
+
+/** El día siguiente (las fechas de los contratos son días a medianoche UTC). */
+export const nextDay = (d: Date) => new Date(d.getTime() + DAY_MS);
+
 /**
- * Hasta qué día ocupa la propiedad un alquiler (ADR-0023), con el mismo criterio que {@link occupyingRentalsWhere}:
- *
- * - Activo: hasta su fin efectivo (el fin real o la prórroga de palabra, y si no el pactado).
- * - Rescindido con la rescisión nueva y sin entrega: sin fin (`null`), hasta que vuelvan las llaves.
- * - Rescindido con la rescisión nueva y entregado, o Vencido: hasta la posterior entre su fin real y su entrega. La
- *   entrega de un vencido deja su fin real en el día de la entrega, así que es ese día.
- * - Un rescindido de antes sin fecha de rescisión (la rescisión anterior liberaba la propiedad), un borrador, un
- *   renovado o un archivado no la ocupan: `undefined`.
+ * Buenos Aires está tres horas detrás de UTC todo el año (sin horario de verano desde 2009): el día de Buenos Aires de
+ * un instante `closedAt` es igual o posterior al día `d` si y solo si `closedAt` es igual o posterior a `d` a las 03:00
+ * UTC. Es lo que usa {@link billingEndDate} (con `todayInAR`) para el día de cierre de un rescindido de antes.
  */
-export function occupiedUntil(contract: {
-  status: string;
-  endDate: Date;
-  actualEndDate?: Date | null;
-  deliveredAt?: Date | null;
-  terminationDate?: Date | null;
-}): Date | null | undefined {
+const AR_DAY_START_MS = 3 * 3_600_000;
+
+/**
+ * Hasta qué día ocupa la propiedad un alquiler (ADR-0023). La regla es una: **un contrato ocupa la propiedad todos los
+ * días que el sistema le puede facturar** (los dos extremos incluidos, como la facturación), con la misma forma que
+ * {@link occupyingRentalsWhere}. `null` es sin fin; `undefined`, que no la ocupa.
+ *
+ * - Activo: hasta su fin real (la prórroga de palabra) si lo tiene; si no, hasta su fin pactado mientras no pasó y,
+ *   pasado (contra el día de Buenos Aires) sin cerrarse, sin fin: se sigue liquidando todos los meses hasta que se
+ *   registre la entrega o se rescinda.
+ * - Rescindido con la rescisión nueva: sin fin mientras no hay entrega; entregado, hasta la posterior entre su fin
+ *   real (la fecha de la rescisión) y la entrega.
+ * - Rescindido de antes, sin fecha de rescisión: hasta el fin que se le factura ({@link billingEndDate}: el menor
+ *   entre su fin real y el día de su cierre).
+ * - Vencido: hasta la posterior entre su fin real y su entrega (la entrega de un vencido deja el fin real en ese día).
+ *   Uno sin fin real («sin decisión», importado así) no se factura y no la ocupa.
+ * - Borrador, renovado o archivado: no la ocupan (no se facturan).
+ */
+export function occupiedUntil(
+  contract: {
+    status: string;
+    endDate: Date;
+    actualEndDate?: Date | null;
+    deliveredAt?: Date | null;
+    terminationDate?: Date | null;
+    closedAt?: Date | null;
+  },
+  today: Date = todayInAR(),
+): Date | null | undefined {
   const delivered = contract.deliveredAt ? new Date(contract.deliveredAt) : null;
   const actual = contract.actualEndDate ? new Date(contract.actualEndDate) : null;
   const later = (a: Date | null, b: Date | null) => (a && b ? (a.getTime() >= b.getTime() ? a : b) : (a ?? b));
   switch (contract.status) {
-    case ContractStatus.Activo:
-      return actual ?? new Date(contract.endDate);
+    case ContractStatus.Activo: {
+      if (actual) return actual;
+      const end = new Date(contract.endDate);
+      return end.getTime() < today.getTime() ? null : end;
+    }
     case ContractStatus.Rescindido:
-      if (!contract.terminationDate) return undefined;
+      if (!contract.terminationDate) return billingEndDate(contract) ?? undefined;
       return delivered ? later(actual, delivered) : null;
     case ContractStatus.Vencido:
       return later(actual, delivered) ?? undefined;
@@ -238,47 +264,75 @@ export function occupiedUntil(contract: {
 }
 
 /**
- * Los alquileres que ocupan la propiedad en el período del candidato (ver {@link occupiedUntil}): los activos cuyo fin
- * efectivo es posterior a su inicio; los rescindidos pendientes de entrega (sin fin); y los rescindidos entregados y los
- * vencidos cuyo fin real o entrega, la posterior de las dos, es posterior a su inicio. Así una entrega tardía sigue
- * ocupando la propiedad hasta ese día y nadie empieza otro alquiler sobre días que se le cobran al inquilino anterior.
- * Lo comparten crear activo, activar, reactivar, extender por PATCH, prorrogar, renovar, deshacer una entrega, la
- * entrega tardía, el cargo por la ocupación posterior y el importador en lote.
+ * Hasta qué día ocuparía la propiedad un contrato que pasa a Activo con ese fin pactado y ese fin real (el candidato de
+ * crear, activar, extender, prorrogar, renovar o reactivar), con la regla de {@link occupiedUntil}: un fin pactado ya
+ * pasado sin fin real es sin fin ({@link OPEN_END}).
  */
-export function occupyingRentalsWhere(candidate: { id?: string | null; propertyId: string; contractType: string; startDate: Date; endDate: Date }) {
-  const endsAfterStart = [{ actualEndDate: { gt: candidate.startDate } }, { deliveredAt: { gt: candidate.startDate } }];
+export function activeOccupancyEnd(endDate: Date, actualEndDate?: Date | null, today: Date = todayInAR()): Date {
+  return occupiedUntil({ status: ContractStatus.Activo, endDate, actualEndDate }, today) ?? OPEN_END;
+}
+
+/**
+ * Los alquileres que ocupan la propiedad algún día del período del candidato, del inicio al fin, los dos incluidos
+ * (ver {@link occupiedUntil}): otro alquiler puede empezar, como mínimo, el día siguiente al último día ocupado. Lo
+ * comparten crear activo, activar, reactivar, extender por PATCH, prorrogar, renovar, deshacer una entrega, la entrega
+ * tardía, el cargo por la ocupación posterior y el importador en lote.
+ */
+export function occupyingRentalsWhere(
+  candidate: { id?: string | null; propertyId: string; contractType: string; startDate: Date; endDate: Date },
+  today: Date = todayInAR(),
+) {
+  const from = candidate.startDate;
+  const reachesStart = [{ actualEndDate: { gte: from } }, { deliveredAt: { gte: from } }];
   return {
     propertyId: candidate.propertyId,
     contractType: candidate.contractType,
     ...(candidate.id ? { id: { not: candidate.id } } : {}),
-    startDate: { lt: candidate.endDate },
+    startDate: { lte: candidate.endDate },
     OR: [
       {
         status: ContractStatus.Activo,
-        // Fin efectivo: el fin real o prórroga de palabra si lo hay, y si no el pactado.
-        OR: [{ actualEndDate: null, endDate: { gt: candidate.startDate } }, { actualEndDate: { gt: candidate.startDate } }],
+        OR: [
+          { actualEndDate: { gte: from } },
+          { actualEndDate: null, endDate: { gte: from } },
+          // Fin pactado ya pasado sin cerrarse: se sigue liquidando, ocupa sin fin.
+          { actualEndDate: null, endDate: { lt: today } },
+        ],
       },
       PENDING_HANDOVER,
-      { status: ContractStatus.Rescindido, terminationDate: { not: null }, deliveredAt: { not: null }, OR: endsAfterStart },
-      { status: ContractStatus.Vencido, OR: endsAfterStart },
+      { status: ContractStatus.Rescindido, terminationDate: { not: null }, deliveredAt: { not: null }, OR: reachesStart },
+      // Rescindido de antes: hasta el menor entre su fin real y el día de su cierre en Buenos Aires.
+      {
+        status: ContractStatus.Rescindido,
+        terminationDate: null,
+        OR: [
+          { closedAt: { gte: new Date(from.getTime() + AR_DAY_START_MS) }, OR: [{ actualEndDate: null }, { actualEndDate: { gte: from } }] },
+          { closedAt: null, actualEndDate: { gte: from } },
+        ],
+      },
+      { status: ContractStatus.Vencido, OR: reachesStart },
     ],
   };
 }
 
 /**
- * El primer alquiler, otro que `contract`, que ocupa la propiedad algún día posterior a `from` y anterior a `to` (los
- * dos excluidos, como en {@link occupyingRentalsWhere}): lo que pisaría una entrega en `to` de un contrato que ocupaba
- * hasta `from`, o un cargo por esos días. `null` si `to` no es posterior a `from` o si no hay ninguno.
+ * El primer alquiler, otro que `contract`, que ocupa la propiedad algún día posterior a `from` hasta `to` inclusive: lo
+ * que pisaría una entrega en `to` de un contrato que ocupaba hasta `from`, o un cargo por esos días. `null` si `to` no
+ * es posterior a `from` o si no hay ninguno.
  */
 export async function rentalOccupyingBetween(
   db: any,
   contract: { id: string; propertyId: string; contractType: string },
   from: Date,
   to: Date,
+  today: Date = todayInAR(),
 ): Promise<{ id: string; startDate: Date } | null> {
   if (to.getTime() <= from.getTime()) return null;
   return db.contract.findFirst({
-    where: occupyingRentalsWhere({ id: contract.id, propertyId: contract.propertyId, contractType: contract.contractType, startDate: from, endDate: to }),
+    where: occupyingRentalsWhere(
+      { id: contract.id, propertyId: contract.propertyId, contractType: contract.contractType, startDate: nextDay(from), endDate: to },
+      today,
+    ),
     select: { id: true, startDate: true },
     orderBy: [{ startDate: 'asc' }, { id: 'asc' }],
   });

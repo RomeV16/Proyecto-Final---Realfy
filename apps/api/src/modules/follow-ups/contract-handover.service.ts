@@ -23,6 +23,7 @@ import {
   dayIso,
   monthStart,
   occupancyAfterEnd,
+  OPEN_END,
   rentalOccupyingBetween,
 } from '../contracts/contract-end';
 import { getEffectiveEndDate } from '../contracts/contract-terms';
@@ -49,6 +50,18 @@ export interface HandoverReport {
   deposit: { id: string; amount: string; currency: string; status: string } | null;
   /** Llaves devueltas después del fin que se factura: días de ocupación posteriores e importe sugerido (no se cobra solo). */
   postTermination?: PostTermination | null;
+  /**
+   * La fecha real de entrega que informó la persona cuando la registrada es anterior (la última posible, porque otro
+   * alquiler ya ocupa la propiedad desde antes por un dato viejo), con ese contrato. Queda también en la auditoría.
+   */
+  reportedDeliveredAt?: string | null;
+  reportedBlockedBy?: { id: string; startDate: string } | null;
+}
+
+/** La fecha real informada de una entrega registrada antes (ver `HandoverReport.reportedDeliveredAt`). */
+interface ReportedHandover {
+  reportedDeliveredAt: string;
+  reportedBlockedBy: { id: string; startDate: string } | null;
 }
 
 /**
@@ -80,6 +93,14 @@ export class ContractHandoverService {
     if (deliveredAt.getTime() > todayInAR().getTime()) {
       throw badRequest('HANDOVER_IN_FUTURE', 'The handover date cannot be in the future');
     }
+    // La fecha real, cuando se registra una anterior (la última posible): posterior a la registrada y no futura.
+    const reportedAt = input.reportedDeliveredAt ? dayStart(input.reportedDeliveredAt) : null;
+    if (reportedAt && reportedAt.getTime() > todayInAR().getTime()) {
+      throw badRequest('HANDOVER_IN_FUTURE', 'The reported handover date cannot be in the future');
+    }
+    if (reportedAt && reportedAt.getTime() <= deliveredAt.getTime()) {
+      throw badRequest('REPORTED_HANDOVER_NOT_AFTER', 'The reported handover date must be after the registered one');
+    }
 
     // Primero el contrato (bloqueado) y el estado releído; después liquidaciones, seguimientos y propiedad.
     const report = await runLocked(this.prisma, async (tx: any): Promise<HandoverReport> => {
@@ -101,7 +122,8 @@ export class ContractHandoverService {
       // Lo que ocupaba hasta hoy: el fin efectivo, o el fin de la facturación de un rescindido (pendiente de entrega, la
       // propiedad seguía ocupada). Una entrega posterior no puede pisar a otro alquiler que ya empezó.
       await this.assertDeliveryFree(tx, contract, rescinded ? billingEndDate(contract) : getEffectiveEndDate(contract), deliveredAt);
-      if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, input.note ?? null);
+      const reported = reportedAt ? await this.reportedHandover(tx, contract, deliveredAt, reportedAt) : null;
+      if (rescinded) return this.registerAfterTermination(tx, contract, deliveredAt, input.note ?? null, reported);
 
       // La fecha real manda, aunque el mes ya esté emitido: el piso es el inicio del último período emitido.
       const end = await assessContractEnd(tx, contractId, deliveredAt);
@@ -134,6 +156,7 @@ export class ContractHandoverService {
           ? { liquidacionId: issuedThatMonth.id, period: dayIso(new Date(issuedThatMonth.period)), status: issuedThatMonth.status }
           : null,
         deposit: await pendingDeposit(tx, contractId),
+        ...reported,
       };
       await this.audit.record(tx, {
         action: 'UPDATE',
@@ -160,6 +183,7 @@ export class ContractHandoverService {
           // La liquidación del mes de la entrega ya emitida por el mes completo queda como estaba: constancia.
           fullMonthSettlement: report.settledMonth,
           depositPending: report.deposit,
+          ...reported,
         },
       });
       return report;
@@ -181,12 +205,27 @@ export class ContractHandoverService {
     const other = await rentalOccupyingBetween(tx, contract, from, deliveredAt);
     if (!other) return;
     const start = new Date(other.startDate);
+    // El otro ocupa desde su inicio, inclusive: la entrega puede ser, como mucho, el día anterior.
+    const dayBefore = new Date(start.getTime() - 86_400_000);
+    const latest = dayBefore.getTime() > from.getTime() ? dayBefore : from;
     throw new ConflictException({
       error: 'HANDOVER_OVERLAPS_CONTRACT',
-      message: `Another rental occupies the property since ${dayIso(start)}: the handover cannot be after that day`,
+      message: `Another rental occupies the property since ${dayIso(start)}: the handover can be on ${dayIso(latest)} at the latest (send the real date as reportedDeliveredAt)`,
       contract: { id: other.id, startDate: dayIso(start) },
-      latestHandover: dayIso(start.getTime() > from.getTime() ? start : from),
+      latestHandover: dayIso(latest),
     });
+  }
+
+  /**
+   * La fecha real que informó la persona al registrar la entrega en una fecha anterior, con el alquiler que ocupa la
+   * propiedad entre las dos (el dato viejo que obligó a adelantarla), si lo hay.
+   */
+  private async reportedHandover(tx: any, contract: any, deliveredAt: Date, reportedAt: Date): Promise<ReportedHandover> {
+    const other = occupiesRentalOperation(contract.contractType) ? await rentalOccupyingBetween(tx, contract, deliveredAt, reportedAt) : null;
+    return {
+      reportedDeliveredAt: dayIso(reportedAt),
+      reportedBlockedBy: other ? { id: other.id, startDate: dayIso(new Date(other.startDate)) } : null,
+    };
   }
 
   /**
@@ -196,7 +235,13 @@ export class ContractHandoverService {
    * posteriores y un importe sugerido (el alquiler vigente prorrateado) para cargarlo, si corresponde, como cargo al
    * inquilino (`POST /contracts/:id/post-termination-charge`). Nunca se cobra solo.
    */
-  private async registerAfterTermination(tx: any, contract: any, deliveredAt: Date, note: string | null): Promise<HandoverReport> {
+  private async registerAfterTermination(
+    tx: any,
+    contract: any,
+    deliveredAt: Date,
+    note: string | null,
+    reported: ReportedHandover | null = null,
+  ): Promise<HandoverReport> {
     const contractId: string = contract.id;
     await tx.contract.update({ where: { id: contractId }, data: { deliveredAt } });
     // La propiedad seguía ocupada por este contrato hasta la entrega de las llaves.
@@ -208,6 +253,7 @@ export class ContractHandoverService {
       settledMonth: null,
       deposit: await pendingDeposit(tx, contractId),
       postTermination: end ? postTerminationOf(contract, end, deliveredAt) : null,
+      ...reported,
     };
     await this.audit.record(tx, {
       action: 'UPDATE',
@@ -225,6 +271,7 @@ export class ContractHandoverService {
         recalculatedPeriods: [],
         postTermination: report.postTermination,
         depositPending: report.deposit,
+        ...reported,
       },
     });
     return report;
@@ -313,6 +360,7 @@ export class ContractHandoverService {
           contractType: contract.contractType,
           startDate: contract.startDate,
           endDate: restoredEnd,
+          actualEndDate: previousActual,
         });
       }
       await tx.contract.update({
@@ -528,7 +576,6 @@ export async function pendingDeposit(tx: any, contractId: string): Promise<Hando
 export const POST_TERMINATION_SOURCE = 'PostTerminationOccupancy';
 
 /** Fin abierto: un rescindido pendiente de entrega ocupa la propiedad sin fecha de fin. */
-const OPEN_END = new Date(Date.UTC(9999, 11, 31));
 
 /** La ocupación posterior al fin que se factura, con la moneda del contrato. */
 export interface PostTermination {
