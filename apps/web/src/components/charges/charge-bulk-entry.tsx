@@ -1,10 +1,11 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChargeTarget, PendingChargeKind } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeBody, parseChargeAmount, type BulkChargesResponse } from '@/lib/charges';
+import type { NumberLocale } from '@/lib/amount-input';
+import { CHARGE_AMOUNT, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeBody, readChargeAmount, type BulkChargesResponse } from '@/lib/charges';
 import { parseDateInput } from '@/lib/service-bills';
 import { toast } from '@/lib/toast';
 import { useEditableGrid, type GridColumn } from '@/hooks/use-editable-grid';
@@ -27,6 +28,7 @@ interface RowFailure {
 export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContractOption[]; onSaved: () => void }) {
   const t = useTranslations('charges');
   const tErrors = useTranslations('errors');
+  const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
   const [failures, setFailures] = useState<RowFailure[]>([]);
 
@@ -61,7 +63,9 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
         type: 'decimal',
         required: true,
         className: 'w-32',
-        validate: (value) => (parseChargeAmount(value) === null ? 'charges.bulk.validation.amount' : null),
+        spec: CHARGE_AMOUNT,
+        // Cero no es un importe: la API lo rechaza (la lectura y los límites los pone `spec`).
+        validate: (value) => (readChargeAmount(value, locale) === null ? 'charges.bulk.validation.amount' : null),
       },
       {
         key: 'incurredAt',
@@ -77,7 +81,7 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
         validate: (value) => (/^([1-9]|[1-2]\d|3[0-6])$/.test(value.trim()) ? null : 'charges.bulk.validation.installments'),
       },
     ],
-    [contracts, t],
+    [contracts, t, locale],
   );
 
   const grid = useEditableGrid({ columns, initialRows: [] });
@@ -97,7 +101,7 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
           chargedTo: row.values.chargedTo || ChargeTarget.Inquilino,
           kind: row.values.kind || PendingChargeKind.Reparacion,
           incurredAt: row.values.incurredAt || today(),
-        }),
+        }, locale),
       );
       const res = await apiClient<BulkChargesResponse>('/charges/bulk', { method: 'POST', body: JSON.stringify({ rows }) });
       const failed = res.results.filter((r) => r.status === 'error');

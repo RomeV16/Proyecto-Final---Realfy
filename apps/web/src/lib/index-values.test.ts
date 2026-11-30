@@ -7,7 +7,6 @@ import {
   isPercent,
   originOf,
   parseBulk,
-  toDecimalString,
   toInputPeriod,
   toPeriodIso,
   SYSTEM_TENANT_ID,
@@ -58,26 +57,6 @@ describe('toPeriodIso', () => {
     expect(toPeriodIso('2028-02-29', 'day')).toBe('2028-02-29T00:00:00.000Z');
     expect(toPeriodIso('2026-09', 'day')).toBeNull();
     expect(toPeriodIso('hoy', 'day')).toBeNull();
-  });
-});
-
-describe('toDecimalString', () => {
-  it('acepta punto, coma decimal y porcentaje', () => {
-    expect(toDecimalString('1.9')).toBe('1.9');
-    expect(toDecimalString('1,9')).toBe('1.9');
-    expect(toDecimalString(' 1,9 % ')).toBe('1.9');
-    expect(toDecimalString('-0,5%')).toBe('-0.5');
-    expect(toDecimalString('12')).toBe('12');
-    expect(toDecimalString('0,123456')).toBe('0.123456');
-  });
-
-  it('rechaza ambiguos, vacíos y con demasiados decimales', () => {
-    expect(toDecimalString('2.176,21')).toBeNull();
-    expect(toDecimalString('0,1234567')).toBeNull();
-    expect(toDecimalString('')).toBeNull();
-    expect(toDecimalString('abc')).toBeNull();
-    expect(toDecimalString('1,')).toBeNull();
-    expect(toDecimalString('+1')).toBeNull();
   });
 });
 

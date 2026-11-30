@@ -1,12 +1,14 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { PaymentMethod, PaymentReceiver } from '@realfy/shared';
 import { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
-import { agencyAccounts, parsePositiveAmount, type RegisteredPayment } from '@/lib/cash';
+import { amountIssue, editableAmount, MONEY_POSITIVE, type NumberLocale } from '@/lib/amount-input';
+import { agencyAccounts, readPositiveAmount, type RegisteredPayment } from '@/lib/cash';
 import { formatMoneyFixed } from '@/lib/format';
 import { isPositiveAmount, newRequestId, subtractAmounts } from '@/lib/money';
 import { printReceipt } from '@/components/cash/print-receipt';
@@ -67,10 +69,13 @@ function PaymentFormContent({
   const tMethods = useTranslations('liquidaciones.paymentMethods');
   const tCommon = useTranslations('common');
   const tCash = useTranslations('cash');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
 
   // El saldo propuesto se normaliza a 2 decimales exactos (sin coma flotante): es lo que acepta la API.
   const balance = subtractAmounts(remainingBalance, 0);
-  const [amount, setAmount] = useState(initialAmount ?? (isPositiveAmount(balance) ? balance : ''));
+  // Se muestra como se escribe en el idioma de la pantalla (en español, «1.500,00»): al guardar sin tocarlo vuelve al mismo valor.
+  const [amount, setAmount] = useState(editableAmount(initialAmount ?? (isPositiveAmount(balance) ? balance : ''), locale));
   // Una clave por cobro: si la respuesta se pierde y se reintenta, la API no registra otro.
   // Una clave por cobro: si el cobro de esa clave se anuló, la pantalla arma una nueva para registrarlo de nuevo.
   const [clientRequestId, setClientRequestId] = useState(newRequestId);
@@ -81,6 +86,8 @@ function PaymentFormContent({
   const [paidAt, setPaidAt] = useState(initialPaidAt ?? today());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  // El aviso del envío ya marca el campo: el propio no se repite.
+  const [amountInvalid, setAmountInvalid] = useState(false);
   // Quién recibió el cobro: vacío es según el contrato (el flujo de pago pactado).
   const [receivedBy, setReceivedBy] = useState('');
   const [accountId, setAccountId] = useState('');
@@ -106,10 +113,13 @@ function PaymentFormContent({
     // Un segundo Enter antes de que se vuelva a dibujar el botón no manda otro cobro.
     if (sending.current) return;
     setError('');
+    setAmountInvalid(false);
 
-    const parsedAmount = parsePositiveAmount(amount);
+    const parsedAmount = readPositiveAmount(amount, locale, currency);
     if (parsedAmount === null) {
-      setError(t('invalidAmount'));
+      const issue = amountIssue(amount, locale, { ...MONEY_POSITIVE, currency });
+      setError(issue ? tAll(issue) : t('invalidAmount'));
+      setAmountInvalid(true);
       return;
     }
     if (!method) {
@@ -214,14 +224,16 @@ function PaymentFormContent({
           <label htmlFor="payment-amount" className="block text-xs font-medium text-slate-500 mb-1">
             {t('amount')} *
           </label>
-          <input
+          <AmountInput
             id="payment-amount"
-            type="number"
-            step="0.01"
-            min="0.01"
+            spec={{ ...MONEY_POSITIVE, currency }}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            placeholder={t('amountPlaceholder')}
+            onChange={(next) => {
+              setAmount(next);
+              setAmountInvalid(false);
+            }}
+            aria-invalid={amountInvalid || undefined}
+            placeholder={locale === 'en' ? '0.00' : '0,00'}
             className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500"
             required
           />

@@ -161,4 +161,26 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
     expect(readAmount(formatMoney('-1500', 'ARS', { decimals: 2, locale: 'es' }), 'es', { ...MONEY_SIGNED, currency: 'ARS' })).toBe('-1500.00');
     expect(readAmount(formatMoney('-1500', 'USD', { decimals: 2, locale: 'en' }), 'en', { ...MONEY_SIGNED, currency: 'USD' })).toBe('-1500.00');
   });
+  it('CP-3166 — el signo menos tipográfico (U+2212) es un signo menos donde se admiten negativos', () => {
+    expect(readAmount('\u22121.500,00', 'es', MONEY_SIGNED)).toBe('-1500.00');
+    expect(readAmount('\u22121,500.00', 'en', MONEY_SIGNED)).toBe('-1500.00');
+    expect(readAmount('\u2212$ 1.500,00', 'es', { ...MONEY_SIGNED, currency: 'ARS' })).toBe('-1500.00');
+  });
+
+  it('CP-3166 — donde no se admiten negativos, el U+2212 da el aviso de negativos y no el del símbolo de moneda', () => {
+    expect(amountIssue('\u22121.500,00', 'es', MONEY)).toBe('validation.numberNegative');
+    expect(amountIssue('\u22121.500,00', 'es', MONEY_POSITIVE)).toBe('validation.numberNegative');
+    expect(amountIssue('\u22121.500,00', 'es', { ...MONEY, currency: 'ARS' })).toBe('validation.numberNegative');
+    expect(amountIssue('\u221225', 'es', PERCENT)).toBe('validation.numberNegative');
+  });
+
+  it('CP-3166 — «+1.500» no es un símbolo de moneda: se rechaza por formato', () => {
+    for (const spec of [MONEY, MONEY_SIGNED, { ...MONEY, currency: 'ARS' }]) {
+      const key = amountIssue('+1.500', 'es', spec);
+      expect(key).not.toBeNull();
+      expect(key).not.toBe('validation.numberNoSymbol');
+      expect(key).not.toBe('validation.numberCurrencyMismatch');
+    }
+    expect(amountIssue('+1.500', 'es', MONEY)).toBe('validation.numberFormat');
+  });
 });

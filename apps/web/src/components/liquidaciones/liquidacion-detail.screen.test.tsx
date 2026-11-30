@@ -597,12 +597,12 @@ describe('LiquidacionDetail', () => {
     expect(screen.getByRole('heading', { name: 'Nuevo concepto' })).toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox'), 'Extra');
     await user.type(screen.getByPlaceholderText('Descripción del concepto'), 'Cochera');
-    await user.type(screen.getByPlaceholderText('0.00'), '2500.5');
+    await user.type(screen.getByPlaceholderText('0,00'), '2500,5');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('Concepto agregado')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/line-items', {
       method: 'POST',
-      body: JSON.stringify({ type: 'Extra', description: 'Cochera', amount: '2500.5' }),
+      body: JSON.stringify({ type: 'Extra', description: 'Cochera', amount: '2500.50' }),
     });
   });
 
@@ -619,7 +619,7 @@ describe('LiquidacionDetail', () => {
     expect(await screen.findByText('Concepto actualizado')).toBeInTheDocument();
     expect(apiClient).toHaveBeenCalledWith('/liquidaciones/l-1/line-items/li-2', {
       method: 'PATCH',
-      body: JSON.stringify({ type: 'Extra', description: 'Expensas extra', amount: '15000' }),
+      body: JSON.stringify({ type: 'Extra', description: 'Expensas extra', amount: '15000.00' }),
     });
   });
 
@@ -632,7 +632,7 @@ describe('LiquidacionDetail', () => {
     await user.click(screen.getByRole('button', { name: 'Agregar concepto' }));
     await user.selectOptions(screen.getByRole('combobox'), 'Alquiler');
     await user.type(screen.getByPlaceholderText('Descripción del concepto'), 'X');
-    await user.type(screen.getByPlaceholderText('0.00'), '1');
+    await user.type(screen.getByPlaceholderText('0,00'), '1');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
     expect(await screen.findByText('Error al agregar concepto')).toBeInTheDocument();
   });
@@ -810,7 +810,7 @@ describe('LiquidacionDetail', () => {
         paymentId: PAGO,
         fromLessorId: XIMENA,
         toLessorId: ANA,
-        amount: '1000.5',
+        amount: '1000.50',
         fromCustody: true,
         note: 'Acuerdo entre hermanos',
       });
@@ -847,7 +847,7 @@ describe('LiquidacionDetail', () => {
       await user.click(await within(dialog).findByRole('button', { name: /Ximena Otra/ }));
       await user.type(within(dialog).getByLabelText(/^Importe/), 'mucho');
       await user.click(within(dialog).getByRole('button', { name: 'Registrar' }));
-      expect(await within(dialog).findByText(/Ingresá un importe mayor a cero/)).toBeInTheDocument();
+      expect(await within(dialog).findByText(/Escribí el número así/)).toBeInTheDocument();
       expect(writes()).toHaveLength(0);
     });
 

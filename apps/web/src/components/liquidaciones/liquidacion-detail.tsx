@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useConfirm } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/lib/auth-context';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
@@ -31,7 +31,8 @@ import { printReceipt } from '@/components/cash/print-receipt';
 import { useDeletedLabel } from '@/components/ui/deleted-mark';
 import { isPositiveAmount, subtractAmounts, sumAmounts } from '@/lib/money';
 import { today } from '@/lib/today';
-import { toDecimalString } from '@/lib/index-values';
+import { amountIssue, editableAmount, MONEY, readAmount, type NumberLocale } from '@/lib/amount-input';
+import { AmountInput } from '@/components/ui/amount-input';
 import { VoidPaymentDialog } from './void-payment-dialog';
 import { ActivePaymentsNotice, type BlockingPayment } from './active-payments-notice';
 import { RentCheckPanel, provenanceById, type RentCheck } from './rent-check-panel';
@@ -169,6 +170,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const tDetail = useTranslations('liquidaciones.detail');
   const tDoc = useTranslations('liquidaciones.document');
   const tLineItems = useTranslations('liquidaciones.lineItems');
+  const tAll = useTranslations();
+  const locale = useLocale() as NumberLocale;
   const tRent = useTranslations('liquidaciones.rentCheck');
   const tTotals = useTranslations('liquidaciones.totals');
   const tTransitions = useTranslations('liquidaciones.transitions');
@@ -202,6 +205,8 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const [liDescription, setLiDescription] = useState('');
   const [liAmount, setLiAmount] = useState('');
   const [lineItemError, setLineItemError] = useState('');
+  // El aviso del envío ya marca el campo: el propio no se repite.
+  const [liInvalid, setLiInvalid] = useState(false);
 
   const canAct = useCan('liquidaciones.act');
   const canConfirmRent = useCan('liquidaciones.confirmRent');
@@ -323,6 +328,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   function openAddLineItem() {
     setEditingLineItem(null);
     setLineItemError('');
+    setLiInvalid(false);
     setLiType('');
     setLiDescription('');
     setLiAmount('');
@@ -332,21 +338,26 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   function openEditLineItem(li: LineItem) {
     setEditingLineItem(li);
     setLineItemError('');
+    setLiInvalid(false);
     setLiType(li.type);
     setLiDescription(li.description);
-    setLiAmount(String(li.amount));
+    setLiAmount(editableAmount(li.amount, locale));
     setShowLineItemForm(true);
   }
 
   async function handleSaveLineItem(e: React.FormEvent) {
     e.preventDefault();
-    // El importe va como texto decimal (acepta coma), sin pasar por coma flotante.
-    const amount = toDecimalString(liAmount);
-    if (amount === null || !/^\d+(\.\d{1,2})?$/.test(amount)) {
-      setLineItemError(tLineItems('invalidAmount'));
+    // El importe va como texto decimal canónico, leído como se escribe en el idioma y sin pasar por coma flotante.
+    const lineItemSpec = { ...MONEY, currency: data?.currency };
+    const amount = readAmount(liAmount, locale, lineItemSpec);
+    if (amount === null) {
+      const issue = amountIssue(liAmount, locale, lineItemSpec);
+      setLineItemError(issue ? tAll(issue) : tLineItems('invalidAmount'));
+      setLiInvalid(true);
       return;
     }
     setLineItemError('');
+    setLiInvalid(false);
     setActionLoading('lineItem');
     setFeedback(null);
     try {
@@ -877,12 +888,15 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
             </label>
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('lineItemForm.amount')}
-              <input
-                type="text"
-                inputMode="decimal"
+              <AmountInput
+                spec={{ ...MONEY, currency: data?.currency }}
                 value={liAmount}
-                onChange={(e) => setLiAmount(e.target.value)}
-                placeholder={tLineItems('amountPlaceholder')}
+                onChange={(next) => {
+                  setLiAmount(next);
+                  setLiInvalid(false);
+                }}
+                aria-invalid={liInvalid || undefined}
+                placeholder={locale === 'en' ? '0.00' : '0,00'}
                 className={cn(FIELD, 'font-mono tabular-nums')}
                 required
               />

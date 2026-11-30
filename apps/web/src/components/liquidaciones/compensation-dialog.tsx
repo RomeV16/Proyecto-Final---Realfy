@@ -3,14 +3,15 @@
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiClient } from '@/lib/api-client';
+import { MONEY_POSITIVE } from '@/lib/amount-input';
 import { compensationFormSchema, type CompensationFormValues } from '@/lib/cash';
 import { toast } from '@/lib/toast';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
-import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { PersonPicker } from '@/components/parties/person-picker';
@@ -42,6 +43,7 @@ export function CompensationDialog({ paymentId, lessors, currency = 'ARS', onClo
   const schema = useMemo(() => compensationFormSchema(paymentId, fromCustody), [paymentId, fromCustody]);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema,
+    currencyOf: () => currency,
     initialValues: {
       fromLessorId: '',
       toLessorId: lessors.length === 1 ? lessors[0].personId : '',
@@ -89,7 +91,7 @@ export function CompensationDialog({ paymentId, lessors, currency = 'ARS', onClo
             )}
           </FormField>
           <FormField label={t('amount', { currency })} hint={t('amountHint')} error={errors.amount}>
-            {(c) => <Input {...c} inputMode="decimal" value={values.amount} onChange={(e) => set('amount', e.target.value)} />}
+            {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={values.amount} onChange={(v) => set('amount', v)} />}
           </FormField>
           <label className="flex items-start gap-2 text-sm text-[var(--color-text)]">
             <input type="checkbox" className="mt-0.5" checked={fromCustody} onChange={(e) => setFromCustody(e.target.checked)} />

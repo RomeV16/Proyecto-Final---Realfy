@@ -376,7 +376,7 @@ describe('Centro de carga: alta rápida', () => {
       chargedTo: 'Inquilino',
       kind: 'Reparacion',
       description: 'Techo del baño',
-      amount: '90000.5',
+      amount: '90000.50',
       installments: 2,
       beneficiary: 'Locador',
     });
@@ -446,7 +446,7 @@ describe('Centro de carga: alta rápida', () => {
         await user.type(within(dialog).getByLabelText('Motivo del crédito'), 'Nota de crédito por un mes sin agua');
         await user.click(within(dialog).getByRole('button', { name: 'Guardar' }));
         await waitFor(() => expect(writes()).toHaveLength(1));
-        expect(JSON.parse(writes()[0][1].body)).toMatchObject({ kind: 'Otro', amount: '-20000', creditReason: 'Nota de crédito por un mes sin agua' });
+        expect(JSON.parse(writes()[0][1].body)).toMatchObject({ kind: 'Otro', amount: '-20000.00', creditReason: 'Nota de crédito por un mes sin agua' });
       }
       view.unmount();
     }
@@ -579,7 +579,7 @@ describe('Centro de carga: planilla', () => {
       amount: '8000.50',
     });
     expect(rows[0].incurredAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(rows[1]).toMatchObject({ description: 'Llave', amount: '1500' });
+    expect(rows[1]).toMatchObject({ description: 'Llave', amount: '1500.00' });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Se guardaron 2 cargos'));
   });
 

@@ -65,7 +65,7 @@ describe('PaymentForm: diálogo', () => {
     renderEs(<PaymentForm open liquidacionId="l-1" remainingBalance={100000} onSuccess={vi.fn()} onClose={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'Pagos' })).toBeInTheDocument();
     expect(screen.getByLabelText(/Monto/)).toHaveFocus();
-    expect(screen.getByLabelText(/Monto/)).toHaveValue(100000);
+    expect(screen.getByLabelText(/Monto/)).toHaveValue('100000');
   });
 
   it('Esc y Cancelar cierran sin registrar nada', async () => {
@@ -84,7 +84,7 @@ describe('PaymentForm: diálogo', () => {
     await user.type(screen.getByLabelText(/Monto/), '0');
     await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
     fireEvent.submit(screen.getByLabelText(/Monto/).closest('form')!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('El monto debe ser mayor a 0');
+    expect(await screen.findByRole('alert')).toHaveTextContent('El valor debe ser positivo');
     expect(apiClient).not.toHaveBeenCalled();
   });
 
@@ -211,7 +211,7 @@ describe('PaymentForm: importe exacto, fecha local y reintentos (DEF-254, DEF-26
     const onSuccess = vi.fn();
     renderEs(<PaymentForm liquidacionId="l-1" remainingBalance="150000.20" currency="ARS" onSuccess={onSuccess} onClose={vi.fn()} />);
     const user = userEvent.setup();
-    expect(screen.getByLabelText(/Monto/)).toHaveValue(150000.2);
+    expect(screen.getByLabelText(/Monto/)).toHaveValue('150000,2');
     await user.selectOptions(screen.getByLabelText(/Método/), 'Efectivo');
     await user.click(screen.getByRole('button', { name: 'Registrar pago' }));
     await waitFor(() => expect(onSuccess).toHaveBeenCalled());

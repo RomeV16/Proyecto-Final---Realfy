@@ -81,6 +81,7 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
 
   const pay = useZodForm({
     schema: paymentFormSchema,
+    currencyOf: () => currency,
     initialValues: { accountId: '', amount: '', date: today(), note: '' },
     translate,
   });
@@ -93,6 +94,7 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
 
   const impute = useZodForm({
     schema: imputeFormSchema,
+    currencyOf: () => currency,
     initialValues: { chargedTo: ticket.costPayer ?? '', feeMode: 'None', feePct: '', feeAmount: '' },
     translate,
   });
@@ -171,7 +173,7 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
               )}
             </FormField>
             <FormField label={t('payments.columns.amount')} error={pay.errors.amount} required>
-              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={pay.values.amount} onChange={(v) => pay.set('amount', v)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={pay.values.amount} onChange={(v) => pay.set('amount', v)} />}
             </FormField>
             <FormField label={t('payments.columns.date')} error={pay.errors.date}>
               {(c) => <Input {...c} type="date" value={pay.values.date} onChange={(e) => pay.set('date', e.target.value)} />}
@@ -230,7 +232,7 @@ export function RepairPayments({ ticket, canPay, onChanged }: Props) {
               {impute.values.chargedTo !== 'Inmobiliaria' && impute.values.feeMode === 'Fixed' && (
                 <FormField label={t('impute.fee.amount')}>
                   {(c) => (
-                    <AmountInput {...c} spec={MONEY_POSITIVE} value={impute.values.feeAmount} onChange={(v) => impute.set('feeAmount', v)} />
+                    <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={impute.values.feeAmount} onChange={(v) => impute.set('feeAmount', v)} />
                   )}
                 </FormField>
               )}

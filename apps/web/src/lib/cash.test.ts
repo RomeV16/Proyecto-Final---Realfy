@@ -7,7 +7,6 @@ import {
   custodyAccounts,
   deliverFormSchema,
   movementFormSchema,
-  parsePositiveAmount,
   readPositiveAmount,
   parseRate,
   personLabel,
@@ -49,11 +48,6 @@ describe('importes y tipo de cambio', () => {
     expect(readPositiveAmount('10.000.000.000.000', 'es')).toBeNull();
   });
 
-  it('la función vieja sin idioma sigue igual hasta que se migre la liquidación', () => {
-    expect(parsePositiveAmount('8000,50')).toBe('8000.50');
-    expect(parsePositiveAmount('0')).toBeNull();
-  });
-
   it('CP-2930 — acepta hasta 6 decimales en el tipo de cambio, en el idioma de la interfaz', () => {
     expect(parseRate('1250,123456', 'es')).toBe('1250.123456');
     expect(parseRate('1.250,5', 'es')).toBe('1250.5');
@@ -61,13 +55,6 @@ describe('importes y tipo de cambio', () => {
     expect(parseRate('1250.5', 'es')).toBeNull();
     expect(parseRate('0', 'es')).toBeNull();
     expect(parseRate('', 'es')).toBeNull();
-  });
-
-  it('CP-3040 — sin idioma parseRate y convertedAmount conservan la lectura de siempre (quien todavía no migró no se rompe)', () => {
-    expect(parseRate('1250,5')).toBe('1250.5');
-    expect(parseRate('0')).toBeNull();
-    expect(convertedAmount('100', '1250,5')).toBe('125050.00');
-    expect(convertedAmount('', '1000')).toBeNull();
   });
 
   it('calcula el importe de destino de una conversión redondeado al centavo', () => {

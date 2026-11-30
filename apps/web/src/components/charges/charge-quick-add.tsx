@@ -1,12 +1,14 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChargeTarget, PendingChargeKind } from '@realfy/shared';
 import { apiClient } from '@/lib/api-client';
-import { CHARGE_BENEFICIARIES, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, isCreditNote, type ChargeFormValues } from '@/lib/charges';
+import type { NumberLocale } from '@/lib/amount-input';
+import { CHARGE_AMOUNT, CHARGE_BENEFICIARIES, MANUAL_CHARGE_KINDS, CHARGE_TARGETS, chargeFormSchema, isCreditNote, type ChargeFormValues } from '@/lib/charges';
 import { useCan } from '@/lib/permissions';
 import { toast } from '@/lib/toast';
 import { useSchemaMessages, useZodForm } from '@/hooks/use-zod-form';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -47,6 +49,7 @@ interface Props {
 /** Alta de un gasto o cargo del mes. Con cuotas se crea una por mes. */
 export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
   const t = useTranslations('charges');
+  const locale = useLocale() as NumberLocale;
   // Contrato y propiedad se eligen con búsqueda en el servidor: sin tope de 100 (DEF-259).
   const [contract, setContract] = useState<PickerContract | null>(
     contractId ? { id: contractId, label: t('form.thisContract'), propertyId: '' } : null,
@@ -55,6 +58,7 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
   const tCommon = useTranslations('common');
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: chargeFormSchema,
+    currencyOf: (v) => (v as unknown as ChargeFormValues).currency,
     initialValues: initialValues(contractId) as unknown as ChargeFormValues,
     translate: useSchemaMessages(),
   });
@@ -64,7 +68,7 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
   const toLessor = values.chargedTo === ChargeTarget.Locador;
   const lessors = useChargeLessors(values.contractId, values.propertyId, toLessor);
   // Un crédito al inquilino fuera de una devolución es una nota de crédito: Admin o Gerente, con motivo.
-  const creditNote = isCreditNote(values as unknown as ChargeFormValues);
+  const creditNote = isCreditNote(values as unknown as ChargeFormValues, locale);
   const canCredit = useCan('charges.creditNote');
 
   const save = submit(async (body) => {
@@ -154,7 +158,13 @@ export function ChargeQuickAdd({ contractId = '', onClose, onSaved }: Props) {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <FormField label={t('form.fields.amount')} hint={t('form.amountHint')} error={errors.amount}>
               {(c) => (
-                <Input {...c} inputMode="decimal" placeholder="8000,50" value={values.amount} onChange={(e) => set('amount', e.target.value)} />
+                <AmountInput
+                  {...c}
+                  spec={{ ...CHARGE_AMOUNT, currency: (values as unknown as ChargeFormValues).currency }}
+                  placeholder={locale === 'en' ? '8,000.50' : '8.000,50'}
+                  value={values.amount}
+                  onChange={(v) => set('amount', v)}
+                />
               )}
             </FormField>
             <FormField label={t('form.fields.incurredAt')} error={errors.incurredAt}>
