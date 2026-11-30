@@ -1,78 +1,159 @@
 import { Logger } from '@nestjs/common';
 import { PdfInspector } from './pdf-inspector';
-import { PDF_VARIANTS, classicPdf, objectStreamPdf, pdfWithLinkAction, plainPdf } from './pdf-samples.testing';
-import { sniffFile } from './sniff';
+import { sizeOf } from './pdf-inspector.worker';
+import type { PdfStructureRules } from './pdf-structure';
+import {
+  ACTIVE_CASES,
+  OBJECT_STREAM_MODES,
+  PDF_VARIANTS,
+  classicPdf,
+  objectStreamDocument,
+  objectStreamPdf,
+  pdfWithLinkAction,
+  plainPdf,
+} from './pdf-samples.testing';
+import { FilesBusyError } from './semaphore';
 
-/**
- * Segunda capa (H2 de la revisión del PR #284): pdf.js abre el documento en un hilo aparte y se rechaza lo que el
- * lector vería como acción, adjunto o formulario XFA, o lo que no puede abrir dentro de los topes.
- */
-describe('CP-3385 — revisión estructural del PDF con pdf.js, fuera del hilo principal', () => {
-  const inspector = new PdfInspector();
+const RULES: PdfStructureRules = { rejectEncrypted: true, rejectActive: true, allowWebLinks: true };
 
+/** El PDF lento del revisor (N4): muchas páginas que comparten un arreglo de anotaciones. */
+function slowPdf(pages: number, annots: number): Buffer {
+  const objs: string[] = [];
+  objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
+  const kids = Array.from({ length: pages }, (_, i) => `${20 + i} 0 R`);
+  objs[2] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages} >>`;
+  objs[10] = `[${'11 0 R '.repeat(annots)}]`;
+  objs[11] = '<< /Type /Annot /Subtype /Link /Rect [0 0 10 10] /A << /S /URI /URI (https://example.com/) >> >>';
+  for (let i = 0; i < pages; i++) objs[20 + i] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots 10 0 R >>';
+  let s = '%PDF-1.7\n';
+  const offs: number[] = [];
+  for (let n = 1; n < objs.length; n++) {
+    if (!objs[n]) continue;
+    offs[n] = s.length;
+    s += `${n} 0 obj\n${objs[n]}\nendobj\n`;
+  }
+  const x = s.length;
+  s += `xref\n0 ${objs.length}\n`;
+  for (let n = 0; n < objs.length; n++) {
+    s += n === 0 ? '0000000000 65535 f \n' : offs[n] !== undefined ? `${String(offs[n]).padStart(10, '0')} 00000 n \n` : '0000000000 00000 f \n';
+  }
+  s += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(s, 'latin1');
+}
+
+describe('CP-3409 — la opinión de pdf.js lee bien lo que devuelve cada método (N1)', () => {
   beforeAll(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
   });
   afterAll(() => jest.restoreAllMocks());
 
-  it.each(PDF_VARIANTS)('variante %s del revisor: pdf.js ve la acción JavaScript y se rechaza aunque el escaneo de bytes no la viera', async (variant) => {
-    expect(await inspector.inspect(objectStreamPdf(variant))).toEqual({ ok: false, cause: 'actions' });
+  it('cuenta un Map, un arreglo y un objeto: getAttachments() devuelve un Map', () => {
+    expect(sizeOf(new Map([['a.txt', {}]]))).toBe(1);
+    expect(sizeOf([1, 2])).toBe(2);
+    expect(sizeOf({ OpenAction: ['x'] })).toBe(1);
+    expect(sizeOf(null)).toBe(0);
   });
 
-  it('las mismas variantes sin acción pasan', async () => {
-    for (const variant of PDF_VARIANTS) {
-      expect([variant, await inspector.inspect(objectStreamPdf(variant, { active: false }))]).toEqual([variant, { ok: true }]);
+  it('un PDF válido con /Names /EmbeddedFiles se rechaza por adjuntos en las dos capas, también en la de pdf.js sola', async () => {
+    const embedded = classicPdf([
+      '<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [(a.exe) 4 0 R] >> >> >>',
+      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>',
+      '<< /Type /Filespec /F (a.exe) /UF (a.exe) /EF << /F 5 0 R >> >>',
+      '<< /Length 11 >>\nstream\nMZ-fake-exe\nendstream',
+    ]);
+    const inspector = new PdfInspector({ poolSize: 1 });
+    try {
+      expect(await inspector.inspect(embedded, RULES)).toEqual({ ok: false, cause: 'attachments' });
+      expect(await inspector.inspect(embedded, RULES, { readerOnly: true })).toEqual({ ok: false, cause: 'attachments' });
+      expect(await inspector.inspect(plainPdf(), RULES, { readerOnly: true })).toEqual({ ok: true });
+    } finally {
+      await inspector.onModuleDestroy();
+    }
+  });
+});
+
+describe('CP-3410 — revisión en un grupo de hilos con cola acotada y tiempo máximo (N2, N4)', () => {
+  let inspector: PdfInspector;
+
+  beforeAll(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    inspector = new PdfInspector();
+  });
+  afterAll(async () => {
+    await inspector.onModuleDestroy();
+    jest.restoreAllMocks();
+  });
+
+  it('los casos de la segunda pasada del revisor se rechazan desde el hilo, en las cinco formas del flujo de objetos', async () => {
+    const results: string[] = [];
+    for (const [name, { objs, expected }] of Object.entries(ACTIVE_CASES)) {
+      for (const mode of OBJECT_STREAM_MODES) {
+        const verdict = await inspector.inspect(objectStreamDocument(objs, mode), RULES);
+        if (verdict.ok || verdict.cause !== expected) results.push(`${name}/${mode}: ${JSON.stringify(verdict)}`);
+      }
+    }
+    expect(results).toEqual([]);
+  }, 120000);
+
+  it('las evasiones de la primera pasada y un enlace a un programa también; un PDF común y un enlace web pasan', async () => {
+    for (const variant of PDF_VARIANTS) expect(await inspector.inspect(objectStreamPdf(variant), RULES)).toEqual({ ok: false, cause: 'actions' });
+    expect(await inspector.inspect(pdfWithLinkAction('<< /S /Launch /F (cmd.exe) >>'), RULES)).toEqual({ ok: false, cause: 'actions' });
+    expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
+    expect(await inspector.inspect(pdfWithLinkAction('<< /S /URI /URI (https://example.com/) >>'), RULES)).toEqual({ ok: true });
+  });
+
+  it('el PDF lento del revisor (300 páginas con 1000 enlaces cada una) se corta por el tope de anotaciones en segundos', async () => {
+    const started = Date.now();
+    expect(await inspector.inspect(slowPdf(300, 1000), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
+    expect(Date.now() - started).toBeLessThan(4000);
+  });
+
+  it('con el tiempo máximo vencido, el hilo se termina, el PDF no se puede verificar y la siguiente revisión anda', async () => {
+    const hurried = new PdfInspector({ timeoutMs: 1 });
+    try {
+      expect(await hurried.inspect(plainPdf(), RULES)).toEqual({ ok: false, cause: 'unverifiable' });
+    } finally {
+      await hurried.onModuleDestroy();
+    }
+    expect(await inspector.inspect(plainPdf(), RULES)).toEqual({ ok: true });
+  });
+
+  it('con la cola llena o la espera vencida responde FilesBusyError (503 reintentable)', async () => {
+    const small = new PdfInspector({ poolSize: 1, maxQueue: 1, waitTimeoutMs: 50 });
+    try {
+      const slow = slowPdf(300, 1000);
+      const first = small.inspect(slow, RULES);
+      const second = small.inspect(slow, RULES);
+      await expect(small.inspect(plainPdf(), RULES)).rejects.toBeInstanceOf(FilesBusyError);
+      await expect(second).rejects.toBeInstanceOf(FilesBusyError);
+      expect(await first).toEqual({ ok: false, cause: 'unverifiable' });
+    } finally {
+      await small.onModuleDestroy();
     }
   });
 
-  it('dos filtros encadenados (hexadecimal y Flate): el escaneo de bytes no lo ve y pdf.js sí', async () => {
-    const chained = objectStreamPdf('hexflate');
-    expect(sniffFile(chained).kind).toBe('pdf');
-    expect(await inspector.inspect(chained)).toEqual({ ok: false, cause: 'actions' });
+  it('la comprobación de disponibilidad dice si el hilo arranca: lista con el trabajador, no disponible sin él', async () => {
+    expect(await inspector.check()).toBe('ready');
+    const missing = new PdfInspector({ workerFile: '/no/existe/pdf-inspector.worker.js' });
+    try {
+      expect(await missing.check()).toBe('unavailable');
+      await expect(missing.inspect(plainPdf(), RULES)).resolves.toEqual({ ok: false, cause: 'unverifiable' });
+    } finally {
+      await missing.onModuleDestroy();
+    }
   });
 
-  it('un enlace que abre un programa (Launch) u otro archivo (GoToR) es una acción; un enlace web no', async () => {
-    expect(await inspector.inspect(pdfWithLinkAction('<< /S /Launch /F (cmd.exe) >>'))).toEqual({ ok: false, cause: 'actions' });
-    expect(await inspector.inspect(pdfWithLinkAction('<< /S /GoToR /F (otro.pdf) /D [0 /Fit] >>'))).toEqual({ ok: false, cause: 'actions' });
-    expect(await inspector.inspect(pdfWithLinkAction('<< /S /URI /URI (https://example.com/) >>'))).toEqual({ ok: true });
-  });
-
-  it('un JavaScript de página o un archivo adjunto como anotación se rechazan', async () => {
-    const pageJs = classicPdf([
-      '<< /Type /Catalog /Pages 2 0 R >>',
-      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /AA << /O << /S /JavaScript /JS (app.alert\\(1\\)) >> >> >>',
-    ]);
-    expect(await inspector.inspect(pageJs)).toEqual({ ok: false, cause: 'actions' });
-    const attachment = classicPdf([
-      '<< /Type /Catalog /Pages 2 0 R >>',
-      '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-      '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R] >>',
-      '<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 50 50] /FS << /Type /Filespec /F (a.exe) /EF << /F 5 0 R >> >> >>',
-      '<< /Length 4 >>\nstream\nhola\nendstream',
-    ]);
-    expect(await inspector.inspect(attachment)).toEqual({ ok: false, cause: 'attachments' });
-  });
-
-  it('un PDF común pasa; lo que pdf.js no puede abrir no se puede verificar', async () => {
-    expect(await inspector.inspect(plainPdf())).toEqual({ ok: true });
-    expect(await inspector.inspect(Buffer.from('<html><script>alert(1)</script></html>'))).toEqual({ ok: false, cause: 'unverifiable' });
-  });
-
-  it('con un tiempo máximo que no alcanza, el hilo se corta y el PDF no se puede verificar', async () => {
-    const hurried = new PdfInspector({ timeoutMs: 1 });
-    expect(await hurried.inspect(plainPdf())).toEqual({ ok: false, cause: 'unverifiable' });
-  });
-
-  it('no bloquea el hilo principal: mientras pdf.js trabaja, el bucle de eventos sigue atendiendo', async () => {
+  it('no bloquea el hilo principal: mientras se revisa, el bucle de eventos sigue atendiendo', async () => {
     let ticks = 0;
     const timer = setInterval(() => {
       ticks++;
     }, 5);
     timer.unref();
     try {
-      await Promise.all([inspector.inspect(plainPdf()), inspector.inspect(objectStreamPdf('notype'))]);
+      await Promise.all([inspector.inspect(slowPdf(300, 1000), RULES), inspector.inspect(objectStreamPdf('notype'), RULES)]);
     } finally {
       clearInterval(timer);
     }
