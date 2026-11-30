@@ -554,6 +554,7 @@
    "INVALID_CUIT": "The CUIT is not valid: check the check digit.",
    "DELEGATION_REVOKED": "The issuer delegation was revoked in ARCA.",
    "PDV_NOT_FOUND": "The point of sale was not found.",
+   "PDV_DELETED": "That point of sale is deactivated: add it again or choose another one.",
    "ARCA_NOT_CONFIGURED": "An issuer must be set up before invoicing.",
    "MISSING_ISSUER_ID": "The issuer is missing.",
    "VOUCHER_TYPE_NOT_ALLOWED": "The issuer cannot emit that fiscal document type.",

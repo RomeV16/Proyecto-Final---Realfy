@@ -554,6 +554,7 @@
    "INVALID_CUIT": "El CUIT no es válido: revisá el dígito verificador.",
    "DELEGATION_REVOKED": "La delegación del emisor fue revocada en ARCA.",
    "PDV_NOT_FOUND": "No se encontró el punto de venta.",
+   "PDV_DELETED": "Ese punto de venta está dado de baja: cargalo otra vez o elegí otro.",
    "ARCA_NOT_CONFIGURED": "Falta configurar un emisor para facturar.",
    "MISSING_ISSUER_ID": "Falta elegir el emisor.",
    "VOUCHER_TYPE_NOT_ALLOWED": "El emisor no puede emitir ese tipo de comprobante.",
