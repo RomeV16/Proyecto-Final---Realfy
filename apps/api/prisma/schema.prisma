@@ -2227,12 +2227,17 @@ model Service {
   amount           Decimal          @db.Decimal(15, 2)
   currency         Currency         @default(ARS)
   dueDay           Int
+  /// Pausado (`PATCH isActive: false`): sigue a la vista y se reactiva. No significa eliminado.
   isActive         Boolean          @default(true)
   notes            String?
   billingFrequency BillingFrequency @default(Mensual)
   hasAnnualOption  Boolean          @default(false)
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
+  /// Eliminación lógica (ADR-0020): `DELETE` marca la fila (y la pausa, por la escritura doble). `deletedById` es el
+  /// usuario, sin clave foránea. La referencia externa sigue única entre todas las filas.
+  deletedAt        DateTime?
+  deletedById      String?
 
   property  Property             @relation(fields: [propertyId], references: [id], onDelete: Restrict)
   payments  ServicePayment[]
@@ -2246,6 +2251,7 @@ model Service {
   @@index([tenantId, propertyId])
   @@index([tenantId, isActive])
   @@index([tenantId, providerKey, accountNumber])
+  @@index([tenantId, deletedAt])
   @@map("services")
 }
 
@@ -2777,17 +2783,24 @@ model TicketCategory {
   name      String
   icon      String?
   color     String?
+  /// Pausada (`PATCH isActive: false`): sigue a la vista y se reactiva. No significa eliminada.
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  /// Eliminación lógica (ADR-0020). `deletedById` es el usuario, sin clave foránea.
+  deletedAt   DateTime?
+  deletedById String?
 
   tenant  Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   tickets Ticket[]
 
-  @@unique([tenantId, name])
+  /// El nombre es único entre las categorías vivas: índice único parcial `ticket_categories_tenantId_name_key`
+  /// (`WHERE "deletedAt" IS NULL`), creado en la migración `20261130233946_eliminacion_logica_servicios_y_categorias_de_reclamo`. Prisma no modela
+  /// índices parciales: no agregar `@@unique([tenantId, name])`, que volvería a contar las eliminadas.
   @@index([tenantId])
   @@index([tenantId, isActive])
+  @@index([tenantId, deletedAt])
   @@map("ticket_categories")
 }
 
