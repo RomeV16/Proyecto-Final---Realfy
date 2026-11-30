@@ -6,6 +6,7 @@ import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserD
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { AdjustmentsScheduler } from '../../src/modules/index-data/adjustments.scheduler';
 import { LiquidacionesScheduler } from '../../src/modules/liquidaciones/liquidaciones.scheduler';
+import { LiquidacionesService } from '../../src/modules/liquidaciones/liquidaciones.service';
 import { createRentMaintenanceContext, rentMaintenanceCli, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
@@ -530,6 +531,65 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
         process.env.DATABASE_URL = saved;
       }
       expect(out).toContain('Falta DATABASE_URL');
+    });
+  });
+
+  describe('el costo de la lista de meses pendientes', () => {
+    /** Contratos con meses emitidos antes del cambio que ningún ajuste toca (empiezan en noviembre: su primer ajuste es en febrero). */
+    async function bystanders(token: string, n: number) {
+      const ids: string[] = [];
+      for (let i = 0; i < n; i++) {
+        unit += 1;
+        const person = async (firstName: string) => (await post(token, '/persons', { firstName, lastName: 'Sintética' }).expect(201)).body.id;
+        const owner = await person('Olga');
+        const tenant = await person('Ines');
+        await post(token, `/persons/${tenant}/roles`, { role: PersonRole.Inquilino }).expect(201);
+        const property = await post(token, '/properties', { title: `Unidad ${unit}`, type: PropertyType.Departamento }).expect(201);
+        const res = await post(token, '/contracts', {
+          propertyId: property.body.id, contractType: ContractType.Alquiler, status: ContractStatus.Activo,
+          startDate: '2026-11-01T00:00:00.000Z', endDate: '2028-10-31T00:00:00.000Z', rentAmount: '90000.00', rentCurrency: 'ARS',
+          adjustmentType: AdjustmentType.IPC, adjustmentPeriod: AdjustmentPeriod.Trimestral, guarantees: [],
+          persons: [{ personId: owner, role: PersonRole.Propietario }, { personId: tenant, role: PersonRole.Inquilino }],
+        }).expect(201);
+        ids.push(res.body.id);
+      }
+      return ids;
+    }
+    async function reviewedContracts(token: string, path: string) {
+      const spy = jest.spyOn(app.get(LiquidacionesService) as any, 'legacyReview');
+      try {
+        const body = (await get(token, path).expect(200)).body;
+        return { body, examined: spy.mock.calls.length };
+      } finally {
+        spy.mockRestore();
+      }
+    }
+
+    it('CP-3237 — la pantalla de generar sirve el conteo que guardó el proceso diario, con su fecha, y recalcular a pedido no recorre los contratos que no tienen nada que revisar', async () => {
+      const a = await scenarioA();
+      await officialOctober(a.tenantId);
+      const extra = await bystanders(a.admin, 4);
+      // Diciembre de los otros cuatro, emitido antes del cambio sin que ningún ajuste lo toque.
+      for (const id of extra) {
+        const dec = await of(a.admin, id, '2026-12');
+        if (dec) await legacy(dec.id);
+        else {
+          await generate(a.admin, 12, 2026);
+          await legacy((await of(a.admin, id, '2026-12')).id);
+        }
+      }
+      await app.get(AdjustmentsScheduler).run();
+      // Lo guardado por el proceso diario: no recorre nada.
+      const stored = await reviewedContracts(a.admin, '/liquidaciones/rent-differences/pending-review');
+      expect(stored.examined).toBe(0);
+      expect(stored.body).toMatchObject({ count: 1, contracts: [expect.objectContaining({ contractId: a.contract.id, periods: ['2026-12'] })], computedAt: expect.any(String) });
+      // A pedido recalcula, y solo mira el contrato que puede tener algo que revisar.
+      const fresh = await reviewedContracts(a.admin, '/liquidaciones/rent-differences/pending-review?refresh=true');
+      expect(fresh.body).toMatchObject({ count: 1 });
+      expect(fresh.examined).toBe(1);
+      // Resolver un mes actualiza lo guardado sin esperar al día siguiente.
+      await post(a.gerente, '/liquidaciones/rent-differences/settle', { contractId: a.contract.id, period: '2026-12', reason: 'Revisado' }).expect(200);
+      expect((await get(a.admin, '/liquidaciones/rent-differences/pending-review').expect(200)).body).toMatchObject({ count: 0, contracts: [] });
     });
   });
 });
