@@ -2447,3 +2447,31 @@ Banda CP-2800 a CP-2829 (usados CP-2800 a CP-2821; CP-2817 a CP-2821 por la nove
 | CP-2819 | Entrega registrada antes de emitir | el borrador sale prorrateado y, corregido el provisorio, la diferencia pendiente es la prorrateada | `e2e/correccion-de-provisorios.e2e-spec.ts::CP-2819` | verde (29 nov) |
 | CP-2820 | Mes anterior al cambio y la entrega | emitido antes del cambio por el mes entero y entregado después, la lista a revisar sugiere la diferencia del mes entero (510), no la prorrateada | `e2e/correccion-de-provisorios.e2e-spec.ts::CP-2820` | verde (29 nov) |
 | CP-2821 | Aviso de la corrección automática | la corrección que deja un mes anterior al cambio para revisar lo informa en su resultado (`legacyToReview`) y avisa a Gerente con el enlace a la pestaña Ajustes del contrato | `e2e/correccion-de-provisorios.e2e-spec.ts::CP-2821`, `lib/notification-links.test.ts::CP-2016` | verde (29 nov) |
+
+
+## Importes con el lector de números por idioma (revisión de las fichas)
+
+Banda CP-2930 a CP-2969 (usados CP-2930 a CP-2933, CP-2940 a CP-2944, CP-2950 a CP-2952 y CP-2960 a CP-2964); DEF-545 a DEF-549. Origen: la revisión de las fichas encontró que los formularios de importes seguían con la función vieja, que no sabe de idioma («1.500» terminaba como 1,5). Los casos CP-2930, CP-2940 y CP-2950 (cobros, contratos y facturación) se corrieron primero sin la corrección y fallaron. «Verde» es lo ejecutado en local (vitest de la web), todavía sin CI sobre esta rama.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-2930 | Movimiento de caja y lectura de importes positivos | en español «1.500» → 1500.00 y «1.234,56» → 1234.56; en inglés «1,500» y «1,234.56»; «65.5» en español y «65,5» en inglés se rechazan con el motivo y no se envían; aviso al salir del campo | `components/cash/movement-form.amounts.test.tsx`, `lib/cash.test.ts` | verde (30 nov, local) |
+| CP-2931 | Importe con signo (saldo inicial, cuenta del locador) | `-1.500` → -1500.00 en español y `-1,500.25` en inglés; cero sin signo; «12.34» en español se rechaza | `lib/owner-accounts.test.ts` | verde (30 nov, local) |
+| CP-2932 | Boletas de servicios: importe y consumo | importe con 2 decimales y consumo con 3, según el idioma; «1,2345» se rechaza | `lib/service-bills.test.ts`, `components/service-bills/*.test.tsx` | verde (30 nov, local) |
+| CP-2933 | Arqueo de caja y centavos exactos | lo contado se lee según el idioma («150000.5» es ambiguo en español); los centavos salen de las cifras, sin multiplicar en coma flotante | `components/cash/ledger.test.ts` | verde (30 nov, local) |
+| CP-2940 | Comisión del contrato | el monto fijo y el porcentaje se leen según el idioma y viajan como texto decimal; lo guardado se muestra en el idioma y guardar sin tocar no lo cambia | `components/contracts/commission-config.amounts.test.tsx` | verde (30 nov, local) |
+| CP-2941 | Regla de punitorios | el valor y los multiplicadores se muestran y se leen según el idioma; la tasa diaria se pasa a fracción corriendo la coma en texto (sin coma flotante) | `lib/penalty-rule.test.ts`, `components/penalties/punitorios.screen.test.tsx` | verde (30 nov, local) |
+| CP-2942 | Porcentajes de locadores | `33,3333` en español y `33.3333` en inglés; el inverso se rechaza; el reparto en partes iguales se muestra y se lee igual | `components/parties/parties.test.ts`, `components/parties/lessors-editor.test.tsx` | verde (30 nov, local) |
+| CP-2943 | Pegado de índices | en español `1,9`, `2,3%` y `1.234,5`; en inglés `1.9`; «1.9» en español y «1,9» en inglés se rechazan | `lib/index-values.test.ts` | verde (30 nov, local) |
+| CP-2944 | Renovación | el alquiler y los honorarios se leen según el idioma; un valor ambiguo se explica y no se manda | `lib/follow-ups.test.ts`, `components/follow-ups/contract-expiration.test.tsx` | verde (30 nov, local) |
+| CP-2950 | Factura: renglones | «1.500» por 2 = 3.000,00; «65.5» en español marca el campo y no deja pasar a «Siguiente»; en inglés «1,500» | `components/invoices/new-invoice/step-items.amounts.test.tsx` | verde (30 nov, local) |
+| CP-2951 | Factura: cuerpo que viaja | el mismo precio escrito en cada idioma llega como `1000.01`; los importes se calculan con el decimal | `components/invoices/new-invoice/invoice-wizard-state.test.ts` | verde (30 nov, local) |
+| CP-2952 | Honorarios | la propuesta de la API se muestra en el idioma y vuelve igual; «65.5» en español y «65,5» en inglés se explican; cobro de cuota según el idioma | `lib/fees.test.ts`, `components/fees/fee-center.screen.test.tsx` | verde (30 nov, local) |
+| CP-2960 | Prueba estática | falla si aparece un uso nuevo de `toDecimalString`, `parseFloat(`, `.replace(',', '.')` o `type="number"` fuera de la lista de excepciones (zonas reservadas, enteros de configuración y ejes de gráficos) | `test/importes-sin-lector-viejo.spec.ts` | verde (30 nov, local) |
+| CP-2961 | Campo de importe | no avisa mientras se escribe; al salir avisa con un ejemplo en el idioma; vacío no avisa | `components/ui/amount-forms.test.tsx` | verde (30 nov, local) |
+| CP-2962 | Diálogos de campos (ventas, servicios, boletas) | `1.500` / `1,500` → 1500.00, `1.234,56` / `1,234.56` → 1234.56, el ambiguo no se envía, el entero rechaza decimales, ida y vuelta exacta | `components/ui/amount-forms.test.tsx`, `components/ui/fields-dialog.test.tsx` | verde (30 nov, local) |
+| CP-2963 | Acuerdo del caso de cobranza | el importe pactado se lee según el idioma | `components/ui/amount-forms.test.tsx` | verde (30 nov, local) |
+| CP-2964 | Valor de un índice | `1,9%` en español y `1.9%` en inglés → 1.9; «1.9» en español se rechaza; el valor guardado se muestra con coma | `components/ui/amount-forms.test.tsx`, `components/index-data/index-value-dialog.test.tsx` | verde (30 nov, local) |
+
+Quedan con la función vieja, a propósito, el formulario de cobro y el de compensaciones de liquidaciones, el detalle de la liquidación y el centro de carga de cargos (zonas reservadas de otra rama): se migran después y la prueba CP-2960 las lista.
+

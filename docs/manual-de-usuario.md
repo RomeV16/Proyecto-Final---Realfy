@@ -234,6 +234,10 @@ avisos del sistema agrupados por día, con dos pestañas, *Todas* y *Sin leer*; 
 aviso se marca como leído por separado o todos juntos con *Marcar todas como
 leídas*; los que se refieren a un registro tienen un botón *Ver* que lo abre.
 
+## Cómo se escriben los importes
+
+Todos los campos de importe, porcentaje y cantidad con decimales se escriben según el idioma de la pantalla. En español el punto separa los miles y la coma es el decimal: `1.500` es mil quinientos, `1.234,56` es mil doscientos treinta y cuatro con 56 y `65,5` es sesenta y cinco y medio. En inglés es al revés: `1,500`, `1,234.56` y `65.5`. Los miles solo se aceptan bien formados (grupos de tres cifras). Lo ambiguo no se adivina: `65.5` en español (o `65,5` en inglés) se rechaza con un aviso que muestra cómo escribirlo. El campo avisa al salir de él y el formulario vuelve a revisarlo al enviar; si no se entiende, no se guarda nada. Los importes llevan hasta dos decimales (el tipo de cambio y los índices admiten más) y los porcentajes, los que admite cada campo. Al editar, lo guardado se muestra en el formato del idioma y guardar sin tocarlo no cambia el valor. Los números de cuotas, días y horas son enteros y no admiten decimales.
+
 ## Recorridos habituales
 
 ### Dar de alta una propiedad
