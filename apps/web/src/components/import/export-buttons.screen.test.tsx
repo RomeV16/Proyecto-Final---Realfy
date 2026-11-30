@@ -103,7 +103,7 @@ describe('ExportButtons', () => {
       const user = mount('persons');
       await user.click(screen.getByRole('button', { name: 'Exportar' }));
       expect(screen.getByRole('note')).toHaveTextContent(
-        'Tu rol no puede leer CUIT/CUIL, Banco, CBU, Alias bancario: el archivo sale sin esas columnas.',
+        'Tu rol no puede leer CUIT / CUIL, Banco, CBU, Alias bancario: el archivo sale sin esas columnas.',
       );
       await user.click(screen.getByRole('button', { name: 'Exportar CSV' }));
       expect(downloadFile).toHaveBeenCalledWith('/persons/export/csv', 'persons-export.csv', { preferServerName: true });

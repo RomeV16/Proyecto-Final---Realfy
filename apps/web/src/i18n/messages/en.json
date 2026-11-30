@@ -5430,7 +5430,7 @@
    "excel": "Export Excel",
    "omittedNotice": "Your role cannot read {columns}: the file is exported without those columns.",
    "columns": {
-    "cuit": "CUIT/CUIL",
+    "cuit": "CUIT / CUIL",
     "bankName": "Bank",
     "cbu": "CBU",
     "bankAlias": "Bank alias"
