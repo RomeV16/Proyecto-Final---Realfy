@@ -46,10 +46,13 @@ SELECT 'motivo inventado', c."id"
 FROM "contracts" c
 WHERE c."terminationReason" IS NOT NULL
 UNION ALL
--- Ningún contrato que no estaba rescindido cambia.
+-- Ningún contrato que no estaba rescindido cambia (los vencidos «sin decisión» los fecha otra migración, con su auditoría).
 SELECT 'contrato no rescindido tocado', c."id"
 FROM "contracts" c
 WHERE c."status" <> 'Rescindido' AND (c."terminationDate" IS NOT NULL OR c."deliveredAt" IS NOT NULL)
+  AND NOT EXISTS (
+    SELECT 1 FROM "audit_logs" a WHERE a."entityId" = c."id" AND a."changes" ->> 'operation' = 'expired-delivery-backfill'
+  )
 UNION ALL
 SELECT 'auditoría del relleno', count(*)::text
 FROM "audit_logs"
