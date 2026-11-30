@@ -522,5 +522,113 @@ describe('Barrido de datos sensibles por rol (e2e)', () => {
       expect(changed.status).toBe(409);
       expect(containsPerson(changed.body, target)).toBe(false);
     });
+
+    it('CP-3259 — quien sí lee documentos recibe el 409 con el id, y reutiliza a la persona al darla de alta como proveedor', async () => {
+      const taken = await post(tokens[UserRole.Gerente], '/persons', { firstName: 'Otra', lastName: 'Persona', cuit: SENTINELS[1].cuit });
+      expect(taken.status).toBe(409);
+      expect(taken.body).toMatchObject({ error: 'PERSON_CUIT_EXISTS', personId: people[1].id });
+
+      const reused = await post(tokens[UserRole.Gerente], '/providers', {
+        firstName: 'Supuesto',
+        lastName: 'Proveedor',
+        cuit: SENTINELS[2].cuit,
+        rubros: ['Pintura'],
+        coverageZones: ['CABA'],
+      }).expect(201);
+      expect(reused.body).toMatchObject({ id: people[2].id, reused: true, cuit: SENTINELS[2].cuit, dni: SENTINELS[2].dni });
+
+      const again = await post(tokens[UserRole.Ventas], '/providers', {
+        firstName: 'Supuesto',
+        lastName: 'Proveedor',
+        cuit: SENTINELS[2].cuit,
+        rubros: ['Pintura'],
+        coverageZones: ['CABA'],
+      });
+      expect(again.status).toBe(409);
+      expect(containsPerson(again.body, people[2])).toBe(false);
+      const asGerente = await post(tokens[UserRole.Gerente], '/providers', {
+        firstName: 'Supuesto',
+        lastName: 'Proveedor',
+        cuit: SENTINELS[2].cuit,
+        rubros: ['Pintura'],
+        coverageZones: ['CABA'],
+      });
+      expect(asGerente.body).toMatchObject({ error: 'PROVIDER_ALREADY_EXISTS', providerId: people[2].id });
+    });
+  });
+
+  describe('cada arreglo, de los dos lados de la política', () => {
+    beforeAll(async () => {
+      await restrict();
+    });
+
+    const exportText = async (role: UserRole, path: string) => responseText((await fetchRaw(`/api${path}`, tokens[role])).body);
+
+    it('CP-3260 — la exportación de personas: Ventas no recibe las columnas de CUIT y cuenta y el archivo lo dice; el Gerente recibe todo', async () => {
+      const csv = await exportText(UserRole.Ventas, '/persons/export/csv');
+      expect(csv.split('\r\n')[0]).not.toContain('CUIT');
+      expect(csv.split('\r\n')[0]).not.toContain('CBU');
+      expect(csv).toContain('Centinela');
+      expect(csv).toContain('Columnas omitidas por la política de lectura de tu rol: CUIT/CUIL, Banco, CBU, Alias Bancario');
+      expect(findSentinels(csv)).toEqual([]);
+
+      const xlsx = await exportText(UserRole.Ventas, '/persons/export/excel');
+      expect(xlsx).toContain('Información');
+      expect(xlsx).toContain('Omitida: CBU');
+      expect(findSentinels(xlsx)).toEqual([]);
+
+      const full = await exportText(UserRole.Gerente, '/persons/export/csv');
+      expect(full.split('\r\n')[0]).toContain('CUIT/CUIL');
+      expect(full).not.toContain('Columnas omitidas');
+      expect(findSentinels(full)).toEqual(expect.arrayContaining(['cuit:1', 'cbu:2', 'alias:3', 'banco:1']));
+    });
+
+    it('CP-3261 — contrato, liquidación e interesado: la cuenta del locador (también su alias) y los documentos de las partes se ocultan a Ventas y no al Gerente', async () => {
+      const [contractId] = ids.contracts;
+      const ventas = await get(tokens[UserRole.Ventas], `/contracts/${contractId}`).expect(200);
+      expect(ventas.body.lessors[0].bankAccount).toBeNull();
+      expect(ventas.body.lessors[0].bankAccountId).toEqual(expect.any(String));
+      const gerente = await get(tokens[UserRole.Gerente], `/contracts/${contractId}`).expect(200);
+      expect(gerente.body.lessors[0].bankAccount).toMatchObject({ cbu: SENTINELS[1].cbu, alias: SENTINELS[1].alias });
+
+      const liq = (await get(tokens[UserRole.Ventas], `/liquidaciones/${ids.liquidaciones[0]}`).expect(200)).body;
+      expect(findSentinels(JSON.stringify(liq))).toEqual([]);
+      expect(JSON.stringify(liq)).toContain('Centinela');
+      const liqG = (await get(tokens[UserRole.Gerente], `/liquidaciones/${ids.liquidaciones[0]}`).expect(200)).body;
+      expect(findSentinels(JSON.stringify(liqG))).toEqual(expect.arrayContaining(['dni:1', 'cuit:2']));
+
+      const lead = (await get(tokens[UserRole.Ventas], `/leads/${ids.leads[0]}`).expect(200)).body;
+      expect(lead.person).toMatchObject({ firstName: 'Centinela', dni: null, cuit: null });
+      const leadG = (await get(tokens[UserRole.Gerente], `/leads/${ids.leads[0]}`).expect(200)).body;
+      expect(leadG.person).toMatchObject({ dni: SENTINELS[0].dni, cuit: SENTINELS[0].cuit });
+    });
+
+    it('CP-3262 — las variables de la vista previa del documento no traen documentos para Ventas y sí para el Gerente', async () => {
+      const [contractId] = ids.contracts;
+      const ventas = (await get(tokens[UserRole.Ventas], `/contracts/${contractId}/template-variables`).expect(200)).body;
+      expect(findSentinels(JSON.stringify(ventas))).toEqual([]);
+      expect(JSON.stringify(ventas)).toContain('Centinela');
+      const gerente = (await get(tokens[UserRole.Gerente], `/contracts/${contractId}/template-variables`).expect(200)).body;
+      expect(findSentinels(JSON.stringify(gerente))).toEqual(expect.arrayContaining(['cuit:1', 'cuit:2', 'cuit:3']));
+    });
+
+    it('CP-3263 — el estado de cuenta del locador (pantalla y PDF) no trae su CUIT para Liquidaciones sin lectura de documentos y sí para el Admin', async () => {
+      const statementId = ids['owner-statements'][0];
+      expect(statementId).toEqual(expect.any(String));
+      const liq = await exportText(UserRole.Liquidaciones, `/owner-statements/${statementId}/pdf`);
+      expect(liq).toContain('Centinela');
+      expect(findSentinels(liq)).toEqual([]);
+      const json = (await get(tokens[UserRole.Liquidaciones], `/owner-statements/${statementId}`).expect(200)).body;
+      expect(json.person).toMatchObject({ cuit: null, dni: null });
+      const admin = await exportText(UserRole.Admin, `/owner-statements/${statementId}/pdf`);
+      expect(admin).toContain(`CUIT ${SENTINELS[1].cuit}`);
+    });
+
+    it('CP-3264 — las rutas fiscales siguen mostrando el CUIT del receptor y del emisor a quien la política deja leer facturas', async () => {
+      const list = (await get(tokens[UserRole.Ventas], '/invoices').expect(200)).body;
+      expect(findSentinels(JSON.stringify(list))).toEqual(['cuit:1']);
+      const issuers = (await get(tokens[UserRole.Ventas], '/invoices/issuers').expect(200)).body;
+      expect(findSentinels(JSON.stringify(issuers))).toEqual(['cuit:2']);
+    });
   });
 });
