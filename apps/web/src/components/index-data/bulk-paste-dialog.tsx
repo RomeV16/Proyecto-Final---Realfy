@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
 import { INDEX_TYPES, VARIATION_RANGE, granularityOf, parseBulk } from '@/lib/index-values';
+import { useErrorText } from '@/lib/use-error-text';
 
 interface BulkPasteDialogProps {
   open: boolean;
@@ -29,6 +30,7 @@ const MAX_BULK_ROWS = 200;
 
 export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPasteDialogProps) {
   const t = useTranslations('indexData');
+  const errorText = useErrorText();
   const tCommon = useTranslations('common');
   const locale = useLocale() as NumberLocale;
 
@@ -55,7 +57,7 @@ export function BulkPasteDialog({ open, initialType, onClose, onSaved }: BulkPas
       toast.success(t('bulk.saved', { count: parsed.rows.length }));
       onSaved(indexType);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('bulk.saveError'));
+      toast.error(errorText(err, t('bulk.saveError')));
     } finally {
       setSaving(false);
     }

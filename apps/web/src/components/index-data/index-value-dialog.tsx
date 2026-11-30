@@ -10,6 +10,7 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { useErrorText } from '@/lib/use-error-text';
 import {
   INDEX_TYPES,
   MANUAL_SOURCE,
@@ -39,6 +40,7 @@ interface IndexValueDialogProps {
 /** Alta o corrección de un valor puntual (POST /index-data, que hace upsert). */
 export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogProps) {
   const t = useTranslations('indexData');
+  const errorText = useErrorText();
   const tCommon = useTranslations('common');
   const tAll = useTranslations();
   const locale = useLocale() as NumberLocale;
@@ -97,7 +99,7 @@ export function IndexValueDialog({ draft, onClose, onSaved }: IndexValueDialogPr
       toast.success(t('form.saved'));
       onSaved(indexType);
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('form.saveError'));
+      toast.error(errorText(err, t('form.saveError')));
     } finally {
       setSaving(false);
     }

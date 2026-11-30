@@ -22,8 +22,8 @@ export function savedLocaleOf(account: { locale?: unknown } | null | undefined):
 export function pathInLocale(path: string, locale: UiLocale): string {
   const re = new RegExp(`^/(?:${routing.locales.join('|')})(?=/|\\?|#|$)`);
   const rest = path.replace(re, '');
-  const normalized = rest === '' || rest.startsWith('?') || rest.startsWith('#') ? `/${rest}` : rest;
-  return `/${locale}${normalized === '/' ? '' : normalized}`;
+  if (rest === '' || rest === '/' || rest.startsWith('?') || rest.startsWith('#')) return `/${locale}${rest === '/' ? '' : rest}`;
+  return `/${locale}${rest}`;
 }
 
 /**

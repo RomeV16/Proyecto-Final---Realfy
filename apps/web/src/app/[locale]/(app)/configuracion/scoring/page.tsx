@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { useState, useEffect, useCallback } from 'react';
 import { useCan } from '@/lib/permissions';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -29,6 +30,7 @@ type WeightKey = (typeof WEIGHT_KEYS)[number];
 
 export default function ScoringConfigPage() {
   const t = useTranslations('scoring');
+  const errorText = useErrorText();
   const tCommon = useTranslations('common');
   
   const [loading, setLoading] = useState(true);
@@ -57,12 +59,11 @@ export default function ScoringConfigPage() {
         manualRatingWeight: data.manualRatingWeight,
       });
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('loadError'));
+      setError(errorText(err, t('loadError')));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, errorText]);
 
   useEffect(() => {
     if (canAccess) loadConfig();
@@ -88,8 +89,7 @@ export default function ScoringConfigPage() {
       setSuccess(t('saveSuccess'));
       setTimeout(() => setSuccess(''), 3000);
     } catch (err) {
-      if (err instanceof ApiRequestError) setError(err.message);
-      else setError(t('saveError'));
+      setError(errorText(err, t('saveError')));
     } finally {
       setSaving(false);
     }

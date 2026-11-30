@@ -467,7 +467,7 @@ describe('Reparación: pago e imputación', () => {
 
     await user.click(screen.getByRole('button', { name: 'Imputar gasto' }));
     await user.click(within(await confirmDialog()).getByRole('button', { name: 'Imputar' }));
-    expect(await screen.findByText(/El gasto ya se imputó/)).toBeInTheDocument();
+    expect(await screen.findByText('El ticket ya se imputó.')).toBeInTheDocument();
   });
 
   it('un ticket ya imputado dice a quién y no ofrece pagar ni imputar', async () => {

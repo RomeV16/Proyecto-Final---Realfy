@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Link, useRouter } from '@/i18n/navigation';
+import { Link, useRouter, currentLocale } from '@/i18n/navigation';
 import { useDocumentTitle } from '@/lib/use-document-title';
 import { registerSchema } from '@realfy/shared/schemas';
 import { apiClient, setStoredUser, ApiRequestError } from '@/lib/api-client';
@@ -83,7 +83,18 @@ export default function RegisterPage() {
         }),
       });
 
-      setStoredUser(res.user);
+      // La cuenta nace en español: si se registró desde la pantalla en otro idioma, ese queda guardado.
+      const chosen = currentLocale();
+      let locale = res.user.locale;
+      if (chosen !== 'es') {
+        try {
+          await apiClient('/auth/locale', { method: 'PATCH', body: JSON.stringify({ locale: chosen }) });
+          locale = chosen as AuthResponse['user']['locale'];
+        } catch {
+          // La cookie del navegador ya conserva el idioma; la cuenta lo toma la próxima vez que lo elija.
+        }
+      }
+      setStoredUser({ ...res.user, locale });
 
       // Redirect to onboarding (future) or dashboard
       router.push('/');
@@ -141,7 +152,7 @@ export default function RegisterPage() {
           value={form.email}
           onChange={handleChange('email')}
           error={errors.email}
-          placeholder="nombre@inmobiliaria.com"
+          placeholder={t('placeholders.agencyEmail')}
           autoComplete="email"
         />
 

@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { formatMoneyRounded, formatPercent, formatLocalDate } from '@/lib/format';
 import { ErrorNotice } from '@/components/ui/error-notice';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -121,6 +122,7 @@ function SummarySkeleton() {
  */
 export function ClosureSummary({ contractId }: { contractId: string }) {
   const t = useTranslations('contracts.closure');
+  const errorText = useErrorText();
   const tMetrics = useTranslations('contracts.closure.metrics');
 
   const [data, setData] = useState<ClosureSummaryResponse | null>(null);
@@ -268,7 +270,7 @@ export function ClosureSummary({ contractId }: { contractId: string }) {
       {loading ? (
         <SummarySkeleton />
       ) : !data ? (
-        <EmptyState iconName="alert" title={t('loadError')} subtitle={error instanceof ApiRequestError ? error.message : typeof error === 'string' ? error : undefined} />
+        <EmptyState iconName="alert" title={t('loadError')} subtitle={typeof error === 'string' ? error : errorText(error, '') || undefined} />
       ) : !data.closed ? (
         <EmptyState
           iconName="calendarClock"

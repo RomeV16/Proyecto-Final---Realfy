@@ -99,10 +99,10 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
     }
   });
 
-  // El símbolo que produce el formateador de la app para cada moneda en cada idioma (es-AR / en-US).
+  // El símbolo que produce el formateador de la app para cada moneda: el mismo en los dos idiomas.
   const SYMBOL = {
     es: { ARS: '$', USD: 'US$', EUR: 'EUR' },
-    en: { ARS: 'ARS', USD: '$', EUR: '€' },
+    en: { ARS: '$', USD: 'US$', EUR: 'EUR' },
   } as const;
   const TEXTS = ['$ N', 'US$ N', 'EUR N', 'ARS N', '$N', '€N', 'N'] as const;
 
@@ -132,7 +132,7 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
 
   it('los motivos tienen su mensaje: otra moneda y «escribí solo el número»', () => {
     expect(amountIssue('US$ 1.500,00', 'es', { ...MONEY, currency: 'ARS' })).toBe('validation.numberCurrencyMismatch');
-    expect(amountIssue('$1,500', 'en', { ...MONEY, currency: 'ARS' })).toBe('validation.numberCurrencyMismatch');
+    expect(amountIssue('US$1,500', 'en', { ...MONEY, currency: 'ARS' })).toBe('validation.numberCurrencyMismatch');
     expect(amountIssue('US$ 1.500,00', 'es', MONEY)).toBe('validation.numberNoSymbol');
     expect(amountIssue('EUR 1.500', 'es', MONEY)).toBe('validation.numberNoSymbol');
   });
@@ -148,7 +148,7 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
 
   it('el símbolo y el espacio (normal, U+00A0 o U+202F) se aceptan solo antes del número', () => {
     expect(readAmount('$\u00a01.500,00', 'es', { ...MONEY, currency: 'ARS' })).toBe('1500.00');
-    expect(readAmount('$\u202f1,500.00', 'en', { ...MONEY, currency: 'USD' })).toBe('1500.00');
+    expect(readAmount('US$\u202f1,500.00', 'en', { ...MONEY, currency: 'USD' })).toBe('1500.00');
     expect(readAmount('1.500,00 $', 'es', MONEY)).toBeNull();
     expect(readAmount('1.500,00\u00a0$', 'es', MONEY)).toBeNull();
     expect(readAmount('1 500', 'es', MONEY)).toBeNull();

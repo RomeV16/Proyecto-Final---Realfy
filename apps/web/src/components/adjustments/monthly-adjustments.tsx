@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useErrorText } from '@/lib/use-error-text';
 
 /** Mes actual de la persona, `YYYY-MM`. */
 function currentMonth(now = new Date()): string {
@@ -54,6 +55,7 @@ export function monthLabel(period: string, locale?: string): string {
  */
 export function MonthlyAdjustments() {
   const t = useTranslations('adjustments');
+  const errorText = useErrorText();
   const locale = useLocale();
   const confirm = useConfirm();
   const canManage = useCan('adjustments.manage');
@@ -154,7 +156,7 @@ export function MonthlyAdjustments() {
       setRows(data.rows);
       setSelected(new Set());
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('applyError'));
+      toast.error(errorText(err, t('applyError')));
     } finally {
       setApplying(false);
     }

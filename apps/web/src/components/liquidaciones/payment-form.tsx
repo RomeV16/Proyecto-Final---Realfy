@@ -14,6 +14,7 @@ import { isPositiveAmount, newRequestId, subtractAmounts } from '@/lib/money';
 import { printReceipt } from '@/components/cash/print-receipt';
 import { useCashAccounts } from '@/components/cash/use-cash-data';
 import { today } from '@/lib/today';
+import { useErrorText } from '@/lib/use-error-text';
 
 const FIELD =
   'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/30 focus:border-brand-500';
@@ -66,6 +67,7 @@ function PaymentFormContent({
   onStateChange,
 }: Omit<PaymentFormProps, 'open'> & { onStateChange: (state: DialogState) => void }) {
   const t = useTranslations('liquidaciones.payments');
+  const errorText = useErrorText();
   const tMethods = useTranslations('liquidaciones.paymentMethods');
   const tCommon = useTranslations('common');
   const tCash = useTranslations('cash');
@@ -164,7 +166,7 @@ function PaymentFormContent({
         setClientRequestId(newRequestId());
         setError(t('previousVoided'));
       } else {
-        setError(err instanceof ApiRequestError ? err.message : t('registerError'));
+        setError(errorText(err, t('registerError')));
       }
     } finally {
       sending.current = false;

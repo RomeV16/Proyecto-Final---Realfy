@@ -148,7 +148,7 @@ describe('PersonForm', () => {
   it('muestra el mensaje de la API y lo asigna al campo si el error trae campos', async () => {
     const user = userEvent.setup();
     apiClient.mockRejectedValue(
-      new ApiRequestError(409, 'EMAIL_EXISTS', 'Ya existe una persona con ese email', {
+      new ApiRequestError(409, 'PERSON_EMAIL_UNTRANSLATED', 'Ya existe una persona con ese email', {
         message: 'Ya existe una persona con ese email',
         fieldErrors: { email: 'Email repetido' },
       }),

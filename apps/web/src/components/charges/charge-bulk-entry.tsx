@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { EditableDataTable } from '@/components/ui/data-table';
 import type { ChargeContractOption } from './use-charge-targets';
 import { today } from '@/lib/today';
+import { useErrorText } from '@/lib/use-error-text';
 
 interface RowFailure {
   rowId: string;
@@ -27,6 +28,7 @@ interface RowFailure {
  */
 export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContractOption[]; onSaved: () => void }) {
   const t = useTranslations('charges');
+  const errorText = useErrorText();
   const tErrors = useTranslations('errors');
   const locale = useLocale() as NumberLocale;
   const [saving, setSaving] = useState(false);
@@ -125,7 +127,7 @@ export function ChargeBulkEntry({ contracts, onSaved }: { contracts: ChargeContr
       );
       toast.error(t('bulk.save.partial', { failed: failed.length, saved: res.created }));
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('bulk.save.error'));
+      toast.error(errorText(err, t('bulk.save.error')));
     } finally {
       setSaving(false);
     }

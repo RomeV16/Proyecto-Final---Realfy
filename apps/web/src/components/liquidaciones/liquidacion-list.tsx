@@ -18,6 +18,7 @@ import { LedgerMonth, LedgerSkeleton, attentionOf, groupByPeriod, type LedgerIte
 import { BULK_SOURCE_STATUSES, ledgerYears, type BulkAction, type BulkResult, type GenerationSummary } from './liquidacion-bulk';
 import { BulkOutcome, GenerationOutcome } from './liquidacion-outcome';
 import { LegacyPendingNotice } from './legacy-pending-notice';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -147,6 +148,7 @@ function GenerateDialog({ open, onClose, onGenerate }: GenerateDialogProps) {
 
 export function LiquidacionList() {
   const t = useTranslations('liquidaciones');
+  const errorText = useErrorText();
   const tFilters = useTranslations('liquidaciones.filters');
   const tLedger = useTranslations('liquidaciones.ledger');
   const tPagination = useTranslations('liquidaciones.pagination');
@@ -259,7 +261,7 @@ export function LiquidacionList() {
       void fetchData(filters);
       return null;
     } catch (err) {
-      return err instanceof ApiRequestError ? err.message : tErrors('generateFailed');
+      return errorText(err, tErrors('generateFailed'));
     }
   }
 
@@ -292,7 +294,7 @@ export function LiquidacionList() {
       setSelectedIds(new Set());
       void fetchData(filters);
     } catch (err) {
-      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tBulk(`${action}Error`) });
+      setFeedback({ type: 'error', msg: errorText(err, tBulk(`${action}Error`)) });
     } finally {
       setBulkLoading('');
     }

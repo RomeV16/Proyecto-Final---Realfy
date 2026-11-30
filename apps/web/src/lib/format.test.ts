@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   formatCompNumber,
@@ -48,7 +49,14 @@ describe('formatMoney', () => {
   });
 
   it('respeta el locale pedido', () => {
-    expect(normalize(formatMoney(1234.5, 'USD', { locale: 'en' }))).toBe('$1,234.5');
+    expect(normalize(formatMoney(1234.5, 'USD', { locale: 'en' }))).toBe('US$1,234.5');
+  });
+
+  it('CP-3489 — en inglés cambian los separadores, no la moneda: el pesos sigue siendo $', () => {
+    expect(normalize(formatMoney(1234567.5, 'ARS', { locale: 'en', decimals: 2 }))).toBe('$1,234,567.50');
+    expect(normalize(formatMoney(1234567.5, 'ARS', { locale: 'es', decimals: 2 }))).toBe('$ 1.234.567,50');
+    expect(normalize(formatMoneyFixed('1234.5', 'USD', 'en'))).toBe('US$1,234.50');
+    expect(formatMoneyFixed(null, 'ARS', 'en')).toBe('—');
   });
 });
 
@@ -115,7 +123,30 @@ describe('fechas de solo día (UTC)', () => {
     expect(formatDate(iso, 'monthYear')).toBe('nov 2026');
     expect(formatDate(iso, 'dayMonth')).toBe('1 nov');
     expect(formatDate(iso, { month: 'long' })).toBe('noviembre');
-    expect(formatDate(iso, 'long', 'en')).toBe('November 1, 2026');
+    expect(formatDate(iso, 'long', 'en')).toBe('1 November 2026');
+  });
+
+  it('CP-3488 — en inglés nunca sale una fecha numérica ambigua: el día y el mes con letras', () => {
+    const iso = '2026-11-30T00:00:00.000Z';
+    expect(formatDate(iso, 'numeric', 'en')).toBe('30 Nov 2026');
+    expect(formatDate(iso, { day: '2-digit', month: '2-digit', year: 'numeric' }, 'en')).toBe('30 Nov 2026');
+    expect(formatDate('2026-09-15T00:00:00.000Z', 'medium', 'en')).toBe('15 Sep 2026');
+    expect(formatLocalDate('2026-11-30T15:00:00.000Z', 'numeric', 'en')).toBe('30 Nov 2026');
+    expect(formatDateTime('2026-11-30T15:00:00.000Z', undefined, 'en')).toMatch(/^30 Nov 2026,? \d{2}:\d{2}$/);
+    // En español sigue el formato argentino.
+    expect(formatDate(iso, 'numeric', 'es')).toBe('30/11/2026');
+  });
+
+  it('CP-3488 — sin locale rige el idioma de la pantalla (<html lang>)', () => {
+    const iso = '2026-11-30T00:00:00.000Z';
+    expect(formatDate(iso)).toBe('30/11/2026');
+    document.documentElement.lang = 'en';
+    try {
+      expect(formatDate(iso)).toBe('30 Nov 2026');
+      expect(normalize(formatMoney(1234.5))).toBe('$1,234.5');
+    } finally {
+      document.documentElement.lang = '';
+    }
   });
 
   it('falta o es ilegible: guion', () => {

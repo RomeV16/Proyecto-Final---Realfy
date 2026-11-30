@@ -36,6 +36,7 @@ import { AmountInput } from '@/components/ui/amount-input';
 import { VoidPaymentDialog } from './void-payment-dialog';
 import { ActivePaymentsNotice, type BlockingPayment } from './active-payments-notice';
 import { RentCheckPanel, provenanceById, type RentCheck } from './rent-check-panel';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -166,6 +167,7 @@ function blockingPaymentsOf(err: unknown): BlockingPayment[] | null {
 
 export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
   const t = useTranslations('liquidaciones');
+  const errorText = useErrorText();
   const tDetail = useTranslations('liquidaciones.detail');
   const tDoc = useTranslations('liquidaciones.document');
   const tLineItems = useTranslations('liquidaciones.lineItems');
@@ -302,7 +304,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
         setBlocking(blockers);
         void fetchData();
       } else {
-        setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
+        setFeedback({ type: 'error', msg: errorText(err, tTransitions('error')) });
       }
     } finally {
       setActionLoading('');
@@ -318,7 +320,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       setFeedback({ type: 'success', msg: tTransitions('success') });
       void fetchData();
     } catch (err) {
-      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tTransitions('error') });
+      setFeedback({ type: 'error', msg: errorText(err, tTransitions('error')) });
     } finally {
       setActionLoading('');
     }
@@ -376,7 +378,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       setShowLineItemForm(false);
       void fetchData();
     } catch (err) {
-      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tLineItems('addError') });
+      setFeedback({ type: 'error', msg: errorText(err, tLineItems('addError')) });
     } finally {
       setActionLoading('');
     }
@@ -391,7 +393,7 @@ export function LiquidacionDetail({ liquidacionId }: LiquidacionDetailProps) {
       setFeedback({ type: 'success', msg: tLineItems('removeSuccess') });
       void fetchData();
     } catch (err) {
-      setFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : tLineItems('removeError') });
+      setFeedback({ type: 'error', msg: errorText(err, tLineItems('removeError')) });
     } finally {
       setActionLoading('');
     }

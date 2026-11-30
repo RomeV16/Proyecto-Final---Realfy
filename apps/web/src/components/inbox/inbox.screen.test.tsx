@@ -387,7 +387,7 @@ describe('Bandeja de consultas: registrar llamada y vincular', () => {
     await user.type(within(dialog).getByLabelText(/Teléfono/), '351 555-0114');
     await user.type(within(dialog).getByLabelText(/Qué se habló/), 'x');
     await user.click(within(dialog).getByRole('button', { name: 'Registrar' }));
-    expect(await within(dialog).findByText(/Teléfono inválido/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(/El número de teléfono no es válido/)).toBeInTheDocument();
   });
 
   it('vincula una persona buscada y desvincula', async () => {

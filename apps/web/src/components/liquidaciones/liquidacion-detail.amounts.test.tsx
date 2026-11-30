@@ -107,7 +107,7 @@ describe('CP-3153 renglón manual de la liquidación: el importe se lee según e
   });
 
   it.each(['es', 'en'] as const)('%s: un importe con símbolo de otra moneda se rechaza y no se envía', async (locale) => {
-    const dialog = await addItem(locale, locale === 'es' ? 'US$ 1.500,00' : '$1,500.00');
+    const dialog = await addItem(locale, locale === 'es' ? 'US$ 1.500,00' : 'US$1,500.00');
     expect((await within(dialog).findAllByText(/(símbolo de otra moneda|symbol of another currency)/)).length).toBeGreaterThan(0);
     expect(writes()).toHaveLength(0);
   });

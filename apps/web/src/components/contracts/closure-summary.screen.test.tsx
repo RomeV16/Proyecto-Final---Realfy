@@ -187,7 +187,7 @@ describe('ClosureSummary', () => {
     loadFailure.error = new ApiRequestError(403, 'FORBIDDEN', 'Sin permiso');
     renderEs(<ClosureSummary contractId="c-1" />);
     expect(await screen.findByText('No se pudo cargar el resumen de gestión')).toBeInTheDocument();
-    expect(screen.getByText('Sin permiso')).toBeInTheDocument();
+    expect(screen.getByText('No tenés permiso para hacer esto.')).toBeInTheDocument();
   });
 
   it('usa el texto genérico si la carga falla sin ApiRequestError', async () => {

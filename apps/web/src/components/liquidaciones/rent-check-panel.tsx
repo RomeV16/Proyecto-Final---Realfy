@@ -10,6 +10,7 @@ import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/
 import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/cn';
 import { formatLocalDate, formatMoneyFixed } from '@/lib/format';
+import { useErrorText } from '@/lib/use-error-text';
 
 /** Un renglón de alquiler o bonificación, esperado por contrato o presente en el borrador. */
 export interface RentEntry {
@@ -146,6 +147,7 @@ export function RentCheckPanel({
   onFeedback,
 }: Readonly<RentCheckPanelProps>) {
   const t = useTranslations('liquidaciones.rentCheck');
+  const errorText = useErrorText();
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -168,7 +170,7 @@ export function RentCheckPanel({
       setOpen(false);
       onChanged();
     } catch (err) {
-      onFeedback({ type: 'error', msg: err instanceof ApiRequestError ? err.message : t(`${action}Error`) });
+      onFeedback({ type: 'error', msg: errorText(err, t(`${action}Error`)) });
     } finally {
       setBusy('');
     }

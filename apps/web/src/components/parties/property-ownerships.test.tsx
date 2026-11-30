@@ -180,6 +180,6 @@ describe('PropertyOwnerships', () => {
     const { user } = await renderOwnerships();
     await user.click(screen.getAllByRole('button', { name: 'Quitar a Beto Cotitular como titular' })[0]);
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }));
-    expect(await screen.findByText('No se encontró el titular')).toBeInTheDocument();
+    expect(await screen.findByText('No se encontró la titularidad.')).toBeInTheDocument();
   });
 });

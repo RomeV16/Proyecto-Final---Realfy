@@ -96,7 +96,7 @@ describe('RentDifferences', () => {
     await user.click(await screen.findByRole('button', { name: 'Dar por saldada' }));
     await user.type(screen.getByLabelText('Motivo'), 'Motivo de prueba');
     await user.click(screen.getAllByRole('button', { name: 'Dar por saldada' }).at(-1)!);
-    expect(await screen.findByRole('alert')).toHaveTextContent('El mes 2026-11 no tiene una diferencia de alquiler pendiente.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ese mes no tiene una diferencia de alquiler pendiente.');
     expect(screen.getByLabelText('Motivo')).toHaveValue('Motivo de prueba');
   });
 

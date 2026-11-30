@@ -187,7 +187,7 @@ describe('BillDocumentsScreen', () => {
       });
       renderEsWithQuery(<BillDocumentsScreen />);
       await userEvent.upload(screen.getByLabelText('Subir PDF de boletas'), pdf('a.pdf'));
-      expect(await screen.findByText('No se pudo subir')).toBeInTheDocument();
+      expect(await screen.findByText('Subí al menos un archivo PDF.')).toBeInTheDocument();
     });
   });
 });

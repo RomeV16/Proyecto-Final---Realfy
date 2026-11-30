@@ -1,4 +1,4 @@
-import { intlLocale } from './format';
+import { currencySymbol as displaySymbol } from './format';
 import {
   MAX_MONEY_INTEGER_DIGITS,
   formatEditableNumber,
@@ -79,13 +79,12 @@ export function compareDecimals(a: string, b: string): number {
 }
 
 /**
- * El símbolo (o código) de una moneda tal como lo escribe el formateador de la app en ese idioma («$» para pesos en
- * español, «US$» para dólares; «ARS» y «$» en inglés). Sale del propio `Intl` que usa `formatMoney`: así lo que muestra
- * la pantalla y lo que se acepta al pegar no pueden divergir.
+ * El símbolo (o código) de una moneda tal como lo escribe el formateador de la app: «$» para pesos y «US$» para dólares
+ * en los dos idiomas (en inglés cambian los separadores, no la moneda). Sale del mismo lugar que `formatMoney`: así lo
+ * que muestra la pantalla y lo que se acepta al pegar no pueden divergir.
  */
-export function currencySymbol(currency: string, locale: NumberLocale): string {
-  const parts = new Intl.NumberFormat(intlLocale(locale), { style: 'currency', currency }).formatToParts(0);
-  return parts.find((part) => part.type === 'currency')?.value ?? currency;
+export function currencySymbol(currency: string, _locale?: NumberLocale): string {
+  return displaySymbol(currency);
 }
 
 /** Un símbolo o código antes del número (con el signo menos antes o después de él), con el espacio que lo separa. */

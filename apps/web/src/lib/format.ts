@@ -16,10 +16,40 @@ const DEFAULT_LOCALE = 'es-AR';
 /** Locale de Intl para cada locale de la aplicación. */
 const INTL_LOCALES: Record<string, string> = { es: 'es-AR', en: 'en-US' };
 
-/** Traduce el locale de next-intl (`es`, `en`) al de Intl; acepta uno de Intl tal cual. */
+/** Idioma de la pantalla (`<html lang>`): lo que rige cuando quien formatea no recibe el locale. Solo en el navegador. */
+function documentLocale(): string | undefined {
+  if (typeof document === 'undefined') return undefined;
+  const lang = document.documentElement.lang;
+  return lang in INTL_LOCALES ? lang : undefined;
+}
+
+/**
+ * Traduce el locale de next-intl (`es`, `en`) al de Intl; acepta uno de Intl tal cual. Sin locale usa el idioma de la
+ * pantalla, para que ningún formato quede en español cuando la interfaz está en inglés.
+ */
 export function intlLocale(locale?: string): string {
-  if (!locale) return DEFAULT_LOCALE;
-  return INTL_LOCALES[locale] ?? locale;
+  const resolved = locale || documentLocale();
+  if (!resolved) return DEFAULT_LOCALE;
+  return INTL_LOCALES[resolved] ?? resolved;
+}
+
+/**
+ * Las fechas en inglés van con el día antes del mes y el mes con letras (`30 Nov 2026`): nunca `11/30/2026` ni
+ * `30/11/2026`, que se leen distinto según el país. Los números y las monedas siguen en en-US.
+ */
+function dateLocale(locale?: string): string {
+  const resolved = intlLocale(locale);
+  return resolved === 'en-US' ? 'en-GB' : resolved;
+}
+
+/** Da formato a una fecha con el locale de fechas; el inglés británico escribe `Sept` y la interfaz usa siempre `Sep`. */
+function formatDateParts(date: Date, options: Intl.DateTimeFormatOptions, locale?: string): string {
+  const text = new Intl.DateTimeFormat(dateLocale(locale), options).format(date);
+  return isEnglishDates(locale) ? text.replace(/\bSept\b/, 'Sep') : text;
+}
+
+function isEnglishDates(locale?: string): boolean {
+  return dateLocale(locale).startsWith('en');
 }
 
 const EMPTY = '—';
@@ -34,6 +64,14 @@ export interface MoneyOptions {
   locale?: string;
 }
 
+/** Símbolo con que se escribe una moneda en pesos argentinos y compañía (`$`, `US$`): el mismo en los dos idiomas. */
+export function currencySymbol(currency: string): string {
+  const part = new Intl.NumberFormat(DEFAULT_LOCALE, { style: 'currency', currency })
+    .formatToParts(0)
+    .find((p) => p.type === 'currency');
+  return part?.value ?? currency;
+}
+
 export function formatMoney(
   value: number | string | null | undefined,
   currency: string | null | undefined = 'ARS',
@@ -45,12 +83,21 @@ export function formatMoney(
   const amount = Number.isFinite(raw) ? raw : 0;
   const min = decimals === 'auto' ? 0 : decimals;
   const max = decimals === 'auto' ? 2 : decimals;
-  return new Intl.NumberFormat(intlLocale(locale), {
+  const code = currency || 'ARS';
+  const resolved = intlLocale(locale);
+  const format = new Intl.NumberFormat(resolved, {
     style: 'currency',
-    currency: currency || 'ARS',
+    currency: code,
     minimumFractionDigits: min,
     maximumFractionDigits: max,
-  }).format(amount);
+  });
+  if (resolved !== 'en-US') return format.format(amount);
+  // En inglés cambian los separadores (1,234.50), no la moneda: sigue el símbolo de la interfaz en español (`$`, `US$`).
+  const symbol = currencySymbol(code);
+  return format
+    .formatToParts(amount)
+    .map((part) => (part.type === 'currency' ? symbol : part.type === 'literal' && !part.value.trim() ? '' : part.value))
+    .join('');
 }
 
 /** Importe con centavos fijos y guion si falta: listas y detalles de comprobantes, liquidaciones y contratos. */
@@ -88,13 +135,13 @@ export function formatMoneyCompact(value: number, locale?: string, currency: str
 /** Número sin símbolo, con miles y decimales del locale. */
 export function formatNumber(
   value: number | string | null | undefined,
-  options: { decimals?: number; locale?: string } = {},
+  options: { decimals?: number; minDecimals?: number; maxDecimals?: number; locale?: string } = {},
 ): string {
   const raw = typeof value === 'string' ? Number(value) : value;
   if (raw == null || !Number.isFinite(raw)) return EMPTY;
   return new Intl.NumberFormat(intlLocale(options.locale), {
-    minimumFractionDigits: options.decimals,
-    maximumFractionDigits: options.decimals ?? 3,
+    minimumFractionDigits: options.minDecimals ?? options.decimals,
+    maximumFractionDigits: options.maxDecimals ?? options.decimals ?? 3,
   }).format(raw);
 }
 
@@ -137,8 +184,14 @@ const DATE_STYLES: Record<Exclude<DateStyle, Intl.DateTimeFormatOptions>, Intl.D
   dayMonth: { day: 'numeric', month: 'short' },
 };
 
-function dateOptions(style: DateStyle): Intl.DateTimeFormatOptions {
-  return typeof style === 'string' ? DATE_STYLES[style] : style;
+function dateOptions(style: DateStyle, locale?: string): Intl.DateTimeFormatOptions {
+  const options = typeof style === 'string' ? DATE_STYLES[style] : style;
+  if (!isEnglishDates(locale)) return options;
+  // En inglés un mes numérico junto al día es ambiguo: se escribe con letras.
+  if (options.day !== undefined && (options.month === 'numeric' || options.month === '2-digit')) {
+    return { ...options, month: 'short' };
+  }
+  return options;
 }
 
 /**
@@ -165,10 +218,7 @@ export function formatDate(
 ): string {
   const day = toUtcDay(value);
   if (day === null) return EMPTY;
-  return new Intl.DateTimeFormat(intlLocale(locale), {
-    timeZone: 'UTC',
-    ...dateOptions(style),
-  }).format(new Date(day));
+  return formatDateParts(new Date(day), { timeZone: 'UTC', ...dateOptions(style, locale) }, locale);
 }
 
 function toInstant(value?: string | Date | null): Date | null {
@@ -185,7 +235,7 @@ export function formatLocalDate(
 ): string {
   const date = toInstant(value);
   if (!date) return EMPTY;
-  return new Intl.DateTimeFormat(intlLocale(locale), dateOptions(style)).format(date);
+  return formatDateParts(date, dateOptions(style, locale), locale);
 }
 
 /** Un instante con fecha y hora, en la zona horaria del usuario. */
@@ -202,7 +252,7 @@ export function formatDateTime(
 ): string {
   const date = toInstant(value);
   if (!date) return EMPTY;
-  return new Intl.DateTimeFormat(intlLocale(locale), style).format(date);
+  return formatDateParts(date, dateOptions(style, locale), locale);
 }
 
 function capitalize(text: string): string {
@@ -221,11 +271,7 @@ export function formatPeriod(
   if (typeof yearOrDate === 'number') {
     if (month == null) return EMPTY;
     return capitalize(
-      new Intl.DateTimeFormat(intlLocale(locale), {
-        timeZone: 'UTC',
-        month: 'long',
-        year: 'numeric',
-      }).format(new Date(Date.UTC(yearOrDate, month - 1, 1))),
+      formatDateParts(new Date(Date.UTC(yearOrDate, month - 1, 1)), { timeZone: 'UTC', month: 'long', year: 'numeric' }, locale),
     );
   }
   const label = formatDate(yearOrDate, { month: 'long', year: 'numeric' }, locale);

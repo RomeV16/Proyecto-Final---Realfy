@@ -18,6 +18,7 @@ import { msSince, useElapsedText } from '@/components/tickets/elapsed';
 import type { RepairTicket } from '@/lib/ticket-repairs';
 import { DeletedMark } from '@/components/ui/deleted-mark';
 import { roleLabels } from '@/lib/user-roles';
+import { useErrorText } from '@/lib/use-error-text';
 
 /* ──────────── Types ──────────── */
 
@@ -141,6 +142,7 @@ function DetailRow({ label, value }: { label: string; value: React.ReactNode }) 
 
 export default function TicketDetailPage() {
   const t = useTranslations('tickets');
+  const errorText = useErrorText();
   const tRoles = useTranslations('users.roles');
   const tErrors = useTranslations('errors');
   const params = useParams();
@@ -262,8 +264,7 @@ export default function TicketDetailPage() {
       });
       await loadTicket();
     } catch (err) {
-      if (err instanceof ApiRequestError) setActionError(err.message);
-      else setActionError(t('detail.visibilityError'));
+      setActionError(errorText(err, t('detail.visibilityError')));
     } finally {
       setSavingVisibility(false);
     }

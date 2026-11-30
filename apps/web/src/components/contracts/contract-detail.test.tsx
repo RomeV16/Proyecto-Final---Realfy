@@ -224,7 +224,7 @@ describe('ContractDetailView — activación', () => {
     const user = await renderDetail();
     await user.click(activateButton()!);
     await user.click(await screen.findByRole('button', { name: 'Sí, activar' }));
-    expect(await screen.findByText('Transición inválida')).toBeInTheDocument();
+    expect(await screen.findByText('No se puede pasar a ese estado desde el actual.')).toBeInTheDocument();
   });
 
   it('un fallo sin código de la API muestra el mensaje genérico', async () => {

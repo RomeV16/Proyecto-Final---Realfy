@@ -6827,6 +6827,54 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3829, CP-3830, CP-3835.
 - **Evidencia rojo/verde:** CP-3829 y CP-3830 fallan sobre la rama anterior. Ejecutado en local (1 dic).
 
+
+### DEF-631 - En inglés las fechas salían como `11/30/2026`
+
+- **Síntoma:** en la interfaz en inglés las fechas numéricas salían con el mes antes del día (`11/30/2026`), que un lector argentino lee al revés, y los formatos del índice usaban un idioma fijo.
+- **Causa raíz:** el estilo numérico dependía del locale `en-US`, y los formatos del índice se armaban a mano con `toLocaleDateString`.
+- **Corrección:** `lib/format.ts` escribe en inglés el día antes del mes y el mes con letras (`30 Nov 2026`); los formatos del índice pasan por los mismos ayudantes; una prueba estática impide volver a formatear con un idioma fijo.
+- **Prueba de regresión:** CP-3488 y CP-3491.
+- **Evidencia rojo/verde:** CP-3488 devolvía `11/30/2026` contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-632 - En inglés el peso argentino se escribía `ARS 1,234.50`
+
+- **Síntoma:** al cambiar a inglés, los importes en pesos cambiaban de símbolo (`ARS`) y los dólares quedaban como `$`, igual que los pesos en español.
+- **Causa raíz:** el formateo de importes delegaba el símbolo en el locale `en-US`.
+- **Corrección:** en inglés cambian los separadores y no la moneda (`$1,234.50`, `US$1,234.50`); el lector de importes toma el símbolo del mismo lugar que el formateador, así que lo copiado de la pantalla sigue pegándose bien.
+- **Prueba de regresión:** CP-3489 y la tabla de símbolos de CP-3035.
+- **Evidencia rojo/verde:** CP-3489 devolvía `ARS 1,234,567.50` contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-633 - Los formatos que no recibían el idioma salían siempre en argentino
+
+- **Síntoma:** unas 180 llamadas a los ayudantes de formato no pasaban el idioma y mostraban fechas e importes con el formato argentino aun con la pantalla en inglés.
+- **Causa raíz:** sin locale, `intlLocale` devolvía `es-AR` fijo.
+- **Corrección:** sin locale rige el idioma de la pantalla (`<html lang>`), que ya fija el idioma de cada ruta.
+- **Prueba de regresión:** CP-3488.
+- **Evidencia rojo/verde:** contra el código anterior `formatDate` sin locale con la pantalla en inglés devolvía `30/11/2026`; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-634 - 183 códigos de error de la API sin traducir
+
+- **Síntoma:** al fallar una operación, la pantalla mostraba el mensaje crudo del servidor para 183 de los 551 códigos que la API puede devolver, en el idioma que tuviera cada mensaje.
+- **Causa raíz:** la lista de `errors.codes` se armó a mano y una sola prueba cubría tres módulos.
+- **Corrección:** los 183 códigos tienen su texto en los dos idiomas, con el glosario; una prueba genera la lista desde el código fuente de la API y falla si aparece un código sin traducción.
+- **Prueba de regresión:** CP-3490.
+- **Evidencia rojo/verde:** CP-3490 listaba 183 códigos faltantes contra las traducciones anteriores; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-635 - Treinta pantallas mostraban el mensaje crudo de la API en vez del texto de su código
+
+- **Síntoma:** liquidaciones, cargos, comisiones, diferencias de alquiler, índices, tickets, puntaje y otras pantallas mostraban el mensaje de la API sin pasar por la traducción del código.
+- **Causa raíz:** cada pantalla resolvía el mensaje por su cuenta con `err instanceof ApiRequestError ? err.message : ...`.
+- **Corrección:** esas pantallas usan `useErrorText`, que muestra el texto del código en el idioma de la pantalla y, solo si no hay, el mensaje de la API; una prueba estática impide el patrón anterior.
+- **Prueba de regresión:** CP-3492.
+- **Evidencia rojo/verde:** CP-3492 marcaba 30 pantallas contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
+
+### DEF-636 - Marcadores de posición escritos en español dentro de componentes
+
+- **Síntoma:** los campos de correo del ingreso, del registro y del portal, y el de la dirección del sitio público mostraban un ejemplo en español (`nombre@inmobiliaria.com`, `mi-inmobiliaria`) también con la pantalla en inglés.
+- **Causa raíz:** textos escritos directamente en el componente.
+- **Corrección:** pasan por `placeholders.*` en los dos idiomas; una prueba estática de heurística impide textos visibles en español fuera de las traducciones.
+- **Prueba de regresión:** CP-3492.
+- **Evidencia rojo/verde:** CP-3492 marcaba los cuatro marcadores contra el código anterior; pasa con la corrección. Ejecutado en local (30 nov).
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
 - **Requisito afectado:** panel (ocupación y morosidad de los últimos meses).

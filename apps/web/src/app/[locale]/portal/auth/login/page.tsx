@@ -92,7 +92,7 @@ export default function PortalLoginPage() {
             label={t('portal.auth.login.email')}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            placeholder="nombre@email.com"
+            placeholder={t('placeholders.email')}
             autoComplete="email"
             autoFocus
           />

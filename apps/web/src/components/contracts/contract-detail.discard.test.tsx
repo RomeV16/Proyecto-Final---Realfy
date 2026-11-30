@@ -109,7 +109,7 @@ describe('ContractDetailView — descartar un borrador', () => {
     const user = await renderDetail();
     await user.click(screen.getByRole('button', { name: 'Descartar borrador' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Descartar borrador' }));
-    expect(await screen.findByText(/No se puede pasar de Borrador/)).toBeInTheDocument();
+    expect(await screen.findByText('No se puede pasar a ese estado desde el actual.')).toBeInTheDocument();
   });
 
   it.each(['Lectura', 'Liquidaciones', 'Soporte'])('%s no ve la acción', async (role) => {

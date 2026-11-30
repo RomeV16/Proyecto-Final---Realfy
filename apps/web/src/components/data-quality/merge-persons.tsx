@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
 import { useConfirm } from '@/components/ui/confirm-dialog';
+import { useErrorText } from '@/lib/use-error-text';
 
 export interface MergeMember {
   id: string;
@@ -59,6 +60,7 @@ export function MergePersonsDialog({
   onMerged: () => void;
 }) {
   const t = useTranslations('dataQuality.merge');
+  const errorText = useErrorText();
   const confirm = useConfirm();
   const [keepId, setKeepId] = useState<string>(members[0]?.id ?? '');
   const [busy, setBusy] = useState(false);
@@ -72,7 +74,7 @@ export function MergePersonsDialog({
       const entities = [...new Set(conflicts.map((c) => c.entity))].join(', ');
       toast.error(t('conflict', { entities }));
     } else {
-      toast.error(err instanceof ApiRequestError ? err.message : t('error'));
+      toast.error(errorText(err, t('error')));
     }
   }
 

@@ -215,7 +215,7 @@ describe('LiquidacionDetail', () => {
       await user.click(within(section()).getByRole('button', { name: 'Confirmar estos importes' }));
       await user.type(within(await screen.findByRole('dialog')).getByLabelText('Motivo'), 'Pactado');
       await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar' }));
-      expect(await screen.findByText('El borrador cambió desde que lo abriste.')).toBeInTheDocument();
+      expect(await screen.findByText('El borrador cambió desde que lo abriste. Revisá la diferencia de nuevo antes de confirmarla.')).toBeInTheDocument();
 
       mockApi(() => liquidacion({ status: 'Revision', lineItems: lines, rentCheck: check() }), () => Promise.reject(new Error('x')));
       await user.click(within(section()).getByRole('button', { name: 'Restablecer lo calculado' }));

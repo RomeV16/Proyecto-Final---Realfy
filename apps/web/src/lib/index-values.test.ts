@@ -149,7 +149,7 @@ describe('parseBulk', () => {
 describe('formato', () => {
   it('formatPeriod mensual y diario en UTC', () => {
     expect(formatPeriod('2026-09-01T00:00:00.000Z', IndexType.IPC, 'en-US')).toBe('Sep 2026');
-    expect(formatPeriod('2026-09-15T00:00:00.000Z', IndexType.UVA, 'en-US')).toBe('Sep 15, 2026');
+    expect(formatPeriod('2026-09-15T00:00:00.000Z', IndexType.UVA, 'en-US')).toBe('15 Sep 2026');
     expect(formatPeriod('no es fecha', IndexType.IPC, 'es-AR')).toBe('no es fecha');
   });
 

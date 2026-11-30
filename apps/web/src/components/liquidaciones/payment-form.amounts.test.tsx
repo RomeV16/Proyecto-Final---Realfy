@@ -118,8 +118,8 @@ describe('CP-3152 registrar cobro: el símbolo es el de la moneda de la liquidac
     expect(posts()).toHaveLength(0);
   });
 
-  it('en, en pesos: «$1,500.00» se rechaza (en inglés los pesos son «ARS»)', async () => {
-    await fill('en', '$1,500.00');
+  it('en, en pesos: «US$1,500.00» se rechaza (en inglés la moneda no cambia: los pesos siguen siendo «$»)', async () => {
+    await fill('en', 'US$1,500.00');
     expect(await screen.findByText(/symbol of another currency/)).toBeInTheDocument();
     expect(posts()).toHaveLength(0);
   });

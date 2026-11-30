@@ -20,6 +20,7 @@ import { PaginationBar } from '@/components/ui/pagination';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { AgencyExpenseDialog } from './agency-expense-dialog';
+import { useErrorText } from '@/lib/use-error-text';
 
 interface Props {
   items: PendingChargeRow[];
@@ -68,6 +69,7 @@ const ACTION =
  */
 export function ChargeTable({ items, loading, error, canManage, onChanged, pagination, emptyAction, hideProperty, filtered }: Props) {
   const t = useTranslations('charges');
+  const errorText = useErrorText();
   const confirm = useConfirm();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expense, setExpense] = useState<PendingChargeRow | null>(null);
@@ -87,7 +89,7 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
     } catch (err) {
       if (err instanceof ApiRequestError && err.errorCode === 'MONTH_ALREADY_SETTLED') toast.error(t('confirm.cancelDifference.alreadySettled'));
       else if (err instanceof ApiRequestError && err.errorCode === 'OLD_CHARGE_MONTH_RESOLVED') toast.error(t('confirm.cancelOldCharge.monthResolved'));
-      else toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
+      else toast.error(errorText(err, t('actionError')));
     } finally {
       setBusyId(null);
     }
@@ -122,7 +124,7 @@ export function ChargeTable({ items, loading, error, canManage, onChanged, pagin
       toast.success(t(`done.${action}`));
       onChanged();
     } catch (err) {
-      toast.error(err instanceof ApiRequestError ? err.message : t('actionError'));
+      toast.error(errorText(err, t('actionError')));
     } finally {
       setBusyId(null);
     }

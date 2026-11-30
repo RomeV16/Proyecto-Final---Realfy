@@ -125,7 +125,7 @@ export default function LoginPage() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           error={errors.email}
-          placeholder="nombre@inmobiliaria.com"
+          placeholder={t('placeholders.agencyEmail')}
           autoComplete="email"
           autoFocus
         />

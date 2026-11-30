@@ -218,7 +218,7 @@ describe('SourceInvoicesPanel', () => {
       return { comprobantes: [], jobs: [] };
     });
     await user.click(screen.getByRole('button', { name: 'Facturar por cuenta del locador' }));
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Rechazado por ARCA'));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('No se pudo emitir la factura del locador.'));
   });
 
   it('ningún locador con emisor: lo avisa; un estado sin emitir no ofrece facturar', async () => {
