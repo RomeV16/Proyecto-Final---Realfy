@@ -93,6 +93,103 @@ describe('Pendientes del despliegue (e2e)', () => {
     });
   });
 
+  describe('sesiones del portal revocadas en bloque', () => {
+    it('CP-3005 — R5: un token robado que se presenta dentro de la ventana de gracia después de definir una contraseña nueva recibe 401 y no la sesión nueva, que sigue siendo solo de la persona', async () => {
+      const a = await agency('robado');
+      const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
+      const first = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
+      const stolen = (await portalSetPassword(app, first.token, 'PrimeraClave1!')).tokens.refreshToken;
+      // La persona rota su sesión una vez (el token robado queda rotado, no vencido) y después define otra contraseña.
+      const rotated = (await http().post('/api/portal/auth/refresh').send({ refreshToken: stolen }).expect(200)).body.refreshToken;
+      const again = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
+      const victim = await portalSetPassword(app, again.token, 'SegundaClave1!');
+
+      for (const token of [stolen, rotated]) {
+        const res = await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(401);
+        expect(res.body.refreshToken).toBeUndefined();
+        expect(JSON.stringify(res.body)).not.toContain(victim.tokens.refreshToken);
+      }
+      // La sesión nueva sigue viva y es la única.
+      await http().post('/api/portal/auth/refresh').send({ refreshToken: victim.tokens.refreshToken }).expect(200);
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: tenant.id, isRevoked: false } })).toBe(1);
+    });
+
+    it('CP-3005 — una rotación normal conserva la gracia: dos pestañas que refrescan con el mismo token reciben la misma sesión', async () => {
+      const a = await agency('gracia');
+      const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
+      const inv = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
+      const token = (await portalSetPassword(app, inv.token, 'PrimeraClave1!')).tokens.refreshToken;
+      const one = (await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200)).body;
+      const two = (await http().post('/api/portal/auth/refresh').send({ refreshToken: token }).expect(200)).body;
+      expect(two.refreshToken).toBe(one.refreshToken);
+    });
+  });
+
+  describe('aceptaciones simultáneas', () => {
+    it('CP-3006 — dos invitaciones al portal de la misma persona aceptadas a la vez se turnan: la segunda espera el bloqueo de la persona antes de tocar ninguna invitación y responde INVITATION_EXPIRED, sin interbloqueo', async () => {
+      // Qué prueba: otra transacción hace lo que haría la aceptación de B (toma la persona, reclama B) y la retiene. La
+      // aceptación de A tiene que esperar en la persona SIN haber tocado su invitación: mientras espera, la fila de A
+      // se puede bloquear sin esperar (NOWAIT). Con el orden anterior (cada una reclamaba la suya primero) A ya la tenía
+      // tomada y las dos terminaban en interbloqueo.
+      const a = await agency('simultaneas');
+      const tenant = await a.mkPerson('Inquilina', PersonRole.Inquilino);
+      const invA = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
+      const tokenB = randomUUID();
+      const invB = await prisma.baseClient.portalInvitation.create({
+        data: { personId: tenant.id, tenantId: a.tenantId, invitedByUserId: a.admin.user.id, token: tokenB, expiresAt: new Date(Date.now() + 86_400_000) },
+      });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => (release = resolve));
+      let locked!: () => void;
+      const gotLock = new Promise<void>((resolve) => (locked = resolve));
+      let rowAFree = false;
+      const holder = prisma.baseClient.$transaction(
+        async (tx: any) => {
+          await tx.$queryRaw`SELECT id FROM persons WHERE id = ${tenant.id} FOR SHARE`;
+          await tx.portalInvitation.update({ where: { id: invB.id }, data: { acceptedAt: new Date() } });
+          locked();
+          await released;
+          try {
+            await tx.$queryRaw`SELECT id FROM portal_invitations WHERE id = ${invA.id} FOR UPDATE NOWAIT`;
+            rowAFree = true;
+          } catch {
+            rowAFree = false;
+          }
+          if (rowAFree) await tx.portalInvitation.update({ where: { id: invA.id }, data: { expiresAt: new Date() } });
+        },
+        { timeout: 60_000, maxWait: 30_000 },
+      );
+      await gotLock;
+      const pending = setPassword(invA.token, 'ClaveA1234!').then((r) => r);
+      await new Promise((r) => setTimeout(r, 900));
+      release();
+      await holder;
+      const resA = await pending;
+      expect(rowAFree).toBe(true);
+      expect(resA.status).toBe(400);
+      expect(resA.body.error).toBe('INVITATION_EXPIRED');
+    });
+
+    it('CP-3007 — dos invitaciones del equipo al mismo correo aceptadas a la vez: una crea la cuenta y la otra responde INVITATION_EXPIRED, nunca un error de bloqueo', async () => {
+      const a = await agency('equipo-simultaneo-a');
+      const b = await agency('equipo-simultaneo-b');
+      const email = 'doble-aceptacion@pendientes.test';
+      const fromA = await http().post('/api/users/invite').set(a.auth).send({ email, role: 'Ventas' }).expect(201);
+      const fromB = await http().post('/api/users/invite').set(b.auth).send({ email, role: 'Ventas' }).expect(201);
+      const body = { password: 'ClaveNueva123', firstName: 'Doble', lastName: 'Aceptación' };
+      const results = await Promise.all([
+        http().post('/api/users/accept-invitation').send({ ...body, token: fromA.body.token }),
+        http().post('/api/users/accept-invitation').send({ ...body, token: fromB.body.token }),
+      ]);
+      const statuses = results.map((r) => r.status);
+      expect(statuses.filter((st) => st === 201)).toHaveLength(1);
+      const failed = results.find((r) => r.status !== 201)!;
+      expect(failed.status).toBe(400);
+      expect(['INVITATION_EXPIRED', 'USER_ALREADY_EXISTS']).toContain(failed.body.error);
+      expect(await prisma.baseClient.user.count({ where: { email } })).toBe(1);
+    });
+  });
+
   describe('enlaces de contraseña e invitaciones del equipo', () => {
     it('CP-2988 — usar un enlace para elegir contraseña vence los demás enlaces pendientes de esa persona', async () => {
       const a = await agency('reset');
@@ -121,6 +218,10 @@ describe('Pendientes del despliegue (e2e)', () => {
       const row = await prisma.baseClient.userInvitation.findUniqueOrThrow({ where: { id: fromB.body.id } });
       expect(row.acceptedAt).toBeNull();
       expect(row.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+      // CP-3008: la otra inmobiliaria ve por qué venció.
+      const team = (await http().get('/api/users').set(b.auth).expect(200)).body;
+      const list = Array.isArray(team) ? team : (team.items ?? team.members ?? []);
+      expect(list.find((m: any) => m.id === fromB.body.id)).toMatchObject({ invitationExpired: true, invitationExpiredReason: 'EMAIL_REGISTERED' });
     });
   });
 
@@ -218,7 +319,7 @@ describe('Pendientes del despliegue (e2e)', () => {
       expect((await remove(a, owner.id).expect(409)).body.error).toBe('PERSON_HAS_BALANCE');
     });
 
-    it('CP-2995 — un contrato rescindido con fin real pasado no bloquea la baja', async () => {
+    it('CP-2995 — un contrato rescindido con fin real pasado y la entrega registrada no bloquea la baja; pendiente de entrega, sí', async () => {
       const a = await agency('baja-rescindido');
       const property = (
         await http()
@@ -252,7 +353,10 @@ describe('Pendientes del despliegue (e2e)', () => {
           })
           .expect(201)
       ).body;
+      // Sin la entrega de las llaves sigue abierto (pendiente de entrega); con la entrega registrada, no bloquea.
       await http().post(`/api/contracts/${contract.id}/terminate`).set(a.auth).send({ terminationDate: '2026-11-15', reason: 'Mutuo acuerdo' }).expect(201);
+      expect((await remove(a, tenant.id).expect(409)).body.error).toBe('PERSON_HAS_OPEN_CONTRACTS');
+      await http().post(`/api/contracts/${contract.id}/handover`).set(a.auth).send({ deliveredAt: '2026-11-16' }).expect(201);
       await remove(a, tenant.id).expect(200);
     });
   });

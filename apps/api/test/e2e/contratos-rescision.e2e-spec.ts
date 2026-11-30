@@ -263,49 +263,159 @@ describe('Contratos: rescisión (e2e)', () => {
     });
   });
 
-  describe('rescisión y entrega de las llaves', () => {
-    it('CP-2977 — entregar después de rescindir con una fecha anterior o igual a la rescisión registra la entrega sin mover el fin real ni la facturación', async () => {
+  describe('rescisión y entrega de las llaves (ADR-0023: la rescisión fija el fin)', () => {
+    const rentalState = async (ctx: Ctx) =>
+      (await prisma.baseClient.propertyOperation.findFirst({ where: { propertyId: ctx.property.id, operationType: 'Alquiler' } }))!.state;
+    const otherTenantContract = async (ctx: Ctx, startDate: string) => {
+      const tenant = (await http().post('/api/persons').set(ctx.auth).send({ firstName: 'Otra', lastName: 'Inquilina', email: `otra-${startDate}@rescision.test` }).expect(201)).body;
+      await http().post(`/api/persons/${tenant.id}/roles`).set(ctx.auth).send({ role: PersonRole.Inquilino }).expect(201);
+      return http()
+        .post('/api/contracts')
+        .set(ctx.auth)
+        .send({
+          propertyId: ctx.property.id,
+          contractType: ContractType.Alquiler,
+          status: ContractStatus.Activo,
+          startDate,
+          endDate: '2029-01-01',
+          rentAmount: '100000.00',
+          rentCurrency: 'ARS',
+          adjustmentType: AdjustmentType.FixedPercent,
+          adjustmentPeriod: AdjustmentPeriod.Semestral,
+          customAdjustmentPct: '10.00',
+          persons: [
+            { personId: ctx.owner.id, role: PersonRole.Propietario },
+            { personId: tenant.id, role: PersonRole.Inquilino },
+          ],
+          guarantees: [],
+        });
+    };
+
+    it('CP-2977 — sin las llaves la propiedad sigue ocupada por el contrato (pendiente de entrega): no se activa otro sobre ella y sus personas no se eliminan', async () => {
+      const ctx = await context('pendiente-entrega');
+      const active = await october(ctx);
+      const res = await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      expect(res.body).toMatchObject({ status: 'Rescindido', deliveredAt: null });
+      expect(res.body.termination.pendingHandover).toBe(true);
+      expect(await rentalState(ctx)).toBe('Alquilado');
+      const other = await otherTenantContract(ctx, '2026-12-01');
+      expect(other.status).toBe(400);
+      expect(other.body.problems).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'OVERLAPPING_CONTRACT', contractId: active.id })]));
+      const removal = await http().delete(`/api/persons/${ctx.tenant.id}`).set(ctx.auth).expect(409);
+      expect(removal.body.error).toBe('PERSON_HAS_OPEN_CONTRACTS');
+      expect((await http().delete(`/api/properties/${ctx.property.id}`).set(ctx.auth).expect(409)).body.error).toBe('PROPERTY_HAS_ACTIVE_CONTRACTS');
+    });
+
+    it('CP-2978 — con las llaves devueltas en el mismo diálogo se guarda la entrega y la propiedad queda libre; antes del inicio o futura, 400', async () => {
+      const ctx = await context('con-llaves');
+      const active = await october(ctx);
+      expect((await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2099-01-01' }).expect(400)).body.error).toBe('HANDOVER_IN_FUTURE');
+      expect((await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2026-09-01' }).expect(400)).body.error).toBe('HANDOVER_BEFORE_START');
+      const res = await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2026-11-10' }).expect(201);
+      expect(iso(new Date(res.body.deliveredAt))).toBe('2026-11-10');
+      expect(res.body.termination).toMatchObject({ pendingHandover: false, postTermination: null });
+      expect(await rentalState(ctx)).toBe('Disponible');
+      expect((await otherTenantContract(ctx, '2026-12-01')).status).toBe(201);
+    });
+
+    it('CP-2999 — «Registrar entrega» después de la fecha de la rescisión: guarda la entrega y libera la propiedad, no mueve el fin ni toca las liquidaciones, e informa los días de ocupación con un importe sugerido', async () => {
+      const ctx = await context('entrega-despues');
+      const active = await october(ctx);
+      await generate(ctx, 11);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      const nov = (await liq(active.id, '2026-11-01'))!;
+      expect(Number(nov.total)).toBe(30000);
+      await prisma.baseClient.liquidacion.update({ where: { id: nov.id }, data: { status: 'Enviada', sentAt: new Date() } });
+
+      const res = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-25' }).expect(201);
+      expect(res.body.handover).toMatchObject({
+        recalculatedPeriods: [],
+        postTermination: { from: '2026-11-11', to: '2026-11-25', days: 15, suggestedAmount: '45000.00', currency: 'ARS' },
+      });
+      const row = await contractRow(active.id);
+      expect(row.status).toBe('Rescindido');
+      expect(iso(row.actualEndDate)).toBe('2026-11-10');
+      expect(iso(row.deliveredAt)).toBe('2026-11-25');
+      const after = (await liq(active.id, '2026-11-01'))!;
+      expect(after).toMatchObject({ status: 'Enviada' });
+      expect(Number(after.total)).toBe(30000);
+      expect(await rentalState(ctx)).toBe('Disponible');
+      // Diciembre no se liquida: el fin es la rescisión.
+      await generate(ctx, 12);
+      expect(await liq(active.id, '2026-12-01')).toBeNull();
+      // Una segunda entrega no.
+      expect((await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-26' }).expect(409)).body.error).toBe('CONTRACT_NOT_ACTIVE');
+    });
+
+    it('CP-3000 — el cargo por la ocupación posterior lo pide gerencia con importe y motivo, nunca se cobra solo, lo toma el egreso, es uno por contrato y con el egreso confirmado se rechaza con qué hacer', async () => {
+      const ctx = await context('cargo-ocupacion');
+      const active = await october(ctx);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      // Sin entrega posterior no hay nada que cobrar.
+      expect((await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '1000', reason: 'Prueba' }).expect(409)).body.error).toBe('NO_POST_TERMINATION_OCCUPANCY');
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-25' }).expect(201);
+      // Nada se creó solo.
+      expect(await prisma.baseClient.pendingCharge.count({ where: { contractId: active.id } })).toBe(0);
+      const ventas = await asRole(ctx, UserRole.Ventas, 'ventas-cargo@rescision.test');
+      await http().post(`/api/contracts/${active.id}/post-termination-charge`).set(ventas).send({ amount: '40000', reason: 'Ocupó hasta el 25' }).expect(403);
+      expect((await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '40000' }).expect(400)).body.error).toBe('VALIDATION_ERROR');
+
+      const res = await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '40000', reason: 'Ocupó hasta el 25' }).expect(201);
+      expect(res.body.collectedBy).toBe('move-out');
+      const charge = await prisma.baseClient.pendingCharge.findUniqueOrThrow({ where: { id: res.body.charge.id } });
+      expect(charge).toMatchObject({ chargedTo: 'Inquilino', kind: 'Otro', status: 'Pendiente', contractId: active.id });
+      expect(Number(charge.amount)).toBe(40000);
+      expect(charge.description).toContain('15 días');
+      // El egreso lo toma.
+      const preview = await http().post(`/api/contracts/${active.id}/move-out/preview?date=2026-11-26`).set(ctx.auth).send({});
+      expect(JSON.stringify(preview.body)).toContain(charge.id);
+      expect((await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '40000', reason: 'Otra vez' }).expect(409)).body.error).toBe('POST_TERMINATION_CHARGE_EXISTS');
+    });
+
+    it('CP-3000 — con el egreso ya confirmado el cargo no se crea: 409 MOVE_OUT_CONFIRMED', async () => {
+      const ctx = await context('cargo-egreso');
+      const active = await october(ctx);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2026-11-20' }).expect(201);
+      await prisma.baseClient.moveOutSettlement.create({
+        data: { tenantId: ctx.tenantId, contractId: active.id, date: new Date('2026-11-21'), currency: 'ARS', status: 'Confirmada', items: [], totalOwed: '0', depositAvailable: '0', netAmount: '0', confirmedAt: new Date() },
+      });
+      const res = await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '30000', reason: 'Ocupó hasta el 20' }).expect(409);
+      expect(res.body.error).toBe('MOVE_OUT_CONFIRMED');
+      expect(await prisma.baseClient.pendingCharge.count({ where: { contractId: active.id } })).toBe(0);
+    });
+
+    it('CP-3001 — entregar antes o el mismo día de la rescisión no informa ocupación posterior y no cambia nada de la facturación', async () => {
       const ctx = await context('entrega-antes');
       const active = await october(ctx);
       await generate(ctx, 11);
       await terminate(ctx, active.id, { terminationDate: '2026-11-15', reason: REASON }).expect(201);
       const res = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-12' }).expect(201);
-      expect(res.body.handover.recalculatedPeriods).toEqual([]);
+      expect(res.body.handover.postTermination).toBeNull();
       const row = await contractRow(active.id);
-      expect(row).toMatchObject({ status: 'Rescindido', isActive: false });
       expect(iso(row.actualEndDate)).toBe('2026-11-15');
       expect(iso(row.deliveredAt)).toBe('2026-11-12');
       expect(Number((await liq(active.id, '2026-11-01'))!.total)).toBe(45000);
-      // Una segunda entrega no.
-      expect((await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-14' }).expect(409)).body.error).toBe('CONTRACT_NOT_ACTIVE');
     });
 
-    it('CP-2978 — entregar después de la fecha de rescisión corre el fin real hasta la entrega (el inquilino ocupó hasta entonces): el borrador vuelve a calcularse y el mes siguiente se liquida hasta la entrega; deshacer la entrega lo vuelve a la rescisión', async () => {
-      const ctx = await context('entrega-despues');
+    it('CP-3002 — deshacer la entrega de un rescindido borra la entrega y vuelve a ocupar la propiedad sin tocar liquidaciones; si entretanto se activó otro alquiler, 409', async () => {
+      const ctx = await context('deshacer-entrega');
       const active = await october(ctx);
-      await terminate(ctx, active.id, { terminationDate: '2026-10-20', reason: REASON }).expect(201);
-      await generate(ctx, 10);
-      expect(Number((await liq(active.id, '2026-10-01'))!.total)).toBe(58064.52);
-
-      const res = await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-10' }).expect(201);
-      expect(res.body.handover.recalculatedPeriods).toEqual(['2026-10']);
-      let row = await contractRow(active.id);
-      expect(row.status).toBe('Rescindido');
-      expect(iso(row.actualEndDate)).toBe('2026-11-10');
-      expect(iso(row.terminationDate)).toBe('2026-10-20');
-      expect(Number((await liq(active.id, '2026-10-01'))!.total)).toBe(90000);
-
-      await post(ctx, `contracts/${active.id}/handover/undo`).expect(201);
-      row = await contractRow(active.id);
-      expect(row).toMatchObject({ status: 'Rescindido', isActive: false, deliveredAt: null });
-      expect(iso(row.actualEndDate)).toBe('2026-10-20');
-      expect(Number((await liq(active.id, '2026-10-01'))!.total)).toBe(58064.52);
-
-      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-10' }).expect(201);
       await generate(ctx, 11);
+      await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON }).expect(201);
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-25' }).expect(201);
+      await post(ctx, `contracts/${active.id}/handover/undo`).expect(201);
+      let row = await contractRow(active.id);
+      expect(row).toMatchObject({ status: 'Rescindido', deliveredAt: null });
+      expect(iso(row.actualEndDate)).toBe('2026-11-10');
+      expect(await rentalState(ctx)).toBe('Alquilado');
       expect(Number((await liq(active.id, '2026-11-01'))!.total)).toBe(30000);
-      await generate(ctx, 12);
-      expect(await liq(active.id, '2026-12-01')).toBeNull();
+
+      await post(ctx, `contracts/${active.id}/handover`, { deliveredAt: '2026-11-25' }).expect(201);
+      expect((await otherTenantContract(ctx, '2026-12-01')).status).toBe(201);
+      const taken = await post(ctx, `contracts/${active.id}/handover/undo`).expect(409);
+      expect(taken.body.error).toBe('PROPERTY_TAKEN');
+      row = await contractRow(active.id);
+      expect(iso(row.deliveredAt)).toBe('2026-11-25');
     });
   });
 
@@ -344,38 +454,61 @@ describe('Contratos: rescisión (e2e)', () => {
       expect(await prisma.baseClient.liquidacion.count({ where: { contractId: active.id } })).toBe(0);
     });
 
-    it('CP-2981 — aprobar un borrador posterior y rescindir a la vez: con la aprobación reteniendo la liquidación la rescisión ve el borrador y responde 409; a la par, ninguna combinación deja una liquidación aprobada posterior al fin real', async () => {
+    it('CP-2981 — aprobar un borrador posterior y rescindir a la vez: con la aprobación reteniendo la liquidación de diciembre la rescisión no la espera, la ve y responde 409; ya aprobada, 409 TERMINATION_TOO_EARLY', async () => {
+      // Qué prueba: la rescisión decide sobre las liquidaciones que lee después de bloquear el contrato y no necesita el
+      // bloqueo de la liquidación posterior para verla (responde mientras la aprobación la retiene). Con la aprobación
+      // ya confirmada, la ve emitida y el piso del último período emitido la rechaza. En ningún orden queda una
+      // liquidación aprobada posterior al fin real.
       const ctx = await context('b-aprobacion');
       const active = await october(ctx);
       await generate(ctx, 11);
       await generate(ctx, 12);
       const dec = (await liq(active.id, '2026-12-01'))!;
-      const res = await holding(
+      const during = await holding(
         'liquidaciones',
         dec.id,
         async (tx) => {
-          await tx.liquidacion.update({ where: { id: dec.id }, data: { status: 'Revision' } });
+          await tx.liquidacion.update({ where: { id: dec.id }, data: { status: 'Aprobada' } });
         },
         async (release) => {
+          const started = Date.now();
           const r = await terminate(ctx, active.id, { terminationDate: '2026-11-15', reason: REASON });
+          const waited = Date.now() - started;
           release();
-          return r;
+          return { r, waited };
         },
       );
-      expect(res.status).toBe(409);
-      expect(res.body.error).toBe('CONTRACT_HAS_DRAFT_SETTLEMENTS');
+      expect(during.r.status).toBe(409);
+      expect(during.r.body.error).toBe('CONTRACT_HAS_DRAFT_SETTLEMENTS');
+      expect(during.waited).toBeLessThan(5000);
+      expect((await contractRow(active.id)).status).toBe('Activo');
 
-      const [approve, end] = await Promise.all([
-        post(ctx, `liquidaciones/${dec.id}/transition`, { status: 'Aprobada' }),
-        terminate(ctx, active.id, { terminationDate: '2026-11-15', reason: REASON }),
-      ]);
-      expect([200, 409]).toContain(approve.status);
-      expect([201, 409]).toContain(end.status);
-      const row = await contractRow(active.id);
-      const approvedAfterEnd = await prisma.baseClient.liquidacion.count({
-        where: { contractId: active.id, status: { in: ['Aprobada', 'Enviada', 'Vencida', 'Pagada'] }, ...(row.actualEndDate ? { period: { gt: row.actualEndDate } } : { id: 'ninguna' }) },
-      });
-      expect(approvedAfterEnd).toBe(0);
+      // La aprobación confirmó: diciembre está emitido y la rescisión del 15/11 ya no se puede.
+      const after = await terminate(ctx, active.id, { terminationDate: '2026-11-15', reason: REASON }).expect(409);
+      expect(after.body).toMatchObject({ error: 'TERMINATION_TOO_EARLY', minimum: '2026-12-01', settlement: { id: dec.id } });
+      expect((await contractRow(active.id)).status).toBe('Activo');
+    });
+
+    it('CP-3003 — R4: una aprobación del mes de la rescisión que gana el bloqueo de esa liquidación hace que la rescisión espere y se deshaga con 409 TERMINATION_SETTLEMENT_CHANGED (noviembre no queda por el mes entero en un contrato rescindido)', async () => {
+      // Qué prueba: la rescisión evalúa noviembre como borrador (se prorrateará), pero la aprobación retiene esa fila y
+      // la confirma Aprobada por el mes entero; el recálculo espera el bloqueo, ve que ya no se edita y la rescisión
+      // entera se revierte. Sin el control, la rescisión respondía 201 con noviembre aprobado por 90 000.
+      const ctx = await context('b-mes-rescision');
+      const active = await october(ctx);
+      await generate(ctx, 11);
+      const nov = (await liq(active.id, '2026-11-01'))!;
+      const res = await holding(
+        'liquidaciones',
+        nov.id,
+        async (tx) => {
+          await tx.liquidacion.update({ where: { id: nov.id }, data: { status: 'Aprobada' } });
+        },
+        async (release) => mustWait(release, terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON })),
+      );
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ error: 'TERMINATION_SETTLEMENT_CHANGED', settlement: { id: nov.id, status: 'Aprobada' } });
+      expect(await contractRow(active.id)).toMatchObject({ status: 'Activo', terminationDate: null, actualEndDate: null });
+      expect(Number((await liq(active.id, '2026-11-01'))!.total)).toBe(90000);
     });
   });
 
@@ -399,6 +532,24 @@ describe('Contratos: rescisión (e2e)', () => {
 
       await post(ctx, `liquidaciones/${dec.id}/transition`, { status: 'Anulada' }).expect(200);
       expect((await http().get(`/api/contracts/${active.id}`).set(ctx.auth).expect(200)).body.settlementsAfterEnd).toEqual([]);
+    });
+
+    it('CP-3004 — R1: un contrato prorrogado de palabra y rescindido con la rescisión anterior (fin real futuro, sin fecha de rescisión) factura hasta el día de su cierre: la generación de los meses siguientes no crea nada y nada posterior se aprueba', async () => {
+      const ctx = await context('heredado-prorroga');
+      const active = await october(ctx);
+      await post(ctx, `contracts/${active.id}/oral-extension`, { until: '2028-12-31', note: 'Prórroga de palabra' }).expect(201);
+      await generate(ctx, 11);
+      const nov = (await liq(active.id, '2026-11-01'))!;
+      // Como lo dejaba la rescisión anterior: Rescindido, inactivo, cerrado el 15/10 y con la prórroga intacta.
+      await prisma.baseClient.contract.update({ where: { id: active.id }, data: { status: 'Rescindido', isActive: false, closedAt: new Date('2026-10-15T15:00:00Z') } });
+      expect(iso((await contractRow(active.id)).actualEndDate)).toBe('2028-12-31');
+
+      await generate(ctx, 12);
+      await generate(ctx, 1, 2027);
+      expect(await prisma.baseClient.liquidacion.count({ where: { contractId: active.id, period: { gt: new Date('2026-11-01') } } })).toBe(0);
+      const blocked = await post(ctx, `liquidaciones/${nov.id}/transition`, { status: 'Revision' }).expect(409);
+      expect(blocked.body).toMatchObject({ error: 'SETTLEMENT_AFTER_CONTRACT_END', contractEnd: '2026-10-15' });
+      expect((await http().get(`/api/contracts/${active.id}`).set(ctx.auth).expect(200)).body.settlementsAfterEnd).toEqual([expect.objectContaining({ id: nov.id })]);
     });
   });
 });
