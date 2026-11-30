@@ -27,6 +27,11 @@ export interface PurposeRule {
    * `allowWebLinks`: hoy todos admiten un enlace http(s) en una anotación de enlace (nunca al abrir ni con un evento).
    * Un recibo de sueldo, un extracto bancario, un contrato o una boleta traen enlaces al sitio de quien los emite, y
    * rechazarlos deja afuera documentos legítimos; un enlace web no ejecuta nada y el lector lo muestra antes de abrirlo.
+   *
+   * `mailto:` se rechaza en todos los propósitos. Admitirlo es una decisión del pedido de las boletas (S7), y solo con
+   * las condiciones de la revisión del PR #284: en un enlace (nunca en `/OpenAction` ni `/AA`), con a lo sumo los
+   * parámetros `subject`, `body`, `cc` y `bcc` (nunca `attach` ni `attachment`) y sin saltos de línea. `file:` y las
+   * direcciones relativas siguen rechazadas.
    */
   pdf: PdfRules;
   /**
