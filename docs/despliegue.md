@@ -1685,6 +1685,26 @@ inmobiliaria no reemplaza al oficial del sistema: si el sistema ya tiene el ofic
 definitivo. Entre dos valores oficiales, o entre dos estimados, gana el de la inmobiliaria. Para probar un provisorio
 en un ambiente de prueba hace falta un mes sin oficial.
 
+**Un índice cargado con otra unidad.** IPC, CVS y CER se cargan como **variación mensual en %** (2,7), no como el nivel del
+índice (122); desde esta versión la API rechaza al cargarlo a mano un valor fuera de **-10 a 60** (400 `INDEX_VALUE_OUT_OF_RANGE`; ADR-0011,
+addendum del 30 de noviembre). Lo que ya estaba guardado no se migra ni se corrige: se lista con esta consulta de solo
+lectura, en el ambiente (la base de la API; con `railway ssh --service db …` y `psql`, como las demás):
+
+```sql
+SELECT COALESCE(CASE WHEN d."tenantId" = '__system__' THEN 'sistema' ELSE t.name END, '(sin inmobiliaria)') AS origen,
+       d."tenantId", d."indexType", to_char(d.period, 'YYYY-MM') AS mes, d.value, d.source, d."isEstimate",
+       d."createdAt"::date AS cargado
+FROM index_data d
+LEFT JOIN tenants t ON t.id = d."tenantId"
+WHERE d."indexType" IN ('IPC', 'CVS', 'CER') AND (d.value < -10 OR d.value > 60)
+ORDER BY origen, d."tenantId", d."indexType", d.period;
+```
+
+Esperado: ninguna fila. Una fila de una inmobiliaria es casi siempre un nivel cargado como variación (122,25 donde va 2,7):
+antes de aplicar el mantenimiento de esa inmobiliaria (paso 6) hay que corregirla cargando el valor correcto en
+*Configuración, Datos de índices* (reemplaza al guardado para ese mes) y repetir la prueba. Una fila de `sistema` no se toca a
+mano: se avisa al equipo (la fuente oficial no debería traer eso).
+
 ## Almacenamiento (MinIO)
 
 La imagen `minio/minio` fue retirada de Docker Hub. Los dos ambientes corren
