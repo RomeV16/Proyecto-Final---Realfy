@@ -274,4 +274,36 @@ describe('PersonForm', () => {
     expect(body).toMatchObject({ bankName: 'Banco de Prueba', cbu: '0000000000000000000001' });
     expectValidBody(CreatePersonSchema, body);
   });
+
+  it('CP-3642 — el alta ofrece las casillas de roles (Titular, Inquilino, Garante, Comprador, Apoderado) y manda los marcados', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({ id: 'pe-10' });
+    renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+    const group = screen.getByRole('group', { name: 'Roles' });
+    const boxes = Array.from(group.querySelectorAll('input[type="checkbox"]')).map((b) => (b as HTMLInputElement).labels?.[0]?.textContent);
+    expect(boxes).toEqual(['Titular', 'Inquilino', 'Garante', 'Comprador', 'Apoderado']);
+    await user.type(screen.getByLabelText(/^Nombre/), 'Ana');
+    await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+    await user.click(screen.getByRole('checkbox', { name: 'Garante' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Titular' }));
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    const body = sentBody(apiClient.mock.calls, '/persons', 'POST');
+    expect(body.roles).toEqual(['Propietario', 'Garante']);
+    expectValidBody(CreatePersonSchema, body);
+  });
+
+  it('CP-3642 — sin roles marcados no manda `roles`; la edición no muestra las casillas', async () => {
+    const user = userEvent.setup();
+    apiClient.mockResolvedValue({ id: 'pe-11' });
+    const view = renderEs(<PersonForm mode="create" onSuccess={vi.fn()} />);
+    await user.type(screen.getByLabelText(/^Nombre/), 'Ana');
+    await user.type(screen.getByLabelText(/^Apellido/), 'Prueba');
+    await user.click(screen.getByRole('button', { name: 'Guardar persona' }));
+    await waitFor(() => expect(apiClient).toHaveBeenCalled());
+    expect(sentBody(apiClient.mock.calls, '/persons', 'POST')).not.toHaveProperty('roles');
+    view.unmount();
+    renderEs(<PersonForm mode="edit" personId="pe-1" initialData={existing} onSuccess={vi.fn()} />);
+    expect(screen.queryByRole('group', { name: 'Roles' })).not.toBeInTheDocument();
+  });
 });

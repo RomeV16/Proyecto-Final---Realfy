@@ -1,4 +1,5 @@
-import { canonicalCuit, cuitDigits, CreatePersonSchema, UpdatePersonSchema } from './person.schema';
+import { canonicalCuit, cuitDigits, CreatePersonSchema, PERSON_CREATE_ROLES, UpdatePersonSchema } from './person.schema';
+import { PersonRole } from '../enums';
 import { isValidCuit as validateCuit } from '../cuit';
 import { CreateProviderSchema, UpdateProviderSchema } from './provider.schema';
 import { PersonImportRowSchema } from './import-row.schema';
@@ -114,5 +115,30 @@ describe('Proveedor: persona más perfil (CP-1651)', () => {
     expect(UpdateProviderSchema.parse({ isActive: 'false' }).isActive).toBe(false);
     expect(UpdateProviderSchema.safeParse({ cuit: '20123456787' }).success).toBe(false);
     expect(UpdateProviderSchema.safeParse({ rubros: [] }).success).toBe(false);
+  });
+});
+
+describe('Roles en el alta de una persona (CP-3640)', () => {
+  it('CP-3640 — el alta acepta varios roles de persona, sin repetidos; los que tienen su propia pantalla también pasan el esquema', () => {
+    expect(PERSON_CREATE_ROLES).toEqual([
+      PersonRole.Propietario,
+      PersonRole.Inquilino,
+      PersonRole.Garante,
+      PersonRole.Comprador,
+      PersonRole.Apoderado,
+    ]);
+    expect(CreatePersonSchema.parse({ ...base, roles: [PersonRole.Propietario, PersonRole.Garante] }).roles).toEqual([
+      PersonRole.Propietario,
+      PersonRole.Garante,
+    ]);
+    expect(CreatePersonSchema.parse(base).roles).toBeUndefined();
+    expect(CreatePersonSchema.safeParse({ ...base, roles: [PersonRole.Inquilino, PersonRole.Inquilino] }).success).toBe(false);
+    expect(CreatePersonSchema.safeParse({ ...base, roles: ['Usuario'] }).success).toBe(false);
+    // Proveedor e interesado no se rechazan en el esquema: la API responde con su propio código (ROLE_REQUIRES_OWN_FLOW).
+    expect(CreatePersonSchema.safeParse({ ...base, roles: [PersonRole.Proveedor] }).success).toBe(true);
+  });
+
+  it('CP-3640 — la edición no cambia roles: `roles` no es un campo de la ficha', () => {
+    expect(UpdatePersonSchema.parse({ firstName: 'Ana', roles: [PersonRole.Inquilino] })).toEqual({ firstName: 'Ana' });
   });
 });
