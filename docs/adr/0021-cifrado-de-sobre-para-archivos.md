@@ -73,6 +73,11 @@ de más, de menos o desconocido es un error.
 **Testigo**: igual que el sobre, con la marca `RFYC` y, en lugar de la clave de
 datos, un valor conocido de 32 bytes (`realfy/key-check/v1/known-value.`).
 
+**Nombre original** (va a la base, lo agregó el almacén de archivos, ADR-0024):
+marca `RFYN`, formato `0x01`, nonce de 12 bytes, el nombre en UTF-8 cifrado (de 1
+a 1024 bytes) y la etiqueta. Se cifra con la misma clave de datos del archivo, con
+su propio nonce, así volver a envolver la clave no lo toca.
+
 Un formato nuevo, por ejemplo uno por partes para archivos de más de 15 MiB, se
 suma con otro valor del byte de formato sin migrar lo existente.
 
@@ -97,6 +102,7 @@ agrega; cambiar o quitar uno deja ilegible lo que lo usó.
 | Objeto | `realfy/file/v1` | cabecera (5 bytes), inmobiliaria, registro del archivo, propósito, variante |
 | Sobre | `realfy/dek/v1` | cabecera (7 bytes), inmobiliaria, registro del archivo, tipo de dueño, dueño |
 | Testigo | `realfy/key-check/v1` | cabecera (7 bytes) |
+| Nombre original | `realfy/name/v1` | cabecera (5 bytes), inmobiliaria, registro del archivo |
 
 Así:
 
@@ -174,12 +180,11 @@ su mensaje.
 **Qué está activo hoy y qué llega con el almacén de archivos.** Hoy están activos
 la validación de las variables, la verificación y creación de los testigos, la
 huella en el registro y el estado en el chequeo de salud. La comprobación de las
-versiones en uso (paso 2) está implementada y probada, pero no se hace: el token
-`KEY_VERSIONS_IN_USE` lo va a proveer el almacén de archivos, desde un módulo
-global que dependa solo de Prisma, leyendo la versión de la cabecera de cada
-sobre (bytes 5 y 6; en SQL, `get_byte(sobre, 5) * 256 + get_byte(sobre, 6)`) y
-no de una columna aparte que pueda desalinearse. Mientras no haya archivos
-cifrados no hay versiones en uso.
+versiones en uso (paso 2) la conecta el almacén de archivos (ADR-0024): el token
+`KEY_VERSIONS_IN_USE` lo provee un módulo global que depende solo de Prisma,
+leyendo la versión de la cabecera de cada sobre de `stored_files` (bytes 5 y 6;
+en SQL, `get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6)`), también
+de los archivos eliminados, y no de una columna aparte que pueda desalinearse.
 
 | Situación | Estado interno | Archivos | `/api/health` |
 |---|---|---|---|
