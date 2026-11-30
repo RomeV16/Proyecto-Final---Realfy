@@ -116,6 +116,30 @@ export async function hideDeletedOwnerUnlessReadable<T>(run: () => Promise<T>, c
   }
 }
 
+/**
+ * Campos de documento que la política de lectura le puede ocultar a un rol (`persons.document`). Los datos bancarios
+ * (`bankName`, `cbu`, `bankAlias`) no se editan por el PATCH de la persona ni del proveedor: se rechazan siempre.
+ */
+const DOCUMENT_FIELDS = ['dni', 'cuit'] as const;
+
+/**
+ * Edición de un rol al que la política le oculta los documentos: le llegaron enmascarados, así que un DNI o un CUIT
+ * vacío o nulo en el pedido no es una decisión de borrarlo sino el hueco del enmascarado. Se ignora y el dato guardado
+ * se conserva. Un valor nuevo no vacío se escribe como siempre. Devuelve los campos ignorados.
+ */
+export function dropBlindDocumentClears(data: Record<string, unknown>, canReadDocuments: boolean): string[] {
+  if (canReadDocuments) return [];
+  const dropped: string[] = [];
+  for (const field of DOCUMENT_FIELDS) {
+    const value = data[field];
+    if (value === null || (typeof value === 'string' && value.trim() === '')) {
+      delete data[field];
+      dropped.push(field);
+    }
+  }
+  return dropped;
+}
+
 /** Un DNI con menos dígitos no identifica a nadie (un dato de relleno): no se compara. */
 export const MIN_DNI_DIGITS = 6;
 
@@ -134,10 +158,18 @@ export function comparableDni(dni: string | null | undefined): string {
  * ({@link assertCuitAvailable}), así que siempre encuentran a la que se restaura; y dos altas a la vez escriben el CUIT
  * en la forma única, que el índice `(tenantId, cuit)` no deja repetir.
  */
+/**
+ * Primera clave del bloqueo de aviso de dos claves de {@link lockCuitDigits}: propia de este uso. La caja y la emisión
+ * usan la forma de una clave (`pg_advisory_xact_lock(bigint)`), que Postgres guarda en otro espacio: no se pisan.
+ */
+export const PERSON_CUIT_LOCK_CLASS = 20261130;
+
 export async function lockCuitDigits(tx: RawClient, tenantId: string, cuit: string | null | undefined): Promise<void> {
   const digits = (cuit ?? '').replace(/\D/g, '');
   if (!digits) return;
-  await tx.$queryRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${tenantId} || ':cuit:' || ${digits}))::text`);
+  await tx.$queryRaw(
+    Prisma.sql`SELECT pg_advisory_xact_lock(${PERSON_CUIT_LOCK_CLASS}::int, hashtext(${tenantId} || ':cuit:' || ${digits}))::text`,
+  );
 }
 
 /**

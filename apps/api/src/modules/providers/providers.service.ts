@@ -15,6 +15,7 @@ import { splitBankShortcut, defaultAccountForCreate } from '../persons/person-ba
 import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
+  dropBlindDocumentClears,
   hideDeletedOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
@@ -283,6 +284,7 @@ export class ProvidersService {
 
   private async updateProvider(id: string, body: unknown) {
     const validated = parseOrThrow(UpdateProviderSchema, body, 'Invalid provider data');
+    dropBlindDocumentClears(validated as Record<string, unknown>, await this.canReadDocuments());
 
     // Find provider (person with providerProfile)
     const existing = await this.prisma.client.person.findFirst({

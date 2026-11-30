@@ -48,6 +48,7 @@ import { ensureRole } from './person-roles.service';
 import {
   assertCuitAvailable,
   assertDniNotOfDeleted,
+  dropBlindDocumentClears,
   hideDeletedOwnerUnlessReadable,
   pickPersonFields,
   rethrowPersonConflict,
@@ -88,6 +89,11 @@ async function withMergedInto<T extends { mergedIntoId?: string | null }>(
 
 /** Campos de la persona por los que busca el listado. */
 const PERSON_SEARCH_FIELDS = ['firstName', 'lastName', 'dni', 'cuit', 'email', 'phone'] as const;
+/**
+ * Los mismos sin los documentos: a un rol al que la política se los oculta, buscar por un DNI o un CUIT le serviría para
+ * confirmar de quién es aunque la respuesta los enmascare.
+ */
+const PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS = PERSON_SEARCH_FIELDS.filter((f) => f !== 'dni' && f !== 'cuit');
 
 @Injectable()
 export class PersonsService {
@@ -131,8 +137,9 @@ export class PersonsService {
     // "Juan Pérez" y "Pérez Juan" encuentran a la misma persona.
     const words = searchWords(filters.search);
     if (words.length > 0) {
+      const fields = (await this.canReadDocuments()) ? PERSON_SEARCH_FIELDS : PERSON_SEARCH_FIELDS_WITHOUT_DOCUMENTS;
       where.AND = words.map((word) => ({
-        OR: PERSON_SEARCH_FIELDS.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
+        OR: fields.map((field) => ({ [field]: { contains: escapeLike(word), mode: 'insensitive' } })),
       }));
     }
 
@@ -249,6 +256,7 @@ export class PersonsService {
 
   private async updatePerson(id: string, data: unknown) {
     const validated: any = parseOrThrow(UpdatePersonSchema, data, 'Invalid person data');
+    dropBlindDocumentClears(validated, await this.canReadDocuments());
 
     const existing = await this.prisma.client.person.findFirst({
       where: { id, ...includeDeleted() },

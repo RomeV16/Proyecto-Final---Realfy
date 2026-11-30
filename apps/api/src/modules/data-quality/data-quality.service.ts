@@ -1,4 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { canReadResource } from '@realfy/shared';
+import { ReadPolicyService } from '../../common/read-policy/read-policy.service';
+import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
   DATA_QUALITY_CHECKS,
   DataQualityFindingsQuerySchema,
@@ -186,7 +189,28 @@ const SEVERITY: Record<DataQualityCheckId, 'error' | 'warning'> = {
 
 @Injectable()
 export class DataQualityService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly tenantContext?: TenantContextService,
+    @Optional() private readonly readPolicy?: ReadPolicyService,
+  ) {}
+
+  /**
+   * Los controles cuyo hallazgo lleva el documento o la cuenta repetidos (en `details.value` y en el `id`), con el
+   * recurso de la política de lectura que lo protege.
+   */
+  private static readonly PROTECTED_CHECKS: Partial<Record<DataQualityCheckId, 'persons.document' | 'persons.bankAccounts'>> = {
+    'duplicate-cuit': 'persons.document',
+    'duplicate-dni': 'persons.document',
+    'duplicate-cbu': 'persons.bankAccounts',
+  };
+
+  /** Si el rol del usuario puede leer el recurso según la política de la inmobiliaria (sin contexto, sí). */
+  private async canRead(resource: 'persons.document' | 'persons.bankAccounts'): Promise<boolean> {
+    if (!this.readPolicy || !this.tenantContext?.getTenantId()) return true;
+    const policy = await this.readPolicy.getPolicy(this.tenantContext.getTenantId()!);
+    return canReadResource(policy, resource, this.tenantContext.getUserRole());
+  }
 
   /** Cantidad de hallazgos por control. */
   async summary(now = new Date()): Promise<DataQualitySummary> {
@@ -209,7 +233,16 @@ export class DataQualityService {
   /** Hallazgos de un control, paginados. */
   async findings(check: DataQualityCheckId, query: unknown, now = new Date()): Promise<DataQualityPage> {
     const { page, limit } = parseOrThrow(DataQualityFindingsQuerySchema, query, 'Invalid pagination');
-    const all = await DETECTORS[check](new DataQualityData(this.prisma, now));
+    const found = await DETECTORS[check](new DataQualityData(this.prisma, now));
+    // A quien la política le oculta el documento o la cuenta, el hallazgo le dice quiénes se repiten pero no el dato.
+    const resource = DataQualityService.PROTECTED_CHECKS[check];
+    const all =
+      resource && !(await this.canRead(resource))
+        ? found.map((f) => {
+            const { value: _hidden, ...details } = f.details ?? {};
+            return { ...f, id: `${check}:${f.entityId}`, details };
+          })
+        : found;
     return {
       check,
       items: all.slice((page - 1) * limit, page * limit),
