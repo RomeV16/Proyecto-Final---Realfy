@@ -171,13 +171,26 @@ export const chargeFormSchema: FormSchema<Record<string, unknown>> = {
 export type ChargeAction = 'forceImpute' | 'markPaidUpfront' | 'agencyExpense' | 'cancel' | 'release';
 
 /** Un cargo de diferencia de alquiler (con su mes): anularlo deja el mes saldado; lo hace Admin o Gerente con motivo. */
-export function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
+function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
   return row.kind === 'AjusteRetroactivo' && row.sourceType === 'ContractAdjustment' && !!row.forPeriod;
+}
+
+/**
+ * Un cargo del mecanismo anterior: ajuste retroactivo del sistema sin mes. La revisión de los meses
+ * anteriores al cambio lo cuenta, así que anularlo también es de Admin o Gerente, con motivo.
+ */
+export function isOldRentCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'> & Partial<Pick<PendingChargeRow, 'contractId'>>): boolean {
+  return row.kind === 'AjusteRetroactivo' && row.sourceType === 'ContractAdjustment' && !row.forPeriod && !!row.contractId;
+}
+
+/** Anularlo pide motivo y Admin o Gerente: una diferencia de alquiler o un cargo del mecanismo anterior. */
+export function cancelNeedsReason(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'> & Partial<Pick<PendingChargeRow, 'contractId'>>): boolean {
+  return isDifferenceCharge(row) || isOldRentCharge(row);
 }
 
 /** Lo que se puede hacer con un cargo según su estado (`canCancelDifference`: Admin o Gerente). */
 export function chargeActions(
-  row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'> & Partial<Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>>,
+  row: Pick<PendingChargeRow, 'status' | 'chargedTo' | 'requiresUpfront'> & Partial<Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod' | 'contractId'>>,
   canCancelDifference = true,
 ): ChargeAction[] {
   if (row.status === PendingChargeStatus.Imputado) return ['release'];
@@ -189,7 +202,7 @@ export function chargeActions(
   }
   // Un gasto de la inmobiliaria se cierra como egreso de una de sus cuentas.
   if (row.chargedTo === ChargeTarget.Inmobiliaria) actions.push('agencyExpense');
-  if (canCancelDifference || !isDifferenceCharge({ kind: row.kind ?? '', sourceType: row.sourceType, forPeriod: row.forPeriod })) actions.push('cancel');
+  if (canCancelDifference || !cancelNeedsReason({ kind: row.kind ?? '', sourceType: row.sourceType, forPeriod: row.forPeriod, contractId: row.contractId })) actions.push('cancel');
   return actions;
 }
 

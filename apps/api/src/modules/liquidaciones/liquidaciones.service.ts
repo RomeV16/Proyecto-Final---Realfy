@@ -9,11 +9,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
+import { byCode } from '../../common/compare';
+import { OLD_LATE_CHARGE_MONTH } from '../charges/old-rent-charge';
+import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { getParty, lessorsDateFor } from '../contracts/contract-parties';
 import { TenantContextService } from '../../common/tenant/tenant-context.service';
 import {
+  propertyLabel,
   GenerateLiquidacionesSchema,
   CreateLiquidacionLineItemSchema,
   UpdateLiquidacionLineItemSchema,
@@ -79,7 +83,7 @@ import { PdfService } from './pdf.service';
 import { OperationalDefaultsService } from '../tenants/operational-defaults.service';
 import { AuditService } from '../../common/audit/audit.service';
 import { auditJson } from '../cash/cash.errors';
-import { ContractAdjustmentService } from '../index-data/contract-adjustment.service';
+import { ContractAdjustmentService, type LegacyPending } from '../index-data/contract-adjustment.service';
 import type {
   AdjustmentApplied,
   AdjustmentAppliedEvent,
@@ -207,7 +211,7 @@ function contractWithout(contract: any, adjustmentId: string): any {
 /** Lo que dispara un recálculo: un ajuste aplicado, o el mantenimiento. */
 type RefreshTrigger =
   | { kind: 'adjustment'; adjustmentId: string; adjustmentDate: Date }
-  | { kind: 'maintenance' }
+  | { kind: 'maintenance'; origin?: Record<string, string> }
   /** Un cambio del contrato que recalcula sus borradores dentro de su transacción (la entrega y deshacerla). */
   | { kind: 'operation'; operation: string };
 
@@ -231,6 +235,32 @@ function slotOf(line: { type: string; sourceType?: string | null; rentOrigin?: s
 
 /** `refreshed`: rehizo los renglones; `adopted`: anotó la referencia de un borrador anterior sin tocarlo. */
 type RefreshResult = 'refreshed' | 'unchanged' | 'adopted' | 'skipped';
+
+/** Lo que guarda el proceso diario en `tenants.legacyReviewPending`, con los contratos que otro módulo marcó como viejos. */
+type StoredLegacyPending = LegacyPending & { computedAt: string; staleContracts?: string[]; staleSince?: string };
+
+/** Por qué el mantenimiento no trató un borrador. */
+export type RefreshSkipReason = 'NOT_EDITABLE' | 'NOT_BILLED' | 'CURRENCY_MISMATCH';
+
+const REFRESH_SKIP_DETAIL: Record<RefreshSkipReason, string> = {
+  NOT_EDITABLE: 'ya no es un borrador ni está en revisión (cambió de estado o se eliminó mientras corría): no hay nada que recalcular',
+  NOT_BILLED: 'el contrato ya no liquida ese mes (rescindido, vencido o fuera de su vigencia): se anula el borrador o se vuelve a generar a mano',
+  CURRENCY_MISMATCH: 'el contrato cambió de moneda después de generar el borrador: se restablece, se confirma o se vuelve a generar a mano',
+};
+
+/** Un borrador que el mantenimiento no trató, con el motivo. */
+export interface RefreshSkipped {
+  id: string;
+  contractId: string | null;
+  period: string | null;
+  reason: RefreshSkipReason;
+  detail: string;
+}
+
+const skippedDraft = (id: string, reason: RefreshSkipReason, draft?: { contractId: string; period: Date } | null) => ({
+  result: 'skipped' as const,
+  skip: { id, contractId: draft?.contractId ?? null, period: draft ? periodKey(draft.period) : null, reason, detail: REFRESH_SKIP_DETAIL[reason] },
+});
 
 /** Estados en los que una liquidación todavía no se emitió (o ya no vale): su alquiler no cuenta como cobrado. */
 const UNBILLED_STATUSES = new Set<string>([LiquidacionStatus.Borrador, LiquidacionStatus.Revision, LiquidacionStatus.Anulada]);
@@ -349,8 +379,6 @@ export function coveringFinal(adjustments: any[], terms: any[], period: Date, ap
   return final ? { final, provisional } : null;
 }
 
-/** El mes que dice la descripción de un cargo tardío del mecanismo anterior («… no incluida en la liquidación de AAAA-MM»). */
-const OLD_LATE_CHARGE_MONTH = /no incluida en la liquidaci[oó]n de (\d{4}-(?:0[1-9]|1[0-2]))\b/;
 
 interface OldItem {
   kind: 'line' | 'charge';
@@ -492,11 +520,20 @@ export class LiquidacionesService implements OnModuleInit {
       try {
         await this.refreshDraftsAfterAdjustment(event);
       } finally {
-        await this.chargeLateAdjustment(event);
+        try {
+          await this.chargeLateAdjustment(event);
+        } finally {
+          // Un ajuste aplicado tarde puede dejar meses anteriores al cambio para revisar: el conteo guardado
+          // de ese contrato queda viejo hasta que se vuelva a contar (lo hace la próxima lectura).
+          await markLegacyPendingStale(this.prisma.baseClient, event.tenantId, event.contractId).catch((err: Error) =>
+            this.logger.error('Could not mark the stored months left to review as stale', err.stack),
+          );
+        }
       }
     });
     this.adjustments.useRentDifferences((contractId, upTo) => this.rentDifferenceReport(contractId, upTo));
     this.adjustments.useLegacyReview((contractId) => this.rentDifferenceReview(contractId));
+    this.adjustments.useLegacyPending(() => this.refreshLegacyPending());
   }
 
   /** Deja constancia de los borradores o liquidaciones que un proceso no pudo tratar (los demás siguieron). */
@@ -2461,11 +2498,13 @@ export class LiquidacionesService implements OnModuleInit {
       }
     });
     this.logger.log('Covered rent differences settled', { contractId: input.contractId, periods: input.periods.length });
+    await this.patchStoredLegacyPending([input.contractId]);
     return this.rentDifferenceReview(input.contractId);
   }
 
   /** El informe completo tras una decisión (no cortado en el mes decidido). */
   private async reportAfter(contractId: string, period: string) {
+    await this.patchStoredLegacyPending([contractId]);
     const last = await this.prisma.client.liquidacion.findFirst({ where: { contractId }, orderBy: { period: 'desc' }, select: { period: true } });
     // El más tardío de los tres meses (`YYYY-MM` se ordena como texto).
     const latest = [periodKey(todayInAR()), last ? periodKey(last.period) : period].reduce((a, b) => (b > a ? b : a), period);
@@ -2713,19 +2752,136 @@ export class LiquidacionesService implements OnModuleInit {
   }
 
   /** Lo que la prueba del mantenimiento pide revisar a mano: los meses anteriores al cambio de cada contrato. */
-  private async rentDifferencesToReview() {
+  private async rentDifferencesToReview(only?: string[]) {
     const tenantId = this.tenantContext.getTenantId()!;
     const defaults = await this.operationalDefaults.get(tenantId);
-    const legacy: { contractId: string }[] = await this.prisma.client.liquidacion.findMany({
-      where: { approvedRentNet: null, status: { notIn: [...UNBILLED_STATUSES] as LiquidacionStatus[] } },
-      select: { contractId: true },
-    });
     const out = [];
-    for (const contractId of [...new Set(legacy.map((l) => l.contractId))]) {
+    for (const contractId of await this.legacyCandidates(only)) {
       const contract = await this.loadContractForRent(contractId);
       if (contract) out.push(...(await this.legacyReview(contract, defaults)));
     }
     return out;
+  }
+
+  /**
+   * Los contratos que pueden tener un mes anterior al cambio para revisar, en una sola consulta: los que
+   * tienen un mes emitido sin la base y, para ese mes, un definitivo aplicado o un ajuste (de ese mes o
+   * anterior) aplicado después de emitirlo. Son las dos únicas razones por las que `legacyReview` lista
+   * un mes (sin un tramo de un definitivo ni un ajuste tardío, lo del mecanismo anterior no alcanza), así
+   * que el resto del historial, que no cambia nunca, no se vuelve a recorrer.
+   */
+  private async legacyCandidates(only?: string[]): Promise<string[]> {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const rows: { contractId: string }[] = await this.prisma.client.$queryRaw(Prisma.sql`
+      SELECT DISTINCT l."contractId"
+      FROM liquidaciones l
+      WHERE l."tenantId" = ${tenantId}
+        AND l."approvedRentNet" IS NULL
+        AND l.status NOT IN ('Borrador', 'Revision', 'Anulada')
+        ${only ? Prisma.sql`AND l."contractId" IN (${Prisma.join(only.length ? only : [''])})` : Prisma.empty}
+        AND EXISTS (
+          SELECT 1 FROM contract_adjustments a
+          WHERE a."contractId" = l."contractId" AND a."tenantId" = ${tenantId} AND a."appliedAt" IS NOT NULL
+            AND (a."trueUpOfId" IS NOT NULL
+                 OR (date_trunc('month', a."adjustmentDate") <= l.period AND a."appliedAt" > COALESCE(l."sentAt", l."createdAt")))
+        )
+      ORDER BY l."contractId"`);
+    return rows.map((r) => r.contractId);
+  }
+
+  /**
+   * `GET /liquidaciones/rent-differences/pending-review`: todos los meses anteriores al cambio que
+   * siguen sin resolver en la inmobiliaria, por contrato y con la dirección de la propiedad (los
+   * mismos `LEGACY_MONTH` de la prueba del mantenimiento). Lo muestran la pantalla de generar y el
+   * aviso diario.
+   */
+  async pendingLegacyReview(only?: string[]): Promise<LegacyPending> {
+    const months = (await this.rentDifferencesToReview(only)).filter((m) => m.kind === 'LEGACY_MONTH');
+    const periods = new Map<string, string[]>();
+    for (const m of months) periods.set(m.contractId, [...(periods.get(m.contractId) ?? []), m.period]);
+    const rows: { id: string; property: any }[] = periods.size
+      ? await this.prisma.client.contract.findMany({
+          where: { id: { in: [...periods.keys()] } },
+          select: { id: true, property: { select: { title: true, street: true, number: true, floor: true, apartment: true } } },
+        })
+      : [];
+    const label = new Map(rows.map((r) => [r.id, propertyLabel(r.property)]));
+    const contracts = [...periods].map(([contractId, list]) => ({ contractId, property: label.get(contractId) ?? '', periods: [...list].sort(byCode) }));
+    contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
+    return { count: months.length, contracts };
+  }
+
+  /**
+   * `GET /liquidaciones/rent-differences/pending-review[?refresh=true]`: lo que guardó el proceso diario
+   * (con `computedAt`), sin recorrer nada; con `refresh`, o si todavía no hay nada guardado, lo cuenta
+   * ahora y lo guarda.
+   */
+  async storedLegacyPending(refresh: unknown) {
+    if (refresh !== 'true' && refresh !== '1') {
+      const stored = await this.readStoredLegacyPending();
+      // Lo que otro módulo marcó como viejo durante el día se vuelve a contar antes de mostrar nada.
+      if (stored?.staleContracts?.length) return (await this.patchStoredLegacyPending([])) ?? this.refreshLegacyPending();
+      if (stored) return stored;
+    }
+    return this.refreshLegacyPending();
+  }
+
+  private async readStoredLegacyPending(): Promise<StoredLegacyPending | null> {
+    const tenant = await this.prisma.baseClient.tenant.findUnique({ where: { id: this.tenantContext.getTenantId()! }, select: { legacyReviewPending: true } });
+    return (tenant?.legacyReviewPending as unknown as StoredLegacyPending | null) ?? null;
+  }
+
+  /** Cuenta los meses sin resolver de la inmobiliaria del contexto y lo guarda con la fecha (lo usa el proceso diario). */
+  async refreshLegacyPending(): Promise<StoredLegacyPending> {
+    const before = await this.readStoredLegacyPending();
+    const stored = { ...(await this.pendingLegacyReview()), computedAt: new Date().toISOString() };
+    await this.saveLegacyPending(stored, before);
+    return stored;
+  }
+
+  /**
+   * Guarda el conteo sin tocar `updatedAt` de la inmobiliaria (no es un cambio de su configuración). Solo
+   * lo reemplaza si nadie lo cambió mientras se contaba; si alguien marcó un contrato como viejo en el medio
+   * (`markLegacyPendingStale`), guarda lo contado pero conserva esas marcas, y la próxima lectura los vuelve
+   * a contar: una marca nunca se pierde.
+   */
+  private async saveLegacyPending(stored: StoredLegacyPending, before: StoredLegacyPending | null) {
+    const tenantId = this.tenantContext.getTenantId()!;
+    const json = JSON.stringify(stored);
+    const unchanged = before
+      ? Prisma.sql`"legacyReviewPending" = ${JSON.stringify(before)}::jsonb`
+      : Prisma.sql`"legacyReviewPending" IS NULL`;
+    const replaced = await this.prisma.baseClient.$executeRaw(Prisma.sql`UPDATE tenants SET "legacyReviewPending" = ${json}::jsonb WHERE id = ${tenantId} AND ${unchanged}`);
+    if (replaced > 0) return;
+    await this.prisma.baseClient.$executeRaw(Prisma.sql`
+      UPDATE tenants SET "legacyReviewPending" = CASE
+        WHEN "legacyReviewPending"->'staleContracts' IS NULL THEN ${json}::jsonb
+        ELSE jsonb_set(jsonb_set(${json}::jsonb, '{staleContracts}', "legacyReviewPending"->'staleContracts'),
+                       '{staleSince}', COALESCE("legacyReviewPending"->'staleSince', to_jsonb(now())))
+      END
+      WHERE id = ${tenantId}`);
+  }
+
+  /**
+   * Rehace lo guardado solo para estos contratos y los que otro módulo marcó como viejos: después de
+   * resolver (o deshacer) un mes, y al leerlo con marcas. Sin nada guardado lo cuenta entero. Un error acá
+   * no deshace la resolución: lo guardado queda como estaba (con sus marcas, si las tenía).
+   */
+  private async patchStoredLegacyPending(contractIds: string[]): Promise<StoredLegacyPending | null> {
+    try {
+      const stored = await this.readStoredLegacyPending();
+      if (!stored) return contractIds.length ? null : await this.refreshLegacyPending();
+      const ids = [...new Set([...contractIds, ...(stored.staleContracts ?? [])])];
+      const fresh = await this.pendingLegacyReview(ids);
+      const contracts = [...stored.contracts.filter((c) => !ids.includes(c.contractId)), ...fresh.contracts];
+      contracts.sort((a, b) => byCode(a.property, b.property) || byCode(a.contractId, b.contractId));
+      const next = { count: contracts.reduce((n, c) => n + c.periods.length, 0), contracts, computedAt: stored.computedAt };
+      await this.saveLegacyPending(next, stored);
+      return next;
+    } catch (err) {
+      this.logger.error('Could not update the stored months left to review', (err as Error).stack);
+      return null;
+    }
   }
 
   /** `GET /liquidaciones/rent-differences/review?contractId=`: los meses del contrato para revisar a mano. */
@@ -2812,6 +2968,13 @@ export class LiquidacionesService implements OnModuleInit {
         provisionalRent: cover ? cover.provisional.newAmount.toString() : null,
         officialRent: cover ? cover.final.newAmount.toString() : null,
         adjustmentId: cover ? cover.final.id : (late.at(-1)?.id ?? null),
+        // Para decidir el mes sin cruzar tablas: cuándo se emitió (la fecha con que la revisión la
+        // compara: el envío, o la generación si no tiene fecha de envío) y cuándo se aplicaron el
+        // provisorio y el definitivo que la tocan.
+        issuedAt: at,
+        issuedAtSource: liq.sentAt ? 'sentAt' : 'createdAt',
+        provisionalAppliedAt: cover ? cover.provisional.appliedAt : null,
+        officialAppliedAt: cover ? cover.final.appliedAt : null,
         lateAdjustments: late.map((a: any) => ({ id: a.id, adjustmentDate: a.adjustmentDate, newAmount: a.newAmount.toString(), appliedAt: a.appliedAt })),
         generatedThen: generatedThen.toFixed(2),
         expectedNow: expectedNow.toFixed(2),
@@ -2897,7 +3060,7 @@ export class LiquidacionesService implements OnModuleInit {
     tenantId: string,
     trigger: RefreshTrigger,
     apply = true,
-  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan; skip?: RefreshSkipped }> {
     return this.prisma.client.$transaction((tx: any) => this.refreshDraftIn(tx, draftId, tenantId, trigger, apply));
   }
 
@@ -2908,20 +3071,23 @@ export class LiquidacionesService implements OnModuleInit {
     tenantId: string,
     trigger: RefreshTrigger,
     apply = true,
-  ): Promise<{ result: RefreshResult; plan?: RefreshPlan }> {
+  ): Promise<{ result: RefreshResult; plan?: RefreshPlan; skip?: RefreshSkipped }> {
     {
-      await this.lockLiquidacion(tx, tenantId, draftId);
+      // En la prueba no se bloquea nada: solo lee (el comando de operación la corre en una sesión de solo
+      // lectura, donde un SELECT … FOR UPDATE falla) y lo que informa vale para ese momento.
+      if (apply) await this.lockLiquidacion(tx, tenantId, draftId);
       const draft = await tx.liquidacion.findFirst({
         where: { id: draftId },
         include: { lineItems: { orderBy: { sortOrder: 'asc' } } },
       });
-      if (!draft || !isEditableStatus(draft.status)) return { result: 'skipped' as const };
+      if (!draft || !isEditableStatus(draft.status)) return skippedDraft(draftId, 'NOT_EDITABLE', draft);
       const contract = await this.loadContractForRent(draft.contractId, tx);
       const defaults = await this.operationalDefaults.get(tenantId);
       const { built, state } = await this.rentStateFrom(draft, draft.lineItems, contract, defaults, tx);
       // Un contrato que ya no liquida ese mes, o que cambió de moneda, no se resuelve acá: el borrador
       // queda sin coincidir y se restablece, se confirma o se vuelve a generar a mano.
-      if (!built || state.currencyMismatch) return { result: 'skipped' as const };
+      if (!built) return skippedDraft(draft.id, 'NOT_BILLED', draft);
+      if (state.currencyMismatch) return skippedDraft(draft.id, 'CURRENCY_MISMATCH', draft);
 
       const target = expectedHash(state.expected);
       const annotate = async () => {
@@ -2973,6 +3139,7 @@ export class LiquidacionesService implements OnModuleInit {
                 adjustmentDate: trigger.adjustmentDate.toISOString().slice(0, 10),
               }
             : { operation: trigger.kind === 'operation' ? trigger.operation : 'refresh-rent-lines-maintenance' }),
+          ...(trigger.kind === 'maintenance' && trigger.origin ? { origin: trigger.origin } : {}),
           period: periodKey(draft.period),
           keptRentLineItems: auditJson(kept.filter(isRentLine)),
         },
@@ -2991,7 +3158,7 @@ export class LiquidacionesService implements OnModuleInit {
    * en los dos modos, informa sin tocarlas las liquidaciones Aprobadas y Enviadas cuyo alquiler no
    * coincide con su contrato, para revisarlas a mano. Se corre al desplegar (docs/despliegue.md).
    */
-  async recalculateDrafts(data: unknown = {}) {
+  async recalculateDrafts(data: unknown = {}, origin?: Record<string, string>) {
     const { dryRun } = parseOrThrow(RecalculateDraftsSchema, data ?? {}, 'Invalid maintenance options');
     const tenantId = this.tenantContext.getTenantId()!;
     const drafts = await this.prisma.client.liquidacion.findMany({
@@ -2999,14 +3166,16 @@ export class LiquidacionesService implements OnModuleInit {
       select: { id: true },
       orderBy: [{ period: 'asc' }, { id: 'asc' }],
     });
-    const results: { id: string; result: RefreshResult }[] = [];
+    const results: { id: string; result: RefreshResult; reason?: RefreshSkipReason }[] = [];
     const changes: RefreshPlan[] = [];
+    const skippedDrafts: RefreshSkipped[] = [];
     const failed: { id: string; error: string }[] = [];
     for (const draft of drafts) {
       try {
-        const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance' }, !dryRun);
-        results.push({ id: draft.id, result: outcome.result });
+        const outcome = await this.refreshDraft(draft.id, tenantId, { kind: 'maintenance', ...(origin ? { origin } : {}) }, !dryRun);
+        results.push({ id: draft.id, result: outcome.result, ...(outcome.skip ? { reason: outcome.skip.reason } : {}) });
         if (outcome.plan) changes.push(outcome.plan);
+        if (outcome.skip) skippedDrafts.push(outcome.skip);
       } catch (error) {
         failed.push(this.failureOf(draft.id, error));
       }
@@ -3031,11 +3200,12 @@ export class LiquidacionesService implements OnModuleInit {
         action: 'UPDATE',
         entity: 'Liquidacion',
         entityId: null,
-        metadata: { operation: 'liquidacion.maintenance.recalculate-drafts', ...summary, ...emitted },
+        // `origin`: quién lo corrió fuera de la API (el comando de operación, con el equipo y el usuario del sistema).
+        metadata: { operation: 'liquidacion.maintenance.recalculate-drafts', ...summary, ...emitted, ...(origin ? { origin } : {}) },
       });
     }
     this.logger.log('Drafts recalculated', { ...summary, emittedNotConforming: emittedNotConforming.length });
-    return { ...summary, results, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences, toReview };
+    return { ...summary, results, skippedDrafts, failed, changes, emittedNotConforming, manualRentCharges, nextDifferences, toReview };
   }
 
   /**

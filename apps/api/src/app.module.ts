@@ -6,6 +6,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './common/prisma/prisma.module';
+import { SoftDeleteCoherenceModule } from './common/prisma/soft-delete-coherence.module';
 import { TenantContextModule } from './common/tenant/tenant-context.module';
 import { MediaModule } from './common/media/media.module';
 import { CryptoModule } from './common/crypto/crypto.module';
@@ -93,6 +94,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     }),
     TenantContextModule,
     PrismaModule,
+    SoftDeleteCoherenceModule,
     MediaModule,
     CryptoModule,
     FileCryptoModule,

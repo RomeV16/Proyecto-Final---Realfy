@@ -2583,7 +2583,12 @@
    "submit": "Generar",
    "cancel": "Cancelar",
    "selectMonth": "Seleccionar mes",
-   "selectYear": "Seleccionar año"
+   "selectYear": "Seleccionar año",
+   "legacyPending": "{count, plural, one {# mes anterior al cambio} other {# meses anteriores al cambio}} sin resolver en {contracts, plural, one {# contrato} other {# contratos}}: no se cobran ni se acreditan solos.",
+   "legacyPendingHint": "Generar no los incluye. Se resuelven en la pestaña Ajustes de cada contrato (convertir en cargo o dar por saldado):",
+   "legacyPendingContract": "Contrato",
+   "legacyPendingComputedAt": "Contados el {date}.",
+   "legacyPendingRefresh": "Recalcular"
   },
   "lineItemForm": {
    "title": "Nuevo concepto",
@@ -7452,10 +7457,15 @@
     },
     "cancelDifference": {
      "title": "Anular el cargo de una diferencia de alquiler",
-     "body": "«{description}» es la diferencia de alquiler de un mes: anularlo deja ese mes saldado, con quién, cuándo y por qué, y se puede deshacer desde la pestaña Ajustes del contrato.",
+     "body": "«{description}» es la diferencia de alquiler de un mes: anularlo deja ese mes saldado, con quién, cuándo y por qué, y se puede deshacer desde la pestaña Ajustes del contrato. Si es un mes anterior al cambio, anularlo deshace la conversión y el mes vuelve a la lista a revisar.",
      "reason": "Motivo",
      "alreadySettled": "Ese mes ya tiene un saldo vigente (por otro cargo anulado o porque se dio por saldado): deshacelo desde la pestaña Ajustes del contrato antes de anular este cargo.",
      "cancel": "Volver"
+    },
+    "cancelOldCharge": {
+     "title": "Anular un cargo del mecanismo anterior",
+     "body": "«{description}» es un ajuste retroactivo de antes del cambio: la revisión de los meses anteriores lo cuenta como probablemente ya cobrado. Anularlo cambia la sugerencia de esos meses; si alguno ya se resolvió, primero hay que deshacer esa resolución.",
+     "monthResolved": "Este cargo se tuvo en cuenta al resolver un mes (saldado o convertido en cargo): deshacé esa resolución en la pestaña Ajustes del contrato, anulá el cargo y resolvé el mes otra vez."
     },
     "markPaidUpfront": {
      "title": "¿Cobrado por adelantado?",

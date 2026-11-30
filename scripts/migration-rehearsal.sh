@@ -2,6 +2,22 @@
 # Ensayo de migraciones sobre datos sintéticos con forma real.
 #
 #   DATABASE_URL=postgresql://... scripts/migration-rehearsal.sh <base-ref>
+#   DATABASE_URL=postgresql://.../postgres REHEARSAL_DB=realfy_ensayo_<algo> \
+#     scripts/migration-rehearsal.sh --despliegue <commit que corre hoy en el ambiente>
+#
+# Requisitos: una copia del repositorio con git (no una copia de `git archive`), las dependencias
+# instaladas (`pnpm install --frozen-lockfile`, que deja apps/api/node_modules/.bin/prisma) y psql.
+#
+# - Sin opciones (la integración continua) compara contra <base-ref> y, si el árbol no agrega
+#   migraciones, lo dice y termina bien: no hay nada que ensayar.
+# - `--despliegue`: el ensayo de un despliegue. <base-ref> es el commit que HOY corre en el
+#   ambiente (no origin/main: después de integrar, main ya es el commit a desplegar). Si el árbol no
+#   agrega migraciones respecto de esa base, o la base tiene migraciones que el árbol no tiene, falla
+#   (código 3) con un mensaje: casi siempre es una base equivocada.
+# - `REHEARSAL_DB=<nombre>`: el script crea esa base en el servidor de DATABASE_URL (que entonces
+#   apunta a cualquier base existente del servidor, por ejemplo `postgres`), corre el ensayo en ella y
+#   la borra al terminar (`KEEP_REHEARSAL_DB=1` la conserva). Sirve para no chocar con otros ensayos
+#   en una máquina compartida. Sin ella, DATABASE_URL tiene que apuntar a una base vacía.
 #
 # 1. Aplica sobre la base (vacía) las migraciones hasta el esquema para el que
 #    está escrita la semilla: la carpeta que declara la línea
@@ -27,18 +43,64 @@
 # reciente y se mueve el ancla.
 set -euo pipefail
 
-BASE_REF=${1:?uso: migration-rehearsal.sh <base-ref>}
-: "${DATABASE_URL:?DATABASE_URL debe apuntar a una base vacía}"
+DEPLOY=0
+if [ "${1:-}" = "--despliegue" ]; then
+  DEPLOY=1
+  shift
+fi
+BASE_REF=${1:?uso: migration-rehearsal.sh [--despliegue] <base-ref>}
+: "${DATABASE_URL:?DATABASE_URL debe apuntar a una base vacía (o, con REHEARSAL_DB, a una base cualquiera del servidor)}"
 
-ROOT=$(git rev-parse --show-toplevel)
+if ! ROOT=$(git rev-parse --show-toplevel 2>/dev/null); then
+  echo "Hay que correrlo dentro de una copia del repositorio con git (una copia de git archive no sirve)." >&2
+  exit 2
+fi
 API="$ROOT/apps/api"
 DATA="$API/test/migration-data"
 PRISMA="$API/node_modules/.bin/prisma"
+if [ ! -x "$PRISMA" ]; then
+  echo "Faltan las dependencias: corré 'pnpm install --frozen-lockfile' en la raíz del repositorio ($PRISMA no existe)." >&2
+  exit 2
+fi
+command -v psql >/dev/null || { echo "Falta psql (el cliente de PostgreSQL)." >&2; exit 2; }
+
+TMP=$(mktemp -d)
+CREATED_DB=""
+cleanup() {
+  rm -rf "$TMP"
+  if [ -n "$CREATED_DB" ] && [ "${KEEP_REHEARSAL_DB:-0}" != "1" ]; then
+    psql "$SERVER_URL" -v ON_ERROR_STOP=1 -qc "DROP DATABASE IF EXISTS \"$CREATED_DB\"" >/dev/null || echo "No se pudo borrar la base $CREATED_DB: borrala a mano." >&2
+  fi
+}
+trap cleanup EXIT
+
+if [ -n "${REHEARSAL_DB:-}" ]; then
+  if ! [[ "$REHEARSAL_DB" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+    echo "REHEARSAL_DB solo admite minúsculas, dígitos y guion bajo: $REHEARSAL_DB" >&2
+    exit 2
+  fi
+  SERVER_URL=$DATABASE_URL
+  URL_BASE=${SERVER_URL%%\?*}
+  URL_QUERY=""
+  if [[ "$SERVER_URL" == *\?* ]]; then URL_QUERY="?${SERVER_URL#*\?}"; fi
+  DATABASE_URL="${URL_BASE%/*}/$REHEARSAL_DB$URL_QUERY"
+  export DATABASE_URL
+  if ! psql "$SERVER_URL" -v ON_ERROR_STOP=1 -qc "CREATE DATABASE \"$REHEARSAL_DB\"" >/dev/null; then
+    echo "No se pudo crear la base $REHEARSAL_DB (¿ya existe? Puede ser el ensayo de otra persona: elegí otro nombre)." >&2
+    exit 2
+  fi
+  CREATED_DB=$REHEARSAL_DB
+  echo "== Base de ensayo: $REHEARSAL_DB (se borra al terminar)"
+fi
+
 # prisma y psql no entienden el parámetro ?schema= igual; psql recibe la URL tal cual.
 PSQL=(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q)
 
-TMP=$(mktemp -d)
-trap 'rm -rf "$TMP"' EXIT
+TABLES=$("${PSQL[@]}" -At -c "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+if [ "$TABLES" != "0" ]; then
+  echo "La base de DATABASE_URL no está vacía ($TABLES tablas): el ensayo necesita una base nueva (¿la está usando otro ensayo?)." >&2
+  exit 2
+fi
 
 if ! git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null; then
   echo "No existe la referencia base: $BASE_REF" >&2
@@ -48,14 +110,34 @@ fi
 # Esquema y migraciones tal como estaban en la base, sin tocar el árbol de trabajo.
 git archive "$BASE_REF" apps/api/prisma | tar -x -C "$TMP"
 BASE_SCHEMA="$TMP/apps/api/prisma/schema.prisma"
-BASE_COUNT=$(find "$TMP/apps/api/prisma/migrations" -mindepth 1 -maxdepth 1 -type d | wc -l)
-HEAD_COUNT=$(find "$API/prisma/migrations" -mindepth 1 -maxdepth 1 -type d | wc -l)
-echo "== Base $BASE_REF: $BASE_COUNT migraciones; árbol actual: $HEAD_COUNT"
+migrations_in() { find "$1" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | LC_ALL=C sort; }
+migrations_in "$TMP/apps/api/prisma/migrations" >"$TMP/base.txt"
+migrations_in "$API/prisma/migrations" >"$TMP/head.txt"
+BASE_COUNT=$(wc -l <"$TMP/base.txt")
+HEAD_COUNT=$(wc -l <"$TMP/head.txt")
+NEW=$(LC_ALL=C comm -13 "$TMP/base.txt" "$TMP/head.txt")
+MISSING=$(LC_ALL=C comm -23 "$TMP/base.txt" "$TMP/head.txt")
+echo "== Base $BASE_REF ($(git rev-parse --short "$BASE_REF^{commit}")): $BASE_COUNT migraciones; árbol actual ($(git rev-parse --short HEAD)): $HEAD_COUNT"
 
-if [ "$BASE_COUNT" -eq "$HEAD_COUNT" ]; then
-  echo "El árbol actual no agrega migraciones respecto de $BASE_REF: nada que ensayar."
+if [ "$DEPLOY" -eq 1 ] && [ -n "$MISSING" ]; then
+  echo "ERROR: la base $BASE_REF tiene migraciones que el árbol actual no tiene:" >&2
+  echo "$MISSING" | sed 's/^/    /' >&2
+  echo "La base tiene que ser un commit ANTERIOR al que se despliega: el que corre hoy en el ambiente." >&2
+  exit 3
+fi
+if [ -z "$NEW" ]; then
+  if [ "$DEPLOY" -eq 1 ]; then
+    echo "ERROR: NO SE ENSAYÓ NADA. El árbol actual no agrega migraciones respecto de $BASE_REF." >&2
+    echo "Para un despliegue la base es el commit que HOY corre en el ambiente (no origin/main, que después de integrar" >&2
+    echo "ya es el commit a desplegar). Si ese commit de verdad tiene las mismas migraciones, el despliegue no trae" >&2
+    echo "migraciones y este ensayo no hace falta." >&2
+    exit 3
+  fi
+  echo "NO SE ENSAYÓ NADA: el árbol actual no agrega migraciones respecto de $BASE_REF."
   exit 0
 fi
+echo "== Migraciones nuevas respecto de la base:"
+echo "$NEW" | sed 's/^/    /'
 
 ANCHOR=$(sed -n 's/^-- esquema: *//p' "$DATA/seed.sql" | head -n 1)
 if [ -n "$ANCHOR" ]; then

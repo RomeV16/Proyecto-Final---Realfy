@@ -38,6 +38,9 @@ import { OperationalDefaultsService } from '../tenants/operational-defaults.serv
 import { pickTermsAt, resolveRule } from '../contracts/contract-terms';
 import { CashService } from '../cash/cash.service';
 import Decimal from 'decimal.js';
+import { byCode } from '../../common/compare';
+import { isOldRentCharge, monthKey, OLD_LATE_CHARGE_MONTH } from './old-rent-charge';
+import { markLegacyPendingStale } from '../../common/legacy-review/legacy-pending-stale';
 
 type Db = any;
 
@@ -337,6 +340,7 @@ export class ChargesService {
    */
   async cancel(id: string, data: unknown = {}) {
     const current = await this.findOne(id);
+    if (isOldRentCharge(current)) return this.cancelOldRentCharge(current, data);
     const isDifference =
       current.kind === PendingChargeKind.AjusteRetroactivo && current.sourceType === 'ContractAdjustment' && !!current.forPeriod && !!current.contractId;
     if (!isDifference) return this.transition(id, 'CHARGE_NOT_CANCELLABLE', { status: PendingChargeStatus.Anulado });
@@ -358,6 +362,22 @@ export class ChargesService {
       }
       const result = await tx.pendingCharge.updateMany({ where: { id, status: PendingChargeStatus.Pendiente }, data: { status: PendingChargeStatus.Anulado } });
       if (result.count !== 1) throw conflict('CHARGE_NOT_CANCELLABLE', 'The charge changed while it was being updated');
+      // Un mes anterior al cambio (aprobado sin la base) lo convirtió en cargo una persona: anular el cargo
+      // deshace esa decisión y el mes vuelve a la lista a revisar, sin saldarlo, para resolverlo de nuevo.
+      if (await this.legacyMonths(tx, current.contractId!).then((months) => months.includes(monthKey(current.forPeriod!)))) {
+        // El mes vuelve a la lista: el conteo guardado de ese contrato queda viejo (lo vuelve a contar quien lo lea).
+        await markLegacyPendingStale(tx, this.tenantContext.getTenantId()!, current.contractId!);
+        const row = await tx.pendingCharge.findFirst({ where: { id }, include: INCLUDE });
+        await this.audit.record(tx, {
+          action: 'UPDATE',
+          entity: 'PendingCharge',
+          entityId: id,
+          before: snapshot(current),
+          after: snapshot(row),
+          metadata: { operation: 'pending-charge-cancel-legacy-difference', reason, period: monthKey(current.forPeriod!) },
+        });
+        return row;
+      }
       const settlement = await tx.rentDifferenceSettlement.create({
         data: {
           tenantId: this.tenantContext.getTenantId()!,
@@ -377,6 +397,83 @@ export class ChargesService {
         before: snapshot(current),
         after: snapshot(row),
         metadata: { operation: 'pending-charge-cancel-difference', reason, settlementId: settlement.id },
+      });
+      return row;
+    });
+  }
+
+  /** Los meses (`YYYY-MM`) del contrato emitidos antes del cambio: sin la base guardada al aprobarlos. */
+  private async legacyMonths(tx: Db, contractId: string): Promise<string[]> {
+    const rows: { period: Date }[] = await tx.liquidacion.findMany({
+      where: {
+        contractId,
+        approvedRentNet: null,
+        status: { notIn: [LiquidacionStatus.Borrador, LiquidacionStatus.Revision, LiquidacionStatus.Anulada] },
+      },
+      select: { period: true },
+    });
+    return rows.map((r) => monthKey(r.period));
+  }
+
+  /**
+   * Anula un cargo del mecanismo anterior (ajuste retroactivo del sistema sin mes). La revisión de los
+   * meses anteriores al cambio lo descuenta del mes que dice su descripción («probablemente ya cobrado»)
+   * o lo muestra como posible en los meses desde su ajuste: es una decisión sobre esos meses, de Admin o
+   * Gerente con motivo. Si alguno de esos meses ya se resolvió (saldado o convertido en cargo) con el cargo
+   * a la vista, anularlo dejaría la cuenta corta sin aviso: responde 409 con los meses, y primero se
+   * deshace la resolución (deshacer el saldo, o anular el cargo de la diferencia, que devuelve el mes a la
+   * lista), se anula el cargo viejo y se vuelve a resolver el mes.
+   */
+  private async cancelOldRentCharge(current: any, data: unknown) {
+    const role = this.tenantContext.getUserRole();
+    if (role !== UserRole.Admin && role !== UserRole.Gerente) {
+      throw new ForbiddenException({
+        error: 'OLD_CHARGE_CANCEL_NEEDS_MANAGER',
+        message: 'Only an Admin or Manager can cancel a charge of the previous mechanism: the review of the months before the change counts it',
+      });
+    }
+    const { reason } = parseOrThrow(CancelDifferenceChargeSchema, data ?? {}, 'Invalid cancellation');
+    if (current.status !== PendingChargeStatus.Pendiente) throw conflict('CHARGE_NOT_CANCELLABLE', `The charge is ${current.status}, not Pendiente`);
+    return runLocked(this.prisma, async (tx: Db) => {
+      await lockContract(tx, this.tenantContext.getTenantId()!, current.contractId);
+      const attributed = OLD_LATE_CHARGE_MONTH.exec(current.description ?? '')?.[1];
+      let months = await this.legacyMonths(tx, current.contractId);
+      if (attributed) {
+        months = months.filter((m) => m === attributed);
+      } else {
+        // Sin mes en la descripción, la revisión lo muestra como posible desde el mes de su ajuste.
+        const adjustment = current.sourceId ? await tx.contractAdjustment.findFirst({ where: { id: current.sourceId }, select: { adjustmentDate: true } }) : null;
+        if (adjustment) months = months.filter((m) => m >= monthKey(adjustment.adjustmentDate));
+      }
+      const [settled, converted] = await Promise.all([
+        tx.rentDifferenceSettlement.findMany({ where: { contractId: current.contractId, revokedAt: null }, select: { period: true } }),
+        tx.pendingCharge.findMany({
+          where: { contractId: current.contractId, kind: PendingChargeKind.AjusteRetroactivo, sourceType: 'ContractAdjustment', forPeriod: { not: null }, status: { not: PendingChargeStatus.Anulado } },
+          select: { forPeriod: true },
+        }),
+      ]);
+      const resolved = new Set([...settled.map((x: { period: Date }) => monthKey(x.period)), ...converted.map((x: { forPeriod: Date }) => monthKey(x.forPeriod))]);
+      const periods = [...new Set(months)].sort(byCode);
+      const blocked = periods.filter((m) => resolved.has(m));
+      if (blocked.length > 0) {
+        throw new ConflictException({
+          error: 'OLD_CHARGE_MONTH_RESOLVED',
+          periods: blocked,
+          message: `Este cargo del mecanismo anterior se tuvo en cuenta al resolver ${blocked.join(', ')} (saldado o convertido en cargo): anularlo ahora dejaría ese mes corto. Primero deshacé la resolución en la pestaña Ajustes del contrato (deshacer el saldo, o anular el cargo de la diferencia, que devuelve el mes a la lista), anulá este cargo y resolvé el mes otra vez.`,
+        });
+      }
+      const result = await tx.pendingCharge.updateMany({ where: { id: current.id, status: PendingChargeStatus.Pendiente }, data: { status: PendingChargeStatus.Anulado } });
+      if (result.count !== 1) throw conflict('CHARGE_NOT_CANCELLABLE', 'The charge changed while it was being updated');
+      // Cambia la sugerencia (y puede cambiar la lista) de esos meses: el conteo guardado del contrato queda viejo.
+      await markLegacyPendingStale(tx, this.tenantContext.getTenantId()!, current.contractId);
+      const row = await tx.pendingCharge.findFirst({ where: { id: current.id }, include: INCLUDE });
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        entity: 'PendingCharge',
+        entityId: current.id,
+        before: snapshot(current),
+        after: snapshot(row),
+        metadata: { operation: 'pending-charge-cancel-old-mechanism', reason, periods },
       });
       return row;
     });

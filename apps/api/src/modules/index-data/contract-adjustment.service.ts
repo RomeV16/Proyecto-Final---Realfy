@@ -112,6 +112,13 @@ export interface LegacyLeftToReview {
   contracts: { contractId: string; periods: string[] }[];
 }
 
+/** Todos los meses anteriores al cambio que siguen sin resolver en la inmobiliaria, por contrato. */
+export interface LegacyPending {
+  /** Meses. */
+  count: number;
+  contracts: { contractId: string; property: string; periods: string[] }[];
+}
+
 /** Ajuste que no se pudo aplicar: sigue pendiente. */
 export interface AdjustmentSkipped {
   contractId: string;
@@ -259,6 +266,7 @@ export class ContractAdjustmentService {
   private readonly appliedListeners: AdjustmentAppliedListener[] = [];
   private rentDifferences: RentDifferencesReport | null = null;
   private legacyReview: ((contractId: string) => Promise<{ period: string; adjustmentId: string | null; lateAdjustments: { id: string }[] }[]>) | null = null;
+  private legacyPendingReport: (() => Promise<LegacyPending>) | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -287,6 +295,16 @@ export class ContractAdjustmentService {
   /** Quién lista los meses anteriores al cambio para revisar a mano: las liquidaciones. */
   useLegacyReview(review: (contractId: string) => Promise<{ period: string; adjustmentId: string | null; lateAdjustments: { id: string }[] }[]>): void {
     this.legacyReview = review;
+  }
+
+  /** Quién cuenta los meses anteriores al cambio que siguen sin resolver en la inmobiliaria: las liquidaciones. */
+  useLegacyPending(report: () => Promise<LegacyPending>): void {
+    this.legacyPendingReport = report;
+  }
+
+  /** Los meses anteriores al cambio sin resolver de la inmobiliaria del contexto (ninguno si nadie los cuenta). */
+  legacyPending(): Promise<LegacyPending> {
+    return this.legacyPendingReport ? this.legacyPendingReport() : Promise.resolve({ count: 0, contracts: [] });
   }
 
   /**

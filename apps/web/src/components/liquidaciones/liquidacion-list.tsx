@@ -17,6 +17,7 @@ import { useConfirm } from '@/components/ui/confirm-dialog';
 import { LedgerMonth, LedgerSkeleton, attentionOf, groupByPeriod, type LedgerItem, type PeriodSummary } from './liquidacion-ledger';
 import { BULK_SOURCE_STATUSES, ledgerYears, type BulkAction, type BulkResult, type GenerationSummary } from './liquidacion-bulk';
 import { BulkOutcome, GenerationOutcome } from './liquidacion-outcome';
+import { LegacyPendingNotice } from './legacy-pending-notice';
 
 /* ──────────── Types ──────────── */
 
@@ -107,6 +108,7 @@ function GenerateDialog({ open, onClose, onGenerate }: GenerateDialogProps) {
         </DialogHeader>
         <DialogBody className="space-y-4">
           <p className="text-sm text-[var(--color-muted)]">{t('description')}</p>
+          <LegacyPendingNotice open={open} />
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-xs font-medium text-[var(--color-muted)]">
               {t('month')}
@@ -209,6 +211,8 @@ export function LiquidacionList() {
     const params = new URLSearchParams(window.location.search);
     const fromUrl = { status: params.get('status') ?? '', month: params.get('month') ?? '', year: params.get('year') ?? '' };
     if (fromUrl.status || fromUrl.month || fromUrl.year) setFilters((prev) => ({ ...prev, ...fromUrl, page: 1 }));
+    // El aviso diario de los meses a revisar a mano lleva a la pantalla de generar (`?generar=1`).
+    if (params.get('generar') === '1') setShowGenerate(true);
   }, []);
 
   function updateFilter(key: keyof Filters, value: string | number) {
