@@ -4,8 +4,10 @@ import {
   type FileCryptoContext,
   type RewrapOptions,
   type RewrapResult,
+  type SealOptions,
   type SealedFile,
   openFile,
+  openFileName,
   rewrapEnvelope,
   sealFile,
 } from './envelope';
@@ -17,8 +19,10 @@ export type FileRef = Omit<FileCryptoContext, 'tenantId'>;
 
 /** Operaciones de cifrado atadas a una inmobiliaria ya resuelta. */
 export interface TenantFileCrypto {
-  seal(content: Uint8Array, ref: FileRef): Promise<SealedFile>;
+  seal(content: Uint8Array, ref: FileRef, options?: SealOptions): Promise<SealedFile>;
   open(object: Uint8Array, envelope: Uint8Array, ref: FileRef): Promise<Buffer>;
+  /** Nombre original cifrado con la clave de datos del archivo (`SealOptions.name`). */
+  openName(name: Uint8Array, envelope: Uint8Array, ref: FileRef): Promise<string>;
   /** Ver el contrato de escritura de `rewrapEnvelope`: comparar e intercambiar sobre `previous`. */
   rewrap(envelope: Uint8Array, ref: FileRef, options?: RewrapOptions): Promise<RewrapResult>;
 }
@@ -44,12 +48,16 @@ export class FileCryptoService implements TenantFileCrypto {
     private readonly tenantContext: TenantContextService,
   ) {}
 
-  async seal(content: Uint8Array, ref: FileRef): Promise<SealedFile> {
-    return this.bound(this.requestTenant()).seal(content, ref);
+  async seal(content: Uint8Array, ref: FileRef, options?: SealOptions): Promise<SealedFile> {
+    return this.bound(this.requestTenant()).seal(content, ref, options);
   }
 
   async open(object: Uint8Array, envelope: Uint8Array, ref: FileRef): Promise<Buffer> {
     return this.bound(this.requestTenant()).open(object, envelope, ref);
+  }
+
+  async openName(name: Uint8Array, envelope: Uint8Array, ref: FileRef): Promise<string> {
+    return this.bound(this.requestTenant()).openName(name, envelope, ref);
   }
 
   async rewrap(envelope: Uint8Array, ref: FileRef, options?: RewrapOptions): Promise<RewrapResult> {
@@ -76,13 +84,17 @@ export class FileCryptoService implements TenantFileCrypto {
   private bound(tenantId: string): TenantFileCrypto {
     const ctx = (ref: FileRef): FileCryptoContext => ({ ...ref, tenantId });
     return {
-      seal: async (content, ref) => {
+      seal: async (content, ref, options) => {
         await this.keyring.assertReady();
-        return sealFile(content, ctx(ref), this.keyring);
+        return sealFile(content, ctx(ref), this.keyring, options);
       },
       open: async (object, envelope, ref) => {
         await this.keyring.assertReady();
         return openFile(object, envelope, ctx(ref), this.keyring);
+      },
+      openName: async (name, envelope, ref) => {
+        await this.keyring.assertReady();
+        return openFileName(name, envelope, ctx(ref), this.keyring);
       },
       rewrap: async (envelope, ref, options) => {
         await this.keyring.assertReady();

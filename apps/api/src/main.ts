@@ -3,6 +3,7 @@ import { ValidationPipe, Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { trustProxyHops } from './common/tenant/trust-proxy';
 import { RENT_MAINTENANCE_COMMAND } from './operations/rent-maintenance';
 import { rentMaintenanceCli } from './operations/rent-maintenance.cli';
 
@@ -17,7 +18,8 @@ async function bootstrap() {
 
   // Detrás del proxy de la plataforma: sin esto req.ip es el del proxy y el
   // límite de peticiones se aplicaría en conjunto a todos los visitantes.
-  app.set('trust proxy', 1);
+  // TRUST_PROXY_HOPS (1 por defecto) se comprueba como dice docs/despliegue.md.
+  app.set('trust proxy', trustProxyHops(process.env));
 
   app.useGlobalPipes(
     new ValidationPipe({

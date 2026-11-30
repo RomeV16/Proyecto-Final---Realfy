@@ -28,7 +28,7 @@ async function moduleWith(env?: NodeJS.ProcessEnv) {
   if (env) {
     builder = builder
       .overrideProvider(KeyringService)
-      .useFactory({ factory: (store: MemoryKeyCheckStore) => new KeyringService(store, env), inject: [KEY_CHECK_STORE] });
+      .useFactory({ factory: (store: MemoryKeyCheckStore) => new KeyringService(store, env, async () => []), inject: [KEY_CHECK_STORE] });
   }
   const moduleRef = await builder.compile();
   await moduleRef.init();
@@ -95,6 +95,22 @@ describe('FileCryptoService', () => {
       expect((err as FileKeyUnavailableError).getStatus()).toBe(503);
     }
     await moduleRef.close();
+  });
+
+  it('CP-3352 — el nombre original se cifra y se abre con la inmobiliaria del pedido; sin clave, 503', async () => {
+    const moduleRef = await moduleWith(keyEnv({ 1: testMasterKey('module-v1') }, 1));
+    const files = moduleRef.get(FileCryptoService);
+    const sealed = await files.seal(Buffer.from('hola'), ref, { name: 'DNI frente.jpg' });
+    expect(await files.openName(sealed.name!, sealed.envelope, ref)).toBe('DNI frente.jpg');
+    requestTenant.id = 't-2';
+    await expect(files.openName(sealed.name!, sealed.envelope, ref)).rejects.toBeInstanceOf(FileIntegrityError);
+    expect(await files.forTenantWithoutRequest('t-1').openName(sealed.name!, sealed.envelope, ref)).toBe('DNI frente.jpg');
+    await moduleRef.close();
+
+    const closed = await moduleWith({ NODE_ENV: 'production' });
+    const err = await closed.get(FileCryptoService).openName(sealed.name!, sealed.envelope, ref).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(FileKeyUnavailableError);
+    await closed.close();
   });
 
   it('el módulo real resuelve el entorno del proceso y el almacén de la base', async () => {

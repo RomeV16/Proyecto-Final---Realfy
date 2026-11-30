@@ -6627,8 +6627,8 @@
  },
  "permissions": {
   "title": "Read permissions",
-  "subtitle": "Choose which roles can read the agency's sensitive data. By default every team role reads everything.",
-  "cardSubtitle": "Which roles read documents, bank accounts, commissions and finances",
+  "subtitle": "Choose which roles can read the agency's sensitive data. By default every team role reads everything, except people's document files, which only the administrator and the manager can open.",
+  "cardSubtitle": "Which roles read documents, people's files, bank accounts, commissions and finances",
   "readOnly": "Only the administrator can change read permissions.",
   "table": {
    "resource": "Data",
@@ -6642,6 +6642,10 @@
    "persons_document": {
     "label": "Document (DNI and CUIT)",
     "hint": "Without access the role sees the person without document numbers."
+   },
+   "persons_files": {
+    "label": "People's document files",
+    "hint": "Applies to files kept in the encrypted store: opening them and seeing their name (without access the role sees the type, date and size). People's documents already uploaded move to the encrypted store in the next version; until then this permission does not hide them yet. By default, only the administrator and the manager."
    },
    "contracts_commission": {
     "label": "Agency commission",
@@ -6666,16 +6670,16 @@
   },
   "save": "Save changes",
   "saving": "Saving…",
-  "reset": "Open everything",
+  "reset": "Restore defaults",
   "dirty": "There are unsaved changes",
   "saved": "Permissions saved",
   "confirm": {
    "title": "Save the read permissions?",
    "body": "The change applies from each team member's next request. Roles without access will stop seeing that data.",
    "confirm": "Save",
-   "resetTitle": "Open all read access?",
-   "resetBody": "Every role will read all sensitive data again. You still have to save to apply it.",
-   "resetConfirm": "Open everything"
+   "resetTitle": "Restore the default permissions?",
+   "resetBody": "Every role will read the sensitive data again, except people's document files, which stay with the administrator and the manager. You still have to save to apply it.",
+   "resetConfirm": "Restore defaults"
   },
   "loadError": "Could not load the permissions"
  },

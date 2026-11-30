@@ -6238,3 +6238,216 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Prueba de regresión:** CP-3471 a CP-3474.
 - **Evidencia rojo/verde:** CP-3471 no compilaba (sin la función), CP-3472 y CP-3473 devolvían 201 donde se espera 400 y CP-3474 no mostraba ningún aviso contra el código anterior; pasan con la corrección. Ejecutado en local (30 nov).
 
+## DEF-603 — La política de lectura tenía un único valor por defecto para todos los recursos
+
+- **Requisito afectado:** política de lectura por rol (datos sensibles de las personas).
+- **Origen:** plan de protección de documentos (revisión de la tesis), al agregar el recurso de los archivos.
+- **Casos que lo detectan:** CP-3350, CP-3351.
+- **Severidad:** media (no había forma de agregar un recurso restringido de fábrica).
+- **Resultado obtenido:** el valor por defecto era «todos los roles» para todo recurso; un recurso nuevo que tenía que nacer restringido (abrir el DNI de una persona: Admin y Gerente) habría quedado abierto a todos, también en las inmobiliarias con una política guardada.
+- **Causa raíz:** `DEFAULT_READ_POLICY` se armaba con la misma lista de roles para cada recurso.
+- **Corrección:** valor por defecto por recurso (`persons.files`: Admin y Gerente; el resto, todos). La lectura de una política guardada, ya tolerante, completa con ese valor el recurso que falta; al guardar sigue siendo estricta.
+- **Prueba de regresión:** CP-3350, CP-3351, CP-258.
+- **Evidencia rojo/verde:** CP-3350 y CP-3351 fallaron contra el código anterior (el recurso no existía) y pasan con la corrección. Ejecutado en local (30 nov).
+
+## DEF-604 — Retirar una versión de la clave maestra que todavía envuelve archivos no se detectaba
+
+- **Requisito afectado:** clave maestra de datos (ADR-0021): perder una versión es perder los archivos.
+- **Origen:** plan de protección de documentos, al conectar el almacén de archivos.
+- **Casos que lo detectan:** CP-3377.
+- **Severidad:** alta una vez que haya archivos cifrados (hoy no hay ninguno en los ambientes).
+- **Resultado obtenido:** con archivos envueltos por la versión 1, una API configurada solo con la versión 2 quedaba `ready` y respondía 200 en la salud: la rotación podía quitar la versión 1 antes de tiempo y dejar los archivos ilegibles.
+- **Causa raíz:** la comprobación de versiones en uso estaba escrita en `KeyringService`, pero nadie proveía `KEY_VERSIONS_IN_USE`.
+- **Corrección:** un módulo global que depende solo de Prisma lo provee, leyendo la versión de la cabecera de cada sobre de `stored_files`, también de los eliminados.
+- **Prueba de regresión:** CP-3377.
+- **Evidencia rojo/verde:** CP-3377 con el módulo quitado falló (`ready` donde se espera `key-missing`) y pasa con él. Ejecutado en local (30 nov).
+
+## DEF-605 — La firma de PDF se aceptaba en cualquier lugar de los primeros 1024 bytes
+
+- **Requisito afectado:** tipo de archivo por contenido (documentos de persona, boletas).
+- **Origen:** plan de protección de documentos, al escribir la lista blanca del almacén.
+- **Casos que lo detectan:** CP-3353.
+- **Severidad:** menor (el archivo se guarda y se sirve como `application/pdf`, así que un navegador no lo interpreta como HTML).
+- **Resultado obtenido:** `detectFileType` (`common/media/file-signature.ts`) toma por PDF un contenido que menciona `%PDF-` en sus primeros 1024 bytes, como un HTML que lo escribe en el cuerpo.
+- **Causa raíz:** imita la tolerancia de los lectores de PDF, que aceptan basura antes de la firma.
+- **Corrección:** en el almacén nuevo (`common/files/sniff.ts`) la firma tiene que estar en el primer byte y, además, se rechazan los PDF activos o cifrados. **Abierto** en los flujos actuales (documentos de persona y boletas), que siguen usando `detectFileType` hasta que se muden al almacén.
+- **Prueba de regresión:** CP-3353 (el almacén).
+- **Evidencia:** CP-3353 pasa con el almacén (30 nov, local). El comportamiento de `detectFileType` se verificó leyendo el código, no con una prueba.
+
+
+## DEF-606 — Un PDF armado bloqueaba el proceso durante minutos u horas
+
+- **Requisito afectado:** disponibilidad de la API (almacén de archivos).
+- **Origen:** revisión de seguridad del pedido #284 (H1).
+- **Casos que lo detectan:** CP-3382.
+- **Severidad:** alta (cuando un flujo guarde en el almacén; hoy ninguno lo hace).
+- **Resultado obtenido:** `sniffFile` sobre `stream`/`endstream` repetidos sin ningún `obj` tardaba 25 s por MB al cuadrado (unas 1,5 horas para 15 MB) en el hilo principal, y aceptaba el archivo.
+- **Causa raíz:** por cada flujo se buscaba `obj` hacia atrás y se recorría el prefijo entero.
+- **Corrección:** escaneo de una sola pasada, con el diccionario tomado por `<<…>>` balanceado en una ventana de 4 KB y topes de flujos y de bytes descomprimidos (pasarlos es `PDF_UNVERIFIABLE`).
+- **Prueba de regresión:** CP-3382.
+- **Evidencia rojo/verde:** con el arnés del revisor sobre el código anterior, 0,125 / 0,25 / 0,5 / 1 MB tardaron 0,44 / 1,6 / 6 / 25 s; con la corrección, 2 MB se resuelven en 33 ms. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N3):** 15 MB de escapes `#41` tardaban 3,6 s y unos 744 MB según la medición del revisor (el escaneo pasaba el archivo entero a texto y deshacía los escapes). Corrección: en el hilo del pedido queda una barrera que busca en los bytes sin copiarlos; lo demás lo hace la revisión de la estructura en un hilo aparte, sin copias del archivo y con topes de símbolos, de largo, de profundidad, de flujos y de bytes descomprimidos. Tope de PDF por propósito (10 MB un documento de persona). Casos: CP-3408, CP-3411, CP-3418. Rojo: con el arnés del revisor, 5 MB tardaban 1 s y 436 MB. Verde: 15 MB, 3 ms en la barrera y 30 ms en el hilo. Ejecutado en local (30 nov).
+
+## DEF-607 — El detector de contenido activo en PDF se esquivaba de cuatro formas
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** revisión de seguridad del pedido #284 (H2).
+- **Casos que lo detectan:** CP-3383, CP-3385, CP-3386.
+- **Severidad:** alta.
+- **Resultado obtenido:** un catálogo con `/OpenAction` JavaScript dentro de un flujo de objetos se aceptaba si el diccionario tenía una clave con `obj`, si `stream` iba seguido solo de CR, sin `/Type /ObjStm` o con predictor PNG; pdf.js los lee con la acción intacta. El ADR afirmaba lo contrario.
+- **Causa raíz:** un escaneo de bytes que dependía de la forma del diccionario y solo descomprimía los flujos marcados como de objetos, sin predictor.
+- **Corrección:** (a) el escaneo acepta CR, toma el diccionario balanceado, descomprime todo flujo `FlateDecode` que no sea una imagen y deshace el predictor PNG; (b) segunda capa con pdf.js en un hilo aparte, con tiempo y memoria máximos, que rechaza acciones, adjuntos, XFA y lo que no puede abrir. Regla de PDF por propósito y mensaje con la causa. El ADR dice qué no se garantiza (un lector propietario).
+- **Prueba de regresión:** CP-3383 a CP-3386.
+- **Evidencia rojo/verde:** con el arnés del revisor, las cuatro variantes se aceptaban; CP-3386 guardaba la variante de filtros encadenados. Pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N1, N2):** (N1) la segunda capa nunca veía adjuntos: `getAttachments()` devuelve un `Map` y se contaba con `Object.keys`. (N2) el escaneo se esquivaba con `/Subtype /Image` en el flujo de objetos o un comentario entre `>>` y `stream`, y con eso pasaban por las dos capas un `Launch`, un `GoToR` o un `SubmitForm` en `/OpenAction`, las acciones de página que no son JavaScript, un botón con `SubmitForm` y los adjuntos: pdf.js no expone esas acciones. Corrección: decide una revisión de la estructura que recorre todos los objetos (también los de los flujos de objetos, sin importar `/Subtype` ni lo que haya antes de `stream`, y los de las actualizaciones) y rechaza toda acción que no sea `GoTo` o un enlace http(s); pdf.js queda como segunda opinión con los tipos verificados ejecutándolos; el escaneo de bytes queda como barrera barata. Después, un hallazgo propio: pdf.js puede leer un objeto escondido en los datos de un flujo, en un comentario, en un texto o dentro de otro objeto de un flujo de objetos (al reparar el archivo o porque una posición de la tabla apunta ahí), y un `Launch` escrito con escapes pasaba las dos capas; la revisión imita las reglas con que pdf.js encuentra los objetos y no verifica lo que cae fuera (la tercera pasada mostró que esa imitación no era completa: DEF-613 y DEF-614). También se rechazan las anotaciones multimedia. El ADR dice el residual exacto y que la descarga no protege a un lector de escritorio. Casos: CP-3405 a CP-3407, CP-3409, CP-3410, CP-3417, CP-3419. Rojo: con el arnés del revisor sobre el código anterior y con los casos propios, cada uno pasaba. Verde: ninguno pasa; de 80 archivos PDF reales, los 13 rechazados lo son solo por enlaces que no son http(s). Ejecutado en local (30 nov).
+
+## DEF-608 — La memoria de las descargas no estaba acotada y una lectura colgada retenía el semáforo
+
+- **Requisito afectado:** disponibilidad de la API.
+- **Origen:** revisión de seguridad del pedido #284 (M1).
+- **Casos que lo detectan:** CP-3387 a CP-3389.
+- **Severidad:** media.
+- **Resultado obtenido:** el semáforo de 4 descifrados se liberaba antes de enviar la respuesta (el búfer seguía en memoria), el cliente S3 no tenía tiempos máximos, la cola no tenía tope y las miniaturas esperaban detrás de documentos grandes.
+- **Corrección:** memoria tomada por bytes (cifrado más descifrado) en dos carriles (64 MB originales, 16 MB miniaturas), devuelta al terminar o cortarse la respuesta; cola con tope y espera de 10 s (503 `FILES_BUSY` con `Retry-After`); tiempo máximo de cada operación del almacenamiento.
+- **Prueba de regresión:** CP-3387 a CP-3389.
+- **Evidencia rojo/verde:** CP-3389 quedaba colgado contra el código anterior y CP-3387/CP-3388 no compilaban (no existía el semáforo por bytes); pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N4, B-15):** la cola de pdf.js no tenía tope ni espera máxima, el tiempo máximo era de 10 s, no había límite de PDF por usuario, nada comprobaba que el hilo arrancara desde el build, y un cliente que leía de a pocos bytes retenía su lugar en el carril de memoria sin límite. Corrección: grupo de dos hilos persistentes con cola de 8 y 10 s de espera (503 `FILES_BUSY`), 5 s de tiempo máximo y 200 páginas (medido con escaneos y documentos de texto legítimos), 20 PDF por minuto por usuario y 60 por inmobiliaria (429), el trabajador como punto de entrada propio del build y la salud con el campo `pdf`; el envío de una descarga tiene tiempo máximo. Casos: CP-3410 a CP-3414. Rojo: no existían (el build dejaba solo `main.js`). Verde: pasan, y el servidor compilado responde `pdf: ready` (y 503 sin el trabajador). Ejecutado en local (30 nov).
+
+## DEF-609 — La pantalla de permisos y el manual prometían ocultar los documentos que todavía no están en el almacén
+
+- **Requisito afectado:** documentación y textos de la interfaz.
+- **Origen:** revisión de seguridad del pedido #284 (M2).
+- **Casos que lo detectan:** CP-3381.
+- **Severidad:** media (un Admin podía creer que Ventas no ve los DNI ya cargados, y los ve).
+- **Corrección:** la fila, el manual, el ADR, la referencia de la API y el despliegue dicen que `persons.files` rige hoy solo para el almacén cifrado y que los documentos ya cargados pasan a él en la próxima versión.
+- **Prueba de regresión:** CP-3381.
+- **Evidencia rojo/verde:** CP-3381 falló con el texto anterior y pasa con el nuevo. Ejecutado en local (30 nov).
+
+## DEF-610 — La IP del registro de accesos y de la auditoría la elegía el cliente
+
+- **Requisito afectado:** trazabilidad (registro de accesos, auditoría).
+- **Origen:** revisión de seguridad del pedido #284 (M3).
+- **Casos que lo detectan:** CP-3401.
+- **Severidad:** media.
+- **Resultado obtenido:** se guardaba el primer valor de `X-Forwarded-For`, que escribe el cliente, sin validar ni acotar.
+- **Corrección:** `req.ip` (con `trust proxy` en 1, el mismo criterio del limitador), validada como IP y de a lo sumo 64 caracteres.
+- **Prueba de regresión:** CP-3401.
+- **Evidencia rojo/verde:** CP-3401 falló contra el código anterior y pasa con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (nota de M3):** los saltos de confianza se fijan con `TRUST_PROXY_HOPS` (1 por defecto, 0 a 5; otro valor no arranca) y `docs/despliegue.md` dice cómo comprobarlo con una IP conocida. Caso: CP-3416. Rojo: no existía. Verde: pasa. Ejecutado en local (30 nov); la comprobación contra el ambiente desplegado queda para el despliegue.
+
+## DEF-611 — Orden, atomicidad y alcance del registro de la apertura
+
+- **Requisito afectado:** autorización y registro de los archivos.
+- **Origen:** revisión de seguridad del pedido #284 (B1, B2, B6, B8, B10, B12).
+- **Casos que lo detectan:** CP-3390, CP-3391, CP-3392, CP-3395, CP-3396, CP-3397.
+- **Severidad:** baja.
+- **Resultado obtenido:** `/meta` no registraba rechazos ni la entrega del nombre; pedidos simultáneos pasaban el tope de volumen; con `?variant=thumb` la miniatura se buscaba antes de la política; un PDF podía pedirse en línea (el visor de Chromium no corre con la CSP `sandbox`); un micrositio podía hacer pedidos con la cookie del personal; cada 404 por un id inventado agregaba una fila sin tope; la fila `Granted` se escribía después de leer el objeto.
+- **Corrección:** `/meta` registra (acción `Meta`); la fila `Granted` se escribe antes de leer, en una transacción con bloqueo por usuario que cuenta el volumen; la política va antes de la miniatura; un PDF se descarga siempre; `Sec-Fetch-Site: cross-site` y un `Referer` ajeno a la web dan 403 `FILE_ORIGIN_FORBIDDEN`; los 404 por ids inexistentes se registran hasta 20 por usuario y hora.
+- **Prueba de regresión:** CP-3390 a CP-3397.
+- **Evidencia rojo/verde:** CP-3390, CP-3391, CP-3392, CP-3395, CP-3396 y CP-3397 fallaron contra el código anterior (CP-3393 ya pasaba); pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (B-16):** cada 503 `FILES_BUSY` escribía una fila, justo con el servicio saturado. Corrección: una fila por usuario e inmobiliaria por minuto; los demás se cuentan y salen en el registro de la API. Caso: CP-3415. Rojo: no existía. Verde: pasa. Ejecutado en local (30 nov).
+
+## DEF-612 — Integridad del almacén que dependía de no tener escritura en la base
+
+- **Requisito afectado:** almacén de archivos, clave maestra y política de lectura.
+- **Origen:** revisión de seguridad del pedido #284 (B3, B4, B5, B7, B11, B14).
+- **Casos que lo detectan:** CP-3398, CP-3399, CP-3400, CP-3402, CP-3404.
+- **Severidad:** baja.
+- **Resultado obtenido:** la base aceptaba un documento marcado de clase B (salía del control de volumen) y un dueño que no correspondía al propósito; el nombre cifrado se abría con otro propósito o variante; un sustituto UTF-16 suelto hacía lanzar a `Content-Disposition`; una versión de clave en uso sin testigo se aceptaba y el proveedor de versiones en uso era opcional; la verificación 55 miraba las restricciones solo por su nombre; una web anterior al recurso nuevo recibía 400 al guardar la política.
+- **Corrección:** restricciones de la base (clase y dueño por propósito, miniatura con original y única) y la clase tomada del propósito en el código; propósito y variante en los datos asociados del nombre; nombres bien formados y cortados por puntos de código; versión en uso sin testigo en `key-mismatch` y proveedor obligatorio fuera de pruebas; verificación 55 por comportamiento; `persons.files` faltante al guardar conserva su valor.
+- **Prueba de regresión:** CP-3398 a CP-3400, CP-3402, CP-3404.
+- **Evidencia rojo/verde:** cada caso falló contra el código anterior y pasa con la corrección; la verificación 55 nueva devolvió filas con restricciones cambiadas a propósito dentro de una transacción. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (nota sobre B3):** la restricción de propósito y dueño daba NULL (y pasaba) para un propósito que se sumara al tipo sin su dueño; ahora es falsa. Sin caso nuevo (no se puede sumar un valor al tipo dentro de la verificación); la verificación 55 y el ensayo de migraciones siguen pasando. Ejecutado en local (30 nov).
+
+## DEF-613 — La cabecera de un flujo de objetos se leía distinto que en pdf.js
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión de seguridad del pedido #284 (T1).
+- **Casos que lo detectan:** CP-3420, CP-3425.
+- **Severidad:** alta (cuando un flujo guarde PDF en el almacén; hoy ninguno lo hace).
+- **Resultado obtenido:** la cabecera se leía con una expresión regular que no salteaba comentarios; con `4 0 %5 0\n5 K`, pdf.js leía el objeto 5 desde dentro de un texto, y un `Launch` o un JavaScript de enlace pasaban las dos capas.
+- **Causa raíz:** el analizador imitaba la lectura de pdf.js con otra herramienta, y leía el flujo de corrido en lugar de cada objeto en su tramo.
+- **Corrección:** la cabecera se lee con el mismo análisis léxico, exactamente N pares de enteros con posiciones que no bajan, y cada objeto en su tramo; además, la comparación en ejecución con pdf.js (DEF-617) detecta por sí sola esta diferencia.
+- **Prueba de regresión:** CP-3420, CP-3425.
+- **Evidencia rojo/verde:** con el arnés del revisor y con CP-3420 contra el código anterior, los casos pasaban; ahora no pasan, y con la lectura vieja simulada la comparación los detecta. Ejecutado en local (30 nov).
+
+## DEF-614 — Un /DecodeParms por referencia hacía que el analizador no deshiciera el predictor
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T2).
+- **Casos que lo detectan:** CP-3421, CP-3425.
+- **Severidad:** alta (cuando un flujo guarde PDF en el almacén).
+- **Resultado obtenido:** con el predictor ignorado, el analizador veía un NUL cada 4 bytes y no reconocía `/Launch` ni `/JavaScript`; pdf.js resolvía la referencia y los leía.
+- **Corrección:** el flujo de objetos se lee al terminar el recorrido y se resuelven sus entradas indirectas (`/Length`, `/N`, `/First`, `/Filter`, `/DecodeParms`); lo que no se resuelve sin ambigüedad no se puede verificar; en un flujo de referencias, una entrada indirecta no se puede verificar.
+- **Prueba de regresión:** CP-3421, CP-3425.
+- **Evidencia rojo/verde:** los casos pasaban la estructura; ahora se rechazan, y con la lectura vieja simulada la comparación los detecta. Ejecutado en local (30 nov).
+
+## DEF-615 — Una clave repetida en un diccionario se resolvía como la última
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T3).
+- **Casos que lo detectan:** CP-3422.
+- **Severidad:** media.
+- **Resultado obtenido:** `<< /S /Launch … /S /GoTo … >>` pasaba las dos capas; un lector que se quede con la primera ejecutaría `Launch`.
+- **Corrección:** una clave repetida donde pesa (una acción, una anotación, el catálogo, un flujo o una clave que la revisión mira) no se puede verificar. Un diccionario de nombres a destinos con nombres repetidos se lee como pdf.js, porque Google Docs los genera (5 de los 80 PDF reales).
+- **Prueba de regresión:** CP-3422.
+- **Evidencia rojo/verde:** el caso del revisor pasaba y ahora no se puede verificar; los PDF de Google Docs pasan. Ejecutado en local (30 nov).
+
+## DEF-616 — La lista de acciones no era blanca fuera de los disparadores
+
+- **Requisito afectado:** protección de quien abre un documento guardado.
+- **Origen:** tercera pasada de la revisión (T4).
+- **Casos que lo detectan:** CP-3423.
+- **Severidad:** media.
+- **Resultado obtenido:** un `/S` desconocido (`/Launch#00`, `/Foo`) en un `/A`, en un `/Next` o por referencia se admitía; un disparador por referencia a un diccionario con `/S` desconocido se resumía como «otro» y pasaba.
+- **Corrección:** un nombre con un byte de control no se puede verificar; en todo lugar donde va una acción (`/A`, `/PA`, el `/Next` de una acción, `/Type /Action`, `/OpenAction`, `/AA`), en línea o por referencia, solo `GoTo` y `URI` (este, solo en enlaces); todo diccionario con `/S` se resume como acción.
+- **Prueba de regresión:** CP-3423.
+- **Evidencia rojo/verde:** los casos se admitían y ahora se rechazan; la primera versión rechazaba el `/Next` de los marcadores (51 de los 80 PDF reales), corregido. Ejecutado en local (30 nov).
+
+## DEF-617 — La revisión imitaba a pdf.js sin comprobarlo, y el ADR lo daba por garantizado
+
+- **Requisito afectado:** protección de quien abre un documento guardado; exactitud de la documentación.
+- **Origen:** tercera pasada de la revisión (pedido 1 y recomendación de fondo).
+- **Casos que lo detectan:** CP-3424, CP-3425.
+- **Severidad:** alta.
+- **Resultado obtenido:** la regla «todo lugar desde donde pdf.js lee un objeto es uno que el analizador leyó» era una imitación a mano de las reglas de pdf.js; T1 y T2 mostraron dos diferencias, y el ADR la afirmaba como garantía.
+- **Corrección:** el hilo carga el mismo pdf.js con un enganche en el constructor de su tabla de referencias (si el lugar del enganche no está exactamente una vez, el hilo no arranca y la salud lo dice) y, después de abrir el documento, compara cada objeto de esa tabla con lo que leyó el analizador: mismo lugar y misma forma, o no se puede verificar. El ADR describe la revisión como reducción de riesgo, dice qué compara la comprobación y qué no (los valores) y lista las condiciones previas a conectar una subida (normalizar, lectores de escritorio, prueba diferencial ampliada).
+- **Prueba de regresión:** CP-3424, CP-3425.
+- **Evidencia rojo/verde:** CP-3425 no compilaba (no existía la comparación); pasa, detecta T1 y T2 con la lectura vieja simulada y no da diferencias en 67 PDF reales. Ejecutado en local (30 nov).
+
+## DEF-618 — Dos inmobiliarias podían ocupar todo el grupo de hilos
+
+- **Requisito afectado:** disponibilidad de la API.
+- **Origen:** tercera pasada de la revisión (T5).
+- **Casos que lo detectan:** CP-3426.
+- **Severidad:** baja.
+- **Resultado obtenido:** el grupo de dos hilos era común; con PDF que agotan los 5 s, dos usuarios de dos inmobiliarias dejaban a las demás con 503.
+- **Corrección:** una inmobiliaria no ocupa más que `poolSize - 1` hilos a la vez (uno, con dos) ni más de la mitad de la cola; la cola se reparte salteando a quien ya ocupa su cupo.
+- **Prueba de regresión:** CP-3426.
+- **Evidencia rojo/verde:** CP-3426 no compilaba (no existía el cupo); pasa. Ejecutado en local (30 nov).
+
+## DEF-619 — En producción el grupo podía arrancar el trabajador desde el fuente
+
+- **Requisito afectado:** disponibilidad y memoria de la API.
+- **Origen:** tercera pasada de la revisión (matiz del pedido 4).
+- **Casos que lo detectan:** CP-3427.
+- **Severidad:** baja.
+- **Resultado obtenido:** si faltaba `dist/pdf-inspector.worker.js` pero estaban `src/` y ts-node, el grupo arrancaba con ts-node y 512 MB por hilo y la salud decía `ready`.
+- **Corrección:** con `NODE_ENV=production`, solo el trabajador compilado; sin él, la revisión no está disponible y la salud responde 503.
+- **Prueba de regresión:** CP-3427.
+- **Evidencia rojo/verde:** el arranque con ts-node lo mostró la revisión leyendo el código; CP-3427 no compilaba antes de la corrección y pasa con ella. Ejecutado en local (30 nov).
+
+## DEF-628 — Cuarta pasada: símbolos sueltos, marcadores, miles de diccionarios y pruebas de rendimiento por reloj
+
+- **Requisito afectado:** protección de quien abre un documento guardado; disponibilidad del hilo de revisión; estabilidad de la CI.
+- **Origen:** cuarta pasada de la revisión de seguridad del pedido #284 (U1, U2, U3) y la CI de ese pedido.
+- **Casos que lo detectan:** CP-3382, CP-3408, CP-3418, CP-3428 a CP-3431.
+- **Severidad:** alta U1 (cuando un flujo guarde PDF en el almacén); media U2; baja U3 y las pruebas.
+- **Resultado obtenido:**
+  - U1: el analizador salteaba un `{`, `}`, `)` o `>` suelto y pdf.js lo toma como un valor; con `/S /GoTo … /Z { /S /Launch …` en un flujo de objetos, el analizador veía `GoTo` y pdf.js `Launch`, y pasaba toda la revisión: la comparación solo miraba la forma del objeto de primer nivel.
+  - U2: la opinión de pdf.js no miraba los marcadores, donde `getOutline()` mostraba ese `Launch`.
+  - U3: 99 000 diccionarios de 16 claves llevaban el análisis a unos 300 MB y el hilo terminaba.
+  - La prueba CP-3408 medía milisegundos y falló en un corredor compartido de la CI.
+- **Corrección:** un símbolo suelto o un cierre que no corresponde no se pueden verificar; la forma que se compara con pdf.js incluye los diccionarios de acciones anidados (`/A`, `/OpenAction`, `/AA`, `/Next`, `/PA`); la opinión de pdf.js recorre los marcadores; topes de un millón de claves y 150 000 objetos, y menos valores guardados; el analizador cuenta sus pasos y las pruebas de rendimiento miden pasos y búsquedas, con el reloj solo como red holgada.
+- **Prueba de regresión:** CP-3382, CP-3408, CP-3418, CP-3428 a CP-3431.
+- **Evidencia rojo/verde:** las pruebas nuevas no compilaban antes de la corrección (no había contador ni simulación); los casos del revisor pasaban. Con la corrección pasan, las de rendimiento 40 veces seguidas (20 en serie y 20 con dos procesos, a la vez, con la máquina cargada) y los 80 PDF reales con el build siguen dando 67 aceptados. Ejecutado en local (30 nov).

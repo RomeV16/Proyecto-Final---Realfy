@@ -108,7 +108,7 @@ export function assertAllowedContent(
  * Caracteres que no se muestran o que cambian cómo se lee un nombre: controles C0 y C1,
  * marcas y aislamientos de dirección, y los de ancho cero.
  */
-const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+const INVISIBLE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
 
 /**
  * Nombre original saneado solo para mostrar: sin ruta, sin caracteres de control ni de
@@ -121,7 +121,8 @@ export function sanitizeDisplayFileName(name: unknown): string {
     .replace(INVISIBLE, '')
     .replace(/[<>:"|?*]/g, '')
     .replace(/\.{2,}/g, '.')
-    .trim()
-    .slice(0, 120);
-  return clean.replace(/^\.+/, '') || 'archivo';
+    .trim();
+  // Se corta por puntos de código, no por unidades UTF-16: un emoji en el borde no queda partido.
+  const cut = Array.from(clean).slice(0, 120).join('');
+  return cut.replace(/^\.+/, '') || 'archivo';
 }

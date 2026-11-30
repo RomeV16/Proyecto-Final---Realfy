@@ -116,21 +116,43 @@ describe('ReadPolicyManager', () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it('"Abrir todo" restablece la política por defecto en el borrador sin guardar', async () => {
+  it('"Valores por defecto" restablece la política por defecto en el borrador sin guardar', async () => {
     apiClient.mockImplementation(async () => ({
       ...DEFAULT_READ_POLICY,
       audit: [UserRole.Admin],
+      'persons.files': [UserRole.Admin, UserRole.Gerente, UserRole.Ventas],
     }));
     const user = userEvent.setup();
     renderManager();
     await screen.findAllByText('Auditoría');
     expect(box('Auditoría', 'Ventas')).not.toBeChecked();
+    expect(box('Archivos de documentos', 'Ventas')).toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: 'Abrir todo' }));
+    await user.click(screen.getByRole('button', { name: 'Valores por defecto' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Abrir todo' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Volver a los valores por defecto' }));
     await waitFor(() => expect(box('Auditoría', 'Ventas')).toBeChecked());
+    // Los archivos de documentos vuelven a su valor por defecto: solo el Admin y el Gerente.
+    expect(box('Archivos de documentos', 'Ventas')).not.toBeChecked();
+    expect(box('Archivos de documentos', 'Gerente')).toBeChecked();
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled();
+  });
+
+  it('CP-3381 — la fila de los archivos de documentos de personas viene, por defecto, solo para Admin y Gerente, y se guarda como el resto', async () => {
+    const user = userEvent.setup();
+    renderManager();
+    expect((await screen.findAllByText('Archivos de documentos de personas'))[0]).toBeInTheDocument();
+    // M2 de la revisión del PR #284: no promete lo que todavía no rige para los documentos ya cargados.
+    expect(screen.getAllByText(/almacén cifrado/)[0]).toHaveTextContent(/todavía no los oculta/);
+    expect(box('Archivos de documentos', 'Administrador')).toBeDisabled();
+    expect(box('Archivos de documentos', 'Gerente')).toBeChecked();
+    for (const role of ['Ventas', 'Soporte', 'Marketing']) expect(box('Archivos de documentos', role)).not.toBeChecked();
+    await user.click(box('Archivos de documentos', 'Ventas'));
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await user.click(await screen.findByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    const put = apiClient.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'PUT');
+    expect(JSON.parse((put![1] as RequestInit).body as string)['persons.files']).toEqual([UserRole.Admin, UserRole.Gerente, UserRole.Ventas]);
   });
 
   it('si no carga la política muestra el error', async () => {

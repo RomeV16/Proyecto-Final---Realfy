@@ -1,15 +1,17 @@
 import type { Response } from 'express';
 import type { PrismaService } from '../common/prisma/prisma.service';
 import type { KeyringService, KeyringState } from '../common/file-crypto/keyring.service';
+import type { PdfInspector, PdfInspectorState } from '../common/files/pdf-inspector';
 import { HealthController } from './health.controller';
 
-function controller(dbUp: boolean, files: KeyringState) {
+function controller(dbUp: boolean, files: KeyringState, pdf: PdfInspectorState = 'ready') {
   const prisma = {
     baseClient: { $queryRaw: jest.fn(dbUp ? () => Promise.resolve([1]) : () => Promise.reject(new Error('down'))) },
   } as unknown as PrismaService;
   const keyring = { verify: jest.fn().mockResolvedValue(files) } as unknown as KeyringService;
+  const inspector = { check: jest.fn().mockResolvedValue(pdf) } as unknown as PdfInspector;
   const res = { status: jest.fn() } as unknown as Response;
-  return { health: new HealthController(prisma, keyring), res, keyring };
+  return { health: new HealthController(prisma, keyring, inspector), res, keyring, inspector };
 }
 
 describe('HealthController — CP-1724: estado de la clave maestra en /api/health', () => {
@@ -27,7 +29,7 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
       const body = await health.check(res);
       expect(res.status).toHaveBeenCalledWith(503);
       expect(body).toMatchObject({ status: 'degraded', db: 'connected', files: 'unavailable' });
-      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'status', 'timestamp']);
+      expect(Object.keys(body).sort((a, b) => a.localeCompare(b))).toEqual(['db', 'files', 'pdf', 'status', 'timestamp']);
       expect(JSON.stringify(body)).not.toContain(state);
     },
   );
@@ -44,5 +46,20 @@ describe('HealthController — CP-1724: estado de la clave maestra en /api/healt
     const { health, res } = controller(false, 'ready');
     expect(await health.check(res)).toMatchObject({ status: 'degraded', db: 'disconnected', files: 'ready' });
     expect(res.status).not.toHaveBeenCalled();
+  });
+});
+
+describe('HealthController — CP-3412: la revisión de PDF está disponible (N4)', () => {
+  it('con el hilo de revisión funcionando: 200, ok y pdf ready', async () => {
+    const { health, res, inspector } = controller(true, 'ready', 'ready');
+    expect(await health.check(res)).toMatchObject({ status: 'ok', files: 'ready', pdf: 'ready' });
+    expect(res.status).not.toHaveBeenCalled();
+    expect(inspector.check).toHaveBeenCalled();
+  });
+
+  it('si el hilo no arranca (falta el trabajador del build o unpdf): 503 y degraded, así un despliegue roto no reemplaza al que anda', async () => {
+    const { health, res } = controller(true, 'ready', 'unavailable');
+    expect(await health.check(res)).toMatchObject({ status: 'degraded', files: 'ready', pdf: 'unavailable' });
+    expect(res.status).toHaveBeenCalledWith(503);
   });
 });

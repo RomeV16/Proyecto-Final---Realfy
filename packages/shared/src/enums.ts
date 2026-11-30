@@ -1075,3 +1075,49 @@ export enum KeyHolder {
   Empleado = 'Empleado',
   Tercero = 'Tercero',
 }
+
+// ─── Almacén de archivos cifrados (ADR-0024) ─────────────
+
+/** Clase del dato de un archivo privado: A sensible, B interno. La fija el propósito, nunca quien sube. */
+export enum FileClass {
+  Sensible = 'Sensible',
+  Interno = 'Interno',
+}
+
+/** Tipo de la entidad dueña de un archivo. */
+export enum FileOwnerType {
+  Person = 'Person',
+  Contract = 'Contract',
+  Property = 'Property',
+  Ticket = 'Ticket',
+  Tenant = 'Tenant',
+  BillDocument = 'BillDocument',
+}
+
+/** Para qué es un archivo: decide su clase, su dueño, los tipos admitidos y quién lo abre. */
+export enum FilePurpose {
+  PersonDocument = 'PersonDocument',
+  ContractDocument = 'ContractDocument',
+  PropertyPhoto = 'PropertyPhoto',
+  TicketPhoto = 'TicketPhoto',
+  LibroIva = 'LibroIva',
+  BillPdf = 'BillPdf',
+}
+
+/** Original o miniatura. */
+export enum FileVariant {
+  Original = 'Original',
+  Miniatura = 'Miniatura',
+}
+
+/** `Pendiente` solo mientras la migración de lo existente copia un objeto. */
+export enum FileStatus {
+  Pendiente = 'Pendiente',
+  Listo = 'Listo',
+}
+
+/** Audiencia del portal con la que se comparte un archivo. */
+export enum PortalAudience {
+  Inquilino = 'Inquilino',
+  Propietario = 'Propietario',
+}

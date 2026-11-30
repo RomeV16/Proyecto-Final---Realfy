@@ -121,6 +121,8 @@ accesible y la clave maestra de datos está lista, y `"degraded"` cuando la base
 lo está, sin caerse. Si la clave maestra de datos falta, es inválida, no es la que
 cifró lo guardado o todavía no se pudo verificar, responde **503** con
 `"files":"unavailable"`; el motivo no se publica y queda en el registro de la API.
+Si no arranca el hilo que revisa los PDF, también 503, con `"pdf":"unavailable"`
+(ver «Almacén de archivos cifrados»).
 La API sigue atendiendo todo lo demás, pero Railway no da por bueno un despliegue
 nuevo en ese estado (ver «Clave maestra de datos»).
 
@@ -129,6 +131,23 @@ del visitante; sin eso el límite de peticiones se aplicaría en conjunto a todo
 tráfico que entra por el frontend. El límite general es de 600 peticiones por
 minuto, y los endpoints que reciben credenciales tienen el suyo, mucho más
 estricto: 5 por minuto.
+
+Cuántos saltos de proxy son de confianza lo fija `TRUST_PROXY_HOPS` (por defecto
+`1`, el proxy de Railway; un entero de 0 a 5, otro valor no arranca la API). Si
+delante de Railway se pone otro salto (una CDN), se sube a `2`. Confiar de más
+deja que un cliente elija con `X-Forwarded-For` la IP que queda en el registro de
+accesos y con la que cuenta el limitador; confiar de menos deja la del proxy.
+**Cómo comprobarlo** después de cambiarlo o de cambiar lo que hay delante:
+
+1. Desde una máquina cuya IP pública se conoce (`curl https://ifconfig.me`), con
+   una sesión del personal, pedir un archivo que no existe:
+   `curl -H 'Authorization: Bearer <token>' -H 'X-Forwarded-For: 203.0.113.7' https://<api>/api/files/00000000-0000-4000-8000-000000000000`
+   (responde 404).
+2. En la base, la última fila del registro de ese usuario:
+   `SELECT "ipAddress", "createdAt" FROM sensitive_access_logs WHERE "actorId" = '<id del usuario>' ORDER BY "createdAt" DESC LIMIT 1;`
+3. Tiene que ser la IP conocida. Si es `203.0.113.7` (la que escribió el cliente),
+   se confía de más: bajar `TRUST_PROXY_HOPS`. Si es una IP interna o la del
+   proxy, se confía de menos: subirlo.
 
 ### Variables del servicio `api`
 
@@ -149,6 +168,7 @@ Las opcionales, con su valor por defecto:
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `PORT` | `3001` | Puerto de escucha. La plataforma normalmente lo inyecta. |
+| `TRUST_PROXY_HOPS` | `1` | Saltos de proxy de confianza para leer la IP del visitante (0 a 5; otro valor no arranca la API). Cómo comprobarlo, arriba. |
 | `JWT_ACCESS_EXPIRY` | `15m` | Vida del token de acceso. |
 | `JWT_REFRESH_DAYS` | `7` | Vida del token de refresco. |
 | `COOKIE_DOMAIN` | vacío | Dominio de las cookies de sesión. Se usa cuando la API y la web comparten dominio padre. |
@@ -163,6 +183,10 @@ Las que habilitan funcionalidad que, sin ellas, queda apagada en silencio:
 | `S3_ACCESS_KEY` | vacío | Cualquier proveedor real rechaza credenciales vacías. |
 | `S3_SECRET_KEY` | vacío | Lo mismo que `S3_ACCESS_KEY`. |
 | `S3_BUCKET` | `realfy-media` | Se usa ese nombre; el servicio crea el bucket al iniciar si no existe. |
+| `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket del almacén de archivos cifrados (ver «Almacén de archivos cifrados»). No se crea solo. |
+| `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas. No se crea solo. |
+| `FILES_A_HOURLY_ALERT` | `30` | Umbral por hora de documentos abiertos por un usuario antes de avisar a los Admin. |
+| `FILES_A_DAILY_LIMIT` | `150` | Tope de documentos distintos por usuario en 24 horas (429 `FILE_VOLUME_LIMIT`). |
 | `RESEND_API_KEY` | sin valor | No se envía ningún correo: los mensajes por mail quedan pendientes en la bandeja de salida con el motivo «falta configurar el proveedor» y la gerencia recibe un aviso por día. |
 | `RESEND_FROM` | `noreply@realfy.com.ar` | Remitente de los correos; tiene que ser del dominio verificado en Resend. Se acepta también el nombre anterior, `RESEND_FROM_ADDRESS`. |
 | `RESEND_WEBHOOK_SECRET` | sin valor | Secreto `whsec_…` del webhook de Resend. Sin él, `POST /api/webhooks/resend` rechaza todo y no se registran entregas, rebotes ni quejas. |
@@ -255,12 +279,9 @@ Una vez verificada la clave, una caída posterior de la base vuelve a dar 200 co
 solo si esa versión nunca cifró nada; si cifró algo, borrarlo no recupera nada y
 hace que lo nuevo se cifre con una clave que no abre lo anterior. Cómo saberlo:
 
-- mientras no existe el almacén de archivos (hoy), ningún archivo usa este
-  cifrado, así que ninguna versión cifró nada;
-- con el almacén, la versión está en la cabecera de cada sobre (bytes 5 y 6). Si
-  esta consulta devuelve 0 para la versión `n`, no la usa ningún archivo:
-  `SELECT count(*) FROM <tabla de archivos> WHERE get_byte(<sobre>, 5) * 256 + get_byte(<sobre>, 6) = n;`
-  (la tabla y la columna las documenta el pedido que agrega el almacén).
+- la versión está en la cabecera de cada sobre (bytes 5 y 6). Si esta consulta
+  devuelve 0 para la versión `n`, no la usa ningún archivo (tampoco uno eliminado):
+  `SELECT count(*) FROM stored_files WHERE get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) = n;`
 
 Entonces, con la clave correcta ya cargada:
 `DELETE FROM encryption_key_checks WHERE version = n;` y reiniciar la API, que
@@ -300,11 +321,10 @@ archivos con claves de datos nuevas: volver a envolver solo protege lo que viene
    leído, para no pisar un cambio de dueño simultáneo (ADR-0021). El recorrido
    por lotes llega con el almacén de archivos.
 5. Cuando ningún archivo use la versión 1 (la consulta de arriba da 0), quitar
-   `DATA_MASTER_KEY_V1` del servicio. Con el almacén de archivos, la API se niega
-   a quedar lista si falta una versión que todavía envuelve archivos, así que
-   quitarla antes de tiempo se nota en el chequeo de salud y no rompe nada; hoy
-   esa comprobación todavía no está conectada porque no hay archivos cifrados. La
-   versión 1 sigue en custodia mientras haya copias que la usen.
+   `DATA_MASTER_KEY_V1` del servicio. La API se niega a quedar lista si falta una
+   versión que todavía envuelve archivos (también eliminados), así que quitarla
+   antes de tiempo se nota en el chequeo de salud y no rompe nada. La versión 1
+   sigue en custodia mientras haya copias que la usen.
 
 **Restaurar una copia en otro ambiente:** el testigo viaja con la base. Restaurar
 la base de `piloto` en una máquina de desarrollo o en `production` deja los
@@ -330,6 +350,123 @@ pública, escrita en el workflow, que se rechaza en Railway. Si una base local
 quedó con un testigo de otra clave, se borra su fila de `encryption_key_checks`
 (solo en desarrollo: en un ambiente real, ver «Cuándo se puede borrar un
 testigo»).
+### Almacén de archivos cifrados
+
+Desde este cambio existe el almacén de archivos privados (ADR-0024): cada archivo se guarda cifrado con su propia
+clave de datos en un bucket privado aparte, con una clave opaca `v1/<inmobiliaria>/<archivo>`, y se lee solo por
+`GET /api/files/:id`, que comprueba la inmobiliaria, el origen del pedido, el rol, la política de lectura y la
+entidad dueña, y deja una fila en `sensitive_access_logs` por cada apertura concedida y por los rechazos (el detalle de
+qué se registra y qué no está en `docs/api.md`, «Archivos privados»). Hoy ningún flujo guarda todavía ahí: los
+documentos de persona, las fotos de reclamos y de propiedades, el Libro IVA y las boletas pasan de a uno en los
+pedidos siguientes y, mientras tanto, siguen como describe «Almacenamiento de imágenes» (los documentos de persona
+ya cargados los sigue viendo todo rol que ve la ficha: el permiso `persons.files` todavía no los alcanza).
+
+**Variables** (servicio `api`):
+
+| Variable | Por defecto | Para qué |
+|---|---|---|
+| `S3_PRIVATE_BUCKET` | `realfy-files` | Bucket de los objetos cifrados. Sin política anónima. |
+| `S3_PUBLIC_BUCKET` | `realfy-public` | Bucket de las copias públicas de las fotos publicadas (lo usa el paso de las fotos de propiedades). Política anónima de solo lectura sobre `m/*`. |
+| `FILES_A_HOURLY_ALERT` | `30` | Archivos distintos de clase A (documentos de personas) que un usuario puede abrir en una hora antes de que se avise a los Admin. |
+| `FILES_A_DAILY_LIMIT` | `150` | Archivos distintos de clase A que un usuario puede abrir en 24 horas; el siguiente responde 429 `FILE_VOLUME_LIMIT`. |
+| `S3_TIMEOUT_MS` | `30000` | Tiempo máximo de cada operación del almacenamiento (pedido y cuerpo); conectar tiene 5 s. Al vencer, 502 `FILE_STORAGE_UNAVAILABLE`. |
+| `CORS_ORIGINS` | `http://localhost:3000` | Ya existía (CORS). Además, un pedido de archivo con un `Referer` que no es uno de estos orígenes se rechaza: tiene que incluir el de la web del ambiente. |
+
+El almacén usa la misma dirección y las mismas credenciales que el resto (`S3_ENDPOINT`, `S3_REGION`,
+`S3_ACCESS_KEY`, `S3_SECRET_KEY`) y es S3 compatible: hoy el MinIO de Railway, y Cloudflare R2 cuando tenga
+credenciales, sin cambiar código. **La API no crea estos buckets al arrancar**: los crea quien opera el ambiente,
+con su política, antes de desplegar el primer flujo que guarde en el almacén. Un valor inválido de los umbrales usa
+el de por defecto.
+
+**Crear los buckets** (con el cliente `mc` contra el almacenamiento del ambiente, con las credenciales de
+administración):
+
+```bash
+mc alias set realfy https://<storage> <usuario-admin> <clave-admin>
+mc mb realfy/realfy-files
+mc anonymous set none realfy/realfy-files
+mc mb realfy/realfy-public
+cat > publica.json <<'JSON'
+{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::realfy-public/m/*"]}]}
+JSON
+mc anonymous set-json publica.json realfy/realfy-public
+```
+
+**Qué comprobar después de desplegar:**
+
+1. `curl https://<api>/api/health` responde `"files":"ready"` y `"pdf":"ready"`.
+2. `mc anonymous get realfy/realfy-files` dice `none`, y `mc anonymous get-json realfy/realfy-public` muestra solo
+   `s3:GetObject` sobre `m/*` (sin `s3:ListBucket`).
+3. `GET /api/files/00000000-0000-4000-8000-000000000000` con una sesión del personal responde 404
+   `FILE_NOT_FOUND`, y sin sesión, 401.
+4. En la base: `SELECT tgname FROM pg_trigger WHERE tgrelid = 'sensitive_access_logs'::regclass AND NOT tgisinternal;`
+   lista `sensitive_access_logs_no_update` y `sensitive_access_logs_no_truncate`. El registro es de solo inserción:
+   un `UPDATE`, `DELETE` o `TRUNCATE` sobre esa tabla falla. El dueño de la base puede quitar el disparador; por eso
+   el registro también viaja en la copia diaria cifrada de la base.
+
+**Versiones de la clave maestra en uso.** Con el almacén, la API se niega a quedar lista si falta una versión de la
+clave maestra que todavía envuelve la clave de algún archivo guardado (también de uno eliminado en forma lógica, que
+se puede restaurar). Para saber qué versiones usan los archivos:
+
+```sql
+SELECT get_byte("dekWrapped", 5) * 256 + get_byte("dekWrapped", 6) AS version, count(*)
+FROM stored_files GROUP BY 1 ORDER BY 1;
+```
+
+**Revisión de los PDF.** Cada PDF que se guarde se revisa en un grupo de dos hilos (`worker_threads`) que corren
+`dist/pdf-inspector.worker.js`, un segundo archivo que deja el build junto a `dist/main.js` (la imagen lleva todo
+`dist`): el analizador de la estructura, pdf.js y la comparación de lo que leyeron los dos (ADR-0024), con 5 s,
+256 MB, 200 páginas y 2000 anotaciones como máximo por PDF, una cola de 8 y 10 s de espera (al pasarlas, 503
+`FILES_BUSY`). Una inmobiliaria no ocupa los dos hilos a la vez ni más de la mitad de la cola. El servicio necesita
+además `node_modules/unpdf` en tiempo de ejecución (ya lo usa la lectura de boletas). En producción el trabajador es
+siempre el compilado: sin él no arranca (en desarrollo y pruebas, el fuente con ts-node). Lo que no se puede revisar
+dentro de esos topes se rechaza como `PDF_UNVERIFIABLE`, y el motivo queda en el registro de la API (`PDF rechazado
+(...)`). Al arrancar, la API revisa un PDF mínimo: si el hilo no arranca (falta el archivo del trabajador o `unpdf`, o
+la versión de pdf.js no tiene el lugar donde se engancha la comparación), `/api/health` responde 503 con
+`"pdf":"unavailable"` y Railway no reemplaza el despliegue que funciona. **Actualizar `unpdf`** (hoy 1.8.1, versión
+fija) exige revisar ese enganche (`pdf-inspector.worker.ts`) y correr las pruebas del inspector: si cambió, la salud
+lo dice antes de desplegar.
+
+Tiempos medidos con el trabajador compilado, en local (2026-11-30): arrancar un hilo, 0,1 a 1,6 s (se paga una vez);
+un escaneo de 2 páginas, 2 ms; de 30 páginas (12 MB), 40 ms; de 12 páginas a 300 ppp (17 MB), 45 ms; un documento de
+texto de 60 páginas, 0,7 s, y de 150 páginas, 1,3 s (pdf.js tarda unos 9 ms por página). Con 200 páginas como tope, lo
+más lento legítimo queda cerca de 1,7 s; los 5 s dejan tres veces de margen. Topes de tamaño por propósito: 10 MB un
+documento de persona, 15 MB un documento del contrato, 5 MB una boleta. Cada usuario puede guardar 20 PDF por minuto
+y cada inmobiliaria 60 (429 `PDF_UPLOAD_RATE_LIMITED`; con `RATE_LIMIT_DISABLED=1`, solo en desarrollo y pruebas, no
+rige). El límite es por proceso: alcanza con la réplica única de la API.
+
+**Comprobar el build** antes de desplegar un cambio que toque el inspector:
+
+```bash
+pnpm --filter @realfy/api build
+ls apps/api/dist            # main.js y pdf-inspector.worker.js
+```
+
+y, ya desplegado, `curl https://<api>/api/health` responde `"pdf":"ready"`.
+
+**Registro de accesos: crecimiento.** La tabla es de solo inserción y no se purga (el disparador lo impide). Con el
+uso del piloto crece poco; los 404 por ids inexistentes se registran con tope por usuario y hora, y los 503
+`FILES_BUSY`, uno por usuario y minuto, para que nadie la llene. La retención (la IP y el navegador del personal son datos personales) se va a hacer con particiones mensuales
+que el dueño de la base quita con su propio procedimiento, cuando haga falta.
+
+**Antes de conectar una subida de PDF al almacén** (documentos de persona, y sobre todo boletas recibidas por correo
+de remitentes externos), el pedido que la conecte tiene que cumplir las condiciones previas del ADR-0024: normalizar
+el PDF antes de guardarlo (reescribirlo con una herramienta como `qpdf`, sin flujos de objetos, con los flujos
+descomprimidos y sin actualizaciones incrementales, y revisar el resultado; o convertir a imágenes los documentos de
+identidad), probar contra lectores de escritorio reales y ampliar la prueba diferencial a los valores. Hasta entonces,
+ningún flujo guarda PDF en el almacén.
+
+**Pendiente de este almacén:** la API sigue usando las credenciales generales del almacenamiento (el usuario propio
+`realfy-api`, limitado a sus buckets, llega con el cambio de proveedor), y si el proceso muere entre la escritura de un
+objeto y la de su fila queda un objeto suelto que no se puede abrir: el barrido que los limpia llega con la migración
+de lo existente.
+
+**Migración.** `20261130093700_almacen_de_archivos_cifrados` solo agrega: los tipos, `stored_files`,
+`sensitive_access_logs`, seis restricciones de `stored_files` (la clase y el tipo de dueño que corresponden al
+propósito, también para un propósito que se sume al tipo sin su dueño, una miniatura siempre con su original y a lo sumo una por original, la clave del objeto es la de su fila y su
+inmobiliaria, el sobre tiene 67 bytes y el hash es SHA-256 en hexadecimal) y los disparadores. No toca ninguna fila
+existente, así que el código anterior sigue funcionando si se aplica antes de que el nuevo pase el chequeo de salud.
+
 ### Facturación electrónica: migraciones, despliegue, vuelta atrás y bitácora
 
 **Migraciones.** Cuatro migraciones llevan este cambio, todas después de lo que había en `main` (y una quinta, posterior, completa el cobro de las notas de débito anteriores: ver «Notas de débito anteriores sin cobro»):
@@ -917,9 +1054,11 @@ Limitación conocida: con la política aplicada, los enlaces directos a document
 de persona, fotos de reclamos y Libro IVA responden 403 también para el equipo
 desde el navegador, hasta que la descarga pase por la API (está planificado).
 
-Lo que sigue pendiente: los archivos privados todavía no se cifran ni se descargan
-solo a través de la API con control de acceso; está planificado y no hay un ADR
-escrito.
+Lo que sigue pendiente: el almacén de archivos cifrados con descarga por la API
+ya existe (ADR-0024, «Almacén de archivos cifrados»), pero estos archivos todavía
+no pasan por él: los documentos de persona, las fotos de reclamos y de
+propiedades, el Libro IVA y las boletas se mudan de a uno en los pedidos
+siguientes, y hasta entonces se leen como dice la tabla de arriba.
 
 En producción hay que apuntar las variables `S3_*` a un servicio durable. Si
 quedan sin definir, la carga de imágenes falla; es la única parte del sistema que

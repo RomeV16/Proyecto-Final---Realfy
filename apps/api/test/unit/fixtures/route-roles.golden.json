@@ -590,6 +590,8 @@
     "Admin",
     "Gerente"
   ],
+  "src/modules/files/files.controller.ts#FilesController.download": null,
+  "src/modules/files/files.controller.ts#FilesController.meta": null,
   "src/modules/import-export/batch/import-batch.controller.ts#ImportBatchController.run": [
     "Admin"
   ],

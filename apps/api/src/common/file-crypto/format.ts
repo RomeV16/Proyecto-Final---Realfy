@@ -33,6 +33,14 @@ import { FileCryptoUsageError, FileIntegrityError } from './errors';
  *  19  32  CANARY_PLAINTEXT cifrado
  *  51  16  etiqueta                                   (67 bytes en total)
  *
+ * Nombre original (va a la base, cifrado con la clave de datos del archivo):
+ *
+ *   0   4  marca "RFYN"
+ *   4   1  formato 0x01
+ *   5  12  nonce
+ *  17   n  nombre en UTF-8 cifrado (n de 1 a MAX_NAME_BYTES)
+ *  17+n 16 etiqueta
+ *
  * La cabecera de cada estructura (todo lo anterior al nonce) entra en los datos
  * asociados, así que cambiar la versión de formato o la de la clave maestra
  * invalida la etiqueta aunque el parseo la acepte.
@@ -67,11 +75,18 @@ const CANARY_HEADER_BYTES = CANARY_MAGIC.length + 1 + 2;
 export const CANARY_PLAINTEXT = Buffer.from('realfy/key-check/v1/known-value.', 'ascii');
 export const CANARY_BYTES = CANARY_HEADER_BYTES + NONCE_BYTES + CANARY_PLAINTEXT.length + TAG_BYTES;
 
+const NAME_MAGIC = Buffer.from('RFYN', 'ascii');
+const NAME_HEADER_BYTES = NAME_MAGIC.length + 1;
+export const NAME_OVERHEAD_BYTES = NAME_HEADER_BYTES + NONCE_BYTES + TAG_BYTES;
+/** Tope del nombre original en UTF-8. Quien sube lo sanea antes (120 caracteres). */
+export const MAX_NAME_BYTES = 1024;
+
 /** Etiquetas de dominio de los datos asociados: separan un uso de otro. */
 export const AAD_LABEL = {
   object: 'realfy/file/v1',
   envelope: 'realfy/dek/v1',
   canary: 'realfy/key-check/v1',
+  name: 'realfy/name/v1',
 } as const;
 
 const MIN_KEY_VERSION = 1;
@@ -131,6 +146,10 @@ export function objectHeader(): Buffer {
   return Buffer.concat([OBJECT_MAGIC, Buffer.from([FORMAT_V1])]);
 }
 
+export function nameHeader(): Buffer {
+  return Buffer.concat([NAME_MAGIC, Buffer.from([FORMAT_V1])]);
+}
+
 export const envelopeHeader = (version: number): Buffer => versionedHeader(ENVELOPE_MAGIC, version);
 export const canaryHeader = (version: number): Buffer => versionedHeader(CANARY_MAGIC, version);
 
@@ -180,6 +199,27 @@ export function parseObject(input: Uint8Array): ParsedSealed {
     nonce: object.subarray(OBJECT_HEADER_BYTES, nonceEnd),
     ciphertext: object.subarray(nonceEnd, tagStart),
     tag: object.subarray(tagStart),
+  };
+}
+
+/**
+ * Parseo estricto del nombre cifrado: marca exacta, formato conocido y entre 1 y
+ * `MAX_NAME_BYTES` bytes de nombre. Un nombre vacío nunca se cifra.
+ */
+export function parseName(input: Uint8Array): ParsedSealed {
+  const name = asBytes(input, 'el nombre cifrado');
+  if (name.length <= NAME_OVERHEAD_BYTES || name.length > NAME_OVERHEAD_BYTES + MAX_NAME_BYTES) {
+    throw new FileIntegrityError('malformed');
+  }
+  if (!startsWith(name, NAME_MAGIC)) throw new FileIntegrityError('malformed');
+  if (name[NAME_MAGIC.length] !== FORMAT_V1) throw new FileIntegrityError('malformed');
+  const nonceEnd = NAME_HEADER_BYTES + NONCE_BYTES;
+  const tagStart = name.length - TAG_BYTES;
+  return {
+    header: name.subarray(0, NAME_HEADER_BYTES),
+    nonce: name.subarray(NAME_HEADER_BYTES, nonceEnd),
+    ciphertext: name.subarray(nonceEnd, tagStart),
+    tag: name.subarray(tagStart),
   };
 }
 

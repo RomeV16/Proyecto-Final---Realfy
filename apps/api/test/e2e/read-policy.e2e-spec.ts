@@ -107,7 +107,10 @@ describe('Política de lectura por rol (e2e)', () => {
 
         const access = await get(tokens[role], '/tenants/me/read-access').expect(200);
         expect(access.body.role).toBe(role);
-        expect(Object.values(access.body.resources).every(Boolean)).toBe(true);
+        // Todo como antes, salvo los archivos de documentos de personas (ADR-0024): por defecto, Admin y Gerente.
+        const { 'persons.files': files, ...rest } = access.body.resources as Record<string, boolean>;
+        expect(Object.values(rest).every(Boolean)).toBe(true);
+        expect([role, files]).toEqual([role, role === UserRole.Admin || role === UserRole.Gerente]);
         expect(Object.keys(access.body.resources)).toEqual([...READ_RESOURCES]);
       }
 

@@ -1,0 +1,102 @@
+import { HttpException } from '@nestjs/common';
+import type { FileCryptoService } from '../file-crypto/file-crypto.service';
+import type { MediaService } from '../media/media.service';
+import type { PrismaService } from '../prisma/prisma.service';
+import type { ObjectStorage } from '../storage/object-storage';
+import type { TenantContextService } from '../tenant/tenant-context.service';
+import { FileService } from './file.service';
+import type { FileOwners } from './file-owners';
+import { PURPOSE_RULES } from './file-purposes';
+import type { PdfInspector } from './pdf-inspector';
+import { plainPdf } from './pdf-samples.testing';
+import { FilesBusyError } from './semaphore';
+import { PdfUploadLimiter, UploadRateLimitedError } from './upload-limiter';
+
+const MB = 1024 * 1024;
+const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
+
+function service(options: { inspection?: Awaited<ReturnType<PdfInspector['inspect']>> | Error; limiter?: PdfUploadLimiter } = {}) {
+  const inspect = jest.fn(() =>
+    options.inspection instanceof Error ? Promise.reject(options.inspection) : Promise.resolve(options.inspection ?? { ok: true as const }),
+  );
+  const exists = jest.fn().mockResolvedValue(false);
+  const tenantContext = {
+    getTenantId: () => 't1',
+    getUserId: () => 'u1',
+    getPersonId: () => undefined,
+  } as unknown as TenantContextService;
+  const limiter = options.limiter ?? new PdfUploadLimiter({ perActor: 100, perTenant: 100, windowMs: 60_000 });
+  const take = jest.spyOn(limiter, 'take');
+  const files = new FileService(
+    {} as PrismaService,
+    tenantContext,
+    {} as FileCryptoService,
+    {} as MediaService,
+    { exists } as unknown as FileOwners,
+    { inspect } as unknown as PdfInspector,
+    limiter,
+    {} as ObjectStorage,
+  );
+  return { files, inspect, exists, take };
+}
+
+async function failureOf(promise: Promise<unknown>): Promise<{ status: number; error?: string; cause?: string }> {
+  try {
+    await promise;
+  } catch (err) {
+    if (err instanceof FilesBusyError) return { status: 503, error: 'FILES_BUSY' };
+    const http = err as HttpException;
+    const body = http.getResponse() as { error?: string; cause?: string };
+    return { status: http.getStatus(), error: body.error, cause: body.cause };
+  }
+  throw new Error('se esperaba un rechazo');
+}
+
+/** Un PDF común de `bytes` de largo (relleno en un flujo de contenido). */
+const pdfOf = (bytes: number): Buffer => Buffer.concat([plainPdf(), Buffer.alloc(bytes - plainPdf().length, 0x20)]);
+
+describe('CP-3411 — el almacén aplica el tope del propósito, el límite por minuto y el veredicto del hilo (N3, N4)', () => {
+  it('un PDF de 11 MB no entra como documento de persona y no llega a revisarse', async () => {
+    const { files, inspect, take } = service();
+    expect(await failureOf(files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: pdfOf(11 * MB) }))).toMatchObject({
+      status: 413,
+      error: 'FILE_TOO_LARGE',
+    });
+    expect(inspect).not.toHaveBeenCalled();
+    expect(take).not.toHaveBeenCalled();
+  });
+
+  it('el PDF pasa por el límite y por el hilo con la regla del propósito; cada causa del hilo da su rechazo', async () => {
+    for (const [cause, error] of [
+      ['encrypted', 'PDF_ENCRYPTED'],
+      ['attachments', 'PDF_ACTIVE_CONTENT'],
+      ['actions', 'PDF_ACTIVE_CONTENT'],
+      ['unverifiable', 'PDF_UNVERIFIABLE'],
+    ] as const) {
+      const { files, inspect, take, exists } = service({ inspection: { ok: false, cause } });
+      expect(await failureOf(files.store({ purpose: 'ContractDocument', ownerId: 'c1', content: plainPdf() }))).toEqual({ status: 400, error, cause });
+      expect(take).toHaveBeenCalledWith('t1', 'staff:u1');
+      expect(inspect).toHaveBeenCalledWith(expect.any(Buffer), PURPOSE_RULES.ContractDocument.pdf, { tenant: 't1' });
+      expect(exists).not.toHaveBeenCalled();
+    }
+  });
+
+  it('con el límite pasado responde 429 sin ocupar el hilo; con el hilo ocupado, 503 FILES_BUSY', async () => {
+    const limiter = new PdfUploadLimiter({ perActor: 1, perTenant: 10, windowMs: 60_000 });
+    const limited = service({ limiter });
+    await failureOf(limited.files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: plainPdf() }));
+    const second = limited.files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: plainPdf() });
+    await expect(second).rejects.toBeInstanceOf(UploadRateLimitedError);
+    expect(limited.inspect).toHaveBeenCalledTimes(1);
+
+    const busy = service({ inspection: new FilesBusyError(10) });
+    expect(await failureOf(busy.files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: plainPdf() }))).toEqual({ status: 503, error: 'FILES_BUSY' });
+  });
+
+  it('una imagen no pasa por el límite de PDF ni por el hilo', async () => {
+    const { files, inspect, take } = service();
+    expect(await failureOf(files.store({ purpose: 'PersonDocument', ownerId: 'p1', content: JPEG }))).toMatchObject({ status: 404 });
+    expect(inspect).not.toHaveBeenCalled();
+    expect(take).not.toHaveBeenCalled();
+  });
+});

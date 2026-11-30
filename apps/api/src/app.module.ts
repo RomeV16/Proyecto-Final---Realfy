@@ -11,6 +11,9 @@ import { TenantContextModule } from './common/tenant/tenant-context.module';
 import { MediaModule } from './common/media/media.module';
 import { CryptoModule } from './common/crypto/crypto.module';
 import { FileCryptoModule } from './common/file-crypto/file-crypto.module';
+import { FilesModule } from './common/files/files.module';
+import { KeyVersionsModule } from './common/files/key-versions.module';
+import { FilesHttpModule } from './modules/files/files.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { UsersModule } from './modules/users/users.module';
@@ -98,6 +101,8 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     MediaModule,
     CryptoModule,
     FileCryptoModule,
+    KeyVersionsModule,
+    FilesModule,
     CommonEmailModule,
     CommonMessagingModule,
     PdfModule,
@@ -147,6 +152,7 @@ import { ReadPolicyModule } from './common/read-policy/read-policy.module';
     ReportsModule,
     AiModule,
     ReadPolicyModule,
+    FilesHttpModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -2,7 +2,7 @@
 
 Índice de las decisiones de arquitectura (ADR) del proyecto. Cada decisión vive en su propio archivo de esta carpeta, con contexto, decisión y consecuencias. Una decisión aceptada no se reescribe: si cambia, se escribe una nueva que la reemplaza y la anterior pasa a «Reemplazado»; las precisiones posteriores que no la cambian se agregan como addendum fechado al final del mismo archivo.
 
-Índice verificado el 30 de noviembre de 2026 contra los archivos de la carpeta: veintitrés decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020 y la 0021, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
+Índice verificado el 30 de noviembre de 2026 contra los archivos de la carpeta: veinticuatro decisiones, todas aceptadas. Las seis primeras son del desarrollo original de la tesis; de la 0007 a la 0019, del piloto en una inmobiliaria real (`../tesis/30-piloto.md`); la 0020, la 0021 y la 0024, de la revisión de la tesis; la 0022 y la 0023, de las revisiones y los despliegues posteriores.
 
 ## Decisiones
 
@@ -31,6 +31,7 @@
 | [0021](0021-cifrado-de-sobre-para-archivos.md) | Cifrado de sobre para archivos con clave maestra versionada | Aceptado; entra la biblioteca con su clave y su testigo, y cada tipo de archivo pasa a usarla en pedidos posteriores | 2026-11-29 | Revisión de la tesis |
 | [0022](0022-emision-con-reserva-y-conciliacion.md) | Emisión con reserva y conciliación | Aceptado | 2026-11-29 | Segunda revisión de la facturación electrónica |
 | [0023](0023-rescision-y-entrega-de-las-llaves.md) | La rescisión fija el fin de la facturación; la entrega de las llaves posterior no lo mueve | Aceptado | 2026-11-30 | Despliegue en el ambiente de demostración y su revisión |
+| [0024](0024-almacen-de-archivos-cifrados.md) | Almacén de archivos cifrados con descarga autenticada | Aceptado; entra el almacén con su descarga y su registro, y cada tipo de archivo se muda en pedidos posteriores | 2026-11-30 | Revisión de la tesis |
 
 La fecha es la de aceptación que figura en cada archivo. El orden de los números no coincide con el de las fechas en el piloto porque los números se reservaron en el plan, antes de implementar, y cada decisión se aceptó en el pedido de incorporación que la implementa.
 
@@ -43,6 +44,7 @@ La fecha es la de aceptación que figura en cada archivo. El orden de los númer
 - La 0023 extiende a la rescisión las reglas del fin real de la entrega y decide que la rescisión fija el fin de la facturación aunque las llaves vuelvan después.
 - La 0022 endurece la 0017: la emisión por cuenta del locador pasa por la misma reserva, la huella del pedido y la conciliación que la propia.
 - La 0020 se monta junto a la 0006: la extensión de eliminación lógica va sobre el cliente base y la de inmobiliaria encima, así que también filtra con el bypass de inmobiliaria y en `baseClient`.
+- La 0024 usa el cifrado de la 0021 sin cambiar su formato (suma solo la estructura del nombre cifrado), la eliminación lógica de la 0020 y el filtro de inmobiliaria de la 0006, y decide quién abre cada archivo con la política de lectura por inmobiliaria.
 - La 0021 se apoya en la 0014: lo que el cifrado no puede garantizar frente a quien administra el servicio en ejecución lo cubren las medidas organizativas del ambiente piloto. Es independiente del cifrado de los certificados de ARCA, que conserva su clave y su formato.
 - La 0008, la 0011 y la 0012 se apoyan en las reglas versionadas de la 0010: las reglas de traslado, el rezago del índice y el flujo de cobro se leen a la fecha del período, y sus cambios son acuerdos fechados.
 

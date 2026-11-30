@@ -4182,3 +4182,134 @@ model RentDifferenceSettlement {
   @@index([tenantId])
   @@map("rent_difference_settlements")
 }
+
+// ─── Almacén de archivos cifrados (ADR-0024) ─────────────
+
+/// Clase del dato de un archivo privado: A sensible (documentos de personas y del contrato), B interno (fotos,
+/// Libro IVA, boletas). La C (pública) es una copia en claro aparte, nunca una fila de esta tabla. La fija el
+/// propósito en el código, nunca quien sube.
+enum FileClass {
+  Sensible
+  Interno
+}
+
+/// Tipo de la entidad dueña de un archivo. Entra en los datos asociados del sobre.
+enum FileOwnerType {
+  Person
+  Contract
+  Property
+  Ticket
+  Tenant
+  BillDocument
+}
+
+/// Para qué es el archivo. Entra en los datos asociados del objeto.
+enum FilePurpose {
+  PersonDocument
+  ContractDocument
+  PropertyPhoto
+  TicketPhoto
+  LibroIva
+  BillPdf
+}
+
+/// Original o miniatura: cada una es un objeto con su propia clave de datos.
+enum FileVariant {
+  Original
+  Miniatura
+}
+
+/// `Pendiente` solo lo usa la migración de lo existente mientras copia un objeto; nunca se sirve.
+enum FileStatus {
+  Pendiente
+  Listo
+}
+
+/// Audiencia del portal con la que se comparte un archivo.
+enum PortalAudience {
+  Inquilino
+  Propietario
+}
+
+/// Un objeto cifrado del almacenamiento privado (ADR-0024). Las tablas de negocio apuntan a él; acá vive todo lo
+/// necesario para abrirlo y decidir quién puede: dueño, propósito, clase, clave opaca, tipo detectado por contenido y
+/// la clave de datos envuelta (ADR-0021). La versión de la clave maestra no tiene columna: va en la cabecera del sobre
+/// (bytes 5 y 6). El nombre original se guarda cifrado con la clave de datos del archivo.
+model StoredFile {
+  id                 String           @id @default(uuid())
+  tenantId           String
+  ownerType          FileOwnerType
+  ownerId            String
+  purpose            FilePurpose
+  dataClass          FileClass
+  variant            FileVariant      @default(Original)
+  /// Miniatura → su original.
+  parentId           String?          @unique
+  status             FileStatus       @default(Listo)
+  /// `v1/<tenantId>/<id>`: sin nombre, tipo, persona ni extensión.
+  objectKey          String           @unique
+  /// Solo durante la migración de lo existente: la clave del objeto en claro de origen.
+  legacyObjectKey    String?          @unique
+  /// Detectado por contenido, nunca el declarado por el cliente.
+  mimeType           String
+  /// Tamaño en claro.
+  sizeBytes          Int
+  /// Tamaño del objeto cifrado.
+  storedBytes        Int
+  /// SHA-256 del objeto cifrado (no del contenido): verifica el almacenamiento sin la clave y no confirma contenidos.
+  storedSha256       String
+  /// Clave de datos envuelta (sobre RFYK de 67 bytes, con la versión de la clave maestra en la cabecera).
+  dekWrapped         Bytes
+  /// Nombre original cifrado con la clave de datos del archivo (RFYN).
+  nameEnc            Bytes?
+  width              Int?
+  height             Int?
+  sharedWith         PortalAudience[] @default([])
+  /// Copia en el bucket público (solo fotos de propiedades publicadas).
+  publicKey          String?          @unique
+  publishedAt        DateTime?
+  /// Usuario del personal que lo subió, sin clave foránea (como CashMovement.createdById).
+  uploadedById       String?
+  /// Persona que lo subió desde el portal.
+  uploadedByPersonId String?
+  createdAt          DateTime         @default(now())
+  deletedAt          DateTime?
+  deletedById        String?
+
+  parent    StoredFile? @relation("StoredFileVariants", fields: [parentId], references: [id], onDelete: Restrict)
+  thumbnail StoredFile? @relation("StoredFileVariants")
+
+  @@index([tenantId, ownerType, ownerId])
+  @@index([tenantId, purpose])
+  @@map("stored_files")
+}
+
+/// Registro de solo inserción de cada acceso y cada rechazo a un dato sensible (ADR-0024). Un disparador de la base
+/// rechaza `UPDATE`, `DELETE` y `TRUNCATE`. No tiene relaciones: ninguna cascada lo borra. No guarda nombres ni
+/// contenidos: solo identificadores, el resultado y el motivo.
+model SensitiveAccessLog {
+  id        String   @id @default(uuid())
+  tenantId  String
+  /// `file` hoy; después `persons.export`, `persons.bankAccounts`…
+  resource  String
+  /// Id del archivo u otra entidad, sin clave foránea.
+  subjectId String?
+  /// Staff | Portal | System | Operator
+  actorType String
+  actorId   String?
+  actorRole String?
+  /// View | Download | Upload | Share | Unshare | Delete | Rewrap | Purge | Export
+  action    String
+  /// Granted | Denied
+  outcome   String
+  /// ROLE | POLICY | NOT_OWNER | NOT_SHARED | DELETED | NOT_FOUND | VOLUME | DECRYPT_FAILED | KEY_UNAVAILABLE | STORAGE
+  reason    String?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([tenantId, subjectId])
+  @@index([tenantId, actorId, createdAt])
+  @@map("sensitive_access_logs")
+}

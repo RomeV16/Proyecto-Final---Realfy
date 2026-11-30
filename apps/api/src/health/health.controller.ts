@@ -3,6 +3,7 @@ import type { Response } from 'express';
 import { Public } from '../common/auth/public.decorator';
 import { PrismaService } from '../common/prisma/prisma.service';
 import { KeyringService } from '../common/file-crypto/keyring.service';
+import { PdfInspector } from '../common/files/pdf-inspector';
 
 /**
  * Public health check endpoint — no auth required.
@@ -15,12 +16,17 @@ import { KeyringService } from '../common/file-crypto/keyring.service';
  * correcto para pasar a un despliegue nuevo, así que uno con la clave equivocada
  * o sin verificar nunca reemplaza al que funciona. La API sigue atendiendo todo
  * lo demás; solo los archivos fallan cerrado.
+ *
+ * `pdf` dice si arranca el hilo que revisa los PDF (ADR-0024): si falta el
+ * trabajador del build o `unpdf`, todo PDF se rechazaría como no verificable.
+ * Mismo criterio: 503 mientras no esté disponible.
  */
 @Controller('health')
 export class HealthController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly keyring: KeyringService,
+    private readonly pdfInspector: PdfInspector,
   ) {}
 
   @Public()
@@ -34,12 +40,15 @@ export class HealthController {
       // DB unreachable — report it but don't crash
     }
     // Sin verificar todavía, cada consulta reintenta; una vez lista, la base caída no la cambia.
-    const filesReady = (await this.keyring.verify()) === 'ready';
-    if (!filesReady) res.status(HttpStatus.SERVICE_UNAVAILABLE);
+    const [keyState, pdfState] = await Promise.all([this.keyring.verify(), this.pdfInspector.check()]);
+    const filesReady = keyState === 'ready';
+    const pdfReady = pdfState === 'ready';
+    if (!filesReady || !pdfReady) res.status(HttpStatus.SERVICE_UNAVAILABLE);
     return {
-      status: db === 'connected' && filesReady ? 'ok' : 'degraded',
+      status: db === 'connected' && filesReady && pdfReady ? 'ok' : 'degraded',
       db,
       files: filesReady ? 'ready' : 'unavailable',
+      pdf: pdfReady ? 'ready' : 'unavailable',
       timestamp: new Date().toISOString(),
     };
   }

@@ -113,6 +113,8 @@ const TENANT_SCOPED_MODELS = new Set([
   'InboundMessage',
   'CollectionCase',
   'CollectionAction',
+  'StoredFile',
+  'SensitiveAccessLog',
   // Note: RefreshToken and PipelineStage do NOT have tenantId — they're
   // isolated via parent relations (User and Pipeline respectively).
 ]);

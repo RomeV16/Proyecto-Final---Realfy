@@ -5,7 +5,7 @@ import { FileKeyUnavailableError } from './errors';
 import { FileCryptoModule } from './file-crypto.module';
 import { MemoryKeyCheckStore, keyEnv, readyKeyring, testMasterKey } from './file-crypto.testing';
 import { KEY_CHECK_STORE } from './key-check.store';
-import { Keyring, keyFingerprint, sealCanary } from './keyring';
+import { DEVELOPMENT_MASTER_KEY, Keyring, keyFingerprint, sealCanary } from './keyring';
 import { KEY_VERSIONS_IN_USE, KeyringService } from './keyring.service';
 
 const KEY_V1 = testMasterKey('service-v1');
@@ -32,8 +32,15 @@ function canaryFor(key: Buffer, version: number): Buffer {
   }
 }
 
+/** Testigos con el de la versión 1 de la clave de desarrollo (la que usa jest sin variables). */
+function storeWithDevelopmentCanary(): MemoryKeyCheckStore {
+  const store = new MemoryKeyCheckStore();
+  store.rows.set(1, canaryFor(DEVELOPMENT_MASTER_KEY, 1));
+  return store;
+}
+
 async function start(env: NodeJS.ProcessEnv, store = new MemoryKeyCheckStore(), inUse?: number[]) {
-  const service = new KeyringService(store, env, inUse ? async () => inUse : undefined);
+  const service = new KeyringService(store, env, async () => inUse ?? []);
   await service.onModuleInit();
   return { service, store };
 }
@@ -189,8 +196,27 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
     });
 
     it('con todas las versiones en uso configuradas queda lista', async () => {
-      const { service } = await start(keyEnv({ 1: KEY_V1, 2: KEY_V2 }, 2), undefined, [1, 2]);
+      const store = new MemoryKeyCheckStore();
+      store.rows.set(1, canaryFor(KEY_V1, 1));
+      store.rows.set(2, canaryFor(KEY_V2, 2));
+      const { service } = await start(keyEnv({ 1: KEY_V1, 2: KEY_V2 }, 2), store, [1, 2]);
       expect(service.state).toBe('ready');
+    });
+
+    it('CP-3400 — una versión que envuelve archivos y no tiene testigo no se acepta: key-mismatch, sin guardar testigos (B7)', async () => {
+      // La base perdió la fila del testigo (una restauración parcial): con cualquier clave en esa versión quedaría lista.
+      const { service, store } = await start(keyEnv({ 1: WRONG_V1 }, 1), new MemoryKeyCheckStore(), [1]);
+      expect(service.state).toBe('key-mismatch');
+      expect(store.inserts).toBe(0);
+      expect(logs()).toContain('no tiene testigo');
+    });
+
+    it('CP-3400 — en producción, sin el proveedor de versiones en uso, la clave no queda lista; en pruebas y desarrollo, sí (B7)', async () => {
+      const production = new KeyringService(new MemoryKeyCheckStore(), keyEnv({ 1: KEY_V1 }, 1));
+      expect(await production.verify()).toBe('key-missing');
+      expect(logs()).toContain('versiones en uso');
+      const development = new KeyringService(new MemoryKeyCheckStore(), { NODE_ENV: 'development' });
+      expect(await development.verify()).toBe('ready');
     });
   });
 
@@ -207,7 +233,7 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
 
       const moduleRef = await Test.createTestingModule({ imports: [FakeTenantModule, FakeFileStoreModule, FileCryptoModule] })
         .overrideProvider(KEY_CHECK_STORE)
-        .useValue(new MemoryKeyCheckStore())
+        .useValue(storeWithDevelopmentCanary())
         .compile();
       await moduleRef.init();
       return moduleRef;
@@ -257,7 +283,7 @@ describe('KeyringService: arranque y estado de la clave maestra', () => {
 
     it('las consultas simultáneas comparten una sola verificación', async () => {
       const store = new MemoryKeyCheckStore();
-      const service = new KeyringService(store, keyEnv({ 1: KEY_V1 }, 1));
+      const service = new KeyringService(store, keyEnv({ 1: KEY_V1 }, 1), async () => []);
       const states = await Promise.all([service.verify(), service.verify(), service.verify()]);
       expect(states).toEqual(['ready', 'ready', 'ready']);
       // Una lectura inicial y otra después de crear el testigo.
