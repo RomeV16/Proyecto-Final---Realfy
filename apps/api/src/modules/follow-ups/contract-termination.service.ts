@@ -252,7 +252,7 @@ export class ContractTerminationService {
       const moveOut = await tx.moveOutSettlement.findFirst({ where: { contractId }, select: { id: true, status: true } });
       if (moveOut?.status === 'Confirmada') {
         throw new ConflictException({
-          error: 'MOVE_OUT_CONFIRMED',
+          error: 'POST_TERMINATION_MOVE_OUT_CONFIRMED',
           message:
             'The move-out is already confirmed and the contract has no next settlement: collect it outside the system and record the payment, it is not left as a charge nobody would collect',
           moveOutId: moveOut.id,

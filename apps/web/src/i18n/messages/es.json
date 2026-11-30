@@ -234,6 +234,11 @@
    "TERMINATION_TOO_EARLY": "La rescisión no puede ser anterior al comienzo del último período emitido. Elegí una fecha posterior a la que se indica o anulá esa liquidación.",
    "TERMINATION_IN_FUTURE": "La fecha de la rescisión no puede ser futura.",
    "TERMINATION_BEFORE_START": "La rescisión no puede ser anterior al inicio del contrato.",
+   "TERMINATION_SETTLEMENT_CHANGED": "La liquidación del mes de la rescisión dejó de ser editable mientras se rescindía (se aprobó a la vez). No se rescindió: mirá otra vez qué pasa con cada liquidación.",
+   "POST_TERMINATION_CHARGE_EXISTS": "El cargo por la ocupación posterior a la rescisión ya existe.",
+   "POST_TERMINATION_MOVE_OUT_CONFIRMED": "El egreso ya está confirmado y el contrato no tiene otra liquidación: cobralo por fuera y registrá el cobro. No se deja un cargo que nadie cobraría.",
+   "NO_POST_TERMINATION_OCCUPANCY": "Las llaves no volvieron después de la fecha de la rescisión: no hay ocupación posterior que cobrar.",
+   "PROPERTY_TAKEN": "Otro alquiler ocupa la propiedad desde la entrega: no se puede deshacer.",
    "SETTLEMENT_AFTER_CONTRACT_END": "La liquidación es de un mes posterior al fin del contrato: no se emite. Anulala.",
    "HOLDER_NOT_FOUND": "No se encontró a quien guarda el depósito.",
    "INSTALLMENT_ALREADY_COLLECTED": "Esa cuota ya está cobrada.",
@@ -886,6 +891,7 @@
   },
   "invitationExpires": "Vence el {date}",
   "invitationExpired": "Invitación vencida",
+  "invitationExpiredEmailRegistered": "Vencida: el correo ya tiene una cuenta",
   "neverLoggedIn": "Todavía no ingresó",
   "pendingName": "Pendiente de aceptar",
   "roleDialog": {
@@ -1771,7 +1777,7 @@
   },
   "termination": {
    "title": "Rescindir contrato",
-   "intro": "Rescindir es terminar el contrato antes de plazo por decisión de las partes. La fecha efectiva queda como fin real: el último mes se liquida hasta ella y la propiedad queda libre.",
+   "intro": "Rescindir es terminar el contrato antes de plazo por decisión de las partes. La fecha efectiva es el fin de la facturación: el último mes se liquida hasta ella. La propiedad queda libre cuando se devuelven las llaves.",
    "date": "Fecha efectiva",
    "dateHint": "Por defecto, hoy. No puede ser futura ni anterior al inicio del contrato.",
    "dateInvalid": "Elegí una fecha que no sea futura.",
@@ -1804,7 +1810,33 @@
    "afterEndAnnulTitle": "Anular la liquidación",
    "afterEndAnnulBody": "La liquidación es de un mes posterior al fin del contrato y queda anulada. ¿Seguro?",
    "afterEndAnnulled": "Liquidación anulada",
-   "afterEndAnnulFailed": "No se pudo anular la liquidación"
+   "afterEndAnnulFailed": "No se pudo anular la liquidación",
+   "keysQuestion": "¿Ya se devolvieron las llaves?",
+   "keysYes": "Sí",
+   "keysNo": "Todavía no",
+   "keysRequired": "Indicá si las llaves ya se devolvieron.",
+   "keysNoHint": "La propiedad sigue ocupada por este contrato hasta que se registre la entrega.",
+   "deliveredAt": "Fecha de entrega de las llaves",
+   "deliveredAtHint": "Por defecto, la de la rescisión. No puede ser futura ni anterior al inicio.",
+   "resultTitle": "Contrato rescindido",
+   "pendingHandoverNote": "Las llaves todavía no se devolvieron: la propiedad sigue ocupada por este contrato hasta «Registrar entrega». La facturación termina en la fecha de la rescisión.",
+   "keptPeriods": "No se recalculó: {periods}. Revisá esa liquidación.",
+   "postTermination": {
+    "title": "Ocupación posterior a la rescisión",
+    "body": "Las llaves volvieron {days} días después de la fecha de la rescisión (del {from} al {to}). La facturación termina en la rescisión: esos días no se cobran solos. Importe sugerido, con el alquiler vigente prorrateado: {amount}.",
+    "amount": "Importe del cargo",
+    "amountHint": "Podés cambiar el sugerido.",
+    "amountInvalid": "Escribí un importe mayor que cero, con hasta dos decimales.",
+    "reason": "Motivo",
+    "reasonRequired": "Escribí el motivo del cargo.",
+    "create": "Crear el cargo al inquilino",
+    "creating": "Creando…",
+    "created": "Cargo creado: lo toma el egreso del depósito.",
+    "createError": "No se pudo crear el cargo",
+    "askManagement": "Si corresponde cobrarlos, el cargo lo crea Admin o Gerente."
+   },
+   "settledMonth": "La liquidación de {period} ya estaba emitida por el mes completo y no se tocó.",
+   "close": "Cerrar"
   },
   "detail": {
    "title": "Detalle del contrato",
@@ -1868,6 +1900,8 @@
    "terminatedOn": "Rescindido el",
    "terminationReason": "Motivo de la rescisión",
    "terminationNoReason": "Sin motivo registrado (rescindido antes de que se guardara).",
+   "handoverStatus": "Llaves",
+   "pendingHandover": "Rescindido, pendiente de entrega: la propiedad sigue ocupada hasta «Registrar entrega».",
    "deliveredOn": "Llaves entregadas el",
    "notFound": "Este contrato no existe o ya no está disponible.",
    "loadError": "No se pudo cargar el contrato.",
@@ -8474,7 +8508,7 @@
    "undoHandoverDone": "Entrega deshecha",
    "undoHandoverFailed": "No se pudo deshacer la entrega",
    "handoverVsTerminate": "Registrar entrega: el inquilino se fue y devolvió la propiedad; el último mes se liquida hasta esa fecha. Rescindir: el contrato termina antes de plazo, con su motivo.",
-   "handoverAfterTermination": "Rescindido: registrá la entrega cuando el inquilino devuelva las llaves. Si es posterior a la fecha de la rescisión, se liquida hasta la entrega."
+   "handoverAfterTermination": "Rescindido, pendiente de entrega: la propiedad sigue ocupada hasta que se registre la entrega. La facturación termina en la fecha de la rescisión; si las llaves vuelven después, se informan los días de ocupación y se puede cargar un cargo al inquilino."
   },
   "handover": {
    "title": "Registrar la entrega de la propiedad",

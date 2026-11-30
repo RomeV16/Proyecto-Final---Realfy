@@ -448,11 +448,18 @@ export function ContractDetailView({ contractId }: ContractDetailProps) {
               <dt className="text-xs text-slate-500">{t('terminationReason')}</dt>
               <dd className="text-slate-900">{contract.terminationReason || t('terminationNoReason')}</dd>
             </div>
-            {contract.deliveredAt && (
+            {contract.deliveredAt ? (
               <div>
                 <dt className="text-xs text-slate-500">{t('deliveredOn')}</dt>
                 <dd className="font-medium text-slate-900">{formatDate(contract.deliveredAt, 'long')}</dd>
               </div>
+            ) : (
+              contract.terminationDate && (
+                <div className="sm:col-span-3">
+                  <dt className="text-xs text-slate-500">{t('handoverStatus')}</dt>
+                  <dd className="font-medium text-amber-700">{t('pendingHandover')}</dd>
+                </div>
+              )
             )}
           </dl>
         )}

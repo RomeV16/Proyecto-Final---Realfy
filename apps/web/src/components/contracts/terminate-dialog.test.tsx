@@ -97,4 +97,24 @@ describe('TerminateDialog (CP-2984)', () => {
     expect(onClose).toHaveBeenCalled();
     expect(apiClient.mock.calls.some(([, init]) => (init as { method?: string } | undefined)?.method === 'POST')).toBe(false);
   });
+
+  it('CP-3009 — después de rescindir sin las llaves y con un mes que no se pudo recalcular, lo dice y no cierra solo', async () => {
+    apiClient.mockImplementation(async (path: string, init?: { method?: string }) => {
+      if (init?.method === 'POST') return { termination: { keptPeriods: ['2026-11'], settledMonth: null, deposit: null, postTermination: null, pendingHandover: true } };
+      return String(path).includes('/terminate/preview') ? preview() : {};
+    });
+    const onClose = vi.fn();
+    renderEs(<TerminateDialog contractId="c1" startDate="2026-10-01T00:00:00.000Z" onClose={onClose} onSaved={vi.fn()} />);
+    const user = userEvent.setup();
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByText(/no cambia ninguna/);
+    await user.type(dialog.getByLabelText(/Motivo/), 'Mutuo acuerdo');
+    await user.click(dialog.getByRole('radio', { name: 'Todavía no' }));
+    await user.click(dialog.getByRole('button', { name: 'Rescindir' }));
+    expect(await screen.findByText(/sigue ocupada por este contrato hasta «Registrar entrega»/)).toBeInTheDocument();
+    expect(screen.getByText(/No se recalculó: .*2026/)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(onClose).toHaveBeenCalled();
+  });
 });

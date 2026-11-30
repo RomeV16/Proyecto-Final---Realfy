@@ -105,6 +105,13 @@ describe('TeamManager', () => {
     expect(table().getAllByText(/^Vence el .*2026/)).toHaveLength(2);
   });
 
+  it('CP-3008 — una invitación vencida porque el correo ya tiene cuenta (aceptó otra) lo dice', async () => {
+    team = [ME, member({ ...INVITED, id: 'i3', email: 'ya-tiene@example.test', invitationExpired: true, invitationExpiredReason: 'EMAIL_REGISTERED' })];
+    mockApi();
+    const { table } = await setup();
+    expect(await table().findByText('Vencida: el correo ya tiene una cuenta')).toBeInTheDocument();
+  });
+
   it('no ofrece darse de baja a uno mismo', async () => {
     const { table } = await setup();
     const row = table().getByText('Yo Mismo').closest('tr')!;

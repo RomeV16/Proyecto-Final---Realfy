@@ -13,6 +13,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { PostTerminationCharge, type PostTermination } from '@/components/contracts/post-termination-charge';
 
 /** Lo que la API informa de la entrega además del contrato: lo que no se pudo ajustar solo y lo que queda por hacer. */
 interface HandoverReport {
@@ -20,6 +21,8 @@ interface HandoverReport {
   keptPeriods: string[];
   settledMonth: { liquidacionId: string; period: string; status: string } | null;
   deposit: { id: string; amount: string; currency: string; status: string } | null;
+  /** Entrega de un rescindido posterior a la rescisión: días de ocupación e importe sugerido (no se cobran solos). */
+  postTermination?: PostTermination | null;
 }
 
 interface Props {
@@ -65,7 +68,7 @@ export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Prop
       onSaved();
       const info = res?.handover;
       // Si hay algo que el usuario tiene que saber (un mes ya emitido, un depósito por devolver), se queda a la vista.
-      if (info && (info.settledMonth || info.deposit || info.keptPeriods.length > 0 || info.recalculatedPeriods.length > 0)) {
+      if (info && (info.settledMonth || info.deposit || info.postTermination || info.keptPeriods.length > 0 || info.recalculatedPeriods.length > 0)) {
         setReport(info);
       } else {
         onClose();
@@ -89,6 +92,7 @@ export function HandoverDialog({ contractId, startDate, onClose, onSaved }: Prop
           {report.recalculatedPeriods.length > 0 && <p>{t('recalculated', { periods: months(report.recalculatedPeriods) })}</p>}
           {report.keptPeriods.length > 0 && <p>{t('keptDrafts', { periods: months(report.keptPeriods) })}</p>}
           {report.settledMonth && <p role="note">{t('settledMonth', { period: report.settledMonth.period.slice(0, 7) })}</p>}
+          {report.postTermination && <PostTerminationCharge contractId={contractId} occupancy={report.postTermination} />}
           {report.deposit && (
             <p role="note">
               {t('deposit', { amount: formatMoney(report.deposit.amount, report.deposit.currency, { locale }) })}{' '}

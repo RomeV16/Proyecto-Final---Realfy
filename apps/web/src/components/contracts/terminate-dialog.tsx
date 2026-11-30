@@ -13,6 +13,7 @@ import { ErrorNotice } from '@/components/ui/error-notice';
 import { FormField } from '@/components/ui/form-field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { PostTerminationCharge, type PostTermination } from './post-termination-charge';
 
 type Outcome = 'prorated' | 'manual' | 'issued' | 'unchanged' | 'blocking' | 'beforeMinimum';
 
@@ -23,6 +24,15 @@ export interface TerminationPreview {
   problem: { error: string; message?: string; minimum?: string } | null;
   settlements: { id: string; period: string; status: string; total: string; outcome: Outcome }[];
   deposit: { id: string; amount: string; currency: string; status: string } | null;
+}
+
+/** Lo que informa la rescisión además del contrato. */
+interface TerminationReport {
+  keptPeriods: string[];
+  settledMonth: { liquidacionId: string; period: string; status: string } | null;
+  deposit: { id: string; amount: string; currency: string; status: string } | null;
+  postTermination: PostTermination | null;
+  pendingHandover: boolean;
 }
 
 interface Props {
@@ -54,8 +64,15 @@ export function TerminateDialog({ contractId, startDate, onClose, onSaved }: Pro
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // Las llaves: si ya volvieron se guarda la entrega y la propiedad queda libre; si no, sigue ocupada.
+  const [keysReturned, setKeysReturned] = useState<'' | 'yes' | 'no'>('');
+  const [keysError, setKeysError] = useState('');
+  const [deliveredAt, setDeliveredAt] = useState('');
+  const [report, setReport] = useState<TerminationReport | null>(null);
 
   const dateValid = /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= max;
+  const deliveredValue = deliveredAt || date;
+  const deliveredValid = keysReturned !== 'yes' || (/^\d{4}-\d{2}-\d{2}$/.test(deliveredValue) && deliveredValue <= max);
 
   useEffect(() => {
     if (!dateValid) {
@@ -85,23 +102,59 @@ export function TerminateDialog({ contractId, startDate, onClose, onSaved }: Pro
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
-    if (reason.trim().length < REASON_MIN) return setReasonError(t('reasonRequired'));
-    setReasonError('');
+    const reasonOk = reason.trim().length >= REASON_MIN;
+    setReasonError(reasonOk ? '' : t('reasonRequired'));
+    setKeysError(keysReturned ? '' : t('keysRequired'));
+    if (!reasonOk || !keysReturned || !deliveredValid) return;
     setSubmitting(true);
     setError(null);
     try {
-      await apiClient(`/contracts/${contractId}/terminate`, {
+      const res = await apiClient<{ termination?: TerminationReport }>(`/contracts/${contractId}/terminate`, {
         method: 'POST',
-        body: JSON.stringify({ terminationDate: date, reason: reason.trim() }),
+        body: JSON.stringify({
+          terminationDate: date,
+          reason: reason.trim(),
+          ...(keysReturned === 'yes' ? { deliveredAt: deliveredValue } : {}),
+        }),
       });
       toast.success(t('saved'));
       onSaved();
-      onClose();
+      const info = res?.termination;
+      // Lo que el usuario tiene que saber se queda a la vista: la ocupación posterior, un mes que no se prorrateó,
+      // el mes ya emitido, el depósito y la entrega pendiente.
+      if (info && (info.postTermination || info.keptPeriods?.length || info.settledMonth || info.deposit || info.pendingHandover)) {
+        setReport(info);
+      } else {
+        onClose();
+      }
     } catch (err) {
       setError(err);
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (report) {
+    const months = (list: string[]) => list.map((p) => formatPeriod(`${p.slice(0, 7)}-01`, undefined, locale)).join(', ');
+    return (
+      <Dialog open onClose={onClose} size="md">
+        <DialogHeader>
+          <h2 className="text-base font-semibold text-[var(--color-text)]">{t('resultTitle')}</h2>
+        </DialogHeader>
+        <DialogBody className="space-y-3 text-sm text-[var(--color-text)]">
+          {report.pendingHandover && <p role="note">{t('pendingHandoverNote')}</p>}
+          {report.keptPeriods.length > 0 && <p role="note">{t('keptPeriods', { periods: months(report.keptPeriods) })}</p>}
+          {report.settledMonth && <p role="note">{t('settledMonth', { period: formatPeriod(report.settledMonth.period, undefined, locale) })}</p>}
+          {report.deposit && <p role="note">{t('deposit', { amount: formatMoney(report.deposit.amount, report.deposit.currency, { locale }) })}</p>}
+          {report.postTermination && <PostTerminationCharge contractId={contractId} occupancy={report.postTermination} />}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" onClick={onClose}>
+            {t('close')}
+          </Button>
+        </DialogFooter>
+      </Dialog>
+    );
   }
 
   const minimum = error instanceof ApiRequestError ? (error.details.minimum as string | undefined) : preview?.problem?.minimum;
@@ -124,6 +177,35 @@ export function TerminateDialog({ contractId, startDate, onClose, onSaved }: Pro
           <FormField label={t('reason')} hint={t('reasonHint')} error={reasonError} required>
             {(c) => <Textarea {...c} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />}
           </FormField>
+          <fieldset>
+            <legend className="text-sm font-medium text-[var(--color-text)]">{t('keysQuestion')}</legend>
+            <div className="mt-2 flex flex-wrap gap-4 text-sm">
+              <label className="inline-flex items-center gap-2">
+                <input type="radio" name="keys" value="yes" checked={keysReturned === 'yes'} onChange={() => setKeysReturned('yes')} />
+                {t('keysYes')}
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input type="radio" name="keys" value="no" checked={keysReturned === 'no'} onChange={() => setKeysReturned('no')} />
+                {t('keysNo')}
+              </label>
+            </div>
+            {keysError && <p className="mt-1 text-sm text-[var(--color-danger)]">{keysError}</p>}
+            {keysReturned === 'no' && <p className="mt-1 text-xs text-[var(--color-muted)]">{t('keysNoHint')}</p>}
+          </fieldset>
+          {keysReturned === 'yes' && (
+            <FormField label={t('deliveredAt')} hint={t('deliveredAtHint')} error={deliveredValid ? '' : t('dateInvalid')} required>
+              {(c) => (
+                <Input
+                  {...c}
+                  type="date"
+                  min={startDate?.slice(0, 10)}
+                  max={max}
+                  value={deliveredValue}
+                  onChange={(e) => setDeliveredAt(e.target.value)}
+                />
+              )}
+            </FormField>
+          )}
 
           <section aria-labelledby="termination-preview-title" className="rounded-lg border border-[var(--color-border)] p-3">
             <h3 id="termination-preview-title" className="text-sm font-semibold text-[var(--color-text)]">

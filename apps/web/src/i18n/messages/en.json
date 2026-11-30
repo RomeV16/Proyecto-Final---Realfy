@@ -234,6 +234,11 @@
    "TERMINATION_TOO_EARLY": "The termination cannot be before the start of the last issued period. Pick a date after the one shown or void that settlement.",
    "TERMINATION_IN_FUTURE": "The termination date cannot be in the future.",
    "TERMINATION_BEFORE_START": "The termination cannot be before the contract starts.",
+   "TERMINATION_SETTLEMENT_CHANGED": "The settlement of the termination month stopped being editable while terminating (it was approved at the same time). Nothing was terminated: check again what happens to each settlement.",
+   "POST_TERMINATION_CHARGE_EXISTS": "The charge for the occupancy after the termination already exists.",
+   "POST_TERMINATION_MOVE_OUT_CONFIRMED": "The move-out is already confirmed and the contract has no other settlement: collect it outside and record the payment. A charge nobody would collect is not left.",
+   "NO_POST_TERMINATION_OCCUPANCY": "The keys were not returned after the termination date: there is no later occupancy to charge.",
+   "PROPERTY_TAKEN": "Another rental occupies the property since the handover: it cannot be undone.",
    "SETTLEMENT_AFTER_CONTRACT_END": "The settlement is for a month after the end of the contract: it is not issued. Void it.",
    "HOLDER_NOT_FOUND": "The person holding the deposit was not found.",
    "INSTALLMENT_ALREADY_COLLECTED": "That installment is already collected.",
@@ -886,6 +891,7 @@
   },
   "invitationExpires": "Expires on {date}",
   "invitationExpired": "Invitation expired",
+  "invitationExpiredEmailRegistered": "Expired: the email already has an account",
   "neverLoggedIn": "Has not signed in yet",
   "pendingName": "Pending acceptance",
   "roleDialog": {
@@ -1771,7 +1777,7 @@
   },
   "termination": {
    "title": "Terminate contract",
-   "intro": "Terminating ends the contract early by decision of the parties. The effective date becomes the actual end: the last month is settled up to it and the property becomes available.",
+   "intro": "Terminating ends the contract early by decision of the parties. The effective date is the end of billing: the last month is settled up to it. The property becomes available when the keys are returned.",
    "date": "Effective date",
    "dateHint": "Today by default. It cannot be in the future or before the contract starts.",
    "dateInvalid": "Pick a date that is not in the future.",
@@ -1804,7 +1810,33 @@
    "afterEndAnnulTitle": "Void the settlement",
    "afterEndAnnulBody": "The settlement is for a month after the end of the contract and will be voided. Are you sure?",
    "afterEndAnnulled": "Settlement voided",
-   "afterEndAnnulFailed": "Could not void the settlement"
+   "afterEndAnnulFailed": "Could not void the settlement",
+   "keysQuestion": "Have the keys been returned?",
+   "keysYes": "Yes",
+   "keysNo": "Not yet",
+   "keysRequired": "Say whether the keys have been returned.",
+   "keysNoHint": "The property stays occupied by this contract until the handover is registered.",
+   "deliveredAt": "Date the keys were returned",
+   "deliveredAtHint": "The termination date by default. It cannot be in the future or before the contract starts.",
+   "resultTitle": "Contract terminated",
+   "pendingHandoverNote": "The keys have not been returned yet: the property stays occupied by this contract until «Register handover». Billing ends on the termination date.",
+   "keptPeriods": "Not recalculated: {periods}. Review that settlement.",
+   "postTermination": {
+    "title": "Occupancy after the termination",
+    "body": "The keys came back {days} days after the termination date (from {from} to {to}). Billing ends on the termination: those days are not charged on their own. Suggested amount, with the current rent pro rata: {amount}.",
+    "amount": "Charge amount",
+    "amountHint": "You can change the suggested one.",
+    "amountInvalid": "Enter an amount greater than zero, with up to two decimals.",
+    "reason": "Reason",
+    "reasonRequired": "Write the reason for the charge.",
+    "create": "Create the charge to the tenant",
+    "creating": "Creating…",
+    "created": "Charge created: the move-out of the deposit takes it.",
+    "createError": "Could not create the charge",
+    "askManagement": "If they must be charged, an Admin or a Manager creates the charge."
+   },
+   "settledMonth": "The settlement of {period} was already issued for the whole month and was left as is.",
+   "close": "Close"
   },
   "detail": {
    "title": "Contract details",
@@ -1868,6 +1900,8 @@
    "terminatedOn": "Terminated on",
    "terminationReason": "Reason for the termination",
    "terminationNoReason": "No reason recorded (terminated before it was kept).",
+   "handoverStatus": "Keys",
+   "pendingHandover": "Terminated, handover pending: the property stays occupied until «Register handover».",
    "deliveredOn": "Keys returned on",
    "notFound": "This contract does not exist or is no longer available.",
    "loadError": "The contract could not be loaded.",
@@ -8474,7 +8508,7 @@
    "undoHandoverDone": "Handover undone",
    "undoHandoverFailed": "The handover could not be undone",
    "handoverVsTerminate": "Register handover: the tenant left and returned the property; the last month is settled up to that date. Terminate: the contract ends early, with its reason.",
-   "handoverAfterTermination": "Terminated: register the handover when the tenant returns the keys. If it is after the termination date, it is settled up to the handover."
+   "handoverAfterTermination": "Terminated, handover pending: the property stays occupied until the handover is registered. Billing ends on the termination date; if the keys come back later, the days of occupancy are shown and a charge to the tenant can be created."
   },
   "handover": {
    "title": "Register the handover of the property",

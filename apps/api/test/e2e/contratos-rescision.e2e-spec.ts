@@ -372,7 +372,7 @@ describe('Contratos: rescisión (e2e)', () => {
       expect((await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '40000', reason: 'Otra vez' }).expect(409)).body.error).toBe('POST_TERMINATION_CHARGE_EXISTS');
     });
 
-    it('CP-3000 — con el egreso ya confirmado el cargo no se crea: 409 MOVE_OUT_CONFIRMED', async () => {
+    it('CP-3000 — con el egreso ya confirmado el cargo no se crea: 409 POST_TERMINATION_MOVE_OUT_CONFIRMED', async () => {
       const ctx = await context('cargo-egreso');
       const active = await october(ctx);
       await terminate(ctx, active.id, { terminationDate: '2026-11-10', reason: REASON, deliveredAt: '2026-11-20' }).expect(201);
@@ -380,7 +380,7 @@ describe('Contratos: rescisión (e2e)', () => {
         data: { tenantId: ctx.tenantId, contractId: active.id, date: new Date('2026-11-21'), currency: 'ARS', status: 'Confirmada', items: [], totalOwed: '0', depositAvailable: '0', netAmount: '0', confirmedAt: new Date() },
       });
       const res = await post(ctx, `contracts/${active.id}/post-termination-charge`, { amount: '30000', reason: 'Ocupó hasta el 20' }).expect(409);
-      expect(res.body.error).toBe('MOVE_OUT_CONFIRMED');
+      expect(res.body.error).toBe('POST_TERMINATION_MOVE_OUT_CONFIRMED');
       expect(await prisma.baseClient.pendingCharge.count({ where: { contractId: active.id } })).toBe(0);
     });
 
