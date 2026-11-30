@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import { LanguageSwitcher } from '@/components/layout/language-switcher';
 
 type Props = {
   children: React.ReactNode;
@@ -24,6 +25,10 @@ export default async function AuthLayout({ children, params }: Props) {
             R
           </span>
           <span className="wordmark text-[1.35rem]">Realfy</span>
+        </div>
+
+        <div className="absolute top-8 right-6 sm:right-12 lg:right-20">
+          <LanguageSwitcher />
         </div>
 
         <div className="w-full max-w-sm mx-auto page-enter">{children}</div>

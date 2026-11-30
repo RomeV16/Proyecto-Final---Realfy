@@ -18,7 +18,7 @@ import {
 import { localizedPath } from '@/i18n/locale-path';
 import { assignLocation, replaceLocation } from './hard-navigation';
 import { SessionExitCover } from '@/components/transition/session-exit-cover';
-import type { PortalAuthResponse } from '@realfy/shared';
+import type { PortalAuthResponse, UiLocale } from '@realfy/shared';
 
 interface PortalPerson {
   id: string;
@@ -26,13 +26,14 @@ interface PortalPerson {
   firstName: string;
   lastName: string;
   tenantId: string;
+  locale?: UiLocale;
 }
 
 interface PortalAuthContextValue {
   person: PortalPerson | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<PortalPerson>;
   logout: () => Promise<void>;
 }
 
@@ -97,9 +98,11 @@ export function PortalAuthProvider({ children }: { children: ReactNode }) {
       firstName: res.person.firstName,
       lastName: res.person.lastName,
       tenantId: res.person.tenantId,
+      locale: res.person.locale,
     };
     persistPortalPerson(personData);
     setPerson(personData);
+    return personData;
   }, []);
 
   // Igual que en el panel: la pantalla queda como estaba, tapada, hasta que carga el ingreso.

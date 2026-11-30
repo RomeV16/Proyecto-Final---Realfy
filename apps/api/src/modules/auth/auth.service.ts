@@ -148,6 +148,7 @@ export class AuthService {
           lastName: result.user.lastName,
           ...staffRoles(result.user.roles),
           tenantId: result.tenant.id,
+          locale: result.user.locale ?? 'es',
         },
         tokens,
       };
@@ -214,6 +215,7 @@ export class AuthService {
           lastName: user.lastName,
           ...staffRoles(user.roles),
           tenantId: user.tenantId,
+          locale: user.locale ?? 'es',
         },
         tokens,
       };
@@ -307,6 +309,16 @@ export class AuthService {
   /**
    * Logout — revokes all refresh tokens for the user.
    */
+  /** Guarda el idioma de la interfaz de la propia cuenta. */
+  async setLocale(userId: string, locale: string): Promise<{ locale: string }> {
+    const updated = await this.prisma.baseClient.user.update({
+      where: { id: userId },
+      data: { locale },
+      select: { locale: true },
+    });
+    return updated;
+  }
+
   async logout(userId: string): Promise<void> {
     await this.prisma.baseClient.refreshToken.updateMany({
       where: { userId },

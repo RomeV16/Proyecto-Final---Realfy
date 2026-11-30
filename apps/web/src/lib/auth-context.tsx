@@ -22,6 +22,7 @@ import { localizedPath } from '@/i18n/locale-path';
 import { assignLocation, replaceLocation } from './hard-navigation';
 import { SessionExitCover } from '@/components/transition/session-exit-cover';
 import type { AuthResponse, SessionUser } from '@realfy/shared';
+import { localeToApplyAfterLogin, pathInLocale, savedLocaleOf } from './locale-preference';
 
 /** El usuario de la sesión: `roles` decide los permisos (unión) y `role` es el principal, para mostrar. */
 type User = StoredUser;
@@ -45,6 +46,7 @@ function toUser(value: unknown): User | null {
     role: typeof u.role === 'string' && u.role !== '' ? u.role : roles[0],
     roles,
     tenantId: text(u.tenantId),
+    ...(savedLocaleOf(u) ? { locale: savedLocaleOf(u)! } : {}),
   };
 }
 
@@ -52,7 +54,7 @@ const sameUser = (a: User | null, b: User) => !!a && JSON.stringify(a) === JSON.
 
 /** Respuesta de una API anterior a los roles múltiples (solo `role`): su rol vale como lista de uno. */
 function legacyUser(u: AuthResponse['user']): User {
-  return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, role: u.role, roles: [u.role], tenantId: u.tenantId };
+  return { id: u.id, email: u.email, firstName: u.firstName, lastName: u.lastName, role: u.role, roles: [u.role], tenantId: u.tenantId, ...(savedLocaleOf(u) ? { locale: savedLocaleOf(u)! } : {}) };
 }
 
 interface AuthContextValue {
@@ -111,11 +113,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .then((res) => {
           const next = toUser(res);
           if (!next || loggingOut.current) return;
+          // Si el idioma guardado cambió desde otro dispositivo, esta pantalla pasa a él; solo cuando difiere del actual.
+          const prevLocale = getStoredUser()?.locale;
+          const switchTo = next.locale && next.locale !== prevLocale ? localeToApplyAfterLogin(next) : null;
           setUser((prev) => {
             if (!prev || prev.id !== next.id || sameUser(prev, next)) return prev;
             setStoredUser(next);
             return next;
           });
+          if (switchTo) {
+            replaceLocation(pathInLocale(window.location.pathname, switchTo) + window.location.search + window.location.hash);
+          }
         })
         .catch(() => undefined)
         .finally(() => {

@@ -171,6 +171,14 @@
   },
   "unreadCount": "{count, plural, one {# aviso sin leer} other {# avisos sin leer}}"
  },
+ "language": {
+  "label": "Idioma",
+  "names": {
+   "es": "Español",
+   "en": "Inglés"
+  },
+  "scopeNote": "El inglés cubre la interfaz y los mensajes de error; los PDF, las planillas y las notificaciones se emiten en español."
+ },
  "dataTable": {
   "pagination": {
    "label": "Paginación",

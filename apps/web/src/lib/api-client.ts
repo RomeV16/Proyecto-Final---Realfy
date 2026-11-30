@@ -1,3 +1,4 @@
+import { isUiLocale, type UiLocale } from '@realfy/shared';
 import { WIZARD_DRAFT_PREFIX } from './wizard-draft';
 import { createApiClient, ApiRequestError, type BlobResult } from './create-api-client';
 
@@ -26,6 +27,8 @@ export interface StoredUser {
   /** Todos los roles: los permisos son la unión. */
   roles: string[];
   tenantId: string;
+  /** Idioma de la interfaz guardado en la cuenta. */
+  locale?: UiLocale;
 }
 
 /**
@@ -59,6 +62,7 @@ export function getStoredUser(): StoredUser | null {
       firstName: text(u.firstName),
       lastName: text(u.lastName),
       tenantId: text(u.tenantId),
+      ...(isUiLocale(u.locale) ? { locale: u.locale } : {}),
     };
   } catch {
     return null;

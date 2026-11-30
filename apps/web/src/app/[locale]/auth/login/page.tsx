@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { transition } from '@/lib/transition-store';
 import { userRoles } from '@/lib/permissions';
 import { assignLocation } from '@/lib/hard-navigation';
+import { localeToApplyAfterLogin, pathInLocale } from '@/lib/locale-preference';
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001/api';
@@ -71,9 +72,11 @@ export default function LoginPage() {
       const res = await loginRes.json() as AuthResponse;
       setStoredUser(res.user);
       // Si llegó acá desde una pantalla del panel, vuelve a ella.
+      // Con el idioma guardado en la cuenta distinto del de esta pantalla, se la lleva a su idioma.
+      const savedLocale = localeToApplyAfterLogin(res.user);
       const back = safeRedirectTarget(window.location.search);
       if (back) {
-        assignLocation(back);
+        assignLocation(savedLocale ? pathInLocale(back, savedLocale) : back);
         return;
       }
       // Play the cinematic login → panel transition; it covers the navigation.
@@ -83,7 +86,8 @@ export default function LoginPage() {
         roles: userRoles(res.user),
       });
       setExiting(true);
-      router.push('/dashboard');
+      if (savedLocale) router.push('/dashboard', { locale: savedLocale });
+      else router.push('/dashboard');
     } catch (err) {
       setServerError(
         loginErrorText(err, {

@@ -171,6 +171,14 @@
   },
   "unreadCount": "{count, plural, one {# unread notification} other {# unread notifications}}"
  },
+ "language": {
+  "label": "Language",
+  "names": {
+   "es": "Spanish",
+   "en": "English"
+  },
+  "scopeNote": "English covers the interface and the error messages; PDFs, spreadsheets and notifications are issued in Spanish."
+ },
  "dataTable": {
   "pagination": {
    "label": "Pagination",
