@@ -523,7 +523,8 @@ export class PersonsService {
 
   /**
    * Crea una invitación al portal para un inquilino. Devuelve el token con el
-   * que la persona define su contraseña; vence a los 7 días.
+   * que la persona define su contraseña; vence a los 7 días. Las invitaciones
+   * pendientes anteriores de la persona vencen en ese momento: solo la última sirve.
    */
   async createPortalInvitation(personId: string) {
     const person = await this.prisma.client.person.findFirst({
@@ -551,14 +552,26 @@ export class PersonsService {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    const invitation = await this.prisma.baseClient.portalInvitation.create({
-      data: {
-        personId,
-        tenantId,
-        invitedByUserId: userId,
-        token,
-        expiresAt,
-      },
+    // Una invitación nueva deja sin efecto las pendientes anteriores de la persona, en la misma transacción y con la
+    // persona bloqueada: dos invitaciones a la vez no quedan las dos vivas.
+    const invitation = await this.prisma.baseClient.$transaction(async (tx: any) => {
+      await tx.$queryRaw`
+        -- incluye eliminados: bloqueo por id de la persona ya validada arriba (viva); solo ordena las invitaciones.
+        SELECT id FROM persons WHERE id = ${personId} AND "tenantId" = ${tenantId} FOR UPDATE`;
+      const now = new Date();
+      await tx.portalInvitation.updateMany({
+        where: { personId, acceptedAt: null, expiresAt: { gt: now } },
+        data: { expiresAt: now },
+      });
+      return tx.portalInvitation.create({
+        data: {
+          personId,
+          tenantId,
+          invitedByUserId: userId,
+          token,
+          expiresAt,
+        },
+      });
     });
 
     this.logger.log(

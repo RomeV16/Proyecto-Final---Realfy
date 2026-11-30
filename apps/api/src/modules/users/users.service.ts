@@ -375,9 +375,10 @@ export class UsersService {
     const result = await this.prisma.baseClient.$transaction(async (tx: any) => {
       // Reclama la invitación primero: si dos pedidos llegan juntos, solo uno
       // pasa de acceptedAt = null.
+      const now = new Date();
       const claimed = await tx.userInvitation.updateMany({
-        where: { id: invitation.id, acceptedAt: null },
-        data: { acceptedAt: new Date() },
+        where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
+        data: { acceptedAt: now },
       });
       if (claimed.count !== 1) {
         throw new BadRequestException({
@@ -385,6 +386,12 @@ export class UsersService {
           message: 'This invitation has already been accepted',
         });
       }
+      // Un correo, una cuenta: las demás invitaciones pendientes de ese correo (de esta o de otra inmobiliaria) vencen
+      // en la misma transacción y ya no se pueden usar.
+      await tx.userInvitation.updateMany({
+        where: { email: { equals: invitation.email, mode: 'insensitive' }, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
+        data: { expiresAt: now },
+      });
       return tx.user.create({
         data: {
           email: normalizeLoginEmail(invitation.email),

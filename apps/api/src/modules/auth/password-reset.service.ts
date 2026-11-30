@@ -188,9 +188,10 @@ export class PasswordResetService {
     await this.prisma.baseClient.$transaction(async (tx: any) => {
       // El updateMany condicionado a usedAt: null es el que garantiza el
       // uso único aunque lleguen dos pedidos a la vez.
+      const now = new Date();
       const claimed = await tx.passwordResetToken.updateMany({
-        where: { id: row.id, usedAt: null },
-        data: { usedAt: new Date() },
+        where: { id: row.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
       });
       if (claimed.count !== 1) {
         throw new BadRequestException({
@@ -198,6 +199,11 @@ export class PasswordResetService {
           message: 'This link has already been used',
         });
       }
+      // Los demás enlaces pendientes de la persona (dos pedidos a la vez dejaban dos vivos) dejan de servir.
+      await tx.passwordResetToken.updateMany({
+        where: { userId: row.userId, usedAt: null, id: { not: row.id } },
+        data: { usedAt: now },
+      });
       await tx.user.update({ where: { id: row.userId }, data: { passwordHash } });
       await tx.refreshToken.updateMany({
         where: { userId: row.userId },

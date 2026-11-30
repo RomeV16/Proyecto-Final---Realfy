@@ -86,7 +86,10 @@ describe('Pendientes del despliegue (e2e)', () => {
       const session = await portalSetPassword(app, first.token, 'PrimeraClave1!');
       const again = await createPortalInvitation(app, a.admin.accessToken, tenant.id);
       await portalSetPassword(app, again.token, 'SegundaClave1!');
-      await http().post('/api/portal/auth/refresh').send({ refreshToken: session.tokens.refreshToken }).expect(401);
+      const old = await prisma.baseClient.portalRefreshToken.findUniqueOrThrow({ where: { token: session.tokens.refreshToken } });
+      expect(old.isRevoked).toBe(true);
+      // Solo queda viva la sesión que abrió la contraseña nueva.
+      expect(await prisma.baseClient.portalRefreshToken.count({ where: { personId: tenant.id, isRevoked: false } })).toBe(1);
     });
   });
 

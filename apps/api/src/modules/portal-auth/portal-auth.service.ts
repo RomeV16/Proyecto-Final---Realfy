@@ -283,17 +283,31 @@ export class PortalAuthService {
         // credencial activa de una persona eliminada.
         await assertPersonsActive(tx, [invitation.personId]);
 
-        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos.
+        // Se reclama la invitación primero y de forma condicional: dos pedidos a la vez no la aceptan los dos, y una que
+        // venció mientras tanto (porque se emitió o se aceptó otra) ya no se acepta.
+        const now = new Date();
         const claimed = await tx.portalInvitation.updateMany({
-          where: { id: invitation.id, acceptedAt: null },
-          data: { acceptedAt: new Date() },
+          where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: now } },
+          data: { acceptedAt: now },
         });
         if (claimed.count === 0) {
-          throw new BadRequestException({
-            error: 'INVITATION_ALREADY_ACCEPTED',
-            message: 'This invitation has already been used',
-          });
+          const current = await tx.portalInvitation.findUnique({ where: { id: invitation.id }, select: { acceptedAt: true } });
+          throw new BadRequestException(
+            current?.acceptedAt
+              ? { error: 'INVITATION_ALREADY_ACCEPTED', message: 'This invitation has already been used' }
+              : { error: 'INVITATION_EXPIRED', message: 'This invitation has expired' },
+          );
         }
+        // Aceptar una invitación vence todas las demás pendientes de la persona y cierra las sesiones anteriores: la
+        // contraseña nueva es la única que vale.
+        await tx.portalInvitation.updateMany({
+          where: { personId: invitation.personId, acceptedAt: null, expiresAt: { gt: now }, id: { not: invitation.id } },
+          data: { expiresAt: now },
+        });
+        await tx.portalRefreshToken.updateMany({
+          where: { personId: invitation.personId, isRevoked: false },
+          data: { isRevoked: true },
+        });
 
         // Upsert credential — person may already have one from a previous invitation
         const credential = await tx.inquilinoCredential.upsert({
