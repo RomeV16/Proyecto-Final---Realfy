@@ -197,6 +197,11 @@ describe('Restauración de eliminados (e2e)', () => {
     expect(perfilAntes.deletedAt).not.toBeNull();
     const perfilJunto = await rawPrisma().providerProfile.findUniqueOrThrow({ where: { personId: junto.id } });
     expect(perfilJunto).toMatchObject({ deletedAt: null, deletedById: null, isActive: true });
+    // CP-3119: el perfil que vuelve deja su propia fila de auditoría, como la baja.
+    const cascade = await restoreAudits(perfilJunto.id, 'persons.restore-cascade');
+    expect(cascade).toHaveLength(1);
+    expect(cascade[0]).toMatchObject({ action: 'UPDATE', entity: 'ProviderProfile' });
+    expect((cascade[0].changes as any).after).toMatchObject({ deletedAt: null });
   });
 
   it('CP-3092 — vuelven solo los interesados arrastrados por la baja; el eliminado por separado se informa y se restaura aparte', async () => {
@@ -406,6 +411,11 @@ describe('Restauración de eliminados (e2e)', () => {
     await http().get(`/api/public/${slug}/properties/${casa.id}`).expect(404);
     const aviso = await rawPrisma().propertyListing.findFirstOrThrow({ where: { propertyId: casa.id } });
     expect(aviso.status).toBe('Pausado');
+    // CP-3119: cada aviso pausado deja su fila de auditoría.
+    const pausa = await restoreAudits(aviso.id, 'properties.restore-cascade');
+    expect(pausa).toHaveLength(1);
+    expect(pausa[0]).toMatchObject({ action: 'UPDATE', entity: 'PropertyListing' });
+    expect((pausa[0].changes as any)).toMatchObject({ before: { status: 'Publicado' }, after: { status: 'Pausado' } });
     // Volver a publicarla es una decisión explícita.
     await publicar();
     expect(idsOf((await http().get(`/api/public/${slug}/properties`).expect(200)).body)).toEqual([casa.id]);
