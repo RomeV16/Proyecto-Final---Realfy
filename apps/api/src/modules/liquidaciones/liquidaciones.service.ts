@@ -1,4 +1,5 @@
 import { lockContract, runLocked } from '../contracts/contract-editable-fields';
+import { closedBillingEnd } from '../contracts/contract-end';
 import {
   Injectable,
   Logger,
@@ -428,6 +429,8 @@ function generatedContracts(period: Date, monthEnd: Date) {
       { isActive: true, actualEndDate: { gte: period } },
       // Con la entrega registrada el contrato queda Vencido e inactivo, pero su último mes se liquida hasta la entrega.
       { status: ContractStatus.Vencido, actualEndDate: { gte: period } },
+      // Lo mismo un rescindido: su último mes se liquida hasta la rescisión (el armado lo topea con `billingEndDate`).
+      { status: ContractStatus.Rescindido, actualEndDate: { gte: period } },
     ],
   };
 }
@@ -667,7 +670,8 @@ export class LiquidacionesService implements OnModuleInit {
         const locked = await lockContract(tx, tenantId, contract.id);
         if (
           !locked ||
-          [ContractStatus.Rescindido, ContractStatus.Renovado, ContractStatus.Archivado].includes(locked.status) ||
+          [ContractStatus.Renovado, ContractStatus.Archivado].includes(locked.status) ||
+          (locked.status === ContractStatus.Rescindido && !locked.actualEndDate) ||
           (locked.actualEndDate && locked.actualEndDate.getTime() < period.getTime())
         ) {
           return null;
@@ -1411,6 +1415,7 @@ export class LiquidacionesService implements OnModuleInit {
     }
     const fromStatus = liquidacion.status as LiquidacionStatus;
     assertTransition(liquidacionMachine, fromStatus, toStatus);
+    await this.assertWithinContractEnd(tx, id, toStatus);
 
     // Pagada no es una decisión de nadie (DEF-250): la fija el registro de los cobros cuando
     // cubren el total. Marcarla a mano dejaría la liquidación saldada sin recibo, caja ni
@@ -3791,5 +3796,26 @@ export class LiquidacionesService implements OnModuleInit {
       .map(({ id, error, message }) => ({ id, error: error!, message: message! }));
     this.logger.log(`Bulk ${action} completed`, { processed, failed: failures.length, total: results.length });
     return { processed, failed: failures.length, total: results.length, failures };
+  }
+
+  /**
+   * Una liquidación de un mes posterior al fin de un contrato cerrado no avanza hacia la emisión (Revisión, Aprobada
+   * o Enviada): se anula. Cubre lo que quedó de antes de que la rescisión fijara el fin real; un cierre nuevo ya no
+   * deja borradores después del fin. Lee el contrato sin bloquearlo (orden de bloqueos: contrato antes que
+   * liquidación); la rescisión no termina mientras exista un borrador posterior, así que no hay carrera.
+   */
+  private async assertWithinContractEnd(tx: any, liquidacionId: string, toStatus: LiquidacionStatus) {
+    if (![LiquidacionStatus.Revision, LiquidacionStatus.Aprobada, LiquidacionStatus.Enviada].includes(toStatus)) return;
+    const row = await tx.liquidacion.findFirst({
+      where: { id: liquidacionId },
+      select: { period: true, contract: { select: { status: true, isActive: true, closedAt: true, actualEndDate: true } } },
+    });
+    const end = row?.contract ? closedBillingEnd(row.contract) : null;
+    if (!end || new Date(row.period).getTime() <= monthOf(end).getTime()) return;
+    throw new ConflictException({
+      error: 'SETTLEMENT_AFTER_CONTRACT_END',
+      message: `El contrato terminó el ${end.toISOString().slice(0, 10)}: esta liquidación es de un mes posterior y no se emite. Anulala.`,
+      contractEnd: end.toISOString().slice(0, 10),
+    });
   }
 }

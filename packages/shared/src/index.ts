@@ -831,6 +831,7 @@ export {
   ToggleFollowUpTaskSchema,
   OralExtensionSchema,
   HandoverSchema,
+  TerminateContractSchema,
   RenewalRuleSchema,
   RenewContractSchema,
 } from './schemas/follow-up.schema';
@@ -839,6 +840,7 @@ export type {
   UpdateFollowUpInput,
   OralExtensionInput,
   RenewContractInput,
+  TerminateContractInput,
 } from './schemas/follow-up.schema';
 
 // Honorarios (D10): motor y esquemas

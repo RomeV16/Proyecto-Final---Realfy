@@ -45,6 +45,10 @@ function build(over: Over = {}) {
       findFirst: jest.fn().mockResolvedValue(over.lastIssued ?? null),
       findMany: jest.fn().mockImplementation((args: any) => {
         if (args.where.status?.in) return Promise.resolve(over.later ?? []);
+        // La evaluación del fin (`contract-end.ts`) lee de una vez las liquidaciones desde el mes del fin.
+        if (args.where.status?.not === 'Anulada' && args.where.period?.gte) {
+          return Promise.resolve((over.later ?? []).map((l: any) => ({ status: 'Borrador', total: 0, lineItems: [], ...l })));
+        }
         if (args.where.OR) return Promise.resolve(over.afterHandover ?? []);
         return Promise.resolve(over.beyond ?? []);
       }),
@@ -94,7 +98,7 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571, CP
     expect(tx.$queryRaw).toHaveBeenCalled();
     expect(tx.contract.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
-      data: { actualEndDate: utc(2026, 11, 15), status: 'Vencido', isActive: false, closedAt: expect.any(Date) },
+      data: { actualEndDate: utc(2026, 11, 15), deliveredAt: utc(2026, 11, 15), status: 'Vencido', isActive: false, closedAt: expect.any(Date) },
     });
     expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { contractId: 'c1', status: 'Pending' }, data: { status: 'Skipped' } });
     expect(followUps.closeOpenIds).toHaveBeenCalledWith(tx, 'c1', 'Devuelto');
@@ -131,7 +135,8 @@ describe('ContractHandoverService — registrar la entrega (CP-2570, CP-2571, CP
     await expect(build({ later: [{ id: 'l1', period: utc(2026, 12, 1) }] }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
       response: { error: 'CONTRACT_HAS_DRAFT_SETTLEMENTS' },
     });
-    await expect(build({ contract: { id: 'c1', status: 'Rescindido', startDate: utc(2026, 1, 1) } }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
+    // Un rescindido que ya registró la entrega de las llaves no la registra otra vez.
+    await expect(build({ contract: { id: 'c1', status: 'Rescindido', startDate: utc(2026, 1, 1), deliveredAt: utc(2026, 11, 10) } }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({
       response: { error: 'CONTRACT_NOT_ACTIVE' },
     });
     await expect(build({ contract: null }).service.register('c1', { deliveredAt: '2026-11-15' })).rejects.toMatchObject({ response: { error: 'CONTRACT_NOT_FOUND' } });
@@ -175,7 +180,7 @@ describe('ContractHandoverService — deshacer la entrega (CP-2664)', () => {
     expect(contracts.assertNoOverlap).toHaveBeenCalled();
     expect(tx.contract.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
-      data: { status: 'Activo', isActive: true, actualEndDate: null, closedAt: null },
+      data: { status: 'Activo', isActive: true, actualEndDate: null, closedAt: null, deliveredAt: null },
     });
     expect(tx.adjustmentSchedule.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['s1', 's2'] }, status: 'Skipped' }, data: { status: 'Pending' } });
     expect(followUps.reopen).toHaveBeenCalledWith(tx, ['f1']);

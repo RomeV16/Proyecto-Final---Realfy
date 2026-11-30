@@ -274,10 +274,6 @@
     "Gerente",
     "Ventas"
   ],
-  "src/modules/contracts/contracts.controller.ts#ContractsController.terminate": [
-    "Admin",
-    "Gerente"
-  ],
   "src/modules/contracts/contracts.controller.ts#ContractsController.calculateAdjustment": [
     "Admin",
     "Gerente",
@@ -487,6 +483,14 @@
     "Admin",
     "Gerente",
     "Ventas"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.terminate": [
+    "Admin",
+    "Gerente"
+  ],
+  "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.terminatePreview": [
+    "Admin",
+    "Gerente"
   ],
   "src/modules/follow-ups/follow-ups.controller.ts#ContractExpirationsController.extend": [
     "Admin",

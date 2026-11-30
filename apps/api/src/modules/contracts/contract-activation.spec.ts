@@ -694,11 +694,11 @@ describe('ContractsService — activación del contrato', () => {
     });
   });
 
-  describe('liberar la propiedad al rescindir', () => {
+  describe('liberar la propiedad al cerrar', () => {
+    // La rescisión y la entrega liberan la propiedad con `releaseProperty`, dentro de su transacción.
     const ACTIVE = { ...DRAFT, status: 'Activo' };
 
     beforeEach(() => {
-      mocks.client.contract.findFirst.mockResolvedValue(ACTIVE);
       mocks.client.propertyOperation.findFirst.mockResolvedValue({
         id: OPERATION_ID,
         operationType: 'Alquiler',
@@ -707,7 +707,7 @@ describe('ContractsService — activación del contrato', () => {
     });
 
     it('vuelve la operación a disponible si no queda otro alquiler activo', async () => {
-      await service.terminate(CONTRACT_ID);
+      await service.releaseProperty(mocks.client, ACTIVE);
 
       expect(mocks.client.contract.count).toHaveBeenCalledWith({
         where: {
@@ -726,7 +726,7 @@ describe('ContractsService — activación del contrato', () => {
     it('la deja alquilada si otro contrato activo sigue ocupándola', async () => {
       mocks.client.contract.count.mockResolvedValue(1);
 
-      await service.terminate(CONTRACT_ID);
+      await service.releaseProperty(mocks.client, ACTIVE);
 
       expect(mocks.client.propertyOperation.update).not.toHaveBeenCalled();
     });
@@ -738,43 +738,9 @@ describe('ContractsService — activación del contrato', () => {
         state: 'Suspendido',
       });
 
-      await service.terminate(CONTRACT_ID);
+      await service.releaseProperty(mocks.client, ACTIVE);
 
       expect(mocks.client.propertyOperation.update).not.toHaveBeenCalled();
-    });
-
-    it('rescindir un borrador no toca la propiedad', async () => {
-      mocks.client.contract.findFirst.mockResolvedValue(DRAFT);
-
-      await service.terminate(CONTRACT_ID);
-
-      expect(mocks.client.propertyOperation.findFirst).not.toHaveBeenCalled();
-    });
-
-    it('no rescinde dos veces', async () => {
-      mocks.client.contract.findFirst.mockResolvedValue({ ...ACTIVE, status: 'Rescindido' });
-
-      const body = await rejection(service.terminate(CONTRACT_ID));
-
-      expect(body.error).toBe('INVALID_TRANSITION');
-    });
-
-    it('rescindir deja el contrato inactivo, sin cronograma pendiente y sin seguimientos abiertos', async () => {
-      await service.terminate(CONTRACT_ID);
-
-      expect(mocks.client.contract.update).toHaveBeenCalledWith({
-        where: { id: CONTRACT_ID },
-        data: { status: 'Rescindido', isActive: false, closedAt: expect.any(Date) },
-      });
-      expect(mocks.client.propertyOperation.update).toHaveBeenCalledWith({
-        where: { id: OPERATION_ID, state: 'Alquilado' },
-        data: { state: 'Disponible' },
-      });
-      expect(mocks.client.adjustmentSchedule.updateMany).toHaveBeenCalledWith({
-        where: { contractId: CONTRACT_ID, status: 'Pending' },
-        data: { status: 'Skipped' },
-      });
-      expect(mocks.client.contractFollowUp.updateMany).toHaveBeenCalled();
     });
   });
 

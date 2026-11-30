@@ -288,6 +288,7 @@ describe('Properties (e2e)', () => {
       await request(app.getHttpServer())
         .post(`/api/contracts/${contract.body.id}/terminate`)
         .set(auth)
+        .send({ reason: 'Rescisión de prueba' })
         .expect(201);
 
       await request(app.getHttpServer())

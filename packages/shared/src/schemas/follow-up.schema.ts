@@ -59,6 +59,18 @@ export const HandoverSchema = z
   })
   .strict();
 
+/**
+ * Rescindir un contrato: la fecha efectiva (por defecto hoy; no futura, porque no hay rescisiones programadas) y el
+ * motivo, obligatorio. La fecha queda como fin real con las mismas reglas que la entrega.
+ */
+export const TerminateContractSchema = z
+  .object({
+    terminationDate: dateOnly.optional(),
+    reason: z.string().trim().min(3, 'Reason is required').max(1000),
+  })
+  .strict();
+export type TerminateContractInput = z.infer<typeof TerminateContractSchema>;
+
 /** Regla de ajuste del período renovado; lo omitido sigue como estaba. */
 export const RenewalRuleSchema = z
   .object({

@@ -80,63 +80,26 @@ describe('ContractsService — disparo del resumen de cierre', () => {
   });
 
   describe('sin esperar la redaccion', () => {
-    /** Una generación que nunca termina, como una llamada al modelo colgada. */
-    function withHangingGeneration() {
+    // La rescisión y la entrega piden el resumen con `summarizeClosure` después de confirmar el cierre.
+    it('pide el resumen sin esperar a que este escrito', async () => {
       const mocks = buildMocks();
       mocks.closureSummaries.generateOnClosure.mockReturnValue(new Promise(() => {}));
-      return mocks;
-    }
-
-    it('rescinde el contrato sin esperar a que el resumen este escrito', async () => {
-      const mocks = withHangingGeneration();
       const built = await buildService(mocks);
       module = built.module;
 
-      await expect(built.service.terminate(CONTRACT_ID)).resolves.toBeDefined();
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalled();
+      expect(built.service.summarizeClosure(TENANT_ID, CONTRACT_ID)).toBeUndefined();
+      expect(mocks.closureSummaries.bust).toHaveBeenCalledWith(TENANT_ID, CONTRACT_ID);
+      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalledWith(TENANT_ID, CONTRACT_ID);
     });
 
     it('no propaga la falla de la generacion al cierre', async () => {
       const mocks = buildMocks();
-      mocks.closureSummaries.generateOnClosure.mockRejectedValue(
-        new Error('el modelo no responde'),
-      );
+      mocks.closureSummaries.generateOnClosure.mockRejectedValue(new Error('el modelo no responde'));
       const built = await buildService(mocks);
       module = built.module;
 
-      await expect(built.service.terminate(CONTRACT_ID)).resolves.toBeDefined();
-    });
-  });
-
-  describe('terminate', () => {
-    it('resume la gestion cuando el contrato se rescinde', async () => {
-      const mocks = buildMocks();
-      const built = await buildService(mocks);
-      module = built.module;
-
-      await built.service.terminate(CONTRACT_ID);
-
-      expect(mocks.closureSummaries.generateOnClosure).toHaveBeenCalledWith(
-        TENANT_ID,
-        CONTRACT_ID,
-      );
-    });
-
-    it('registra la fecha de cierre en la misma transicion', async () => {
-      const mocks = buildMocks();
-      const built = await buildService(mocks);
-      module = built.module;
-
-      await built.service.terminate(CONTRACT_ID);
-
-      expect(mocks.prisma.client.contract.update).toHaveBeenCalledWith({
-        where: { id: CONTRACT_ID },
-        data: {
-          status: 'Rescindido',
-          isActive: false,
-          closedAt: expect.any(Date),
-        },
-      });
+      expect(() => built.service.summarizeClosure(TENANT_ID, CONTRACT_ID)).not.toThrow();
+      await new Promise((resolve) => setImmediate(resolve));
     });
   });
 
