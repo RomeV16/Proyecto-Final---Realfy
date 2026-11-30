@@ -142,6 +142,8 @@ describe('ReadPolicyManager', () => {
     const user = userEvent.setup();
     renderManager();
     expect((await screen.findAllByText('Archivos de documentos de personas'))[0]).toBeInTheDocument();
+    // M2 de la revisión del PR #284: no promete lo que todavía no rige para los documentos ya cargados.
+    expect(screen.getAllByText(/almacén cifrado/)[0]).toHaveTextContent(/todavía no los oculta/);
     expect(box('Archivos de documentos', 'Administrador')).toBeDisabled();
     expect(box('Archivos de documentos', 'Gerente')).toBeChecked();
     for (const role of ['Ventas', 'Soporte', 'Marketing']) expect(box('Archivos de documentos', role)).not.toBeChecked();
