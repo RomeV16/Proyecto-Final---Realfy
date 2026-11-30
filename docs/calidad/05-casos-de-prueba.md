@@ -2977,6 +2977,17 @@ Banda CP-3580 a CP-3639 (usados aquí CP-3588 a CP-3598). Origen: plan de elimin
 | CP-3597 | Consulta del micrositio contra la eliminación del embudo | si el embudo elegido se eliminó mientras esperaba, elige otra vez; sin ninguno vivo responde 409 `NO_PIPELINE_CONFIGURED` sin crear nada | `modules/public/public.service.spec.ts::CP-3597` | verde (30 nov, local) |
 | CP-3598 | Ensayo de la migración | con la semilla ampliada (un embudo pausado en la otra inmobiliaria y cuatro etapas): ninguna fila nace eliminada ni arrastrada, los conteos, la pausa y el orden no cambian, los dos únicos existen con el predicado `("deletedAt" IS NULL)` y no queda un único completo | `test/migration-data/checks/64_eliminacion_logica_embudos_y_etapas.sql` | verde (30 nov, local: el ensayo contra `main` pasó con 53 verificaciones) |
 
+## Revisión de la eliminación lógica de embudos: restaurar una persona y bloqueos (DEF-652)
+
+Banda CP-3613 a CP-3639 (usados aquí CP-3613 a CP-3616). Origen: revisión independiente del pedido #288 (bloqueo B1 y observaciones menores). Los casos e2e se escribieron primero y fallaron contra la rama revisada (2 de 2); todo lo marcado verde se ejecutó en local.
+
+| ID | Caso | Resultado esperado | Automatización | Estado |
+|---|---|---|---|---|
+| CP-3613 | Restaurar una persona con su interesado en un embudo eliminado | persona con un interesado abierto; se elimina la persona y después el embudo (ya sin vivos); restaurar la persona responde `leadsRestored: []` y `leadsNotRestored: [{ id, reason: "pipeline-deleted" }]`, el interesado sigue eliminado y la persona vuelve | `e2e/eliminacion-logica-embudos.e2e-spec.ts::CP-3613` | verde (30 nov, local); rojo antes |
+| CP-3614 | Lo mismo por el proveedor, y la etapa eliminada | restaurar un proveedor no revive al interesado del embudo eliminado (lo informa); el de una etapa eliminada de un embudo vivo vuelve en la etapa por defecto y se puede mover | `e2e/eliminacion-logica-embudos.e2e-spec.ts::CP-3614` | verde (30 nov, local); rojo antes |
+| CP-3615 | El resumen de la web | los interesados de un embudo eliminado se cuentan en una línea aparte con su motivo, en los dos idiomas | `components/restore/restore.test.tsx::CP-3615` | verde (30 nov, local) |
+| CP-3616 | Bloqueos y carreras del embudo | el bloqueo del embudo filtra la inmobiliaria (uno ajeno no se bloquea: 404); agregar una etapa toma el embudo y relee vivo en una transacción (eliminado en el medio: 404 sin escribir); editar una etapa o un embudo eliminados en el medio responde 404 en lugar de 500 | `modules/pipelines/pipelines.service.spec.ts::CP-3616` | verde (30 nov, local) |
+
 ## Pruebas que dependían de la fecha y el «hoy» de Buenos Aires (DEF-676 a DEF-678)
 
 Banda CP-3760 a CP-3779 (usados CP-3760 a CP-3764 y CP-3766). Origen: el 1 de diciembre a las 0 UTC el pipeline de `main` quedó en rojo en tres pruebas e2e que daban por futura una fecha fija o armaban el mes con la hora de la máquina (DEF-678); dos de ellas mostraban además que el panel y las reglas vigentes de un contrato tomaban el día de UTC y no el de Buenos Aires (DEF-676, DEF-677). Los casos fijan el reloj con `jest.useFakeTimers` a la 1 y a las 4 UTC del 1 de diciembre: a la 1 en Buenos Aires todavía es 30 de noviembre.

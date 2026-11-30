@@ -497,6 +497,7 @@ el registro oficial; este archivo es la copia versionada.
 | DEF-647 | Las confirmaciones de eliminar una plantilla no dicen qué deja de pasar, y la de correo pregunta «¿Estás seguro…?» | Baja | — | CP-3581, CP-3583 | — | Corregido (30 nov) |
 | DEF-648 | Eliminar una etapa o un embudo los borra en duro: no queda ni la fila ni quién lo hizo | Media | — | CP-3588, CP-3590, CP-3593 | — | Corregido (30 nov) |
 | DEF-649 | Un embudo con un interesado eliminado no se puede eliminar nunca | Baja | — | CP-3590, CP-1597 | — | Corregido (30 nov) |
+| DEF-652 | Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado | Media | — | CP-3613, CP-3614 | — | Corregido (30 nov) |
 | DEF-676 | Entre las 0 y las 3 UTC del día 1 la serie de ocupación y la de morosidad del panel ya muestran el mes siguiente | Baja | — | CP-3760, CP-3761, CP-3762, CP-3766, CP-3015 | — | Corregido (1 dic) |
 | DEF-677 | Sin fecha, las reglas vigentes de un contrato se leen al instante UTC: de noche un convenio desde mañana ya figura vigente | Baja | — | CP-3763, CP-3764, CP-396 | — | Corregido (1 dic) |
 | DEF-678 | Tres pruebas e2e dependían de la fecha y de la hora del día y dejaron en rojo el pipeline de `main` el 1 de diciembre | Media | — | CP-396 | — | Corregido (1 dic) |
@@ -6648,6 +6649,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** solo los interesados sin eliminar impiden la baja; los eliminados quedan en el embudo eliminado y restaurarlos responde 409 `LEAD_PIPELINE_DELETED`. El mensaje y el aviso de la web (es/en) dicen «sin eliminar».
 - **Prueba de regresión:** CP-3590, CP-1597.
 - **Evidencia rojo/verde:** CP-3590 respondía 409 con 2 (vivo y eliminado) contra la rama anterior; con la corrección, 409 con 1 y, sin el vivo, 200. Ejecutado en local (30 nov).
+
+## DEF-652 — Restaurar una persona o un proveedor revive a sus interesados dentro de un embudo eliminado
+
+- **Requisito afectado:** eliminación lógica de embudos (ADR-0020): nunca queda un interesado vivo en un embudo o una etapa eliminados.
+- **Origen:** revisión independiente del pedido #288 (bloqueo B1).
+- **Casos que lo detectan:** CP-3613, CP-3614.
+- **Severidad:** media (el interesado quedaba vivo, fuera del tablero y sin poder moverse; ningún dato se perdía).
+- **Resultado obtenido:** con la persona eliminada y después su embudo (que ya no cuenta a los interesados eliminados), `POST /persons/:id/restore` y `POST /providers/:id/restore` devolvían el interesado en `leadsRestored`, vivo con su embudo y su etapa eliminados; `PATCH /leads/:id/stage` respondía siempre 400.
+- **Causa raíz:** `restorePersonInTx` revivía a los interesados arrastrados sin mirar su embudo ni su etapa y sin tomar el embudo; la restauración de un interesado sí lo hacía (409 `LEAD_PIPELINE_DELETED`).
+- **Corrección:** después de bloquear a la persona toma vivo (FOR SHARE, en orden de id) cada embudo de los arrastrados: los de un embudo eliminado siguen eliminados y se informan con `reason: "pipeline-deleted"`; los de una etapa eliminada de un embudo vivo vuelven en la etapa por defecto (`stageChanged`). El resumen de la web los cuenta aparte. De paso (observaciones menores): el bloqueo del embudo filtra la inmobiliaria, agregar una etapa toma el embudo en una transacción y editar una etapa o un embudo eliminados en el medio responde 404 (CP-3616).
+- **Prueba de regresión:** CP-3613 a CP-3616.
+- **Evidencia rojo/verde:** CP-3613 y CP-3614 fallaron contra la rama revisada (el interesado volvía en `leadsRestored`) y pasan con la corrección. Ejecutado en local (30 nov).
 
 ## DEF-676 — Entre las 0 y las 3 UTC del día 1 el panel ya muestra el mes siguiente
 
