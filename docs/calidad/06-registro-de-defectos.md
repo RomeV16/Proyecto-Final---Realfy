@@ -6286,6 +6286,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** escaneo de una sola pasada, con el diccionario tomado por `<<…>>` balanceado en una ventana de 4 KB y topes de flujos y de bytes descomprimidos (pasarlos es `PDF_UNVERIFIABLE`).
 - **Prueba de regresión:** CP-3382.
 - **Evidencia rojo/verde:** con el arnés del revisor sobre el código anterior, 0,125 / 0,25 / 0,5 / 1 MB tardaron 0,44 / 1,6 / 6 / 25 s; con la corrección, 2 MB se resuelven en 33 ms. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N3):** 15 MB de escapes `#41` tardaban 3,6 s y unos 744 MB según la medición del revisor (el escaneo pasaba el archivo entero a texto y deshacía los escapes). Corrección: en el hilo del pedido queda una barrera que busca en los bytes sin copiarlos; lo demás lo hace la revisión de la estructura en un hilo aparte, sin copias del archivo y con topes de símbolos, de largo, de profundidad, de flujos y de bytes descomprimidos. Tope de PDF por propósito (10 MB un documento de persona). Casos: CP-3408, CP-3411, CP-3418. Rojo: con el arnés del revisor, 5 MB tardaban 1 s y 436 MB. Verde: 15 MB, 3 ms en la barrera y 30 ms en el hilo. Ejecutado en local (30 nov).
 
 ## DEF-607 — El detector de contenido activo en PDF se esquivaba de cuatro formas
 
@@ -6298,6 +6299,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** (a) el escaneo acepta CR, toma el diccionario balanceado, descomprime todo flujo `FlateDecode` que no sea una imagen y deshace el predictor PNG; (b) segunda capa con pdf.js en un hilo aparte, con tiempo y memoria máximos, que rechaza acciones, adjuntos, XFA y lo que no puede abrir. Regla de PDF por propósito y mensaje con la causa. El ADR dice qué no se garantiza (un lector propietario).
 - **Prueba de regresión:** CP-3383 a CP-3386.
 - **Evidencia rojo/verde:** con el arnés del revisor, las cuatro variantes se aceptaban; CP-3386 guardaba la variante de filtros encadenados. Pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N1, N2):** (N1) la segunda capa nunca veía adjuntos: `getAttachments()` devuelve un `Map` y se contaba con `Object.keys`. (N2) el escaneo se esquivaba con `/Subtype /Image` en el flujo de objetos o un comentario entre `>>` y `stream`, y con eso pasaban por las dos capas un `Launch`, un `GoToR` o un `SubmitForm` en `/OpenAction`, las acciones de página que no son JavaScript, un botón con `SubmitForm` y los adjuntos: pdf.js no expone esas acciones. Corrección: decide una revisión de la estructura que recorre todos los objetos (también los de los flujos de objetos, sin importar `/Subtype` ni lo que haya antes de `stream`, y los de las actualizaciones) y rechaza toda acción que no sea `GoTo` o un enlace http(s); pdf.js queda como segunda opinión con los tipos verificados ejecutándolos; el escaneo de bytes queda como barrera barata. Después, un hallazgo propio: pdf.js puede leer un objeto escondido en los datos de un flujo, en un comentario, en un texto o dentro de otro objeto de un flujo de objetos (al reparar el archivo o porque una posición de la tabla apunta ahí), y un `Launch` escrito con escapes pasaba las dos capas; la revisión exige que todo lugar desde donde pdf.js lee un objeto sea uno que ella leyó. También se rechazan las anotaciones multimedia. El ADR dice el residual exacto y que la descarga no protege a un lector de escritorio. Casos: CP-3405 a CP-3407, CP-3409, CP-3410, CP-3417, CP-3419. Rojo: con el arnés del revisor sobre el código anterior y con los casos propios, cada uno pasaba. Verde: ninguno pasa; de 80 archivos PDF reales, los 13 rechazados lo son solo por enlaces que no son http(s). Ejecutado en local (30 nov).
 
 ## DEF-608 — La memoria de las descargas no estaba acotada y una lectura colgada retenía el semáforo
 
@@ -6309,6 +6311,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** memoria tomada por bytes (cifrado más descifrado) en dos carriles (64 MB originales, 16 MB miniaturas), devuelta al terminar o cortarse la respuesta; cola con tope y espera de 10 s (503 `FILES_BUSY` con `Retry-After`); tiempo máximo de cada operación del almacenamiento.
 - **Prueba de regresión:** CP-3387 a CP-3389.
 - **Evidencia rojo/verde:** CP-3389 quedaba colgado contra el código anterior y CP-3387/CP-3388 no compilaban (no existía el semáforo por bytes); pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (N4, B-15):** la cola de pdf.js no tenía tope ni espera máxima, el tiempo máximo era de 10 s, no había límite de PDF por usuario, nada comprobaba que el hilo arrancara desde el build, y un cliente que leía de a pocos bytes retenía su lugar en el carril de memoria sin límite. Corrección: grupo de dos hilos persistentes con cola de 8 y 10 s de espera (503 `FILES_BUSY`), 5 s de tiempo máximo y 200 páginas (medido con escaneos y documentos de texto legítimos), 20 PDF por minuto por usuario y 60 por inmobiliaria (429), el trabajador como punto de entrada propio del build y la salud con el campo `pdf`; el envío de una descarga tiene tiempo máximo. Casos: CP-3410 a CP-3414. Rojo: no existían (el build dejaba solo `main.js`). Verde: pasan, y el servidor compilado responde `pdf: ready` (y 503 sin el trabajador). Ejecutado en local (30 nov).
 
 ## DEF-609 — La pantalla de permisos y el manual prometían ocultar los documentos que todavía no están en el almacén
 
@@ -6330,6 +6333,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `req.ip` (con `trust proxy` en 1, el mismo criterio del limitador), validada como IP y de a lo sumo 64 caracteres.
 - **Prueba de regresión:** CP-3401.
 - **Evidencia rojo/verde:** CP-3401 falló contra el código anterior y pasa con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (nota de M3):** los saltos de confianza se fijan con `TRUST_PROXY_HOPS` (1 por defecto, 0 a 5; otro valor no arranca) y `docs/despliegue.md` dice cómo comprobarlo con una IP conocida. Caso: CP-3416. Rojo: no existía. Verde: pasa. Ejecutado en local (30 nov); la comprobación contra el ambiente desplegado queda para el despliegue.
 
 ## DEF-611 — Orden, atomicidad y alcance del registro de la apertura
 
@@ -6341,6 +6345,7 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** `/meta` registra (acción `Meta`); la fila `Granted` se escribe antes de leer, en una transacción con bloqueo por usuario que cuenta el volumen; la política va antes de la miniatura; un PDF se descarga siempre; `Sec-Fetch-Site: cross-site` y un `Referer` ajeno a la web dan 403 `FILE_ORIGIN_FORBIDDEN`; los 404 por ids inexistentes se registran hasta 20 por usuario y hora.
 - **Prueba de regresión:** CP-3390 a CP-3397.
 - **Evidencia rojo/verde:** CP-3390, CP-3391, CP-3392, CP-3395, CP-3396 y CP-3397 fallaron contra el código anterior (CP-3393 ya pasaba); pasan con la corrección. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (B-16):** cada 503 `FILES_BUSY` escribía una fila, justo con el servicio saturado. Corrección: una fila por usuario e inmobiliaria por minuto; los demás se cuentan y salen en el registro de la API. Caso: CP-3415. Rojo: no existía. Verde: pasa. Ejecutado en local (30 nov).
 
 ## DEF-612 — Integridad del almacén que dependía de no tener escritura en la base
 
@@ -6352,3 +6357,4 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** restricciones de la base (clase y dueño por propósito, miniatura con original y única) y la clase tomada del propósito en el código; propósito y variante en los datos asociados del nombre; nombres bien formados y cortados por puntos de código; versión en uso sin testigo en `key-mismatch` y proveedor obligatorio fuera de pruebas; verificación 55 por comportamiento; `persons.files` faltante al guardar conserva su valor.
 - **Prueba de regresión:** CP-3398 a CP-3400, CP-3402, CP-3404.
 - **Evidencia rojo/verde:** cada caso falló contra el código anterior y pasa con la corrección; la verificación 55 nueva devolvió filas con restricciones cambiadas a propósito dentro de una transacción. Ejecutado en local (30 nov).
+- **Segunda pasada de la revisión (nota sobre B3):** la restricción de propósito y dueño daba NULL (y pasaba) para un propósito que se sumara al tipo sin su dueño; ahora es falsa. Sin caso nuevo (no se puede sumar un valor al tipo dentro de la verificación); la verificación 55 y el ensayo de migraciones siguen pasando. Ejecutado en local (30 nov).
