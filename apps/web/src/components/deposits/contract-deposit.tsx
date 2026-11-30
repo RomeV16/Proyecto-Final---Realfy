@@ -245,7 +245,7 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    const parsed = readPositiveAmount(amount, locale);
+    const parsed = readAmount(amount, locale, { ...MONEY_POSITIVE, currency });
     if (!parsed) {
       setFieldError(t('dialog.amountInvalid'));
       return;
@@ -307,7 +307,7 @@ function DepositDialog({ contractId, deposit, defaults, rentCurrency, lessors, o
           {error != null && <ErrorNotice error={error} fallback={t('dialog.saveError')} />}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <FormField label={t('dialog.amount')} error={fieldError} required className="sm:col-span-2">
-              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={amount} disabled={locked} onChange={setAmount} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={amount} disabled={locked} onChange={setAmount} />}
             </FormField>
             <FormField label={t('dialog.currency')}>
               {(c) => (

@@ -270,21 +270,23 @@ describe('PropertyForm', () => {
     expectValidBody(UpdatePropertySchema, body);
   });
 
-  it('CP-2166 — «1.500» y «1.500,25» son mil quinientos y mil quinientos con veinticinco', async () => {
+  it('CP-2166 — «1.500,5» de superficie y «1.500,25» de precio son mil quinientos con decimales', async () => {
     const user = userEvent.setup();
     apiClient.mockResolvedValue({});
     renderEs(<PropertyForm mode="edit" propertyId="pr-1" initialData={existing} onSuccess={vi.fn()} />);
     await user.clear(screen.getByLabelText(/^Superficie total/));
-    await user.type(screen.getByLabelText(/^Superficie total/), '1.500');
+    await user.type(screen.getByLabelText(/^Superficie total/), '1.500,5');
     await user.clear(screen.getByLabelText(/^Precio/));
     await user.type(screen.getByLabelText(/^Precio/), '1.500,25');
     await user.click(screen.getByRole('button', { name: 'Guardar propiedad' }));
     await waitFor(() => expect(apiClient).toHaveBeenCalled());
-    expect(sentBody(apiClient.mock.calls, '/properties/pr-1', 'PATCH')).toMatchObject({ area: 1500, price: 1500.25 });
+    expect(sentBody(apiClient.mock.calls, '/properties/pr-1', 'PATCH')).toMatchObject({ area: 1500.5, price: 1500.25 });
   });
 
   it.each([
     ['65.5', /Usá coma para los decimales/],
+    // CP-3043: un solo grupo de tres cifras en una superficie es ambiguo (¿1,5 o 1500?)
+    ['1.500', /Es ambiguo/],
     ['1,500.25', /Usá coma para los decimales/],
     ['abc', 'Ingresá un número válido'],
     ['1e3', 'Ingresá un número válido'],
@@ -358,12 +360,18 @@ describe('PropertyForm', () => {
     expect(area).toHaveAttribute('aria-invalid', 'true');
     expect(apiClient).not.toHaveBeenCalled();
     await user.clear(area);
+    // CP-3043: «1,500» solo es ambiguo en una superficie (¿1.5 o 1500?)
     await user.type(area, '1,500');
+    await user.click(screen.getByRole('button', { name: 'Save property' }));
+    expect(area).toHaveAttribute('aria-invalid', 'true');
+    expect(apiClient).not.toHaveBeenCalled();
+    await user.clear(area);
+    await user.type(area, '1,500.5');
     await user.clear(screen.getByLabelText(/^Price/));
     await user.type(screen.getByLabelText(/^Price/), '1,500.25');
     await user.click(screen.getByRole('button', { name: 'Save property' }));
     await waitFor(() => expect(apiClient).toHaveBeenCalled());
-    expect(sentBody(apiClient.mock.calls, '/properties/pr-1', 'PATCH')).toMatchObject({ area: 1500, price: 1500.25 });
+    expect(sentBody(apiClient.mock.calls, '/properties/pr-1', 'PATCH')).toMatchObject({ area: 1500.5, price: 1500.25 });
   });
 
   it('CP-2166 — solo un campo realmente vacío se manda como null', async () => {

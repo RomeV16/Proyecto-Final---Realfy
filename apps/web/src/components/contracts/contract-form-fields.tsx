@@ -145,7 +145,7 @@ export function guaranteeErrors(g: GuaranteeDraft, locale: NumberLocale): { type
   const errors: { type?: string; amount?: string } = {};
   const hasData = Boolean(g.description || g.amount || g.issuer || g.policyNumber || g.startDate || g.endDate);
   if (!g.type && hasData) errors.type = 'typeRequired';
-  if (g.amount.trim() && amountIssue(g.amount, locale, MONEY)) errors.amount = 'amountInvalid';
+  if (g.amount.trim() && amountIssue(g.amount, locale, { ...MONEY, currency: g.currency })) errors.amount = 'amountInvalid';
   return errors;
 }
 
@@ -197,7 +197,7 @@ export function GuaranteeFields({ index, value: g, onChange, onRemove, removeLab
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-500">{t('step4.amount')}</label>
           <AmountInput
-            spec={MONEY}
+            spec={{ ...MONEY, currency: g.currency }}
             aria-invalid={Boolean(errors.amount)}
             value={g.amount}
             onChange={(amount) => onChange('amount', amount)}

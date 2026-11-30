@@ -116,33 +116,56 @@ const INITIAL_FORM: FormData = {
 const draftKeyOf = (user: { id: string; tenantId: string } | null): string | null =>
   user ? `${WIZARD_DRAFT_PREFIX}:${user.tenantId}:${user.id}` : null;
 
-/**
- * Los números del asistente se guardan tal como se escribieron: si el idioma cambió (o el borrador es del formato
- * anterior, sin idioma) se reescriben en el idioma de ahora, solo lo inequívoco.
- */
-export function reformatFormNumbers(form: FormData, from: NumberLocale | 'legacy', to: NumberLocale): FormData {
-  if (from === to) return form;
-  const conv = (text: string, spec: AmountSpec) => convertTyped(text, from, to, spec);
-  return {
-    ...form,
-    rentAmount: conv(form.rentAmount, MONEY_POSITIVE),
-    depositAmount: conv(form.depositAmount, MONEY),
-    customAdjustmentPct: conv(form.customAdjustmentPct, PERCENT_OPEN),
-    repairPreauthLimit: conv(form.repairPreauthLimit, MONEY_POSITIVE),
-    lessors: form.lessors.map((l) => ({ ...l, payoutPct: conv(l.payoutPct, PERCENT_4) })),
-    guarantees: form.guarantees.map((g) => ({ ...g, amount: conv(g.amount, MONEY) })),
-  };
+/** Un importe del borrador que no se pudo convertir y hay que volver a escribir. */
+export interface DroppedField {
+  field: 'rentAmount' | 'depositAmount' | 'customAdjustmentPct' | 'repairPreauthLimit' | 'lessors' | 'guarantees';
+  /** Nombre del locador (en `lessors`). */
+  name?: string;
+  /** Número de la garantía, desde 1 (en `guarantees`). */
+  n?: number;
 }
 
-function readDraft(key: string | null, locale: NumberLocale): { form: FormData; step: number } | null {
+/**
+ * Los números del asistente se guardan tal como se escribieron y NUNCA se reinterpretan. Si el idioma cambió, cada campo
+ * se lee con el idioma de origen y, si se lee sin error ni ambigüedad, se reescribe en el de destino con el mismo valor
+ * exacto; si no, el campo se vacía y se lista en `dropped`. Un borrador del formato anterior (`legacy`, sin idioma)
+ * conserva lo que son solo dígitos y vacía lo que tiene punto o coma: no hay forma de saber qué quiso decir.
+ */
+export function reformatFormNumbers(
+  form: FormData,
+  from: NumberLocale | 'legacy',
+  to: NumberLocale,
+): { form: FormData; dropped: DroppedField[] } {
+  const dropped: DroppedField[] = [];
+  const conv = (text: string, spec: AmountSpec, field: DroppedField): string => {
+    const result = convertTyped(text, from, to, spec);
+    if (result.dropped) dropped.push(field);
+    return result.text;
+  };
+  const next: FormData = {
+    ...form,
+    rentAmount: conv(form.rentAmount, MONEY_POSITIVE, { field: 'rentAmount' }),
+    depositAmount: conv(form.depositAmount, MONEY, { field: 'depositAmount' }),
+    customAdjustmentPct: conv(form.customAdjustmentPct, PERCENT_OPEN, { field: 'customAdjustmentPct' }),
+    repairPreauthLimit: conv(form.repairPreauthLimit, MONEY_POSITIVE, { field: 'repairPreauthLimit' }),
+    lessors: form.lessors.map((l) => ({
+      ...l,
+      payoutPct: conv(l.payoutPct, PERCENT_4, { field: 'lessors', name: `${l.person.firstName} ${l.person.lastName}`.trim() }),
+    })),
+    guarantees: form.guarantees.map((g, i) => ({ ...g, amount: conv(g.amount, MONEY, { field: 'guarantees', n: i + 1 }) })),
+  };
+  return { form: next, dropped };
+}
+
+function readDraft(key: string | null, locale: NumberLocale): { form: FormData; step: number; dropped: DroppedField[] } | null {
   try {
     if (!key) return null;
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { form?: FormData; step?: number; locale?: NumberLocale };
     if (!parsed.form) return null;
-    const form = reformatFormNumbers({ ...INITIAL_FORM, ...parsed.form }, parsed.locale ?? 'legacy', locale);
-    return { form, step: parsed.step ?? 0 };
+    const { form, dropped } = reformatFormNumbers({ ...INITIAL_FORM, ...parsed.form }, parsed.locale ?? 'legacy', locale);
+    return { form, step: parsed.step ?? 0, dropped };
   } catch {
     return null;
   }
@@ -238,7 +261,14 @@ export function ContractForm() {
   // Mientras nadie edite un porcentaje, agregar o quitar un locador reparte en partes iguales.
   const [sharesEdited, setSharesEdited] = useState(false);
 
+  /** Cada importe en la moneda del campo: un símbolo de otra moneda al pegar se rechaza. */
+  const rentSpec = { ...MONEY_POSITIVE, currency: form.currency };
+  const depositSpec = { ...MONEY, currency: form.currency };
+  const limitSpec = { ...MONEY_POSITIVE, currency: form.repairPreauthCurrency };
   const [draftRestored, setDraftRestored] = useState(false);
+  /** Importes del borrador que no se pudieron convertir sin cambiar su valor: hay que volver a escribirlos. */
+  const [draftDropped, setDraftDropped] = useState<DroppedField[]>([]);
+  const tDraft = useTranslations('draftNumbers');
 
   // Si se salió a cargar una propiedad o una persona, lo escrito se recupera al volver.
   const draftKey = draftKeyOf(user);
@@ -246,6 +276,7 @@ export function ContractForm() {
     const draft = readDraft(draftKey, locale);
     if (!draft) return;
     setForm(draft.form);
+    setDraftDropped(draft.dropped);
     setStep(draft.step);
     setSharesEdited(true);
     setDraftRestored(true);
@@ -265,7 +296,11 @@ export function ContractForm() {
     if (lastLocale.current === locale) return;
     const from = lastLocale.current;
     lastLocale.current = locale;
-    setForm((prev) => reformatFormNumbers(prev, from, locale));
+    setForm((prev) => {
+      const result = reformatFormNumbers(prev, from, locale);
+      if (result.dropped.length > 0) setDraftDropped((d) => [...d, ...result.dropped]);
+      return result.form;
+    });
   }, [locale]);
 
   function update<K extends keyof FormData>(key: K, value: FormData[K]) {
@@ -279,6 +314,7 @@ export function ContractForm() {
     setStep(0);
     setSharesEdited(false);
     setDraftRestored(false);
+    setDraftDropped([]);
     setStepErrors({});
   }
 
@@ -361,14 +397,14 @@ export function ContractForm() {
         if (!hasInquilino) errors.inquilino = t('step2.inquilinoRequired');
       }
     } else if (s === 2) {
-      const rentIssue = amountIssue(form.rentAmount, locale, MONEY_POSITIVE);
-      if (readAmount(form.rentAmount, locale, MONEY_POSITIVE) === null) {
+      const rentIssue = amountIssue(form.rentAmount, locale, rentSpec);
+      if (readAmount(form.rentAmount, locale, rentSpec) === null) {
         errors.rentAmount = rentIssue ? tAll(rentIssue) : t('validation.rentAmount');
       }
-      const depositIssue = form.depositAmount.trim() ? amountIssue(form.depositAmount, locale, MONEY) : null;
+      const depositIssue = form.depositAmount.trim() ? amountIssue(form.depositAmount, locale, depositSpec) : null;
       if (depositIssue) errors.depositAmount = tAll(depositIssue);
       // El límite de reparaciones es opcional, pero si se escribió y no se entiende no se descarta: se corrige.
-      const limitIssue = form.repairPreauthLimit.trim() ? amountIssue(form.repairPreauthLimit, locale, MONEY_POSITIVE) : null;
+      const limitIssue = form.repairPreauthLimit.trim() ? amountIssue(form.repairPreauthLimit, locale, limitSpec) : null;
       if (limitIssue) errors.repairPreauthLimit = tAll(limitIssue);
       if (!form.adjustmentType) errors.adjustmentType = t('validation.adjustmentType');
       if (!form.adjustmentPeriod) errors.adjustmentPeriod = t('validation.adjustmentPeriod');
@@ -419,7 +455,7 @@ export function ContractForm() {
     setError(null);
     setActivationProblems(null);
     // Importe como se escribe en el idioma, hasta dos decimales; lo demás no viaja (rige el de la inmobiliaria).
-    const repairLimit = readAmount(form.repairPreauthLimit, locale, MONEY_POSITIVE);
+    const repairLimit = readAmount(form.repairPreauthLimit, locale, limitSpec);
 
     try {
       const payload: Record<string, unknown> = {
@@ -429,9 +465,9 @@ export function ContractForm() {
         startDate: form.startDate,
         endDate: form.endDate || undefined,
         notes: form.notes || undefined,
-        rentAmount: readAmount(form.rentAmount, locale, MONEY_POSITIVE),
+        rentAmount: readAmount(form.rentAmount, locale, rentSpec),
         rentCurrency: form.currency,
-        depositAmount: readAmount(form.depositAmount, locale, MONEY) ?? undefined,
+        depositAmount: readAmount(form.depositAmount, locale, depositSpec) ?? undefined,
         adjustmentType: form.adjustmentType || undefined,
         adjustmentPeriod: form.adjustmentPeriod || undefined,
         // Importes como texto decimal: nunca pasan por coma flotante.
@@ -456,7 +492,7 @@ export function ContractForm() {
         guarantees: form.guarantees.filter((g) => g.type).map((g) => ({
           type: g.type,
           description: g.description || undefined,
-          amount: readAmount(g.amount, locale, MONEY) ?? undefined,
+          amount: readAmount(g.amount, locale, { ...MONEY, currency: g.currency }) ?? undefined,
           currency: g.amount.trim() ? g.currency : undefined,
           issuer: g.issuer || undefined,
           policyNumber: g.policyNumber || undefined,
@@ -506,6 +542,26 @@ export function ContractForm() {
           <span>{t('draftRestored')}</span>
           <button type="button" onClick={discardDraft} className="text-xs font-medium text-brand-600 hover:text-brand-700">
             {t('draftDiscard')}
+          </button>
+        </div>
+      )}
+
+      {draftDropped.length > 0 && (
+        <div role="alert" className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p>{tDraft('title')}</p>
+          <ul className="mt-1 list-disc pl-5">
+            {draftDropped.map((d, i) => (
+              <li key={`${d.field}-${i}`}>
+                {d.field === 'lessors'
+                  ? tDraft('fields.lessorPct', { name: d.name ?? '' })
+                  : d.field === 'guarantees'
+                    ? tDraft('fields.guaranteeAmount', { n: d.n ?? 1 })
+                    : tDraft(`fields.${d.field}`)}
+              </li>
+            ))}
+          </ul>
+          <button type="button" onClick={() => setDraftDropped([])} className="mt-2 text-xs font-medium text-brand-600 hover:text-brand-700">
+            {tDraft('dismiss')}
           </button>
         </div>
       )}
@@ -752,7 +808,7 @@ export function ContractForm() {
                 <AmountInput
                   id="contract-rent"
                   autoFocus
-                  spec={MONEY_POSITIVE}
+                  spec={rentSpec}
                   aria-invalid={Boolean(stepErrors.rentAmount)}
                   value={form.rentAmount}
                   onChange={(rent) => update('rentAmount', rent)}
@@ -780,7 +836,7 @@ export function ContractForm() {
               <label htmlFor="contract-deposit" className="block text-xs font-medium text-slate-500 mb-1">{t('step3.depositAmount')}</label>
               <AmountInput
                 id="contract-deposit"
-                spec={MONEY}
+                spec={depositSpec}
                 aria-invalid={Boolean(stepErrors.depositAmount)}
                 value={form.depositAmount}
                 onChange={(deposit) => update('depositAmount', deposit)}
@@ -882,7 +938,7 @@ export function ContractForm() {
                     </select>
                     <AmountInput
                       id="repair-preauth-limit"
-                      spec={MONEY_POSITIVE}
+                      spec={limitSpec}
                       value={form.repairPreauthLimit}
                       onChange={(repairPreauthLimit) => setForm((prev) => ({ ...prev, repairPreauthLimit }))}
                       placeholder={defaultRepairLimit !== null ? tConv('repairPreauthLimit.placeholder', { value: defaultRepairLimit }) : ''}

@@ -24,7 +24,9 @@ export type NumberReadError =
   /** El campo no admite negativos. */
   | 'negative'
   /** Más cifras enteras de las que entran en la columna. */
-  | 'tooLarge';
+  | 'tooLarge'
+  /** Un solo separador de miles seguido de tres cifras en un campo `strictGroup` («25.123» en español): ¿25,123 o 25123? */
+  | 'ambiguousGroup';
 
 export type NumberReadResult =
   | { ok: true; value: string }
@@ -43,6 +45,11 @@ export interface NumberReadOptions {
   allowNegative?: boolean;
   /** Cantidad máxima de cifras enteras (sin ceros a la izquierda): lo que entra en la columna. */
   maxIntegerDigits?: number;
+  /**
+   * Campo que no es dinero (superficie, consumo, índice, porcentaje): un texto con UN solo separador del idioma seguido de
+   * exactamente tres cifras y sin parte decimal («25.123» en español, «25,123» en inglés) es ambiguo y se rechaza.
+   */
+  strictGroup?: boolean;
 }
 
 /** Importe máximo que entra en una columna `Decimal(15, 2)`: 13 enteros y 2 decimales. */
@@ -71,6 +78,7 @@ export function readUserNumber(
   const body = sign ? text.slice(1) : text;
   const g = escape(group);
   const d = escape(decimal);
+  if (options.strictGroup && new RegExp(`^\\d{1,3}${g}\\d{3}$`).test(body)) return { ok: false, reason: 'ambiguousGroup' };
   const grouped = new RegExp(`^[1-9]\\d{0,2}(${g}\\d{3})+(${d}\\d+)?$`);
   const plain = new RegExp(`^\\d+(${d}\\d+)?$`);
 

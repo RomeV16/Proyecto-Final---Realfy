@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { LessorCapacity } from '@realfy/shared';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
 import { formatDate } from '@/lib/format';
-import { PERCENT_4, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, PERCENT_4, type NumberLocale } from '@/lib/amount-input';
 import { AmountInput } from '@/components/ui/amount-input';
 import { today as todayInBA } from '@/lib/today';
 import { toast } from '@/lib/toast';
@@ -81,6 +81,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
   const t = useTranslations('parties.lessors');
   const tCap = useTranslations('parties.capacity');
   const tCommon = useTranslations('common');
+  const tAll = useTranslations();
   const locale = useLocale() as NumberLocale;
 
   const [drafts, setDrafts] = useState<LessorDraft[]>([]);
@@ -216,7 +217,7 @@ export function LessorsEditor({ open, onClose, contract, lessors, legacyOwners, 
                   <FormField
                     label={t('fields.payoutPct')}
                     required
-                    error={pctInvalid || (touched && errs.payoutPct) ? t('errors.payoutPct') : undefined}
+                    error={pctInvalid ? tAll(amountIssue(d.payoutPct, locale, PERCENT_4) ?? 'validation.numberFormat') : touched && errs.payoutPct ? t('errors.payoutPct') : undefined}
                   >
                     {(c) => (
                       <AmountInput

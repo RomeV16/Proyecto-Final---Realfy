@@ -24,7 +24,7 @@ vi.mock('next/navigation', async (importOriginal) => ({
 }));
 
 import { ApiRequestError } from '@/lib/api-client';
-import { ContractForm, type FormData as WizardForm } from './contract-form';
+import { ContractForm, reformatFormNumbers, type FormData as WizardForm } from './contract-form';
 
 const INITIAL_FOR_TEST = {
   propertyId: 'p-1',
@@ -706,14 +706,61 @@ describe('ContractForm — importes según el idioma (CP-3036)', () => {
     expect(screen.queryByRole('button', { name: 'Guardar como borrador' })).not.toBeInTheDocument();
   });
 
-  it('CP-3037 — un borrador del formato anterior (punto decimal, sin idioma) se reescribe al restaurarlo', async () => {
+  it('CP-3041 — un borrador sin idioma (formato anterior) no se convierte: lo que tiene punto o coma se vacía y se lista', async () => {
     window.sessionStorage.setItem(
       'realfy.contract-wizard:t1:u1',
-      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '1500.5', depositAmount: '2000', customAdjustmentPct: '12,5' }, step: 2 }),
+      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '1.500', depositAmount: '150.000', repairPreauthLimit: '1,500', customAdjustmentPct: '2000' }, step: 2 }),
     );
     renderEs(<ContractForm />);
-    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('1500,5');
+    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('');
+    expect(screen.getByLabelText(/Depósito/)).toHaveValue('');
+    expect(screen.getByLabelText('Límite de reparaciones propio')).toHaveValue('');
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent(/Alquiler mensual/);
+    expect(notice).toHaveTextContent(/Depósito/);
+    expect(notice).toHaveTextContent(/Límite de reparaciones/);
+    expect(notice).not.toHaveTextContent(/Porcentaje de ajuste/);
+  });
+
+  it('CP-3041 — un borrador sin idioma con solo dígitos se conserva', async () => {
+    window.sessionStorage.setItem(
+      'realfy.contract-wizard:t1:u1',
+      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '150000', depositAmount: '2000' }, step: 2 }),
+    );
+    renderEs(<ContractForm />);
+    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('150000');
     expect(screen.getByLabelText(/Depósito/)).toHaveValue('2000');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('CP-3041 — un borrador de otro idioma con un texto ilegible o ambiguo vacía el campo y lo lista, sin reinterpretarlo', async () => {
+    window.sessionStorage.setItem(
+      'realfy.contract-wizard:t1:u1',
+      JSON.stringify({ form: { ...INITIAL_FOR_TEST, rentAmount: '65.5', customAdjustmentPct: '1.500', depositAmount: '1,500.50' }, step: 2, locale: 'es' }),
+    );
+    // El borrador dice español y se restaura en español: «65.5» y «1.500» (ambiguo en un porcentaje) no se leen.
+    renderEs(<ContractForm />);
+    expect(await screen.findByLabelText(/^Alquiler mensual/)).toHaveValue('');
+    expect(screen.getByLabelText(/Depósito/)).toHaveValue('');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Alquiler mensual/);
+  });
+
+  it('CP-3041 — reformatFormNumbers: ida y vuelta es→en→es exacta; ilegible o ambiguo se vacía y se lista', () => {
+    const base = { ...INITIAL_FOR_TEST, rentAmount: '1.500,5', depositAmount: '2.000', customAdjustmentPct: '12,5' } as WizardForm;
+    const toEn = reformatFormNumbers(base, 'es', 'en');
+    expect(toEn.dropped).toEqual([]);
+    expect(toEn.form).toMatchObject({ rentAmount: '1500.5', depositAmount: '2000', customAdjustmentPct: '12.5' });
+    const back = reformatFormNumbers(toEn.form, 'en', 'es');
+    expect(back.dropped).toEqual([]);
+    expect(back.form).toMatchObject({ rentAmount: '1500,5', depositAmount: '2000', customAdjustmentPct: '12,5' });
+
+    const bad = reformatFormNumbers({ ...base, rentAmount: '65.5', customAdjustmentPct: '1.500' } as WizardForm, 'es', 'en');
+    expect(bad.form).toMatchObject({ rentAmount: '', customAdjustmentPct: '' });
+    expect(bad.dropped.map((d) => d.field)).toEqual(['rentAmount', 'customAdjustmentPct']);
+
+    const legacy = reformatFormNumbers({ ...base, rentAmount: '1.500', depositAmount: '150.000', repairPreauthLimit: '1,500' } as WizardForm, 'legacy', 'es');
+    expect(legacy.form).toMatchObject({ rentAmount: '', depositAmount: '', repairPreauthLimit: '' });
+    expect(legacy.dropped.map((d) => d.field)).toEqual(['rentAmount', 'depositAmount', 'customAdjustmentPct', 'repairPreauthLimit']);
   });
 
   it('CP-3037 — un borrador guardado en inglés se reescribe en español y guarda el idioma', async () => {

@@ -10,7 +10,9 @@ import {
   PERCENT_4,
   QUANTITY_3,
   RATE,
+  amountIssue,
   readAmount,
+  readAmountResult,
   type AmountSpec,
   type NumberLocale,
 } from './amount-input';
@@ -95,15 +97,61 @@ describe('CP-3035 pegar lo copiado de la propia pantalla: formateador → lector
     }
   });
 
-  it('el símbolo y el espacio (normal, U+00A0 o U+202F) se aceptan solo antes del número', () => {
-    expect(readAmount('$ 1.500,00', 'es', MONEY)).toBe('1500.00');
-    expect(readAmount('US$ 1,500.00', 'en', MONEY)).toBe('1500.00');
+  it('con la moneda del campo conocida solo vale el símbolo de esa moneda', () => {
+    const ars = { ...MONEY, currency: 'ARS' };
+    const usd = { ...MONEY, currency: 'USD' };
+    const eur = { ...MONEY, currency: 'EUR' };
+    expect(readAmount('$ 1.500,00', 'es', ars)).toBe('1500.00');
+    expect(readAmount('ARS 1.500,00', 'es', ars)).toBe('1500.00');
+    expect(readAmount('US$ 1.500,00', 'es', usd)).toBe('1500.00');
+    expect(readAmount('USD 1,500.00', 'en', usd)).toBe('1500.00');
+    expect(readAmount('$1,500.00', 'en', usd)).toBe('1500.00');
+    expect(readAmount('€ 1.500,00', 'es', eur)).toBe('1500.00');
+    expect(readAmount('EUR 1.500,00', 'es', eur)).toBe('1500.00');
+    // Un símbolo de otra moneda se rechaza con su propio motivo.
+    for (const [text, spec] of [
+      ['US$ 1.500,00', ars],
+      ['$ 1.500,00', usd],
+      ['€ 1.500,00', ars],
+      ['USD 1.500,00', eur],
+    ] as const) {
+      expect(readAmountResult(text, 'es', spec), text).toEqual({ ok: false, reason: 'currencyMismatch' });
+      expect(amountIssue(text, 'es', spec)).toBe('validation.numberCurrencyMismatch');
+    }
+  });
+
+  it('sin moneda conocida solo vale lo que produce el formateador; nada de «tres mayúsculas cualesquiera»', () => {
     expect(readAmount('$ 1.500,00', 'es', MONEY)).toBe('1500.00');
+    expect(readAmount('US$ 1.500,00', 'es', MONEY)).toBe('1500.00');
+    expect(readAmount('EUR 1.500,00', 'es', MONEY)).toBe('1500.00');
+    expect(readAmount('€ 1.500,00', 'es', MONEY)).toBeNull();
+    expect(readAmount('€ 1,500.00', 'en', MONEY)).toBe('1500.00');
+    expect(readAmount('ARS 1,500.00', 'en', MONEY)).toBe('1500.00');
+    expect(readAmount('ABC 25,5', 'es', MONEY)).toBeNull();
+    expect(readAmount('IPC 1,9', 'es', MONEY)).toBeNull();
+    expect(readAmount('£ 1.500,00', 'es', MONEY)).toBeNull();
+    // En español el formateador no produce «ARS» ni en inglés «US$»: no se aceptan sin moneda conocida.
+    expect(readAmount('ARS 1.500,00', 'es', MONEY)).toBeNull();
+    expect(readAmount('US$ 1,500.00', 'en', MONEY)).toBeNull();
+  });
+
+  it('ningún símbolo en porcentajes, índices, tasas ni cantidades', () => {
+    for (const spec of [PERCENT, PERCENT_4, INDEX_VALUE, RATE, QUANTITY_3, EXCHANGE_RATE_SPEC]) {
+      expect(readAmount('$ 1,5', 'es', spec)).toBeNull();
+      expect(readAmount('US$ 1,5', 'es', spec)).toBeNull();
+      expect(readAmount('ARS 1.5', 'en', spec)).toBeNull();
+      expect(readAmount('IPC 1,9', 'es', spec)).toBeNull();
+    }
+  });
+
+  it('el símbolo y el espacio (normal, U+00A0 o U+202F) se aceptan solo antes del número', () => {
+    expect(readAmount('$\u00a01.500,00', 'es', MONEY)).toBe('1500.00');
+    expect(readAmount('US$\u202f1,500.00', 'en', { ...MONEY, currency: 'USD' })).toBe('1500.00');
     expect(readAmount('1.500,00 $', 'es', MONEY)).toBeNull();
-    expect(readAmount('1.500,00 $', 'es', MONEY)).toBeNull();
+    expect(readAmount('1.500,00\u00a0$', 'es', MONEY)).toBeNull();
     expect(readAmount('1 500', 'es', MONEY)).toBeNull();
-    expect(readAmount('1 500', 'es', MONEY)).toBeNull();
-    expect(readAmount('1 500,00', 'es', MONEY)).toBeNull();
+    expect(readAmount('1\u00a0500', 'es', MONEY)).toBeNull();
+    expect(readAmount('1\u202f500,00', 'es', MONEY)).toBeNull();
     expect(readAmount('$1.5$00', 'es', MONEY)).toBeNull();
   });
 

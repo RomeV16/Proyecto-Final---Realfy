@@ -2,15 +2,14 @@
 
 import { useId, useState, type InputHTMLAttributes } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import type { NumberReadOptions } from '@realfy/shared';
-import { amountIssue, type NumberLocale } from '@/lib/amount-input';
+import { amountIssue, type AmountSpec, type NumberLocale } from '@/lib/amount-input';
 import { inputStyles } from './input';
 
 interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'inputMode' | 'value' | 'onChange'> {
   value: string;
   onChange: (value: string) => void;
   /** Qué admite el campo (dinero, porcentaje, entero...): ver `lib/amount-input`. */
-  spec: NumberReadOptions;
+  spec: AmountSpec;
 }
 
 /**

@@ -13,6 +13,7 @@ const NUMBER_MESSAGE: Record<NumberReadError, string> = {
   positive: 'validation.mustBePositive',
   negative: 'validation.mustBePositive',
   tooLarge: 'validation.numberTooLarge',
+  ambiguousGroup: 'validation.numberGroupAmbiguous',
 };
 
 /** Campo numérico de texto: vacío o un número que lee `readUserNumber` con esas reglas. */
@@ -65,8 +66,9 @@ export const createPropertyFormSchema = (locale: NumberLocale) => z.object({
   parentPropertyId: z.string().optional(),
 
   // Characteristics (stored as strings in the form, coerced for display)
-  totalArea: numberField(locale, { positive: true }),
-  coveredArea: numberField(locale, { positive: true }),
+  // Las superficies admiten decimales: «1.000» solo (¿1,000 o mil m²?) es ambiguo y se rechaza.
+  totalArea: numberField(locale, { positive: true, strictGroup: true }),
+  coveredArea: numberField(locale, { positive: true, strictGroup: true }),
   rooms: numberField(locale, { integer: true }),
   bedrooms: numberField(locale, { integer: true }),
   bathrooms: numberField(locale, { integer: true }),

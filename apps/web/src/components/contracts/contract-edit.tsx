@@ -107,7 +107,7 @@ function guaranteeBody(g: GuaranteeDraft, locale: NumberLocale) {
   return {
     type: g.type,
     description: g.description.trim() || null,
-    amount: readAmount(g.amount, locale, MONEY) ?? null,
+    amount: readAmount(g.amount, locale, { ...MONEY, currency: g.currency }) ?? null,
     currency: g.amount.trim() ? g.currency : null,
     issuer: g.issuer.trim() || null,
     policyNumber: g.policyNumber.trim() || null,
@@ -207,8 +207,8 @@ export function ContractEdit({ contractId }: { contractId: string }) {
     if (isDraft) {
       if (!f.property) found.propertyId = tw('validation.property');
       if (!f.startDate) found.startDate = tw('validation.startDate');
-      if (readAmount(f.rentAmount, locale, MONEY_POSITIVE) === null) {
-        const issue = amountIssue(f.rentAmount, locale, MONEY_POSITIVE);
+      if (readAmount(f.rentAmount, locale, { ...MONEY_POSITIVE, currency: f.rentCurrency }) === null) {
+        const issue = amountIssue(f.rentAmount, locale, { ...MONEY_POSITIVE, currency: f.rentCurrency });
         found.rentAmount = issue ? tAll(issue) : tw('validation.rentAmount');
       }
     }
@@ -238,7 +238,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
       if (form.property && form.property.id !== contract.propertyId) body.propertyId = form.property.id;
       if (form.contractType !== original.contractType) body.contractType = form.contractType;
       if (form.startDate !== original.startDate) body.startDate = form.startDate;
-      if (form.rentAmount.trim() !== original.rentAmount) body.rentAmount = readAmount(form.rentAmount, locale, MONEY_POSITIVE);
+      if (form.rentAmount.trim() !== original.rentAmount) body.rentAmount = readAmount(form.rentAmount, locale, { ...MONEY_POSITIVE, currency: form.rentCurrency });
       if (form.rentCurrency !== original.rentCurrency) body.rentCurrency = form.rentCurrency;
       // La modalidad de ajuste de un contrato en curso se cambia con un convenio, no desde acá.
       if (form.adjustmentType !== original.adjustmentType) body.adjustmentType = form.adjustmentType;
@@ -335,7 +335,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
                 ...guaranteeBody(g, locale),
                 description: g.description.trim() || undefined,
                 // El importe ya viene leído (decimal con punto) de `guaranteeBody`: no se pisa con el texto escrito.
-                amount: readAmount(g.amount, locale, MONEY) ?? undefined,
+                amount: readAmount(g.amount, locale, { ...MONEY, currency: g.currency }) ?? undefined,
                 currency: g.amount.trim() ? g.currency : undefined,
                 issuer: g.issuer.trim() || undefined,
                 policyNumber: g.policyNumber.trim() || undefined,
@@ -548,7 +548,7 @@ export function ContractEdit({ contractId }: { contractId: string }) {
               </label>
               <AmountInput
                 id="edit-rent"
-                spec={MONEY_POSITIVE}
+                spec={{ ...MONEY_POSITIVE, currency: form.rentCurrency }}
                 value={form.rentAmount}
                 disabled={!isDraft}
                 aria-invalid={Boolean(errors.rentAmount)}

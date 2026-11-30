@@ -16,7 +16,7 @@ import {
 } from './amount-input';
 
 /** Cantidad de honorarios de la pauta de adelanto (decimal, no monetaria). */
-const FEES_COUNT: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 4, strictGroup: true, kind: 'quantity' };
+export const FEES_COUNT: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 4, strictGroup: true, kind: 'quantity' };
 
 /**
  * Qué admite cada campo numérico del formulario de valores por defecto. Todos los demás son listas y casillas.

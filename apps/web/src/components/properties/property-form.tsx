@@ -192,7 +192,7 @@ export function PropertyForm({
       longitude: optionalCoordinate(form.longitude, mode, 180),
       cadastralId: optionalText(form.cadastralId, mode),
       parentPropertyId: form.parentPropertyId || (mode === 'edit' ? null : undefined),
-      area: optionalNumber(form.totalArea, mode, locale, { positive: true }),
+      area: optionalNumber(form.totalArea, mode, locale, { positive: true, strictGroup: true }),
       rooms: optionalNumber(form.rooms, mode, locale, { integer: true }),
       bedrooms: optionalNumber(form.bedrooms, mode, locale, { integer: true }),
       bathrooms: optionalNumber(form.bathrooms, mode, locale, { integer: true }),

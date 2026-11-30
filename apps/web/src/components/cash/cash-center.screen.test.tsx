@@ -43,7 +43,7 @@ const BETO = '77777777-7777-4777-8777-777777777777';
 const CONTRACT = '88888888-8888-4888-8888-888888888888';
 const RECEIPT = '99999999-9999-4999-8999-999999999999';
 
-const nb = (s: string | null) => (s ?? '').replaceAll(' ', ' ');
+const nb = (s: string | null) => (s ?? '').replaceAll('\u00a0', ' ');
 
 const ACCOUNTS = {
   items: [

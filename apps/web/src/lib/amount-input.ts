@@ -16,25 +16,21 @@ import {
 export type { NumberLocale };
 
 /** Tipo de campo: decide el texto del aviso cuando el valor es demasiado grande. */
-export type AmountKind = 'money' | 'percent' | 'quantity';
+export type AmountKind = 'money' | 'percent' | 'percentOpen' | 'quantity';
 
 /** Lo que admite un campo numérico. */
 export type AmountSpec = NumberReadOptions & {
   /** El importe viaja siempre con sus 2 decimales (`1500.00`). */
   pad?: boolean;
-  /**
-   * Campo no monetario: un texto con UN solo separador seguido de exactamente tres cifras y sin parte decimal
-   * («25.123» en español, «25,123» en inglés) es ambiguo (¿25,123 o 25123?) y se rechaza. En dinero rige la regla
-   * del idioma («1.500» es mil quinientos).
-   */
-  strictGroup?: boolean;
+  /** Moneda del campo cuando la conoce (`ARS`, `USD`, `EUR`): decide qué símbolo de moneda se acepta al pegar un importe. */
+  currency?: string;
   /** Valor máximo (decimal en texto, inclusive). */
   max?: string;
   kind?: AmountKind;
 };
 
-/** Motivo de rechazo: los del lector compartido más el grupo ambiguo. */
-export type AmountReadError = Extract<NumberReadResult, { ok: false }>['reason'] | 'ambiguousGroup';
+/** Motivo de rechazo: los del lector compartido más el símbolo de otra moneda. */
+export type AmountReadError = Extract<NumberReadResult, { ok: false }>['reason'] | 'currencyMismatch';
 export type AmountReadResult = { ok: true; value: string } | { ok: false; reason: AmountReadError } | { ok: 'empty' };
 
 /** Dinero: sin signo, hasta 2 decimales y lo que entra en `Decimal(15, 2)`. */
@@ -48,7 +44,7 @@ export const PERCENT: AmountSpec = { maxDecimals: 2, maxIntegerDigits: 3, max: '
 /** Porcentaje de 0 a 100 con hasta 4 decimales (participaciones y honorarios). */
 export const PERCENT_4: AmountSpec = { maxDecimals: 4, maxIntegerDigits: 3, max: '100', strictGroup: true, kind: 'percent' };
 /** Porcentaje que puede pasar de 100 (ajuste de un contrato), hasta 2 decimales. */
-export const PERCENT_OPEN: AmountSpec = { maxDecimals: 2, maxIntegerDigits: 4, strictGroup: true, kind: 'percent' };
+export const PERCENT_OPEN: AmountSpec = { maxDecimals: 2, maxIntegerDigits: 4, strictGroup: true, kind: 'percentOpen' };
 /** Tipo de cambio de caja y depósito (`rate` del esquema de caja), mayor que cero, hasta 6 decimales. */
 export const RATE: AmountSpec = { maxDecimals: 6, maxIntegerDigits: 9, positive: true, strictGroup: true, kind: 'quantity' };
 /** Cotización de una factura (`RATE_RE` del DTO de facturas: 6 enteros y 6 decimales), mayor que cero. */
@@ -81,28 +77,39 @@ export function compareDecimals(a: string, b: string): number {
   return x === y ? 0 : x < y ? -1 : 1;
 }
 
+/** Símbolos y códigos de moneda que se aceptan al pegar un importe, por moneda. */
+const SYMBOLS: Record<string, string[]> = { ARS: ['$', 'ARS'], USD: ['US$', 'USD', 'U$S'], EUR: ['€', 'EUR'] };
+/** Lo que produce el formateador de la app para cada idioma (cuando el campo no conoce su moneda). */
+const FORMATTER_SYMBOLS: Record<NumberLocale, string[]> = { es: ['$', 'US$', 'EUR'], en: ['ARS', '$', '€'] };
+const CURRENCY_PREFIX = /^\s*(-?)\s*(US\$|U\$S|USD|ARS|EUR|\$|€)[\s\u00a0\u202f]*(?=\d)/;
+
 /**
- * Lee lo escrito con el lector compartido más las reglas propias del perfil (`strictGroup` y `max`). Un símbolo de
- * moneda con su espacio (como lo muestra la propia pantalla, «$ 1.500,00») se acepta solo antes del número.
+ * Quita el símbolo de moneda que está ANTES del número (con el espacio normal, U+00A0 o U+202F que lo separa), solo en
+ * campos de dinero. Con la moneda del campo conocida solo vale el símbolo de esa moneda; sin ella, el que produce el
+ * formateador de la app en ese idioma. Cualquier otro texto, y cualquier símbolo en un campo que no es dinero, queda
+ * y se rechaza.
+ */
+function withoutCurrency(raw: string, locale: NumberLocale, spec: AmountSpec): { text: string } | { mismatch: true } {
+  if (spec.kind !== 'money') return { text: raw };
+  const match = CURRENCY_PREFIX.exec(raw);
+  if (!match) return { text: raw };
+  const token = match[2];
+  const own = spec.currency ? [...(SYMBOLS[spec.currency] ?? []), ...(spec.currency === 'USD' && locale === 'en' ? ['$'] : [])] : FORMATTER_SYMBOLS[locale];
+  if (!own.includes(token)) return { mismatch: true };
+  return { text: raw.replace(CURRENCY_PREFIX, '$1') };
+}
+
+/**
+ * Lee lo escrito con el lector compartido más las reglas propias del perfil (`max` y la moneda). El separador de miles
+ * de un campo `strictGroup` se rechaza cuando es ambiguo.
  */
 export function readAmountResult(raw: string | null | undefined, locale: NumberLocale, spec: AmountSpec): AmountReadResult {
-  const text = stripCurrency(raw ?? '');
-  const { decimal, group } = locale === 'es' ? { decimal: ',', group: '.' } : { decimal: '.', group: ',' };
-  if (spec.strictGroup) {
-    const body = text.trim().replace(/^-/, '');
-    const single = new RegExp(`^\\d{1,3}\\${group}\\d{3}$`);
-    if (single.test(body) && !body.includes(decimal)) return { ok: false, reason: 'ambiguousGroup' };
-  }
-  const result = readUserNumber(text, locale, spec) as AmountReadResult;
+  const stripped = withoutCurrency(raw ?? '', locale, spec);
+  if ('mismatch' in stripped) return { ok: false, reason: 'currencyMismatch' };
+  const result = readUserNumber(stripped.text, locale, spec) as AmountReadResult;
   if (result.ok !== true) return result;
   if (spec.max !== undefined && compareDecimals(result.value, spec.max) > 0) return { ok: false, reason: 'tooLarge' };
   return result;
-}
-
-/** Quita un símbolo de moneda (`$`, `US$`, `€`, `ARS`...) y el espacio que lo separa, solo si está antes del número. */
-const CURRENCY_PREFIX = /^\s*(-?)\s*(?:US\$|U\$S|\$|€|£|[A-Z]{3})[\s\u00A0\u202F]*(?=\d)/;
-export function stripCurrency(raw: string): string {
-  return raw.replace(CURRENCY_PREFIX, '$1');
 }
 
 /** Clave de `validation.*` que explica por qué no se pudo leer (o `null` si se leyó o está vacío). */
@@ -113,12 +120,16 @@ export function amountMessageKey(result: AmountReadResult, spec?: AmountSpec): s
       return 'validation.numberSeparator';
     case 'ambiguousGroup':
       return 'validation.numberGroupAmbiguous';
+    case 'currencyMismatch':
+      return 'validation.numberCurrencyMismatch';
     case 'tooManyDecimals':
       return 'validation.numberTooManyDecimals';
     case 'tooLarge':
       return spec?.kind === 'percent'
         ? 'validation.numberTooLargePercent'
-        : spec?.kind === 'quantity'
+        : spec?.kind === 'percentOpen'
+          ? 'validation.numberTooLargePercentOpen'
+          : spec?.kind === 'quantity'
           ? 'validation.numberTooLargeQuantity'
           : 'validation.numberTooLarge';
     case 'integer':
@@ -166,18 +177,19 @@ export function localeOfContext(context: object | undefined): NumberLocale {
 }
 
 /**
- * Un número escrito antes, en otro idioma (o en el formato anterior, `legacy`: el decimal era un punto o una coma y no
- * había separador de miles), reescrito como se escribe en el idioma de ahora. Solo se convierte lo inequívoco: lo que no
- * se entiende queda como estaba (y el formulario lo marca).
+ * Un número escrito antes, para un idioma distinto o sin idioma (borrador del formato anterior). NUNCA se reinterpreta:
+ * - con idioma de origen, se lee con ese idioma y, si se lee sin error ni ambigüedad, se reescribe en el de destino con
+ *   el mismo valor exacto;
+ * - sin idioma de origen (`legacy`) no hay forma de saber qué quiso decir la persona: lo que tiene punto o coma se
+ *   descarta y lo que es solo dígitos se conserva;
+ * - lo que no se puede convertir se vacía (`dropped`) para que se vuelva a escribir.
  */
-export function convertTyped(text: string, from: NumberLocale | 'legacy', to: NumberLocale, spec: AmountSpec): string {
-  if (!text.trim()) return text;
-  let canonical: string | null;
-  if (from === 'legacy') {
-    const plain = text.trim().replace(',', '.');
-    canonical = /^-?\d+(\.\d+)?$/.test(plain) ? plain : null;
-  } else {
-    canonical = readAmount(text, from, { ...spec, pad: false });
-  }
-  return canonical === null ? text : editableAmount(canonical, to);
+export function convertTyped(text: string | undefined, from: NumberLocale | 'legacy', to: NumberLocale, spec: AmountSpec): { text: string; dropped: boolean } {
+  const typed = text ?? '';
+  if (!typed.trim()) return { text: typed, dropped: false };
+  if (from === 'legacy') return /^\d+$/.test(typed.trim()) ? { text: typed, dropped: false } : { text: '', dropped: true };
+  const canonical = readAmount(typed, from, { ...spec, pad: false });
+  if (canonical === null) return { text: '', dropped: true };
+  // Mismo idioma: lo que se lee queda como lo escribió la persona; en otro idioma se reescribe con el mismo valor exacto.
+  return { text: from === to ? typed : editableAmount(canonical, to), dropped: false };
 }

@@ -147,9 +147,34 @@ describe('LessorsEditor', () => {
     renderEditor();
     await setPct(user, 0, '33,33333');
     expect(saveButton()).toBeDisabled();
-    expect(screen.getByText(/Ingresá un porcentaje mayor que 0/)).toBeInTheDocument();
+    expect(screen.getByText(/Tiene demasiados decimales/)).toBeInTheDocument();
     await setPct(user, 0, '60');
     expect(saveButton()).toBeEnabled();
+  });
+
+  it('CP-3046 — locadores: «60,5» y «39,5» llegan como 60.5 y 39.5; «1.000» y «60.5» se rechazan', async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await setPct(user, 0, '60,5');
+    await setPct(user, 1, '39,5');
+    expect(saveButton()).toBeEnabled();
+    await user.click(saveButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    const call = apiClient.mock.calls.find(([, init]) => init?.method === 'PUT')!;
+    expect(JSON.parse(call[1].body).lessors.map((l: { payoutPct: string }) => l.payoutPct)).toEqual(['60.5', '39.5']);
+  });
+
+  it('CP-3046 — locadores: «1.000» (ambiguo) y «60.5» no se leen y bloquean guardar', async () => {
+    const user = userEvent.setup();
+    renderEditor();
+    await setPct(user, 0, '1.000');
+    await user.tab();
+    expect(saveButton()).toBeDisabled();
+    expect((await screen.findAllByText(/Es ambiguo/)).length).toBeGreaterThan(0);
+    await setPct(user, 0, '60.5');
+    await user.tab();
+    expect(saveButton()).toBeDisabled();
+    expect((await screen.findAllByText(/Usá coma para los decimales y punto para los miles/)).length).toBeGreaterThan(0);
   });
 
   it('guarda el conjunto completo con PUT: filas existentes con id y la nueva sin id', async () => {
