@@ -269,6 +269,7 @@ export function ContractExpiration({ contract, onChanged }: Props) {
           contractId={contract.id}
           effectiveEnd={effectiveEnd}
           currentRent={String(contract.rentAmount ?? '')}
+          currency={contract.rentCurrency ?? 'ARS'}
           guarantors={guarantors}
           onClose={() => setDialog('')}
           onSaved={changed}

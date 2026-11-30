@@ -103,6 +103,8 @@ export interface RenewFormValues {
   guarantorPersonIds: string[];
   feeAmount: string;
   feeCurrency: string;
+  /** Moneda del alquiler del contrato: el alquiler nuevo se escribe en ella. */
+  rentCurrency?: string;
   signedAt: string;
   notes: string;
 }
@@ -113,12 +115,12 @@ export const renewFormSchema = formSchema(
   RenewContractSchema,
   (v, locale) => {
     const values = v as unknown as RenewFormValues;
-    const fee = readPositiveAmount(values.feeAmount ?? '', locale);
+    const fee = readPositiveAmount(values.feeAmount ?? '', locale, values.feeCurrency);
     const changesRule = trimmed(values.adjustmentType) !== '';
     return {
       start: values.start,
       end: values.end,
-      rent: readPositiveAmount(values.rent ?? '', locale) ?? '',
+      rent: readPositiveAmount(values.rent ?? '', locale, values.rentCurrency) ?? '',
       ...(changesRule && {
         adjustment: {
           adjustmentType: values.adjustmentType,

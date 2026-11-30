@@ -1,8 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { apiClient, ApiRequestError } from '@/lib/api-client';
+import { editableAmount, type NumberLocale } from '@/lib/amount-input';
+import { CHARGE_AMOUNT, readChargeAmount } from '@/lib/charges';
+import { AmountInput } from '@/components/ui/amount-input';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogFooter, DialogHeader } from '@/components/ui/dialog';
 import { ErrorNotice } from '@/components/ui/error-notice';
@@ -127,6 +130,7 @@ export function RentDifferences({
   readOnly?: boolean;
 }>) {
   const t = useTranslations('contracts.rentDifferences');
+  const locale = useLocale() as NumberLocale;
   const canSettle = useCan('liquidaciones.settleRentDifference') && !readOnly;
   const canUnsettle = useCan('liquidaciones.unsettleRentDifference') && !readOnly;
   const canViewReview = useCan('liquidaciones.viewRentReview');
@@ -168,7 +172,7 @@ export function RentDifferences({
     setAction({ kind, period, manual: row !== undefined, row });
     setReason('');
     // Con algo del mecanismo anterior atribuido o posible, el importe no viene cargado: se escribe.
-    setAmount(row && row.alreadyCollected.length === 0 && row.possible.length === 0 ? row.suggested : '');
+    setAmount(row && row.alreadyCollected.length === 0 && row.possible.length === 0 ? editableAmount(row.suggested, locale) : '');
     setDialogError(null);
     setFeedback(null);
   }
@@ -189,7 +193,7 @@ export function RentDifferences({
         setAction(null);
         return;
       }
-      const body = { contractId, period: action.period, reason: reason.trim(), ...(action.manual && action.kind === 'charge' ? { amount: amount.trim() } : {}) };
+      const body = { contractId, period: action.period, reason: reason.trim(), ...(action.manual && action.kind === 'charge' ? { amount: chargeAmount ?? '' } : {}) };
       const next = await apiClient<RentDifferenceReport[]>(`/liquidaciones/rent-differences/${action.kind}`, {
         method: 'POST',
         body: JSON.stringify(body),
@@ -216,7 +220,8 @@ export function RentDifferences({
   const toDecide = review.filter((r) => !r.coveredByOld);
   const documentOf = (x: OldItem) =>
     x.kind === 'line' && x.documentPeriod ? t('documentLiquidacion', { month: monthLabel(x.documentPeriod) }) : t('documentCharge', { description: x.description });
-  const amountValid = /^-?\d+(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) !== 0;
+  const chargeAmount = readChargeAmount(amount, locale, currency);
+  const amountValid = chargeAmount !== null;
   const canSubmit = reason.trim().length >= 3 && (!action?.manual || action.kind !== 'charge' || amountValid);
 
   function describe(m: RentDifferenceMonth) {
@@ -430,10 +435,10 @@ export function RentDifferences({
             {action?.manual && action.kind === 'charge' && (
               <label className="block text-xs font-medium text-[var(--color-muted)]">
                 {t('amount')}
-                <input
+                <AmountInput
+                  spec={{ ...CHARGE_AMOUNT, currency }}
                   value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  inputMode="decimal"
+                  onChange={setAmount}
                   required
                   className="mt-1 block w-full rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
                 />

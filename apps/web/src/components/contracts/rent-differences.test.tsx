@@ -257,7 +257,7 @@ describe('RentDifferences', () => {
     expect(submit).toBeDisabled();
     await user.type(amount, '510');
     await user.click(submit);
-    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/charge', body: { contractId: 'c-1', period: '2026-12', reason: 'Revisado con la inmobiliaria', amount: '510' } });
+    expect(sent).toEqual({ path: '/liquidaciones/rent-differences/charge', body: { contractId: 'c-1', period: '2026-12', reason: 'Revisado con la inmobiliaria', amount: '510.00' } });
     expect(await screen.findByText('La diferencia de 12/2026 quedó como un cargo al inquilino.')).toBeInTheDocument();
     expect(screen.queryByText(/Diferencia sugerida/)).not.toBeInTheDocument();
   });
@@ -277,7 +277,7 @@ describe('RentDifferences', () => {
     await screen.findByText(/Diferencia sugerida/);
     await user.click(screen.getByRole('button', { name: 'Convertir en un cargo' }));
     const amount = screen.getByLabelText(/Importe/);
-    expect(amount).toHaveValue('510.00');
+    expect(amount).toHaveValue('510');
     const submit = screen.getByRole('button', { name: 'Crear el cargo' });
     await user.type(screen.getByLabelText('Motivo'), 'Revisado');
     await user.clear(amount);
@@ -286,7 +286,7 @@ describe('RentDifferences', () => {
     await user.clear(amount);
     await user.type(amount, '400');
     await user.click(submit);
-    expect(sent).toEqual({ contractId: 'c-1', period: '2027-01', reason: 'Revisado', amount: '400' });
+    expect(sent).toEqual({ contractId: 'c-1', period: '2027-01', reason: 'Revisado', amount: '400.00' });
   });
 
   it('CP-2816 — los meses que lo anterior ya cubrió se agrupan y se saldan en 0 de a varios, con un motivo común', async () => {

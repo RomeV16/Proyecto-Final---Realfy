@@ -36,6 +36,8 @@ interface Props {
   /** Fin efectivo hoy: la renovación arranca al día siguiente. */
   effectiveEnd: string;
   currentRent: string;
+  /** Moneda del alquiler del contrato. */
+  currency?: string;
   guarantors: RenewGuarantor[];
   onClose: () => void;
   onSaved: () => void;
@@ -47,7 +49,7 @@ const PERIOD_MONTHS = 24;
  * Renovación como período del mismo contrato: fechas, alquiler nuevo, regla de ajuste (si cambia), garantes que
  * reafirman y honorarios. No crea otro contrato; agrega un período y un convenio con las reglas nuevas.
  */
-export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors, onClose, onSaved }: Props) {
+export function RenewDialog({ contractId, effectiveEnd, currentRent, currency, guarantors, onClose, onSaved }: Props) {
   const t = useTranslations('followUps.renew');
   const tAdj = useTranslations('followUps.adjustment');
   const tCommon = useTranslations('common');
@@ -55,6 +57,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
   const start = dayAfter(effectiveEnd);
   const { values, set, errors, formError, submitting, submit } = useZodForm({
     schema: renewFormSchema,
+    currencyOf: (v) => ({ rent: currency, feeAmount: v.feeCurrency }),
     initialValues: {
       start,
       end: periodEnd(start, PERIOD_MONTHS),
@@ -65,6 +68,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
       guarantorPersonIds: [] as string[],
       feeAmount: '',
       feeCurrency: 'ARS',
+      rentCurrency: currency,
       signedAt: '',
       notes: '',
     } satisfies RenewFormValues,
@@ -123,7 +127,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
               {(c) => <Input {...c} type="date" value={values.end} onChange={(e) => set('end', e.target.value)} />}
             </FormField>
             <FormField label={t('rent')} hint={t('rentHint')} error={errors.rent} required>
-              {(c) => <AmountInput {...c} spec={MONEY_POSITIVE} value={values.rent} onChange={(v) => set('rent', v)} />}
+              {(c) => <AmountInput {...c} spec={{ ...MONEY_POSITIVE, currency }} value={values.rent} onChange={(v) => set('rent', v)} />}
             </FormField>
           </div>
 
@@ -187,7 +191,7 @@ export function RenewDialog({ contractId, effectiveEnd, currentRent, guarantors,
               {(c) => (
                 <AmountInput
                   {...c}
-                  spec={MONEY_POSITIVE}
+                  spec={{ ...MONEY_POSITIVE, currency: values.feeCurrency }}
                   value={values.feeAmount}
                   onChange={(next) => {
                     setFeeTouched(true);
