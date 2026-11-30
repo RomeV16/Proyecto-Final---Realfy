@@ -966,11 +966,11 @@ describe('Restauración de eliminados (e2e)', () => {
     for (const q of ['28999888', '20123456786', '20-12345678-6', '12345678']) {
       expect(idsOf((await search(ventas, q)).body)).toEqual([]);
     }
-    expect(idsOf((await search(ventas, '20111111112', '&deleted=include')).body)).toEqual([]);
+    expect(idsOf((await search(ventas, '20-11111111-2', '&deleted=include')).body)).toEqual([]);
     // Por nombre sigue encontrando; quien ve los documentos busca también por ellos.
     expect(idsOf((await search(ventas, 'Buscada')).body)).toEqual([p.id]);
     expect(idsOf((await search(token, '20-12345678-6')).body)).toEqual([p.id]);
-    expect(idsOf((await search(token, '20111111112', '&deleted=include')).body)).toEqual([borrada.id]);
+    expect(idsOf((await search(token, '20-11111111-2', '&deleted=include')).body)).toEqual([borrada.id]);
 
     // Calidad de datos: el hallazgo del DNI repetido no trae el número a quien no lo puede leer.
     const hidden = (await http().get('/api/data-quality/duplicate-dni').set(auth(gerente)).expect(200)).body;
