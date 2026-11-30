@@ -5,15 +5,23 @@ import { AuditService } from '../../common/audit/audit.service';
 import { lockForRemoval } from '../../common/errors/assert-person-removable';
 import { includeDeleted, onlyDeleted, restoreData } from '../../common/prisma/soft-delete';
 import { comparableDni, lockCuitDigits } from './person-write';
+import { lockLivePipeline } from '../pipelines/pipeline-lock';
+import { byCode } from '../../common/compare';
 
-/** Por qué un interesado de la persona no volvió con ella. */
-export type LeadNotRestoredReason = 'deleted-separately';
+/**
+ * Por qué un interesado de la persona no volvió con ella: se había eliminado por separado, o su embudo se eliminó
+ * después (un embudo se elimina con interesados eliminados adentro, ADR-0020).
+ */
+export type LeadNotRestoredReason = 'deleted-separately' | 'pipeline-deleted';
 
 /** Lo que devuelve la restauración de una persona: qué volvió y qué no. */
 export interface PersonRestoreSummary {
   personId: string;
-  /** Interesados que habían caído con la persona (`deletedVia`) y volvieron. */
-  leadsRestored: Array<{ id: string }>;
+  /**
+   * Interesados que habían caído con la persona (`deletedVia`) y volvieron. `stageChanged`: su etapa se había
+   * eliminado y volvió en la etapa por defecto de su embudo.
+   */
+  leadsRestored: Array<{ id: string; stageChanged?: true }>;
   /** Interesados de la persona que siguen eliminados, con el motivo. */
   leadsNotRestored: Array<{ id: string; reason: LeadNotRestoredReason }>;
   /** La persona vuelve como proveedor: su perfil volvió y tiene el rol `Proveedor`. */
@@ -101,7 +109,8 @@ function cuitConflict(twin: TwinRow): ConflictException {
  *   (dejó de ser proveedor con otra fecha) sigue de baja, salvo que quien llama lo pida (`restoreProfile:
  *   'always'`: la restauración de un proveedor que conserva el rol). La pausa del perfil y los roles no se tocan;
  * - sus interesados con `deletedVia` = la persona vuelven; los que se habían eliminado por separado no, y se
- *   informan;
+ *   informan. Tampoco los de un embudo eliminado después (`pipeline-deleted`); uno en una etapa eliminada de un
+ *   embudo vivo vuelve en la etapa por defecto, como en la restauración de un interesado;
  * - el acceso al portal NO vuelve: la credencial sigue inactiva y las invitaciones vencidas no se reactivan.
  *   Hay que volver a invitarla.
  *
@@ -109,7 +118,10 @@ function cuitConflict(twin: TwinRow): ConflictException {
  * otra restauración o un vínculo nuevo simultáneos esperan, y la lectura que sigue ya ve lo confirmado. Así dos
  * clics seguidos no restauran dos veces: el segundo ve a la persona viva y responde 409 `PERSON_NOT_DELETED`.
  * Después toma el bloqueo de aviso de los dígitos de su CUIT ({@link lockCuitDigits}) antes de buscar a otra viva con
- * él: dos restauraciones de dos fichas eliminadas con el mismo CUIT se turnan y la segunda responde 409.
+ * él: dos restauraciones de dos fichas eliminadas con el mismo CUIT se turnan y la segunda responde 409. Antes de
+ * tocar a los interesados toma vivo (FOR SHARE) cada embudo de los arrastrados, en orden de id: el orden persona →
+ * embudos → interesados, el mismo de la restauración de un interesado; la baja de un embudo o de una etapa a la vez
+ * espera, o la restauración la espera a ella y ve el embudo eliminado.
  *
  * No restaura una persona unida con otra (409 `PERSON_MERGED`, también si solo lo dice la nota de una unión
  * anterior a `mergedIntoId`) ni una cuyo CUIT ya usa otra persona viva (409 `PERSON_RESTORE_CONFLICT`). Un DNI
@@ -190,12 +202,7 @@ export async function restorePersonInTx(
   });
   const dragged = deletedLeads.filter((l) => l.deletedVia === personId);
   const separate = deletedLeads.filter((l) => l.deletedVia !== personId);
-  if (dragged.length > 0) {
-    await tx.lead.updateMany({
-      where: { id: { in: dragged.map((l) => l.id) }, ...onlyDeleted() },
-      data: { ...restoreData({ clearVia: true }), isActive: true },
-    });
-  }
+  const { restored, pipelineDeleted } = await restoreDraggedLeads(tx, ids.tenantId, dragged.map((l) => l.id));
 
   const [credential, invitations] = await Promise.all([
     tx.inquilinoCredential.findFirst({ where: { personId }, select: { id: true } }),
@@ -204,8 +211,11 @@ export async function restorePersonInTx(
 
   const summary: PersonRestoreSummary = {
     personId,
-    leadsRestored: dragged.map((l) => ({ id: l.id })),
-    leadsNotRestored: separate.map((l) => ({ id: l.id, reason: 'deleted-separately' as const })),
+    leadsRestored: restored,
+    leadsNotRestored: [
+      ...separate.map((l) => ({ id: l.id, reason: 'deleted-separately' as const })),
+      ...pipelineDeleted.map((id) => ({ id, reason: 'pipeline-deleted' as const })),
+    ],
     providerProfileRestored: profileFell && isProvider,
     providerProfilePaused: profileFell && isProvider ? profile.isActive === false : false,
     portalAccess: credential || invitations > 0 ? 'needs-invite' : 'none',
@@ -228,4 +238,61 @@ export async function restorePersonInTx(
     },
   });
   return summary;
+}
+
+/**
+ * Restaura los interesados que cayeron con la persona, con cada embudo tomado vivo (FOR SHARE, en orden de id). Los de
+ * un embudo eliminado (o sin etapas) siguen eliminados y se informan; los de una etapa eliminada de un embudo vivo
+ * vuelven en la etapa por defecto (o la primera). El embudo de un interesado no cambia nunca, así que se lee antes de
+ * bloquear.
+ */
+async function restoreDraggedLeads(
+  tx: any,
+  tenantId: string,
+  leadIds: string[],
+): Promise<{ restored: Array<{ id: string; stageChanged?: true }>; pipelineDeleted: string[] }> {
+  if (leadIds.length === 0) return { restored: [], pipelineDeleted: [] };
+  const leads: Array<{ id: string; pipelineId: string; currentStageId: string }> = await tx.lead.findMany({
+    where: { id: { in: leadIds }, ...onlyDeleted() },
+    select: { id: true, pipelineId: true, currentStageId: true },
+    orderBy: { id: 'asc' },
+  });
+  const stagesOf = new Map<string, Array<{ id: string; isDefault: boolean; sortOrder: number }>>();
+  for (const pipelineId of [...new Set(leads.map((l) => l.pipelineId))].sort(byCode)) {
+    if (!(await lockLivePipeline(tx, pipelineId, tenantId))) continue;
+    const pipeline = await tx.pipeline.findFirst({
+      where: { id: pipelineId },
+      include: { stages: { select: { id: true, isDefault: true, sortOrder: true }, orderBy: { sortOrder: 'asc' } } },
+    });
+    if (pipeline && pipeline.stages.length > 0) stagesOf.set(pipelineId, pipeline.stages);
+  }
+
+  const restored: Array<{ id: string; stageChanged?: true }> = [];
+  const pipelineDeleted: string[] = [];
+  const keepStage: string[] = [];
+  for (const lead of leads) {
+    const stages = stagesOf.get(lead.pipelineId);
+    if (!stages) {
+      pipelineDeleted.push(lead.id);
+      continue;
+    }
+    if (stages.some((s) => s.id === lead.currentStageId)) {
+      keepStage.push(lead.id);
+      restored.push({ id: lead.id });
+      continue;
+    }
+    const fallback = stages.find((s) => s.isDefault) ?? stages[0];
+    await tx.lead.update({
+      where: { id: lead.id, ...onlyDeleted() },
+      data: { ...restoreData({ clearVia: true }), isActive: true, currentStageId: fallback.id },
+    });
+    restored.push({ id: lead.id, stageChanged: true });
+  }
+  if (keepStage.length > 0) {
+    await tx.lead.updateMany({
+      where: { id: { in: keepStage }, ...onlyDeleted() },
+      data: { ...restoreData({ clearVia: true }), isActive: true },
+    });
+  }
+  return { restored, pipelineDeleted };
 }
