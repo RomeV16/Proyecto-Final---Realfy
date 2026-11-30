@@ -47,14 +47,14 @@ function hasOwnSerializer(v: Record<string, unknown>): boolean {
  * decimales, `Buffer`, `StreamableFile`), `Map` y `Set`, ni objetos con `toJSON` propio.
  */
 export function maskFields<T>(value: T, fields: ReadonlySet<string>): T {
-  return maskAt(value, fields, 0, new Set<object>()) as T;
+  return maskAt(value, fields, 0, []) as T;
 }
 
-function maskAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: Set<object>): unknown {
+function maskAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: object[]): unknown {
   const container = Array.isArray(value) || (isPlainObject(value) && !hasOwnSerializer(value));
   if (!container) return value;
-  if (depth >= MAX_MASK_DEPTH || ancestors.has(value as object)) return null;
-  ancestors.add(value as object);
+  if (depth >= MAX_MASK_DEPTH || ancestors.includes(value as object)) return null;
+  ancestors.push(value as object);
   try {
     if (Array.isArray(value)) return value.map((item) => maskAt(item, fields, depth + 1, ancestors));
     const row = value as Record<string, unknown>;
@@ -66,7 +66,7 @@ function maskAt(value: unknown, fields: ReadonlySet<string>, depth: number, ance
     }
     return out;
   } finally {
-    ancestors.delete(value as object);
+    ancestors.pop();
   }
 }
 
@@ -75,14 +75,14 @@ function maskAt(value: unknown, fields: ReadonlySet<string>, depth: number, ance
  * mismo que {@link maskFields}; más allá de {@link MAX_MASK_DEPTH} responde true (no se sabe qué hay).
  */
 export function hasMaskedField(value: unknown, fields: ReadonlySet<string>): boolean {
-  return hasAt(value, fields, 0, new Set<object>());
+  return hasAt(value, fields, 0, []);
 }
 
-function hasAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: Set<object>): boolean {
+function hasAt(value: unknown, fields: ReadonlySet<string>, depth: number, ancestors: object[]): boolean {
   const container = Array.isArray(value) || (isPlainObject(value) && !hasOwnSerializer(value));
-  if (!container || ancestors.has(value as object)) return false;
+  if (!container || ancestors.includes(value as object)) return false;
   if (depth >= MAX_MASK_DEPTH) return true;
-  ancestors.add(value as object);
+  ancestors.push(value as object);
   try {
     if (Array.isArray(value)) return value.some((item) => hasAt(item, fields, depth + 1, ancestors));
     const row = value as Record<string, unknown>;
@@ -94,7 +94,7 @@ function hasAt(value: unknown, fields: ReadonlySet<string>, depth: number, ances
     }
     return false;
   } finally {
-    ancestors.delete(value as object);
+    ancestors.pop();
   }
 }
 
