@@ -119,6 +119,8 @@ const NON_PRISMA_RECEIVERS: Record<string, string> = {
   enCurso: 'cálculos en curso (Set) de las prioridades',
   s3: 'almacenamiento de objetos; lo trata la política de archivos (plan §5), no la de filas',
   storage: 'almacenamiento de objetos del almacén de archivos (ADR-0024): borra el objeto recién escrito cuya fila no se pudo guardar',
+  busy: 'registro en memoria (Map) de los 503 FILES_BUSY por usuario (ADR-0024): descarta los vencidos',
+  windows: 'ventanas en memoria (Map) del límite de PDF por minuto (ADR-0024): descarta las vencidas',
   indexDataService: 'método del servicio de índices llamado desde su controlador',
 };
 
