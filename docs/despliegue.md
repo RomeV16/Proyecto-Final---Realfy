@@ -738,7 +738,7 @@ WHERE a."contractType" IN ('Alquiler', 'AlquilerTemporario') AND a."actualEndDat
 ORDER BY a."tenantId", a."propertyId", b."startDate";
 ```
 
-**Vencidos sin decisión** (migración `20261130090352_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
+**Vencidos sin decisión** (migración `20261130092943_entrega_de_vencidos_sin_decision`). Un vencido «sin decisión» (sigue
 activo, sin fecha de cierre, sin fin real ni entrega; así entran todos los vencidos de una cartera importada) ocupa la
 propiedad sin fin desde este cambio. La migración le completa la entrega y el fin real al que tiene un contrato posterior
 en la misma propiedad que no es borrador (el menor entre su fin pactado y el día anterior al inicio de ese contrato), con

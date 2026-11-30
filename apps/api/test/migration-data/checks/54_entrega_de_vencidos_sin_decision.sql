@@ -1,4 +1,4 @@
--- migracion: 20261130090352_entrega_de_vencidos_sin_decision
+-- migracion: 20261130092943_entrega_de_vencidos_sin_decision
 -- Un vencido «sin decisión» (activo, sin fecha de cierre, sin fin real ni entrega) cuya propiedad tiene un contrato
 -- posterior que no es borrador toma como entrega y fin real el menor entre su fin pactado y el día anterior al inicio
 -- de ese contrato, con su fila de auditoría. Los demás quedan como estaban; ningún estado, fecha de cierre ni
