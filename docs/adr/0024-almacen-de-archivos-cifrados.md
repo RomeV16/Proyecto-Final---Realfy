@@ -76,18 +76,25 @@ versionada; falta dónde se guardan los objetos, cómo se leen y quién puede.
          `FileAttachment`, `RichMedia`), XFA y `/Encrypt`.
        - **No se puede verificar** —y se rechaza— una clave repetida donde pesa (una acción, una anotación, el
          catálogo, un flujo o una clave que la revisión mira; un diccionario de nombres a destinos con nombres
-         repetidos, como los que genera Google Docs, se lee como pdf.js), un nombre con un byte de control, un flujo
+         repetidos, como los que genera Google Docs, se lee como pdf.js), un nombre con un byte de control, un `{`,
+         `}`, `)` o `>` suelto o un cierre que no corresponde (pdf.js los toma como un valor y las claves que siguen se
+         corren; las llaves de una función PostScript van en los datos de un flujo y no cuentan), un flujo
          de objetos con otro filtro o que no descomprime, un predictor TIFF, una cabecera de flujo de objetos que no es
          exactamente N pares de enteros, una referencia de su diccionario que no se resuelve sin ambigüedad, la
          palabra `stream` sin diccionario, un tipo de acción o una dirección escritos como referencia, una acción por
          referencia que no se encuentra, y pasar cualquier tope (4 millones de símbolos, 64 KB por símbolo, 100
-         niveles, 20 000 flujos, 16 MB descomprimidos por flujo y 48 MB en total).
+         niveles, 20 000 flujos, 16 MB descomprimidos por flujo y 48 MB en total, un millón de claves de diccionario y
+         150 000 objetos: un archivo de miles de diccionarios no llega al tope de memoria del hilo).
+       - Cuenta sus pasos (`work`: bytes que recorre, busca y descomprime, y lecturas por posición). Las pruebas de
+         rendimiento comprueban con ese contador que el trabajo crece linealmente y queda bajo un tope por byte, sin
+         depender del reloj.
        - Imita además las reglas de pdf.js para encontrar objetos (los `n g obj` y `trailer` que encontraría al
          reparar el archivo y las posiciones a las que salta) y no verifica lo que cae fuera de lo que leyó. Es una
          imitación: la comprobación de verdad es la comparación que sigue.
      - **pdf.js** (`unpdf`, la biblioteca que ya lee las boletas), si el analizador pasa: guiones del documento, de las
-       páginas y de los campos, adjuntos (`getAttachments()` devuelve un `Map`), XFA, enlaces a algo que no es
-       http(s), más de 200 páginas, más de 2000 anotaciones y todo lo que no puede abrir. pdf.js no expone las acciones
+       páginas y de los campos, adjuntos (`getAttachments()` devuelve un `Map`), XFA, enlaces de las anotaciones y de
+       los marcadores (`getOutline()`) a algo que no es http(s), acciones con nombre en un marcador, más de 200
+       páginas, más de 2000 anotaciones, más de 10 000 marcadores y todo lo que no puede abrir. pdf.js no expone las acciones
        que no son JavaScript (un `Launch` en el `/OpenAction`, un botón con `SubmitForm`): por eso decide el
        analizador.
      - **La comparación en ejecución.** pdf.js no expone su tabla de referencias: el hilo carga el mismo `pdfjs.mjs` de
@@ -95,10 +102,12 @@ versionada; falta dónde se guardan los objetos, cómo se leen y quién puede.
        exactamente una vez (otra versión de pdf.js), el hilo no arranca y la salud responde 503. Después de abrir el
        documento, **cada objeto de la tabla de referencias de pdf.js** que pdf.js puede leer se compara con lo que leyó
        el analizador: el mismo número, **del mismo lugar** (la posición del encabezado en el archivo, o el mismo flujo
-       de objetos e índice) y **con la misma forma** (las claves del diccionario, su `/S` y su `/Type`; el tipo de los
-       demás valores). Cualquier diferencia no se puede verificar. Las dos lecturas que la revisión del pedido
+       de objetos e índice) y **con la misma forma** (las claves del diccionario, su `/S` y su `/Type`, y lo mismo de
+       los diccionarios de acciones anidados en `/A`, `/OpenAction`, `/AA`, `/Next` y `/PA`; el tipo de los demás
+       valores). Cualquier diferencia no se puede verificar. Las dos lecturas que la revisión del pedido
        encontró distintas (un comentario en la cabecera de un flujo de objetos y un `/DecodeParms` por referencia)
-       las detecta esta comparación por sí sola, con la lectura vieja simulada en la prueba. Compara la forma, no
+       y la de la cuarta pasada (un `{` suelto) las detecta esta comparación por sí sola, con la lectura vieja
+       simulada en la prueba. Compara la forma, no
        cada valor: dos lecturas que difieran solo en un valor con las mismas claves no se detectan.
      - Cada hilo revisa de a un PDF con 5 s de tiempo máximo real (al vencer se termina el hilo y se arranca otro) y
        256 MB de memoria; la cola tiene tope (8) y espera máxima (10 s): al pasarlos, 503 `FILES_BUSY` reintentable.
@@ -223,7 +232,7 @@ aparte con tiempo, memoria, cola y trabajo acotados.
 **Sobre el contenido activo de un PDF no hay garantía**, solo lo que el código comprueba: en cada objeto que separa el
 analizador no hay una acción fuera de la lista blanca, JavaScript, adjuntos, XFA ni anotaciones multimedia; y cada
 objeto de la tabla de referencias de pdf.js 6 (la versión de `unpdf` 1.8.1) lo leyó el analizador del mismo lugar y
-con la misma forma (claves, `/S` y `/Type`). Ante la duda, se rechaza.
+con la misma forma (claves, `/S` y `/Type`, también de las acciones anidadas). Ante la duda, se rechaza.
 
 **Solo se mitiga:**
 - Lo que un lector de escritorio haga con un PDF. Lo que queda, exactamente:
@@ -231,8 +240,9 @@ con la misma forma (claves, `/S` y `/Type`). Ante la duda, se rechaza.
     Foxit, poppler) puede reparar un archivo roto con otras reglas, quedarse con la primera de dos claves repetidas
     donde la revisión admite la última (un diccionario de destinos con nombres) o interpretar un byte distinto; no se
     probó con ninguno.
-  - **Dos lecturas con la misma forma.** La comparación mira las claves, `/S` y `/Type`, no cada valor: si pdf.js y
-    el analizador leyeran una dirección o un destino distintos con las mismas claves, no se vería.
+  - **Dos lecturas con la misma forma.** La comparación mira las claves, `/S` y `/Type` (también de las acciones
+    anidadas), no cada valor: si pdf.js y el analizador leyeran una dirección o un destino distintos con las mismas
+    claves, no se vería.
   - **Los errores del propio lector.** La revisión mira la estructura, no las fuentes, las imágenes (JBIG2, JPEG 2000)
     ni los operadores de dibujo: un archivo que aprovecha un error del lector al dibujar una página no se detecta.
   - **Los enlaces web**, que todos los propósitos admiten en una anotación de enlace: un enlace a un sitio engañoso

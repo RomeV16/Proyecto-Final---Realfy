@@ -6436,3 +6436,18 @@ esperado). La corrección entra en `a1591b4` (PR #85).
 - **Corrección:** con `NODE_ENV=production`, solo el trabajador compilado; sin él, la revisión no está disponible y la salud responde 503.
 - **Prueba de regresión:** CP-3427.
 - **Evidencia rojo/verde:** el arranque con ts-node lo mostró la revisión leyendo el código; CP-3427 no compilaba antes de la corrección y pasa con ella. Ejecutado en local (30 nov).
+
+## DEF-628 — Cuarta pasada: símbolos sueltos, marcadores, miles de diccionarios y pruebas de rendimiento por reloj
+
+- **Requisito afectado:** protección de quien abre un documento guardado; disponibilidad del hilo de revisión; estabilidad de la CI.
+- **Origen:** cuarta pasada de la revisión de seguridad del pedido #284 (U1, U2, U3) y la CI de ese pedido.
+- **Casos que lo detectan:** CP-3382, CP-3408, CP-3418, CP-3428 a CP-3431.
+- **Severidad:** alta U1 (cuando un flujo guarde PDF en el almacén); media U2; baja U3 y las pruebas.
+- **Resultado obtenido:**
+  - U1: el analizador salteaba un `{`, `}`, `)` o `>` suelto y pdf.js lo toma como un valor; con `/S /GoTo … /Z { /S /Launch …` en un flujo de objetos, el analizador veía `GoTo` y pdf.js `Launch`, y pasaba toda la revisión: la comparación solo miraba la forma del objeto de primer nivel.
+  - U2: la opinión de pdf.js no miraba los marcadores, donde `getOutline()` mostraba ese `Launch`.
+  - U3: 99 000 diccionarios de 16 claves llevaban el análisis a unos 300 MB y el hilo terminaba.
+  - La prueba CP-3408 medía milisegundos y falló en un corredor compartido de la CI.
+- **Corrección:** un símbolo suelto o un cierre que no corresponde no se pueden verificar; la forma que se compara con pdf.js incluye los diccionarios de acciones anidados (`/A`, `/OpenAction`, `/AA`, `/Next`, `/PA`); la opinión de pdf.js recorre los marcadores; topes de un millón de claves y 150 000 objetos, y menos valores guardados; el analizador cuenta sus pasos y las pruebas de rendimiento miden pasos y búsquedas, con el reloj solo como red holgada.
+- **Prueba de regresión:** CP-3382, CP-3408, CP-3418, CP-3428 a CP-3431.
+- **Evidencia rojo/verde:** las pruebas nuevas no compilaban antes de la corrección (no había contador ni simulación); los casos del revisor pasaban. Con la corrección pasan, las de rendimiento 40 veces seguidas (20 en serie y 20 con dos procesos, a la vez, con la máquina cargada) y los 80 PDF reales con el build siguen dando 67 aceptados. Ejecutado en local (30 nov).
