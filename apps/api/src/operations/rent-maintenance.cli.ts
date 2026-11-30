@@ -51,7 +51,7 @@ import {
     LiquidacionesModule,
   ],
 })
-export class RentMaintenanceCliModule {}
+class RentMaintenanceCliModule {}
 
 const READ_ONLY_OPTION = '-c default_transaction_read_only=on';
 

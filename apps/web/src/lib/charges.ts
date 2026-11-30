@@ -171,7 +171,7 @@ export const chargeFormSchema: FormSchema<Record<string, unknown>> = {
 export type ChargeAction = 'forceImpute' | 'markPaidUpfront' | 'agencyExpense' | 'cancel' | 'release';
 
 /** Un cargo de diferencia de alquiler (con su mes): anularlo deja el mes saldado; lo hace Admin o Gerente con motivo. */
-export function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
+function isDifferenceCharge(row: Pick<PendingChargeRow, 'kind' | 'sourceType' | 'forPeriod'>): boolean {
   return row.kind === 'AjusteRetroactivo' && row.sourceType === 'ContractAdjustment' && !!row.forPeriod;
 }
 
