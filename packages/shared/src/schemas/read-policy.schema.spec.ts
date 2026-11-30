@@ -8,14 +8,52 @@ import {
 } from './read-policy.schema';
 
 describe('política de lectura', () => {
-  it('sin configurar, todos los roles leen todos los recursos', () => {
+  it('sin configurar, todos los roles leen todos los recursos salvo los archivos de documentos de personas', () => {
     const policy = resolveReadPolicy(null);
-    for (const resource of READ_RESOURCES) {
+    for (const resource of READ_RESOURCES.filter((r) => r !== 'persons.files')) {
       for (const role of Object.values(UserRole)) {
         expect(canReadResource(policy, resource, role)).toBe(true);
       }
     }
     expect(resolveReadPolicy(undefined)).toBe(DEFAULT_READ_POLICY);
+  });
+
+  it('CP-3350 — los archivos de documentos de personas los leen por defecto solo el Admin y el Gerente', () => {
+    expect(READ_RESOURCES).toContain('persons.files');
+    expect(DEFAULT_READ_POLICY['persons.files']).toEqual([UserRole.Admin, UserRole.Gerente]);
+    const policy = resolveReadPolicy(null);
+    for (const role of Object.values(UserRole)) {
+      expect([role, canReadResource(policy, 'persons.files', role)]).toEqual([
+        role,
+        role === UserRole.Admin || role === UserRole.Gerente,
+      ]);
+    }
+    // El resto de los recursos conserva su valor por defecto de siempre: todos los roles.
+    expect(DEFAULT_READ_POLICY['persons.document']).toEqual(Object.values(UserRole));
+  });
+
+  it('CP-3351 — una política guardada antes de que existiera persons.files sigue rigiendo y ese recurso queda en Admin y Gerente', () => {
+    const { 'persons.files': _nuevo, ...saved } = {
+      ...DEFAULT_READ_POLICY,
+      'persons.document': [UserRole.Admin, UserRole.Gerente],
+      audit: [UserRole.Admin, UserRole.Lectura],
+    };
+    // Lo guardado no conoce el recurso nuevo: así quedó en la base de una inmobiliaria con política propia.
+    expect(Object.keys(saved)).not.toContain('persons.files');
+    const policy = resolveReadPolicy(JSON.parse(JSON.stringify(saved)));
+    expect(policy['persons.files']).toEqual([UserRole.Admin, UserRole.Gerente]);
+    expect(policy.audit).toEqual([UserRole.Admin, UserRole.Lectura]);
+    expect(canReadResource(policy, 'persons.document', UserRole.Ventas)).toBe(false);
+    expect(canReadResource(policy, 'persons.files', UserRole.Ventas)).toBe(false);
+    // Lo que resuelve se puede volver a guardar tal cual: el esquema estricto lo acepta.
+    expect(ReadPolicySchema.safeParse(policy).success).toBe(true);
+  });
+
+  it('CP-3351 — una política que abre los archivos a Ventas lo respeta, y sin el Admin no se puede guardar', () => {
+    const open = { ...DEFAULT_READ_POLICY, 'persons.files': [UserRole.Admin, UserRole.Gerente, UserRole.Ventas] };
+    expect(canReadResource(resolveReadPolicy(open), 'persons.files', UserRole.Ventas)).toBe(true);
+    expect(ReadPolicySchema.safeParse(open).success).toBe(true);
+    expect(ReadPolicySchema.safeParse({ ...DEFAULT_READ_POLICY, 'persons.files': [UserRole.Gerente] }).success).toBe(false);
   });
 
   it('una política guardada restringe solo lo configurado', () => {
