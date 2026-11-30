@@ -2,15 +2,18 @@ import { randomBytes } from 'node:crypto';
 import {
   AAD_LABEL,
   KEY_BYTES,
+  MAX_NAME_BYTES,
   MAX_PLAINTEXT_BYTES,
   asBytes,
   encodeAad,
   envelopeHeader,
   gcmDecrypt,
   gcmEncrypt,
+  nameHeader,
   newNonce,
   objectHeader,
   parseEnvelope,
+  parseName,
   parseObject,
 } from './format';
 import { FileCryptoUsageError, FileTooLargeError } from './errors';
@@ -67,6 +70,13 @@ export interface SealedFile {
   object: Buffer;
   /** Clave de datos envuelta, para la base. */
   envelope: Buffer;
+  /** Nombre original cifrado con la misma clave de datos, para la base; solo si se pidió. */
+  name?: Buffer;
+}
+
+export interface SealOptions {
+  /** Nombre original para mostrar (ya saneado). Se cifra con la clave de datos del archivo. */
+  name?: string;
 }
 
 /**
@@ -76,6 +86,22 @@ export interface SealedFile {
  */
 function objectAad(ctx: FileCryptoContext, header: Buffer): Buffer {
   return encodeAad(AAD_LABEL.object, [header, ctx.tenantId, ctx.fileId, ctx.purpose, ctx.variant]);
+}
+
+/**
+ * El nombre queda atado a la inmobiliaria y al registro, con su propia etiqueta de dominio y su propia marca: no se
+ * puede leer como contenido ni pasar a otro archivo. No lleva el dueño, por la misma razón que el objeto.
+ */
+function nameAad(ctx: FileCryptoContext, header: Buffer): Buffer {
+  return encodeAad(AAD_LABEL.name, [header, ctx.tenantId, ctx.fileId]);
+}
+
+function nameBytes(name: string): Buffer {
+  const bytes = typeof name === 'string' ? Buffer.from(name, 'utf8') : Buffer.alloc(0);
+  if (bytes.length === 0 || bytes.length > MAX_NAME_BYTES) {
+    throw new FileCryptoUsageError(`el nombre original tiene que tener entre 1 y ${MAX_NAME_BYTES} bytes`);
+  }
+  return bytes;
 }
 
 /** El sobre queda atado a la inmobiliaria, al registro, al dueño y a su cabecera (con la versión de clave). */
@@ -123,18 +149,49 @@ function unwrapDataKey(keys: FileKeySource, envelope: Uint8Array, ctx: FileCrypt
   }
 }
 
-/** Cifra un contenido con una clave de datos nueva y la envuelve con la versión activa. */
-export function sealFile(content: Uint8Array, ctx: FileCryptoContext, keys: FileKeySource): SealedFile {
+/**
+ * Cifra un contenido con una clave de datos nueva y la envuelve con la versión activa. Con `options.name`, cifra
+ * también el nombre original con la misma clave de datos (nonce propio), así volver a envolver la clave no lo toca.
+ */
+export function sealFile(
+  content: Uint8Array,
+  ctx: FileCryptoContext,
+  keys: FileKeySource,
+  options: SealOptions = {},
+): SealedFile {
   const plaintext = asBytes(content, 'el contenido');
   if (plaintext.length > MAX_PLAINTEXT_BYTES) throw new FileTooLargeError(MAX_PLAINTEXT_BYTES);
   assertContext(ctx);
+  const plainName = options.name === undefined ? undefined : nameBytes(options.name);
   const dataKey = randomBytes(KEY_BYTES);
   try {
     const envelope = wrapDataKey(keys, keys.activeVersion(), dataKey, ctx);
     const header = objectHeader();
     const nonce = newNonce();
     const { ciphertext, tag } = gcmEncrypt(dataKey, nonce, objectAad(ctx, header), plaintext);
-    return { object: Buffer.concat([header, nonce, ciphertext, tag]), envelope };
+    const sealed: SealedFile = { object: Buffer.concat([header, nonce, ciphertext, tag]), envelope };
+    if (plainName) {
+      const nHeader = nameHeader();
+      const nNonce = newNonce();
+      const encName = gcmEncrypt(dataKey, nNonce, nameAad(ctx, nHeader), plainName);
+      sealed.name = Buffer.concat([nHeader, nNonce, encName.ciphertext, encName.tag]);
+    }
+    return sealed;
+  } finally {
+    dataKey.fill(0);
+  }
+}
+
+/**
+ * Abre el nombre original de un archivo con su sobre. Falla como `openFile`: `FileIntegrityError` si el nombre o el
+ * sobre están mal formados, fueron modificados o son de otro registro, inmobiliaria o dueño.
+ */
+export function openFileName(sealedName: Uint8Array, envelope: Uint8Array, ctx: FileCryptoContext, keys: FileKeySource): string {
+  assertContext(ctx);
+  const parsedName = parseName(sealedName);
+  const { dataKey } = unwrapDataKey(keys, envelope, ctx);
+  try {
+    return gcmDecrypt(dataKey, parsedName, nameAad(ctx, parsedName.header)).toString('utf8');
   } finally {
     dataKey.fill(0);
   }
