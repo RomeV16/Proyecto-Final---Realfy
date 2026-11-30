@@ -377,7 +377,7 @@
    "PROPERTY_INACTIVE": "La propiedad está eliminada: no se puede usar en contratos, ventas, tickets, interesados ni cargos, ni modificar.",
    "FOREIGN_KEY_CONFLICT": "No se pudo completar la operación: el registro está relacionado con otros datos o referencia a uno que ya no existe.",
    "STAGE_HAS_LEADS": "La etapa tiene interesados: elegí a qué etapa moverlos antes de eliminarla.",
-   "PIPELINE_HAS_LEADS": "El embudo no se puede eliminar mientras tenga interesados, activos o eliminados. Si ya no lo usás, podés desactivarlo.",
+   "PIPELINE_HAS_LEADS": "El embudo no se puede eliminar mientras tenga interesados sin eliminar. Si ya no lo usás, podés desactivarlo.",
    "LIQUIDACION_HAS_PAYMENTS": "La liquidación tiene pagos registrados: no se puede eliminar.",
    "LIQUIDACION_HAS_PENALTIES": "La liquidación tiene punitorios generados: no se puede eliminar.",
    "INVALID_TARGET_STAGE": "La etapa de destino tiene que ser distinta de la que se elimina.",

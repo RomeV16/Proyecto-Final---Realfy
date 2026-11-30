@@ -377,7 +377,7 @@
    "PROPERTY_INACTIVE": "This property has been deleted: it cannot be used in contracts, sales, tickets, leads or charges, or changed.",
    "FOREIGN_KEY_CONFLICT": "The operation could not be completed: the record is linked to other data or points to one that no longer exists.",
    "STAGE_HAS_LEADS": "The stage has leads: choose which stage to move them to before deleting it.",
-   "PIPELINE_HAS_LEADS": "The pipeline cannot be deleted while it has leads, active or deleted. If you no longer use it, you can deactivate it.",
+   "PIPELINE_HAS_LEADS": "The pipeline cannot be deleted while it has leads that are not deleted. If you no longer use it, you can deactivate it.",
    "LIQUIDACION_HAS_PAYMENTS": "The settlement has recorded payments: it cannot be deleted.",
    "LIQUIDACION_HAS_PENALTIES": "The settlement has late fees: it cannot be deleted.",
    "INVALID_TARGET_STAGE": "The target stage must be different from the stage being deleted.",
