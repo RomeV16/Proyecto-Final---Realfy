@@ -1,11 +1,11 @@
 import { INestApplication, type INestApplicationContext } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { ModulesContainer, NestFactory } from '@nestjs/core';
 import request from 'supertest';
 import { setupTestApp, cleanDatabase, teardownTestApp, registerUser, createUserDirect, loginUser } from '../helpers/test-utils';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { AdjustmentsScheduler } from '../../src/modules/index-data/adjustments.scheduler';
 import { LiquidacionesScheduler } from '../../src/modules/liquidaciones/liquidaciones.scheduler';
-import { RentMaintenanceCliModule, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
+import { RentMaintenanceCliModule, rentMaintenanceCli, runRentMaintenanceCommand } from '../../src/operations/rent-maintenance.cli';
 import { rawPrisma } from '../helpers/raw-prisma';
 import { UserRole, PersonRole, PropertyType, ContractType, ContractStatus, AdjustmentType, AdjustmentPeriod, todayInAR } from '@realfy/shared';
 
@@ -185,6 +185,15 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
     const body = (await get(token, '/notifications').expect(200)).body;
     return ((body.items ?? body.data ?? body) as any[]).filter((n) => n.entityType === 'LegacyRentReviewPending');
   };
+  /** Abre un contexto del comando como lo abre `node dist/main mantenimiento-alquileres`. */
+  const openCli = (_opts: { readOnly: boolean }) => NestFactory.createApplicationContext(RentMaintenanceCliModule, { logger: false, abortOnError: false });
+  async function commandOn(ctx: INestApplicationContext, ...argv: string[]) {
+    let out = '';
+    const code = await runRentMaintenanceCommand(ctx, argv, (text) => {
+      out += text;
+    });
+    return { code, out };
+  }
   /** Corre el comando de operación con esas opciones y devuelve su código de salida y lo que imprimió. */
   async function command(...argv: string[]) {
     let out = '';
@@ -435,6 +444,83 @@ describe('La generación automática con meses a revisar a mano pendientes (e2e)
       // Sin mes en la descripción podría ser de cualquier mes a revisar: con uno resuelto, también 409.
       expect((await cancel(b.admin, loose.id, reason).expect(409)).body).toMatchObject({ error: 'OLD_CHARGE_MONTH_RESOLVED', periods: ['2026-12'] });
       await cancel(b.liquidaciones, loose.id, reason).expect(403);
+    });
+  });
+
+  describe('el comando de operación: solo lectura y a qué base se conecta', () => {
+    /** Una huella de TODAS las tablas: cualquier escritura la cambia. */
+    async function fingerprint() {
+      const tables: { tablename: string }[] = await rawPrisma().$queryRawUnsafe(`SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename`);
+      const out: Record<string, string> = {};
+      for (const { tablename } of tables) {
+        const [row]: { h: string }[] = await rawPrisma().$queryRawUnsafe(`SELECT md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) AS h FROM "${tablename}" t`);
+        out[tablename] = row.h;
+      }
+      return out;
+    }
+    /** Los ganchos de arranque de todo lo que arma el contexto del comando. */
+    function bootHooks(ctx: INestApplicationContext) {
+      const hooks = new Set<string>();
+      for (const module of ctx.get(ModulesContainer).values()) {
+        const instances = [module.instance, ...[...module.providers.values()].map((w) => w.instance)];
+        for (const instance of instances) {
+          if (!instance || typeof instance !== 'object') continue;
+          for (const hook of ['onModuleInit', 'onApplicationBootstrap']) {
+            if (typeof (instance as any)[hook] === 'function') hooks.add(`${instance.constructor.name}.${hook}`);
+          }
+        }
+      }
+      return [...hooks].sort((x, y) => x.localeCompare(y));
+    }
+    const dbName = () => new URL(process.env.DATABASE_URL!).pathname.slice(1);
+
+    it('CP-3234 — en prueba no escribe nada desde antes de crear su contexto: ni la reparación de coherencia del arranque; la sesión es de solo lectura', async () => {
+      const { a } = await afterDailyRun({ rescinded: true });
+      // Una persona dada de baja como lo hacía el código viejo (sin deletedAt): la reparación del arranque la tocaría.
+      const person = (await post(a.admin, '/persons', { firstName: 'Baja', lastName: 'Vieja' }).expect(201)).body;
+      await rawPrisma().person.update({ where: { id: person.id }, data: { isActive: false, deletedAt: null } as any });
+      const before = await fingerprint();
+      const ctx = await openCli({ readOnly: true });
+      const result = await commandOn(ctx).finally(() => ctx.close());
+      expect(result.code).toBe(0);
+      expect(await fingerprint()).toEqual(before);
+      // Lo que corre al armar el contexto: conectar la base y registrar quién hace la cuenta de las diferencias.
+      expect(bootHooks(ctx)).toEqual(['LiquidacionesService.onModuleInit', 'PrismaService.onModuleInit']);
+      // Y cualquier escritura falla: la sesión es de solo lectura.
+      const again = await openCli({ readOnly: true });
+      try {
+        await expect(again.get(PrismaService).baseClient.$executeRawUnsafe('UPDATE tenants SET name = name')).rejects.toThrow(/read-only transaction/);
+      } finally {
+        await again.close();
+      }
+    });
+
+    it('CP-3235 — dice a qué base se conectó y qué versión ve; aplicar exige --base con el nombre de esa base', async () => {
+      await afterDailyRun();
+      const { code, out } = await command();
+      expect(code).toBe(0);
+      expect(out).toContain(`Base: localhost:5432/${dbName()} · sesión de solo lectura`);
+      expect(out).not.toContain('e2e_runner');
+      expect(out).not.toContain(new URL(process.env.DATABASE_URL!).password);
+      expect(out).toMatch(/Ve: 2 inmobiliarias \(2 activas\) y 2 contratos/);
+      expect(out).toMatch(/Versión: última migración del código \d{14}_\w+ · última aplicada en la base \d{14}_\w+/);
+      expect(await command('--aplicar')).toMatchObject({ code: 2, out: expect.stringContaining('--base') });
+      expect(await command('--aplicar', '--base', 'otra_base')).toMatchObject({ code: 2, out: expect.stringContaining(`conectada es ${dbName()}`) });
+      const applied = await command('--aplicar', '--base', dbName());
+      expect(applied.code).toBe(0);
+      expect(applied.out).toContain(`Base: localhost:5432/${dbName()} · sesión con escritura`);
+    });
+
+    it('CP-3236 — sin DATABASE_URL no lee ningún .env: falla con un mensaje claro', async () => {
+      const saved = process.env.DATABASE_URL;
+      delete process.env.DATABASE_URL;
+      let out = '';
+      try {
+        expect(await rentMaintenanceCli(['--listar'], (text) => (out += text))).toBe(2);
+      } finally {
+        process.env.DATABASE_URL = saved;
+      }
+      expect(out).toContain('Falta DATABASE_URL');
     });
   });
 });
