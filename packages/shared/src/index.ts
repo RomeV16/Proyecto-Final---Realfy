@@ -562,6 +562,12 @@ export {
   type NumberReadOptions,
   type NumberReadResult,
 } from './number-input';
+export {
+  INDEX_VARIATION_MIN,
+  INDEX_VARIATION_MAX,
+  isMonthlyVariationIndex,
+  indexValueOutOfRange,
+} from './index-value-range';
 export type { PropertyFormInput } from './schemas/property.form';
 
 // Schema de formulario de personas (frontend)
